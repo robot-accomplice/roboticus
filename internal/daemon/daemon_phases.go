@@ -307,24 +307,28 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	// Load personality files from workspace.
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load OS personality, using defaults")
+		bootAdvisory("failed to load the OS personality file, so the agent is running with DEFAULT personality: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load OS personality, using defaults") })
 		osCfg = core.DefaultOsConfig()
 	}
 	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load firmware, using defaults")
+		bootAdvisory("failed to load FIRMWARE.toml, so the agent is running with DEFAULT firmware: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load firmware, using defaults") })
 		fwCfg = core.DefaultFirmwareConfig()
 	}
 
 	// Load optional OPERATOR.toml and DIRECTIVES.toml.
 	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load operator config")
+		bootAdvisory("failed to load the operator config, so the agent does not know who its operator is: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load operator config") })
 		opCfg = core.DefaultOperatorConfig()
 	}
 	dirCfg, err := core.LoadDirectivesConfig(cfg.Agent.Workspace, "DIRECTIVES.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load directives config")
+		bootAdvisory("failed to load DIRECTIVES.toml, so the agent is running with DEFAULT directives: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load directives config") })
 		dirCfg = core.DefaultDirectivesConfig()
 	}
 
@@ -398,7 +402,10 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
-		log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
+		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
+			func() {
+				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
+			})
 	}
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.

@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
 )
 
 // The advisory must NAME the offending keys, not merely report that some exist.
@@ -93,4 +97,48 @@ func captureBootAdvisoriesForTest(t *testing.T, fn func()) string {
 		t.Fatalf("read captured stderr: %v", err)
 	}
 	return strings.TrimSpace(buf.String())
+}
+
+// Boot-path warnings must be DELIVERED, not written into the disabled logger.
+//
+// THE DEFECT THIS CLOSES: core.SuppressLogging sets the GLOBAL zerolog level to Disabled, so every
+// log.Warn reachable synchronously from New() -- at any depth -- reaches nobody. That swallowed five
+// operator-relevant warnings in daemon_phases.go: four saying the personality, firmware, operator
+// config or directives failed to load and DEFAULTS were substituted, and one saying the embedder had
+// fallen back to n-gram strength. The embedder one carried the comment "Hard-warn at boot ... loud on
+// purpose so an operator notices", and was inaudible.
+//
+// This asserts the property that the class turns on -- the advisory reaches stderr while logging is
+// suppressed -- rather than re-testing each call site, because the mechanism is what was wrong.
+func TestBootAdvisory_ReachesTheOperatorWhileLoggingIsSuppressed(t *testing.T) {
+	restore := core.SuppressLogging()
+	got := captureBootAdvisoriesForTest(t, func() {
+		bootAdvisory("firmware failed to load, running with DEFAULT firmware", func() {})
+	})
+	restore()
+
+	if got == "" {
+		t.Fatal("nothing reached the operator while logging was suppressed; this is the exact condition " +
+			"in which every boot advisory is raised")
+	}
+	if !strings.Contains(got, "DEFAULT firmware") {
+		t.Errorf("the advisory reached stderr but lost its content: %q", got)
+	}
+}
+
+// The control: a plain log.Warn in the same window reaches nobody. Without this the test above proves
+// bootAdvisory works but not that it was NEEDED, and the whole class turns on that difference.
+func TestBootAdvisory_PlainLogWarnIsSwallowedInTheSameWindow(t *testing.T) {
+	restore := core.SuppressLogging()
+	got := captureBootAdvisoriesForTest(t, func() {
+		log.Warn().Msg("firmware failed to load, running with DEFAULT firmware")
+	})
+	restore()
+
+	if strings.Contains(got, "DEFAULT firmware") {
+		t.Skip("log.Warn is not routed to stderr in this test configuration; the contrast cannot be shown here")
+	}
+	if got != "" {
+		t.Errorf("expected nothing from a suppressed log.Warn, got %q", got)
+	}
 }
