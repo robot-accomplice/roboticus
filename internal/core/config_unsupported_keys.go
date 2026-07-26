@@ -1,0 +1,71 @@
+package core
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	toml "github.com/pelletier/go-toml/v2"
+)
+
+// UnsupportedConfigKeys reports the dotted paths in a TOML config that the runtime CANNOT read.
+//
+// THE DEFECT THIS CLOSES (#324): toml.Unmarshal silently drops any key that matches no struct
+// field. A typo, a key removed in an earlier version, or one renamed under a new name therefore sits
+// in the operator's roboticus.toml looking configured while doing nothing, and nothing anywhere says
+// so. That is the "configured-looking but functionally inert" class that produced #385, where a
+// fully populated [browser] section missing its `enabled` key registered zero browser tools.
+//
+// The authoritative supported set is go-toml's own strict decode against Config, so it is derived
+// from the SAME struct tags the real loader decodes through and cannot drift from what the runtime
+// reads. #324's design requires that explicitly ("derived from the config structs, never a
+// hand-maintained list that drifts"). A reflection walk written here would be a SECOND enumeration
+// of the config surface and therefore a second thing to keep in step; strict decode has one.
+//
+// A parse failure is returned as an error rather than as findings. Reporting a syntax mistake as a
+// list of retired knobs would send an operator to delete configuration that is actually valid.
+//
+// This DETECTS only. Commenting out or stripping the keys is deliberately not done here: mutating an
+// operator's config is their decision to confirm, not a repair to apply silently, and it needs a
+// backup, a BOM-free TOML-valid write and a config-load re-check to be safe.
+func UnsupportedConfigKeys(data []byte) ([]string, error) {
+	// Decode into a FRESH zero Config rather than DefaultConfig(): the result is thrown away and only
+	// the strict-mode complaints are read, so seeding defaults would buy nothing and risks implying
+	// the parsed values matter here.
+	var probe Config
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
+	err := dec.Decode(&probe)
+	if err == nil {
+		return nil, nil
+	}
+
+	var strict *toml.StrictMissingError
+	if !asStrictMissing(err, &strict) {
+		// Not a strict-mode complaint, so the document itself did not parse.
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+
+	seen := map[string]bool{}
+	keys := make([]string, 0, len(strict.Errors))
+	for i := range strict.Errors {
+		k := strings.Join(strict.Errors[i].Key(), ".")
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
+// asStrictMissing unwraps to go-toml's strict-mode error. It is a named helper rather than an
+// inline errors.As so the distinction it draws -- "unknown key" versus "did not parse" -- is stated
+// once and cannot be quietly inverted at a call site.
+func asStrictMissing(err error, target **toml.StrictMissingError) bool {
+	return errors.As(err, target)
+}
