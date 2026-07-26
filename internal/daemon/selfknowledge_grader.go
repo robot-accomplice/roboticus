@@ -3,7 +3,7 @@
 // It follows the same shape as the mechanic workspace judge, deliberately rather than by
 // coincidence: a narrow domain interface, a bounded strict-JSON call, a LOCAL-pinned route with
 // NoEscalate, and an explicit failure that is never mistaken for success. This is maintenance-class
-// work over 469 fields, so it must never be able to reach a paid provider.
+// work over 489 fields, so it must never be able to reach a paid provider.
 //
 // The two seams differ in one respect and it is the important one. The workspace judge fails SAFE
 // to "keep the file" because a wrong verdict there deletes an operator's work. This one fails LOUD:
@@ -33,6 +33,27 @@ const (
 	selfKnowledgeRetrievalLimit = 5
 )
 
+// selfKnowledgeTemperature pins sampling for every call on the config-explainability path.
+//
+// THE DEFECT THIS CLOSES (#393): the sweep is a RELEASE GATE, and it was resampling. Two identical
+// runs -- same commit, same config, same pinned local model -- both scored 9/20 and failed
+// DIFFERENT fields: server.port and agent.name failed one run and passed the next, with roughly a
+// quarter of the sample flipping. A gate that moves on its own cannot tell a regression from a
+// resample, and the 285/489 figure the release carried was one sample of a noisy statistic.
+//
+// It also quietly rewarded work that did nothing. The grader rubric above records being rewritten
+// because a local 8B "swung 20% -> 60% -> 40% across prompt edits". That is the signature of a
+// sampler, not of prompt quality, so those edits were tuned against noise.
+//
+// Pinned on the answerer AND both judge calls. The judge was measured stable at temperature 0 and
+// 0.7, so it is not the source of the variance, but a gate has no reason to leave any leg of itself
+// free-running.
+//
+// Honest limit: temperature 0 removes the dominant source of variance, not every source. Batching
+// and KV-cache reuse in the local host can still perturb a token. This is verified by repeated runs
+// rather than assumed from the setting.
+var selfKnowledgeTemperature = func() *float64 { t := 0.0; return &t }()
+
 // selfKnowledgeLLM is the narrow slice of the LLM service this file needs.
 type selfKnowledgeLLM interface {
 	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)
@@ -43,7 +64,7 @@ type selfKnowledgeLLM interface {
 //
 // It calls the model directly rather than running a full pipeline turn on purpose, and the
 // difference is worth stating. A pipeline turn would add guards, memory and tool selection --
-// machinery that could rescue a bad answer or spoil a good one, and 469 of them is not a gate
+// machinery that could rescue a bad answer or spoil a good one, and 489 of them is not a gate
 // anyone runs. What this measures is exactly what #325 claims: given its own knowledge substrate,
 // can the model explain the field. If the answer is wrong HERE, no amount of pipeline saves it.
 type configAnswerer struct {
@@ -87,8 +108,9 @@ func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, q
 	// turn, and its result is graded and reported, never applied. See the off-pipeline LLM caller
 	// registry in ARCHITECTURE.md.
 	resp, err := a.llm.Complete(cctx, &llm.Request{
-		Model:      a.model,
-		NoEscalate: true,
+		Model:       a.model,
+		NoEscalate:  true,
+		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configAnswerSystemPrompt},
 			{Role: "user", Content: question + "\n\nSource excerpts:\n" + evidence},
@@ -156,8 +178,9 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 	// APPROVED OFF-PIPELINE LLM CALLER: bounded strict-JSON adjudication, same class as the
 	// mechanic workspace judge. Read-only; its verdict is reported, never applied.
 	resp, err := j.llm.Complete(cctx, &llm.Request{
-		Model:      j.model,
-		NoEscalate: true,
+		Model:       j.model,
+		NoEscalate:  true,
+		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configGradeSystemPrompt},
 			{Role: "user", Content: b.String()},
@@ -222,8 +245,9 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	// APPROVED OFF-PIPELINE LLM CALLER: bounded strict-JSON adjudication, same class as the purpose
 	// rubric above. Read-only; its verdict is reported, never applied.
 	resp, err := j.llm.Complete(cctx, &llm.Request{
-		Model:      j.model,
-		NoEscalate: true,
+		Model:       j.model,
+		NoEscalate:  true,
+		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configContradictionSystemPrompt},
 			{Role: "user", Content: b.String()},
@@ -329,7 +353,7 @@ type ConfigExplainSeams struct {
 // are opposite outcomes, and a builder that returned only nil would let the caller print the second
 // when the first happened.
 //
-// The local pin is the same rule every maintenance-class caller follows: 469 fields is hundreds of
+// The local pin is the same rule every maintenance-class caller follows: 489 fields is hundreds of
 // calls, and this must never be able to bill a cloud provider.
 func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
 	if cfg == nil {
