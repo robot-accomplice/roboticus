@@ -18,7 +18,7 @@ If no file is found, sensible defaults are used.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `name` | string | `"roboticus"` | Agent display name. Used in prompts and responses. |
-| `id` | string | `""` | Unique agent identifier. Auto-generated if empty. |
+| `id` | string | `"roboticus-default"` | Unique agent identifier. Auto-generated if empty. |
 | `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `0` | Maximum ReAct loop iterations before forcing a response. `0` = auto (100). A ceiling below ~30 cuts a complex web workflow off mid-flow. |
 | `tool_result_context_bytes` | int | `0` | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never dropped. `0` = auto (16 KiB); negative disables. |
@@ -81,7 +81,7 @@ policy does not block the action class.
 | `port` | int | `18789` | HTTP server listen port. Must be 1-65535. |
 | `bind` | string | `"localhost"` | Bind address. Use `"0.0.0.0"` to expose to network. Must be a valid IP or `"localhost"`. |
 | `log_dir` | string | `~/.roboticus/logs` | Directory for log file output. |
-| `cron_max_concurrency` | int | `4` | Maximum concurrent cron job executions. Must be 1-16. |
+| `cron_max_concurrency` | int | `8` | Maximum concurrent cron job executions. Must be 1-16. |
 
 ```toml
 [server]
@@ -415,12 +415,12 @@ Budget percentages control how much of the context window is allocated to each m
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `working_budget` | float | `40.0` | % allocated to working memory (active session context). |
+| `working_budget` | float | `30` | % allocated to working memory (active session context). |
 | `episodic_budget` | float | `25.0` | % allocated to episodic memory (past events with decay). |
-| `semantic_budget` | float | `15.0` | % allocated to semantic memory (structured knowledge). |
-| `procedural_budget` | float | `10.0` | % allocated to procedural memory (tool statistics). |
+| `semantic_budget` | float | `20` | % allocated to semantic memory (structured knowledge). |
+| `procedural_budget` | float | `15` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
-| `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_engine` | string | `unset` (bundled) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
 | `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
@@ -475,10 +475,10 @@ limits below or it is rejected before signing.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `daily_cap` | float | `5.0` | Maximum daily spend in USD. |
-| `per_payment_cap` | float | `1.0` | Maximum per-payment amount in USD. Must be > 0. |
-| `transfer_limit` | float | `1.0` | Maximum single transfer amount in USD. |
-| `minimum_reserve` | float | `0.0` | Minimum wallet balance to maintain. Must be >= 0. |
+| `daily_cap` | float | `2000` | Maximum daily spend in USD. |
+| `per_payment_cap` | float | `100` | Maximum per-payment amount in USD. Must be > 0. |
+| `transfer_limit` | float | `500` | Maximum single transfer amount in USD. |
+| `minimum_reserve` | float | `5` | Minimum wallet balance to maintain. Must be >= 0. |
 
 ---
 
@@ -486,7 +486,7 @@ limits below or it is rejected before signing.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `scope_mode` | string | `"agent"` | Session scoping: `"agent"` (one session per agent), `"peer"` (per sender), `"group"` (per chat). |
+| `scope_mode` | string | `"peer"` | Session scoping: `"agent"` (one session per agent), `"peer"` (per sender), `"group"` (per chat). |
 | `tool_work_ledger_entries` | int | `0` | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session restored after a suspend, restart, or approval has no record of what the agent did and redoes it. `0` = auto (40); negative disables. |
 
 ---
@@ -562,7 +562,7 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Opt into the managed browser and the native `browser_*` tools. |
-| `mode` | string | `shadow` | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused - the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
+| `mode` | string | `unset` (fail-closed to `shadow`) | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused - the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
 | `cdp_port` | int | `9222` | Chrome DevTools Protocol port to launch/adopt. |
 | `backend` | string | `native_cdp` | Browser backend. |
 | `headless` | bool | `true` | Run Chrome headless. Set `false` to watch the agent drive a visible window. |
@@ -577,7 +577,7 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
-| `threat_caution_ceiling` | string | `External` | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
+| `threat_caution_ceiling` | string | `unset` (External) | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
 
 ---
 
@@ -654,12 +654,12 @@ runtime influence only through auditable repair primitives.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `quarantine_retention_days` | int | `30` | Days to retain mechanic-quarantined rows before they are eligible for permanent purge. |
-| `disk_db_snapshot_retention_count` | int | `3` | Verified database snapshots (`backups/database/*.db`) the `disk` domain keeps (newest-first); older ones are reclaimed. `0` = default. |
-| `disk_corrupt_forensic_retention_count` | int | `1` | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
-| `disk_recovery_retention_count` | int | `3` | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
-| `disk_adhoc_backup_retention_count` | int | `7` | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
-| `disk_orphan_profile_min_idle_hours` | int | `24` | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. The LIVE profile is excluded by identity, never by age, so this only guards a browser still writing to a profile the config no longer names. `0` = default. |
-| `disk_capture_stray_max_age_hours` | int | `24` | How old a media-capture scratch directory in the SYSTEM temp area must be before it counts as stranded. An age floor, not a keep-count: every one is meant to be deleted by its creator, so a survivor is a crashed capture. `0` = default. |
+| `disk_db_snapshot_retention_count` | int | `0` (auto: 3) | Verified database snapshots (`backups/database/*.db`) the `disk` domain keeps (newest-first); older ones are reclaimed. `0` = default. |
+| `disk_corrupt_forensic_retention_count` | int | `0` (auto: 1) | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
+| `disk_recovery_retention_count` | int | `0` (auto: 3) | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
+| `disk_adhoc_backup_retention_count` | int | `0` (auto: 7) | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
+| `disk_orphan_profile_min_idle_hours` | int | `0` (auto: 24) | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. The LIVE profile is excluded by identity, never by age, so this only guards a browser still writing to a profile the config no longer names. `0` = default. |
+| `disk_capture_stray_max_age_hours` | int | `0` (auto: 24) | How old a media-capture scratch directory in the SYSTEM temp area must be before it counts as stranded. An age floor, not a keep-count: every one is meant to be deleted by its creator, so a survivor is a crashed capture. `0` = default. |
 
 Rows copied to mechanic quarantine are still removed from active runtime query
 surfaces separately. Quarantine preserves the original row payload for review,
