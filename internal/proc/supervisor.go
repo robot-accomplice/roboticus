@@ -197,6 +197,7 @@ func (s *Supervisor) runOnce(ctx context.Context) (becameHealthy bool) {
 		return false // exited before healthy, ctx cancelled, or startup timed out
 	}
 	s.setState(StateHealthy)
+	healthyAt := time.Now()
 	fire(s.cfg.OnHealthy)
 
 	// Healthy: hold until the child crashes or we're told to stop. Either way the
@@ -209,8 +210,25 @@ func (s *Supervisor) runOnce(ctx context.Context) (becameHealthy bool) {
 	case <-ctx.Done():
 	}
 	fire(s.cfg.OnUnavailable)
+	// "Became healthy" must mean SERVED, not "answered one probe". A child that passes a single
+	// health check and dies is a crash-loop, and reporting it as success resets Run's failure
+	// counter, so backoffFor(0) returns 0 and the next start is immediate. That is how a child
+	// losing a port bind span at ~11 restarts/second: it lived just long enough to be probed once
+	// (#386). Requiring a minimum served duration makes the existing capped backoff reachable for
+	// every fast-failing child, whoever happens to be answering the port.
+	//
+	// Orderly shutdown is exempt: on ctx cancellation the child was stopped rather than failing.
+	if ctx.Err() == nil && time.Since(healthyAt) < minHealthyForSuccess {
+		return false
+	}
 	return true
 }
+
+// minHealthyForSuccess is how long a child must stay healthy before its run counts as a success and
+// clears the failure counter. Short enough that a genuinely serving child is never penalised for a
+// brief startup blip, long enough that a process which dies right after its first passing probe is
+// recognised as the crash-loop it is.
+const minHealthyForSuccess = 2 * time.Second
 
 // waitHealthy polls the health probe until it passes, the child exits, ctx is
 // cancelled, or the startup deadline elapses.
@@ -221,8 +239,30 @@ func (s *Supervisor) waitHealthy(ctx context.Context, p *Process) bool {
 	defer ticker.Stop()
 
 	for {
+		// Liveness gates the probe, in both directions. The health check tests a PORT, and nothing
+		// in its answer identifies WHO answered: when a foreign process holds that port - an
+		// orphan from a previous run, a second tool, a crashed daemon's leftover child - a probe
+		// passes while our own child is already dead. runOnce then reports becameHealthy, Run
+		// resets the failure counter, backoffFor(0) returns 0, and the supervisor respawns
+		// immediately and forever. The capped exponential backoff is correct code this path could
+		// never reach: measured at ~11 restarts/second, 847 flap callbacks in three minutes, and a
+		// concurrent consumer of the same endpoint starved to zero progress, all while the daemon
+		// logged that the route was live (#386).
+		//
+		// So check the child BEFORE trusting a passing probe, and again after, since it can exit
+		// while the probe is in flight. A dead child is never the thing answering.
+		select {
+		case <-p.Done():
+			return false
+		default:
+		}
 		if s.cfg.Health(ctx) == nil {
-			return true
+			select {
+			case <-p.Done():
+				return false
+			default:
+				return true
+			}
 		}
 		select {
 		case <-p.Done():

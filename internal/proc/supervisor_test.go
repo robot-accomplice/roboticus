@@ -143,3 +143,44 @@ func TestSupervisor_OnStartErrorFiresWhenNeverHealthy(t *testing.T) {
 		t.Fatal("OnStartError never fired for a child that never became healthy")
 	}
 }
+
+// A passing health probe must not make a DEAD child look healthy.
+//
+// This is the foreign-process-on-the-port case, and it is not hypothetical: an orphaned sidecar from
+// a previous run, a second tool, or a crashed daemon's leftover child will all answer the probe. The
+// probe tests a port and nothing in its answer says who replied, so before the fix runOnce reported
+// becameHealthy for a child that had already exited. Run then reset the failure counter, backoffFor(0)
+// returned 0, and the supervisor respawned immediately and forever: measured at ~11 restarts/second,
+// 847 flap callbacks in three minutes, and a concurrent consumer of the same endpoint starved to zero
+// progress, all while the daemon reported the route as live (#386).
+//
+// The capped exponential backoff was correct the whole time; this path simply never reached it. The
+// assertion that matters is therefore about RESTART RATE, not about any single callback: with
+// liveness gating the probe, failures accumulate and the backoff engages.
+func TestSupervisor_ForeignProcessAnsweringTheProbeDoesNotDefeatBackoff(t *testing.T) {
+	var probes atomic.Int32
+	s := proc.NewSupervisor(helper("brief"), proc.SupervisorConfig{
+		// Always passes, as a foreign listener on the managed port would: the probe tests the PORT
+		// and nothing in its answer identifies who replied.
+		Health:         func(context.Context) error { probes.Add(1); return nil },
+		StartupTimeout: 2 * time.Second,
+		RestartBackoff: 100 * time.Millisecond,
+		MaxBackoff:     2 * time.Second,
+		RestartBudget:  3,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	s.Run(ctx)
+
+	// Restart RATE is the property, and it is what was measured in the field: ~11 restarts/second,
+	// 847 flap callbacks in three minutes. The cause was not a missing backoff but an unreachable
+	// one - every run whose child answered a single probe reported success, Run reset the failure
+	// counter, and backoffFor(0) returned 0, so starts came as fast as a process could be forked.
+	//
+	// With failures accumulating, 100ms doubling permits only a handful of attempts in this window.
+	// The bound is deliberately loose: the assertion is "backoff engages", not a precise schedule,
+	// so it cannot fail on a slow or loaded machine.
+	if got := probes.Load(); got > 12 {
+		t.Errorf("%d start attempts in 1.5s: the failure counter is still being reset, so the capped backoff never engages", got)
+	}
+}
