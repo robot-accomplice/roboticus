@@ -221,6 +221,7 @@ func (b *daemonBuilder) phasePipeline() {
 	})
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
+	warnPopulatedButDisabledSections(b.cfg)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
@@ -493,4 +494,35 @@ func browserActuationLabel(cfg core.BrowserConfig) string {
 	}
 	return "shadow (plan-only: clicks, typing and uploads are STAGED to a receipt and never executed; " +
 		"the operator must set browser.mode to \"autonomous\" to actuate)"
+}
+
+// warnPopulatedButDisabledSections tells the operator, at boot, when they have configured a subsystem
+// and left it switched off.
+//
+// The failure this surfaces is silent and reads as configured, which is the worst combination: a
+// [browser] section carrying backend, cdp_port, profile_dir, headless and timeout_seconds but no
+// `enabled` key registered ZERO browser tools, and nothing said so. The agent reported having no
+// browser, which invites diagnosing a broken tool or a bad model rather than one absent boolean
+// (#385).
+//
+// One aggregated line rather than one per section: with 31 sections carrying an enable flag, a line
+// each would be noise on a rich config, and noise is how a real warning gets scrolled past. It
+// ADVISES and does not restrict - staging configuration for later is legitimate, and enabling a
+// subsystem on the operator's behalf would be parenting.
+func warnPopulatedButDisabledSections(cfg *core.Config) {
+	if cfg == nil {
+		return
+	}
+	inert := core.PopulatedButDisabledSections(*cfg)
+	if len(inert) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(inert))
+	for _, s := range inert {
+		keys = append(keys, s.EnableKey)
+	}
+	log.Warn().
+		Strs("enable_keys", keys).
+		Int("sections", len(inert)).
+		Msg("some subsystems are configured but switched off, so their capabilities are absent even though the settings look complete: set the named key to true to activate one, or leave it if you are staging the configuration for later")
 }
