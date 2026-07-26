@@ -44,6 +44,7 @@ func ConfigFromCore(c core.CameraConfig) Config {
 		RequireConsent:   c.RequireConsent,
 		MaxCaptureBytes:  c.MaxCaptureBytes,
 		DefaultRetention: c.DefaultRetention,
+		FFmpegPath:       c.FFmpegPath,
 	}
 }
 
@@ -86,13 +87,14 @@ func BuildProvider(provider, ffmpegPath, imageSnapPath string) (string, Provider
 }
 
 // NewConfiguredService builds a camera Service from cfg with the provider named by
-// cfg.DefaultProvider constructed and registered under its concrete key. Executable
-// paths resolve from PATH. It fails loud when the provider is unsupported or its
+// cfg.DefaultProvider constructed and registered under its concrete key. The ffmpeg
+// executable resolves from cfg.FFmpegPath, falling back to PATH when it is empty. It
+// fails loud when the provider is unsupported or its
 // backing executable is unavailable, so the daemon advertises the camera_capture tool
 // only when a capture can actually be performed.
 func NewConfiguredService(cfg Config) (*Service, error) {
 	cfg = DefaultConfig(cfg)
-	name, provider, err := BuildProvider(cfg.DefaultProvider, "", "")
+	name, provider, err := BuildProvider(cfg.DefaultProvider, cfg.FFmpegPath, "")
 	if err != nil {
 		return nil, err
 	}

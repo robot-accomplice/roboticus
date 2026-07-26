@@ -13,6 +13,7 @@ package mechanic
 import (
 	"fmt"
 
+	"roboticus/internal/camera"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/voice"
 )
@@ -25,15 +26,35 @@ func (d capabilityDomain) checkFFmpegCapture(report *DomainReport, a *Capability
 		return
 	}
 	a.FFmpegChecked = true
-	// voice.ConfigFromCore is the SAME mapping the live capture path uses to derive its ffmpeg exec
-	// path: channel voice transcription goes mediaingress.Prepare -> voice.NewTranscriptionService
-	// (voice.ConfigFromCore) -> NewWhisperCPPTranscriber -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath).
-	// Asking the resolver with that same value is what stops the mechanic reporting broken-when-healthy.
-	ffmpegPath := voice.ConfigFromCore(*d.cfg).FFmpegPath
-	if _, err := mediadevices.ResolveFFmpeg(ffmpegPath); err != nil {
-		report.Proposed = append(report.Proposed, Action{
-			Summary:     fmt.Sprintf("voice and/or camera capture depend on ffmpeg, and it is not usable on this box: %s", err),
-			Remediation: err.Error(),
-		})
+	// Each enabled capability is asked with ITS OWN configured path, through the same mapping its
+	// live capture path uses, because they are separate settings that can point at different
+	// binaries:
+	//
+	//   voice  -> mediaingress.Prepare -> voice.NewTranscriptionService (voice.ConfigFromCore)
+	//             -> NewWhisperCPPTranscriber -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath)
+	//   camera -> camera.NewConfiguredService (camera.ConfigFromCore) -> BuildProvider
+	//             -> NewFFmpegAVFoundationProvider -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath)
+	//
+	// Asking with the same value the live path uses is what stops the mechanic reporting
+	// broken-when-healthy. #381: this check previously read the VOICE path for both, so a
+	// camera-only box (voice disabled) was checked against an empty string and fell back to
+	// PATH-only, reporting ffmpeg missing while the configured camera binary resolved fine.
+	for _, capability := range []struct {
+		name    string
+		enabled bool
+		path    string
+	}{
+		{"voice", d.cfg.Voice.Enabled, voice.ConfigFromCore(*d.cfg).FFmpegPath},
+		{"camera", d.cfg.Camera.Enabled, camera.ConfigFromCore(d.cfg.Camera).FFmpegPath},
+	} {
+		if !capability.enabled {
+			continue
+		}
+		if _, err := mediadevices.ResolveFFmpeg(capability.path); err != nil {
+			report.Proposed = append(report.Proposed, Action{
+				Summary:     fmt.Sprintf("%s capture depends on ffmpeg, and it is not usable on this box: %s", capability.name, err),
+				Remediation: err.Error(),
+			})
+		}
 	}
 }

@@ -144,3 +144,61 @@ func TestCheckFFmpegCapture_ChecksWhenOnlyCameraIsEnabled(t *testing.T) {
 		t.Errorf("FFmpegChecked = false, want true")
 	}
 }
+
+// WHY (#381): a CAMERA-ONLY box must be checked against the CAMERA's configured ffmpeg.
+//
+// This check read voice.ConfigFromCore(cfg).FFmpegPath for both capabilities. With voice disabled
+// that value is empty, so a camera-only instance was asked against PATH only and reported ffmpeg
+// missing while the configured camera binary resolved perfectly well at capture time. The two are
+// separate settings and can name different binaries, so one cannot stand in for the other.
+func TestCheckFFmpegCapture_CameraOnlyUsesTheCameraConfiguredPath(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	configuredFFmpeg := filepath.Join(t.TempDir(), "ffmpeg-camera")
+	if err := os.WriteFile(configuredFFmpeg, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write fake ffmpeg executable: %v", err)
+	}
+
+	cfg := core.DefaultConfig()
+	cfg.Voice.Enabled = false
+	cfg.Camera.Enabled = true
+	cfg.Camera.FFmpegPath = configuredFFmpeg
+	d := capabilityDomain{cfg: &cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkFFmpegCapture(&report, &analysis)
+
+	if len(report.Proposed) != 0 {
+		t.Fatalf("cfg.Camera.FFmpegPath = %q points at a real executable and is not on PATH, want no finding; got %+v",
+			configuredFFmpeg, report.Proposed)
+	}
+	if !analysis.FFmpegChecked {
+		t.Errorf("FFmpegChecked = false, want true")
+	}
+}
+
+// The other direction, so the fix cannot be "stop reporting": a camera-only box whose configured
+// ffmpeg does NOT exist must still be told, and the finding must name the capability that is broken
+// rather than blaming both.
+func TestCheckFFmpegCapture_CameraOnlyStillReportsAnUnusableFFmpeg(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	cfg := core.DefaultConfig()
+	cfg.Voice.Enabled = false
+	cfg.Camera.Enabled = true
+	cfg.Camera.FFmpegPath = filepath.Join(t.TempDir(), "does-not-exist")
+	d := capabilityDomain{cfg: &cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkFFmpegCapture(&report, &analysis)
+
+	if len(report.Proposed) != 1 {
+		t.Fatalf("want exactly one finding for the one broken capability, got %+v", report.Proposed)
+	}
+	if !strings.Contains(report.Proposed[0].Summary, "camera") {
+		t.Errorf("the finding does not name camera as the affected capability: %q", report.Proposed[0].Summary)
+	}
+	if strings.Contains(report.Proposed[0].Summary, "voice") {
+		t.Errorf("the finding blames voice, which is disabled on this box: %q", report.Proposed[0].Summary)
+	}
+}

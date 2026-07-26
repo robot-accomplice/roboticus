@@ -1146,6 +1146,28 @@
       "workstreamId": "run-length-and-continuity",
       "dependsOn": [],
       "summary": "The public repository had no SECURITY.md, so GitHub reported the security policy as Disabled and a reporter had no documented private channel for a project that holds credentials, spends money, executes tools and drives a browser. Private vulnerability reporting was already enabled on the repository, so the policy points at it first with robot@accomplice.ch as the alternative. States supported versions, what to include and what must NEVER be included (keys, seed phrases, tokens), and a scope section naming the surfaces that actually carry risk here: authority and consent (including injection that survives into an autonomous action), the wallet and x402 paths, sandbox and tool execution, secret handling, and the local HTTP API. Deliberately promises no response window rather than publishing one that cannot be kept. GitHub only recognises the policy on the default branch, so the badge flips when this branch merges."
+    },
+    {
+      "id": "botcmd-turn-record",
+      "title": "A bot command leaves the turn record it was already trying to write",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "The bot-command fast path (stage 4b) stored its record BEFORE stage 6 created the turn, so pc.turnID was empty and both writers treat an empty turn id as a reason to give up quietly. The filed issue captured half: the trace landed as a pipeline_traces row with no turn_id, owned by no session, unreachable by deleteSessionCascade and left to age-based pruning while still appearing in the observability trace list. The other half is worse: storeTurnDiagnostics returns early when summary.TurnID is empty, so the summary and every event the path had just recorded were DISCARDED outright, which is the opposite of what the RecordEvent call above it was for. Creating the turn first is the fix rather than skipping the writes, because a bot command IS an answered turn from the operator's side and skipping would have made the row count clean by throwing the evidence away. The turn is created only on the MATCHED branch, since an unmatched command falls through to stage 6 as usual. The branch is extracted to handleBotCommand so the tests drive the real path, and both assert PERSISTED ROWS rather than pc.turnID being set, because a turn id in memory that never reaches storage is exactly the state that looked fine before. Mutation-proved. GitHub #380."
+    },
+    {
+      "id": "camera-ffmpeg-path",
+      "title": "A camera-only box can tell the daemon where ffmpeg is",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "core.CameraConfig had no FFmpegPath, so camera's only ffmpeg override was a CLI-only --ffmpeg-bin flag and camera.NewConfiguredService called BuildProvider with a hardcoded empty path, its comment stating outright that executable paths resolve from PATH. A camera-only box with ffmpeg installed off PATH had no way to tell the daemon. The mechanic compounded it by reading voice.ConfigFromCore(cfg).FFmpegPath for BOTH capabilities: with voice disabled that value is empty, so a camera-only instance was checked against PATH only and reported ffmpeg missing while its configured binary resolved fine at capture time. Adds camera ffmpeg_path mirroring [voice] ffmpeg_path, carries it through ConfigFromCore into BuildProvider, and makes the mechanic ask EACH enabled capability with its own configured path through the same mapping its live capture path uses, naming the affected capability in the finding rather than blaming both. Mutation-proved by dropping the field from the mapping. GitHub #381."
     }
   ],
   "features": [

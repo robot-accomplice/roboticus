@@ -84,6 +84,8 @@ type CameraConfig struct {
 	MaxCaptureBytes int64 `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
 	// DefaultRetention is frame retention policy.
 	DefaultRetention string `json:"default_retention" toml:"default_retention" mapstructure:"default_retention"`
+	// FFmpegPath is ffmpeg binary. (empty resolves from PATH)
+	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
 }
 
 // SkillsConfig holds skill discovery and sandbox settings.

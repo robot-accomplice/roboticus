@@ -41,6 +41,8 @@ type Config struct {
 	RequireConsent   bool
 	MaxCaptureBytes  int64
 	DefaultRetention string
+	// FFmpegPath overrides ffmpeg executable resolution; empty resolves from PATH.
+	FFmpegPath string
 }
 
 type CaptureRequest struct {
