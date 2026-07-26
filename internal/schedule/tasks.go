@@ -186,24 +186,24 @@ type MaintenanceLoopTask struct {
 	// could heal). It is REPORT-ONLY by contract: prompt-first means the heartbeat
 	// must never auto-rewrite the operator's TOML, so this hook only surfaces a
 	// count + short summary the operator can act on by running
-	// `roboticus mechanic config-repair`. Returns "" when nothing is available.
+	// `roboticus mechanic repair`. Returns "" when nothing is available.
 	ConfigRepairsReport func(ctx context.Context) string
 	// WorkspaceDetritusReport reports how many unambiguous workspace-detritus
 	// files the mechanic could quarantine. It is REPORT-ONLY by the same
 	// prompt-first contract: the workspace domain MOVES the operator's files, so
 	// the heartbeat must never act — this hook only surfaces a count the operator
-	// can act on by running `roboticus mechanic workspace`. Returns "" when none.
+	// can act on by running `roboticus mechanic repair`. Returns "" when none.
 	WorkspaceDetritusReport func(ctx context.Context) string
 	// PluginsSkillsReport reports how many dead plugins / stale skills the
 	// mechanic could reconcile. REPORT-ONLY by the same prompt-first contract: the
 	// plugins-skills domain quarantines plugins and disables skills, so the
 	// heartbeat must never act — this hook only surfaces a count the operator can
-	// act on by running `roboticus mechanic plugins-skills`. Returns "" when none.
+	// act on by running `roboticus mechanic repair`. Returns "" when none.
 	PluginsSkillsReport func(ctx context.Context) string
 	// SecurityFindingsReport reports how many security posture findings exist.
 	// REPORT-ONLY by the security domain's hard contract (it NEVER mutates): this
 	// hook only surfaces a count the operator reviews via
-	// `roboticus mechanic security`. Returns "" when none.
+	// `roboticus mechanic check`. Returns "" when none.
 	SecurityFindingsReport func(ctx context.Context) string
 	// AutonomicReport surfaces a self-healing recommendation the mechanic CONCLUDED from
 	// recorded diagnostics (e.g. reduce local_chat_host.ctx_size under sustained memory
@@ -226,7 +226,7 @@ type MaintenanceLoopTask struct {
 	// an undistilled archive backlog, reclaimable husks, and pads whose tags are
 	// unparseable and therefore unqueryable. REPORT-ONLY on the heartbeat by the same
 	// prompt-first contract as the other propose-only domains: the repairs move and
-	// delete rows, so the operator applies them via `roboticus mechanic scratchpad`.
+	// delete rows, so the operator applies them via `roboticus mechanic repair`.
 	// Returns "" when the lifecycle is healthy.
 	ScratchpadReport func(ctx context.Context) string
 	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
@@ -320,7 +320,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
 	// never moves the operator's files, so this only tells the operator detritus
-	// is available to quarantine via `roboticus mechanic workspace`.
+	// is available to quarantine via `roboticus mechanic repair`.
 	var workspaceDetritusMsg string
 	if t.WorkspaceDetritusReport != nil {
 		if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
@@ -330,7 +330,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
 	// quarantines plugins or retires skills; this only tells the operator
-	// reconciliation candidates are available via `roboticus mechanic plugins-skills`.
+	// reconciliation candidates are available via `roboticus mechanic repair`.
 	var pluginsSkillsMsg string
 	if t.PluginsSkillsReport != nil {
 		if summary := t.PluginsSkillsReport(ctx); summary != "" {
@@ -340,7 +340,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only security surfacing: the security domain NEVER mutates, so this
 	// only tells the operator posture findings exist to review via
-	// `roboticus mechanic security`.
+	// `roboticus mechanic check`.
 	var securityMsg string
 	if t.SecurityFindingsReport != nil {
 		if summary := t.SecurityFindingsReport(ctx); summary != "" {
@@ -370,7 +370,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only scratchpad-lifecycle surfacing: the repairs move and delete rows, so the
 	// heartbeat never applies them; this only tells the operator the lifecycle is stuck
-	// (apply via `roboticus mechanic scratchpad`).
+	// (apply via `roboticus mechanic repair`).
 	var scratchpadMsg string
 	if t.ScratchpadReport != nil {
 		if summary := t.ScratchpadReport(ctx); summary != "" {

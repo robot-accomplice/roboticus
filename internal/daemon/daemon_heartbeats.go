@@ -166,19 +166,19 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		HygieneInterval: 24 * time.Hour,
 		// Report-only: surface that the persisted config has invalid values the
 		// mechanic could heal, WITHOUT auto-rewriting (prompt-first). The operator
-		// runs `roboticus mechanic config-repair` to apply the proposal.
+		// runs `roboticus mechanic repair` to apply the proposal.
 		ConfigRepairsReport: d.reportConfigRepairsAvailable,
 		// Report-only: surface that the agent workspace holds unambiguous
 		// detritus the mechanic could quarantine, WITHOUT moving anything
-		// (prompt-first). The operator runs `roboticus mechanic workspace`.
+		// (prompt-first). The operator runs `roboticus mechanic repair`.
 		WorkspaceDetritusReport: d.reportWorkspaceDetritusAvailable,
 		// Report-only: surface dead plugins / stale skills the mechanic could
 		// reconcile, WITHOUT acting (prompt-first). The operator runs
-		// `roboticus mechanic plugins-skills`.
+		// `roboticus mechanic repair`.
 		PluginsSkillsReport: d.reportPluginsSkillsAvailable,
 		// Report-only: surface security posture findings, WITHOUT changing any
 		// security config (the security domain never mutates). The operator runs
-		// `roboticus mechanic security`.
+		// `roboticus mechanic check`.
 		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
 		// Report-only: surface a self-heal the mechanic CONCLUDED from recorded
 		// diagnostics (e.g. a memory-pressure ctx_size reduction), WITHOUT applying it
@@ -192,7 +192,7 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// Report-only: surface stuck scratchpad lifecycle state (orphaned, stranded,
 		// undistilled backlog, reclaimable husks, unqueryable tags), WITHOUT moving or
 		// deleting rows (prompt-first). The operator applies via
-		// `roboticus mechanic scratchpad`.
+		// `roboticus mechanic repair`.
 		ScratchpadReport: d.reportScratchpadAvailable,
 		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
 		// overruns is contending with live turns on a small box, a real degradation.
@@ -266,7 +266,7 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 		Int("count", len(repairs)).
 		Strs("fields", fields).
 		Str("path", d.configPath).
-		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
+		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
 	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
 }
 
@@ -274,7 +274,7 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 // turn_diagnostics and returns a short summary when the mechanic CONCLUDES a self-heal
 // (e.g. a memory-pressure ctx_size reduction). REPORT-ONLY: the autonomic domain rewrites
 // config, so the heartbeat surfaces the recommendation but never applies it (prompt-first);
-// the operator applies via `roboticus mechanic autonomic`. An empty config path / store /
+// the operator applies via `roboticus mechanic repair`. An empty config path / store /
 // config, or a healthy host, returns "".
 func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
@@ -321,7 +321,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_ctx", rec.CurrentCtxSize).
 				Int("proposed_ctx", rec.ProposedCtxSize).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize))
 		case mechanic.ToolSearchReductionRecommendation:
 			log.Warn().
@@ -329,7 +329,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_top_k", rec.CurrentTopK).
 				Int("proposed_top_k", rec.ProposedTopK).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic repair` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
 		case mechanic.CapabilityAnalysis:
 			// A configured external capability that cannot work: an expired grant, an MCP server
@@ -465,7 +465,7 @@ func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	log.Warn().
 		Int("count", count).
 		Str("workspace", root).
-		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic workspace` to quarantine (prompt-first; heartbeat does not move files)")
+		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic repair` to quarantine (prompt-first; heartbeat does not move files)")
 	return fmt.Sprintf("%d", count)
 }
 
@@ -503,16 +503,18 @@ func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
 	}
 	log.Warn().
 		Int("count", count).
-		Msg("plugins_skills: dead plugins or stale skills found; run `roboticus mechanic plugins-skills` to reconcile (prompt-first; heartbeat does not act)")
+		Msg("plugins_skills: dead plugins or stale skills found; run `roboticus mechanic repair` to reconcile (prompt-first; heartbeat does not act)")
 	return fmt.Sprintf("%d", count)
 }
 
 // reportSecurityFindingsAvailable runs the security domain against the daemon's
 // effective config and returns a short count summary when posture findings
-// exist. REPORT-ONLY on the heartbeat by the runner's risk-tiered choke point:
-// the security domain is TierProposeOnly, so with Apply=false it writes NOTHING
-// (it can only repair via an operator-confirmed `roboticus mechanic security`).
-// This only surfaces findings the operator must review. Returns "" when none.
+// exist. REPORT-ONLY on the HEARTBEAT by the runner's risk-tiered choke point: the
+// security domain is TierProposeOnly, so with Apply=false it writes NOTHING here.
+// The domain itself is not report-only - on an operator-confirmed
+// `roboticus mechanic repair` it applies the safe posture repairs (normalize,
+// tighten, enable) through the backup-first config writer, leaving MANUAL findings
+// for review. The heartbeat is the choke point, not the capability. Returns "" when none.
 func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
 	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
 		Domains: []string{mechanic.DomainSecurity},
@@ -537,7 +539,7 @@ func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
 	}
 	log.Warn().
 		Int("count", count).
-		Msg("security_audit: posture findings detected; run `roboticus mechanic security` to review (report-only; the mechanic never changes security config)")
+		Msg("security_audit: posture findings detected; run `roboticus mechanic repair` to review and apply (prompt-first, backup-first; safe posture repairs are applied on your confirmation, findings needing judgement are left for you)")
 	return fmt.Sprintf("%d", count)
 }
 
@@ -561,7 +563,7 @@ func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {
 // unavailable, and the domain still DETECTS the backlog in that case rather than going quiet.
 //
 // REPORT-ONLY: the repairs move and delete rows, so prompt-first forbids the heartbeat from acting
-// (Apply=false is the choke point); the operator applies via `roboticus mechanic scratchpad`.
+// (Apply=false is the choke point); the operator applies via `roboticus mechanic repair`.
 func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
 	if d.store == nil || d.cfg == nil {
 		return ""
@@ -628,7 +630,7 @@ func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
 			Int("reclaimable_husks", analysis.ReclaimableHusks).
 			Int("malformed_tag_pads", analysis.MalformedTagPads).
 			Int("archive_retention_days", analysis.ArchiveRetentionDay).
-			Msg("scratchpad: stuck lifecycle state found; run `roboticus mechanic scratchpad` to repair (prompt-first; the heartbeat does not move or delete rows)")
+			Msg("scratchpad: stuck lifecycle state found; run `roboticus mechanic repair` to repair (prompt-first; the heartbeat does not move or delete rows)")
 		return strings.Join(parts, ",")
 	}
 	return ""

@@ -83,8 +83,8 @@ func migrateLegacyBundledChatModelID(id string) (string, bool) {
 
 // ConfigRepair describes one persisted-config field whose on-disk value is
 // invalid and the value the heal primitives would converge it onto. It is the
-// unit the mechanic config-repairer proposes to the operator (prompt-first) and
-// the unit the apply path rewrites.
+// unit the mechanic config domain proposes to the operator (prompt-first, via
+// `roboticus mechanic repair`) and the unit the apply path rewrites.
 type ConfigRepair struct {
 	// Field is the dotted config path (e.g. "security.threat_caution_ceiling").
 	Field string `json:"field"`
