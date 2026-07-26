@@ -66,15 +66,26 @@ func TestWebReadEvidence_FetcherJSONBodyIsStillSurfaced(t *testing.T) {
 	}
 }
 
-// A browser read that returns real page TEXT is still usable evidence. The fix keys on the shape of
-// the payload, not on the tool being a browser, so a readable summary from the same tool survives.
-func TestWebReadEvidence_BrowserTextSummaryStillSurfaces(t *testing.T) {
-	ctx := webEvidenceContext("browser_read_page", "Page Title: Jobs\nSoftware Architect, Geneva, posted two days ago.")
-	evidence, ok := latestSuccessfulWebReadEvidence(ctx)
-	if !ok {
-		t.Fatal("a browser read returning readable text must still yield evidence")
+// The exact shape that ended a live turn: read_page's TEXT form. It is not JSON, so the first fix
+// (which keyed on a leading brace) let it through, and webReadOutcomeFromEvidence turned it into a
+// FINAL answer - cutting off a run that had already reached a example-target.test results page.
+func TestWebReadEvidence_ReadPageTextDumpNeverBecomesTheAnswer(t *testing.T) {
+	dump := "url: https://www.example-target.test/en/\n" +
+		"title: Search on example-target.test, the leading online listings portal on the Swiss market\n" +
+		"150 interactive elements, most decision-relevant first:\n" +
+		"e20 combobox/text \"Title or keyword\""
+	evidence, ok := latestSuccessfulWebReadEvidence(webEvidenceContext("browser_read_page", dump))
+	if ok && strings.Contains(evidence.Summary, "interactive elements") {
+		t.Errorf("the page dump became the evidence summary and would be returned as the answer: %q", evidence.Summary)
 	}
-	if !strings.Contains(evidence.Summary, "Software Architect") {
-		t.Errorf("readable browser page text must still surface; got %q", evidence.Summary)
+}
+
+// A navigate/click narration ("Clicked ref e23 -> now at ...") is the framework describing its own
+// action, never an answer to the user's question.
+func TestWebReadEvidence_ActionNarrationNeverBecomesTheAnswer(t *testing.T) {
+	narration := "Clicked ref e23 (button \"Search\" at 1036,353) -> now at https://www.example-target.test/en/listings/"
+	evidence, ok := latestSuccessfulWebReadEvidence(webEvidenceContext("browser_navigate", narration))
+	if ok && strings.Contains(evidence.Summary, "Clicked ref") {
+		t.Errorf("action narration became the evidence summary: %q", evidence.Summary)
 	}
 }

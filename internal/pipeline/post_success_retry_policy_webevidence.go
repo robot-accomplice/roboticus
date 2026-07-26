@@ -3,8 +3,6 @@ package pipeline
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/textutil"
@@ -38,23 +36,26 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
-		// A structured browser reader returns its whole result as one line of JSON (an
-		// accessibility tree: url, title, and an elements array of ref/role/tag). That is machine
-		// structure, not something a person reads as an answer, and the line-oriented hygiene
-		// above cannot see it: every filter there names a known TEXT artifact, so a single-line
-		// payload matches none of them. It was surfaced intact as a turn's final answer,
-		// displacing the correct model response (#387).
+		// A structured browser reader narrates the PAGE, never an answer: read_page emits
+		// "url: ... title: ... N interactive elements ... e20 combobox", navigate and click emit
+		// "Clicked ref e23 -> now at ...". The line-oriented hygiene above cannot recognise any of
+		// that, because every filter there names a known TEXT artifact.
 		//
-		// Scoped to these tools deliberately. A fetcher (ghola, http_fetch) returns a response
-		// BODY, and a small JSON body often IS the answer the user asked for - a price, a rate -
-		// which the projector is meant to surface and a test pins.
+		// Keying on the payload's SHAPE was the first attempt and it was wrong: the same reader has
+		// shipped both a JSON envelope and the text form above, so a brace check caught one and let
+		// the other straight through, where it again became a turn's final answer (#387). The tool is
+		// the stable signal; its serialization is not.
 		//
-		// Dropping the summary here leaves NOTHING: parseWebReadEvidence is key/value oriented and
-		// reads no url or title out of a JSON envelope, so this evidence stops qualifying and the
-		// projection declines. That is the repair rather than a shortfall. This path only ever
-		// REPLACES the model's answer, so a projector that refuses to speak leaves the model's own
-		// correct words standing, which is the outcome the user should have had.
-		if isStructuredBrowserReader(evidence.ToolName) && isSerializedPayloadLine(evidence.Summary) {
+		// This is not cosmetic. webReadOutcomeFromEvidence produces a FINAL answer, so a page dump
+		// accepted here ENDS the turn: a run that had searched example-target.test and reached a results page was
+		// cut off and handed back "From <url>: 132 interactive elements". Dropping the summary leaves
+		// only the typed url and title, and where those are absent the projection declines entirely -
+		// which is the repair, because this path only ever REPLACES the model's answer, so refusing to
+		// speak leaves the model's own words and lets the turn continue.
+		//
+		// Fetchers (ghola, http_fetch) are untouched: a small JSON body is often the answer itself
+		// (a price, a rate), which the projector is meant to surface and a test pins.
+		if isStructuredBrowserReader(evidence.ToolName) {
 			evidence.Summary = ""
 		}
 		if webReadEvidenceNeedsValue(ctx) && evidence.Summary == "" {
@@ -285,38 +286,14 @@ func parseWebReadEvidence(output string) webReadEvidence {
 	return evidence
 }
 
-// isSerializedPayloadLine reports whether a candidate evidence line is a machine-serialized
-// structure rather than something a person would read as an answer.
+// isStructuredBrowserReader reports whether a web-read tool's output describes the PAGE rather than
+// saying anything a person would read as an answer.
 //
-// It tests SHAPE, not content: a complete JSON object or array. That is deliberately narrow. Prose
-// that merely mentions a brace ("the config uses {} for an empty object") does not start and end as
-// one, and a bare scalar like `42` is valid JSON but is not bracketed, so genuine evidence still
-// surfaces. Anything caught here is dropped and the scan falls through to the next line; if nothing
-// readable remains the projector returns no summary at all, which fails closed. Delivering nothing
-// is strictly better than delivering protocol markup as the user's answer.
-func isSerializedPayloadLine(line string) bool {
-	// Shape, not validity, and judged from the first MEANINGFUL byte.
-	//
-	// Requiring parseable JSON was the obvious rule and it is wrong here: output reaching this
-	// path is frequently truncated, and the payload that actually shipped as a user's answer
-	// ended mid-token (`..."tag":"but...`), so json.Valid rejected it and the leak survived.
-	// Judging the opening byte after strings.TrimSpace is also not enough: TrimSpace cannot trim
-	// an INVALID UTF-8 byte (it decodes to RuneError, which is not a space), so a single stray
-	// 0xA0 ahead of the brace hid the payload again - found by fuzzing, not by review. Skip
-	// leading whitespace, control and non-decodable bytes, then judge what actually opens the
-	// content: prose a person would read does not begin with a brace or a bracket.
-	for _, r := range line {
-		if r == utf8.RuneError || unicode.IsSpace(r) || unicode.IsControl(r) {
-			continue
-		}
-		return r == '{' || r == '['
-	}
-	return false
-}
-
-// isStructuredBrowserReader reports whether a web-read tool returns a machine-structured envelope
-// rather than page text. The native browser readers share the browser_ prefix and all return the
-// same JSON result shape; a fetcher returns the response body itself.
+// Every browser tool classified OperationWebRead is structural: navigate, read_page, screenshot,
+// snapshot, wait_for, tabs, switch_tab, console_messages, network_requests, get_source. They narrate
+// structure ("url: ... title: ... N interactive elements ... e20 combobox") or the framework's own
+// action ("Clicked ref e23 -> now at ..."). browser_read_text, which returns the page's visible
+// text, is deliberately NOT in that class and so never reaches this path.
 func isStructuredBrowserReader(toolName string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(toolName)), "browser_")
 }
