@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -232,6 +234,7 @@ func (b *daemonBuilder) phasePipeline() {
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
 	warnPopulatedButDisabledSections(b.cfg)
+	warnUnsupportedConfigKeys(b.opts.ConfigPath)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
@@ -504,6 +507,47 @@ func browserActuationLabel(cfg core.BrowserConfig) string {
 	}
 	return "shadow (plan-only: clicks, typing and uploads are STAGED to a receipt and never executed; " +
 		"the operator must set browser.mode to \"autonomous\" to actuate)"
+}
+
+// warnUnsupportedConfigKeys tells the operator, at boot, when their config file contains keys the
+// runtime cannot read.
+//
+// toml.Unmarshal silently drops any key matching no struct field, so a typo, a key removed in an
+// earlier version, or one renamed under a new name looks configured and does nothing. Nothing said
+// so, which is why this exists: on the operator's own prod config the detector immediately found
+// planner.max_normalization_retries (zero occurrences anywhere in source) and skills.network_allowed
+// (#318's removed phantom knob, whose dashboard control still advertises outbound network access for
+// plugin scripts with nothing behind it). A security-adjacent setting reading as configured while
+// having no reader is the worst version of this class.
+//
+// Reads the file rather than inspecting the parsed Config, because by the time Config exists the
+// unknown keys are already gone -- that is the defect. A read failure is SILENT here: boot has
+// already loaded this file successfully, so a failure now is a race or a permissions oddity rather
+// than an operator error, and an advisory about the advisory would be noise.
+//
+// ADVISES and does not restrict, per the same rule as its sibling: it never edits the operator's
+// config. Commenting out or stripping those keys is #324's remaining half and needs a backup, a
+// BOM-free TOML-valid write and a config-load re-check before it can be safe.
+func warnUnsupportedConfigKeys(configPath string) {
+	if strings.TrimSpace(configPath) == "" {
+		return
+	}
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return
+	}
+	keys, err := core.UnsupportedConfigKeys(data)
+	if err != nil || len(keys) == 0 {
+		return
+	}
+	const msg = "the configuration file sets keys this version cannot read, so they have no effect: correct a typo, or remove the key if it belonged to an earlier version"
+	bootAdvisory(fmt.Sprintf("%s %v", msg, keys), func() {
+		log.Warn().
+			Strs("unsupported_keys", keys).
+			Int("count", len(keys)).
+			Str("config", configPath).
+			Msg(msg)
+	})
 }
 
 // warnPopulatedButDisabledSections tells the operator, at boot, when they have configured a subsystem
