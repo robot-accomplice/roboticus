@@ -2293,7 +2293,8 @@
       "section": "Agent interoperability",
       "dateAdded": "2026-07-25T12:00:00Z",
       "evidence": [
-        "Operator roadmap request 2026-07-25, targeted at v1.8.0."
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0.",
+        "Tracked as GitHub issue #395."
       ]
     },
     {
@@ -2306,7 +2307,8 @@
       "section": "Architecture",
       "dateAdded": "2026-07-25T12:00:00Z",
       "evidence": [
-        "Operator roadmap request 2026-07-25, targeted at v1.8.0."
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0.",
+        "Tracked as GitHub issue #396."
       ]
     }
   ]
