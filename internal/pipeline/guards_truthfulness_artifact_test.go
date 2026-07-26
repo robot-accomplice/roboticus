@@ -263,17 +263,17 @@ func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *te
 
 func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
-	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
-		WithResolvedPath("/Users/jmachen/.roboticus/workspace/Vault/Jonathan Machen - Public Dossier.md")
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jordan Kessler - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/operator/.roboticus/workspace/Vault/Jordan Kessler - Public Dossier.md")
 	ctx := &GuardContext{
-		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
+		DestinationRoot: "/Users/operator/Desktop/My Vault",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
 		},
 	}
-	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md.", ctx)
 	if result.Passed {
 		t.Fatal("expected artifact claim outside requested destination to be rejected")
 	}
@@ -284,17 +284,17 @@ func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestinat
 
 func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
-	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
-		WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jordan Kessler - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md")
 	ctx := &GuardContext{
-		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
+		DestinationRoot: "/Users/operator/Desktop/My Vault",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
 		},
 	}
-	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("artifact write evidence under requested destination should pass, got reason: %s", result.Reason)
 	}
@@ -306,7 +306,7 @@ func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPat
 		WithResolvedPath("/tmp/roboticus-workspace/tmp/acme-interview-prep-soak.md")
 	ctx := &GuardContext{
 		UserPrompt:      "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
-		DestinationRoot: "/users/jmachen/code",
+		DestinationRoot: "/users/operator/code",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "write_file", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
@@ -321,7 +321,7 @@ func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPat
 func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Inspect /Users/jmachen/Desktop/My Vault/Duncan and report the top-level entries.",
+		UserPrompt: "Inspect /Users/operator/Desktop/My Vault/Duncan and report the top-level entries.",
 		Intents:    []string{"question"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "../../Desktop/My Vault/Duncan/Content\n../../Desktop/My Vault/Duncan/Research\n../../Desktop/My Vault/Duncan/inbox.md"},
@@ -339,7 +339,7 @@ func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEn
 func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Inspect /Users/jmachen/Desktop/My Vault/Duncan and report the top-level entries.",
+		UserPrompt: "Inspect /Users/operator/Desktop/My Vault/Duncan and report the top-level entries.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "../../Desktop/My Vault/Duncan/Content\n../../Desktop/My Vault/Duncan/Research\n../../Desktop/My Vault/Duncan/inbox.md"},
@@ -354,7 +354,7 @@ func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testi
 func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		UserPrompt: "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing and report two filenames you actually observed there.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "soak-suite-audit.md (28127 bytes)\nsoak-test-design.md (26330 bytes)"},
@@ -372,13 +372,13 @@ func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *te
 func TestExecutionTruthGuard_AllowsFilenameRequestWithSizeAdornedEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		UserPrompt: "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing and report two filenames you actually observed there.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)"},
 		},
 	}
-	result := g.CheckWithContext("I observed `abc-contract-soak.md` and `soak-test-design.md` in `/Users/jmachen/code/roboticus/docs/testing`.", ctx)
+	result := g.CheckWithContext("I observed `abc-contract-soak.md` and `soak-test-design.md` in `/Users/operator/code/roboticus/docs/testing`.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected normalized filename evidence to pass, got reason: %s", result.Reason)
 	}
@@ -387,13 +387,13 @@ func TestExecutionTruthGuard_AllowsFilenameRequestWithSizeAdornedEvidence(t *tes
 func TestExecutionTruthGuard_AllowsInspectionCountWithAggregateAndMethod(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		UserPrompt: "Count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "a.md\nb.md\nc.md"},
 		},
 	}
-	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/jmachen/code/roboticus/docs.", ctx)
+	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/operator/code/roboticus/docs.", ctx)
 	if !result.Passed {
 		t.Fatalf("count-and-method inspection answer should pass without listing arbitrary filenames, got reason: %s", result.Reason)
 	}

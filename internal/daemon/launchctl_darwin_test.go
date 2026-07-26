@@ -11,13 +11,13 @@ import (
 )
 
 func TestServiceInstallConfig_MacOSUserLaunchAgentPlist(t *testing.T) {
-	cfg := snapshotServiceConfig(ServiceInstallConfig(nil, "/Users/jmachen/.roboticus/roboticus.toml"))
+	cfg := snapshotServiceConfig(ServiceInstallConfig(nil, "/Users/operator/.roboticus/roboticus.toml"))
 	plist, err := renderMacOSLaunchAgentPlist(
 		cfg.Name,
-		append([]string{"/Users/jmachen/.local/bin/roboticus"}, cfg.Arguments...),
-		map[string]string{"HOME": "/Users/jmachen", "PATH": "/opt/homebrew/bin:/usr/bin"},
-		"/Users/jmachen/.roboticus/logs/launchd.out.log",
-		"/Users/jmachen/.roboticus/logs/launchd.err.log",
+		append([]string{"/Users/operator/.local/bin/roboticus"}, cfg.Arguments...),
+		map[string]string{"HOME": "/Users/operator", "PATH": "/opt/homebrew/bin:/usr/bin"},
+		"/Users/operator/.roboticus/logs/launchd.out.log",
+		"/Users/operator/.roboticus/logs/launchd.err.log",
 	)
 	if err != nil {
 		t.Fatalf("renderMacOSLaunchAgentPlist: %v", err)
@@ -25,15 +25,15 @@ func TestServiceInstallConfig_MacOSUserLaunchAgentPlist(t *testing.T) {
 	for _, want := range []string{
 		"<key>Label</key>",
 		"<string>roboticus</string>",
-		"<string>/Users/jmachen/.local/bin/roboticus</string>",
+		"<string>/Users/operator/.local/bin/roboticus</string>",
 		"<string>serve</string>",
 		"<string>--config</string>",
-		"<string>/Users/jmachen/.roboticus/roboticus.toml</string>",
+		"<string>/Users/operator/.roboticus/roboticus.toml</string>",
 		"<key>EnvironmentVariables</key>",
 		"<key>HOME</key>",
-		"<string>/Users/jmachen</string>",
+		"<string>/Users/operator</string>",
 		"<key>StandardOutPath</key>",
-		"<string>/Users/jmachen/.roboticus/logs/launchd.out.log</string>",
+		"<string>/Users/operator/.roboticus/logs/launchd.out.log</string>",
 	} {
 		if !strings.Contains(plist, want) {
 			t.Fatalf("plist missing %q:\n%s", want, plist)

@@ -113,7 +113,7 @@ var topicShiftExemplars = []string{
 var topicContinuationExemplars = []string{
 	"no, I meant the one in Switzerland",
 	"actually, it's spelled M-E-Y-R-I-N",
-	"you misheard me, the city is Meyrin, not Mayran",
+	"you misheard me, the city is Springfield, not Mayran",
 	"what about tomorrow?",
 	"and in fahrenheit?",
 	"show me the sources you used for that",

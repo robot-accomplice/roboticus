@@ -83,12 +83,12 @@ func TestToolPruningQuery_AppendsSourceArtifactHints(t *testing.T) {
 func TestToolPruningQuery_UsesCurrentTurnExecutionContext(t *testing.T) {
 	sess := session.New("s1", "agent1", "Bot")
 	sess.AddUserMessage("give me the whole dataset")
-	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Springfield weather and Geneva to Dubai flight disruption data using live web evidence")
 
 	got := toolPruningQuery(sess)
 	for _, want := range []string{
 		"give me the whole dataset",
-		"check Meyrin weather",
+		"check Springfield weather",
 		"Geneva to Dubai flight disruption",
 		"live web evidence",
 	} {

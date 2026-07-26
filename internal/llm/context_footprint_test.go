@@ -82,7 +82,7 @@ func TestRequestContextFootprint_SplitsSystemPromptSections(t *testing.T) {
 				"### Skill 2 clean-architecture",
 				"",
 				"## Runtime Context",
-				"The current workspace is /Users/jmachen/code/roboticus.",
+				"The current workspace is /Users/operator/code/roboticus.",
 				"",
 				"## Inspection Target",
 				"Review architecture documents against implementation files.",

@@ -16,21 +16,21 @@ import (
 // (ABORT AD-8). The keystore is where the operator stores identity facts; this is the chokepoint that
 // keeps them out of durable storage.
 func TestRecordToolExecution_RedactsRegisteredPII(t *testing.T) {
-	agenttools.RegisterSecretValues([]string{"Jonathan Machen"})
+	agenttools.RegisterSecretValues([]string{"Jordan Kessler"})
 	t.Cleanup(func() { agenttools.RegisterSecretValues(nil) }) // reset the shared scrub registry
 	rec := &recordingToolCallRecorder{}
 	l := &Loop{recorder: rec}
 	l.recordToolExecution(context.Background(), ToolExecutionRecord{
 		ToolCallID: "c1",
 		ToolName:   "browser_type",
-		Input:      `{"selector":"#name","text":"Jonathan Machen"}`,
+		Input:      `{"selector":"#name","text":"Jordan Kessler"}`,
 		Status:     "ok",
 	})
 	if len(rec.records) != 1 {
 		t.Fatalf("records = %d, want 1", len(rec.records))
 	}
 	got := rec.records[0].Input
-	if strings.Contains(got, "Jonathan Machen") {
+	if strings.Contains(got, "Jordan Kessler") {
 		t.Fatalf("registered operator PII persisted verbatim to durable storage: %q", got)
 	}
 	if !strings.Contains(got, "[REDACTED:operator-secret]") {

@@ -280,7 +280,7 @@ func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing
 
 	session := NewSession("sess-open-code-evidence", "agent-1", "TestBot")
 	session.AddUserMessage("review the architecture documentation and compare it directly with the code")
-	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/ARCHITECTURE.md", "# architecture")
+	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/roboticus/ARCHITECTURE.md", "# architecture")
 	session.AddToolResultWithMetadata("call-doc", "read_file", "# architecture", docProof.Metadata(), false)
 	session.AddSystemMessage("Your previous response was rejected by the task_deferral guard: architecture review finalized without code-side comparison evidence.")
 

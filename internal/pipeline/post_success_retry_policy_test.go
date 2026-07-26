@@ -87,8 +87,8 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "soak-test-design.md\nsoak-suite-audit.md\nrelease-procedure.md"},
 		},
@@ -106,7 +106,7 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing
 	for _, want := range []string{
 		"soak-test-design.md",
 		"soak-suite-audit.md",
-		"/Users/jmachen/code/roboticus/docs/testing",
+		"/Users/operator/code/roboticus/docs/testing",
 	} {
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)
@@ -157,7 +157,7 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 
 	for _, output := range []string{
 		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
-		"Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\nHTTP 200 200 OK\nContent-Type: text/html; charset=UTF-8\nContent-Length: 0",
+		"Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\nHTTP 200 200 OK\nContent-Type: text/html; charset=UTF-8\nContent-Length: 0",
 		"https://apis.google.com: HTTP/1.1 200 OK",
 		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
 		"HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin-allow-popups\nReport-To: {\"group\":\"g\"}\nNel: {\"report_to\":\"g\"}",
@@ -253,7 +253,7 @@ func TestFirstWebEvidenceSummaryLine_RejectsHTMLComment(t *testing.T) {
 	// Live Telegram regression: a page whose first content line is an HTML comment
 	// shipped "Source evidence from <url>: <!-- For non-Retina ... -->". An HTML
 	// comment is not content and must never become evidence summary.
-	out := "Source URL: https://www.meteoswiss.admin.ch/local-forecasts/meyrin/1217.html\n" +
+	out := "Source URL: https://www.meteoswiss.admin.ch/local-forecasts/springfield/1217.html\n" +
 		"<!-- For non-Retina (@1x display) iPhone, iPod Touch, and Android devices: -->"
 	if got := firstWebEvidenceSummaryLine(out); got != "" {
 		t.Fatalf("an HTML comment must not become evidence summary, got %q", got)
@@ -324,11 +324,11 @@ func TestExecutionTruthGuard_AllowsResolvedRouteAnswerGroundedInBrowserEvidence(
 		ToolResults: []ToolResultEntry{{
 			ToolName: "browser_navigate",
 			Output: "### Page\n" +
-				"- Page URL: https://www.google.com/maps/dir/Meyrin/Gex/Les+Rousses/Saint-Cergue/Meyrin\n" +
-				"- Page Title: Av. de Mategnin 71, 1217 Meyrin nach Av. de Mategnin 71, 1217 Meyrin - Google Maps\n",
+				"- Page URL: https://www.google.com/maps/dir/Springfield/Gex/Les+Rousses/Saint-Cergue/Springfield\n" +
+				"- Page Title: Av. de Mategnin 71, 1217 Springfield nach Av. de Mategnin 71, 1217 Springfield - Google Maps\n",
 		}},
 	}
-	content := "That looks like a solid Jura motorcycle loop: Meyrin to Gex, up toward Les Rousses, across Saint-Cergue, then back to Meyrin. I would check same-day weather and daylight before leaving."
+	content := "That looks like a solid Jura motorcycle loop: Springfield to Gex, up toward Les Rousses, across Saint-Cergue, then back to Springfield. I would check same-day weather and daylight before leaving."
 
 	result := (&ExecutionTruthGuard{}).CheckWithContext(content, ctx)
 	if !result.Passed || result.Retry {

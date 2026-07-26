@@ -157,7 +157,7 @@ func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
 		},
 		{
 			name: "project http fetch empty body",
-			out: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+			out: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\n" +
 				"HTTP 200 200 OK\n" +
 				"Content-Type: text/html; charset=UTF-8\n" +
 				"Content-Length: 0",
@@ -165,7 +165,7 @@ func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
 		},
 		{
 			name: "value bearing weather",
-			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
+			out:  "URL: https://wttr.in/Springfield\nOvercast +21°C wind 10km/h",
 			want: false,
 		},
 		{
@@ -407,7 +407,7 @@ func TestToolOutputLacksReadableContent_RejectsNoExtractEcho(t *testing.T) {
 	if !ToolOutputLacksReadableContent(noExtract) {
 		t.Fatal("a no-extract payload (no prose body) must be treated as lacking readable content")
 	}
-	prose := "The page reports 817 solution architect roles, including Platform Example Term at Kanadevia Inova AG in Zurich."
+	prose := "The page reports 817 widget engineer roles, including Platform Systems Engineer at Example Industrial AG in Springfield."
 	if ToolOutputLacksReadableContent(prose) {
 		t.Fatalf("real synthesized prose must NOT be treated as unreadable: %q", prose)
 	}

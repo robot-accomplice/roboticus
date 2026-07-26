@@ -56,7 +56,7 @@ func TestBrowserType_OrdinaryLiteralsAreNotRefusedAsMisuse(t *testing.T) {
 	tctx := &Context{Workspace: t.TempDir()}
 
 	for _, literal := range []string{
-		"Jonathan",
+		"Jordan",
 		"Senior Software Engineer",
 		"my identity is important", // mentions "identity" but is not a reference
 	} {

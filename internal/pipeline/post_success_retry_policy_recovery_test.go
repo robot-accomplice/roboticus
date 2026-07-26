@@ -120,12 +120,12 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEviden
 
 func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:             "What is the current weather in Meyrin?",
+		UserPrompt:             "What is the current weather in Springfield?",
 		Intents:                []string{"current_events"},
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 		ToolResults: []ToolResultEntry{{
 			ToolName: "http_fetch",
-			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\n" +
 				"HTTP 200 200 OK\n" +
 				"Content-Type: text/html; charset=UTF-8\n" +
 				"Content-Length: 0",
@@ -139,8 +139,8 @@ func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEv
 
 func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
 		},
@@ -150,7 +150,7 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 	if !ok {
 		t.Fatal("expected inspection listing projection")
 	}
-	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/jmachen/code/roboticus/docs/testing"} {
+	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/operator/code/roboticus/docs/testing"} {
 		if !strings.Contains(projected, want) {
 			t.Fatalf("projected outcome %q missing %q", projected, want)
 		}

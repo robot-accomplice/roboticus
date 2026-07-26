@@ -279,8 +279,8 @@ func TestVerifyResponse_IgnoresNonContentDirectivesInCoverage(t *testing.T) {
 	}{
 		{
 			name:     "brevity",
-			subgoals: []string{"what is the current weather in Meyrin", "keep it brief"},
-			content:  "The current weather in Meyrin is sunny, 22°C.",
+			subgoals: []string{"what is the current weather in Springfield", "keep it brief"},
+			content:  "The current weather in Springfield is sunny, 22°C.",
 		},
 		{
 			name:     "tool_routing",
@@ -289,8 +289,8 @@ func TestVerifyResponse_IgnoresNonContentDirectivesInCoverage(t *testing.T) {
 		},
 		{
 			name:     "conditional_external_evidence",
-			subgoals: []string{"give the current weather in Zurich", "use current external evidence if available; if the source is unavailable, say the concrete blocker instead of guessing"},
-			content:  "The weather in Zurich right now is clear, 23°C.",
+			subgoals: []string{"give the current weather in Springfield", "use current external evidence if available; if the source is unavailable, say the concrete blocker instead of guessing"},
+			content:  "The weather in Springfield right now is clear, 23°C.",
 		},
 		{
 			name:     "method_not_from_memory",

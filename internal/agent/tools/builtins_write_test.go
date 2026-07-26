@@ -283,15 +283,15 @@ func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPath(t *testing.T) {
 		AllowedPaths: []string{explicitVault},
 	}
 
-	result, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"People/Jonathan Machen","content":"# Public Dossier"}`, explicitVault), tctx)
+	result, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"People/Jordan Kessler","content":"# Public Dossier"}`, explicitVault), tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(configuredVault, "People", "Jonathan Machen.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(configuredVault, "People", "Jordan Kessler.md")); !os.IsNotExist(err) {
 		t.Fatalf("configured vault should not receive explicit destination write, stat err=%v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	data, err := os.ReadFile(filepath.Join(explicitVault, "People", "Jordan Kessler.md"))
 	if err != nil {
 		t.Fatalf("read explicit vault note: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPath(t *testing.T) {
 	if !ok {
 		t.Fatal("expected artifact proof metadata")
 	}
-	wantResolved, err := filepath.EvalSymlinks(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(explicitVault, "People", "Jordan Kessler.md"))
 	if err != nil {
 		t.Fatalf("eval explicit path: %v", err)
 	}
@@ -346,15 +346,15 @@ func TestObsidianWriteTool_UsesResolvedDestinationRootBeforeConfiguredVault(t *t
 		AllowedPaths:    []string{destinationVault},
 	}
 
-	_, err := tool.Execute(context.Background(), `{"path":"Jonathan Machen - Public Footprint","content":"# Public Footprint"}`, tctx)
+	_, err := tool.Execute(context.Background(), `{"path":"Jordan Kessler - Public Footprint","content":"# Public Footprint"}`, tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(configuredVault, "Jonathan Machen - Public Footprint.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(configuredVault, "Jordan Kessler - Public Footprint.md")); !os.IsNotExist(err) {
 		t.Fatalf("configured vault should not receive active destination write, stat err=%v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(destinationVault, "Jonathan Machen - Public Footprint.md"))
+	data, err := os.ReadFile(filepath.Join(destinationVault, "Jordan Kessler - Public Footprint.md"))
 	if err != nil {
 		t.Fatalf("read destination note: %v", err)
 	}

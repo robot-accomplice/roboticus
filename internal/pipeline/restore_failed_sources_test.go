@@ -26,7 +26,7 @@ func TestLoadSessionRestoresRecentPermanentlyFailedWebSources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const deadURL = "https://www.meteoswiss.admin.ch/meyrin.html"
+	const deadURL = "https://www.meteoswiss.admin.ch/springfield.html"
 	insert := func(id, tool, input, output, status string) {
 		t.Helper()
 		if _, err := store.ExecContext(ctx,

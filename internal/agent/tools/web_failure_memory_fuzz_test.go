@@ -9,7 +9,7 @@ import (
 // remembers permanently-failed web sources by their WebSourceFingerprint, so if
 // trivial URL mutations produced different fingerprints the model could evade
 // suppression and re-loop on a dead source every turn (the MeteoSwiss
-// meyrin.html failure mode). This soak asserts the normalization invariants hold
+// springfield.html failure mode). This soak asserts the normalization invariants hold
 // across arbitrary inputs, not just the curated example URLs:
 //
 //   - idempotence: fingerprinting an already-normalized source is a no-op;
@@ -21,10 +21,10 @@ import (
 // asserted here).
 func FuzzWebSourceFingerprint(f *testing.F) {
 	for _, seed := range []string{
-		"https://www.meteoswiss.admin.ch/meyrin.html",
+		"https://www.meteoswiss.admin.ch/springfield.html",
 		"http://example.com/a/b?q=1",
 		"https://host/path/",
-		"meyrin weather forecast",
+		"springfield weather forecast",
 		"https://x/y#already-has-fragment",
 	} {
 		f.Add(seed)

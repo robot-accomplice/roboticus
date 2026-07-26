@@ -118,13 +118,13 @@ func TestBuildSystemPrompt_RuntimeMetadataBlock(t *testing.T) {
 func TestBuildSystemPrompt_InspectionTargetSummary(t *testing.T) {
 	cfg := PromptConfig{
 		AgentName:        "Bot",
-		InspectionTarget: "This turn is a filesystem inspection request. Resolved target path: /Users/jmachen/Desktop/My Vault. Inspect this target directly with list_directory before answering.",
+		InspectionTarget: "This turn is a filesystem inspection request. Resolved target path: /Users/operator/Desktop/My Vault. Inspect this target directly with list_directory before answering.",
 	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Inspection Target") {
 		t.Fatal("prompt should include inspection target block")
 	}
-	if !strings.Contains(prompt, "/Users/jmachen/Desktop/My Vault") {
+	if !strings.Contains(prompt, "/Users/operator/Desktop/My Vault") {
 		t.Fatal("prompt should include resolved inspection target path")
 	}
 }
@@ -133,13 +133,13 @@ func TestBuildSystemPrompt_DestinationTargetSummary(t *testing.T) {
 	cfg := PromptConfig{
 		AgentName:         "Bot",
 		ToolNames:         []string{"write_file", "get_runtime_context"},
-		DestinationTarget: "This turn requests authoring into the allowlisted destination root /Users/jmachen/Desktop/My Vault. This path is writable. Because it is not the configured default Obsidian vault, use write_file with an absolute path under this root.",
+		DestinationTarget: "This turn requests authoring into the allowlisted destination root /Users/operator/Desktop/My Vault. This path is writable. Because it is not the configured default Obsidian vault, use write_file with an absolute path under this root.",
 	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Destination Target") {
 		t.Fatal("prompt should include destination target block")
 	}
-	if !strings.Contains(prompt, "/Users/jmachen/Desktop/My Vault") {
+	if !strings.Contains(prompt, "/Users/operator/Desktop/My Vault") {
 		t.Fatal("prompt should include resolved destination path")
 	}
 	if !strings.Contains(prompt, "`write_file` and `edit_file` may target") {
@@ -152,8 +152,8 @@ func TestBuildSystemPrompt_FocusedAnalysisAuthoringContract(t *testing.T) {
 		AgentName:         "Bot",
 		ToolProfile:       "focused_analysis_authoring",
 		ToolNames:         []string{"inventory_projects", "bash", "write_file", "list_directory"},
-		InspectionTarget:  "Resolved target path: /Users/jmachen/code",
-		DestinationTarget: "Resolved destination root: /Users/jmachen/Desktop/My Vault",
+		InspectionTarget:  "Resolved target path: /Users/operator/code",
+		DestinationTarget: "Resolved destination root: /Users/operator/Desktop/My Vault",
 	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Analysis + Authoring Contract") {
@@ -180,7 +180,7 @@ func TestBuildSystemPrompt_FocusedSourceCodeContract(t *testing.T) {
 	cfg := PromptConfig{
 		AgentName:        "Bot",
 		ToolProfile:      "focused_source_code",
-		InspectionTarget: "This turn requests source-backed code work in the current repository root /Users/jmachen/code/roboticus-v1.0.8-verifier.",
+		InspectionTarget: "This turn requests source-backed code work in the current repository root /Users/operator/code/roboticus-v1.0.8-verifier.",
 	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Source-Backed Code Contract") {

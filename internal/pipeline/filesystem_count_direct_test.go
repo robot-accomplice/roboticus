@@ -11,7 +11,7 @@ import (
 // TestPipeline_FilesystemCountDirect_MissingTargetDegradesNotFiveHundred is the RED
 // reproduction for the compression_history_filesystem_count soak 500 (strixfeind,
 // local-14B behavioral battery). The scenario prompt hardcodes an absolute path
-// (/Users/jmachen/code/roboticus/docs) that does not exist on the Linux soak box, so
+// (/Users/operator/code/roboticus/docs) that does not exist on the Linux soak box, so
 // the direct filesystem-count fast-path resolved/walked a missing, out-of-sandbox
 // target and returned a raw error — which pipeline_run.go propagates terminally
 // (return out, err, true), surfacing to the caller as an HTTP 500.

@@ -371,7 +371,7 @@ func TestScoreToolUseGroundsOnLedgerSuccessNotChatKeywords(t *testing.T) {
 // only ev.ToolOutput differs between the two grades.
 func TestScoreToolUse_SoftCapsAnswerThatIgnoresToolOutput(t *testing.T) {
 	prompt := ExercisePrompt{
-		Prompt:          "How many solution architect jobs are open in Zurich?",
+		Prompt:          "How many widget engineer roles are open in Springfield?",
 		Intent:          IntentToolUse,
 		Complexity:      ComplexitySimple,
 		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},

@@ -4,12 +4,12 @@
 
 ### Observed State
 
-- Installed binary path: `/Users/jmachen/.local/bin/roboticus`
+- Installed binary path: `/Users/operator/.local/bin/roboticus`
 - Installed binary reported `roboticus dev`
-- Config path existed: `/Users/jmachen/.roboticus/roboticus.toml`
-- Provider config existed: `/Users/jmachen/.roboticus/providers.toml`
-- Skills directory existed: `/Users/jmachen/.roboticus/skills`
-- Updater state file existed: `/Users/jmachen/.roboticus/update_state.json`
+- Config path existed: `/Users/operator/.roboticus/roboticus.toml`
+- Provider config existed: `/Users/operator/.roboticus/providers.toml`
+- Skills directory existed: `/Users/operator/.roboticus/skills`
+- Updater state file existed: `/Users/operator/.roboticus/update_state.json`
 - Existing updater state was incomplete/stale for the current install and needed reconciliation, not bootstrap-from-zero treatment
 
 ### User-Visible Failure
@@ -86,15 +86,15 @@ but v1.0.8 must keep the repair actions deterministic and bounded.
 ## Local Remediation Performed
 
 1. Verified local install state:
-   - binary at `/Users/jmachen/.local/bin/roboticus`
+   - binary at `/Users/operator/.local/bin/roboticus`
    - config present
    - provider config present
    - updater state file present at `update_state.json`
    - stored updater metadata did not fully describe the current install
 2. Replaced the installed binary with the current source build:
-   - `go build -o /Users/jmachen/.local/bin/roboticus .`
+   - `go build -o /Users/operator/.local/bin/roboticus .`
 3. Verified the installed binary still runs:
-   - `/Users/jmachen/.local/bin/roboticus version`
+   - `/Users/operator/.local/bin/roboticus version`
 4. Added orchestration + reconciliation regression coverage so the default upgrade path cannot fail this way again.
 
 ## Regression Coverage Added

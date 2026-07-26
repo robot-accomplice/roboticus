@@ -61,10 +61,10 @@ func TestMemoryIndex_DisclosesDistilledProvenanceToTheModel(t *testing.T) {
 // skip it, at which point it stops working for the lines that need it -- the marker defeats itself.
 func TestMemoryIndex_AssertedContentCarriesNoDisclosure(t *testing.T) {
 	store, ctx := provenanceIndexStore(t)
-	seedIndexedSemantic(t, store, ctx, "sem-1", "operator-timezone", "the operator is in Zurich", "asserted")
+	seedIndexedSemantic(t, store, ctx, "sem-1", "operator-timezone", "the operator is in Springfield", "asserted")
 
 	index := BuildMemoryIndex(ctx, store, 10)
-	if !strings.Contains(index, "the operator is in Zurich") {
+	if !strings.Contains(index, "the operator is in Springfield") {
 		t.Fatalf("the entry is missing from the index:\n%s", index)
 	}
 	if strings.Contains(index, "may contain text the agent read on a page") {

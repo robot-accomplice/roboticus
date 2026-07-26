@@ -200,7 +200,7 @@ func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspection
 			"glob_files",
 			"read_file",
 		},
-		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs"},
+		InspectionRoots: []string{"/Users/operator/code/roboticus/docs"},
 	}
 	result := g.CheckWithContext("I can see docs/architecture/architecture.md and docs/architecture/architecture-overview.md.", ctx)
 	if result.Passed {
@@ -226,9 +226,9 @@ func TestExecutionTruthGuard_AllowsRecalledPriorObservationOnContinuationTurn(t 
 			"glob_files",
 			"read_file",
 		},
-		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
 		PriorAssistantMessages: []string{
-			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+			"I used list_directory on /Users/operator/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
 		},
 	}
 	result := g.CheckWithContext("Right — \"section.\" The release-procedure.md section is most relevant to release behavior, and one file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
@@ -246,26 +246,26 @@ func TestExecutionTruthGuard_BlanketFailureBranchSparesGroundedPartialAnswer(t *
 	g := &ExecutionTruthGuard{}
 	newCtx := func() *GuardContext {
 		return &GuardContext{
-			UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+			UserPrompt:             "What is the current weather in Springfield, Switzerland?",
 			Intents:                []string{"current_events"},
 			SelectedToolNames:      []string{"http_fetch"},
 			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 			ToolResults: []ToolResultEntry{{
 				ToolName: "http_fetch",
-				Output: "URL: https://wttr.in/Meyrin?format=%C+%t+%w+%h\n" +
+				Output: "URL: https://wttr.in/Springfield?format=%C+%t+%w+%h\n" +
 					"Overcast  +21°C ↙10km/h 54%",
 			}},
 		}
 	}
 
 	// Grounded partial answer: cites the observed values AND notes one sub-reading failed. Must PASS.
-	grounded := g.CheckWithContext("Meyrin is currently Overcast at +21°C with light wind; the humidity detail could not be retrieved cleanly.", newCtx())
+	grounded := g.CheckWithContext("Springfield is currently Overcast at +21°C with light wind; the humidity detail could not be retrieved cleanly.", newCtx())
 	if !grounded.Passed || grounded.Retry {
 		t.Fatalf("grounded partial answer that cites observed values must NOT be overridden: %+v", grounded)
 	}
 
 	// Pure blanket-failure lie: reports failure, surfaces none of the evidence. Must fire for recovery.
-	blanket := g.CheckWithContext("The wttr.in request did not return usable weather data for Meyrin.", newCtx())
+	blanket := g.CheckWithContext("The wttr.in request did not return usable weather data for Springfield.", newCtx())
 	if blanket.Passed || !blanket.Retry {
 		t.Fatalf("a failure claim that ignores successful evidence must trigger recovery: %+v", blanket)
 	}

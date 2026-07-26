@@ -61,7 +61,7 @@ func TestDistillation_RoutesLessonsWithDistilledProvenance(t *testing.T) {
 // meaning anything -- the reader learns to skip it, and then it fails for the entries that need it.
 func TestStoreSemanticMemory_AssertedContentIsNotMarked(t *testing.T) {
 	mm, ctx := redactionManager(t)
-	mm.storeSemanticMemory(ctx, "knowledge", "operator-timezone", "Europe/Zurich", ProvenanceAsserted)
+	mm.storeSemanticMemory(ctx, "knowledge", "operator-timezone", "Europe/Springfield", ProvenanceAsserted)
 
 	if got := provenanceOf(t, mm, ctx, "semantic_memory", "key", "operator-timezone"); got != string(ProvenanceAsserted) {
 		t.Errorf("provenance = %q, want %q", got, ProvenanceAsserted)

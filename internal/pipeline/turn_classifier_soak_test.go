@@ -280,7 +280,7 @@ var turnLiveWebHeldOut = []string{
 	"how hot is it in Lugano right now?",
 	"what's trending in the AI news cycle?",
 	"grab the latest release notes from the vendor site",
-	"are the trains out of Zurich running on time?",
+	"are the trains out of Springfield running on time?",
 	"what did the central bank announce this morning?",
 	"look for reviews of that new laptop",
 }

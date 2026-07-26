@@ -20,7 +20,7 @@ import (
 // browser_set_file_input already refuses a non-file-input; typing had no such check. The tool the
 // agent leaned on most was the one that could not verify its target.
 func TestCdpTypeScript_RefusesNonTypeableTargets(t *testing.T) {
-	js := cdpTypeScript(&BrowserAction{Ref: "e10", Text: "Jonathan"})
+	js := cdpTypeScript(&BrowserAction{Ref: "e10", Text: "Jordan"})
 
 	for _, want := range []string{
 		"tagName", // it must look at what the element IS

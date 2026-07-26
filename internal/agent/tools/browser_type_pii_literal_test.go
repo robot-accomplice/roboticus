@@ -44,7 +44,7 @@ func (p *piiIdentity) MatchesIdentity(literal string) (string, bool) {
 // with -- never a value.
 func TestBrowserType_RefusesTheOperatorsIdentityValueAsLiteralText(t *testing.T) {
 	id := &piiIdentity{vals: map[string]string{
-		"identity.full_name":     "Jonathan Machen",
+		"identity.full_name":     "Jordan Kessler",
 		"identity.email":         "jon@example.com",
 		"identity.date_of_birth": "21.02.1974",
 	}}
@@ -52,11 +52,11 @@ func TestBrowserType_RefusesTheOperatorsIdentityValueAsLiteralText(t *testing.T)
 	tool := &BrowserTypeTool{}
 
 	for _, tc := range []struct{ literal, wantRef string }{
-		{"Jonathan Machen", "identity.full_name"},
+		{"Jordan Kessler", "identity.full_name"},
 		{"jon@example.com", "identity.email"},
 		{"21.02.1974", "identity.date_of_birth"},
-		{"  Jonathan Machen  ", "identity.full_name"}, // whitespace must not defeat it
-		{"JONATHAN MACHEN", "identity.full_name"},     // nor case
+		{"  Jordan Kessler  ", "identity.full_name"}, // whitespace must not defeat it
+		{"JORDAN KESSLER", "identity.full_name"},     // nor case
 	} {
 		res, err := tool.Execute(context.Background(), `{"ref":"e1","text":"`+tc.literal+`"}`, tctx)
 		if err != nil {
@@ -72,7 +72,7 @@ func TestBrowserType_RefusesTheOperatorsIdentityValueAsLiteralText(t *testing.T)
 		}
 		// The refusal must NEVER echo the value back -- that would leak it into the trail it is
 		// protecting, and the recorded tool_call is exactly where a reviewer looks.
-		if strings.Contains(res.Output, "Jonathan Machen") || strings.Contains(res.Output, "jon@example.com") {
+		if strings.Contains(res.Output, "Jordan Kessler") || strings.Contains(res.Output, "jon@example.com") {
 			t.Errorf("%q: the refusal ECHOED the operator's value: %q", tc.literal, res.Output)
 		}
 	}
@@ -81,15 +81,15 @@ func TestBrowserType_RefusesTheOperatorsIdentityValueAsLiteralText(t *testing.T)
 // Parity: ordinary page-derived text must still type. The guard keys on an EXACT match with a stored
 // identity value, so a job title, an employer, a search term are untouched.
 func TestBrowserType_OrdinaryTextIsNotRefusedAsPII(t *testing.T) {
-	id := &piiIdentity{vals: map[string]string{"identity.full_name": "Jonathan Machen"}}
+	id := &piiIdentity{vals: map[string]string{"identity.full_name": "Jordan Kessler"}}
 	tctx := &Context{Workspace: t.TempDir(), Identity: id}
 	tool := &BrowserTypeTool{}
 
 	for _, literal := range []string{
-		"Example Term",
+		"Systems Engineer",
 		"Example Vendor AG",
-		"Jonathan",        // a PART of the name is not the name: substring matching would refuse half the web
-		"Machen Jonathan", // reordered is not an exact match
+		"Jordan",         // a PART of the name is not the name: substring matching would refuse half the web
+		"Kessler Jordan", // reordered is not an exact match
 	} {
 		res, err := tool.Execute(context.Background(), `{"ref":"e1","text":"`+literal+`"}`, tctx)
 		if err != nil {

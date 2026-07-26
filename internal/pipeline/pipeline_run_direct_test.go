@@ -169,13 +169,13 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 
 func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {
 	sess := NewSession("sess-arch-root", "test", "Test")
-	sess.SetInspectionTargetRoots([]string{"/Users/jmachen/code/roboticus/docs"})
+	sess.SetInspectionTargetRoots([]string{"/Users/operator/code/roboticus/docs"})
 
-	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/jmachen/code/roboticus")
+	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/operator/code/roboticus")
 	if !ok {
 		t.Fatal("expected direct architecture docs intent")
 	}
-	if intent.Root != "/Users/jmachen/code/roboticus/docs" || !intent.DocsOnly {
+	if intent.Root != "/Users/operator/code/roboticus/docs" || !intent.DocsOnly {
 		t.Fatalf("intent = %+v", intent)
 	}
 }

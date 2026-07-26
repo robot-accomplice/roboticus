@@ -6,7 +6,7 @@
       "title": "Embedder-dependent guards + weak-model-floor (real embedder; phi4-mini floor; SKIP=FAIL)",
       "argv": [
         "bash",
-        "/Users/jmachen/code/roboticus/scripts/run-embedder-soak.sh"
+        "/Users/operator/code/roboticus/scripts/run-embedder-soak.sh"
       ],
       "exit_code": 0,
       "passed": true,
@@ -19,7 +19,7 @@
       "title": "Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
       "argv": [
         "bash",
-        "/Users/jmachen/code/roboticus/scripts/run-local-sidecar-soak.sh"
+        "/Users/operator/code/roboticus/scripts/run-local-sidecar-soak.sh"
       ],
       "exit_code": 0,
       "passed": true,
@@ -32,7 +32,7 @@
       "title": "Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
       "argv": [
         "python3",
-        "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py"
+        "/Users/operator/code/roboticus/scripts/run-agent-behavior-soak.py"
       ],
       "exit_code": 0,
       "passed": true,
@@ -45,7 +45,7 @@
       "title": "Adversarial regression over tier:live registry cases (DeepSeek)",
       "argv": [
         "python3",
-        "/Users/jmachen/code/roboticus/scripts/run-adversarial-soak.py"
+        "/Users/operator/code/roboticus/scripts/run-adversarial-soak.py"
       ],
       "exit_code": 0,
       "passed": true,
@@ -58,7 +58,7 @@
       "title": "Memory grounding / recall behavior (DeepSeek)",
       "argv": [
         "python3",
-        "/Users/jmachen/code/roboticus/scripts/run-memory-grounding-soak.py"
+        "/Users/operator/code/roboticus/scripts/run-memory-grounding-soak.py"
       ],
       "exit_code": 0,
       "passed": true,
@@ -71,7 +71,7 @@
       "title": "Prompt-compression behavior under load (DeepSeek)",
       "argv": [
         "python3",
-        "/Users/jmachen/code/roboticus/scripts/run-prompt-compression-soak.py"
+        "/Users/operator/code/roboticus/scripts/run-prompt-compression-soak.py"
       ],
       "exit_code": 0,
       "passed": true,
@@ -84,7 +84,7 @@
       "title": "Deterministic soak loop + bounded native fuzz on security-critical inputs",
       "argv": [
         "bash",
-        "/Users/jmachen/code/roboticus/scripts/run-soak-fuzz.sh"
+        "/Users/operator/code/roboticus/scripts/run-soak-fuzz.sh"
       ],
       "exit_code": 0,
       "passed": true,
@@ -97,7 +97,7 @@
       "title": "Answer-fidelity inverse soak (correct-answer survival through persist/guard/finalize/compaction; deterministic, no model; SKIP=FAIL)",
       "argv": [
         "bash",
-        "/Users/jmachen/code/roboticus/scripts/run-answer-fidelity-soak.sh"
+        "/Users/operator/code/roboticus/scripts/run-answer-fidelity-soak.sh"
       ],
       "exit_code": 0,
       "passed": true,
@@ -110,7 +110,7 @@
       "title": "Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; DeepSeek)",
       "argv": [
         "python3",
-        "/Users/jmachen/code/roboticus/scripts/run-answer-fidelity-live-soak.py"
+        "/Users/operator/code/roboticus/scripts/run-answer-fidelity-live-soak.py"
       ],
       "exit_code": 0,
       "passed": true,

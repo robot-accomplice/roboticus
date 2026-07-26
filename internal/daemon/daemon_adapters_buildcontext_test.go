@@ -103,7 +103,7 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 
 func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
-	sess.AddUserMessage("Use current external evidence to check the weather in Meyrin.")
+	sess.AddUserMessage("Use current external evidence to check the weather in Springfield.")
 	sess.SetRequiredActionEvidence([]string{string(tools.OperationWebRead)})
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{

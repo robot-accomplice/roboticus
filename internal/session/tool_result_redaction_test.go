@@ -66,14 +66,14 @@ func TestAddToolResult_ErrorResultsAreScrubbedAsWell(t *testing.T) {
 // calls redact.Credentials and not redact.RedactSecrets; identity scrubbing belongs on the
 // untrusted-remote input path (the browser tools), not on everything that enters context.
 func TestAddToolResult_DoesNotScrubOperatorIdentity(t *testing.T) {
-	redact.RegisterIdentityValues([]string{"Zurich"})
+	redact.RegisterIdentityValues([]string{"Springfield"})
 	t.Cleanup(func() { redact.RegisterIdentityValues(nil) })
 
 	s := &Session{}
-	s.AddToolResult("call-1", "file_read", "Address on file: Zurich", false)
+	s.AddToolResult("call-1", "file_read", "Address on file: Springfield", false)
 
 	msgs := s.Messages()
-	if !strings.Contains(msgs[len(msgs)-1].Content, "Zurich") {
+	if !strings.Contains(msgs[len(msgs)-1].Content, "Springfield") {
 		t.Errorf("the operator's own document came back redacted: %q", msgs[len(msgs)-1].Content)
 	}
 }

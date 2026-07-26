@@ -74,16 +74,16 @@ func TestSemanticMemorySink_ScrubsCredentialsBeforePermanentWrite(t *testing.T) 
 // The other half of the contract, and the reason the sinks call Credentials rather than RedactSecrets.
 //
 // RedactSecrets also scrubs the operator's IDENTITY values, which is right for content arriving from
-// an untrusted page and catastrophic for the agent's own memory: "the operator lives in Zurich" would
+// an untrusted page and catastrophic for the agent's own memory: "the operator lives in Springfield" would
 // come back as "[REDACTED] lives in [REDACTED]". That is not a safer memory, it is a destroyed one,
 // and it overrides the operator's autonomy over where their own data lives. If someone later
 // "hardens" these sinks to RedactSecrets, this test is what says no.
 func TestMemorySinks_DoNotScrubOperatorIdentity(t *testing.T) {
-	redact.RegisterIdentityValues([]string{"Zurich"})
+	redact.RegisterIdentityValues([]string{"Springfield"})
 	t.Cleanup(func() { redact.RegisterIdentityValues(nil) })
 
 	mm, ctx := redactionManager(t)
-	const fact = "the operator lives in Zurich"
+	const fact = "the operator lives in Springfield"
 
 	if _, err := mm.WriteScratchpad(ctx, "s1", "t1", fact, nil); err != nil {
 		t.Fatalf("write: %v", err)
@@ -92,7 +92,7 @@ func TestMemorySinks_DoNotScrubOperatorIdentity(t *testing.T) {
 	if err != nil || len(pads) != 1 {
 		t.Fatalf("read: %v (%d pads)", err, len(pads))
 	}
-	if !strings.Contains(pads[0].Content, "Zurich") {
+	if !strings.Contains(pads[0].Content, "Springfield") {
 		t.Errorf("scratchpad sink scrubbed the operator's own fact: %q", pads[0].Content)
 	}
 
@@ -102,7 +102,7 @@ func TestMemorySinks_DoNotScrubOperatorIdentity(t *testing.T) {
 		`SELECT value FROM semantic_memory WHERE category='knowledge' AND key='home'`).Scan(&got); err != nil {
 		t.Fatalf("read back: %v", err)
 	}
-	if !strings.Contains(got, "Zurich") {
+	if !strings.Contains(got, "Springfield") {
 		t.Errorf("semantic memory scrubbed the operator's own fact: %q", got)
 	}
 }

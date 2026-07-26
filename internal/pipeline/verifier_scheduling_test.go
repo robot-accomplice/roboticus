@@ -341,9 +341,9 @@ func TestVerifyResponse_AllowsCodeFolderInspectionListingWithInspectionEvidence(
 		UserPrompt:       "What are the ten most recently updated projects in my code folder?",
 		Intent:           "task",
 		PlannedAction:    "execute_directly",
-		InspectionProofs: []agenttools.InspectionProof{agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 10)},
+		InspectionProofs: []agenttools.InspectionProof{agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10)},
 		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "claude/\nroboticus/\nroboticus-site/\n", Inspection: func() *agenttools.InspectionProof {
-			p := agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 3)
+			p := agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 3)
 			return &p
 		}()}},
 	}

@@ -26,7 +26,7 @@ func sessionWithToolResults(outputs ...string) *Session {
 // answer behind the operator's own document text - the readable item at the front laundering the machine
 // payload behind it. The user received their document followed by JSON as the agent's reply.
 func TestFinalizeContent_NeverJoinsASerializedPayload(t *testing.T) {
-	readable := "Jonathan Keith Machen, Chief Technology Officer and Senior Example Term, Meyrin."
+	readable := "Jordan Blake Kessler, Chief Technology Officer and Senior Systems Engineer, Springfield."
 	payloads := map[string]string{
 		"browser_tabs envelope": `{"tabs":[{"index":0,"url":"https://www.example-target.test/en/listings/","title":"18 Example Term listings in Geneva","current":true}]}`,
 		"read_page envelope":    `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","elements":[{"ref":"e0"}]}}}`,

@@ -264,15 +264,15 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 		Executor:      exec,
 		Guards:        DefaultGuardChain(),
 		BGWorker:      testutil.BGWorker(t, 4),
-		Workspace:     "/Users/jmachen/.roboticus/workspace",
-		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault"},
-		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+		Workspace:     "/Users/operator/.roboticus/workspace",
+		AllowedPaths:  []string{"/Users/operator/Desktop/My Vault"},
+		ObsidianVault: "/Users/operator/Desktop/My Vault",
 	})
 	cfg := PresetAPI()
 
 	outcome, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
-		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
 	})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)

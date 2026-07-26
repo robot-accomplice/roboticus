@@ -54,11 +54,11 @@ func TestRecallTool_StaysSilentOnAnAssertedRow(t *testing.T) {
 
 	mustExec(t, store, `INSERT INTO semantic_memory (id, category, key, value, provenance)
 		VALUES (?, 'operator', 'home_city', ?, ?)`,
-		db.NewID(), "the operator lives in Zurich", string(memory.ProvenanceAsserted))
+		db.NewID(), "the operator lives in Springfield", string(memory.ProvenanceAsserted))
 
-	out := renderMemoryResults("Zurich", searchMemories(ctx, store, "Zurich", 10))
+	out := renderMemoryResults("Springfield", searchMemories(ctx, store, "Springfield", 10))
 
-	if !strings.Contains(out, "Zurich") {
+	if !strings.Contains(out, "Springfield") {
 		t.Fatalf("setup: the row must be found; got:\n%s", out)
 	}
 	if strings.Contains(out, "[recorded from") {

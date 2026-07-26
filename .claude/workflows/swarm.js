@@ -110,7 +110,7 @@ let producedCommits = []
 if (!reviewOnly) {
   phase('Implement')
   const impl = await agent(
-    `You are the SINGLE WRITER in a swarm. Implement this task in the git repo at /Users/jmachen/code/roboticus (branch swarm/roboticus-v170/work), working ONLY there.
+    `You are the SINGLE WRITER in a swarm. Implement this task in the git repo at /Users/operator/code/roboticus (branch swarm/roboticus-v170/work), working ONLY there.
 
 TASK:
 ${task}
@@ -228,7 +228,7 @@ Failure scenario: ${f.failureScenario || '(none given)'}`,
     `${i + 1}. [${f.severity}] ${f.file}${f.line ? ':' + f.line : ''} (${f.tally})\n   ${f.claim}\n   evidence: ${f.evidence}\n   scenario: ${f.failureScenario || '(none)'}`,
   ).join('\n')
   const fix = await agent(
-    `You are the SINGLE WRITER. Fix these consensus findings in /Users/jmachen/code/roboticus (branch swarm/roboticus-v170/work). They were confirmed by an adversarial vote, so they are real; fix the CAUSE, not the symptom.
+    `You are the SINGLE WRITER. Fix these consensus findings in /Users/operator/code/roboticus (branch swarm/roboticus-v170/work). They were confirmed by an adversarial vote, so they are real; fix the CAUSE, not the symptom.
 
 FINDINGS TO FIX:
 ${brief}

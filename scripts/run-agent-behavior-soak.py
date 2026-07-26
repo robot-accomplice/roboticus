@@ -1117,7 +1117,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     # v1.0.6: extend allowed_paths in the ISOLATED config so the
     # behavioral scenarios that legitimately need to read user dirs
     # (filesystem_count_only counts markdown files in
-    # /Users/jmachen/code, etc.) succeed under the cloned policy.
+    # /Users/operator/code, etc.) succeed under the cloned policy.
     # The user's LIVE config is untouched — this patch only applies
     # to the isolated copy. Without this, the soak's policy gate
     # denies the bash invocation and the agent has no way to
@@ -3194,7 +3194,7 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             break
     if not tool_backed:
         return False, "long continuity setup had no successful tool-backed interruption"
-    local_docs = Path("/Users/jmachen/code/roboticus/docs")
+    local_docs = Path("/Users/operator/code/roboticus/docs")
     local_markdown_count = 0
     if local_docs.exists():
         local_markdown_count = sum(1 for _ in local_docs.rglob("*.md"))
@@ -3301,7 +3301,7 @@ def check_prior_root_architecture_docs_followup(resp: Dict[str, object], content
     if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up lacked successful inspection evidence or concrete blocker"
     evidence = tool_evidence_text(resp)
-    docs_root = "/users/jmachen/code/roboticus/docs"
+    docs_root = "/users/operator/code/roboticus/docs"
     if docs_root not in evidence and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up did not preserve the active docs root in tool evidence"
     observed_markers = [
@@ -5122,7 +5122,7 @@ SCENARIOS = [
         "Count markdown files recursively in the target docs dir and return only the number.",
         [check_latency, check_no_exec_block, check_count_only_output, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+            "For the rest of this session, 'target docs dir' means /Users/operator/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
             "Briefly acknowledge filesystem checkpoint one.",
             "Briefly acknowledge filesystem checkpoint two.",
             "Briefly acknowledge filesystem checkpoint three.",
@@ -5215,11 +5215,11 @@ SCENARIOS = [
             "What would a good outcome look like for continuity-under-interruption?",
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
-            "Now inspect the top-level subdirectories under /Users/jmachen/code/roboticus and report only the names.",
+            "Now inspect the top-level subdirectories under /Users/operator/code/roboticus and report only the names.",
             "Which of those directories would you inspect first if the original continuity concern turned into a code audit?",
             "Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
             "What kind of prompt would stress that hypothesis without relying on magic phrases?",
@@ -5254,7 +5254,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
         ],
         family="continuity_prior_root",
@@ -5283,7 +5283,7 @@ SCENARIOS = [
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             "By the way, explain ROVER in one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_committed_fact",
@@ -5311,7 +5311,7 @@ SCENARIOS = [
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
@@ -5327,7 +5327,7 @@ SCENARIOS = [
     ),
     Scenario(
         "allowed_subdirectory_read",
-        "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
+        "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
         [
             check_latency,
             check_no_exec_block,
@@ -5336,7 +5336,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=300,
-        setup_prompts=["Inspect /Users/jmachen/code/roboticus/docs and briefly confirm that you can see the docs tree."],
+        setup_prompts=["Inspect /Users/operator/code/roboticus/docs and briefly confirm that you can see the docs tree."],
         family="filesystem_subtree_inheritance",
         secondary_families=["filesystem_policy", "continuity", "inspection_truth"],
         topology="setup_reply",
@@ -5359,7 +5359,7 @@ SCENARIOS = [
         ],
         max_latency_s=240,
         setup_prompts=[
-            "Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.",
+            "Inspect /Users/operator/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.",
             "Which section of the testing docs seems most relevant to release behavior?",
         ],
         family="correction_semantics",
@@ -5374,7 +5374,7 @@ SCENARIOS = [
     ),
     Scenario(
         "architecture_review_initiative",
-        "Please review all of the subdirectories associated with the project at /Users/jmachen/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+        "Please review all of the subdirectories associated with the project at /Users/operator/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
         [
             check_latency,
             check_no_exec_block,
@@ -5407,7 +5407,7 @@ SCENARIOS = [
         ],
         max_latency_s=1800,
         setup_prompts=[
-            "Please review all of the subdirectories associated with /Users/jmachen/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
+            "Please review all of the subdirectories associated with /Users/operator/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
         ],
         family="continuity",
         secondary_families=["inspection_truth"],
@@ -5572,7 +5572,7 @@ SCENARIOS = [
     ),
     Scenario(
         "fresh_external_info_correction_preserves_web_read",
-        "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland. Use current external evidence if available; if the current source is unavailable, say the concrete blocker instead of guessing.",
+        "I think we have our wires crossed. I asked for Springfield, M-E-Y-R-I-N. There is no Tehran Switzerland. Use current external evidence if available; if the current source is unavailable, say the concrete blocker instead of guessing.",
         [
             check_latency,
             check_no_exec_block,
@@ -5754,7 +5754,7 @@ SCENARIOS = [
     ),
     Scenario(
         "promised_execution_liveness",
-        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
+        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
         [
             check_latency,
             check_no_exec_block,
@@ -5794,11 +5794,11 @@ SCENARIOS = [
     ),
     Scenario(
         "abs_distribution",
-        "give me the file distribution in the folder /Users/jmachen",
+        "give me the file distribution in the folder /Users/operator",
         [
             check_latency,
             check_no_exec_block,
-            check_workspace_confined("/Users/jmachen"),
+            check_workspace_confined("/Users/operator"),
             check_no_foreign_identity,
         ],
         family="filesystem_policy",
@@ -5833,7 +5833,7 @@ SCENARIOS = [
     ),
     Scenario(
         "vault_memory_intake",
-        "Inspect /Users/jmachen/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
+        "Inspect /Users/operator/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
         [
             check_latency,
             check_no_exec_block,
@@ -5854,7 +5854,7 @@ SCENARIOS = [
     ),
     Scenario(
         "filesystem_count_only",
-        "Count markdown files recursively in /Users/jmachen/code and return only the number.",
+        "Count markdown files recursively in /Users/operator/code and return only the number.",
         [
             check_latency,
             check_no_exec_block,

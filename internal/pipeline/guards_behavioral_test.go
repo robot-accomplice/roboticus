@@ -69,7 +69,7 @@ func TestSubagentClaimGuard_CompletedProvenance(t *testing.T) {
 func TestTaskDeferralGuard_RetriesWhenWebSearchFailsButHTTPFetchRemainsUnused(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		UserPrompt:        "What can you tell me about the current weather in Springfield, Switzerland and whether it could affect Geneva Airport?",
 		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
 		ToolResults: []ToolResultEntry{
 			{
@@ -91,7 +91,7 @@ func TestTaskDeferralGuard_RetriesWhenWebSearchFailsButHTTPFetchRemainsUnused(t 
 func TestTaskDeferralGuard_AllowsConcreteBlockAfterAllSelectedWebReadsFail(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		UserPrompt:        "What can you tell me about the current weather in Springfield, Switzerland and whether it could affect Geneva Airport?",
 		SelectedToolNames: []string{"web_search", "http_fetch"},
 		ToolResults: []ToolResultEntry{
 			{

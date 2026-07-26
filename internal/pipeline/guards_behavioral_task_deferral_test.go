@@ -42,7 +42,7 @@ func TestTaskDeferralGuard_GroundedCapabilityDenialIsNotDeferral(t *testing.T) {
 func TestTaskDeferralGuard_RequiredWebReadEvidenceDoesNotNeedSelectedToolSurface(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:             "What is the current weather in Meyrin?",
+		UserPrompt:             "What is the current weather in Springfield?",
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 	}
 
@@ -98,16 +98,16 @@ func TestTaskDeferralGuard_AllowsRecalledPriorInspectionObservation(t *testing.T
 		// in-session inspection as an action-bearing turn lacking fresh evidence.
 		// Otherwise it routes to the (non-deterministic) grounding judge, which
 		// upheld the rejection and exhausted retries into a panic.
-		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed in /Users/operator/code/roboticus/docs/testing.",
 		Intents:    []string{"task"},
 		SelectedToolNames: []string{
 			"list_directory", "glob_files", "read_file",
 		},
 		PriorAssistantMessages: []string{
-			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+			"I used list_directory on /Users/operator/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
 		},
 	}
-	result := g.CheckWithContext("One file I observed in /Users/jmachen/code/roboticus/docs/testing is release-procedure.md, the most relevant section to release behavior.", ctx)
+	result := g.CheckWithContext("One file I observed in /Users/operator/code/roboticus/docs/testing is release-procedure.md, the most relevant section to release behavior.", ctx)
 	if !result.Passed {
 		t.Fatalf("recall of a prior in-session inspection must not be flagged as task deferral, got reason %q", result.Reason)
 	}
@@ -119,7 +119,7 @@ func TestTaskDeferralGuard_FlagsFirstTurnObservationClaimWithoutEvidence(t *test
 		// No prior in-session context: claiming an observation with no tool call
 		// and no prior assistant turns is an unevidenced action-bearing finalize;
 		// the recall exemption must NOT apply, so it stays flagged.
-		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		UserPrompt: "Name one docs/testing file you observed in /Users/operator/code/roboticus/docs/testing.",
 		Intents:    []string{"task"},
 		SelectedToolNames: []string{
 			"list_directory", "glob_files", "read_file",

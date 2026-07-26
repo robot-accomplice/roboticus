@@ -18,7 +18,7 @@ func TestToolWorkLedger_TellsTheAgentWhatItAlreadyDid(t *testing.T) {
 	ledger := buildToolWorkLedger([]db.ToolWorkRow{
 		{ToolName: "browser_navigate", Input: `{"url":"https://example-target.test/listings/12345"}`, Status: "success"},
 		{ToolName: "browser_click", Input: `{"ref":"e12"}`, Status: "success"},
-		{ToolName: "browser_type", Input: `{"ref":"e19","text":"Jonathan"}`, Status: "success"},
+		{ToolName: "browser_type", Input: `{"ref":"e19","text":"Jordan"}`, Status: "success"},
 	})
 
 	if !strings.Contains(ledger, "Do NOT repeat") {
@@ -139,7 +139,7 @@ func TestLoadSession_RestoresPriorToolWorkFromTheDurableRecord(t *testing.T) {
 	// tool_calls rows record that; nothing lands in session_messages.
 	for i, tc := range []struct{ name, input string }{
 		{"browser_navigate", `{"url":"https://example-target.test/listings/98765"}`},
-		{"browser_type", `{"ref":"e19","text":"Jonathan"}`},
+		{"browser_type", `{"ref":"e19","text":"Jordan"}`},
 	} {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO tool_calls (id, turn_id, tool_name, input, status, created_at)
@@ -162,7 +162,7 @@ func TestLoadSession_RestoresPriorToolWorkFromTheDurableRecord(t *testing.T) {
 	if !strings.Contains(ledger, "example-target.test/listings/98765") || !strings.Contains(ledger, "browser_type") {
 		t.Errorf("ledger must name the real prior actions, got:\n%s", ledger)
 	}
-	if strings.Contains(ledger, "Jonathan") {
+	if strings.Contains(ledger, "Jordan") {
 		t.Errorf("typed values must never reach the rebuilt prompt, got:\n%s", ledger)
 	}
 }

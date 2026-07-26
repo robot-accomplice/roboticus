@@ -220,7 +220,7 @@ func TestLoop_ThinkMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T)
 	})
 
 	session := NewSession("sess-think-missing-web-proof", "agent-1", "TestBot")
-	session.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	session.AddUserMessage("What is the current weather in Springfield, Switzerland?")
 	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
 	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
 
@@ -260,7 +260,7 @@ func TestLoop_ReflectMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.
 	})
 
 	session := NewSession("sess-reflect-missing-web-proof", "agent-1", "TestBot")
-	session.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	session.AddUserMessage("What is the current weather in Springfield, Switzerland?")
 	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
 	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
 

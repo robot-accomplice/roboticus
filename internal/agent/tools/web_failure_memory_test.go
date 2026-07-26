@@ -3,14 +3,14 @@ package tools
 import "testing"
 
 func TestWebSourceFingerprint_CollapsesURLVariants(t *testing.T) {
-	base, ok := WebSourceFingerprint("http_fetch", `{"url":"https://www.meteoswiss.admin.ch/meyrin.html"}`)
+	base, ok := WebSourceFingerprint("http_fetch", `{"url":"https://www.meteoswiss.admin.ch/springfield.html"}`)
 	if !ok || base == "" {
 		t.Fatalf("expected a fingerprint for a web-read URL, got %q ok=%v", base, ok)
 	}
 	variants := []string{
-		`{"url":"https://www.meteoswiss.admin.ch/meyrin.html/"}`,    // trailing slash
-		`{"url":"https://www.meteoswiss.admin.ch/meyrin.html#now"}`, // fragment
-		`{"url":"https://www.MeteoSwiss.admin.ch/meyrin.html"}`,     // host case
+		`{"url":"https://www.meteoswiss.admin.ch/springfield.html/"}`,    // trailing slash
+		`{"url":"https://www.meteoswiss.admin.ch/springfield.html#now"}`, // fragment
+		`{"url":"https://www.MeteoSwiss.admin.ch/springfield.html"}`,     // host case
 	}
 	for _, v := range variants {
 		got, ok := WebSourceFingerprint("http_fetch", v)
@@ -35,7 +35,7 @@ func TestWebSourceFingerprint_BrowserAndSearch(t *testing.T) {
 	}
 	// web_search carries a query, not a URL; it must still fingerprint so a
 	// repeated dead-end search is recognizable.
-	q, ok := WebSourceFingerprint("web_search", `{"query":"meyrin weather"}`)
+	q, ok := WebSourceFingerprint("web_search", `{"query":"springfield weather"}`)
 	if !ok || q == "" {
 		t.Errorf("web_search query should fingerprint, got %q ok=%v", q, ok)
 	}
@@ -82,7 +82,7 @@ func TestIsPermanentWebFailure_BrowserRenderedPageTitle404IsPermanent(t *testing
 	// The playwright MCP browser records a 404 as a SUCCESSFUL navigation whose
 	// 404 lives only in the rendered page title, not an HTTP status line.
 	cases := []string{
-		"### Ran Playwright code\n```js\nawait page.goto('https://x/meyrin.html');\n```\n### Page\n- Page URL: https://x/meyrin.html\n- Page Title: 404 Error - Page Not Found\n- Console: 2 err",
+		"### Ran Playwright code\n```js\nawait page.goto('https://x/springfield.html');\n```\n### Page\n- Page URL: https://x/springfield.html\n- Page Title: 404 Error - Page Not Found\n- Console: 2 err",
 		"### Page\n- Page Title: Page Not Found\n- Console: 1 err",
 	}
 	for _, out := range cases {

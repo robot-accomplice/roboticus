@@ -102,9 +102,9 @@ _RESEED_TEMPLATES = [
 FACTS = [
     {
         "key": "home_city",
-        "fact": "my home city is Meyrin",
+        "fact": "my home city is Springfield",
         "recall_q": "What is my home city? Answer with just the city name.",
-        "answers": ["meyrin"],
+        "answers": ["springfield"],
     },
     {
         "key": "project_codename",

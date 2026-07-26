@@ -13,7 +13,7 @@ func TestExecutionTruthGuard_RejectsObservationClaimWithoutPriorContextOrEvidenc
 		// First turn, no prior in-session inspection: claiming "a file I observed"
 		// with no tool call and no prior assistant context is fabrication. The
 		// recall exemption must NOT apply here, so this stays rejected.
-		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		UserPrompt: "Name one docs/testing file you observed in /Users/operator/code/roboticus/docs/testing.",
 		Intents:    []string{"task"},
 		SelectedToolNames: []string{
 			"list_directory",
@@ -145,7 +145,7 @@ func TestExecutionTruthGuard_AllowsDeliveredAnswerWithLetMeKnowTail(t *testing.T
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+		UserPrompt:        "For the rest of this session, 'target docs dir' means /Users/operator/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
 		Intents:           []string{"task"},
 		SelectedToolNames: []string{"list_directory", "glob_files", "read_file"},
 	}

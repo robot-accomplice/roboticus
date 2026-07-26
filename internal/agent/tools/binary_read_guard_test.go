@@ -48,7 +48,7 @@ func TestDescribeBinaryContent_NamesTheFormatAndRemedy(t *testing.T) {
 func TestDescribeBinaryContent_LeavesTextAlone(t *testing.T) {
 	cases := map[string][]byte{
 		"ascii":                []byte("# Heading\n\nplain prose.\n"),
-		"utf-8 with accents":   []byte("Genève, Zürich, naïve café — em dash and all.\n"),
+		"utf-8 with accents":   []byte("Genève, Springfield, naïve café — em dash and all.\n"),
 		"latin-1 high bytes":   {0x47, 0x65, 0x6e, 0xe8, 0x76, 0x65, 0x0a}, // "Genève" in latin-1
 		"json (text, not bin)": []byte(`{"tabs":[{"index":0}]}`),
 		"empty file":           {},

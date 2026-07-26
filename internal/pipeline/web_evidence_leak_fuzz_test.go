@@ -13,7 +13,7 @@ import "testing"
 func FuzzWebEvidenceSummaryLineNeverLeaksMarkup(f *testing.F) {
 	for _, seed := range []string{
 		"Source URL: https://x/y\n<!DOCTYPE html><html><body>Hello world</body></html>",
-		"<!-- For non-Retina displays -->\nThe forecast for Meyrin is 18C and sunny.",
+		"<!-- For non-Retina displays -->\nThe forecast for Springfield is 18C and sunny.",
 		"foo bar <!-- unterminated comment with no close", // exercises residual-markup path
 		"<!doctype", // bare doctype, no closing >
 		"Title: Homepage\n<p>Partly cloudy, high of 21°C</p>",

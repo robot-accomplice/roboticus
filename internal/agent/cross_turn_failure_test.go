@@ -11,15 +11,15 @@ import (
 func TestPriorFailedSourceCount_MatchesNormalizedWebSource(t *testing.T) {
 	session := NewSession("s", "a", "Bot")
 	session.SetPriorFailedSources(map[string]int{
-		"https://www.meteoswiss.admin.ch/meyrin.html": 2,
+		"https://www.meteoswiss.admin.ch/springfield.html": 2,
 	})
 
 	// A trailing-slash variant of the same URL must resolve to the same count.
-	if got := priorFailedSourceCount(session, "http_fetch", `{"url":"https://www.meteoswiss.admin.ch/meyrin.html/"}`); got != 2 {
+	if got := priorFailedSourceCount(session, "http_fetch", `{"url":"https://www.meteoswiss.admin.ch/springfield.html/"}`); got != 2 {
 		t.Errorf("normalized web source count = %d, want 2", got)
 	}
 	// A different URL has no prior failures.
-	if got := priorFailedSourceCount(session, "http_fetch", `{"url":"https://www.meteoswiss.admin.ch/meyrin/1217.html"}`); got != 0 {
+	if got := priorFailedSourceCount(session, "http_fetch", `{"url":"https://www.meteoswiss.admin.ch/springfield/1217.html"}`); got != 0 {
 		t.Errorf("unrelated URL count = %d, want 0", got)
 	}
 	// A non-web tool never carries a web-source count.
@@ -39,7 +39,7 @@ func TestPriorFailedSourceCount_NoPriorState(t *testing.T) {
 // suppressed on its first re-attempt this turn — the per-turn ReAct loop is
 // otherwise blind to cross-turn repeats.
 func TestLoop_SuppressesCrossTurnFailedWebSource(t *testing.T) {
-	const url = "https://www.meteoswiss.admin.ch/meyrin.html"
+	const url = "https://www.meteoswiss.admin.ch/springfield.html"
 	webCall := llm.ToolCall{
 		ID:   "call-1",
 		Type: "function",

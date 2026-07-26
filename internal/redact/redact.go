@@ -137,7 +137,7 @@ var secretPatterns = []struct {
 //     Identity scrubbing is correct for content arriving FROM an untrusted remote -- a page echoing
 //     your address back after a browser_type must not carry it onward -- and WRONG for the agent's
 //     own durable memory, where the operator's facts are precisely the point. Scrubbing identity into
-//     local memory would turn "the operator lives in Zurich" into "[REDACTED] lives in [REDACTED]":
+//     local memory would turn "the operator lives in Springfield" into "[REDACTED] lives in [REDACTED]":
 //     not a safer memory, a destroyed one, and a violation of the operator's autonomy over where
 //     their own data lives.
 //

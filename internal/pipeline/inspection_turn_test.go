@@ -16,8 +16,8 @@ func platformTestPath(parts ...string) string {
 }
 
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveInspectionTarget(
 		"Please give me the briefest summary you can of the contents of the vault on my Desktop",
 		workspace,
@@ -39,13 +39,13 @@ func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	codeRoot := platformTestPath("Users", "jmachen", "code")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "operator", "code")
 	resolution := ResolveInspectionTarget(
 		"what about a list of the projects in "+codeRoot+" ?",
 		workspace,
 		[]string{
-			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			codeRoot,
 		},
 	)
@@ -59,8 +59,8 @@ func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	content := "are you sure about that? the vault in question is at " + strings.Replace(desktopVault, string(filepath.Separator)+"My Vault", " My Vault", 1)
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("path clarification follow-up should stay on focused inspection path")
@@ -82,12 +82,12 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
 	resolution := ResolveInspectionTarget(
 		"what's in the vault?",
 		workspace,
 		[]string{
-			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			filepath.Join(workspace, "Vault"),
 		},
 	)
@@ -101,8 +101,8 @@ func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.
 }
 
 func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	codeRoot := platformTestPath("Users", "jmachen", "code")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "operator", "code")
 	content := "Duncan, what are the ten most recently update projects in my code folder?"
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("code folder inventory question should stay on focused inspection path")
@@ -111,7 +111,7 @@ func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
 		content,
 		workspace,
 		[]string{
-			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			codeRoot,
 		},
 	)
@@ -134,10 +134,10 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		platformTestPath("Users", "jmachen", ".roboticus", "workspace"),
+		platformTestPath("Users", "operator", ".roboticus", "workspace"),
 		[]string{
-			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
-			platformTestPath("Users", "jmachen", "code"),
+			platformTestPath("Users", "operator", "Desktop", "My Vault"),
+			platformTestPath("Users", "operator", "code"),
 			home,
 		},
 	)
@@ -161,7 +161,7 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		platformTestPath("Users", "jmachen", ".roboticus", "workspace"),
+		platformTestPath("Users", "operator", ".roboticus", "workspace"),
 		[]string{filepath.Join(home, "code")},
 	)
 	if resolution.ClarificationRequired {
@@ -176,8 +176,8 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 }
 
 func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	codeRoot := platformTestPath("Users", "jmachen", "code")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "operator", "code")
 	docsRoot := filepath.Join(codeRoot, "roboticus", "docs")
 	content := "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method."
 	resolution := ResolveInspectionTarget(
@@ -214,14 +214,14 @@ func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthes
 }
 
 func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"write the report as a new document to my obsidian vault on my desktop",
 		workspace,
 		[]string{
 			desktopVault,
-			platformTestPath("Users", "jmachen", "code"),
+			platformTestPath("Users", "operator", "code"),
 			filepath.Join(workspace, "Vault"),
 		},
 		filepath.Join(workspace, "Vault"),
@@ -238,8 +238,8 @@ func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
 		workspace,
@@ -261,8 +261,8 @@ func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDesktopAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
-	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at "+desktopVault,
 		workspace,
@@ -283,7 +283,7 @@ func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDeskt
 }
 
 func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
-	codeRoot := platformTestPath("Users", "jmachen", "code")
+	codeRoot := platformTestPath("Users", "operator", "code")
 	currentRoot := filepath.Join(codeRoot, "roboticus-v1.0.8-verifier")
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
 	if !looksLikeSourceBackedCodeTask(content) {
@@ -293,7 +293,7 @@ func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 		content,
 		currentRoot,
 		[]string{
-			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			codeRoot,
 		},
 	)

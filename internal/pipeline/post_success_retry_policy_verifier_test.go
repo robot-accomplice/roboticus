@@ -223,7 +223,7 @@ func TestWebReadOutcomeForGuardExhaustion_DoesNotAttributeBodyScrapedURL(t *test
 
 func TestRecoveredOutcomeForVerifierFailure_FailClosesFailedWebReadEvidence(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+		UserPrompt:             "What is the current weather in Springfield, Switzerland?",
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 		SelectedToolNames:      []string{"ghola", "http_fetch"},
 		ToolResults: []ToolResultEntry{{

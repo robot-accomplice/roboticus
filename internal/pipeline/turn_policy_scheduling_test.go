@@ -91,7 +91,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionQuestionUsesFocusedInspectionEnvelop
 }
 
 func TestDeriveTurnEnvelopePolicy_PathProjectListingUsesFocusedInspectionEnvelope(t *testing.T) {
-	prompt := "What about a list of the projects in /Users/jmachen/code?"
+	prompt := "What about a list of the projects in /Users/operator/code?"
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
@@ -391,9 +391,9 @@ func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testi
 
 func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("Duncan, please check the current weather for Meyrin, Switzerland and Geneva to Dubai flight disruptions today.")
+	sess.AddUserMessage("Duncan, please check the current weather for Springfield, Switzerland and Geneva to Dubai flight disruptions today.")
 	sess.AddAssistantMessage("I searched the wrong place.", nil)
-	correction := "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland."
+	correction := "I think we have our wires crossed. I asked for Springfield, M-E-Y-R-I-N. There is no Tehran Switzerland."
 
 	policyContent := EffectiveTurnPolicyContent(correction, sess)
 	if policyContent == correction {
@@ -431,7 +431,7 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 
 func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	sess.AddUserMessage("What is the current weather in Springfield, Switzerland?")
 	sess.AddAssistantMessage("It looks stormy.", nil)
 	greeting := "Hello Duncan, how are you?"
 

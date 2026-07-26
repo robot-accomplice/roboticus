@@ -118,7 +118,7 @@ func TestTaskDeferralGuard_GenericToolUseRejectsFutureTenseFinalizationAfterActi
 		UserPrompt:        "Tell me about the tools you can use, pick one at random, and use it.",
 		SelectedToolNames: []string{"read_file", "glob_files"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "read_file", Output: "Target docs dir set to /Users/jmachen/code/roboticus/docs"},
+			{ToolName: "read_file", Output: "Target docs dir set to /Users/operator/code/roboticus/docs"},
 		},
 	}
 	result := g.CheckWithContext("I used read_file and observed the target docs directory. I will finalize this task now.", ctx)
@@ -176,13 +176,13 @@ func TestTaskDeferralGuard_ResolvedFolderScanRequiresInspectionEvidence(t *testi
 func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		UserPrompt:        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
 		SelectedToolNames: []string{"read_file"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "read_file", Output: "# Soak Suite Audit"},
 		},
 	}
-	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	result := g.CheckWithContext("The file exists: `/Users/operator/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
 	if !result.Passed {
 		t.Fatalf("file-existence read evidence should satisfy task deferral guard, got reason %q", result.Reason)
 	}
@@ -191,10 +191,10 @@ func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
 func TestTaskDeferralGuard_FileExistenceCheckIsNotDeferralWhenToolContextIsUnavailable(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		UserPrompt:        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
 		SelectedToolNames: []string{"read_file"},
 	}
-	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	result := g.CheckWithContext("The file exists: `/Users/operator/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
 	if !result.Passed {
 		t.Fatalf("file-existence result is not a deferral even when proof is evaluated elsewhere, got reason %q", result.Reason)
 	}
@@ -243,7 +243,7 @@ func TestTaskDeferralGuard_RejectsArchitectureReviewWithoutCodeEvidence(t *testi
 			{
 				ToolName:   "list_directory",
 				Output:     "ARCHITECTURE.md\ncmd\ninternal\ndocs",
-				Inspection: &agenttools.InspectionProof{ProofType: "inspection_result", Path: "/Users/jmachen/code/roboticus", Count: 20},
+				Inspection: &agenttools.InspectionProof{ProofType: "inspection_result", Path: "/Users/operator/code/roboticus", Count: 20},
 			},
 			{
 				ToolName: "read_file",
@@ -251,7 +251,7 @@ func TestTaskDeferralGuard_RejectsArchitectureReviewWithoutCodeEvidence(t *testi
 				ReadProof: &agenttools.ArtifactReadProof{
 					ProofType:    "artifact_read",
 					ArtifactKind: "workspace_file",
-					Path:         "/Users/jmachen/code/roboticus/ARCHITECTURE.md",
+					Path:         "/Users/operator/code/roboticus/ARCHITECTURE.md",
 					Bytes:        9956,
 				},
 			},

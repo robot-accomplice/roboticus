@@ -308,7 +308,7 @@ func TestCompareArtifactClaims_AllowsSourceArtifactReference(t *testing.T) {
 
 func TestCompareArtifactClaims_IgnoresInspectionListingWithInspectionEvidence(t *testing.T) {
 	inspection := []agenttools.InspectionProof{
-		agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 10),
+		agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10),
 	}
 	conformance := CompareArtifactClaims("The most recently updated projects include claude/settings.local.json and code/example-blockchain/EXPERTGUIDE.md.", nil, nil, nil, inspection, "What are the ten most recently updated projects in my code folder?")
 	if conformance.HasUnsupported() {

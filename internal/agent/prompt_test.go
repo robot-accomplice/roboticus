@@ -141,7 +141,7 @@ func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
 	// reach the MODEL as grounding so it stops re-attempting the dead URL and can
 	// pivot. Without this hint the per-turn loop is the only line of defense and
 	// the model never learns the source is futile.
-	const hint = "Failed sources: https://www.meteoswiss.admin.ch/meyrin.html"
+	const hint = "Failed sources: https://www.meteoswiss.admin.ch/springfield.html"
 	cfg := PromptConfig{AgentName: "Roboticus", FailedSources: hint}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Previously Failed Sources") {

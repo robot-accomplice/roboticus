@@ -23,7 +23,7 @@ import (
 // Keep the breadcrumb (url + title): the agent must still be able to say which page it saw and which
 // job it picked. Everything else on a superseded read is reclaimable -- it can re-read the page.
 func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
-	older := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"SPECIALIST SAP SCM SOLUTION ARCHITECT","text":"` +
+	older := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"SPECIALIST WIDGET LOGISTICS ENGINEER","text":"` +
 		strings.Repeat("DAS SIND WIR. Wir sind ein Schweizer Unternehmen. ", 160) +
 		`","elements":[{"ref":"e33","tag":"button","name":"Apply"},{"ref":"e34","tag":"span","name":"Price estimate"}]}}}`
 	newer := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"t","text":"live page text","elements":[{"ref":"e1","tag":"button","name":"Apply"}]}}}`
@@ -49,7 +49,7 @@ func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 	if !strings.Contains(got[0].Content, "example-target.test/en/listings/detail/abc") {
 		t.Error("the url breadcrumb must survive: the agent has to know which page it saw")
 	}
-	if !strings.Contains(got[0].Content, "SPECIALIST SAP SCM SOLUTION ARCHITECT") {
+	if !strings.Contains(got[0].Content, "SPECIALIST WIDGET LOGISTICS ENGINEER") {
 		t.Error("the title breadcrumb must survive: it is how the agent answers 'which listing did I pick?'")
 	}
 

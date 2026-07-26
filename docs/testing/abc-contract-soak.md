@@ -165,7 +165,7 @@ SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLA
 Run the after lane from the active release branch:
 
 ```bash
-cd /Users/jmachen/code/roboticus
+cd /Users/operator/code/roboticus
 SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
   SOAK_REPORT_PATH=/tmp/roboticus-abc-after.json \
   SOAK_SCENARIOS=acknowledgement_sla,introspection_discovery,tool_random_use,model_identity,delegation,filesystem_access_denial,current_events,quote_safety \

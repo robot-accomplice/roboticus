@@ -324,8 +324,8 @@ func TestBrowserType_RejectsMultipleValueSources(t *testing.T) {
 func TestBrowserType_LiteralTextStillWorks(t *testing.T) {
 	m := &mockActuator{result: browser.ActionResult{Success: true}}
 	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
-		`{"selector":"#q","text":"remote solution architect"}`, &Context{Browser: m})
-	if len(m.actions) != 1 || m.actions[0].Text != "remote solution architect" {
+		`{"selector":"#q","text":"remote widget engineer"}`, &Context{Browser: m})
+	if len(m.actions) != 1 || m.actions[0].Text != "remote widget engineer" {
 		t.Fatalf("literal text path regressed: %+v", m.actions)
 	}
 	if !strings.Contains(out.Output, "Entered text into") {

@@ -19,7 +19,7 @@ const (
 	leakedActionNarration = "Clicked ref e23 (button \"Search\" at 1036,353) -> now at " +
 		"https://www.example-target.test/en/listings/?location=geneva&term=solutions%20architect"
 
-	leakedFileContents = "# Personal Details\n\n- **Home city:** Meyrin\n" +
+	leakedFileContents = "# Personal Details\n\n- **Home city:** Springfield\n" +
 		"- **Project codename:** Bluefin Lantern\n- **Climbing gym locker number:** 1187"
 )
 

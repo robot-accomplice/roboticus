@@ -121,7 +121,7 @@ func TestBuildAgentContext_IntrospectionQueryGetsCapabilitySnapshot(t *testing.T
 
 func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
-	sess.AddUserMessage("count markdown files recursively in /Users/jmachen/code and return only the number")
+	sess.AddUserMessage("count markdown files recursively in /Users/operator/code and return only the number")
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{
 			Type: "function",

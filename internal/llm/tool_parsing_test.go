@@ -74,7 +74,7 @@ func TestParseToolCallsFromText_FlexibleFieldNames(t *testing.T) {
 
 func TestParseToolCallsFromText_FunctionCallMarker(t *testing.T) {
 	content := `Let me fetch that.
-{"functionCall":{"name":"web_search","parameters":{"query":"weather in Meyrin Switzerland"}}}`
+{"functionCall":{"name":"web_search","parameters":{"query":"weather in Springfield Switzerland"}}}`
 
 	calls := ParseToolCallsFromText(content)
 	if len(calls) != 1 {
@@ -83,7 +83,7 @@ func TestParseToolCallsFromText_FunctionCallMarker(t *testing.T) {
 	if calls[0].Function.Name != "web_search" {
 		t.Fatalf("name = %q, want web_search", calls[0].Function.Name)
 	}
-	if !strings.Contains(calls[0].Function.Arguments, "Meyrin Switzerland") {
+	if !strings.Contains(calls[0].Function.Arguments, "Springfield Switzerland") {
 		t.Fatalf("arguments = %q, want query payload", calls[0].Function.Arguments)
 	}
 	stripped := StripToolCallsFromText(content)
@@ -123,7 +123,7 @@ func TestParseToolCallsFromText_ShorthandName(t *testing.T) {
 func TestParseToolCallsFromText_DSMLInvoke(t *testing.T) {
 	content := `<｜｜DSML｜｜tool_calls>
 <｜｜DSML｜｜invoke name="read_file">
-<｜｜DSML｜｜parameter name="path" string="true">Vault/Jonathan Machen - Public Footprint.md</｜｜DSML｜｜parameter>
+<｜｜DSML｜｜parameter name="path" string="true">Vault/Jordan Kessler - Public Footprint.md</｜｜DSML｜｜parameter>
 </｜｜DSML｜｜invoke>
 </｜｜DSML｜｜tool_calls>`
 
@@ -134,7 +134,7 @@ func TestParseToolCallsFromText_DSMLInvoke(t *testing.T) {
 	if calls[0].Function.Name != "read_file" {
 		t.Fatalf("name = %q, want read_file", calls[0].Function.Name)
 	}
-	if !strings.Contains(calls[0].Function.Arguments, "Vault/Jonathan Machen - Public Footprint.md") {
+	if !strings.Contains(calls[0].Function.Arguments, "Vault/Jordan Kessler - Public Footprint.md") {
 		t.Fatalf("arguments = %q, want DSML parameter value", calls[0].Function.Arguments)
 	}
 }
@@ -184,7 +184,7 @@ func TestStripToolCallsFromText_RemovesDSMLInvoke(t *testing.T) {
 	content := `I'll inspect that file.
 <｜｜DSML｜｜tool_calls>
 <｜｜DSML｜｜invoke name="read_file">
-<｜｜DSML｜｜parameter name="path" string="true">Vault/Jonathan Machen - Public Footprint.md</｜｜DSML｜｜parameter>
+<｜｜DSML｜｜parameter name="path" string="true">Vault/Jordan Kessler - Public Footprint.md</｜｜DSML｜｜parameter>
 </｜｜DSML｜｜invoke>
 </｜｜DSML｜｜tool_calls>
 Then I will report what I found.`
