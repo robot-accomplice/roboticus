@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"strings"
 	"syscall"
 )
 
@@ -46,18 +45,17 @@ func OutcomeForExecError(turnCtx, execCtx context.Context, err error) Outcome {
 	}
 	// Terminated by a signal rather than exiting on its own. SIGKILL is the reap path; SIGTERM and
 	// SIGINT are the same story from the process's point of view.
+	//
+	// Typed detection is sufficient and deliberately the ONLY detection: both runners on this path
+	// (core's Run and proc.RunInTurn) return the raw cmd.Wait error without wrapping, so the
+	// ExitError survives to here. An earlier version also matched error TEXT for "signal: killed"
+	// and friends. That was hardcoded literals doing exact-string matching - fragile across Go
+	// versions and runner wording, and redundant given the above.
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 			return OutcomeUnconfirmed
 		}
-	}
-	// Some runners surface a kill as text rather than a typed ExitError. Checked last and narrowly,
-	// so it cannot swallow an ordinary non-zero exit.
-	if lower := strings.ToLower(err.Error()); strings.Contains(lower, "signal: killed") ||
-		strings.Contains(lower, "context canceled") ||
-		strings.Contains(lower, "context deadline exceeded") {
-		return OutcomeUnconfirmed
 	}
 	return OutcomeUnknown
 }

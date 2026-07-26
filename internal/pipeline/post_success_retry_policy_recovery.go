@@ -294,7 +294,7 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	// request with no value is skipped upstream) and is reported naturally.
 	if evidence.Summary != "" {
 		if evidence.URL != "" {
-			return fmt.Sprintf("From %s: %s", evidence.URL, evidence.Summary), true
+			return FormatWebEvidenceAttribution(evidence.URL, evidence.Summary), true
 		}
 		return evidence.Summary, true
 	}

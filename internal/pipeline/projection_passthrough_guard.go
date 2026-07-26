@@ -2,7 +2,24 @@
 // tool-evidence projection must satisfy before it may replace the model's answer.
 package pipeline
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
+
+// webEvidenceAttributionPrefix is the single definition of how the web-read projector attributes an
+// answer to its source, used BOTH to render it and to strip it back off.
+//
+// It was a literal in two files: rendered in the recovery projector and matched again in the guard
+// below. That coupling is the reason the guard has to exist at all - a projection that laundered a
+// passthrough behind its own prefix - so leaving the shape duplicated would let one side drift from
+// the other silently.
+const webEvidenceAttributionPrefix = "From"
+
+// FormatWebEvidenceAttribution renders a projected answer attributed to the source it came from.
+func FormatWebEvidenceAttribution(url, summary string) string {
+	return fmt.Sprintf("%s %s: %s", webEvidenceAttributionPrefix, url, summary)
+}
 
 // projectionPassthroughMinLen is the length above which a projection that appears verbatim inside a
 // tool's output is treated as a passthrough rather than a coincidence. Short answers legitimately
@@ -35,9 +52,9 @@ func projectionIsRawToolOutput(projected string, ctx *GuardContext) bool {
 	if candidate == "" || ctx == nil {
 		return false
 	}
-	// The web-read projector prefixes its evidence with "From <url>: ". Judge what follows, or a
-	// passthrough would be laundered by the prefix the projector itself added.
-	if _, after, ok := strings.Cut(candidate, ": "); ok && strings.HasPrefix(candidate, "From ") {
+	// The web-read projector attributes its evidence to a source. Judge what FOLLOWS that
+	// attribution, or a passthrough would be laundered by the prefix the projector itself added.
+	if _, after, ok := strings.Cut(candidate, ": "); ok && strings.HasPrefix(candidate, webEvidenceAttributionPrefix+" ") {
 		if trimmed := strings.TrimSpace(after); trimmed != "" {
 			candidate = trimmed
 		}

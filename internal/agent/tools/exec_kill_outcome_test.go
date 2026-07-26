@@ -27,7 +27,6 @@ func TestOutcomeForExecError_KilledOrCancelledIsUnconfirmed(t *testing.T) {
 		"tool timeout fired":                  {live, cancelled, errors.New("signal: killed")},
 		"wrapped context.Canceled":            {live, live, context.Canceled},
 		"wrapped DeadlineExceeded":            {live, live, context.DeadlineExceeded},
-		"runner reports the kill as text":     {live, live, errors.New("exit status: signal: killed")},
 	}
 	for name, c := range cases {
 		if got := OutcomeForExecError(c.turnCtx, c.execCtx, c.err); got != OutcomeUnconfirmed {
