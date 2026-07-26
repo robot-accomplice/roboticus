@@ -17,10 +17,10 @@ func TestKeylessFallbackProviders(t *testing.T) {
 	})()
 
 	providers := []Provider{
-		{Name: "openai"},                      // keyed → not flagged
-		{Name: "deepseek"},                    // non-local, no key → keyless
+		{Name: "openai"},                           // keyed → not flagged
+		{Name: "deepseek"},                         // non-local, no key → keyless
 		{Name: "bundled-llama.cpp", IsLocal: true}, // local → not flagged
-		{Name: "venice", X402Enabled: true},   // x402 → not flagged
+		{Name: "venice", X402Enabled: true},        // x402 → not flagged
 	}
 	fallbacks := []string{
 		"deepseek/deepseek-v4-pro",

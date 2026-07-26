@@ -273,7 +273,6 @@ func TestEmbedderRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	}
 }
 
-
 func TestExtractVoiceRuntimeTarGzInstallsExecutableAndModel(t *testing.T) {
 	archive := writeVoiceRuntimeTarGz(t, map[string]tarEntry{
 		"bin/piper": {

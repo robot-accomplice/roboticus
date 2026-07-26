@@ -7,7 +7,9 @@ import (
 
 func TestNormalizeURL(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"https://www.example-target.test/en/listings/", "https://www.example-target.test/en/listings"},
+		// Mixed case on the host is deliberate: NormalizeURL must lower-case the host, and an
+		// all-lowercase input would let a regression through unnoticed.
+		{"https://www.EXAMPLE-TARGET.test/en/listings/", "https://www.example-target.test/en/listings"},
 		{"https://www.example-target.test/en/listings/?term=x#frag", "https://www.example-target.test/en/listings?term=x"},
 		{"https://example-filing.test/", "https://example-filing.test/"},
 		{"/relative/path", ""},

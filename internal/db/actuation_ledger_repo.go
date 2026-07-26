@@ -32,7 +32,7 @@ const (
 // external record of consequence is a WORKFLOW judgement, not a browser fact. A kind no caller can
 // ever honestly write is a gated empty seam inside a table -- it invites a future maintainer to assume
 // the framework tracks external record-writes, which it does not and, from here, cannot. It was also
-// the one kind shaped by a single workflow (an functional-gate example-filing filing) rather than by the browser.
+// the one kind shaped by a single workflow (an functional-gate filing) rather than by the browser.
 
 // ActuationTerminal is the ledger's verdict for one (page, kind).
 type ActuationTerminal string

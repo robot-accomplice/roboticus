@@ -62,15 +62,15 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	got := result.Content
 
 	wantSubstrings := []string{
-		"**Duncan** ✅ online",                    // beautified header + name + liveness
-		"v" + version.Version,                    // build version
+		"**Duncan** ✅ online",                         // beautified header + name + liveness
+		"v" + version.Version,                         // build version
 		"bundled-llama.cpp/bundled-local (executing)", // truth: real executing route
-		"moonshot OPEN",                          // truth: NAMED tripped breaker
-		"breakers 1/2 closed",                    // truth: health ratio always shown
-		"embedder ngram-fallback",                // truth: degraded embedder tier (nil client)
-		"episodic 1 (1 stale)",                   // truth: memory active/stale split
-		"semantic 1 (1 stale)",                   // truth: memory active/stale split
-		"delegations 2 planned/1 completed",      // truth: delegation health
+		"moonshot OPEN",                               // truth: NAMED tripped breaker
+		"breakers 1/2 closed",                         // truth: health ratio always shown
+		"embedder ngram-fallback",                     // truth: degraded embedder tier (nil client)
+		"episodic 1 (1 stale)",                        // truth: memory active/stale split
+		"semantic 1 (1 stale)",                        // truth: memory active/stale split
+		"delegations 2 planned/1 completed",           // truth: delegation health
 	}
 	for _, want := range wantSubstrings {
 		if !strings.Contains(got, want) {

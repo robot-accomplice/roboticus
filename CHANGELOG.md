@@ -11,7 +11,7 @@ over CDP to read, navigate, and actuate on live third-party sites (fill and subm
 code-enforced safety posture (shadow-by-default) and a durable, root-causable audit trail. Shipped
 after a five-round ABORT premortem converged from 8 blockers to a clean GO, every finding reproduced
 from source and closed with a regression test. The release-defining functional gate (a real
-example-filing.test filing) was executed live and reached the full path with every fix working in production,
+the filing site filing) was executed live and reached the full path with every fix working in production,
 but did not complete a verified filing within the turn budget (a model/workflow-length limit, not a
 framework defect); the operator waived the gate for ship (recorded in Release Truth).
 
