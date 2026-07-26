@@ -1,6 +1,13 @@
 package selfknowledge
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// entryCountRendering matches the generator's summary of a list default ("3 entries"), which is a
+// count rather than a value.
+var entryCountRendering = regexp.MustCompile(`^\d+ entr(y|ies)$`)
 
 // The field manifest renders "this field has no such value" as a SENTINEL rather than as an empty
 // string, and both sides of the manifest must agree on the spelling. cmd/gen-config-doc writes these;
@@ -34,6 +41,12 @@ func HasAuthoredValue(cell string) bool {
 	v := strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(cell), "`")))
 	switch v {
 	case "", NoDefaultRendering, NoPermittedRendering:
+		return false
+	}
+	// "3 entries" is the generator COUNTING a list default, not stating it. A count cannot be
+	// contradicted, and treating it as a value failed agency.allowed_action_classes for correctly
+	// enumerating ["observe","summarize","diagnose"] against "the authoritative default is 3 entries".
+	if entryCountRendering.MatchString(v) {
 		return false
 	}
 	return true

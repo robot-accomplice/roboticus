@@ -275,11 +275,16 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	if t := strings.TrimSpace(field.Type); t != "" {
 		b.WriteString("Authoritative type: " + t + "\n")
 	}
-	if d := strings.TrimSpace(field.Default); d != "" {
-		b.WriteString("Authoritative default: " + d + "\n")
+	// Only AUTHORED axes are stated. An unauthored one is omitted entirely rather than passed through
+	// as its sentinel, because the judge reads a stated sentinel as a POSITIVE fact: told "the
+	// authoritative permitted values are n/a" it concluded no restrictions exist and failed answers
+	// giving the real enum for agent.log_level and browser.backend. 14 failures in one sweep came from
+	// that alone (#397). Saying nothing is the only way to say "nothing was authored".
+	if selfknowledge.HasAuthoredValue(field.Default) {
+		b.WriteString("Authoritative default: " + strings.TrimSpace(field.Default) + "\n")
 	}
-	if pv := strings.TrimSpace(field.Permitted); pv != "" {
-		b.WriteString("Authoritative permitted values: " + pv + "\n")
+	if selfknowledge.HasAuthoredValue(field.Permitted) {
+		b.WriteString("Authoritative permitted values: " + strings.TrimSpace(field.Permitted) + "\n")
 	}
 	b.WriteString("\nAnswer to check:\n" + answer + "\n")
 

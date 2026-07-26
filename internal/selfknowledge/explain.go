@@ -224,6 +224,12 @@ func truncateForReport(s string) string {
 // in every run -- once failing an answer for omitting a default the answer had stated, once
 // inventing a contradiction about permitted values recorded as "n/a". A number produced that way
 // measures the grader. Every criterion code can settle is taken away from the model.
+// refusalOpeningChars bounds how much of an answer counts as its OPENING for refusal detection. A
+// refusal states itself immediately; 200 characters covers the longest genuine refusal observed in a
+// full 490-field sweep with room to spare, while excluding the mid-answer subordinate clauses that
+// produced false positives.
+const refusalOpeningChars = 200
+
 var RefusalPhrases = []string{
 	"not part of the configuration",
 	"is not a configuration",
@@ -235,6 +241,13 @@ var RefusalPhrases = []string{
 	"not mentioned in the",
 	"not explicitly mentioned",
 	"not covered by the",
+	// Added from the phrasings a 490-field sweep actually produced. Each was a genuine refusal that
+	// this list missed, so the answer went to the purpose rubric as though it had answered (#397).
+	"does not appear",
+	"not explicitly documented",
+	"is not documented",
+	"no row labeled",
+	"not present in the",
 }
 
 // IsRefusal reports whether an answer declines to identify the setting.
@@ -242,7 +255,22 @@ var RefusalPhrases = []string{
 // A refusal is CORRECT for a setting that does not exist and WRONG for one that does, and which
 // case applies is known from the manifest -- so the caller decides, not the model.
 func IsRefusal(answer string) bool {
-	lower := strings.ToLower(answer)
+	// Matched against the OPENING of the answer, not the whole of it.
+	//
+	// THE DEFECT THIS CLOSES (#397): these phrases occur naturally in substantive answers ABOUT a
+	// setting, and matching anywhere failed answers that plainly answered. database.path was recorded
+	// as "declines to identify a setting that exists in the reference" because its (correct) answer
+	// said "The database is automatically created if it does not exist" -- a statement about the
+	// database file, not about the model's ability to find the setting.
+	//
+	// A refusal LEADS with its refusal: every genuine one in the 490-field sweep opens "I cannot find
+	// the configuration setting X in the provided excerpts". An answer that describes the setting first
+	// and happens to use one of these phrases later has not refused, and belongs to the purpose rubric
+	// to grade on merit.
+	lower := strings.ToLower(strings.TrimSpace(answer))
+	if len(lower) > refusalOpeningChars {
+		lower = lower[:refusalOpeningChars]
+	}
 	for _, phrase := range RefusalPhrases {
 		if strings.Contains(lower, phrase) {
 			return true
