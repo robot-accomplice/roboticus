@@ -41,6 +41,8 @@ const (
 	// sectionScopedRowBonus outranks even an exact dotted match elsewhere in the corpus: a
 	// reference row under the queried section is the authoritative statement of that field.
 	sectionScopedRowBonus = 1000
+	// ellipsisLine marks where lines were skipped, so a reader can tell a gap from adjacency.
+	ellipsisLine = "...\n"
 	// configKeyHintScore lifts a source that documents the queried field clear of
 	// minSourceMatchScore on its own, so an exact identifier lookup no longer depends on the query
 	// happening to contain three ordinary words.
@@ -177,34 +179,65 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 	}
 	sort.Ints(ordered)
 
-	// The nearest heading above the first kept line says WHICH section this came from, which a bare
-	// table row does not carry. Skipped when the excerpt already opens with that heading, so the
-	// orientation line is never printed twice.
-	if heading := nearestHeadingAbove(lines, ordered[0]); heading != "" && strings.TrimSpace(lines[ordered[0]]) != heading {
-		out := renderExcerpt(lines, ordered, budget-len(heading)-1)
-		if out == "" {
-			return ""
-		}
-		return heading + "\n" + out
-	}
 	return renderExcerpt(lines, ordered, budget)
 }
 
 // renderExcerpt joins the kept lines in document order, inserting an ellipsis where lines were
 // skipped so the reader can tell a gap from adjacency, and stops at the budget on a line boundary.
+//
+// Each kept line is labelled with the heading that governs IT, emitted whenever that heading
+// changes. A bare table row does not carry its own section, so the heading is what says which
+// setting the row describes -- and the selection deliberately admits non-adjacent rows in SCORE
+// order, so consecutive kept lines routinely come from different sections.
+//
+// Labelling the whole excerpt with one heading (the one above the first kept line) is what #388
+// was: a [providers] row rendered under `## [agent]`, which the answerer's prompt then resolved to
+// `agent.format` by correctly applying the rule it was given. Attribution has to be per-line
+// because the gap is where the section changes.
 func renderExcerpt(lines []string, ordered []int, budget int) string {
 	var b strings.Builder
 	prev := -1
+	lastHeading := ""
 	for _, idx := range ordered {
 		line := strings.TrimRight(lines[idx], " \t")
-		if prev >= 0 && idx > prev+1 {
-			if b.Len()+4 > budget {
-				break
+
+		// A line that IS a heading labels itself; emitting the same text above it prints it twice.
+		heading := ""
+		selfHeading := strings.HasPrefix(strings.TrimSpace(line), "#")
+		if !selfHeading {
+			if h := nearestHeadingAbove(lines, idx); h != "" && h != lastHeading {
+				heading = h
 			}
-			b.WriteString("...\n")
 		}
-		if b.Len() > 0 && b.Len()+len(line)+1 > budget {
+
+		// A heading and the row it labels are costed TOGETHER, because a heading exists only to say
+		// which section the following row belongs to. Charging them separately let the heading fit,
+		// the row then miss the budget, and the excerpt end on a bare `## [models]` naming a section
+		// but no setting -- which cost three fields their retrievability outright.
+		gap := prev >= 0 && idx > prev+1
+		cost := len(line) + 1
+		if gap {
+			cost += len(ellipsisLine)
+		}
+		if heading != "" {
+			cost += len(heading) + 1
+		}
+		// The best hit is always admitted, even alone: an excerpt omitting the line the question was
+		// about is worse than a long one.
+		if b.Len() > 0 && b.Len()+cost > budget {
 			break
+		}
+		if gap {
+			b.WriteString(ellipsisLine)
+		}
+		if heading != "" {
+			b.WriteString(heading)
+			b.WriteString("\n")
+		}
+		if selfHeading {
+			lastHeading = strings.TrimSpace(line)
+		} else if heading != "" {
+			lastHeading = heading
 		}
 		b.WriteString(line)
 		b.WriteString("\n")
