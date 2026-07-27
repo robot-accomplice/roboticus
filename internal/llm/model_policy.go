@@ -106,6 +106,8 @@ type ModelPolicy struct {
 	HumanReason       string   `json:"human_reason,omitempty"`
 	EvidenceRefs      []string `json:"evidence_refs,omitempty"`
 	Source            string   `json:"source,omitempty"`
+	// Tier is the operator-declared routing tier, empty when undeclared. See core.ModelPolicyConfig.
+	Tier string `json:"tier,omitempty"`
 }
 
 type ModelPolicyDecision struct {

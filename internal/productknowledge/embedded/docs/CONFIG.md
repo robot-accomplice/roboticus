@@ -69,34 +69,35 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `policy.<name>.human_reason` | string | `unset` | n/a | Operator-facing explanation of the state. | `config_models.go:192` |
 | `policy.<name>.evidence_refs` | []string | `[]` | n/a | Point at the recorded evidence behind the decision, so a policy state can be audited rather than taken on trust. | `config_models.go:195` |
 | `policy.<name>.source` | string | `unset` | configured_policy \| persisted_policy \| default | Records who set the policy (e.g. operator vs an automated evaluation). | `config_models.go:197` |
-| `routing.mode` | string | `"auto"` | primary \| fallback \| auto \| routed \| metascore | Selects the routing strategy. Empty resolves to the default strategy; a non-empty value must name a known mode (validateRouting). | `config_models.go:216` |
-| `routing.confidence_threshold` | float64 | `0.9` | n/a | Router confidence below which it escalates to a stronger model. Must be in [0,1]. | `config_models.go:219` |
-| `routing.estimated_output_tokens` | int | `500` | n/a | Assumed completion length used when scoring cost/latency before a response exists. Must be >= 1 when set. | `config_models.go:222` |
-| `routing.accuracy_floor` | float64 | `0.5` | n/a | Minimum measured accuracy a model must hold to stay eligible. Must be in [0,1]. | `config_models.go:225` |
-| `routing.accuracy_min_obs` | int | `5` | n/a | How many recorded observations a model needs before its accuracy is trusted against the floor. Must be > 0 when set. | `config_models.go:228` |
-| `routing.latency_budget_fraction` | float64 | `1` | n/a | Share of the turn budget routing may spend on inference latency. Must be >= 0. | `config_models.go:231` |
-| `routing.cost_weight` | *float64 | `unset` | n/a | Overrides how heavily cost counts in the routing score. Nil uses the built-in weight (with cost_aware). | `config_models.go:234` |
-| `routing.cost_aware` | bool | `false` | n/a | Makes routing factor per-token cost into model selection. | `config_models.go:236` |
-| `routing.canary_fraction` | float64 | `0` | n/a | Share of traffic mirrored to canary_model. Must be in [0,1], and requires canary_model when > 0. | `config_models.go:239` |
-| `routing.canary_model` | string | `unset` | n/a | Model receiving canary traffic. Requires canary_fraction > 0 and must not appear in blocked_models. | `config_models.go:242` |
-| `routing.blocked_models` | []string | `[]` | n/a | Names models the router may never select. Entries must be non-empty. | `config_models.go:244` |
-| `routing.per_provider_timeout_seconds` | int | `30` | n/a | Bounds a single provider attempt before the router falls through. Must be >= 5. | `config_models.go:247` |
-| `routing.max_fallback_attempts` | int | `6` | n/a | Caps how many fallback providers are tried in one turn. Must be >= 1 when set. | `config_models.go:250` |
-| `routing.local_first` | bool | `true` | n/a | Prefers a local route over a cloud one when both are eligible. | `config_models.go:252` |
-| `routing.profile.efficacy` | float64 | `0` | n/a | Learned weight for answer quality on the routing profile. | `config_models.go:262` |
-| `routing.profile.cost` | float64 | `0` | n/a | Learned weight for per-token spend on the routing profile. | `config_models.go:264` |
-| `routing.profile.availability` | float64 | `0` | n/a | Learned weight for provider reachability on the routing profile. | `config_models.go:266` |
-| `routing.profile.locality` | float64 | `0` | n/a | Learned weight preferring local routes on the routing profile. | `config_models.go:268` |
-| `routing.profile.confidence` | float64 | `0` | n/a | Learned weight for router self-confidence on the routing profile. | `config_models.go:270` |
-| `routing.profile.speed` | float64 | `0` | n/a | Learned weight for latency on the routing profile. | `config_models.go:272` |
+| `policy.<name>.tier` | string | `unset` | n/a | Routing tier declared for this model, overriding the name-substring guess. The router otherwise infers tier from the model's NAME, which cannot know a model it has never seen: Qwen2.5-7B reads as "small" and a 30B-A3B MoE reads as "large" on its total parameters even though ~3B are active and it outruns the 7B. A substring table is a guess about a string; this is the operator stating the answer (#248). Unset means "keep guessing from the name", so declaring nothing changes nothing. | `config_models.go:206` |
+| `routing.mode` | string | `"auto"` | primary \| fallback \| auto \| routed \| metascore | Selects the routing strategy. Empty resolves to the default strategy; a non-empty value must name a known mode (validateRouting). | `config_models.go:225` |
+| `routing.confidence_threshold` | float64 | `0.9` | n/a | Router confidence below which it escalates to a stronger model. Must be in [0,1]. | `config_models.go:228` |
+| `routing.estimated_output_tokens` | int | `500` | n/a | Assumed completion length used when scoring cost/latency before a response exists. Must be >= 1 when set. | `config_models.go:231` |
+| `routing.accuracy_floor` | float64 | `0.5` | n/a | Minimum measured accuracy a model must hold to stay eligible. Must be in [0,1]. | `config_models.go:234` |
+| `routing.accuracy_min_obs` | int | `5` | n/a | How many recorded observations a model needs before its accuracy is trusted against the floor. Must be > 0 when set. | `config_models.go:237` |
+| `routing.latency_budget_fraction` | float64 | `1` | n/a | Share of the turn budget routing may spend on inference latency. Must be >= 0. | `config_models.go:240` |
+| `routing.cost_weight` | *float64 | `unset` | n/a | Overrides how heavily cost counts in the routing score. Nil uses the built-in weight (with cost_aware). | `config_models.go:243` |
+| `routing.cost_aware` | bool | `false` | n/a | Makes routing factor per-token cost into model selection. | `config_models.go:245` |
+| `routing.canary_fraction` | float64 | `0` | n/a | Share of traffic mirrored to canary_model. Must be in [0,1], and requires canary_model when > 0. | `config_models.go:248` |
+| `routing.canary_model` | string | `unset` | n/a | Model receiving canary traffic. Requires canary_fraction > 0 and must not appear in blocked_models. | `config_models.go:251` |
+| `routing.blocked_models` | []string | `[]` | n/a | Names models the router may never select. Entries must be non-empty. | `config_models.go:253` |
+| `routing.per_provider_timeout_seconds` | int | `30` | n/a | Bounds a single provider attempt before the router falls through. Must be >= 5. | `config_models.go:256` |
+| `routing.max_fallback_attempts` | int | `6` | n/a | Caps how many fallback providers are tried in one turn. Must be >= 1 when set. | `config_models.go:259` |
+| `routing.local_first` | bool | `true` | n/a | Prefers a local route over a cloud one when both are eligible. | `config_models.go:261` |
+| `routing.profile.efficacy` | float64 | `0` | n/a | Learned weight for answer quality on the routing profile. | `config_models.go:271` |
+| `routing.profile.cost` | float64 | `0` | n/a | Learned weight for per-token spend on the routing profile. | `config_models.go:273` |
+| `routing.profile.availability` | float64 | `0` | n/a | Learned weight for provider reachability on the routing profile. | `config_models.go:275` |
+| `routing.profile.locality` | float64 | `0` | n/a | Learned weight preferring local routes on the routing profile. | `config_models.go:277` |
+| `routing.profile.confidence` | float64 | `0` | n/a | Learned weight for router self-confidence on the routing profile. | `config_models.go:279` |
+| `routing.profile.speed` | float64 | `0` | n/a | Learned weight for latency on the routing profile. | `config_models.go:281` |
 | `role_eligibility.<name>.orchestrator` | bool | `false` | n/a | Marks this model eligible to run the operator-facing orchestrator turn. | `config_models.go:175` |
 | `role_eligibility.<name>.subagent` | bool | `false` | n/a | Marks this model eligible to run bounded subagent work. | `config_models.go:177` |
 | `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:179` |
-| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:364` |
-| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:366` |
-| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:368` |
-| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:370` |
-| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:372` |
+| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:373` |
+| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:375` |
+| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:377` |
+| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:379` |
+| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:381` |
 | `stream_by_default` | bool | `false` | n/a | Stream responses by default. | `config_models.go:14` |
 | `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:320` |
 | `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:322` |
@@ -121,36 +122,36 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `local_chat_host.repeat_penalty` | float64 | `0` | n/a | Overrides the llama.cpp --repeat-penalty (token repetition penalty). 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak local model cannot degenerate into repeating the same phrases — the token-level half of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene: not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to the bundled chat sidecar's default sampling (honored by its completions endpoint when a request does not override it). Tuned per-model from soak evidence. | `config_models.go:132` |
 | `local_chat_host.enable_constrained_caller` | *bool | `unset` | n/a | Controls the LittleLamb constrained-call router: when a turn's native tool-calling emits no tool call (native + text-fallback both empty), the framework grammar-forces a single on-surface tool call via this sidecar's /completion endpoint, deterministically, instead of leaving tool-calling to each model's whim. It is the DEFAULT-ON deterministic tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out. It only activates when Enable=true (it routes through THIS bundled sidecar's grammar endpoint) and is fail-open — it never replaces a valid tool call and never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches the FlashAttn convention above. | `config_models.go:143` |
 
-## `[providers.<name>]`: ProviderConfig (`config_models.go:276`)
+## `[providers.<name>]`: ProviderConfig (`config_models.go:285`)
 
 Defaults below are zero values: each entry is populated per-entry (operator config or the bundled pack), not from a single default instance.
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:278` |
-| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:280` |
-| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:282` |
-| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:286` |
-| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:291` |
-| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:293` |
-| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:295` |
-| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:297` |
-| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:299` |
-| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:305` |
-| `cost_per_input_token` | float64 | `0` | n/a | Input-token cost (cost-aware routing). | `config_models.go:307` |
-| `cost_per_output_token` | float64 | `0` | n/a | Output-token cost. | `config_models.go:309` |
-| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:311` |
-| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:313` |
-| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:315` |
-| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:317` |
-| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:319` |
-| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:321` |
-| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:323` |
-| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:325` |
-| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:327` |
-| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:336` |
-| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:338` |
-| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:340` |
+| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:287` |
+| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:289` |
+| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:291` |
+| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:295` |
+| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:300` |
+| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:302` |
+| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:304` |
+| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:306` |
+| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:308` |
+| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:314` |
+| `cost_per_input_token` | float64 | `0` | n/a | Input-token cost (cost-aware routing). | `config_models.go:316` |
+| `cost_per_output_token` | float64 | `0` | n/a | Output-token cost. | `config_models.go:318` |
+| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:320` |
+| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:322` |
+| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:324` |
+| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:326` |
+| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:328` |
+| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:330` |
+| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:332` |
+| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:334` |
+| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:336` |
+| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:345` |
+| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:347` |
+| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:349` |
 
 ## `providers_file` (`config.go:41`)
 

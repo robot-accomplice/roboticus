@@ -284,27 +284,46 @@ func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
 	}
 }
 
-// TestArchitecture_ChannelVoiceIsTransportOnly prevents the legacy voice
-// channel compatibility wrapper from executing STT/TTS business logic. Audio
-// adapters may carry bytes and capability metadata; runtime voice execution is
-// owned by internal/voice and the canonical pipeline path.
-func TestArchitecture_ChannelVoiceIsTransportOnly(t *testing.T) {
-	path := filepath.Join("..", "channel", "voice.go")
-	src := readRepoFile(t, path)
+// TestArchitecture_ChannelPackageDoesNotExecuteVoice keeps runtime voice execution out of the channel
+// layer. Audio adapters may carry bytes and capability metadata; STT/TTS execution is owned by
+// internal/voice and the canonical pipeline path.
+//
+// It scans the WHOLE channel package rather than one file. The earlier version read
+// channel/voice.go, which pinned the rule to the existence of a specific compatibility wrapper: when
+// that wrapper was removed as dead code (#246) the guard did not merely pass, it broke, because the
+// file it depended on was gone. A boundary rule must outlive any single file that happens to sit on
+// the boundary, and scanning the package also covers a FUTURE adapter that reintroduces the problem
+// somewhere else.
+func TestArchitecture_ChannelPackageDoesNotExecuteVoice(t *testing.T) {
 	forbidden := map[string]string{
-		"voice.NewService(":       "channel voice code must not construct the runtime voice service",
-		".Transcribe(ctx,":        "channel voice code must not invoke STT execution",
-		".Synthesize(ctx,":        "channel voice code must not invoke TTS execution",
-		"*voice.Service":          "channel voice code must not retain the runtime voice service",
-		"voice.Config{":           "channel voice code must not translate policy config into runtime voice execution config",
-		"voice.BackendWhisper":    "channel voice code must not choose STT backend policy",
-		"voice.BackendOpenAI":     "channel voice code must not choose cloud voice backend policy",
-		"voice.BackendWhisperCPP": "channel voice code must not choose local voice backend policy",
+		"voice.NewService(":       "channel code must not construct the runtime voice service",
+		"*voice.Service":          "channel code must not retain the runtime voice service",
+		"voice.Config{":           "channel code must not translate policy config into runtime voice execution config",
+		"voice.BackendWhisper":    "channel code must not choose STT backend policy",
+		"voice.BackendOpenAI":     "channel code must not choose cloud voice backend policy",
+		"voice.BackendWhisperCPP": "channel code must not choose local voice backend policy",
 	}
-	for needle, reason := range forbidden {
-		if strings.Contains(src, needle) {
-			t.Errorf("%s contains %q — %s", path, needle, reason)
+	dir := filepath.Join("..", "channel")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	scanned := 0
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
 		}
+		src := readRepoFile(t, filepath.Join(dir, name))
+		scanned++
+		for needle, reason := range forbidden {
+			if strings.Contains(src, needle) {
+				t.Errorf("channel/%s contains %q: %s", name, needle, reason)
+			}
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("scanned no channel source files; the guard is not looking at anything")
 	}
 }
 

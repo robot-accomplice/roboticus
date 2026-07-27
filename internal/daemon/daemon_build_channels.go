@@ -268,7 +268,14 @@ func (b *daemonBuilder) registerEmail() bool {
 // no transport behind it, so an operator who sets it must be told rather than
 // left to discover that nothing ever arrives.
 func (b *daemonBuilder) registerVoice() bool {
-	log.Warn().Msg("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter: use the top-level [voice] section for speech; no message can arrive on this channel")
+	// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
+	// log.Warn here is written into a disabled logger and reaches nobody (#392). An operator who set
+	// channels.voice.enabled and is told nothing is left to discover by silence that no message can
+	// ever arrive.
+	bootAdvisory("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter, so no message can "+
+		"arrive on it: use the top-level [voice] section for speech", func() {
+		log.Warn().Msg("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter: use the top-level [voice] section for speech; no message can arrive on this channel")
+	})
 	return false
 }
 

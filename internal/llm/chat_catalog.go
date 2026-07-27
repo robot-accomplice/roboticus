@@ -51,6 +51,16 @@ type ChatModel struct {
 	MinRAMBytes uint64
 	// GGUF is the SHA-pinned model file.
 	GGUF GGUFSpec
+	// ActiveParamsBillions is how many parameters actually run per token, which for a
+	// mixture-of-experts model is FAR fewer than the weights on disk. Zero means dense: active equals
+	// total, and speed is derived from the file size exactly as before.
+	//
+	// It exists because footprint and speed are different axes and a MoE separates them (#249). The
+	// selector's prior is "bigger file = slower", which is true of dense models and wrong here:
+	// Qwen3-30B-A3B is 17.3 GB on disk, the largest entry in this catalog, and it measurably OUTRUNS
+	// the 4.4 GB 7B (~22 tok/s against ~7-10). Without this field, adding a MoE to the catalog would
+	// rank it as the slowest option available.
+	ActiveParamsBillions float64
 }
 
 // chatModelCatalog is ordered ascending by MinRAMBytes (floor first). SelectChatModel
@@ -428,16 +438,24 @@ func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatM
 		return fitting[len(fitting)-1]
 	}
 	minSize, maxSize := fitting[0].GGUF.Size, fitting[len(fitting)-1].GGUF.Size
+	minActive, maxActive := activeParamsRange(fitting)
 	best, bestScore := fitting[len(fitting)-1], -1.0
 	for _, m := range fitting {
 		var sizeNorm float64
 		if maxSize > minSize {
 			sizeNorm = float64(m.GGUF.Size-minSize) / float64(maxSize-minSize)
 		}
+		// Speed is normalised over ACTIVE parameters, not file size. For every dense entry the two
+		// are the same ordering, so this changes nothing for them; for a MoE it is the difference
+		// between "largest file, therefore slowest" and the truth (#249).
+		speedNorm := sizeNorm
+		if a := activeParamsOf(m); a > 0 && maxActive > minActive {
+			speedNorm = (a - minActive) / (maxActive - minActive)
+		}
 		p := ModelProfile{
-			Quality:      sizeNorm,     // efficacy scales with size
-			Speed:        1 - sizeNorm, // smaller models are faster
-			Cost:         sizeNorm,     // larger models cost more compute; metascore uses (1-Cost)
+			Quality:      sizeNorm,      // efficacy scales with total size
+			Speed:        1 - speedNorm, // fewer ACTIVE params is faster
+			Cost:         sizeNorm,      // larger models cost more compute; metascore uses (1-Cost)
 			Availability: 1,
 			Locality:     1,
 			Confidence:   1,
@@ -447,4 +465,35 @@ func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatM
 		}
 	}
 	return best
+}
+
+// activeParamsOf returns a model's active parameter count in billions, estimating it from the file
+// size for dense entries that do not declare one.
+//
+// The dense estimate is deliberately crude (a Q4_K_M file is roughly 0.6 GB per billion parameters)
+// because it only has to preserve the EXISTING ordering among dense tiers, which is by size. It is
+// never used for a model that declares its active count.
+func activeParamsOf(m ChatModel) float64 {
+	if m.ActiveParamsBillions > 0 {
+		return m.ActiveParamsBillions
+	}
+	if m.GGUF.Size <= 0 {
+		return 0
+	}
+	return float64(m.GGUF.Size) / float64(GiB) / 0.6
+}
+
+// activeParamsRange returns the min and max active-parameter counts across the fitting set, used to
+// normalise the speed axis.
+func activeParamsRange(fitting []ChatModel) (minActive, maxActive float64) {
+	for i, m := range fitting {
+		a := activeParamsOf(m)
+		if i == 0 || a < minActive {
+			minActive = a
+		}
+		if i == 0 || a > maxActive {
+			maxActive = a
+		}
+	}
+	return minActive, maxActive
 }

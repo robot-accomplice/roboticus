@@ -119,7 +119,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 			targets = append(targets, RouteTarget{
 				Model:                target,
 				Provider:             p.Name,
-				Tier:                 inferRouteTargetTier(target),
+				Tier:                 resolveRouteTargetTier(target, policy),
 				IsLocal:              p.IsLocal,
 				Cost:                 p.CostPerOutputTok,
 				State:                policy.State,

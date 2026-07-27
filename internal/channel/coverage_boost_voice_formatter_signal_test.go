@@ -4,7 +4,6 @@ package channel
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,46 +12,6 @@ import (
 
 // ---------------------------------------------------------------------------
 // voice.go -- transport-only compatibility adapter
-// ---------------------------------------------------------------------------
-
-func TestVoiceAdapter_TranscribeIsTransportOnly(t *testing.T) {
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: "http://127.0.0.1", APIKey: "test-key"})
-	_, err := v.Transcribe(context.Background(), []byte("bad"), AudioWav)
-	if !errors.Is(err, ErrVoiceAdapterTransportOnly) {
-		t.Fatalf("error = %v, want ErrVoiceAdapterTransportOnly", err)
-	}
-}
-
-func TestVoiceAdapter_SynthesizeIsTransportOnly(t *testing.T) {
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: "http://127.0.0.1", APIKey: "test-key"})
-	_, err := v.Synthesize(context.Background(), "test")
-	if !errors.Is(err, ErrVoiceAdapterTransportOnly) {
-		t.Fatalf("error = %v, want ErrVoiceAdapterTransportOnly", err)
-	}
-	tc, sc := v.Stats()
-	if tc != 0 || sc != 0 {
-		t.Errorf("stats = %d, %d", tc, sc)
-	}
-}
-
-func TestVoiceAdapter_ConfigDefaults(t *testing.T) {
-	v := NewVoiceAdapter(VoiceConfig{})
-	if v.cfg.STTModel != "whisper-large-v3" {
-		t.Errorf("STTModel = %q", v.cfg.STTModel)
-	}
-	if v.cfg.TTSModel != "tts-1" {
-		t.Errorf("TTSModel = %q", v.cfg.TTSModel)
-	}
-	if v.cfg.TTSVoice != "alloy" {
-		t.Errorf("TTSVoice = %q", v.cfg.TTSVoice)
-	}
-	if v.cfg.SampleRate != 16000 {
-		t.Errorf("SampleRate = %d", v.cfg.SampleRate)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// formatter.go -- WhatsApp headers, Signal detailed paths
 // ---------------------------------------------------------------------------
 
 func TestWhatsAppFormatter_HeaderConversion(t *testing.T) {

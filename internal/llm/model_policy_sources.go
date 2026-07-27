@@ -17,6 +17,7 @@ func ModelPoliciesFromCore(cfg map[string]core.ModelPolicyConfig) map[string]Mod
 			HumanReason:       policy.HumanReason,
 			EvidenceRefs:      append([]string(nil), policy.EvidenceRefs...),
 			Source:            policy.Source,
+			Tier:              policy.Tier,
 		}
 	}
 	return out
