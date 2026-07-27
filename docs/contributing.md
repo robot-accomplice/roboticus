@@ -12,6 +12,44 @@ go vet ./...                # Lint
 go test ./cmd/ ./internal/parity/  # Feature-parity contract + resolved-gap tests
 ```
 
+## Local model for the dev instance
+
+The dev instance (`~/.roboticus-dev`) keeps a capable local MoE pinned so gates that need real local
+cognition can run without a fresh multi-gigabyte download each time:
+
+```bash
+go run . models catalog install unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF \
+  --file Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf --config ~/.roboticus-dev/roboticus.toml
+```
+
+`models catalog install` SHA-verifies the download and pins it as the dev instance's local chat host.
+**Pinning is what keeps it**: an unreferenced weight is an `orphan-gguf` reclaim candidate, so a model
+installed only against a scratch config reads as orphaned from every real instance's point of view.
+
+Serve it through llama.cpp with **full Metal offload**:
+
+```bash
+~/.roboticus/embedder/bin/llama-server \
+  -m ~/.roboticus-dev/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf \
+  --host 127.0.0.1 --port 11500 -c 8192 -t 6 --jinja --no-mmap
+```
+
+Two measured cautions, both of which cost real time to learn:
+
+- **Do not pass `--cpu-moe` on Apple Silicon.** It is correct on the CUDA box, where VRAM and system
+  RAM are separate pools. On unified memory there is no separate pool to win back, only the
+  CPU-matmul penalty: measured **0.6 tok/s with the flag against ~22 tok/s without it**, a 37x loss.
+- **Wait for the model NAME, not the port.** `llama-server` binds its port before the weights finish
+  loading, so a port check reports ready while the model is still loading. Poll
+  `/v1/models` until it names the model.
+
+Why this model: on the config-explainability sample it scores 19/20 against 14/20 for a dense 7B and
+10/20 for a 3B, while running FASTER than the 7B (~3B active parameters of 30B total).
+
+MLX is deliberately not used on macOS. `ml-explore/mlx#3186` (Apple Feedback FB22091885) is an OPEN
+kernel-panic bug whose heaviest reproducer is MoE inference, and an independent report measured MLX
+30-55% faster than llama.cpp yet abandoned it after panicking within 10 minutes of real traffic.
+
 ## Operating principles
 
 - Control flow is hierarchical by default: operators direct orchestrators, orchestrators direct subagents, subagents execute bounded work and report results upward, and orchestrators analyze and repackage results for operators.

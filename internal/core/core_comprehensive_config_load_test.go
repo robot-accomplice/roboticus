@@ -20,7 +20,7 @@ import (
 // This test previously asserted the OPPOSITE (nonexistent => defaults, nil error), which let any
 // caller act on a fabricated config while believing it had read the operator's. The sharpest
 // consequence is a silent security-posture swap: a reader handed a non-resolving path gets
-// network_allowed / the filesystem allowlist / agency authority at DEFAULTS and proceeds as though
+// the filesystem allowlist / sandbox limits / agency authority at DEFAULTS and proceeds as though
 // the operator chose them.
 //
 // A loader must never answer "the config is missing" by inventing one. Only a caller can know
@@ -61,7 +61,7 @@ func TestLoadConfigOrSeed_NonexistentReturnsDefaults(t *testing.T) {
 func TestConfigRoundTrip_MissingPathCannotShredRealConfig(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "roboticus.toml")
-	const operatorConfig = "[agent]\nname = \"roboticus\"\n\n[security]\nnetwork_allowed = false\n"
+	const operatorConfig = "[agent]\nname = \"roboticus\"\n\n[security]\nprotected_paths = [\"/etc\"]\n"
 	if err := os.WriteFile(real, []byte(operatorConfig), ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}

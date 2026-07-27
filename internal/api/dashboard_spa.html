@@ -10225,7 +10225,6 @@
             'sandbox_env': 'Run scripts in a sandboxed environment with restricted syscalls.',
             'hot_reload': 'Automatically reload scripts when files change on disk.',
             'script_max_memory_bytes': 'Maximum memory a script process may consume.',
-            'network_allowed': 'Allow scripts to make outbound network requests.',
             'workspace_dir': 'Override workspace directory for script file access.',
             // --- Channels (legacy flat fields) ---
             'telegram_token_env': 'Env var holding the Telegram bot token.',
@@ -10956,7 +10955,7 @@
             _renderFieldsInOrder('skills', [
               'directory', 'script_timeout_seconds', 'script_max_output_bytes',
               'allowed_interpreters', 'sandbox_env', 'hot_reload',
-              'script_max_memory_bytes', 'network_allowed', 'workspace_dir',
+              'script_max_memory_bytes', 'workspace_dir',
               'watch_mode'
             ], 'Script Runtime');
             return;

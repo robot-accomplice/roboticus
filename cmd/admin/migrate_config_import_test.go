@@ -11,7 +11,7 @@ import (
 	"roboticus/testutil"
 )
 
-const handTunedConfig = "[agent]\nname = \"hand-tuned\"\n\n[security]\nnetwork_allowed = false\n"
+const handTunedConfig = "[agent]\nname = \"hand-tuned\"\n\n[security]\nprotected_paths = [\"/etc\"]\n"
 
 // `admin migrate import <SOURCE> --areas config` installs an operator-supplied file as the LIVE
 // config. It used to do that with a raw truncate-copy: os.OpenFile(O_CREATE|O_TRUNC|O_WRONLY) +

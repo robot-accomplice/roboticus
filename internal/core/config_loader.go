@@ -79,7 +79,7 @@ func LoadConfigFromFile(path string) (Config, error) {
 			// This used to return (defaults, nil), which let a caller act on a fabricated config while
 			// believing it had read the operator's. The worst case is not a bad write, it is a silent
 			// SECURITY-POSTURE swap: a reader handed a path that does not resolve gets
-			// security.network_allowed, the filesystem allowlist, and agency authority at their DEFAULTS,
+			// the filesystem allowlist, sandbox limits and agency authority at their DEFAULTS,
 			// and proceeds as if the operator had chosen them. 19 of the 21 callers in the tree only read.
 			//
 			// A loader cannot know whether a missing file means "first run, seed me" or "you were handed
