@@ -179,7 +179,10 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 	}
 	sort.Ints(ordered)
 
-	return renderExcerpt(lines, ordered, budget)
+	// hits is sorted by score, so hits[0] is the line that actually answers the question. It is
+	// passed through because rendering is in DOCUMENT order: a lower-scoring line sitting earlier in
+	// the file renders first, and without this the answer can be evicted by its own neighbours.
+	return renderExcerpt(lines, ordered, budget, hits[0].idx)
 }
 
 // renderExcerpt joins the kept lines in document order, inserting an ellipsis where lines were
@@ -194,7 +197,7 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 // was: a [providers] row rendered under `## [agent]`, which the answerer's prompt then resolved to
 // `agent.format` by correctly applying the rule it was given. Attribution has to be per-line
 // because the gap is where the section changes.
-func renderExcerpt(lines []string, ordered []int, budget int) string {
+func renderExcerpt(lines []string, ordered []int, budget int, mustInclude int) string {
 	var b strings.Builder
 	prev := -1
 	lastHeading := ""
@@ -222,9 +225,18 @@ func renderExcerpt(lines []string, ordered []int, budget int) string {
 		if heading != "" {
 			cost += len(heading) + 1
 		}
-		// The best hit is always admitted, even alone: an excerpt omitting the line the question was
-		// about is worse than a long one.
-		if b.Len() > 0 && b.Len()+cost > budget {
+		// THE BEST-SCORING LINE IS NEVER EVICTED, and this is not the same rule as "the first line is
+		// always emitted".
+		//
+		// Selection admits by SCORE; rendering walks in DOCUMENT order. Heading costs are added HERE
+		// and were never counted during selection, so the budget runs out mid-render -- and what it
+		// drops is whatever sits latest in the file, which is routinely the highest-scoring row.
+		// Measured: camera.enabled scored 1102 (an exact identifier inside its own [camera] section,
+		// the top hit of the whole document) at line 690, and the rendered excerpt stopped at 583 of
+		// 700 characters having emitted only [models] rows from line ~180. The answer was selected and
+		// then thrown away by its own neighbours. Nine `.enabled` fields failed the release gate this
+		// way, all of them fields whose section sits late in the reference.
+		if b.Len() > 0 && b.Len()+cost > budget && idx != mustInclude {
 			break
 		}
 		if gap {
