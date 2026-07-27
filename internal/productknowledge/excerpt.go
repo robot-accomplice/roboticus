@@ -86,7 +86,7 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 		lower := strings.ToLower(line)
 		if strings.HasPrefix(strings.TrimSpace(line), "#") {
 			heading = lower
-			inSection = section != "" && strings.Contains(heading, "["+section+"]")
+			inSection = section != "" && headingNamesSection(heading, section)
 		}
 		score := 0
 		for _, term := range terms {
@@ -95,7 +95,7 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 			}
 		}
 		for _, ident := range identifiers {
-			if strings.Contains(lower, ident) {
+			if containsIdentifier(lower, ident) {
 				score += exactIdentifierBonus
 				break
 			}
@@ -355,4 +355,62 @@ func (h configKeyHint) score(source indexedSource) int {
 		}
 	}
 	return 0
+}
+
+// containsIdentifier reports whether line contains ident as a WHOLE identifier rather than as a
+// substring of a longer one.
+//
+// THE DEFECT THIS CLOSES: identifierForms yields the bare key alongside the dotted path, and the bare
+// key of a config field is routinely a generic word. Matched as a naked substring, `enabled` hits
+// `delegation_enabled` and `grounding_judge_enabled`, and `timeout_seconds` hits
+// `per_provider_timeout_seconds` -- so those lines collected the exact-identifier bonus and the row
+// actually being asked about lost. Querying learning.enabled returned the [agent] section's
+// delegation rows and never [learning] at all, and the model correctly reported that the setting was
+// not in its excerpts.
+//
+// 12 of the 22 residual failures in a 490-field sweep were this one defect, every one of them a field
+// whose bare key is a common word: enabled (x3), timeout_seconds (x2), url, tier, threshold,
+// sample_rate, device_id, directory, source.
+//
+// Identifier characters are [a-z0-9_] and a '.' continues a dotted path, so a match must not be
+// flanked by either. That admits the forms the corpus actually uses -- a backticked table cell
+// (`enabled`), a TOML assignment (enabled = false) and a sentence mention -- while rejecting the
+// longer-key case that caused this.
+func containsIdentifier(line, ident string) bool {
+	if ident == "" {
+		return false
+	}
+	for from := 0; ; {
+		idx := strings.Index(line[from:], ident)
+		if idx < 0 {
+			return false
+		}
+		start := from + idx
+		end := start + len(ident)
+		if !identifierChar(line, start-1) && !identifierChar(line, end) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+// identifierChar reports whether the byte at pos continues an identifier. Out-of-range is false, so
+// a match at either end of the line counts as bounded.
+func identifierChar(line string, pos int) bool {
+	if pos < 0 || pos >= len(line) {
+		return false
+	}
+	c := line[pos]
+	return c == '_' || c == '.' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
+// headingNamesSection reports whether a markdown heading introduces the queried config section.
+//
+// Both spellings must match, because the generated reference uses both: a plain section is printed as
+// `[providers]` while a map-of-struct section is printed as `[providers.<name>]`, and a nested one as
+// `[models.local_chat_host]`. Testing only for "[section]" silently failed every map-of-struct
+// section, so a query for providers.url was never resolved section-scoped and returned rows from
+// [models] instead -- the model then correctly reported that no `url` row appeared under [providers].
+func headingNamesSection(heading, section string) bool {
+	return strings.Contains(heading, "["+section+"]") || strings.Contains(heading, "["+section+".")
 }
