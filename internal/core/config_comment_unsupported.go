@@ -17,7 +17,7 @@ const unsupportedKeyMarker = "# [roboticus] commented out: this version has no s
 // the setting does not: a renamed knob is usually meant to be re-set under its new name, and a typo
 // is meant to be corrected. Deleting the line throws that away silently; commenting it keeps it
 // visible, keeps the file valid, and leaves the operator a one-character undo. #324 asks for strip as
-// an explicitly stronger action, and it is deliberately NOT implemented here — nothing has yet needed
+// an explicitly stronger action, and it is deliberately NOT implemented here: nothing has yet needed
 // it, and the reversible form is the one that can be offered by default.
 //
 // confirmed=false performs NO write and returns what WOULD be commented, which is what makes this

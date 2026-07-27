@@ -88,3 +88,53 @@ func TestReadTextJS_ReturnsProse(t *testing.T) {
 			"silently re-number the live ref set out from under the agent")
 	}
 }
+
+// The text projection is READING MODE, not a page dump (#313).
+//
+// document.body.innerText carries nav, header, footer and sidebars -- the same chrome that made a
+// read_page result ~88 elements on the recorded listing page, mostly boilerplate. The model reads this
+// to ORIENT before acting, so chrome lengthens the prompt and buries the content the decision turns on.
+//
+// TESTING LIMIT, stated rather than implied: there is no headless browser in this suite, so these
+// assert the SOURCE of the in-page script, exactly as the sibling test above does. They pin the
+// properties that would be silently lost in an edit; they do not execute the DOM logic.
+func TestReadTextJS_IsAReadingModeProjection(t *testing.T) {
+	for want, why := range map[string]string{
+		"nav":       "navigation chrome is not pruned",
+		"footer":    "footer chrome is not pruned",
+		"aside":     "sidebar chrome is not pruned",
+		"article":   "a semantic main region is not preferred over the whole body",
+		"role=main": "an ARIA main region is not recognised",
+		"mode:mode": "the projection does not report which path produced it",
+		"unpruned":  "there is no fallback when pruning leaves nothing",
+	} {
+		if !strings.Contains(readTextJS, want) {
+			t.Errorf("readTextJS lacks %q: %s", want, why)
+		}
+	}
+}
+
+// The projection must NEVER mutate the live page, and the way it achieves that is load-bearing.
+//
+// A reader must not change what it reads: removing chrome from the live DOM would destroy the very
+// elements the agent's refs point at. The obvious defence -- prune a cloneNode(true) -- was written
+// first and is WRONG, because innerText is layout-aware and a detached clone has no layout, so it
+// degrades toward textContent and pulls in hidden content. Measured on a real page: 50,038 characters
+// from the cloned-and-pruned version against 33,397 for the raw body, a 50% INCREASE.
+//
+// So the correct implementation removes NOTHING and skips chrome subtrees while reading live nodes.
+// This test pins that, because a future edit reaching for cloneNode would look like a safety
+// improvement and would silently re-inflate the output.
+func TestReadTextJS_RemovesNothingFromTheLivePage(t *testing.T) {
+	for _, forbidden := range []string{".remove()", "removeChild", "cloneNode", "innerHTML="} {
+		if strings.Contains(readTextJS, forbidden) {
+			t.Errorf("readTextJS contains %q: it must neither mutate the live page nor prune a detached "+
+				"clone (a clone has no layout, so innerText degrades to textContent and the projection "+
+				"grows instead of shrinking)", forbidden)
+		}
+	}
+	if !strings.Contains(readTextJS, "querySelector(CHROME)") {
+		t.Error("readTextJS does not skip chrome SUBTREES; without that it either prunes destructively " +
+			"or does not prune at all")
+	}
+}
