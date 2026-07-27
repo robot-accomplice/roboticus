@@ -133,8 +133,14 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 			report.Err = err
 			return report, err
 		}
-		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs}
+		unsupported, _, uerr := core.CommentOutUnsupportedKeys(d.path, false)
+		if uerr != nil {
+			report.Err = uerr
+			return report, uerr
+		}
+		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported}
 		report.Proposed = append(configActions(repairs, false), deadRefActions(deadRefs)...)
+		report.Proposed = append(report.Proposed, unsupportedKeyActions(unsupported)...)
 		return report, nil
 	}
 
@@ -146,10 +152,56 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 		report.Err = err
 		return report, err
 	}
-	report.Detail = ConfigApplyResult{Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs}
+	// Unsupported keys are COMMENTED OUT rather than deleted, on the same confirmed-apply pass.
+	// Their own backup + atomic write + re-parse + re-validate live in core; a commenting bug
+	// restores from backup rather than leaving a config that does not load.
+	commented, commentBackup, cerr := core.CommentOutUnsupportedKeys(d.path, true)
+	if cerr != nil {
+		report.Err = cerr
+		return report, cerr
+	}
+	if commentBackup != "" {
+		backupPath = commentBackup
+	}
+
+	report.Detail = ConfigApplyResult{
+		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented,
+	}
 	report.Applied = configActions(applied, true, backupPath)
+	report.Applied = append(report.Applied, commentedKeyActions(commented)...)
 	report.Proposed = deadRefActions(deadRefs)
 	return report, nil
+}
+
+// unsupportedKeyActions renders keys the runtime cannot read as proposals.
+//
+// They are reported as their own actions rather than folded into the repair list because the remedy
+// differs: a healable field has a correct value to write, while an unsupported key has no valid value
+// at all -- it is a typo, or a setting this version removed or renamed. The proposal says which,
+// because "unsupported" alone does not tell an operator whether to fix the spelling or drop the line.
+func unsupportedKeyActions(keys []string) []Action {
+	out := make([]Action, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Action{
+			Key: "config-unsupported:" + k,
+			Summary: fmt.Sprintf("%s is set but this version has no such setting, so it has no effect "+
+				"(a typo, or a key an earlier version used)", k),
+			Reversal: "commented out, not deleted: the line and its value stay in the file behind a #",
+		})
+	}
+	return out
+}
+
+// commentedKeyActions renders what the confirmed apply actually commented.
+func commentedKeyActions(keys []string) []Action {
+	out := make([]Action, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("commented out %s (no such setting in this version)", k),
+			Reversal: "remove the leading # to restore the line",
+		})
+	}
+	return out
 }
 
 // ConfigProposeResult is the typed Detail of a config domain PROPOSE: the
@@ -157,6 +209,9 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 type ConfigProposeResult struct {
 	Repairs  []core.ConfigRepair `json:"repairs"`
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
+	// UnsupportedKeys are set in the file but readable by no struct field: a typo, or a key an
+	// earlier version used. They have no effect and nothing said so before this (#324).
+	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
 }
 
 // deadRefActions renders dead model references as report-only Proposed actions,
@@ -195,6 +250,8 @@ type ConfigApplyResult struct {
 	Repairs    []core.ConfigRepair `json:"repairs"`
 	BackupPath string              `json:"backup_path"`
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
+	// UnsupportedKeys are the keys this pass COMMENTED OUT: set in the file, readable by nothing.
+	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
 }
 
 // configRepairsKey is the SINGLE Selection key shared by every config repair. The
