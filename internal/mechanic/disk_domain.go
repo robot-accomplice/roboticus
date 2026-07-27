@@ -68,6 +68,9 @@ type diskDomain struct {
 	liveProfile  string
 	profileRoots []string
 	ret          diskRetention
+	// weightReclaimGranted is the config half of the authority to delete model weights on a
+	// wholesale apply; the other half is the operator naming the item explicitly.
+	weightReclaimGranted bool
 }
 
 // newDiskDomain resolves every managed path + retention count from the effective
@@ -84,12 +87,13 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 	m := cfg.Mechanic
 	instanceDir := core.InstanceDir(cfg)
 	return diskDomain{
-		cfg:          cfg,
-		instanceDir:  instanceDir,
-		dbPath:       strings.TrimSpace(cfg.Database.Path),
-		configPaths:  configPaths,
-		liveProfile:  browserruntime.ResolveProfileDir(*cfg, configPath),
-		profileRoots: managedProfileRoots(cfg, configPath),
+		cfg:                  cfg,
+		instanceDir:          instanceDir,
+		dbPath:               strings.TrimSpace(cfg.Database.Path),
+		configPaths:          configPaths,
+		liveProfile:          browserruntime.ResolveProfileDir(*cfg, configPath),
+		profileRoots:         managedProfileRoots(cfg, configPath),
+		weightReclaimGranted: m.DiskReclaimModelWeights,
 		ret: diskRetention{
 			dbSnapshots:       m.EffectiveDiskDBSnapshotRetentionCount(),
 			corrupt:           m.EffectiveDiskCorruptForensicRetentionCount(),
@@ -109,6 +113,10 @@ type reclaimClass struct {
 	root     string
 	reversal string
 	remove   []reclaimEntry
+	// requiresConsent marks a class whose deletion is the OPERATOR'S decision rather than routine
+	// hygiene, so a wholesale apply must not sweep it up. Satisfied by either half of the authority
+	// the operator described: naming the item explicitly (the prompt), or a config grant.
+	requiresConsent bool
 }
 
 // DiskReclaimResult is the typed Detail of a disk pass: the instance tree scanned
@@ -251,8 +259,13 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 		}
 		out = append(out, reclaimClass{
 			label: "orphan-gguf", root: embDir,
-			reversal: "orphaned model weight; re-downloaded automatically if its model is re-enabled",
-			remove:   remove,
+			// The reversal is stated honestly: re-acquiring a weight is a MULTI-GIGABYTE download,
+			// not an undo. The previous wording ("re-downloaded automatically if its model is
+			// re-enabled") described the deletion as cheap to reverse, which is how a 17 GB reclaim
+			// reads as routine hygiene.
+			reversal:        "orphaned model weight; recovering it means re-downloading the full weights",
+			remove:          remove,
+			requiresConsent: true,
 		})
 	}
 	// 7. Stranded media-capture scratch dirs in the SYSTEM temp area — reclaim
@@ -303,6 +316,21 @@ func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *Doma
 			continue
 		}
 		rel := displayPath(e.Path, d.instanceDir)
+		// A consent-gated class is never swept up by a WHOLESALE apply. Deleting a model weight is
+		// the operator's decision, not routine hygiene, and a blanket repair treats a 17 GB model
+		// exactly like a stale temp file. Authority comes from either half of what the operator
+		// specified: naming this item explicitly (the prompt), or a config grant. Absent both, the
+		// candidate is still REPORTED so the reclaimable space stays visible -- withholding the
+		// deletion must not also withhold the information.
+		if apply && c.requiresConsent && !d.weightReclaimGranted && !sel.NamesExplicitly(key) {
+			report.Proposed = append(report.Proposed, Action{
+				Key: key,
+				Summary: fmt.Sprintf("%s: %s (%s) reclaimable, NOT deleted: model weights are not removed by a "+
+					"wholesale repair", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
+				Reversal: "select this item explicitly, or set mechanic.disk_reclaim_model_weights to grant it",
+			})
+			continue
+		}
 		if !apply {
 			report.Proposed = append(report.Proposed, Action{
 				Key:      key,

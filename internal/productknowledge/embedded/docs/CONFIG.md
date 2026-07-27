@@ -281,10 +281,10 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `script_fs_confinement` | bool | `false` | n/a | Confine scripts to workspace directory | `config_types.go:388` |
 | `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:392` |
 | `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:399` |
-| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:683` |
-| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:685` |
-| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:687` |
-| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:689` |
+| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:690` |
+| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:692` |
+| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:694` |
+| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:696` |
 
 ## `[skills]`: SkillsConfig (`config_subsystems.go:92`)
 
@@ -400,29 +400,29 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `servers[].oauth_client_id` | string | `unset` | n/a | Dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth). | `config_types.go:72` |
 | `servers[].oauth_token_url` | string | `unset` | n/a | Token endpoint used to refresh the OAuth token (with oauth). | `config_types.go:74` |
 
-## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:652`)
+## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:659`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:654` |
-| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:656` |
-| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:659` |
-| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:662` |
-| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:664` |
-| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:666` |
-| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:668` |
-| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:670` |
-| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:672` |
-| `device_store_path` | string | `unset` | n/a | Where E2EE device/session keys persist across restarts (with e2ee_enabled). | `config_subsystems.go:674` |
-| `device_display_name` | string | `unset` | n/a | Client name other Matrix users see for this device. | `config_subsystems.go:676` |
+| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:661` |
+| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:663` |
+| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:666` |
+| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:669` |
+| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:671` |
+| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:673` |
+| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:675` |
+| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:677` |
+| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:679` |
+| `device_store_path` | string | `unset` | n/a | Where E2EE device/session keys persist across restarts (with e2ee_enabled). | `config_subsystems.go:681` |
+| `device_display_name` | string | `unset` | n/a | Client name other Matrix users see for this device. | `config_subsystems.go:683` |
 
-## `[sandbox]`: SandboxCfg (`config_subsystems.go:606`)
+## `[sandbox]`: SandboxCfg (`config_subsystems.go:613`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | OS-level process confinement. (gates applier) | `config_subsystems.go:608` |
-| `max_memory_bytes` | int64 | `0` | n/a | Memory ceiling for confined children. (with `enabled`) | `config_subsystems.go:610` |
-| `allowed_paths` | []string | `[]` | n/a | Extra writable roots under confinement. (with `enabled`) | `config_subsystems.go:612` |
+| `enabled` | bool | `false` | n/a | OS-level process confinement. (gates applier) | `config_subsystems.go:615` |
+| `max_memory_bytes` | int64 | `0` | n/a | Memory ceiling for confined children. (with `enabled`) | `config_subsystems.go:617` |
+| `allowed_paths` | []string | `[]` | n/a | Extra writable roots under confinement. (with `enabled`) | `config_subsystems.go:619` |
 
 ## `[retention]`: RetentionConfig (`config_subsystems.go:431`)
 
@@ -439,38 +439,38 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 |---|---|---|---|---|---|
 | `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:464` |
 
-## `[classifier]`: ClassifierConfig (`config_subsystems.go:616`)
+## `[classifier]`: ClassifierConfig (`config_subsystems.go:623`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:618` |
-| `confidence_threshold` | float64 | `0` | n/a | Classifier confidence below which its label is not acted on (with enabled). | `config_subsystems.go:620` |
+| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:625` |
+| `confidence_threshold` | float64 | `0` | n/a | Classifier confidence below which its label is not acted on (with enabled). | `config_subsystems.go:627` |
 
-## `[planner]`: PlannerConfig (`config_subsystems.go:624`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:626` |
-
-## `[themes]`: ThemesConfig (`config_subsystems.go:630`)
+## `[planner]`: PlannerConfig (`config_subsystems.go:631`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `catalog_url` | string | `"https://roboticus.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:632` |
+| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:633` |
 
-## `[dkim]`: DKIMConfig (`config_subsystems.go:636`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on DKIM verification for inbound mail. | `config_subsystems.go:638` |
-| `require_valid` | bool | `false` | n/a | Rejects mail whose DKIM signature does not verify, instead of only recording the result (with enabled). | `config_subsystems.go:640` |
-
-## `[cors]`: CORSConfig (`config_subsystems.go:644`)
+## `[themes]`: ThemesConfig (`config_subsystems.go:637`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:646` |
-| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:648` |
+| `catalog_url` | string | `"https://roboticus.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:639` |
+
+## `[dkim]`: DKIMConfig (`config_subsystems.go:643`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Turns on DKIM verification for inbound mail. | `config_subsystems.go:645` |
+| `require_valid` | bool | `false` | n/a | Rejects mail whose DKIM signature does not verify, instead of only recording the result (with enabled). | `config_subsystems.go:647` |
+
+## `[cors]`: CORSConfig (`config_subsystems.go:651`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:653` |
+| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:655` |
 
 ## `[revenue]`: RevenueConfig (`config_types.go:411`)
 
@@ -758,20 +758,21 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:481` |
 | `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:483` |
 | `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:485` |
-| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:489` |
-| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:492` |
+| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:492` |
+| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:496` |
+| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:499` |
 
-## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:551`)
+## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:558`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:553` |
-| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:555` |
-| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:557` |
-| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:559` |
-| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:561` |
-| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:563` |
-| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:571` |
+| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:560` |
+| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:562` |
+| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:564` |
+| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:566` |
+| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:568` |
+| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:570` |
+| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:578` |
 
 ## `[tool_search]`: ToolSearchConfig (`config_types.go:12`)
 

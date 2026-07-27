@@ -483,6 +483,13 @@ type MechanicConfig struct {
 	DiskRecoveryRetentionCount int `json:"disk_recovery_retention_count" toml:"disk_recovery_retention_count" mapstructure:"disk_recovery_retention_count"`
 	// DiskAdHocBackupRetentionCount is ad-hoc/hand-named backup keep count.
 	DiskAdHocBackupRetentionCount int `json:"disk_adhoc_backup_retention_count" toml:"disk_adhoc_backup_retention_count" mapstructure:"disk_adhoc_backup_retention_count"`
+	// DiskReclaimModelWeights grants the disk domain authority to delete orphaned model weights
+	// (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is
+	// multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and
+	// deciding to remove a model is the operator's call rather than routine hygiene. With this off
+	// the weights are still REPORTED as reclaimable and can still be removed by selecting them
+	// explicitly, so the space stays visible and the operator keeps the choice.
+	DiskReclaimModelWeights bool `json:"disk_reclaim_model_weights" toml:"disk_reclaim_model_weights" mapstructure:"disk_reclaim_model_weights"`
 	// DiskCaptureStrayMaxAgeHours is how old a media-capture scratch directory in the
 	// system temp area must be before it is treated as stranded and reclaimable. 0 uses
 	// the code default.

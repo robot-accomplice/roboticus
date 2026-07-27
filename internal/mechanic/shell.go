@@ -81,6 +81,16 @@ type Selection map[string]bool
 // key (informational/manual proposal) is never accepted. A nil Selection accepts
 // every non-empty key (wholesale); a non-nil Selection accepts only the keys it
 // holds.
+// NamesExplicitly reports whether the operator picked THIS key by name, as opposed to it being swept
+// up by a wholesale apply.
+//
+// The distinction is the consent boundary for irreversible, expensive reclaims: a nil Selection means
+// "apply everything", which is a decision about the batch, not about any particular item in it.
+// Deleting a multi-gigabyte model weight is a decision about that item.
+func (s Selection) NamesExplicitly(key string) bool {
+	return key != "" && s != nil && s[key]
+}
+
 func (s Selection) Accepts(key string) bool {
 	if key == "" {
 		return false
