@@ -268,6 +268,38 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 			requiresConsent: true,
 		})
 	}
+	// 6b. Broken model-weight links — *.gguf entries that no longer resolve to any
+	// weights (a dangling symlink whose target was deleted; a link across instance
+	// trees is the observed case, so a cleanup in one instance breaks the other).
+	//
+	// Deliberately NOT consent-gated, unlike class 6. That gate exists because
+	// deleting a real weight costs a multi-gigabyte re-download — but these hold no
+	// weights at all, so the gate was protecting a pointer of a few dozen bytes and
+	// routine cleanup could never remove it. Two sat on a dev instance indefinitely
+	// for exactly that reason. Referenced entries are excluded: deleting a pinned
+	// weight frees nothing and restores nothing, and the sidecar's ProvisionGGUF
+	// already re-downloads a pinned weight that fails to resolve.
+	brokenLinks, err := llm.BrokenGGUFs(d.cfg)
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan broken model-weight links: %w", err)
+	}
+	var brokenRemove []reclaimEntry
+	var brokenRoot string
+	for _, b := range brokenLinks {
+		if b.Referenced {
+			continue
+		}
+		brokenRoot = filepath.Dir(b.Path)
+		brokenRemove = append(brokenRemove, reclaimEntry{Path: b.Path, SizeBytes: b.SizeBytes})
+	}
+	if len(brokenRemove) > 0 {
+		out = append(out, reclaimClass{
+			label: "broken-gguf-link", root: brokenRoot,
+			reversal: "a link to model weights that no longer exist; removing it loses nothing, " +
+				"and re-creating the link would not bring the weights back",
+			remove: brokenRemove,
+		})
+	}
 	// 7. Stranded media-capture scratch dirs in the SYSTEM temp area — reclaim
 	// every one past the stray age floor. Unlike every class above, these sit
 	// outside the instance tree, which is exactly why nothing had ever seen them.
