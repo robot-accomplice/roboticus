@@ -1,11 +1,14 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // TestCheckPrimaryProviderReachable pins the #1-second-instance fix: the mechanic
@@ -58,5 +61,55 @@ func TestCheckPrimaryProviderReachable(t *testing.T) {
 	down := cfgFor(downURL)
 	if ok, _ := checkPrimaryProviderReachable(down); ok {
 		t.Error("an unreachable primary provider must fail")
+	}
+}
+
+// A maintenance pass that could not RUN must never be silent.
+//
+// Encodes WHY, and it is the same defect this file already pinned for the primary
+// provider: `check` opened a second store for the domain pass and, when that open
+// failed, took no branch at all -- no output, allOK untouched -- so all thirteen
+// reportable domains were skipped and the command still printed "All checks
+// passed." A green check that verified nothing is worse than a red one, because it
+// is trusted. Skipping must be reported AND must fail the run.
+func TestCheckMaintenance_StoreOpenFailureIsReportedNotSwallowed(t *testing.T) {
+	original := openStoreForCheck
+	t.Cleanup(func() { openStoreForCheck = original })
+	openStoreForCheck = func() (*db.Store, func(), error) {
+		return nil, func() {}, errors.New("database is locked")
+	}
+
+	var ok bool
+	out := captureAdminStdout(t, func() {
+		cfg := core.Config{}
+		ok = runMaintenanceCheck(&cfg, nil)
+	})
+
+	if ok {
+		t.Error("a maintenance pass that never ran must not report success; " +
+			"check would go on to print \"All checks passed\" over thirteen unrun domains")
+	}
+	if !strings.Contains(out, "Maintenance") {
+		t.Errorf("the skipped maintenance pass was not mentioned at all; output = %q", out)
+	}
+	if !strings.Contains(out, "database is locked") {
+		t.Errorf("the underlying cause must be surfaced so it can be acted on; output = %q", out)
+	}
+}
+
+// A config that did not load must also be reported here rather than leaving a
+// hole. The config failure already fails the run, but silence about the domains
+// hides WHICH checks were not performed.
+func TestCheckMaintenance_ConfigFailureIsReported(t *testing.T) {
+	var ok bool
+	out := captureAdminStdout(t, func() {
+		cfg := core.Config{}
+		ok = runMaintenanceCheck(&cfg, errors.New("bad config"))
+	})
+	if ok {
+		t.Error("maintenance cannot pass when the config it resolves targets from did not load")
+	}
+	if !strings.Contains(out, "Maintenance") {
+		t.Errorf("no word about the skipped domains; output = %q", out)
 	}
 }

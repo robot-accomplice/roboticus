@@ -73,18 +73,8 @@ func runCheck() error {
 	//    propose (stale skills, dead plugins, config/security/workspace/model-fit), so
 	//    `check` is the read-only equivalent of `repair`. Never mutates (Apply=false;
 	//    the auto-apply database domain is excluded from the reportable set).
-	if cfgErr == nil {
-		if store, closeStore, sErr := cmdutil.OpenStore(); sErr == nil {
-			proposed, mErr := reportMechanicDomains(context.Background(), buildMechanicDeps(store, &cfg))
-			closeStore()
-			switch {
-			case mErr != nil:
-				fmt.Printf("Maintenance... FAIL: %v\n", mErr)
-				allOK = false
-			case !proposed:
-				fmt.Println("Maintenance... OK (no actions proposed)")
-			}
-		}
+	if !runMaintenanceCheck(&cfg, cfgErr) {
+		allOK = false
 	}
 
 	if !allOK {
@@ -92,6 +82,50 @@ func runCheck() error {
 	}
 	fmt.Println("\nAll checks passed.")
 	return nil
+}
+
+// openStoreForCheck is the seam over cmdutil.OpenStore. The real function opens the
+// state DB, which a unit test cannot force to fail; routing through a package-level
+// var lets the test drive the store-open failure that used to be swallowed here.
+var openStoreForCheck = cmdutil.OpenStore
+
+// runMaintenanceCheck runs the read-only maintenance domain pass and reports whether
+// `check` may still pass. It returns false whenever the pass could not be COMPLETED,
+// not merely when a domain proposed work.
+//
+// Every exit from here says something. The previous shape was `if cfgErr == nil { if
+// store, _, sErr := OpenStore(); sErr == nil { ... } }`, with no else on either
+// condition: a failed store open took no branch, printed nothing, and left allOK
+// true, so all thirteen reportable domains were skipped and the command still
+// finished with "All checks passed". That is the same false-green this file already
+// fixed for the primary provider (see the note on the provider check above): a check
+// that silently verifies nothing is worse than one that fails, because it is trusted.
+func runMaintenanceCheck(cfg *core.Config, cfgErr error) bool {
+	if cfgErr != nil {
+		// The config failure is already reported and already fails the run. Naming the
+		// consequence still matters: without it, nothing tells the operator WHICH checks
+		// were never performed.
+		fmt.Println("Maintenance... SKIP (the config did not load, so the domains have no targets to resolve)")
+		return false
+	}
+	store, closeStore, sErr := openStoreForCheck()
+	if sErr != nil {
+		fmt.Printf("Maintenance... FAIL: no maintenance domain ran, the state database would not open: %v\n", sErr)
+		return false
+	}
+	defer closeStore()
+
+	proposed, mErr := reportMechanicDomains(context.Background(), buildMechanicDeps(store, cfg))
+	switch {
+	case mErr != nil:
+		fmt.Printf("Maintenance... FAIL: %v\n", mErr)
+		return false
+	case !proposed:
+		fmt.Println("Maintenance... OK (no actions proposed)")
+	}
+	// Proposals are findings, not failures: `check` is read-only diagnostics, and the
+	// domain progress writer has already printed each one.
+	return true
 }
 
 // checkPrimaryProviderReachable probes the provider the PRIMARY model routes to and
