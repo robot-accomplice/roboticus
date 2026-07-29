@@ -61,7 +61,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 		return report, nil // not enough measured samples yet.
 	}
 
-	rec := concludeModelFit(currentFootprint, currentModelLabel(g), median)
+	rec := concludeModelFit(currentFootprint, currentModelLabel(g), median, currentModelIsMoE(g))
 	if rec == nil {
 		return report, nil // right-sized for how the box is used.
 	}
@@ -86,4 +86,20 @@ func currentModelLabel(g core.GGUFSpecConfig) string {
 		return g.File
 	}
 	return "the pinned model"
+}
+
+// currentModelIsMoE reports whether the pinned model is a mixture-of-experts, which is the case
+// where a file-size-derived footprint carries no information (see concludeModelFit).
+//
+// It reads the catalog's ActiveParamsBillions, the field that already exists because a MoE
+// separates footprint from speed. An unrecognised pinned model reads as dense, which is the
+// conservative direction: the advice still runs, and a wrong MoE guess would silence a
+// recommendation the operator should see.
+func currentModelIsMoE(g core.GGUFSpecConfig) bool {
+	for _, m := range llm.ChatCatalog() {
+		if m.GGUF.File == g.File && m.GGUF.Repo == g.Repo {
+			return m.ActiveParamsBillions > 0
+		}
+	}
+	return false
 }
