@@ -659,3 +659,53 @@ func trackedFiles(t *testing.T) []string {
 	}
 	return paths
 }
+
+// legacyBundledLocalDeclarationFile is the ONE production file allowed to name the retired
+// "bundled-local" placeholder: the one-way config heal that rewrites it out of installs created
+// before the rename. It has to say the string in order to recognise it.
+const legacyBundledLocalDeclarationFile = "internal/core/config_repair.go"
+
+// TestSlopAudit_TheRetiredBundledLocalPlaceholderStaysRetired keeps a removed placeholder removed.
+//
+// "bundled-local" named no real GGUF. It stood in for whatever the bundled chat host happened to
+// be serving, so status and routing could not report what actually answered a turn, and the
+// operator saw a placeholder where the model's name belonged. It was eliminated from routing,
+// config, and the dashboard, and the elimination has been re-done more than once: it survived in a
+// soak runner and in dashboard copy after the first sweep, and the soak straggler failed a release
+// gate months later.
+//
+// A string that has to be deleted twice will be reintroduced a third time, which is what this
+// stops. The exemption is exactly one file, the config heal that rewrites the value out of older
+// installs, and it is named here rather than pattern-matched so adding a second exemption is a
+// deliberate edit to this test rather than a quiet widening.
+//
+// Test files are exempt as a class: several assert the placeholder is ABSENT from output, and they
+// cannot do that without naming it.
+func TestSlopAudit_TheRetiredBundledLocalPlaceholderStaysRetired(t *testing.T) {
+	t.Parallel()
+
+	var found []string
+	for _, path := range slopGoFiles(t, false) {
+		rel := relPath(t, path)
+		if rel == legacyBundledLocalDeclarationFile {
+			continue
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, "bundled-local") {
+				found = append(found, rel+":"+itoa(i+1))
+			}
+		}
+	}
+	sort.Strings(found)
+	if len(found) > 0 {
+		t.Errorf("the retired \"bundled-local\" placeholder is back in production code:\n  %s\n\n"+
+			"It names no real GGUF, so anything reporting it tells the operator a placeholder where\n"+
+			"the model's name belongs. Use the real pinned model. The only file allowed to say it is\n"+
+			"%s, the one-way heal that rewrites it out of older installs.",
+			strings.Join(found, "\n  "), legacyBundledLocalDeclarationFile)
+	}
+}
