@@ -295,3 +295,39 @@ func TestExerciseTimingSectionsUseSharedSectionStyle(t *testing.T) {
 		}
 	}
 }
+
+// Every data row must occupy the same column positions as the header.
+//
+// Encodes WHY: throughput used to be appended to the latency cell, making it
+// roughly 15 characters against a column width of 8. fmt's %*s pads but never
+// truncates, so rows reporting tok/s pushed TOTAL and RESPONSE right while rows
+// without it stayed aligned. The table lost its columns precisely on the rows
+// carrying the most information, and nothing failed. Asserting the prefix WIDTH
+// is what catches an overflowing cell; asserting its content would not.
+func TestFormatPromptProgressPrefix_WidthIsStableAcrossThroughput(t *testing.T) {
+	quality := 0.86
+	slowNoThroughput := formatPromptProgressPrefix(benchmarkStatusPass, "answered",
+		&quality, promptLatencyColumns{LLM: "92.0s", Roboticus: "0.1s", Total: "92.0s"})
+	fastWithThroughput := formatPromptProgressPrefix(benchmarkStatusPass, "answered",
+		&quality, promptLatencyColumns{LLM: "1.2s", Tokens: "1234", Roboticus: "0.1s", Total: "1.3s"})
+
+	if got, want := visibleStringWidth(fastWithThroughput), visibleStringWidth(slowNoThroughput); got != want {
+		t.Fatalf("prefix width with throughput = %d, without = %d; a row reporting tok/s "+
+			"must not shift the columns beside it\n  with:    %q\n  without: %q",
+			got, want, fastWithThroughput, slowNoThroughput)
+	}
+}
+
+// A pathologically large cell must be truncated rather than allowed to overflow,
+// because one bad row would otherwise misalign the whole table.
+func TestFormatPromptProgressPrefix_OverlongCellsAreTruncated(t *testing.T) {
+	quality := 0.5
+	normal := formatPromptProgressPrefix(benchmarkStatusPass, "answered", &quality,
+		promptLatencyColumns{LLM: "1.2s", Tokens: "12", Roboticus: "0.1s", Total: "1.3s"})
+	absurd := formatPromptProgressPrefix(benchmarkStatusPass, "answered", &quality,
+		promptLatencyColumns{LLM: "123456.7s (999999 tok/s)", Tokens: "999999999", Roboticus: "0.1s", Total: "1.3s"})
+
+	if visibleStringWidth(absurd) != visibleStringWidth(normal) {
+		t.Fatalf("an oversized cell widened the row: %d vs %d\n  %q", visibleStringWidth(absurd), visibleStringWidth(normal), absurd)
+	}
+}

@@ -24,6 +24,12 @@ import (
 // what keeps concurrent lanes from interleaving (and from closing each other's
 // half-printed prefix line, which cross-wired the label and the response).
 func renderPromptProgress(o llm.PromptOutcome) {
+	// Yield the waiting line before writing, and let it redraw after. Nil-safe: a
+	// run without an indicator (piped output) calls through directly.
+	activeExerciseActivity.WithRowWrite(func() { renderPromptProgressRow(o) })
+}
+
+func renderPromptProgressRow(o llm.PromptOutcome) {
 	latency := formatPromptLatency(o)
 	// The row label (index, model tag, intent selector) is emitted HERE, by the
 	// render callback the orchestrator invokes under its output mutex — not by a
@@ -112,7 +118,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 	theme := benchmarkCLITheme()
 	indexWidth := benchmarkProgressIndexWidth(totalPrompts)
 	header := fmt.Sprintf(
-		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %s",
+		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %s",
 		benchmarkFieldIndent,
 		indexWidth,
 		"ROW",
@@ -130,6 +136,8 @@ func renderPromptProgressHeader(totalPrompts int) {
 		"G",
 		benchmarkProgressLLMWidth,
 		"LLM",
+		benchmarkProgressTokensWidth,
+		"TOK/S",
 		benchmarkProgressRuntimeWidth,
 		"ROBOTICUS",
 		benchmarkProgressTotalWidth,
@@ -174,7 +182,7 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		gradeLabel = formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(*quality))
 	}
 	return fmt.Sprintf(
-		"%s  %-*s  %*s  %*s  %*s  %*s  %*s",
+		"%s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s",
 		exerciseStatus(status),
 		benchmarkProgressOutcomeWidth,
 		outcome,
@@ -183,7 +191,9 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		benchmarkProgressGradeWidth,
 		gradeLabel,
 		benchmarkProgressLLMWidth,
-		latency.LLM,
+		truncateBenchmarkField(latency.LLM, benchmarkProgressLLMWidth),
+		benchmarkProgressTokensWidth,
+		truncateBenchmarkField(latency.Tokens, benchmarkProgressTokensWidth),
 		benchmarkProgressRuntimeWidth,
 		latency.Roboticus,
 		benchmarkProgressTotalWidth,
@@ -403,6 +413,7 @@ func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
 
 type promptLatencyColumns struct {
 	LLM       string
+	Tokens    string
 	Roboticus string
 	Total     string
 }
@@ -423,12 +434,18 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	// Surface the measured effective throughput alongside the model-latency column, so an
 	// exercise run reports how FAST each model produces answers on this host (opt-in
 	// throughput profiling), not just whether it passed.
-	llm := formatBenchmarkSeconds(llmMs)
+	// Throughput gets its OWN column. Appending it to the latency cell made that
+	// cell ~15 chars against a width of 8, and %*s pads but never truncates, so
+	// every row carrying a tok/s suffix shoved TOTAL and RESPONSE right while rows
+	// without one stayed put: the table lost its columns exactly when it had the
+	// most to report.
+	tokens := ""
 	if o.TokensPerSec > 0 {
-		llm += fmt.Sprintf(" (%.0f tok/s)", o.TokensPerSec)
+		tokens = fmt.Sprintf("%.0f", o.TokensPerSec)
 	}
 	return promptLatencyColumns{
-		LLM:       llm,
+		LLM:       formatBenchmarkSeconds(llmMs),
+		Tokens:    tokens,
 		Roboticus: formatBenchmarkSeconds(roboticusMs),
 		Total:     formatBenchmarkSeconds(totalMs),
 	}

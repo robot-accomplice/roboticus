@@ -1,0 +1,164 @@
+// Code organization: part of package models, split from models_progress.go
+// (~500-line cap): the between-rows activity indicator for `models exercise`.
+
+package models
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"roboticus/internal/core"
+)
+
+// exerciseActivityTick is how often the waiting line redraws. It matches the
+// spinner cadence in internal/core so the two never visibly disagree.
+const exerciseActivityTick = 120 * time.Millisecond
+
+// exerciseActivity is the single waiting line shown between result rows.
+//
+// A row on a local model can take two minutes, and the run printed nothing in
+// between, so a working exercise was indistinguishable from a hung one.
+//
+// It is deliberately ONE shared line rather than a spinner per row. Rows are
+// written atomically under the orchestrator's output mutex precisely because a
+// local lane and N cloud lanes render concurrently; an earlier "print the prefix
+// now, close the line later" design let one lane close another lane's prefix and
+// cross-wired the label with the response. This indicator therefore never holds a
+// partial row: it erases itself before a row is written and redraws afterwards,
+// under its own mutex, so it cannot interleave with a row no matter which lane
+// emits it.
+type exerciseActivity struct {
+	mu        sync.Mutex
+	w         io.Writer
+	tty       bool
+	shown     bool
+	frame     int
+	completed int
+	total     int
+	started   time.Time
+	stop      chan struct{}
+	done      chan struct{}
+}
+
+// activeExerciseActivity is the indicator the render callback yields to. The
+// callback is a free function handed to the orchestrator, so there is nowhere
+// else to thread this through. Nil means no indicator (piped output, or a run
+// that never started one) and every method below is nil-safe.
+var activeExerciseActivity *exerciseActivity
+
+// startExerciseActivity begins the waiting line. On a non-terminal writer it
+// returns an indicator that draws nothing, so piped output and captured logs stay
+// free of animation frames.
+func startExerciseActivity(w io.Writer, total int) *exerciseActivity {
+	a := &exerciseActivity{
+		w:       w,
+		tty:     core.IsTerminalWriter(w),
+		total:   total,
+		started: time.Now(),
+		stop:    make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	activeExerciseActivity = a
+	if !a.tty {
+		close(a.done)
+		return a
+	}
+	go a.run()
+	return a
+}
+
+func (a *exerciseActivity) run() {
+	defer close(a.done)
+	ticker := time.NewTicker(exerciseActivityTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.stop:
+			return
+		case <-ticker.C:
+			a.mu.Lock()
+			a.erase()
+			a.frame++
+			a.draw()
+			a.mu.Unlock()
+		}
+	}
+}
+
+// WithRowWrite runs fn with the waiting line erased, then redraws it. It is the
+// only way a row may be written while the indicator is live.
+func (a *exerciseActivity) WithRowWrite(fn func()) {
+	if a == nil || !a.tty {
+		fn()
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.erase()
+	fn()
+	a.completed++
+	a.draw()
+}
+
+// Stop erases the line and waits for the redraw goroutine to exit, so whatever
+// the caller prints next lands on a clean line.
+func (a *exerciseActivity) Stop() {
+	if a == nil {
+		return
+	}
+	if a.tty {
+		close(a.stop)
+		<-a.done
+		a.mu.Lock()
+		a.erase()
+		a.mu.Unlock()
+	}
+	if activeExerciseActivity == a {
+		activeExerciseActivity = nil
+	}
+}
+
+// draw writes the waiting line. Caller holds the mutex.
+func (a *exerciseActivity) draw() {
+	frame := core.SpinnerFrames[a.frame%len(core.SpinnerFrames)]
+	// Elapsed is the useful number while waiting: it is what tells an operator
+	// whether a slow model is progressing or wedged.
+	elapsed := time.Since(a.started).Round(time.Second)
+	line := fmt.Sprintf("%s%c  %d/%d scored, %s elapsed, waiting on the model...",
+		benchmarkFieldIndent, frame, a.completed, a.total, elapsed)
+	// A failed write to the terminal is not worth surfacing: this line is
+	// cosmetic, and reporting it would interrupt the run it exists to narrate.
+	_, _ = fmt.Fprint(a.w, line)
+	a.shown = true
+}
+
+// erase clears the waiting line in place. Caller holds the mutex.
+func (a *exerciseActivity) erase() {
+	if !a.shown {
+		return
+	}
+	// \r then spaces then \r: the line is rewritten in place rather than scrolled,
+	// so the finished rows above it are never disturbed.
+	_, _ = fmt.Fprint(a.w, "\r"+strings.Repeat(" ", exerciseActivityEraseWidth)+"\r")
+	a.shown = false
+}
+
+// exerciseActivityEraseWidth is wide enough to blank the longest waiting line
+// this draws. Erasing by width rather than an ANSI clear keeps the behaviour the
+// same on terminals that handle clear sequences differently.
+const exerciseActivityEraseWidth = 80
+
+// startExerciseActivityOnce starts the waiting line for the first model plan only.
+// OnPromptHeader fires once PER MODEL, but the line is a property of the run, so
+// a second start would orphan the first indicator's goroutine still drawing to the
+// same terminal row.
+func startExerciseActivityOnce(totalPrompts int) {
+	if activeExerciseActivity != nil {
+		return
+	}
+	startExerciseActivity(os.Stdout, totalPrompts)
+}

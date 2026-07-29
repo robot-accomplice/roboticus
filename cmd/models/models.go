@@ -14,17 +14,20 @@ const (
 	benchmarkStatusFail     = "FAIL"
 	benchmarkStatusDegraded = "DEGRADED"
 
-	benchmarkQualityBarWidth        = 10
-	benchmarkModelColumnWidth       = 30
-	benchmarkPromptPreviewRunes     = 180
-	benchmarkPromptPreviewWidth     = 68
-	benchmarkProgressModelWidth     = 18
-	benchmarkProgressPromptWidth    = 18
-	benchmarkProgressStatusWidth    = 5
-	benchmarkProgressOutcomeWidth   = 13
-	benchmarkProgressQualityWidth   = 5
-	benchmarkProgressGradeWidth     = 2
-	benchmarkProgressLLMWidth       = 8
+	benchmarkQualityBarWidth      = 10
+	benchmarkModelColumnWidth     = 30
+	benchmarkPromptPreviewRunes   = 180
+	benchmarkPromptPreviewWidth   = 68
+	benchmarkProgressModelWidth   = 18
+	benchmarkProgressPromptWidth  = 18
+	benchmarkProgressStatusWidth  = 5
+	benchmarkProgressOutcomeWidth = 13
+	benchmarkProgressQualityWidth = 5
+	benchmarkProgressGradeWidth   = 2
+	benchmarkProgressLLMWidth     = 8
+	// benchmarkProgressTokensWidth holds throughput on its own, wide enough for a
+	// four-digit rate so a fast host cannot overflow it back into the neighbours.
+	benchmarkProgressTokensWidth    = 5
 	benchmarkProgressRuntimeWidth   = 10
 	benchmarkProgressTotalWidth     = 8
 	benchmarkResponseSeparator      = ": "

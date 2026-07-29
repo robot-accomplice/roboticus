@@ -302,6 +302,9 @@ scored latency averages. Cloud models skip warm-up.`,
 					mu.Lock()
 					defer mu.Unlock()
 					renderPromptProgressHeader(totalPrompts)
+					// Start the waiting line only here, after warm-up has printed its
+					// own lines: a redraw racing those would fight for the same row.
+					startExerciseActivityOnce(totalPrompts)
 				},
 				OnPrompt: func(o llm.PromptOutcome) {
 					mu.Lock()
@@ -389,6 +392,9 @@ scored latency averages. Cloud models skip warm-up.`,
 			}(plan)
 		}
 		wg.Wait()
+		// Erase the waiting line before anything else prints, so the scorecard below
+		// starts on a clean row.
+		activeExerciseActivity.Stop()
 
 		// Flush any rows still buffered (covers both normal completion and a
 		// cancellation -- the scored tail must not be dropped).
