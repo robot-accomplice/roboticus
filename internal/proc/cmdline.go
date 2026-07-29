@@ -72,9 +72,18 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 		if couldHold != nil {
 			name, nerr := p.Name()
 			if nerr != nil {
-				// Cannot even name it. If it is gone, it holds nothing; otherwise it is a genuine
-				// blind spot and absence is no longer provable.
-				if IsAlive(int(p.Pid)) && ownedBySelf(p, self) {
+				// Cannot name it. The command line may still read, and it answers BOTH questions
+				// the name would have: whether this could hold the thing, and whether it does. Only
+				// when neither reads is there anything to be blind about.
+				if cmd, cerr := p.Cmdline(); cerr == nil {
+					if match(cmd) {
+						return true, true
+					}
+					continue
+				}
+				// Neither readable. Absence stops being provable only if this process could be
+				// holding something, and a process that is not RUNNING cannot: see holdsNothing.
+				if !holdsNothing(p) && ownedBySelf(p, self) {
 					complete = false
 				}
 				continue
@@ -90,10 +99,10 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 			}
 			continue
 		}
-		// An admitted candidate whose command line will not read. It EXITED between enumeration and
-		// this read: a process that is no longer running cannot be holding anything, so its opacity
-		// costs the scan nothing.
-		if !IsAlive(int(p.Pid)) {
+		// An admitted candidate whose command line will not read. If it EXITED between enumeration
+		// and this read, or is a zombie awaiting reaping, it is not running and cannot be holding
+		// anything, so its opacity costs the scan nothing.
+		if holdsNothing(p) {
 			continue
 		}
 		// It belongs to ANOTHER USER, so it cannot be one this process launched. Without this the
@@ -112,6 +121,33 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 
 // ownedBySelf reports whether the process belongs to this user. An unreadable owner counts as ours,
 // because the conservative reading is the one that does not discard evidence.
+// holdsNothing reports whether a process demonstrably holds no resources, so its opacity costs a
+// scan nothing.
+//
+// Two cases qualify, and the second is the one that mattered. A process that has exited is gone.
+// A ZOMBIE has also exited: it has no address space and no open files, and survives only as an
+// exit status its parent has not collected. IsAlive cannot tell them apart, because kill(pid, 0)
+// succeeds for a zombie, and that single fact disabled a whole subsystem: on a 774-process host,
+// one defunct child was enough to make browser-profile absence permanently unprovable, so the
+// mechanic's orphan reclaim silently never ran. Zombies are routine wherever a process spawns
+// helpers, which is to say everywhere the daemon runs.
+func holdsNothing(p *process.Process) bool {
+	if !IsAlive(int(p.Pid)) {
+		return true
+	}
+	// An unreadable status is not evidence of anything, so it stays a possible holder.
+	statuses, err := p.Status()
+	if err != nil {
+		return false
+	}
+	for _, s := range statuses {
+		if s == process.Zombie {
+			return true
+		}
+	}
+	return false
+}
+
 func ownedBySelf(p *process.Process, self uint32) bool {
 	uids, err := p.Uids()
 	if err != nil {

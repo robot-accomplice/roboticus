@@ -2,6 +2,7 @@ package mechanic
 
 import (
 	"encoding/json"
+	"flag"
 	"io"
 	"os"
 	"os/exec"
@@ -22,6 +23,15 @@ import (
 
 // browserOwnerHelperEnv gates the re-exec'd stand-in below.
 const browserOwnerHelperEnv = "GO_MECHANIC_BROWSER_HELPER"
+
+// The helper is launched with Chrome's own --user-data-dir=<path>, because that is the command
+// line the production scan reads and a fixture that spells it differently stands for nothing.
+// A Go test binary rejects flags it does not know: unregistered, this one made the helper exit 2
+// before running a line, and the "live browser" every interlock test depends on was in truth a
+// zombie from the instant it started. Registering it is what makes the helper actually live.
+//
+// It is never read. The value the scan cares about is in the process's ARGV, not in this variable.
+var _ = flag.String("user-data-dir", "", "profile directory, for the re-exec'd browser stand-in")
 
 // TestBrowserOwnerHelper is not a real test: it is re-exec'd (the standard os/exec test pattern,
 // as in internal/proc) to stand in for a running Chrome. Its ARGV carries the profile directory,
