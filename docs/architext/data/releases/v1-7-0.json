@@ -3,12 +3,12 @@
   "version": "1.7.0",
   "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
   "status": "implementing",
-  "posture": "GATE EVIDENCE IS STALE (2026-07-29). Every green gate below was run on frozen HEAD 79171e3d. HEAD is now 81 commits past it, and those commits are not cosmetic: they close 11 issues (#324, #384-#393) plus a five-item benchmark grading-integrity cluster, all now recorded in scope. The ABORT premortem and the 10/10 release soak therefore do NOT describe the code that would ship. A re-freeze, re-premortem and re-soak are required before release; the recorded green results below remain accurate about 79171e3d and nothing else.\n\nGRADING INTEGRITY (2026-07-29, found while validating the exercise harness): the tool-ledger read named a column the table does not have (arguments_json where the schema says input). Every read errored, the error was swallowed, and the returned evidence was identical to 'the model called no tools'. Tool grounding, written-artifact recovery and answer grounding were all silently inert, so TOOL_USE and CODING were decided entirely by matching chat phrasing against a fixed keyword list. Proven from recorded state, not inferred: rows graded as calling nothing had 14 ledger calls, 12 successful, under the same turn id. CONSEQUENCE FOR THE RELEASE: every TOOL_USE and CODING score recorded before this fix is unsound, including numbers behind model-selection decisions, and 'models rescore' cannot repair them because it has no ledger. Re-measurement is the only route (scope item grading-historical-scores-unsound, OPEN). The grader's account is now persisted with the score (migration 098) so a stored row can be argued with after the run rather than requiring a manual join and instrumented probes.\n\nSCOPE: 64 of 69 items complete. The 5 open items are #397 and #394 (the explainability harness manufactures ~37 false failures per sweep, so the #325 HARD gate cannot yet be scored honestly, and the residual real failures cannot be separated from that noise until it lands), the historical-score re-measurement above, and two pre-existing planned items (mechanic coverage gaps, optional Obsidian projection).\n\nREMAINING RELEASE GATES (none code-incomplete): the /slop-ferret sweep on the frozen branch (operator-triggered) and a re-run ABORT premortem, both before soak (NO-GO blocks soak); the #326 soak re-run on the new frozen HEAD; #325 - the agent explains every config element, graded for contradiction, blocked on #397; #330 - a real job located, applied to and recorded on the filing site (the one live product dependency, blocker still OPEN); and the whisper/ffmpeg CI packaging + real-binary run, verified at release time. The mac Speech TCC Speech-Recognition grant is MET on real hardware.\n\nGATES AS RECORDED AT 79171e3d (all now requiring re-validation): the ABORT premortem ran and found and fixed two real defects (a barge-in interruption record that under-claimed committed side effects; a private libSystem disclaim-spawn symbol that was a hard daemon load dependency), artifact docs/releases/v1.7.0-abort.md. The #326 soak passed 10/10 clean, covering BOTH the DeepSeek battery AND the seed baseline under its own configured primary, with littlelamb a REAL pass (LittleLamb engaged, no framework over-fire, 100% adequate-handling against an 85% floor).",
+  "posture": "GATE EVIDENCE IS STALE (updated 2026-07-29 late). Every green gate below was run on frozen HEAD 79171e3d. HEAD is now 108 commits past it. A re-freeze, re-premortem and re-soak are required; the recorded green results remain accurate about 79171e3d and nothing else.\n\nWHAT THE 108 COMMITS ARE. Almost all of it is the OBSERVATION layer, not product behaviour: the tool ledger, the grader, the rationale, the liveness probe, the footprint estimate, log routing. They change what the product REPORTS ABOUT ITSELF rather than what it does, which is why the soak is less invalidated than the commit count implies. The exception is decisive though: #326 measures WITH the harness, and the harness is exactly what changed, so that gate genuinely must re-run.\n\nGRADING INTEGRITY, the spine of the day. The tool-ledger read named a column the table does not have, so every read errored, the error was swallowed, and TOOL_USE and CODING were decided by matching chat phrasing against a keyword list. Four independent corrections followed, each of which alone invalidates prior scores: the ledger is now readable; a contract normalizes by what it can award, where TOOL_USE:C1-C4 previously capped a flawless answer at 0.72 (a D) for every model that ever ran the matrix; the intent and structure lexicons no longer dock 30% of a contract row for word choice, having disagreed with a perfect contract score on 38 of 45 and 45 of 45 recorded responses; and the coding oracle grades a FACTORED solution, where extracting the contracted function alone dropped the model's own helper and scored a correct answer 0.00. A rescore repairs the history: 777 of 777 rows carry a turn_id and the oracle is deterministic in-process.\n\nSCOPE: 76 of 83 items complete. The 7 open items are #397 and #394 (explainability harness, blocking the #325 gate), the score re-measurement, the undiagnosed context overflow, and three pre-existing planned items.\n\nREMAINING RELEASE GATES: /slop-ferret on the frozen branch and a re-run ABORT premortem, both before soak (NO-GO blocks soak); the #326 soak re-run on the new frozen HEAD; #325, blocked on #397; #330, a real job located, applied to and recorded on the filing site (the one live product dependency, blocker still OPEN); and the whisper/ffmpeg CI packaging plus real-binary run. The mac Speech TCC grant is MET on real hardware.\n\nA MEASUREMENT-VALIDITY CONCERN RECORDED FOR v1.8.0, not a v1.7.0 blocker: the benchmark measures capability dimensions without reference to what a model is FOR, so it cannot evaluate fitness for a role. It reports one equally-weighted aggregate per model, which encodes an assumption that the job is to be good at everything equally. Demonstrated the same day: the 3B ranks #7 at 84% with its aggregate dragged down by CODING 20%, a dimension irrelevant to the communicator seat it is actually filling, while a live request to review a week of email returned the tool catalogue as the answer. High per-turn answer quality and a task that never started. See #409 and #396.",
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
-  "lastUpdated": "2026-07-29T00:00:00.000Z",
-  "updateSource": "2026-07-29 update: recorded the 81 commits of post-freeze work as named scope (11 closed issues #324/#384-#393 plus the grading-integrity cluster) rather than leaving them as a commit count, and marked every gate result as describing frozen HEAD 79171e3d only. Derived from the git log since 79171e3d, gh issue state, and the recorded state in state.db that proved the ledger defect.",
+  "lastUpdated": "2026-07-29T23:00:00.000Z",
+  "updateSource": "2026-07-29 late update: recorded the 26 commits since the previous Release Truth sync as named scope, including the grading-integrity spine and the two open items it leaves (score re-measurement, undiagnosed context overflow). Derived from the git log and from recorded state in state.db (pipeline_traces.inference_params_json, tool_calls, exercise_results).",
   "workstreams": [
     {
       "id": "dev-test-harness",
@@ -766,6 +766,140 @@
         "workstreamId": "post-freeze-remediation",
         "dependsOn": [],
         "summary": "One defunct child among 774 processes made browser-profile absence permanently unprovable, so the mechanic's orphan reclaim never ran on any host that had left a child unreaped. It also exposed that the live-browser test fixture had never once been live: launched with Chrome's own --user-data-dir, which a Go test binary rejects, it exited 2 and was a zombie from the instant it started, so the interlock protecting a logged-in browser's profile from deletion was never exercised."
+      },
+      {
+        "id": "grading-contract-is-the-rubric",
+        "title": "The contract is the rubric on a contract row; the intent and structure lexicons are not",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [],
+        "summary": "Both heuristics are LEXICONS, so they scored vocabulary rather than correctness. Measured against 45 recorded contract-graded responses: relevance disagreed with a perfect contract score on 38, structure on all 45, which makes structure a flat tax rather than a discriminator. \"It's 17:38 on Thursday\" scored 0.20 relevance, \"Hello!\" 0.20, \"4\" 0.36, and every oracle-verified coding solution 0.64-0.81. Together they docked 30% of every contract row for word choice."
+      },
+      {
+        "id": "grading-rubric-can-express-a-correct-answer",
+        "title": "A rubric must be able to express a correct answer, whatever terms it declares",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [],
+        "summary": "TOOL_USE:C1-C4 declared ToolExpectation and nothing else, so their maximum was 0.4 base + 0.2 tool = 0.60, and after the 0.7 contract weight a FLAWLESS tool-using answer scored 0.72: a D. Every model that ever ran the matrix was capped at D on four of the five TOOL_USE rows, and a ceiling is indistinguishable from a model doing badly. The contract now normalizes by what it can award."
+      },
+      {
+        "id": "grading-oracle-grades-the-whole-answer",
+        "title": "The coding oracle grades the model's whole answer, not one function of it",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [],
+        "summary": "The harness compiled only the contracted function, extracted alone, so a model that factored its solution lost the rest of its own program. Qwen2.5-Coder-7B answered to_upper with an idiomatic strings.Map plus a rune helper; extracting Upper dropped toUpper, the build failed on \"undefined: toUpper\", and a correct answer scored 0.00. The benchmark was rewarding models that inline everything and punishing ones that factor. Replayed through the fix the same answer scores 1.00 at 100% over 200 randomized inputs."
+      },
+      {
+        "id": "grading-read-ledger-outranks-wording",
+        "title": "A READ ledger outranks the model's wording",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [
+          "grading-tool-ledger-column"
+        ],
+        "summary": "toolUseGrounded was `toolSucceeded || phraseMatch`, so a model that called nothing and wrote \"found 3 files\" earned full tool credit. That fallback was justified only while the ledger read was silently broken. Fixing it needed a third state: a zero-valued evidence struct could not distinguish \"consulted, no call\" from \"no ledger to consult\", and those grade differently."
+      },
+      {
+        "id": "grading-caps-state-themselves",
+        "title": "A capped row states that it was capped, and why",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [],
+        "summary": "Every cap was a bare minFloat and several return from the scorer immediately, so the ceiling that overrode a grade never reached the rationale. A real row read \"tool credited on phrasing, ledger silent\" beside 0.49 while the 0.49 came from the confabulation guard, attributing the score to the wrong cause. All six caps now state themselves and stay silent when the ceiling does not bite."
+      },
+      {
+        "id": "context-budget-counts-tool-schemas",
+        "title": "The context budget counts the tool schemas it sends",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "The budget counted MESSAGES only, while tool schemas ride on the request's separate Tools field and are serialized into the prompt by the provider. A turn budgeted 12288 for messages against a 16384 window, the schemas went on top, and the provider rejected the assembled 16700-token request. Everything reaching the model has to be counted by whatever decides how much fits. NOTE: a later overflow on a daemon carrying this fix shows the reserve is INSUFFICIENT; see the open item."
+      },
+      {
+        "id": "failed-turn-records-its-prompt",
+        "title": "A failed turn records the prompt it failed on, and a tool catalogue is not an answer",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "Two defects from one live turn. Answer synthesis accepted framework scaffolding: asked to review a week of email the agent was handed the tool catalogue as its answer, because the guarding filter asks whether output is READABLE and a catalogue is readable prose. And storeTurnDiagnostics ran only after response_finalized, so a turn that died during inference recorded nothing about the prompt it died on, which is precisely when an operator needs it."
+      },
+      {
+        "id": "sidecar-liveness-not-a-spelling-test",
+        "title": "A liveness gate must not be a spelling test, and structured output must not be logged into",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "The generation probe exact-matched \"roboticus\", a neologism no tokenizer holds as one token. A 1.5B answered \"roboricus\" and the gate declared the host non-generating and fell back. The probe runs at temperature 0, so the output is deterministic and the rejection was permanent. Separately, log lines kept landing inside rendered tables; a rendered phase now DIVERTS logging to the instance log file and reports the count once beneath the table, rather than suppressing it and destroying the detail."
+      },
+      {
+        "id": "benchmark-attributes-its-own-rows",
+        "title": "A benchmark starts its own local host, and refuses one serving a different model",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "Local models moved behind a daemon-owned sidecar and the benchmark only probed for it, so with the daemon stopped `models exercise` could not measure a local model at all, while the warning advised starting the daemon, which the preflight itself says skews measurement. It now starts the host using the daemon's own path, so tuning and GPU backend match production, and REFUSES to adopt a sidecar serving a different model: rows labelled with the requested model and answered by the resident one are the worst failure available to a benchmark."
+      },
+      {
+        "id": "mechanic-loops-can-act",
+        "title": "The loops domain can act on a stuck session, not only report it",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Nine findings, no keys, every one carrying a Remediation telling the operator to do it themselves. Correct for a diagnosis the mechanic cannot settle, wrong for one it can: archiving a session \"active\" with no message for weeks moves a row, deletes nothing, and needs no decision. Also audited the rest, where keyless is correct for an auto-apply domain, a needed secret, a human grant, or a deployment decision."
+      },
+      {
+        "id": "config-revert-restores-running-config",
+        "title": "A rejected config change restores the config the process is running",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "The lifecycle's file-level revert did nothing on either path that needs it: a change reaches the lifecycle only AFTER it lands on disk, so the snapshot captured the REJECTED config and restoring it wrote that config over itself. On the watcher path nothing compensated, so a rejected config stayed on disk while the process ran the previous one, with nothing to reconcile them. It now writes back the last-good in-memory config, which cannot be stale."
+      },
+      {
+        "id": "config-one-parse-pipeline",
+        "title": "One parse pipeline for every config mutation path",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "ConfigParser becomes the single read/parse/validate/normalize spine and the lifecycle gains pre-apply backup, a change store, source attribution and an injectable parser, so no mutation path can skip backup, rollback or event emission. Reviewed: fixed a data race on the revert path (parser read unsynchronized while SetParser writes under the lock) and a payload carrying **Config where every other emitter passes *Config."
       }
     ],
     "planned": [
@@ -830,17 +964,46 @@
           "grading-null-column-scan"
         ],
         "summary": "OPEN. Every historical score for those two intents was produced with the ledger absent and the grade decided by chat phrasing, including numbers behind model-selection decisions. models rescore cannot repair them because it has no ledger, so re-measurement is the only route. Blocks treating any existing baseline as comparable."
+      },
+      {
+        "id": "grading-scores-need-remeasurement",
+        "title": "Re-measure every TOOL_USE and CODING score recorded before the grader fixes",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "grading-integrity",
+        "dependsOn": [
+          "grading-tool-ledger-column",
+          "grading-oracle-grades-the-whole-answer",
+          "grading-read-ledger-outranks-wording"
+        ],
+        "summary": "OPEN. Superseding the earlier re-measurement item: scores are now invalid across FOUR corrections, not one. The ledger was unreadable, the contract capped TOOL_USE at D, the lexicons docked 30% for word choice, and the coding oracle could not grade a factored solution. Unlike the original assessment a rescore DOES repair this: rescore reconstructs evidence from the ledger via turn_id, 777 of 777 rows carry one, and the coding oracle is deterministic in-process. Blocks treating any recorded baseline as comparable."
+      },
+      {
+        "id": "context-overflow-undiagnosed",
+        "title": "Diagnose the context overflow that survives the tool-schema reserve",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [
+          "context-budget-counts-tool-schemas",
+          "failed-turn-records-its-prompt"
+        ],
+        "summary": "OPEN and deliberately UNDIAGNOSED. A live turn was rejected for exceeding a 16384-token window on a daemon started after the tool-schema reserve landed, so that fix is insufficient. The turn captured nothing, because diagnostics were success-path only; that gap is now closed, so the next occurrence records the assembled prompt. Leading hypothesis, explicitly not a finding: EstimateTokens (chars/4) under-counts token-dense JSON schemas so the reserve is too small. It stays a hypothesis until a captured prompt settles it."
       }
     ]
   },
   "counts": {
-    "features": 38,
-    "bugFixes": 31,
+    "features": 41,
+    "bugFixes": 42,
     "workstreams": 10,
     "blockers": 1,
-    "complete": 64,
+    "complete": 76,
     "inProgress": 0,
-    "planned": 5,
+    "planned": 7,
     "stretch": 0
   },
   "file": "v1-7-0.json",
