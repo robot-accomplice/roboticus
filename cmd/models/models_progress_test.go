@@ -594,3 +594,39 @@ func TestExerciseActivity_SpinnerIsColouredAndTheRestIsNot(t *testing.T) {
 		t.Fatalf("--color never still emitted escapes: %q", plain)
 	}
 }
+
+// A measured throughput must never be displayed as zero.
+//
+// %.0f rounded every rate below 0.5 to "0", which reads as "this model produced nothing" on a row
+// that plainly produced an answer. It is not a rare edge: a short reply after a long prefill on a
+// local model is genuinely sub-1 tok/s when the rate is taken over total latency, and the slower
+// the host the more rows it hits. Empty stays empty, because a provider reporting no token counts
+// has nothing to show, and that is a different statement from a rate that rounds small.
+func TestFormatTokensPerSec_NeverShowsAMeasuredRateAsZero(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rate float64
+		want string
+	}{
+		{"unreported stays empty", 0, ""},
+		{"negative is not a rate", -1, ""},
+		{"the case observed: a short answer after a long prefill", 0.41, "0.4"},
+		{"just under the rounding cliff", 0.49, "0.5"},
+		{"local rows keep a decimal so neighbours stay distinct", 3.6, "3.6"},
+		{"cloud throughput drops the decimal to fit the column", 47.4, "47"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatTokensPerSec(tc.rate)
+			if got != tc.want {
+				t.Fatalf("formatTokensPerSec(%v) = %q, want %q", tc.rate, got, tc.want)
+			}
+			if tc.rate > 0 && got == "0" {
+				t.Fatalf("a measured rate of %v rendered as %q, which reads as no output at all", tc.rate, got)
+			}
+			if len(got) > benchmarkProgressTokensWidth {
+				t.Fatalf("%q is %d chars against a %d-wide column; the row will shove TOTAL right",
+					got, len(got), benchmarkProgressTokensWidth)
+			}
+		})
+	}
+}

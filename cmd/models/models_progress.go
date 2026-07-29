@@ -82,6 +82,29 @@ func renderPromptProgressRow(o llm.PromptOutcome) {
 	}
 }
 
+// formatTokensPerSec renders throughput so a MEASURED rate is never displayed as zero.
+//
+// %.0f rounded every rate below 0.5 to "0", which reads as "this model produced nothing" for a row
+// that plainly produced an answer. It is not a rare edge: a short reply after a long prefill on a
+// local model is genuinely sub-1 tok/s when the rate is taken over total latency, and the slower
+// the host, the more rows it hits. A measurement that renders its own result as the value meaning
+// "none" is worse than no column.
+//
+// Empty stays empty: a provider that reports no token counts has nothing to show, which is
+// different from a rate that rounds small, and the two must not look alike.
+func formatTokensPerSec(rate float64) string {
+	switch {
+	case rate <= 0:
+		return ""
+	case rate < 10:
+		// One decimal below 10 so a sub-1 rate survives, and so 3.4 and 3.6 stay distinct on
+		// the local rows where the difference between them is the whole comparison.
+		return fmt.Sprintf("%.1f", rate)
+	default:
+		return fmt.Sprintf("%.0f", rate)
+	}
+}
+
 // formatExerciseRowLabel builds the self-contained "[N/M]  MODEL  INTENT:Cx"
 // leading segment of a result row. It carries the model tag so concurrently
 // exercised models (local lane + cloud lanes) are attributable on one stream,
@@ -404,10 +427,7 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	// every row carrying a tok/s suffix shoved TOTAL and RESPONSE right while rows
 	// without one stayed put: the table lost its columns exactly when it had the
 	// most to report.
-	tokens := ""
-	if o.TokensPerSec > 0 {
-		tokens = fmt.Sprintf("%.0f", o.TokensPerSec)
-	}
+	tokens := formatTokensPerSec(o.TokensPerSec)
 	return promptLatencyColumns{
 		LLM:       formatBenchmarkSeconds(llmMs),
 		Tokens:    tokens,
