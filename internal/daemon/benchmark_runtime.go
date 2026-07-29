@@ -54,7 +54,12 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	// Start the bundled chat host if nothing is serving, BEFORE the provider list is built:
 	// the prune below probes reachability, and a benchmark that silently drops the local
 	// provider measures a different set of models than the operator asked for.
-	stopSidecar, startedSidecar := ensureBenchmarkChatSidecar(ctx, cfg)
+	stopSidecar, startedSidecar, sidecarErr := ensureBenchmarkChatSidecar(ctx, cfg)
+	if sidecarErr != nil {
+		// Fail the run rather than measure. A benchmark that cannot attribute its rows to a known
+		// model produces numbers that are all plausible and all about the wrong thing.
+		return nil, sidecarErr
+	}
 
 	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
 		return bundledChatSidecarReachable(ctx)

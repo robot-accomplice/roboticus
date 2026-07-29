@@ -151,17 +151,17 @@ func TestEnsureBenchmarkChatSidecar_DoesNotStartWhatItShouldNotOwn(t *testing.T)
 	t.Run("disabled by config", func(t *testing.T) {
 		cfg := core.DefaultConfig()
 		cfg.Models.LocalChatHost.Enable = false
-		stop, started := ensureBenchmarkChatSidecar(context.Background(), &cfg)
-		if started {
-			t.Fatal("the bundled chat host is disabled, so nothing must be started for it")
+		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		if started || err != nil {
+			t.Fatalf("a disabled chat host must start nothing and report no error; started=%v err=%v", started, err)
 		}
 		stop() // always safe
 	})
 
 	t.Run("nil config", func(t *testing.T) {
-		stop, started := ensureBenchmarkChatSidecar(context.Background(), nil)
-		if started {
-			t.Fatal("no config means no host to start")
+		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), nil)
+		if started || err != nil {
+			t.Fatalf("no config means no host to start and nothing to report; started=%v err=%v", started, err)
 		}
 		stop()
 	})
@@ -176,10 +176,17 @@ func TestEnsureBenchmarkChatSidecar_DoesNotStartWhatItShouldNotOwn(t *testing.T)
 
 		cfg := core.DefaultConfig()
 		cfg.Models.LocalChatHost.Enable = true
-		stop, started := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
 		if started {
 			t.Fatal("something is already serving the sidecar port; starting a second process " +
 				"would race two llama-servers onto one loopback port")
+		}
+		// The stub answers /health but not /v1/models, so the run must REFUSE rather than adopt a
+		// process whose model it cannot confirm: measuring the wrong model under the right label is
+		// the failure this check exists to prevent.
+		if err == nil {
+			t.Fatal("a sidecar that will not say which model it serves must fail the run, not be " +
+				"adopted: every row would carry a label the answers do not match")
 		}
 		stop()
 	})
@@ -190,7 +197,7 @@ func TestEnsureBenchmarkChatSidecar_DoesNotStartWhatItShouldNotOwn(t *testing.T)
 func TestEnsureBenchmarkChatSidecar_StopIsAlwaysCallable(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Models.LocalChatHost.Enable = false
-	stop, _ := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+	stop, _, _ := ensureBenchmarkChatSidecar(context.Background(), &cfg)
 	if stop == nil {
 		t.Fatal("stop must be callable even when nothing was started")
 	}

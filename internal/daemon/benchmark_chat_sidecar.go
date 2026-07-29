@@ -3,9 +3,8 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
-
-	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -37,37 +36,68 @@ const benchmarkChatSidecarPollInterval = 500 * time.Millisecond
 // its latency as though it were the same thing.
 //
 // Returns a stop function that is always safe to call.
-func ensureBenchmarkChatSidecar(ctx context.Context, cfg *core.Config) (stop func(), started bool) {
+func ensureBenchmarkChatSidecar(ctx context.Context, cfg *core.Config) (stop func(), started bool, err error) {
 	noop := func() {}
 	if cfg == nil {
-		return noop, false
+		return noop, false, nil
 	}
-	if _, enabled := llm.EffectiveChatHost(cfg); !enabled {
-		return noop, false
+	spec, enabled := llm.EffectiveChatHost(cfg)
+	if !enabled {
+		return noop, false, nil
 	}
-	// Something is already serving: a running daemon, or another instance's sidecar on the same
-	// port. Adopt it rather than racing a second process onto the port.
+	// Something is already serving on the port: a running daemon, or another instance. Adopt it
+	// rather than racing a second process onto one port, but ONLY once it is confirmed to be
+	// serving the model this run is about to attribute its results to.
+	//
+	// THE DEFECT THIS CLOSES, and it invalidated a real measurement. Adoption was
+	// reachability-only, so exercising one model while a daemon served another produced rows
+	// labelled with the requested model and answered by the resident one: a 1.5B run came back
+	// with a 7B's latency profile and nobody could see why from the output. That is the worst
+	// possible failure for a benchmark, because every number is plausible and every one is about
+	// a different model than the label claims.
+	//
+	// Refusing is the only honest option. The port is fixed by the provider config, so this run
+	// cannot serve its own model elsewhere, and it must not silently measure the wrong one.
 	if bundledChatSidecarReachable(ctx) {
-		return noop, false
+		port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+		served, ok := llm.ProbeBundledChatModel(ctx, llm.SidecarBaseURL(port), benchmarkChatSidecarProbeTimeout)
+		want := llm.SafeArtifactBasename(spec.File)
+		switch {
+		case !ok:
+			return noop, false, fmt.Errorf(
+				"a process is serving the chat sidecar port %d but will not say which model it has loaded; "+
+					"stop it (`roboticus daemon stop`) so this run can start a sidecar it can attribute", port)
+		case !strings.EqualFold(strings.TrimSpace(served), want):
+			return noop, false, fmt.Errorf(
+				"the chat sidecar on port %d is serving %q, but this run is measuring %q; every row would be "+
+					"labelled with the model you asked for and answered by the one already loaded. "+
+					"Stop the daemon (`roboticus daemon stop`) or repin the host to the model you want to measure",
+				port, served, want)
+		}
+		return noop, false, nil
 	}
 
 	sidecarCtx, cancel := context.WithCancel(ctx)
 	d := &Daemon{cfg: cfg}
 	d.startChatSidecar(sidecarCtx)
 
-	if err := waitForChatSidecar(sidecarCtx, benchmarkChatSidecarStartTimeout); err != nil {
+	if werr := waitForChatSidecar(sidecarCtx, benchmarkChatSidecarStartTimeout); werr != nil {
 		cancel()
 		d.wg.Wait()
-		log.Warn().Err(err).
-			Msg("benchmark: the bundled chat host did not come up; local models cannot be measured this run")
-		return noop, false
+		return noop, false, fmt.Errorf("the bundled chat host did not come up, so %q cannot be measured: %w",
+			llm.SafeArtifactBasename(spec.File), werr)
 	}
 
 	return func() {
 		cancel()
 		d.wg.Wait()
-	}, true
+	}, true, nil
 }
+
+// benchmarkChatSidecarProbeTimeout bounds the served-model probe. It is short: the endpoint is a
+// loopback metadata read on a process already answering its health check, so a slow answer means
+// something is wrong rather than busy.
+const benchmarkChatSidecarProbeTimeout = 5 * time.Second
 
 // waitForChatSidecar blocks until the chat host answers its health endpoint, ctx is cancelled, or
 // the timeout elapses.
