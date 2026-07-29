@@ -10,6 +10,7 @@ import (
 	"roboticus/internal/modelbench"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -417,5 +418,34 @@ func TestFormatExerciseFailureReason_CodingSummaryOutranksRubric(t *testing.T) {
 	}
 	if got := formatExerciseRationale(o); got != "no code artifact found in the response" {
 		t.Fatalf("failure reason = %q; the machine-derived coding summary is the more specific account", got)
+	}
+}
+
+// The waiting line reports the per-prompt wait AND the run total.
+//
+// They answer different questions and neither substitutes for the other: the
+// per-prompt wait resets at every completed row, so it climbing is evidence THIS
+// call is wedged, while the run total only says how far along the exercise is.
+// Reporting the run total alone put a number beside "waiting on the model" that
+// grows whether or not the model is progressing, which reads as a stuck call on
+// every long run.
+func TestExerciseActivity_ReportsPerPromptWaitAndRunTotal(t *testing.T) {
+	var buf bytes.Buffer
+	now := time.Now()
+	a := &exerciseActivity{
+		w:         &buf,
+		total:     35,
+		completed: 27,
+		started:   now.Add(-13*time.Minute - 39*time.Second),
+		waitSince: now.Add(-47 * time.Second),
+	}
+	a.draw()
+
+	got := buf.String()
+	for _, want := range []string{"27/35", "47s", "13m39s"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("waiting line %q is missing %q; the per-prompt wait and the run total "+
+				"are both needed to tell a wedged call from a long run", got, want)
+		}
 	}
 }

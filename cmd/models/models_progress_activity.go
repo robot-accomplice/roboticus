@@ -41,6 +41,7 @@ type exerciseActivity struct {
 	frame     int
 	completed int
 	total     int
+	started   time.Time
 	waitSince time.Time
 	stop      chan struct{}
 	done      chan struct{}
@@ -60,6 +61,7 @@ func startExerciseActivity(w io.Writer, total int) *exerciseActivity {
 		w:         w,
 		tty:       core.IsTerminalWriter(w),
 		total:     total,
+		started:   time.Now(),
 		waitSince: time.Now(),
 		stop:      make(chan struct{}),
 		done:      make(chan struct{}),
@@ -128,12 +130,16 @@ func (a *exerciseActivity) Stop() {
 // draw writes the waiting line. Caller holds the mutex.
 func (a *exerciseActivity) draw() {
 	frame := core.SpinnerFrames[a.frame%len(core.SpinnerFrames)]
-	// Time waiting on THIS response, reset at every completed row. Run-total
-	// elapsed grows whether or not the current call is making progress, so it
-	// cannot answer the question the line exists for: is this one wedged.
-	elapsed := time.Since(a.waitSince).Round(time.Second)
-	line := fmt.Sprintf("%s%c  %d/%d scored, waiting %s on the model...",
-		benchmarkFieldIndent, frame, a.completed, a.total, elapsed)
+	// Both numbers, because they answer different questions and neither substitutes
+	// for the other: the per-prompt wait says whether THIS call is wedged (it resets
+	// at every completed row, so a stuck call is the only thing that makes it climb),
+	// and the run total says how far along the whole exercise is. Showing only the
+	// run total put a number beside "waiting on the model" that grows regardless of
+	// whether the model is progressing.
+	line := fmt.Sprintf("%s%c  %d/%d scored, waiting %s on this prompt, %s total",
+		benchmarkFieldIndent, frame, a.completed, a.total,
+		time.Since(a.waitSince).Round(time.Second),
+		time.Since(a.started).Round(time.Second))
 	// A failed write to the terminal is not worth surfacing: this line is
 	// cosmetic, and reporting it would interrupt the run it exists to narrate.
 	_, _ = fmt.Fprint(a.w, line)
