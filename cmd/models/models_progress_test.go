@@ -442,11 +442,33 @@ func TestExerciseActivity_ReportsPerPromptWaitAndRunTotal(t *testing.T) {
 	a.draw()
 
 	got := buf.String()
-	for _, want := range []string{"27/35", "47s", "13m39s"} {
+	for _, want := range []string{"47s", "13m39s"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("waiting line %q is missing %q; the per-prompt wait and the run total "+
 				"are both needed to tell a wedged call from a long run", got, want)
 		}
+	}
+
+	// The line names the row being WAITED ON, in the same form and column as a finished row's
+	// index. Restating the completed count duplicated what the row above already said, and put
+	// it in a column of its own so the live line read as a different kind of output.
+	if !strings.Contains(got, "[28/35]") {
+		t.Fatalf("waiting line %q does not name the row it is waiting on; with 27 scored the "+
+			"pending row is 28", got)
+	}
+	if strings.Contains(got, "scored") {
+		t.Fatalf("waiting line %q still restates the completed count, which the finished row "+
+			"directly above it already shows", got)
+	}
+	label := formatExerciseRowLabel(llm.PromptOutcome{PromptIndex: 28, TotalPrompts: 35,
+		Prompt: llm.ExercisePrompt{Intent: llm.IntentToolUse, Complexity: llm.ComplexityTrivial}})
+	// Compared by DISPLAY width, not byte offset: the spinner is a 3-byte rune, so a byte
+	// index disagrees with the column a reader actually sees.
+	gotCol := visibleStringWidth(got[:strings.Index(got, "[28/35]")])
+	labelCol := visibleStringWidth(label[:strings.Index(label, "[28/35]")])
+	if gotCol != labelCol {
+		t.Fatalf("index starts at column %d on the waiting line and %d on a finished row:\n%q\n%q",
+			gotCol, labelCol, got, label)
 	}
 }
 

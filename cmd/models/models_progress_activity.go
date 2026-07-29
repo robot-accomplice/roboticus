@@ -136,8 +136,18 @@ func (a *exerciseActivity) draw() {
 	// and the run total says how far along the whole exercise is. Showing only the
 	// run total put a number beside "waiting on the model" that grows regardless of
 	// whether the model is progressing.
-	line := fmt.Sprintf("%s%c  %d/%d scored, waiting %s on this prompt, %s total",
-		benchmarkFieldIndent, frame, a.completed, a.total,
+	// The row being WAITED ON, formatted and padded exactly like a finished row's index so it
+	// lands in the same column. A completed count restated what the row above already showed,
+	// and sat in its own column, so the live line read as a different kind of output from the
+	// table it belongs to.
+	next := a.completed + 1
+	if next > a.total {
+		next = a.total
+	}
+	digits := max(len(fmt.Sprintf("%d", a.total)), 2)
+	index := fmt.Sprintf("[%*d/%*d]", digits, next, digits, a.total)
+	line := fmt.Sprintf("%s%c %-*s  waiting %s on this prompt, %s total",
+		activityIndent, frame, benchmarkProgressIndexWidth(a.total), index,
 		time.Since(a.waitSince).Round(time.Second),
 		time.Since(a.started).Round(time.Second))
 	// A failed write to the terminal is not worth surfacing: this line is
@@ -179,6 +189,11 @@ func startExerciseActivityOnce(totalPrompts int) {
 // It warns rather than fails: the rows are still real and worth keeping, and an
 // operator who knowingly benchmarks on a busy host should not be blocked. What
 // must not happen is the number travelling onward with no mark on it.
+// activityIndent puts the spinner INSIDE the row indent, so the index that follows starts in the
+// same column as a finished row's. benchmarkFieldIndent is four spaces, and the spinner plus its
+// trailing space occupies the last two of them.
+const activityIndent = "  "
+
 // warnIfLedgerWasUnreadable states, once per run, that some rows were graded without their tool
 // evidence.
 //
