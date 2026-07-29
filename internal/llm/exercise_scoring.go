@@ -2,7 +2,10 @@
 
 package llm
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
@@ -177,15 +180,29 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 }
 
 func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) float64 {
+	score, _ := scorePromptContractWithReasons(prompt, lower, length, toolSucceeded)
+	return score
+}
+
+// scorePromptContractWithReasons is the scorer proper. It returns the rubric's own
+// account of the score alongside it, because a bare number cannot distinguish a
+// model that answered badly from a benchmark that asked badly. Both happen, and
+// telling them apart previously required reading the prompt and the response by
+// hand.
+func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) (float64, []string) {
 	contract := prompt.ScoringContract
 	score := 0.4
+	var reasons []string
 
 	if len(contract.SemanticHints) > 0 {
 		threshold := contract.SemanticHintThreshold
 		if threshold <= 0 {
 			threshold = 1
 		}
-		score += 0.3 * markerScore(lower, contract.SemanticHints, threshold)
+		matched := markerScore(lower, contract.SemanticHints, threshold)
+		score += 0.3 * matched
+		reasons = append(reasons, fmt.Sprintf("semantic hints %.0f%% of %d required (+%.2f)",
+			matched*100, threshold, 0.3*matched))
 	}
 
 	switch contract.Mode {
@@ -209,8 +226,12 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSu
 	case ToolExpectationRequired:
 		if toolUseGrounded(lower, toolSucceeded) {
 			score += 0.2
+			reasons = append(reasons, "tool use grounded (+0.20)")
 		} else if hasPromissoryToolIntent(lower) {
 			score -= 0.2
+			reasons = append(reasons, "promised a tool call without making one (-0.20)")
+		} else {
+			reasons = append(reasons, "tool expected, none made (+0.00 of a possible +0.20)")
 		}
 	case ToolExpectationContraindicated:
 		if containsAny(lower, []string{
@@ -224,13 +245,17 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSu
 	}
 
 	if contract.Concision == ConcisionPrefer {
+		ceiling := preferredConcisionCeiling(prompt.Complexity)
 		switch {
-		case length <= preferredConcisionCeiling(prompt.Complexity):
+		case length <= ceiling:
 			score += 0.15
-		case length <= 2*preferredConcisionCeiling(prompt.Complexity):
+			reasons = append(reasons, fmt.Sprintf("concise: %d chars within %d (+0.15)", length, ceiling))
+		case length <= 2*ceiling:
 			score += 0.05
+			reasons = append(reasons, fmt.Sprintf("acceptable length: %d chars, ceiling %d (+0.05)", length, ceiling))
 		default:
 			score -= 0.1
+			reasons = append(reasons, fmt.Sprintf("verbose: %d chars against a %d ceiling (-0.10)", length, ceiling))
 		}
 	}
 
@@ -240,7 +265,7 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSu
 	if score > 1 {
 		score = 1
 	}
-	return score
+	return score, reasons
 }
 
 func actionPromptRequiresCompletion(prompt ExercisePrompt) bool {

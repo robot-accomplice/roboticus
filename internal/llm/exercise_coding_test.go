@@ -125,7 +125,7 @@ func TestScoreCoding_ArtifactBearingPromptPrefersRunnableArtifact(t *testing.T) 
 func TestScoreCoding_ArtifactBearingPromptPenalizesBrokenGoSyntax(t *testing.T) {
 	// The Expert CODING row is wired to the expr_eval assignment (func Eval).
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.",
 		IntentCoding,
 		ComplexityExpert,
 	)
@@ -221,7 +221,7 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 	// execution-grounded compile gate must collapse the score and record the
 	// failed compile axis.
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.",
 		IntentCoding,
 		ComplexityExpert,
 	)

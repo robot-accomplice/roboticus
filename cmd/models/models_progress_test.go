@@ -331,3 +331,33 @@ func TestFormatPromptProgressPrefix_OverlongCellsAreTruncated(t *testing.T) {
 		t.Fatalf("an oversized cell widened the row: %d vs %d\n  %q", visibleStringWidth(absurd), visibleStringWidth(normal), absurd)
 	}
 }
+
+// A failed row must show the GRADER's reason, not the model's prose.
+//
+// Encodes WHY: the column showed the first ~80 characters of the response, which
+// is unreadable at that width and answers nothing about the failure. The grader
+// had already recorded the reason: "no code artifact found in the response" was
+// sitting in stored evidence for every CODING row while the operator squinted at
+// a sentence fragment trying to infer it.
+func TestFormatExerciseFailureReason_PrefersTheGradersAccount(t *testing.T) {
+	o := llm.PromptOutcome{
+		Content: "The function above converts `s` to a []rune slice so that multi-byte Unicode characters are reversed correctly rather than having their individual bytes scrambled.",
+		ArtifactEvidence: &llm.CodingArtifactEvidence{
+			ArtifactFound:      false,
+			QualitativeSummary: "no code artifact found in the response",
+		},
+	}
+	got := formatExerciseFailureReason(o)
+	if got != "no code artifact found in the response" {
+		t.Fatalf("failure reason = %q; the grader's recorded reason must win over response prose", got)
+	}
+}
+
+// Without a recorded reason the preview is still better than nothing, which is
+// every non-CODING intent today.
+func TestFormatExerciseFailureReason_FallsBackWhenNoReasonRecorded(t *testing.T) {
+	o := llm.PromptOutcome{Content: "Which README? There could be several in the workspace."}
+	if got := formatExerciseFailureReason(o); got == "" {
+		t.Fatal("a row with no recorded grading reason rendered nothing at all")
+	}
+}

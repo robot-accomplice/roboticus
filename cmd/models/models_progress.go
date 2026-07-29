@@ -55,7 +55,7 @@ func renderPromptProgressRow(o llm.PromptOutcome) {
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	case !o.Passed:
-		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		preview := formatExerciseFailureReason(o)
 		printPromptProgressWithResponse(
 			0,
 			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
@@ -453,4 +453,25 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 
 func formatBenchmarkSeconds(ms int64) string {
 	return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+}
+
+// formatExerciseFailureReason answers the question a failed row actually raises:
+// why did this fail? It prefers the grader's own account over the model's prose.
+//
+// The column used to show the first ~80 characters of the response, which is
+// unreadable at that width and answers nothing. Meanwhile the grader had already
+// written down exactly why: "no code artifact found in the response" sat in the
+// stored evidence for every CODING row while the terminal showed a truncated
+// sentence fragment. That is the difference between an operator seeing "the model
+// wrote no fenced block" and squinting at prose trying to infer it.
+//
+// Falls back to the response preview when the grader recorded no reason, which is
+// currently every non-CODING intent: those rows score through the rubric in
+// exercise_scoring.go, which now computes its reasons but does not yet carry them
+// out to the row.
+func formatExerciseFailureReason(o llm.PromptOutcome) string {
+	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {
+		return o.ArtifactEvidence.QualitativeSummary
+	}
+	return formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
 }

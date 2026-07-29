@@ -178,7 +178,7 @@ func TestExerciseModels_FiltersToExactPromptRows(t *testing.T) {
 	// A CODING prompt is dispatched with the delivery contract appended at
 	// model-presentation (ModelFacingPrompt), so assert the CODING:C0 row was
 	// selected via its bare-prompt prefix rather than exact equality.
-	const codingC0 = "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged)."
+	const codingC0 = "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged). Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block."
 	if !strings.HasPrefix(dispatched[1], codingC0) {
 		t.Fatalf("second prompt = %q, want CODING:C0 (prefix)", dispatched[1])
 	}
