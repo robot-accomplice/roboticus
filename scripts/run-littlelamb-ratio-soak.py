@@ -11,7 +11,7 @@ OVER-FIRING on a turn the model had already answered from context — forcing a 
 and (pre-fix) discarding the correct draft.
 
 This runner proves, on a SINGLE-SLOT LOCAL-PRIMARY host (the bundled chat host, which
-this runner forces as primary = 'bundled-llama.cpp/bundled-local' via SOAK_LOCAL_MODEL, so
+this runner forces as primary = 'bundled-llama.cpp/<pinned gguf>' via SOAK_LOCAL_MODEL, so
 LittleLamb is genuinely the tool-decision path), that:
 
   1. CORRECT-ANSWER SURVIVAL (the north-star, HARD gate): on the v1.3.9 repeat-back
@@ -50,7 +50,22 @@ os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # to exercise LittleLamb on a single-slot local-primary host, so an inherited DeepSeek
 # route from a prior export (the suite layers DEEPSEEK_ENV per-runner) must not silently
 # flip this runner off-local and make it vacuous.
-os.environ["SOAK_LOCAL_MODEL"] = "bundled-llama.cpp/bundled-local"
+# The GGUF this runner pins into the clone. The primary route is DERIVED from it
+# rather than written out again, so the route and the weights can never disagree.
+_CHAT_3B = {
+    "repo": "bartowski/Qwen2.5-3B-Instruct-GGUF",
+    "revision": "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
+    "file": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+    "sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+    "size": 1929903264,
+}
+# Name the MODEL, not a placeholder. This used to read
+# "bundled-llama.cpp/<retired opaque suffix>", which is what the runner then logged as
+# local_model=..., so every littlelamb soak result was labelled with a token that
+# identifies no weights at all. The run is only comparable to the next one if the
+# record says which model produced it, and the answer was sitting in _CHAT_3B the
+# whole time.
+os.environ["SOAK_LOCAL_MODEL"] = "bundled-llama.cpp/" + _CHAT_3B["file"]
 os.environ.pop("SOAK_ALLOW_NONLOCAL_MODEL", None)
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
 assert os.environ["SOAK_SERVER_MODE"] == "clone", \
@@ -69,20 +84,13 @@ _spec.loader.exec_module(bsoak)
 # the clone by copy_embedder_sidecar) with Metal offload, so LittleLamb runs on a fast,
 # representative local primary. This monkeypatches bsoak's config builder (there is no
 # seam between provision and boot in prepare_managed_server to inject it otherwise).
-_CHAT_3B = {
-    "repo": "bartowski/Qwen2.5-3B-Instruct-GGUF",
-    "revision": "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
-    "file": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
-    "sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
-    "size": 1929903264,
-}
 _orig_build_isolated_config = bsoak.build_isolated_config
 
 
 def _build_isolated_config_fast_local(mode, source_root, isolated_root, host, port):
     cfg = _orig_build_isolated_config(mode, source_root, isolated_root, host, port)
     text = cfg.read_text("utf-8")
-    # This soak makes bundled-llama.cpp the PRIMARY (SOAK_LOCAL_MODEL=bundled-llama.cpp/bundled-local),
+    # This soak makes bundled-llama.cpp the PRIMARY (SOAK_LOCAL_MODEL names the pinned GGUF),
     # which requires the bundled chat host to actually be running -- the synthetic bundled-llama.cpp
     # provider is only registered when local_chat_host is enabled. The dev config that seeds the clone
     # pins a DeepSeek primary with local_chat_host.enable=false, so patching only the GGUF + gpu_layers

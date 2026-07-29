@@ -31,6 +31,10 @@ set -uo pipefail
 SUSTAINED="${SOAK_LOCAL_SUSTAINED:-6}"   # sequential turns on one session (consistency over volume)
 BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its OWN session (parallel pressure)
 PORT="${SOAK_LOCAL_PORT:-18796}"
+# The chat weights under test. Declared ONCE so the pinned GGUF and the primary route
+# derived from it cannot drift apart, and so every line this soak prints names the
+# actual model rather than a placeholder.
+CHAT_GGUF_FILE="Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
 # Isolate the soak's bundled sidecars from a co-located PRODUCTION instance: derive
 # unique embedder/chat ports from the soak server port so they never collide with prod's
 # default :11435/:11436 (which would block prod's bundled embedder). Exported so the
@@ -117,8 +121,10 @@ port = $PORT
 bind = "localhost"
 
 [models]
-# Local generation route ONLY — no cloud, no Ollama.
-primary = "bundled-llama.cpp/bundled-local"
+# Local generation route ONLY, no cloud, no Ollama. The route NAMES the pinned GGUF
+# below. It used to name a retired opaque placeholder, which the soak then reported
+# as the model under test, so a result could not be attributed to any weights.
+primary = "bundled-llama.cpp/$CHAT_GGUF_FILE"
 
 [memory]
 embedding_engine = "bundled"
@@ -129,11 +135,11 @@ enable = true
 [models.local_chat_host.gguf]
 repo = "bartowski/Qwen2.5-1.5B-Instruct-GGUF"
 revision = "9eadc66189c7641e1ddd226b8267a9119b2ce2d4"
-file = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+file = "$CHAT_GGUF_FILE"
 sha256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
 size = 986048768
 TOML
-echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp)"
+echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp/$CHAT_GGUF_FILE)"
 
 # ── 3) Boot ──────────────────────────────────────────────────────
 echo ""
