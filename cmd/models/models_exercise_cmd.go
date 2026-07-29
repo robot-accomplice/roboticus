@@ -256,6 +256,7 @@ scored latency averages. Cloud models skip warm-up.`,
 			// resourceSnaps keeps every host sample the run was measured under, so the
 			// summary can say whether the host was fit to measure on.
 			resourceSnaps []hostresources.Snapshot
+			ledgerFaults  []string
 			lastFlush     = time.Now() // for the #9 time-based flush trigger
 		)
 		// flushResultBuf persists the buffered rows in ONE transaction. Caller MUST hold mu.
@@ -324,6 +325,12 @@ scored latency averages. Cloud models skip warm-up.`,
 					resultBuf = append(resultBuf, buildExerciseResultRow(runID, o))
 					// Keep the host samples this row was measured under, so the run can be
 					// judged on the conditions it actually ran in rather than assumed quiet.
+					// A row the grader could not read the ledger for is scored on less
+					// evidence than it should be. Kept so the run can say so once at the
+					// end, rather than the row's own note being the only trace.
+					if o.LedgerFault != "" {
+						ledgerFaults = append(ledgerFaults, o.LedgerFault)
+					}
 					if o.ResourceStart != nil {
 						resourceSnaps = append(resourceSnaps, *o.ResourceStart)
 					}
@@ -413,6 +420,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		mu.Lock()
 		flushResultBuf()
 		snapshots := append([]hostresources.Snapshot(nil), resourceSnaps...)
+		faults := append([]string(nil), ledgerFaults...)
 		mu.Unlock()
 
 		// Say so when the host was too busy for the numbers to mean anything. The
@@ -420,6 +428,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		// 97% swap and load 43 reported an ordinary average and was compared against
 		// quiet-host baselines afterwards.
 		warnIfHostWasContended(snapshots)
+		warnIfLedgerWasUnreadable(faults)
 
 		if firstErr != nil {
 			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {

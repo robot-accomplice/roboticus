@@ -179,6 +179,50 @@ func startExerciseActivityOnce(totalPrompts int) {
 // It warns rather than fails: the rows are still real and worth keeping, and an
 // operator who knowingly benchmarks on a busy host should not be blocked. What
 // must not happen is the number travelling onward with no mark on it.
+// warnIfLedgerWasUnreadable states, once per run, that some rows were graded without their tool
+// evidence.
+//
+// The per-row note is the precise surface and belongs there. This exists because it is also the
+// only surface: a rationale scrolls past in a 35-row table, and a run whose tool grades are
+// partly unsupported must not end looking like a clean run. The previous alternative was a
+// zerolog line per unreadable CALL, which wrote a wall of red through the table and read as the
+// application collapsing rather than as a bounded evidence gap.
+func warnIfLedgerWasUnreadable(faults []string) {
+	if len(faults) == 0 {
+		return
+	}
+	theme := benchmarkCLITheme()
+	fmt.Println()
+	fmt.Println(theme.CLIWarn(fmt.Sprintf(
+		"%s%d row(s) were graded without their tool evidence; their TOOL_USE and CODING scores are unsupported.",
+		benchmarkFieldIndent, len(faults))))
+	for _, f := range dedupeCounted(faults) {
+		fmt.Println(theme.CLIMuted(benchmarkFieldIndent + "  " + f))
+	}
+}
+
+// dedupeCounted collapses repeated fault text to one line each, with a count. One run can produce
+// the same fault on every row, and 35 identical lines is the wall of noise this is replacing.
+func dedupeCounted(items []string) []string {
+	counts := map[string]int{}
+	var order []string
+	for _, it := range items {
+		if _, seen := counts[it]; !seen {
+			order = append(order, it)
+		}
+		counts[it]++
+	}
+	out := make([]string, 0, len(order))
+	for _, it := range order {
+		if counts[it] > 1 {
+			out = append(out, fmt.Sprintf("%s (x%d)", it, counts[it]))
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 func warnIfHostWasContended(snapshots []hostresources.Snapshot) {
 	verdict := hostresources.WorstContention(snapshots, runtime.NumCPU())
 	if !verdict.Contended {

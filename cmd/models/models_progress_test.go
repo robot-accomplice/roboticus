@@ -478,3 +478,36 @@ func TestFormatExerciseRationale_StatesALedgerFaultEvenOnATopGrade(t *testing.T)
 		t.Fatalf("rationale = %q for a clean A; only the ledger fault earns an exception", quiet)
 	}
 }
+
+// A run whose tool evidence went unread must not end looking clean.
+//
+// The per-row note is the precise surface, but in a 35-row table it scrolls past. This is the
+// summary that stops a partly-ungraded run being read as a good one. It replaces a zerolog line
+// per unreadable CALL, which wrote a wall of red through the table and made a bounded evidence
+// gap look like the application collapsing, so it must stay ONE line per distinct fault with a
+// count, not one per occurrence.
+func TestWarnIfLedgerWasUnreadable_SummarizesOncePerRunWithCounts(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	same := "3 tool call(s) unreadable, invisible to grading"
+	out := captureStdout(t, func() {
+		warnIfLedgerWasUnreadable([]string{same, same, "tool ledger unreadable; graded on chat text alone"})
+	})
+
+	if !strings.Contains(out, "3 row(s) were graded without their tool evidence") {
+		t.Fatalf("run summary did not state how many rows were affected:\n%s", out)
+	}
+	if !strings.Contains(out, "(x2)") {
+		t.Fatalf("a repeated fault must collapse to one line with a count, not one line each:\n%s", out)
+	}
+	if strings.Count(out, same) != 1 {
+		t.Fatalf("the repeated fault was printed more than once, which is the noise this replaces:\n%s", out)
+	}
+
+	// A clean run says nothing at all.
+	if quiet := captureStdout(t, func() { warnIfLedgerWasUnreadable(nil) }); strings.TrimSpace(quiet) != "" {
+		t.Fatalf("a run with no ledger fault printed %q", quiet)
+	}
+}
