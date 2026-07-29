@@ -13,6 +13,7 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/daemon"
 	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
 	"roboticus/internal/modelsampler"
@@ -252,7 +253,10 @@ scored latency averages. Cloud models skip warm-up.`,
 			persistErr error
 			report     = llm.ExerciseReport{}
 			resultBuf  []db.ExerciseResultRow // scored rows buffered for batched persistence (flushed under mu)
-			lastFlush  = time.Now()           // for the #9 time-based flush trigger
+			// resourceSnaps keeps every host sample the run was measured under, so the
+			// summary can say whether the host was fit to measure on.
+			resourceSnaps []hostresources.Snapshot
+			lastFlush     = time.Now() // for the #9 time-based flush trigger
 		)
 		// flushResultBuf persists the buffered rows in ONE transaction. Caller MUST hold mu.
 		// Uses cmd.Context() (not runCtx) so a cancellation still flushes already-scored rows.
@@ -318,6 +322,14 @@ scored latency averages. Cloud models skip warm-up.`,
 					// concurrent daemon on the shared state.db). The final flush after
 					// wg.Wait() persists the tail, including on cancellation.
 					resultBuf = append(resultBuf, buildExerciseResultRow(runID, o))
+					// Keep the host samples this row was measured under, so the run can be
+					// judged on the conditions it actually ran in rather than assumed quiet.
+					if o.ResourceStart != nil {
+						resourceSnaps = append(resourceSnaps, *o.ResourceStart)
+					}
+					if o.ResourceEnd != nil {
+						resourceSnaps = append(resourceSnaps, *o.ResourceEnd)
+					}
 					if shouldFlushExerciseBuf(len(resultBuf), time.Since(lastFlush)) {
 						flushResultBuf()
 					}
@@ -400,7 +412,14 @@ scored latency averages. Cloud models skip warm-up.`,
 		// cancellation -- the scored tail must not be dropped).
 		mu.Lock()
 		flushResultBuf()
+		snapshots := append([]hostresources.Snapshot(nil), resourceSnaps...)
 		mu.Unlock()
+
+		// Say so when the host was too busy for the numbers to mean anything. The
+		// evidence was always collected per row; nothing read it, so a run taken at
+		// 97% swap and load 43 reported an ordinary average and was compared against
+		// quiet-host baselines afterwards.
+		warnIfHostWasContended(snapshots)
 
 		if firstErr != nil {
 			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {

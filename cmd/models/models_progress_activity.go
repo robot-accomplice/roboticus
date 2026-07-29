@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
 )
 
 // exerciseActivityTick is how often the waiting line redraws. It matches the
@@ -161,4 +163,23 @@ func startExerciseActivityOnce(totalPrompts int) {
 		return
 	}
 	startExerciseActivity(os.Stdout, totalPrompts)
+}
+
+// warnIfHostWasContended prints the verdict when the host was too loaded for the
+// measurement to describe the model rather than the machine.
+//
+// It warns rather than fails: the rows are still real and worth keeping, and an
+// operator who knowingly benchmarks on a busy host should not be blocked. What
+// must not happen is the number travelling onward with no mark on it.
+func warnIfHostWasContended(snapshots []hostresources.Snapshot) {
+	verdict := hostresources.WorstContention(snapshots, runtime.NumCPU())
+	if !verdict.Contended {
+		return
+	}
+	theme := benchmarkCLITheme()
+	fmt.Println()
+	fmt.Println(theme.CLIError(benchmarkFieldIndent + "Host was contended during this run; treat these numbers as indicative, not a baseline."))
+	for _, r := range verdict.Reasons {
+		fmt.Println(theme.CLIMuted(benchmarkFieldIndent + "  " + r))
+	}
 }
