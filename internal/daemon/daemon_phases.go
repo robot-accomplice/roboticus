@@ -73,6 +73,8 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
 			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
 			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
+			Mode:                  cfg.Models.Routing.Mode,
+			Primary:               cfg.Models.Primary,
 		},
 		RoleEligibility: func() map[string]llm.RoleEligibility {
 			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
