@@ -8,7 +8,7 @@ import (
 	"os"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -138,7 +138,7 @@ func formatSeconds(value float64) string {
 }
 
 func sortInt64s(s []int64) {
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+	slices.Sort(s)
 }
 
 func sumInt64s(s []int64) int64 {

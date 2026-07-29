@@ -268,12 +268,12 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 			requiresConsent: true,
 		})
 	}
-	// 6b. Broken model-weight links — *.gguf entries that no longer resolve to any
+	// 6b. Broken model-weight links, *.gguf entries that no longer resolve to any
 	// weights (a dangling symlink whose target was deleted; a link across instance
 	// trees is the observed case, so a cleanup in one instance breaks the other).
 	//
 	// Deliberately NOT consent-gated, unlike class 6. That gate exists because
-	// deleting a real weight costs a multi-gigabyte re-download — but these hold no
+	// deleting a real weight costs a multi-gigabyte re-download, but these hold no
 	// weights at all, so the gate was protecting a pointer of a few dozen bytes and
 	// routine cleanup could never remove it. Two sat on a dev instance indefinitely
 	// for exactly that reason. Referenced entries are excluded: deleting a pinned

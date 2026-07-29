@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// hardcoded
+
 // This file holds the per-turn DYNAMIC system-prompt builders — the blocks whose
 // content varies turn to turn (selected-tool count, turn-targeted grounding and
 // steering, runtime metadata incl. local time, focused tool profiles, Obsidian).
@@ -218,7 +220,7 @@ func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
 	return sb.String()
 }
 
-func buildSourceBackedCodeBlock(cfg PromptConfig) string {
+func buildSourceBackedCodeBlock(_ PromptConfig) string {
 	var sb strings.Builder
 	sb.WriteString("## Source-Backed Code Contract\n")
 	sb.WriteString("- This turn is about inspecting and modifying the current codebase, not inventing a detached greenfield design.\n")

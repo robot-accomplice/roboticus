@@ -144,10 +144,7 @@ func ChunkText(text string, cfg ChunkConfig) []TextChunk {
 		}}
 	}
 
-	step := maxBytes - overlapBytes
-	if step < 1 {
-		step = 1
-	}
+	step := max(maxBytes-overlapBytes, 1)
 
 	var chunks []TextChunk
 	start := 0

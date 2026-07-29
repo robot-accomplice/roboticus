@@ -2312,6 +2312,72 @@
         "Operator roadmap request 2026-07-25, targeted at v1.8.0.",
         "Tracked as GitHub issue #396."
       ]
+    },
+    {
+      "id": "agency-thresholds-config-driven",
+      "title": "Agency task cooldown and delegation cap become configuration, not constants",
+      "summary": "internal/agency/task_provider.go pins agencyTaskCooldown (-6 hours) and agencyTaskMaxDelegations (12) as package constants. Both are named and justified, so this is not a magic-literal violation, but they are TUNING values whose right setting depends on how busy an instance is: the cooldown exists to stop a high-priority pending task being re-picked every tick, and the correct interval on a quiet instance is not the correct one on a busy one. Operator flagged them for promotion to config so an instance can be tuned without a rebuild.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "pipeline-executor-binary-decision",
+      "title": "Pipeline executor decision is likely too conceptually binary",
+      "summary": "internal/agencyexec/pipeline_executor.go carries an operator observation that its branch is 'too conceptually binary' for what it decides. Recorded from the code review that cleared the unfinished-work markers; needs the decision surface re-examined before it is widened.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "tool-schema-estimate-measure-not-fudge",
+      "title": "Measure the tool-schema token cost instead of applying a fudge factor",
+      "summary": "internal/agent/context_tool_budget.go inflates a raw chars/4 tool-schema estimate by schemaEstimateFudgePct (115) to cover chat-template envelope overhead the estimate misses. The constant is documented, but it is a guess standing in for a measurement, and the backstop's overflow guarantee depends on it holding on small-context hosts. Operator asked what it would cost to compute the real rendered size rather than approximate it.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "replace-brittle-text-matching-agent",
+      "title": "Replace brittle text/phrase matching in the agent loop and topic handling",
+      "summary": "Three sites carry operator 'brittle text' observations: internal/agent/context_topic.go, internal/agent/loop_act.go, and internal/agent/topic.go. These match on prose shape, which breaks when wording changes and cannot generalise across paraphrase. Consistent with the standing direction to replace exact/token matching with the embedder plus model judgement.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "externalize-dynamic-prompt-prose",
+      "title": "Externalize customizable prompt prose out of prompt_dynamic.go",
+      "summary": "internal/agent/prompt_dynamic.go embeds a large amount of operator-facing prose in Go source. Operator observation: much of it is content a user could reasonably want to customize, which is not possible while it is compiled in.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "agency-autonomy-levels-as-enums",
+      "title": "AgencyLevel and AutonomyLevel become enums rather than bare strings",
+      "summary": "internal/agencystate/state.go carries AgencyLevel and AutonomyLevel as plain strings on a JSON-serialized struct, so an invalid level is only caught (if at all) at the point of use. Both have a closed set of valid values and belong in the same enum treatment as the routing modes in internal/core/config_enums.go.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
     }
   ]
 }

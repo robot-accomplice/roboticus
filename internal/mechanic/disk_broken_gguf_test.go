@@ -50,7 +50,7 @@ func buildBrokenLinkInstance(t *testing.T) (*core.Config, string) {
 // Encodes WHY this distinction is the whole point: the orphan-gguf class is
 // consent-gated because losing a real weight costs a multi-gigabyte re-download.
 // A dangling link costs nothing to remove and cannot be restored by keeping it, so
-// gating it achieved nothing except making it permanently un-reclaimable — which
+// gating it achieved nothing except making it permanently un-reclaimable, which
 // is how two of them survived every maintenance pass on a dev instance. If this
 // test fails by removing real-orphan.gguf, the consent gate has been weakened
 // (data loss); if it fails by keeping dangling-orphan.gguf, the classification
@@ -89,7 +89,7 @@ func TestDiskDomain_WholesaleApplyReclaimsBrokenLinkNotRealWeight(t *testing.T) 
 	}
 }
 
-// Propose mode must surface the broken link and mutate nothing — the domain is
+// Propose mode must surface the broken link and mutate nothing, the domain is
 // TierProposeOnly, and a check that quietly deletes would break that contract.
 func TestDiskDomain_BrokenLinkProposeMutatesNothing(t *testing.T) {
 	cfg, configPath := buildBrokenLinkInstance(t)

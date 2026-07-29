@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 
 	"roboticus/internal/llm"
 )
@@ -39,8 +40,8 @@ func (c *Compactor) Compact(ctx context.Context, messages []llm.Message, budget 
 	recentBudget := budget * 60 / 100
 	splitIdx := len(messages)
 	recentTokens := 0
-	for i := len(messages) - 1; i >= 0; i-- {
-		msgTokens := llm.EstimateTokens(messages[i].Content)
+	for i, message := range slices.Backward(messages) {
+		msgTokens := llm.EstimateTokens(message.Content)
 		if recentTokens+msgTokens > recentBudget {
 			splitIdx = i + 1
 			break

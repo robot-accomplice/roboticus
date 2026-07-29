@@ -172,7 +172,7 @@ def apply_cli_overrides(argv: List[str]) -> None:
     if args.report_path:
         os.environ["SOAK_REPORT_PATH"] = args.report_path
     elif args.label:
-        output_dir = Path(args.output_dir or "/tmp").expanduser()
+        output_dir = Path(args.output_dir or tempfile.TemporaryFile(dir="/tmp/roboticus-dev", mode="w+")).expanduser()
         safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
         os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")

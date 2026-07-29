@@ -79,10 +79,7 @@ func renderPromptProgress(o llm.PromptOutcome) {
 // exercised models (local lane + cloud lanes) are attributable on one stream,
 // and it aligns to the ROW/MODEL/PROMPT header columns.
 func formatExerciseRowLabel(o llm.PromptOutcome) string {
-	totalDigits := len(fmt.Sprintf("%d", o.TotalPrompts))
-	if totalDigits < 2 {
-		totalDigits = 2
-	}
+	totalDigits := max(len(fmt.Sprintf("%d", o.TotalPrompts)), 2)
 	index := fmt.Sprintf("[%*d/%*d]", totalDigits, o.PromptIndex, totalDigits, o.TotalPrompts)
 	selector := fmt.Sprintf("%s:C%d", o.Prompt.Intent.String(), int(o.Prompt.Complexity))
 	return fmt.Sprintf(
@@ -144,10 +141,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 }
 
 func benchmarkProgressIndexWidth(totalPrompts int) int {
-	totalDigits := len(fmt.Sprintf("%d", totalPrompts))
-	if totalDigits < 2 {
-		totalDigits = 2
-	}
+	totalDigits := max(len(fmt.Sprintf("%d", totalPrompts)), 2)
 	return (2 * totalDigits) + 3
 }
 

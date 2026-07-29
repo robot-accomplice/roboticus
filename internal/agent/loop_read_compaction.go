@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"slices"
 
 	"roboticus/internal/llm"
 )
@@ -55,8 +56,8 @@ func compactSupersededReadPages(session *Session, keepText bool) int {
 	msgs := session.Messages()
 
 	newest := -1
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "tool" && msgs[i].Name == readPageToolName {
+	for i, msg := range slices.Backward(msgs) {
+		if msg.Role == "tool" && msg.Name == readPageToolName {
 			newest = i
 			break
 		}

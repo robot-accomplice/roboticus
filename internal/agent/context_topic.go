@@ -11,11 +11,17 @@ import (
 	"roboticus/internal/llm"
 )
 
+// topicSummaryShare is the fraction of the whole budget that off-topic continuity
+// summaries may occupy. They are continuity HINTS, not context bulk, so the share is
+// deliberately small: crowding out active task evidence to carry summaries of
+// unrelated topics inverts what the budget is for.
+const topicSummaryShare = 0.08
+
 func topicSummaryTokenBudget(remaining, totalBudget int) int {
 	if remaining <= 0 || totalBudget <= 0 {
 		return 0
 	}
-	return int(float64(totalBudget) * 0.08)
+	return int(float64(totalBudget) * topicSummaryShare)
 }
 
 type topicSummaryCandidate struct {

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"roboticus/internal/core"
@@ -49,10 +50,5 @@ func ParseManifest(data []byte) (*AgentManifest, error) {
 }
 
 func (m *AgentManifest) HasCapability(cap string) bool {
-	for _, c := range m.Capabilities {
-		if c == cap {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(m.Capabilities, cap)
 }

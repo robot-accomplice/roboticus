@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"roboticus/internal/core"
 	"roboticus/internal/textutil"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -226,9 +227,9 @@ func lastRoleSnippet(messages []llm.Message, role string, maxLen int) string {
 	if maxLen <= 0 {
 		maxLen = 200
 	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == role {
-			content := messages[i].Content
+	for _, message := range slices.Backward(messages) {
+		if message.Role == role {
+			content := message.Content
 			if len(content) > maxLen {
 				return textutil.TruncateBytes(content, maxLen) + "…"
 			}

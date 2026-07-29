@@ -121,10 +121,15 @@ func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
 // avoid.
 const residentMemoryCeiling = 4096
 
+// residentMemoryDivisor is the share of the budget resident memory may take before
+// the ceiling binds: one quarter. It is the historical split kept for continuity, so
+// the ceiling above (not this divisor) is what actually bounds large windows.
+const residentMemoryDivisor = 4
+
 // residentMemoryCap returns the smaller of the legacy budget/4 share and the
 // fixed ceiling, so resident memory cannot scale up with a large window.
 func residentMemoryCap(budget int) int {
-	if c := budget / 4; c < residentMemoryCeiling {
+	if c := budget / residentMemoryDivisor; c < residentMemoryCeiling {
 		return c
 	}
 	return residentMemoryCeiling

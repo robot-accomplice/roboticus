@@ -32,7 +32,7 @@ func referencedGGUFFiles(cfg *core.Config) map[string]struct{} {
 }
 
 // BrokenGGUF describes a *.gguf entry that is present by NAME in the embedder
-// directory but does not resolve to real model bytes — in practice a dangling
+// directory but does not resolve to real model bytes, in practice a dangling
 // symlink left behind when the weights it pointed at were deleted (a link across
 // instance trees is the observed case, so a cleanup on one side breaks the other).
 type BrokenGGUF struct {
@@ -45,14 +45,14 @@ type BrokenGGUF struct {
 	// host). A referenced broken entry must be reported, never reclaimed: deleting
 	// it frees nothing and restores nothing, and re-provisioning is the real repair.
 	Referenced bool
-	// SizeBytes is the ENTRY's own size — for a symlink that is the length of its
+	// SizeBytes is the ENTRY's own size, for a symlink that is the length of its
 	// target path, never the size of the model it names.
 	SizeBytes int64
 }
 
 // resolvesToWeights reports whether a *.gguf entry resolves to a real regular
 // file. os.Stat follows symlinks, so a dangling link fails here while an intact
-// one passes — sharing large weights by symlink stays legitimate.
+// one passes, sharing large weights by symlink stays legitimate.
 //
 // This deliberately checks RESOLUTION only, never file contents. Content
 // integrity is already owned by ProvisionGGUF, which verifies the pinned sha256

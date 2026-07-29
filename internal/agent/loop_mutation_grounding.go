@@ -3,6 +3,7 @@ package agent
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -202,25 +203,25 @@ func currentUserPrompt(session *Session) string {
 		return ""
 	}
 	msgs := session.Messages()
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "user" {
-			return msgs[i].Content
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role == "user" {
+			return msg.Content
 		}
 	}
 	return ""
 }
 
 func extractSingleQuotedText(content string) string {
-	start := strings.Index(content, "'")
-	if start < 0 {
+	_, after, ok := strings.Cut(content, "'")
+	if !ok {
 		return ""
 	}
-	rest := content[start+1:]
-	end := strings.Index(rest, "'")
-	if end < 0 {
+	rest := after
+	before, _, ok := strings.Cut(rest, "'")
+	if !ok {
 		return ""
 	}
-	return strings.TrimSpace(rest[:end])
+	return strings.TrimSpace(before)
 }
 
 func extractAfterMarker(content, marker string) string {
@@ -248,16 +249,16 @@ func extractAfterMarker(content, marker string) string {
 func extractEveryNMinutesSchedule(lower string) string {
 	const everyMarker = "every "
 	const minutesMarker = " minutes"
-	idx := strings.Index(lower, everyMarker)
-	if idx < 0 {
+	_, after, ok := strings.Cut(lower, everyMarker)
+	if !ok {
 		return ""
 	}
-	rest := lower[idx+len(everyMarker):]
-	end := strings.Index(rest, minutesMarker)
-	if end < 0 {
+	rest := after
+	before, _, ok := strings.Cut(rest, minutesMarker)
+	if !ok {
 		return ""
 	}
-	count := strings.TrimSpace(rest[:end])
+	count := strings.TrimSpace(before)
 	if count == "" {
 		return ""
 	}

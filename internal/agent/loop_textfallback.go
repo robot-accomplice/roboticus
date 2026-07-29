@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/llm"
 	"roboticus/internal/textutil"
@@ -214,9 +215,7 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 			"router_conversation": llBoundedSnippet(convo, 1200),
 			"router_draft":        llBoundedSnippet(draft, 1200),
 		}
-		for k, v := range extra {
-			d[k] = v
-		}
+		maps.Copy(d, extra)
 		return d
 	}
 	switch decision {
@@ -279,10 +278,7 @@ func recentConversation(req *llm.Request) string {
 	if req == nil || len(req.Messages) == 0 {
 		return ""
 	}
-	start := len(req.Messages) - llConvoMaxMessages
-	if start < 0 {
-		start = 0
-	}
+	start := max(len(req.Messages)-llConvoMaxMessages, 0)
 	var b strings.Builder
 	for _, m := range req.Messages[start:] {
 		if m.Role == "system" {

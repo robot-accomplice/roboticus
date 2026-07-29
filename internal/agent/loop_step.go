@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,20 +155,20 @@ const requestToolsName = "request_tools"
 // rather than policing its output after the fact.
 func lastToolObservationIsWebRead(session *Session) bool {
 	msgs := session.Messages()
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != "tool" {
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
 			continue
 		}
-		if agenttools.OperationClassForName(msgs[i].Name) != agenttools.OperationWebRead {
+		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
 			return false
 		}
 		// Only shape toward "the page content you fetched" when the read actually SUCCEEDED with
 		// readable content — a failed or transport-only read has nothing to ground in, and telling
 		// the model to "cite the specific text you read" there would nudge fabrication. Mirrors the
 		// precision of the removed latestSuccessfulWebReadToolMessage filter.
-		return !toolMessageFailed(msgs[i]) &&
-			!agenttools.WebReadOutputHasOnlyTransportStatus(msgs[i].Content) &&
-			strings.TrimSpace(msgs[i].Content) != ""
+		return !toolMessageFailed(msg) &&
+			!agenttools.WebReadOutputHasOnlyTransportStatus(msg.Content) &&
+			strings.TrimSpace(msg.Content) != ""
 	}
 	return false
 }
@@ -175,11 +176,11 @@ func lastToolObservationIsWebRead(session *Session) bool {
 func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 	msgs := session.Messages()
 	sawHydration := false
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != "tool" {
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
 			break
 		}
-		if msgs[i].Name != requestToolsName {
+		if msg.Name != requestToolsName {
 			return false
 		}
 		sawHydration = true

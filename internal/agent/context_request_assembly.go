@@ -4,12 +4,20 @@ package agent
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/llm"
 )
+
+// defaultCompressionTargetRatio is the ratio used when an operator turns
+// PromptCompression on without tuning it. Unset must not fall through to
+// SmartCompress's 0.1 clamp: that discards nine tenths of the prompt for someone who
+// only asked for compression to be enabled, which reads as the framework losing
+// context rather than obeying a setting.
+const defaultCompressionTargetRatio = 0.6
 
 // responseSpaceTightThreshold: below this many tokens of response headroom the shaping hint
 // fires to keep the answer brief. Above it there is ample room, and advertising a large budget
@@ -62,9 +70,9 @@ func (cb *ContextBuilder) selectTopicContext(messages []llm.Message, st *buildSt
 	currentTopicMsgs, offTopicBlocks := PartitionByTopic(messages, currentTopic)
 
 	latestUserContent := ""
-	for i := len(currentTopicMsgs) - 1; i >= 0; i-- {
-		if currentTopicMsgs[i].Role == "user" {
-			latestUserContent = currentTopicMsgs[i].Content
+	for _, currentTopicMsg := range slices.Backward(currentTopicMsgs) {
+		if currentTopicMsg.Role == "user" {
+			latestUserContent = currentTopicMsg.Content
 			break
 		}
 	}
@@ -130,15 +138,15 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 	usedTokens := 0
 
 	latestUserChunkIdx := -1
-	for i := len(chunks) - 1; i >= 0; i-- {
-		if chunkContainsLatestUser(chunks[i]) {
+	for i, chunk := range slices.Backward(chunks) {
+		if chunkContainsLatestUser(chunk) {
 			latestUserChunkIdx = i
 			break
 		}
 	}
 
-	for i := len(chunks) - 1; i >= 0; i-- {
-		chunk := chunks[i]
+	for i, chunk := range slices.Backward(chunks) {
+
 		chunkMessages := make([]llm.Message, 0, len(chunk.Messages))
 		chunkTokens := 0
 
@@ -216,8 +224,8 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		if usedTokens+reminderTokens <= st.remaining {
 			// Insert before the last user message.
 			insertIdx := len(historyMessages)
-			for i := len(historyMessages) - 1; i >= 0; i-- {
-				if historyMessages[i].Role == "user" {
+			for i, historyMessage := range slices.Backward(historyMessages) {
+				if historyMessage.Role == "user" {
 					insertIdx = i
 					break
 				}
@@ -299,14 +307,10 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	// messages or moves them, so the index of every pipeline-injected
 	// system note is unchanged after compression runs.
 	//
-	// Zero or unset CompressionTargetRatio is treated as 0.6 so
-	// operators who flip on PromptCompression without tuning the
-	// ratio get a sensible default rather than the "clamp to 0.1"
-	// floor SmartCompress would otherwise apply.
 	if cb.config.PromptCompression && !st.digestConsumed {
 		ratio := cb.config.CompressionTargetRatio
 		if ratio <= 0 {
-			ratio = 0.6
+			ratio = defaultCompressionTargetRatio
 		}
 		CompressContextMessages(result, ratio)
 	}

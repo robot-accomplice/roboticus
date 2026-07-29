@@ -4,6 +4,7 @@ package agent
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -51,8 +52,8 @@ func synthesizeFileExistenceResult(prompt string, msgs []llm.Message) string {
 	if strings.Contains(lower, "content") || strings.Contains(lower, "contents") || strings.Contains(lower, "print") {
 		return ""
 	}
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || toolMessageFailed(msg) {
 			continue
 		}
@@ -189,8 +190,8 @@ func looksLikeBoundedInspectionProjection(prompt string) bool {
 }
 
 func latestSuccessfulInspectionToolMessage(msgs []llm.Message) (llm.Message, bool) {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || toolMessageFailed(msg) {
 			continue
 		}
@@ -275,8 +276,8 @@ func normalizeInspectionOutputEntry(line string) string {
 }
 
 func latestSuccessfulToolOutput(msgs []llm.Message, toolName string) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || strings.TrimSpace(msg.Name) != toolName || toolMessageFailed(msg) {
 			continue
 		}

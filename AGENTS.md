@@ -79,10 +79,17 @@ Use me for: classification, drafting, summarization, extraction.
 Do NOT use me for: routing, retries, deterministic transforms.
 If code can answer, code answers.
 
-## Rule 6 — Token budgets are not advisory
-Per-task: 4,000 tokens. Per-session: 30,000 tokens.
-If approaching budget, summarize and start fresh.
-Surface the breach. Do not silently overrun.
+## Rule 6 — Token spend is surfaced, never silent
+No fixed per-session cap. One test suite, soak, or full sweep exceeds any small
+number, and a hard cap contradicts driving agreed work to completion.
+What binds instead:
+- Compact maximally every turn. Never pad, never restate settled context.
+- Bound retry loops. Batch repeated work rather than re-running it.
+- Flag unusually expensive work (wide fan-outs, repeat soaks) BEFORE incurring
+  it, not after.
+- When context degrades or the session has drifted well past a clean
+  checkpoint, say so and hand off at a green state. Never silently push on.
+Never cite session length or cost as grounds to narrow agreed scope.
 
 ## Rule 7 — Surface conflicts, don't average them
 If two patterns contradict, pick one (more recent / more tested).
