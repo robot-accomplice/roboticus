@@ -259,10 +259,19 @@ func (l *ConfigLifecycle) NotifyFileChanged(ctx context.Context, path string, so
 // ApplyConfig with swapped args) always runs on reloader failure regardless of
 // file-path availability.
 func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Config, source ConfigChangeSource, path string) error {
-	// 2. Pre-apply backup: snapshot the on-disk config before any mutation so
-	// we can revert the file if reloaders reject the change. Non-fatal: if the
-	// file doesn't exist (first run) or backup fails (permissions), the reload
-	// continues, in-memory rollback still protects the running process.
+	// 2. Resolve the file to revert and the parser that will write it.
+	//
+	// There is deliberately NO file snapshot here. Taking one was wrong on exactly the paths
+	// that matter: both disk-triggered entries (the service patch, which writes the file then
+	// notifies, and the watcher, which only notices AFTER the file changed) reach this point
+	// with the NEW config already on disk, so a snapshot captured the change rather than the
+	// state before it, and reverting from it restored the rejected config over itself. The
+	// feature read as present and did nothing.
+	//
+	// The lifecycle already holds the last successfully applied config. Writing THAT back is
+	// correct on every path by construction, and is stronger than any file copy: it guarantees
+	// the file matches the config the process is actually running once a rejection settles,
+	// rather than matching whatever happened to be on disk at an arbitrary moment.
 	l.mu.RLock()
 	configPath := l.configPath
 	// Captured with configPath rather than read at the revert site: SetParser writes this
@@ -274,14 +283,6 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 	if configPath == "" && path != "" {
 		configPath = path
 	}
-	var backupPath string
-	if configPath != "" {
-		bp, err := BackupConfigFile(configPath, ConfigBackupMaxCount, ConfigBackupMaxAgeDays)
-		if err == nil {
-			backupPath = bp
-		}
-	}
-
 	// 3. Validate.
 	if err := newCfg.Validate(); err != nil {
 		l.emitConfigChangeEvent(events.ConfigValidateFailed, events.ConfigChangePayload{
@@ -311,9 +312,12 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 			// every reloader that was already applied.
 			l.rollback(ctx, reloaders[:applied], newCfg, oldCfg)
 
-			// 7. File-level revert: restore the on-disk config from backup.
-			if backupPath != "" && configPath != "" {
-				if _, rerr := parser.RevertFile(backupPath, configPath); rerr != nil {
+			// 7. File-level revert: write the last-good config back over the rejected one, so
+			// disk and the running process agree again. Skipped when there is no last-good
+			// config (first apply): there is nothing known-good to restore, and writing
+			// defaults over an operator's file would be worse than leaving it alone.
+			if configPath != "" && oldCfg != nil {
+				if rerr := revertConfigFileTo(parser, configPath, oldCfg); rerr != nil {
 					l.emitError("file_revert_failure",
 						fmt.Sprintf("file revert failed: %v", rerr))
 				}
@@ -465,4 +469,22 @@ func changedFields(old, new *Config) []string {
 		}
 	}
 	return sections
+}
+
+// revertConfigFileTo writes cfg over the config file, restoring the last successfully applied
+// state after reloaders rejected a change.
+//
+// It serializes the IN-MEMORY config rather than copying a file snapshot, because the snapshot
+// approach was unfixable on the paths that need it: a change reaches the lifecycle only after it
+// has already landed on disk, so any snapshot taken here captures the rejected config. The
+// in-memory config is the one the process is running, which is exactly what the file should say.
+func revertConfigFileTo(parser *ConfigParser, path string, cfg *Config) error {
+	data, err := parser.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal last-good config: %w", err)
+	}
+	if err := atomicWriteFile(path, data, ConfigFilePerm); err != nil {
+		return fmt.Errorf("write last-good config to %s: %w", path, err)
+	}
+	return nil
 }

@@ -155,13 +155,10 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		}
 	}
 
-	// Pre-write backup: snapshot the current on-disk config so we can revert
-	// if the lifecycle's hot-reload fails. Non-fatal if the file doesn't exist
-	// (first run), the write and lifecycle notify still proceed.
-	var patchBackupPath string
-	if bp, err := BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays); err == nil {
-		patchBackupPath = bp
-	}
+	// Pre-write backup: a HISTORY copy of the operator's config before this patch
+	// changes it. It is not the rollback mechanism. Non-fatal if the file does not
+	// exist yet (first run); the write and lifecycle notify still proceed.
+	_, _ = BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays)
 
 	// Write the validated config as TOML.
 	tomlBytes, err := MarshalTOML(&merged)
@@ -183,19 +180,18 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	// Using NotifyFileChanged instead of ApplyFromFile avoids re-reading a
 	// file the service just wrote: NotifyFileChanged re-reads the file through
 	// the parser (with boot-path provider merges), validates, then applies
-	// reloaders with rollback and event emission. If the lifecycle rejects the
-	// change, the on-disk file is reverted from the backup by the lifecycle
-	// itself (via applyParsed's file-level revert), no manual rename needed.
+	// reloaders with rollback and event emission. On rejection the lifecycle
+	// writes its last-good config back over this patch, so the file and the
+	// running process agree again.
+	//
+	// This path used to rename the backup over the target as a safety net. That was
+	// not a net: the lifecycle's own revert was a no-op here (it snapshotted the file
+	// AFTER this function had already written the patch to it), so the rename was the
+	// only thing restoring anything, and it consumed the history copy to do so. The
+	// lifecycle now reverts from its in-memory last-good config, which cannot be
+	// stale, and the backup stays a backup.
 	if lc := daemonLifecycle; lc != nil {
 		if err := lc.NotifyFileChanged(context.Background(), path, SourceHTTPPatch); err != nil {
-			// Lifecycle handles file-level revert internally; if it failed,
-			// the backup is our safety net.
-			if patchBackupPath != "" {
-				if rerr := os.Rename(patchBackupPath, path); rerr != nil {
-					log.Warn().Err(rerr).Str("backup", patchBackupPath).
-						Msg("config_service: failed to revert config file after rejected hot-reload; restore manually from backup dir")
-				}
-			}
 			return path, fmt.Errorf("hot-reload rejected patch: %w", err)
 		}
 	}
