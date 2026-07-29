@@ -559,3 +559,38 @@ func TestFormatExerciseRationale_UngradedRowNamesWhatHappened(t *testing.T) {
 			"and must still be called out", got)
 	}
 }
+
+// The spinner glyph is coloured, and nothing else on the line is.
+//
+// It is the only moving thing on an otherwise static table, so colouring it is what makes "still
+// working" readable at a glance. Colouring the text beside it would compete with the graded rows
+// below, where colour already carries meaning. The colour goes through the theme rather than a raw
+// escape so `--color never` and a piped writer stay clean, which is also what keeps the index
+// column aligned: an escape sequence has bytes but no display width.
+func TestExerciseActivity_SpinnerIsColouredAndTheRestIsNot(t *testing.T) {
+	old := viper.GetString("color")
+	viper.Set("color", "always")
+	t.Cleanup(func() { viper.Set("color", old) })
+
+	var buf bytes.Buffer
+	a := &exerciseActivity{w: &buf, total: 35, completed: 4, started: time.Now(), waitSince: time.Now()}
+	a.draw()
+	got := buf.String()
+
+	if !strings.Contains(got, "\x1b[") {
+		t.Fatalf("waiting line carries no colour at all: %q", got)
+	}
+	// Everything from the index onward must be plain: colour past the glyph would compete with
+	// the graded rows, where colour means something.
+	tail := got[strings.Index(got, "[ 5/35]"):]
+	if strings.Contains(tail, "\x1b[") {
+		t.Fatalf("colour escapes appear after the spinner glyph: %q", tail)
+	}
+
+	viper.Set("color", "never")
+	buf.Reset()
+	a.draw()
+	if plain := buf.String(); strings.Contains(plain, "\x1b[") {
+		t.Fatalf("--color never still emitted escapes: %q", plain)
+	}
+}

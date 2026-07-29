@@ -146,8 +146,13 @@ func (a *exerciseActivity) draw() {
 	}
 	digits := max(len(fmt.Sprintf("%d", a.total)), 2)
 	index := fmt.Sprintf("[%*d/%*d]", digits, next, digits, a.total)
-	line := fmt.Sprintf("%s%c %-*s  waiting %s on this prompt, %s total",
-		activityIndent, frame, benchmarkProgressIndexWidth(a.total), index,
+	// Bright yellow, and ONLY the glyph: the spinner is the one moving thing on a static
+	// table, so colouring it is what makes "still working" readable at a glance, while
+	// colouring the text beside it would compete with the graded rows below. Through the
+	// theme rather than a raw escape, so --color never and a piped writer stay clean.
+	line := fmt.Sprintf("%s%s %-*s  waiting %s on this prompt, %s total",
+		activityIndent, benchmarkCLITheme().CLIWarn(string(frame)),
+		benchmarkProgressIndexWidth(a.total), index,
 		time.Since(a.waitSince).Round(time.Second),
 		time.Since(a.started).Round(time.Second))
 	// A failed write to the terminal is not worth surfacing: this line is
