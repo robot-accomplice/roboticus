@@ -1223,6 +1223,17 @@
       "workstreamId": "mechanic-universal-coverage",
       "dependsOn": [],
       "summary": "server.log_max_days was defined, defaulted to 7 and documented in the config schema while being read by NOTHING: ConfigureFileLogger opened a single roboticus.log with O_APPEND and never rotated or pruned. Prod accumulated 2026-06-19 through 2026-07-29, 40 days in one 20MB file, so a search returned five-week-old lines with nothing marking them stale. That is what made retired bundled-local boot lines read as current during a live investigation and cost it a wrong first hypothesis; the string had not been emitted since 2026-07-03. Output is now one file per day (roboticus.YYYY-MM-DD.log, the convention already present in the log dir), rolling over on the first write after midnight so no supervising goroutine is needed, and maxDays is both the retention window and the resulting file count. Retention only removes files matching its own dated pattern, so the legacy undated roboticus.log and foreign files like launchd.err.log are never touched: a retention setting must not delete operator data it did not create. maxDays <= 0 disables pruning rather than erasing everything, because 'keep zero days' is never what an unset value means. A clock seam makes rollover testable without waiting for midnight. All four tests mutation-verified."
+    },
+    {
+      "id": "reclaim-refuses-unnamed-instance",
+      "title": "CRITICAL: a reclaim can no longer run against an instance the config did not name",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "A unit test deleted ~9 GB of production model weights. TestRepairMechanicDomains_AppliesOnlyOnConfirmation passed an empty &core.Config{} with an isolated temp STORE but no Database.Path; core.InstanceDir then fell back to ConfigDir(), the operator's live ~/.roboticus. Under an empty config LocalChatHost.Enable is false, so referencedGGUFFiles returned only the bundled embedder and every real weight in the production instance read as an orphan; the test's prompt returns decideYes for every item, satisfying the consent gate through NamesExplicitly. The pinned Qwen2.5-14B-Instruct-Q4_K_M.gguf, present and sha256-verified at 07:52 that morning, was gone by 09:03. Reproduced deterministically three times with a canary file, bisected to package then to the single test. Every safety property behaved correctly (tier gate, consent gate, referenced-weight guard); they were aimed at the wrong instance. The fail-OPEN default is the defect: core.InstanceDirExplicit now reports whether the config NAMED the instance, and both destructive chokepoints refuse a guess - llm.ggufEntries (shared by OrphanedGGUFs, BrokenGGUFs and models gc) returns nothing, and diskDomain.classes plans no reclaim at all. Read-only callers keep using InstanceDir unchanged. The offending test now names a temp instance. Guard tests plant a decoy weight in the fallback location and assert zero proposals, mutation-verified; a canary survives a full uncached suite where it previously did not."
     }
   ],
   "features": [

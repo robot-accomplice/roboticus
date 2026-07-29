@@ -141,7 +141,19 @@ func BrokenGGUFs(cfg *core.Config) ([]BrokenGGUF, error) {
 // entries. A missing directory is not an error: an instance that has never
 // provisioned a weight simply has nothing to scan.
 func ggufEntries(cfg *core.Config) (string, []os.DirEntry, error) {
-	dir := filepath.Join(core.InstanceDir(cfg), embedderDirName)
+	// REFUSE to enumerate deletion candidates for an instance the config did not
+	// name. Both callers exist to produce a list of files to remove, and
+	// InstanceDir falls back to the operator's live ~/.roboticus when a config has
+	// no database path. That combination deleted 9 GB of production weights from a
+	// unit test that passed an empty &Config{}: under an empty config nothing is
+	// referenced, so every real weight read as an orphan. Returning nothing is the
+	// only safe answer to "which instance's weights should I delete?" when the
+	// answer is a guess.
+	instanceDir, explicit := core.InstanceDirExplicit(cfg)
+	if !explicit {
+		return "", nil, nil
+	}
+	dir := filepath.Join(instanceDir, embedderDirName)
 	all, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {

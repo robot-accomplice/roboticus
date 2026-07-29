@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,12 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	viper.Set("color", "never")
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
+	// NAME the instance. An empty Config leaves Database.Path unset, core.InstanceDir
+	// then falls back to the operator's live ~/.roboticus, and this test confirms
+	// every prompt, so the disk domain reclaimed real production model weights.
+	// The store below is already isolated; the INSTANCE has to be isolated too.
 	cfg := &core.Config{}
+	cfg.Database.Path = filepath.Join(t.TempDir(), "state.db")
 	cfg.Learning.StaleProceduralDays = 30
 
 	// Declined: nothing changes.

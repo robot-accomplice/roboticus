@@ -146,13 +146,31 @@ func ConfigFilePath() string {
 // for derived artifacts that must follow an explicit --config test instance
 // instead of falling back to the operator's default ~/.roboticus directory.
 func InstanceDir(cfg *Config) string {
+	dir, _ := InstanceDirExplicit(cfg)
+	return dir
+}
+
+// InstanceDirExplicit returns the instance dir AND whether the config actually
+// NAMED it, rather than the caller landing on the process-wide fallback.
+//
+// The fallback fails OPEN to the operator's real ~/.roboticus, and that is how a
+// unit test deleted 9 GB of production model weights: it passed an empty
+// &Config{}, InstanceDir silently resolved to the live instance, and under an
+// empty config nothing is a "referenced" weight, so every GGUF there read as an
+// orphan and the reclaim removed it. Every safety property downstream worked
+// correctly; they were simply pointed at the wrong instance.
+//
+// A read-only caller may keep using InstanceDir. Anything DESTRUCTIVE must
+// require ok: "I could not tell which instance this is" and "delete the contents
+// of this instance" must never combine into a guess.
+func InstanceDirExplicit(cfg *Config) (string, bool) {
 	if cfg != nil {
 		dbPath := strings.TrimSpace(cfg.Database.Path)
 		if dbPath != "" && filepath.IsAbs(dbPath) {
-			return filepath.Dir(filepath.Clean(dbPath))
+			return filepath.Dir(filepath.Clean(dbPath)), true
 		}
 	}
-	return ConfigDir()
+	return ConfigDir(), false
 }
 
 // SkillsDir returns the configured skills directory or the instance-local

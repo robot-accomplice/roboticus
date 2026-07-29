@@ -71,6 +71,10 @@ type diskDomain struct {
 	// weightReclaimGranted is the config half of the authority to delete model weights on a
 	// wholesale apply; the other half is the operator naming the item explicitly.
 	weightReclaimGranted bool
+	// instanceExplicit records whether the config NAMED this instance. False means
+	// instanceDir came from the process-wide fallback, which is the operator's live
+	// instance, and no reclaim may run against a guess.
+	instanceExplicit bool
 }
 
 // newDiskDomain resolves every managed path + retention count from the effective
@@ -85,7 +89,7 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 		configPaths = append(configPaths, filepath.Join(ws, "FIRMWARE.toml"))
 	}
 	m := cfg.Mechanic
-	instanceDir := core.InstanceDir(cfg)
+	instanceDir, instanceExplicit := core.InstanceDirExplicit(cfg)
 	return diskDomain{
 		cfg:                  cfg,
 		instanceDir:          instanceDir,
@@ -94,6 +98,7 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 		liveProfile:          browserruntime.ResolveProfileDir(*cfg, configPath),
 		profileRoots:         managedProfileRoots(cfg, configPath),
 		weightReclaimGranted: m.DiskReclaimModelWeights,
+		instanceExplicit:     instanceExplicit,
 		ret: diskRetention{
 			dbSnapshots:       m.EffectiveDiskDBSnapshotRetentionCount(),
 			corrupt:           m.EffectiveDiskCorruptForensicRetentionCount(),
@@ -180,6 +185,18 @@ func diskKey(path string) string { return "disk:" + path }
 // classes gathers every reclaim class and computes its over-retention removal set.
 // A gatherer error is fail-loud (returned), never a silent empty class.
 func (d diskDomain) classes() ([]reclaimClass, error) {
+	// REFUSE to plan any reclaim for an instance the config did not NAME. Every
+	// class below deletes from d.instanceDir, and InstanceDir falls back to the
+	// operator's live ~/.roboticus when a config carries no database path. A unit
+	// test passing an empty &Config{} therefore pointed the whole reclaim at
+	// production and removed 9 GB of model weights. The tier gate, the consent
+	// gate and the referenced-weight guard all behaved correctly; they were aimed
+	// at the wrong instance. Scanning nothing is the only safe answer when the
+	// instance is a guess.
+	if !d.instanceExplicit {
+		return nil, nil
+	}
+
 	var out []reclaimClass
 
 	// 1. Verified DB snapshots (backups/database/*.db) — keep newest N.
