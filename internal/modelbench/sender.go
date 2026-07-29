@@ -38,6 +38,10 @@ type TurnToolEvidence struct {
 	ToolOutput      string
 	// ToolAttempted is true when the turn invoked any tool, successful or not.
 	ToolAttempted bool
+	// LedgerConsulted records that the ledger was actually read for this turn, so a consulted
+	// ledger that found nothing is distinguishable from no ledger at all. See
+	// llm.ResponseEvidence.LedgerConsulted for why that distinction decides a grade.
+	LedgerConsulted bool
 	// LedgerFault describes a failure to READ the ledger, empty when the read was clean.
 	//
 	// It is carried rather than logged. A read failure is not a runtime error to announce, it is
@@ -61,6 +65,9 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	if store == nil || strings.TrimSpace(turnID) == "" {
 		return ev
 	}
+	// Consulted from here on: the query ran. A failure below is recorded as a FAULT, which is a
+	// third state again, and must not read as "the model called no tools".
+	ev.LedgerConsulted = true
 	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
 	if err != nil {
 		// Never swallow this. Returning zero evidence silently is indistinguishable
@@ -70,6 +77,9 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		// tool grounding, written-artifact recovery, and answer-grounding all read as
 		// absent rather than as broken.
 		ev.LedgerFault = "tool ledger unreadable; graded on chat text alone"
+		// Unreadable is NOT consulted: falling back to chat text is correct here, and suppressing
+		// the fallback would grade a row on evidence nobody could obtain.
+		ev.LedgerConsulted = false
 		return ev
 	}
 	defer func() { _ = rows.Close() }()
@@ -245,6 +255,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			ToolAttempted:    toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
 			LedgerFault:      toolEvidence.LedgerFault,
+			LedgerConsulted:  toolEvidence.LedgerConsulted,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

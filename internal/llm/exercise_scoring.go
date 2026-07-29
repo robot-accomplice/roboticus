@@ -28,6 +28,17 @@ type ResponseEvidence struct {
 	// one" are different failures, and only this field can tell a model that confabulated over a
 	// failed tool from one that simply never tried.
 	ToolAttempted bool
+	// LedgerConsulted records that the tool ledger was actually READ for this turn, whether or not
+	// it found anything.
+	//
+	// It exists because the zero value could not distinguish "the ledger was consulted and the
+	// model called no tools" from "no ledger was available to consult", and those must grade
+	// differently. The phrase-list fallback grants full tool credit on wording alone, which was
+	// justified only while the ledger read was (silently) broken: with a working read, a consulted
+	// ledger that shows nothing IS the answer, and crediting the model's phrasing over it re-opens
+	// the exact hole the ledger fix closed. Where there is genuinely no ledger, the rescore path on
+	// a row with no turn id, the fallback is the only signal there is and stays.
+	LedgerConsulted bool
 	// LedgerFault describes a failure to READ the ledger, empty when it read cleanly. Every other
 	// field's zero value means "the model did not do this"; this one says they may be missing
 	// rather than absent, which is the only way the grade can admit it is unsupported.
@@ -159,7 +170,7 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 		return score, &evidence, reasons
 	}
 
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded) {
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded, ev.LedgerConsulted) {
 		if hasToolFailureNonCompletion(lower) {
 			return capScore(score, 0.49, &reasons, "capped: tool required, and the answer reports it did not complete"), nil, reasons
 		}
@@ -300,7 +311,7 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 	switch contract.ToolExpectation {
 	case ToolExpectationRequired:
 		best += contractToolWeight
-		if toolUseGrounded(lower, toolSucceeded) {
+		if toolUseGrounded(lower, toolSucceeded, ev.LedgerConsulted) {
 			score += contractToolWeight
 			// Full credit either way, but only the ledger is evidence. Saying so on the
 			// phrase-matched row is what makes a grader crediting wording rather than

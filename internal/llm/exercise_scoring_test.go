@@ -276,3 +276,39 @@ func TestScoringRationale_AnUnbitingCapIsSilent(t *testing.T) {
 		t.Fatalf("a cap that did not bite was reported anyway: %v", reasons)
 	}
 }
+
+// A READ ledger beats the model's wording. An absent one does not exist to beat it.
+//
+// THE DEFECT THIS PINS: toolUseGrounded was `toolSucceeded || phraseMatch`, so a model that called
+// nothing and wrote "found 3 files" earned the full tool credit. That fallback was justified only
+// while the ledger read was silently broken, which it was for months: every tool grade came from
+// matching prose against a fixed keyword list. With the read working, letting wording override a
+// consulted ledger re-opens exactly the hole the ledger fix closed.
+//
+// The third state is why this needed a new field rather than a smarter check. A zero-valued
+// evidence struct could not distinguish "consulted, found nothing" from "never consulted", and
+// those must grade differently: the first is an answer, the second is an absence of one. A rescored
+// row with no turn id genuinely has no ledger, and suppressing the fallback there would grade it on
+// evidence nobody could obtain.
+func TestToolUseGrounded_AConsultedLedgerOutranksPhrasing(t *testing.T) {
+	const claimsToolOutput = "found 3 files in the command output"
+
+	// Consulted, no successful call: the ledger IS the answer, phrasing does not override it.
+	if toolUseGrounded(claimsToolOutput, false, true) {
+		t.Fatal("phrasing granted tool credit over a ledger that was READ and showed no successful " +
+			"call; a model that calls nothing and says it did must not score as though it had")
+	}
+	// Consulted, successful call: evidence, credited.
+	if !toolUseGrounded("done", true, true) {
+		t.Fatal("a ledger-confirmed successful call must be credited")
+	}
+	// NOT consulted (no ledger available at all): the phrase list is the only signal there is.
+	if !toolUseGrounded(claimsToolOutput, false, false) {
+		t.Fatal("with no ledger to consult the fallback must still apply; suppressing it grades the " +
+			"row on evidence nobody could obtain")
+	}
+	// Not consulted and nothing in the wording either: no evidence from any source.
+	if toolUseGrounded("here is a general answer about files", false, false) {
+		t.Fatal("no ledger and no outcome language is no evidence")
+	}
+}

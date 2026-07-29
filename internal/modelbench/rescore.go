@@ -94,6 +94,7 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 				ToolOutput:      ev.ToolOutput,
 				ToolAttempted:   ev.ToolAttempted,
 				LedgerFault:     ev.LedgerFault,
+				LedgerConsulted: ev.LedgerConsulted,
 			})
 			newFault = ev.LedgerFault
 			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""

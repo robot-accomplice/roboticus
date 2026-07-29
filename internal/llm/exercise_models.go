@@ -126,6 +126,8 @@ type PromptDispatch struct {
 	// calls, for the #14 answer-grounding check: a distinctive token echoed in the
 	// answer proves the model USED the result rather than confabulating past it.
 	ToolOutput string
+	// LedgerConsulted records that the ledger was actually read for this turn.
+	LedgerConsulted bool
 	// LedgerFault describes a failure to READ the tool ledger for this turn, empty when the read
 	// was clean. A missing signal and an absent one grade the same and mean opposite things, so
 	// the difference is carried to the grader and stated on the row.

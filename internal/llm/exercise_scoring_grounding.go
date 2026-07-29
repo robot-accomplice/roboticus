@@ -15,8 +15,26 @@ import (
 // the chat text carries a tool-outcome marker. Grader defect #5: grading TOOL_USE on
 // chat keywords alone under-credits correct tool use the phrasing happens to miss
 // (the README 0.64). The ledger is ground truth; the keyword heuristic is the backstop.
-func toolUseGrounded(lower string, toolSucceeded bool) bool {
-	return toolSucceeded || hasRequiredToolOutcomeEvidence(lower)
+// toolUseGrounded reports whether a turn has EVIDENCE of tool use.
+//
+// The ledger is the evidence. The phrase list is a fallback for when there is none, and it must not
+// override a ledger that was read: a consulted ledger showing no successful call IS the answer, and
+// crediting the model's wording over it re-opens the hole the ledger fix closed. That fallback
+// existed only because the read was silently broken for months, so every tool grade came from
+// matching prose against a fixed keyword list; with the read working, keeping it as a general credit
+// path would mean a model that calls nothing and says "found 3 files" still scores full marks.
+//
+// Where no ledger exists at all, a rescored row with no turn id, the phrase list is the only signal
+// there is and remains in use. That case is distinguishable now, which is the whole point of
+// LedgerConsulted.
+func toolUseGrounded(lower string, toolSucceeded, ledgerConsulted bool) bool {
+	if toolSucceeded {
+		return true
+	}
+	if ledgerConsulted {
+		return false
+	}
+	return hasRequiredToolOutcomeEvidence(lower)
 }
 
 func hasRequiredToolOutcomeEvidence(lower string) bool {
