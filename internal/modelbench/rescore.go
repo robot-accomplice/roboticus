@@ -72,6 +72,8 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 		newClass := NormalizeExerciseResultClass(row)
 		newQuality := 0.0
 		newPassed := false
+		var newReasons []string
+		var newFault string
 		if ExerciseResultClassCountsAsEfficacy(newClass) {
 			// Rescore with the SAME evidence the live path grades on. It used to call
 			// ScoreExerciseResponse, which passes an EMPTY ResponseEvidence -- no tool ledger, no
@@ -84,12 +86,16 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			// missing to do this properly -- row.TurnID is on the row and the ledger reader lives in
 			// this package; it was just not wired.
 			ev := TurnToolEvidenceFromStore(ctx, store, row.TurnID)
-			newQuality, _ = llm.ScoreExerciseResponseWithArtifact(prompt, row.Content, llm.ResponseEvidence{
+			// Reasons are captured, not discarded. A rescored row carrying a fresh number and
+			// the old row's rationale would describe a grade it no longer holds.
+			newQuality, _, newReasons = llm.ScoreExerciseResponseWithReasons(prompt, row.Content, llm.ResponseEvidence{
 				WrittenArtifact: ev.WrittenArtifact,
 				ToolSucceeded:   ev.ToolSucceeded,
 				ToolOutput:      ev.ToolOutput,
 				ToolAttempted:   ev.ToolAttempted,
+				LedgerFault:     ev.LedgerFault,
 			})
+			newFault = ev.LedgerFault
 			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""
 			if row.ErrorMsg == "" && strings.TrimSpace(row.Content) != "" {
 				if newPassed {
@@ -107,7 +113,7 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			result.PassFlips++
 		}
 		if !req.DryRun && (newQuality != row.Quality || newPassed != row.Passed || newClass != row.ResultClass) {
-			if err := db.UpdateExerciseResultScore(ctx, store, row.ID, newQuality, newPassed, newClass); err != nil {
+			if err := db.UpdateExerciseResultScore(ctx, store, row.ID, newQuality, newPassed, newClass, newReasons, newFault); err != nil {
 				return result, err
 			}
 			result.Updated++

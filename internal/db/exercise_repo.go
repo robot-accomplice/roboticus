@@ -299,16 +299,21 @@ func ListExerciseResultsForRescore(ctx context.Context, store *Store, models []s
 
 // UpdateExerciseResultScore updates the persisted quality/pass classification
 // for a single exercise row after rescoring.
-func UpdateExerciseResultScore(ctx context.Context, store *Store, id string, quality float64, passed bool, resultClass string) error {
+// UpdateExerciseResultScore writes back a rescored row, INCLUDING the rationale that produced the
+// new score. A rescore that updated the number and left the old reasons in place would leave the
+// store describing a grade it no longer holds, which is the same silence the rationale columns were
+// added to end, reintroduced through the back door.
+func UpdateExerciseResultScore(ctx context.Context, store *Store, id string, quality float64, passed bool, resultClass string, reasons []string, ledgerFault string) error {
 	passedInt := 0
 	if passed {
 		passedInt = 1
 	}
 	_, err := store.ExecContext(ctx,
 		`UPDATE exercise_results
-		    SET quality = ?, passed = ?, result_class = NULLIF(?, '')
+		    SET quality = ?, passed = ?, result_class = NULLIF(?, ''),
+		        grading_reasons_json = NULLIF(?, ''), ledger_fault = NULLIF(?, '')
 		  WHERE id = ?`,
-		quality, passedInt, resultClass, id,
+		quality, passedInt, resultClass, marshalGradingReasons(reasons), ledgerFault, id,
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("id", id).Msg("exercise: failed to update rescored result")

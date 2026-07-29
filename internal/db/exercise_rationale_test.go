@@ -87,3 +87,52 @@ func TestExerciseResult_CleanRowLeavesRationaleColumnsNull(t *testing.T) {
 			"a literal \"null\" is a value every reader then has to special-case", reasonsNull, faultNull)
 	}
 }
+
+// A rescore rewrites the rationale along with the score.
+//
+// Rescoring recomputes a grade from stored content plus the tool ledger, so the reasons that
+// justified the OLD number are stale the moment the new one is written. Leaving them in place
+// would leave the store describing a grade it no longer holds, which is the same silence the
+// rationale columns exist to end, reintroduced through the write-back path.
+func TestUpdateExerciseResultScore_RewritesTheRationale(t *testing.T) {
+	store, err := Open(t.TempDir() + "/rescore.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+
+	row := ExerciseResultRow{
+		ID: NewID(), RunID: "r", Model: "m", IntentClass: "TOOL_USE", Complexity: "moderate",
+		Prompt: "p", Quality: 0.49,
+		GradingReasons: []string{"no tool call recorded (ledger)"},
+		LedgerFault:    "tool ledger unreadable; graded on chat text alone",
+	}
+	if err := InsertExerciseResult(ctx, store, row); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	// The ledger now reads, so the row scores full marks with nothing to explain.
+	if err := UpdateExerciseResultScore(ctx, store, row.ID, 1.0, true, "clean_pass", nil, ""); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+
+	var q float64
+	var reasons, fault string
+	if err := store.QueryRowContext(ctx,
+		`SELECT quality, COALESCE(grading_reasons_json,''), COALESCE(ledger_fault,'')
+		 FROM exercise_results WHERE id = ?`, row.ID).Scan(&q, &reasons, &fault); err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if q != 1.0 {
+		t.Fatalf("quality = %v, want the rescored value", q)
+	}
+	if reasons != "" {
+		t.Fatalf("stale reasons %q survived a rescore to 1.00; the store now explains a "+
+			"deduction the score no longer has", reasons)
+	}
+	if fault != "" {
+		t.Fatalf("stale ledger fault %q survived a rescore that read the ledger cleanly; the "+
+			"row still warns its grade is unsupported when it no longer is", fault)
+	}
+}
