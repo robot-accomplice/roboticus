@@ -197,11 +197,6 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0
 }
 
-func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) float64 {
-	score, _ := scorePromptContractWithReasons(prompt, lower, length, toolSucceeded)
-	return score
-}
-
 // scorePromptContractWithReasons is the scorer proper. It returns the rubric's own
 // account of the score alongside it, because a bare number cannot distinguish a
 // model that answered badly from a benchmark that asked badly. Both happen, and
