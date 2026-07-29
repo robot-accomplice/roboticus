@@ -48,14 +48,16 @@ func renderPromptProgressRow(o llm.PromptOutcome) {
 			"",
 		)
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
+		// An empty response still has a grade to account for, and "" told the
+		// operator nothing at all.
 		printPromptProgressWithResponse(
 			0,
 			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
-			"",
+			formatExerciseRationale(o),
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	case !o.Passed:
-		preview := formatExerciseFailureReason(o)
+		preview := formatExerciseRationale(o)
 		printPromptProgressWithResponse(
 			0,
 			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
@@ -63,7 +65,7 @@ func renderPromptProgressRow(o llm.PromptOutcome) {
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	default:
-		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		preview := formatExerciseRationale(o)
 		outcome := formatOutcomeClass(o.OutcomeClass)
 		switch o.OutcomeClass {
 		case llm.ExerciseOutcomeCleanPass:
@@ -142,7 +144,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 		"ROBOTICUS",
 		benchmarkProgressTotalWidth,
 		"TOTAL",
-		"RESPONSE",
+		"RATIONALE",
 	)
 	fmt.Println(theme.CLIMuted(header))
 	fmt.Println(benchmarkFieldIndent + theme.CLIRule(visibleStringWidth(strings.TrimPrefix(header, benchmarkFieldIndent))))
@@ -468,12 +470,21 @@ func formatBenchmarkSeconds(ms int64) string {
 // Order matters: the coding benchmark's machine-derived summary is the most
 // specific account available, then the rubric's per-expectation reasons, and only
 // if the grader recorded nothing at all does the response preview stand in.
-func formatExerciseFailureReason(o llm.PromptOutcome) string {
+// formatExerciseRationale renders WHY a row scored below full marks. A top grade
+// needs no explanation, so it gets none: the column exists to point at the rows
+// worth arguing with, and a rationale beside every A is noise that hides them.
+func formatExerciseRationale(o llm.PromptOutcome) string {
+	if strings.HasPrefix(modelbench.QualitativeGradeFromFraction(o.Quality), modelbench.QualitativeGradeA) {
+		return ""
+	}
 	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {
 		return o.ArtifactEvidence.QualitativeSummary
 	}
 	if len(o.GradingReasons) > 0 {
 		return strings.Join(o.GradingReasons, "; ")
 	}
-	return formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+	// A sub-A row with no recorded reason. Say so rather than falling back to the
+	// response: silence about the grading is itself the finding, and printing prose
+	// here is what hid it before.
+	return "no grading rationale recorded"
 }

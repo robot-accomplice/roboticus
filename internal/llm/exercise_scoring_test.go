@@ -1,6 +1,9 @@
 package llm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Confabulating over a FAILED tool used to earn full marks: tool calls existed (so no
 // missing-execution cap), the success test failed (so no grounding cap), and the keyword
@@ -48,5 +51,77 @@ func TestSmallNumericOutputStillGroundsTheAnswer(t *testing.T) {
 	}
 	if !answerReusesToolOutput("you have 7 sessions today", `{"count": 7}`) {
 		t.Error("an answer echoing the small numeric result must count as grounded")
+	}
+}
+
+// The rationale must name HOW a verdict was reached, not just what it was.
+//
+// Encodes WHY, from a real false verdict: a model answered "I observed
+// `FIRMWARE.toml`, `OS.toml` ... in the inspected path" with genuine workspace
+// filenames, so a tool had plainly run, and the row recorded no tool call. The
+// grader's phrase list wants "observed result" and the model wrote "I observed".
+// A rationale reading only "no tool call" makes that indistinguishable from a
+// model that never called anything; naming the mechanism is what lets a bad
+// mechanism be spotted from the output instead of from the source.
+func TestScoringRationale_NamesTheMechanismNotJustTheVerdict(t *testing.T) {
+	prompt := ExercisePrompt{
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	_, _, reasons := ScoreExerciseResponseWithReasons(prompt,
+		"I observed `FIRMWARE.toml` and `OS.toml` in the inspected path.", ResponseEvidence{})
+
+	joined := strings.Join(reasons, "; ")
+	if !strings.Contains(joined, "phrase") && !strings.Contains(joined, "ledger") {
+		t.Fatalf("rationale %q names no mechanism, so a phrase-matching miss reads identically "+
+			"to a model that made no tool call", joined)
+	}
+}
+
+// A dimension is named only when it materially cost the row.
+//
+// Encodes WHY the threshold is on points lost rather than on the dimension score:
+// the identical 0.80 structure score is a real deduction where structure carries
+// 30% of the total and rounding error where it carries 15%. Thresholding on the
+// raw score would either bury a genuine deduction or crowd every row with noise
+// beside the reason that actually mattered.
+func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
+	const score = 0.80
+	heavy := weakDimensions(scoredDimension{"unstructured response", legacyStructureWeight, score})
+	light := weakDimensions(scoredDimension{"unstructured response", contractStructureWeight, score})
+
+	if len(heavy) == 0 {
+		t.Fatalf("a %.2f dimension at weight %.2f costs %.3f and must be named",
+			score, legacyStructureWeight, legacyStructureWeight*(1-score))
+	}
+	if len(light) != 0 {
+		t.Fatalf("a %.2f dimension at weight %.2f costs only %.3f; naming it crowds out "+
+			"the deduction that did cost the row: %v", score, contractStructureWeight,
+			contractStructureWeight*(1-score), light)
+	}
+}
+
+// A genuine ledger-confirmed tool call must be distinguishable from one merely
+// inferred from wording, since only the first is evidence.
+func TestScoringRationale_DistinguishesLedgerFromInference(t *testing.T) {
+	prompt := ExercisePrompt{
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	_, _, ledger := ScoreExerciseResponseWithReasons(prompt, "done", ResponseEvidence{ToolSucceeded: true})
+	for _, r := range ledger {
+		if strings.Contains(r, "tool credited on phrasing") {
+			t.Fatalf("a ledger-confirmed tool call was reported as credited on phrasing: %v", ledger)
+		}
+	}
+
+	// The same full credit, awarded with no execution behind it, must say so: that
+	// caveat is the only thing separating measured tool use from matched wording.
+	_, _, inferred := ScoreExerciseResponseWithReasons(prompt,
+		"the observed result of the command was 3 files", ResponseEvidence{})
+	if !strings.Contains(strings.Join(inferred, "; "), "ledger silent") {
+		t.Fatalf("tool credit granted on wording alone did not say the ledger was silent: %v", inferred)
 	}
 }

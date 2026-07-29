@@ -40,6 +40,7 @@ func TestRenderPromptProgressEmitsSelfContainedRow(t *testing.T) {
 			Model:          "openrouter/openai/gpt-4o-mini",
 			Prompt:         llm.ExercisePrompt{Intent: llm.IntentToolUse, Complexity: llm.ComplexityModerate},
 			Content:        "No sessions were created today.",
+			GradingReasons: []string{"hints 66% (+0.20)"},
 			Quality:        0.66,
 			Passed:         true,
 			LatencyMs:      3600,
@@ -47,9 +48,9 @@ func TestRenderPromptProgressEmitsSelfContainedRow(t *testing.T) {
 		})
 	})
 
-	for _, want := range []string{"[20/35]", "gpt-4o-mini", "TOOL_USE:C2", "PASS", "No sessions were created today"} {
+	for _, want := range []string{"[20/35]", "gpt-4o-mini", "TOOL_USE:C2", "PASS", "hints"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("self-contained row missing %q (label must be emitted by the renderer, not a pre-printed prefix):\n%s", want, out)
+			t.Fatalf("self-contained row missing rationale %q (label must be emitted by the renderer, not a pre-printed prefix):\n%s", want, out)
 		}
 	}
 	// The label and response must land on the SAME physical line (one atomic
@@ -245,13 +246,13 @@ func TestFormatPromptLatencyBreaksOutFrameworkTime(t *testing.T) {
 	}
 }
 
-func TestRenderPromptProgressHeaderNamesLatencyAndResponseColumns(t *testing.T) {
+func TestRenderPromptProgressHeaderNamesLatencyAndRationaleColumns(t *testing.T) {
 	oldColor := viper.GetString("color")
 	viper.Set("color", "never")
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
 	out := captureStdout(t, func() { renderPromptProgressHeader(135) })
-	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RESPONSE"} {
+	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RATIONALE"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("progress header missing %q:\n%s", want, out)
 		}
@@ -347,7 +348,7 @@ func TestFormatExerciseFailureReason_PrefersTheGradersAccount(t *testing.T) {
 			QualitativeSummary: "no code artifact found in the response",
 		},
 	}
-	got := formatExerciseFailureReason(o)
+	got := formatExerciseRationale(o)
 	if got != "no code artifact found in the response" {
 		t.Fatalf("failure reason = %q; the grader's recorded reason must win over response prose", got)
 	}
@@ -357,7 +358,7 @@ func TestFormatExerciseFailureReason_PrefersTheGradersAccount(t *testing.T) {
 // every non-CODING intent today.
 func TestFormatExerciseFailureReason_FallsBackWhenNoReasonRecorded(t *testing.T) {
 	o := llm.PromptOutcome{Content: "Which README? There could be several in the workspace."}
-	if got := formatExerciseFailureReason(o); got == "" {
+	if got := formatExerciseRationale(o); got == "" {
 		t.Fatal("a row with no recorded grading reason rendered nothing at all")
 	}
 }
@@ -373,9 +374,30 @@ func TestFormatExerciseFailureReason_ShowsRubricReasonsForNonCoding(t *testing.T
 		Content:        "Which README? There could be several in the workspace.",
 		GradingReasons: []string{"tool expected, none made (+0.00 of a possible +0.20)", "concise: 54 chars within 200 (+0.15)"},
 	}
-	got := formatExerciseFailureReason(o)
+	got := formatExerciseRationale(o)
 	if !strings.Contains(got, "tool expected, none made") {
 		t.Fatalf("failure reason = %q; the rubric's own account must win over response prose", got)
+	}
+}
+
+// A top-grade row carries no rationale.
+//
+// The column exists to point at the rows worth arguing with. Explaining an A
+// alongside every other row buries the deductions that are the reason to read the
+// table at all, and it costs a wrapped continuation line per row for nothing.
+func TestFormatExerciseRationale_SilentOnATopGrade(t *testing.T) {
+	o := llm.PromptOutcome{
+		Quality:          0.97,
+		GradingReasons:   []string{"tool credited on phrasing, ledger silent"},
+		ArtifactEvidence: &llm.CodingArtifactEvidence{QualitativeSummary: "compiles, 20/20 oracle cases"},
+	}
+	if got := formatExerciseRationale(o); got != "" {
+		t.Fatalf("rationale = %q for an A row; a row that lost no points has nothing to explain", got)
+	}
+
+	o.Quality = 0.82
+	if got := formatExerciseRationale(o); got == "" {
+		t.Fatal("a sub-A row lost points and must say why")
 	}
 }
 
@@ -387,7 +409,7 @@ func TestFormatExerciseFailureReason_CodingSummaryOutranksRubric(t *testing.T) {
 		GradingReasons:   []string{"semantic hints 0% of 1 required (+0.00)"},
 		ArtifactEvidence: &llm.CodingArtifactEvidence{QualitativeSummary: "no code artifact found in the response"},
 	}
-	if got := formatExerciseFailureReason(o); got != "no code artifact found in the response" {
+	if got := formatExerciseRationale(o); got != "no code artifact found in the response" {
 		t.Fatalf("failure reason = %q; the machine-derived coding summary is the more specific account", got)
 	}
 }

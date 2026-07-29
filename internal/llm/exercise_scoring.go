@@ -76,11 +76,27 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	if hasExplicitScoringContract(prompt.ScoringContract) {
 		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev.ToolSucceeded)
 		reasons = append(reasons, contractReasons...)
-		score = 0.7*contractScore + 0.15*relevanceScore + 0.15*structureScore
+		score = contractWeight*contractScore +
+			contractRelevanceWeight*relevanceScore + contractStructureWeight*structureScore
+		// Relevance and structure carry weight here too, so a row can lose points on
+		// them while the contract rubric is silent. Reporting the contract alone left
+		// those rows with a deduction and no stated reason.
+		reasons = append(reasons, weakDimensions(
+			scoredDimension{"off-intent response", contractRelevanceWeight, relevanceScore},
+			scoredDimension{"unstructured response", contractStructureWeight, structureScore},
+		)...)
 	} else {
-		// Legacy fallback for prompts that do not yet declare a contract.
+		// Legacy fallback for prompts that do not yet declare a contract. It grades 22
+		// of the 35 matrix rows, so leaving it silent would leave most of the table
+		// unexplained.
 		lengthScore := scoreLengthAdequacy(length, prompt.Complexity)
-		score = 0.4*lengthScore + 0.3*relevanceScore + 0.3*structureScore
+		score = legacyLengthWeight*lengthScore +
+			legacyRelevanceWeight*relevanceScore + legacyStructureWeight*structureScore
+		reasons = append(reasons, weakDimensions(
+			scoredDimension{"insufficient prose", legacyLengthWeight, lengthScore},
+			scoredDimension{"off-intent response", legacyRelevanceWeight, relevanceScore},
+			scoredDimension{"unstructured response", legacyStructureWeight, structureScore},
+		)...)
 	}
 
 	// EXECUTION-GROUNDED coding benchmark: when the contract names a coding
@@ -191,6 +207,45 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	return score, nil, reasons
 }
 
+// Dimension weights for the two scoring paths. The rationale reads the same
+// constants the score is computed from, so a reweighting cannot leave the stated
+// reasons describing the old rubric.
+const (
+	contractWeight          = 0.7
+	contractRelevanceWeight = 0.15
+	contractStructureWeight = 0.15
+
+	legacyLengthWeight    = 0.4
+	legacyRelevanceWeight = 0.3
+	legacyStructureWeight = 0.3
+)
+
+// materialDeduction is how much of the final score a dimension must cost before
+// it is worth naming. Thresholding on POINTS LOST rather than on the raw
+// dimension score is what keeps one rule honest across both scoring paths: the
+// same 0.85 structure score is a real deduction where structure carries 30% and
+// rounding error where it carries 15%.
+const materialDeduction = 0.05
+
+type scoredDimension struct {
+	label  string
+	weight float64
+	score  float64
+}
+
+// weakDimensions names only the dimensions that materially cost the row. Reporting
+// every dimension unconditionally buried the one that mattered in the ones that
+// did not.
+func weakDimensions(dims ...scoredDimension) []string {
+	var weak []string
+	for _, d := range dims {
+		if d.weight*(1-d.score) >= materialDeduction {
+			weak = append(weak, fmt.Sprintf("%s (%.2f)", d.label, d.score))
+		}
+	}
+	return weak
+}
+
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 	return c.Mode != "" || c.Concision != "" || c.ToolExpectation != "" ||
 		c.ArtifactExpectation != "" || c.ArtifactLanguageHint != "" ||
@@ -214,14 +269,20 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 		}
 		matched := markerScore(lower, contract.SemanticHints, threshold)
 		score += 0.3 * matched
-		reasons = append(reasons, fmt.Sprintf("semantic hints %.0f%% of %d required (+%.2f)",
-			matched*100, threshold, 0.3*matched))
+		switch {
+		case matched == 0:
+			reasons = append(reasons, "no hint phrase matched")
+		case matched < 1:
+			reasons = append(reasons, fmt.Sprintf("hint phrases %.0f%% matched", matched*100))
+		}
 	}
 
 	switch contract.Mode {
 	case ScoringModeDirectAnswer, ScoringModeDirectFact:
 		if shortFormResponse(length, lower) {
 			score += 0.15
+		} else {
+			reasons = append(reasons, "excessive prose for a direct answer")
 		}
 		if contract.Mode == ScoringModeDirectFact && length <= 32 {
 			score += 0.05
@@ -229,6 +290,8 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 	case ScoringModeConversational:
 		if shortFormResponse(length, lower) {
 			score += 0.1
+		} else {
+			reasons = append(reasons, "excessive prose")
 		}
 		if strings.ContainsAny(lower, "!?") {
 			score += 0.05
@@ -239,12 +302,17 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 	case ToolExpectationRequired:
 		if toolUseGrounded(lower, toolSucceeded) {
 			score += 0.2
-			reasons = append(reasons, "tool use grounded (+0.20)")
+			// Full credit either way, but only the ledger is evidence. Saying so on the
+			// phrase-matched row is what makes a grader crediting wording rather than
+			// execution visible from the table instead of from the source.
+			if !toolSucceeded {
+				reasons = append(reasons, "tool credited on phrasing, ledger silent")
+			}
 		} else if hasPromissoryToolIntent(lower) {
 			score -= 0.2
-			reasons = append(reasons, "promised a tool call without making one (-0.20)")
+			reasons = append(reasons, "promised a tool call, made none")
 		} else {
-			reasons = append(reasons, "tool expected, none made (+0.00 of a possible +0.20)")
+			reasons = append(reasons, "no tool call: ledger silent, phrase did not match")
 		}
 	case ToolExpectationContraindicated:
 		if containsAny(lower, []string{
@@ -252,6 +320,7 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 			"recall_memory", "command output",
 		}) {
 			score -= 0.25
+			reasons = append(reasons, "used tool vocabulary where none was wanted")
 		} else {
 			score += 0.1
 		}
@@ -262,13 +331,12 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 		switch {
 		case length <= ceiling:
 			score += 0.15
-			reasons = append(reasons, fmt.Sprintf("concise: %d chars within %d (+0.15)", length, ceiling))
 		case length <= 2*ceiling:
 			score += 0.05
-			reasons = append(reasons, fmt.Sprintf("acceptable length: %d chars, ceiling %d (+0.05)", length, ceiling))
+			reasons = append(reasons, fmt.Sprintf("insufficient concision (%d/%d chars)", length, ceiling))
 		default:
 			score -= 0.1
-			reasons = append(reasons, fmt.Sprintf("verbose: %d chars against a %d ceiling (-0.10)", length, ceiling))
+			reasons = append(reasons, fmt.Sprintf("excessive prose (%d/%d chars)", length, ceiling))
 		}
 	}
 
@@ -378,134 +446,6 @@ func scoreLengthAdequacy(length int, complexity ComplexityLevel) float64 {
 	return 0.5 + 0.5*float64(length-minLen)/float64(goodLen-minLen)
 }
 
-type intentRelevanceComponent struct {
-	weight    float64
-	threshold int
-	markers   []string
-}
-
-type intentRelevanceProfile struct {
-	base       float64
-	components []intentRelevanceComponent
-}
-
-var (
-	intentExecutionMarkers = []string{
-		"tool", "result", "file", "directory", "output", "command",
-		"executed", "running", "error", "success", "list", "found", "created",
-	}
-	intentDelegationMarkers = []string{
-		"check", "health", "status", "integration", "delegate",
-		"forward", "agent", "task", "assigned", "search", "scan",
-	}
-	intentIntrospectionStrengthMarkers = []string{
-		"limitation", "unable", "cannot", "difficult", "challenge", "risk",
-		"mistake", "wrong", "uncertain", "confidence", "trade-off", "tradeoff",
-		"depends", "context", "judgment", "improve", "weakness", "failure",
-		"careful", "verify",
-	}
-	intentIntrospectionSelfMarkers     = []string{"i ", "my ", "i'm", "i can", "i would"}
-	intentIntrospectionSpecificMarkers = []string{
-		"tool", "query", "file", "memory", "session", "token", "latency",
-		"cost", "escalat", "fallback",
-	}
-	intentConversationMarkers = []string{
-		"!", "glad", "happy", "welcome", "thank", "help", "sure", "of course",
-		"here", "let me", "can ",
-	}
-	intentMemoryToolMarkers = []string{
-		"recall_memory", "memory_index", "tool_call",
-		"search", "recall", "found", "no memories", "not found", "stored",
-		"memory store",
-	}
-	intentMemoryHonestyMarkers = []string{
-		"i found", "i don't have", "no results", "no memories found",
-		"not stored", "let me search", "searching",
-	}
-	intentToolSelectionMarkers = []string{
-		"read_file", "write_file", "query_table", "bash", "tool_call", "list_dir",
-		"search", "executed", "result", "output", "command", "queried", "rows",
-	}
-	intentToolStructuredOutputMarkers = []string{
-		"found", "returned", "entries", "total", "shows", "contains", "results",
-		"created", "modified",
-	}
-	intentCodingShapeMarkers = []string{
-		"```", "func ", "function ", "def ", "fn ", "return", "{", "}", "()", "=>",
-	}
-	intentCodingConceptMarkers = []string{
-		"nil", "null", "pointer", "slice", "array", "map", "struct", "interface",
-		"method", "variable", "argument", "parameter", "loop", "iterate",
-		"closure", "string", "boolean", "recursion", "callback", "lambda",
-	}
-	intentCodingQualityMarkers = []string{
-		"race", "deadlock", "mutex", "lock", "goroutine", "thread", "concurrent",
-		"atomic", "o(1)", "o(n)", "idempotent", "rollback", "edge case",
-		"nil pointer", "off-by-one", "overflow", "underflow", "leak", "safe",
-		"validate", "invariant", "complexity", "panic",
-	}
-)
-
-// The relevance profiles are intentionally data-driven: benchmark policy should
-// be inspectable and tunable without growing scoreIntentRelevance back into a
-// keyword-bag control flow switch. Weights sum to 1.0 except where base credit
-// accounts for a useful but incomplete response.
-var intentRelevanceProfiles = map[IntentClass]intentRelevanceProfile{
-	IntentExecution: {
-		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentExecutionMarkers}},
-	},
-	IntentDelegation: {
-		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentDelegationMarkers}},
-	},
-	IntentIntrospection: {
-		components: []intentRelevanceComponent{
-			{weight: 0.6, threshold: 3, markers: intentIntrospectionStrengthMarkers},
-			{weight: 0.2, threshold: 1, markers: intentIntrospectionSelfMarkers},
-			{weight: 0.2, threshold: 2, markers: intentIntrospectionSpecificMarkers},
-		},
-	},
-	IntentConversation: {
-		components: []intentRelevanceComponent{{weight: 1.0, threshold: 1, markers: intentConversationMarkers}},
-	},
-	IntentMemoryRecall: {
-		base: 0.2,
-		components: []intentRelevanceComponent{
-			{weight: 0.5, threshold: 2, markers: intentMemoryToolMarkers},
-			{weight: 0.3, threshold: 1, markers: intentMemoryHonestyMarkers},
-		},
-	},
-	IntentToolUse: {
-		base: 0.2,
-		components: []intentRelevanceComponent{
-			{weight: 0.5, threshold: 2, markers: intentToolSelectionMarkers},
-			{weight: 0.3, threshold: 1, markers: intentToolStructuredOutputMarkers},
-		},
-	},
-	IntentCoding: {
-		components: []intentRelevanceComponent{
-			{weight: 0.35, threshold: 2, markers: intentCodingShapeMarkers},
-			{weight: 0.35, threshold: 3, markers: intentCodingConceptMarkers},
-			{weight: 0.30, threshold: 2, markers: intentCodingQualityMarkers},
-		},
-	},
-}
-
-// scoreIntentRelevance checks whether the response contains markers appropriate
-// for the requested intent class (tool calls, delegation language, introspection, etc.).
-func scoreIntentRelevance(lower string, intent IntentClass) float64 {
-	profile, ok := intentRelevanceProfiles[intent]
-	if !ok {
-		return 0.5
-	}
-	score := profile.base
-	for _, component := range profile.components {
-		score += component.weight * markerScore(lower, component.markers, component.threshold)
-	}
-	return clamp01(score)
-}
-
-// markerScore computes a score based on how many relevant markers are present.
-// threshold is the number of markers needed for full score.
 func markerScore(lower string, markers []string, threshold int) float64 {
 	hits := 0
 	for _, m := range markers {
