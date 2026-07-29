@@ -2301,8 +2301,8 @@
     },
     {
       "id": "whole-pipeline-parallelization-simultaneous-model-execution",
-      "title": "Whole-pipeline parallelization for simultaneous parallel model execution",
-      "summary": "v1.8.0 proposal (operator, 2026-07-25). Parallelize the pipeline so data-independent model-invoking stages execute SIMULTANEOUSLY rather than strictly serially, enabling concurrent multi-model execution within and across turns (e.g. primary generation, grounding/verifier judges, and delegated subagents running in parallel where there is no data dependency). Requires mapping the pipeline stage dependency graph, isolating shared mutable state (pipelineContext once-only guards, the task ledger, state.db contention), and honoring single-slot local-host limits where physical cores are the bottleneck (parallelism helps most on multi-provider/cloud or multi-core hosts). Goal: cut latency on multi-model turns without regressing answer-fidelity or the exactly-once turn-completion invariants.",
+      "title": "Three-model peering: local primary and remote expert run fully parallel pipelines; primary and delegate trade a talking stick",
+      "summary": "Reframed from 'whole-pipeline parallelization' after the operator clarified what it is FOR. The goal is not generic stage-level concurrency; it is a three-model group where the user's hardware supports it: a PRIMARY LOCAL model, an EXPERT REMOTE model, and a LOW-OVERHEAD LOCAL DELEGATE. The governing insight is that parallelism is only real across a hardware boundary. (1) PRIMARY LOCAL <-> DELEGATE share one host, so running them at once is contention, not parallelism: on a single-slot local host delegation is a measured latency multiplier (the littlelamb soak disables delegation for exactly this reason, and a Qwen3-30B-A3B exercise row for DELEGATION:C1 burned 885s into a 5m ceiling). These two therefore trade an explicit TALKING STICK, serialising access to the shared resource so overhead is controlled rather than discovered. (2) PRIMARY LOCAL <-> EXPERT REMOTE run on DIFFERENT hardware, so the remote can execute its ENTIRE pipeline simultaneously with the local one. That is where true parallelism belongs, and it buys more than latency: two pipelines running at once can coordinate and DIVIDE tasks, and a complex question can be farmed out to the expert or worked collaboratively. This is a peering relationship, not a fallback chain and not an escalation ladder. PREREQUISITE, and it is not a wiring job: models.tiered_inference (enabled, confidence_floor, escalation_latency_budget_ms) is the nearest existing surface and it has ZERO consumers. It appears in exactly four places, all config definitions, so the product has no confidence-based escalation path at all. The other two roles DO have working seams: models.primary with routing.mode='primary' pins the local primary, and models.role_eligibility (orchestrator vs subagent) routes delegated work, with AgentRole=\"subagent\" already set by the distiller, reranker, turn analysis and session analysis. A pinned primary correctly does NOT capture subagent turns, because the pin is matched against the role-eligible set; that property is mutation-verified. So two thirds of the group is live and the expert-remote third is greenfield.",
       "kind": "architecture",
       "status": "planned",
       "priority": "medium",
@@ -2375,6 +2375,28 @@
       "kind": "architecture",
       "status": "planned",
       "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "tiered-inference-config-has-no-consumers",
+      "title": "models.tiered_inference is a config surface with zero consumers",
+      "summary": "TieredInferenceConfig (enabled, confidence_floor, escalation_latency_budget_ms) is validated, defaulted and documented, and appears in exactly four places: the struct, the field and the default. NO code reads it, so there is no confidence-based escalation anywhere in the product. It reads as a capability to anyone inspecting the configuration, including the agent describing its own config, which is what #325 grades. Third instance of this class found in one session, after models.routing.mode (dead until it was wired) and server.log_max_days (retention that never ran). Either implement the escalation it names, as the expert-remote peer of the three-model group, or remove the surface; a config that promises a capability it does not have is worse than an absent one.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "load-adaptive-local-primary-backoff",
+      "title": "Load-adaptive local primary: back off between Qwen2.5-3B and 7B, with the MoE used when the host is idle",
+      "summary": "Operator decision 2026-07-29. The local primary should not be ONE fixed model. Under load the agent backs off to Qwen2.5-3B (1.8 GB); with headroom it uses Qwen2.5-7B (4.4 GB); and the Qwen3-30B-A3B MoE stays in the approach for when the agent is NOT under heavy load, where its extra capacity is affordable. EVIDENCE THAT DROVE IT: the MoE reached RSS 19.5 GB on a 32 GB host during an exercise run, saturating swap (21.7/22.5 GB) and driving load to 95, which blocked a co-resident session and invalidated its own measurement. mmap does NOT keep an MoE's working set small under a varied workload: the run touched enough experts to page in essentially the whole file. So the MoE is viable only when it is the sole tenant. SECOND FINDING, and it is what makes back-off attractive: Qwen2.5-3B and 7B have near-identical measured turn latency (95.4s vs 93.6s over 75 and 16 observations). A model 2.4x larger costs about 2% more wall-clock, so turn latency is dominated by agent overhead and tool loops rather than decode. The binding constraint on a local primary is therefore MEMORY, not speed, which is exactly the resource the three-model group (primary local + low-overhead delegate + remote expert) competes for. Note models.tier_adapt already exists as a config surface and, like models.tiered_inference, currently has no consumer; it is the obvious place for this to live rather than a new knob. PREREQUISITE: exercise Meta-Llama-3.1-8B, Ministral-8B and gemma-2-9b, which are all on disk and have ZERO measurements in either instance, plus a 7B re-baseline (only 16 observations today). Those are 4.6-5.4 GB, so unlike the MoE they can be measured without thrashing the host and the numbers will be valid.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
       "section": "Memory & retention",
       "dateAdded": "2026-07-29T00:00:00.000Z",
       "evidence": []

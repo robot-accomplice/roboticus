@@ -257,3 +257,47 @@ func TestSelect_PinDoesNotForceToolTurnOntoNonToolModel(t *testing.T) {
 			"into turns that need no tools", plain.Model)
 	}
 }
+
+// A pinned primary must NOT capture delegated work when it is orchestrator-only.
+//
+// Encodes WHY this combination has to hold: the operator's answer to a slow,
+// high-quality local primary is to pair it with a small fast model for delegated
+// turns (models.role_eligibility already splits orchestrator from subagent, and
+// AgentRole="subagent" is set by the distiller, reranker and turn analysis). That
+// pairing only works if the pin respects role. If the pin were matched against ALL
+// targets instead of the ELIGIBLE ones, the orchestrator model would answer every
+// subagent turn too and the companion model would be dead config, which on a
+// single-slot local host is exactly the delegation latency multiplier being
+// designed away.
+func TestSelect_PinnedOrchestratorDoesNotCaptureSubagentWork(t *testing.T) {
+	targets := []RouteTarget{
+		{
+			Model: "bundled-llama.cpp/big-slow.gguf", Tier: TierLarge,
+			OrchestratorEligible: true, SubagentEligible: false,
+		},
+		{
+			Model: "bundled-llama.cpp/small-fast.gguf", Tier: TierSmall,
+			OrchestratorEligible: false, SubagentEligible: true,
+		},
+	}
+	r := NewRouter(targets, RouterConfig{
+		Mode:    core.RoutingModePrimary,
+		Primary: "bundled-llama.cpp/big-slow.gguf",
+	})
+
+	// The operator-facing turn goes to the pinned orchestrator.
+	orchestrator := r.Select(&Request{AgentRole: "orchestrator"})
+	if orchestrator.Model != "bundled-llama.cpp/big-slow.gguf" {
+		t.Fatalf("orchestrator turn = %q, want the pinned primary", orchestrator.Model)
+	}
+
+	// A delegated turn must reach the companion, NOT the pin.
+	subagent := r.Select(&Request{AgentRole: "subagent"})
+	if subagent.Model == "bundled-llama.cpp/big-slow.gguf" {
+		t.Fatal("the pinned orchestrator captured a subagent turn; role_eligibility would be " +
+			"dead config and every delegated turn would pay the orchestrator's latency")
+	}
+	if subagent.Model != "bundled-llama.cpp/small-fast.gguf" {
+		t.Fatalf("subagent turn = %q, want the subagent-eligible companion", subagent.Model)
+	}
+}
