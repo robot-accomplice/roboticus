@@ -2400,6 +2400,23 @@
       "section": "Memory & retention",
       "dateAdded": "2026-07-29T00:00:00.000Z",
       "evidence": []
+    },
+    {
+      "id": "complex-multi-stage-benchmark-matrix",
+      "title": "A --complex benchmark matrix: multi-stage tasks across the same intent classes",
+      "summary": "PROPOSED for v1.8.0 (operator, 2026-07-29). The 35-prompt matrix is SINGLE-TURN throughout: C0-C4 vary how hard one prompt is, not how many stages it takes, so it measures whether a model can answer well and says nothing about whether it can carry a task across steps, which is what the product actually does. A --complex flag would exercise a second matrix of multi-stage tasks spanning the SAME seven intent classes, so the two are comparable per class rather than being separate benchmarks with separate vocabularies.\n\nThree things landed on 2026-07-29 that this depends on, and none of them existed before:\n(1) The tool ledger is actually readable. It had never been: the query named a column the table does not have, the error was swallowed, and every TOOL_USE and CODING grade for months came from matching chat phrasing against a keyword list. A multi-stage benchmark cannot be graded on chat text at all, so this was a hard prerequisite rather than a nicety.\n(2) A contract normalizes by what it can award, so a multi-stage contract may declare its own terms without inheriting a ceiling. Before this, TOOL_USE:C1-C4 capped a flawless answer at 0.72, and a richer contract would have hit the same class of cap.\n(3) The grader's account is persisted with the score, so a multi-stage row can record WHICH stage failed and why. Without it a failed multi-stage task is a single number with no way back to the step that broke.\n\nDesign questions to settle before building, not after: does a stage failing mid-task score partial credit or zero (partial rewards a model that got three of five steps right, zero matches how a user experiences an unfinished task); is the per-stage evidence the tool ledger scoped by turn, given a multi-stage task spans several turns and today's evidence reader is per-turn; and is the existing 0.95 A threshold meaningful when the ceiling is a chain of steps rather than one response.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Model routing & benchmarks",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": [
+        "Operator proposal, 2026-07-29.",
+        "Prerequisite 11e62eff: the tool ledger read named a column the table does not have, so every read errored, the error was swallowed, and TOOL_USE and CODING were graded by chat phrasing alone.",
+        "Prerequisite 30edca2e: a contract now normalizes by what it can award, so TOOL_USE:C1-C4 no longer cap a flawless answer at 0.72 and a richer multi-stage contract cannot inherit the same class of ceiling.",
+        "Prerequisite 22f4fbde: migration 098 persists the grader's account with the score, so a multi-stage row can record which stage failed.",
+        "Prerequisite bc08b0f6: the contract is the rubric on a contract row; the intent and structure lexicons disagreed with a perfect contract score on 38 of 45 and 45 of 45 recorded responses respectively."
+      ]
     }
   ]
 }
