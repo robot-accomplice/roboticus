@@ -42,8 +42,8 @@ func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error 
 // writeConfigAtomic writes content to a WATCHED config path atomically (temp
 // file + rename) so one logical change produces exactly ONE mtime transition at
 // the destination. A direct os.WriteFile (truncate, then write) produces two,
-// and the mtime-poll watcher can legitimately observe both — or read the file
-// mid-write — under race/coverage slowdown on a loaded CI runner, double-firing
+// and the mtime-poll watcher can legitimately observe both, or read the file
+// mid-write, under race/coverage slowdown on a loaded CI runner, double-firing
 // reloaders and breaking exactly-once / skip-invalid assertions. Real config
 // writers land changes atomically as well. Every write to a path the watcher is
 // polling must go through this helper.
@@ -70,9 +70,14 @@ agent.id = "test-id"
 func TestAgentEmptyTableFailsValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	require.NoError(t, os.WriteFile(path, []byte("agent.id = \"\"\nagent.name = \"\"\n"), 0o644))
-	cfg, err := LoadConfigFromFile(path)
-	require.NoError(t, err)
-	assert.Error(t, cfg.Validate())
+
+	// Loading now REJECTS an invalid config rather than handing back something the
+	// caller must remember to validate: the parser runs parse → validate → normalize
+	// as one pipeline, so there is no longer a window in which an unvalidated config
+	// is in a caller's hands.
+	_, err := LoadConfigFromFile(path)
+	require.Error(t, err, "an empty [agent] table must not load")
+	assert.ErrorIs(t, err, ErrConfig)
 }
 
 func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
@@ -163,7 +168,7 @@ func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config (atomically — it is a watched path): clear required
+	// Write invalid config (atomically, it is a watched path): clear required
 	// agent identity fields.
 	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
@@ -203,13 +208,13 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config (atomically — it is a watched path): clear required
+	// Write invalid config (atomically, it is a watched path): clear required
 	// agent identity fields.
 	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
 	select {
 	case <-gotValidateFailed:
-		// Good — validation failed event was emitted.
+		// Good, validation failed event was emitted.
 	case <-time.After(10 * time.Second):
 		t.Fatal("expected ConfigValidateFailed event but got none")
 	}
@@ -291,7 +296,7 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	// Watch is the daemon wiring entry point: the boot path has already
 	// loaded the config (with viper overlays) and constructed every
 	// subsystem from it, so Watch must NOT re-read the file or re-apply
-	// reloaders — only seed Current() and start polling for changes.
+	// reloaders, only seed Current() and start polling for changes.
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "boot-agent")
@@ -345,7 +350,7 @@ func TestConfigWatcher_DoubleRegister(t *testing.T) {
 	w.Register("foo", &mockReloader{accept: true})
 	assert.Equal(t, 1, len(w.lifecycle.reloaders))
 
-	// Register same name again — allowed but becomes separate entry.
+	// Register same name again, allowed but becomes separate entry.
 	w.Register("foo", &mockReloader{accept: true})
 	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 
@@ -411,7 +416,7 @@ func TestChangedFields(t *testing.T) {
 	fields := changedFields(&a, &b)
 	assert.Contains(t, fields, "agent")
 
-	// Unchanged — empty slice.
+	// Unchanged, empty slice.
 	c := DefaultConfig()
 	fields = changedFields(&a, &c)
 	assert.Empty(t, fields)
@@ -427,7 +432,7 @@ func TestChangedFields(t *testing.T) {
 //
 // The watcher used to emit StatusApplied listing every CHANGED section, while exactly ONE
 // reloader was registered (agent.log_level). So an operator tightening cors.allowed_origins was
-// told "applied" and kept serving the old origins until they happened to restart — a false
+// told "applied" and kept serving the old origins until they happened to restart, a false
 // recorded state about a SECURITY control, which is the worst place to be optimistic.
 //
 // Ownership is asserted at LEAF granularity on purpose: a reloader owning agent.log_level must

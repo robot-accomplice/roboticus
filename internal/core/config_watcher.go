@@ -10,7 +10,7 @@ import (
 )
 
 // ConfigWatcher monitors a config file for changes, delegating the full
-// load→validate→apply→rollback→emit pipeline to its ConfigLifecycle.
+// load->validate->apply->rollback->emit pipeline to its ConfigLifecycle.
 //
 // The watcher is a thin polling layer: it tracks the file's content hash,
 // polls on a ticker, and calls Lifecycle.ApplyFromFile when the content
@@ -30,11 +30,13 @@ type ConfigWatcher struct {
 // by a fresh ConfigLifecycle with the given hub. Use Register before calling
 // Load to attach component reloaders.
 func NewConfigWatcher(filePath string, hub *events.Hub) *ConfigWatcher {
-	return &ConfigWatcher{
+	w := &ConfigWatcher{
 		filePath:  filePath,
 		lifecycle: NewConfigLifecycle(nil, hub),
 		pollDelay: 5 * time.Second,
 	}
+	w.lifecycle.SetConfigPath(filePath)
+	return w
 }
 
 // Lifecycle returns the underlying ConfigLifecycle so callers can register
@@ -60,12 +62,18 @@ func (w *ConfigWatcher) Register(name string, r ComponentConfigReloader) {
 // polling goroutine. Returns the first error from initial parsing or
 // validation.
 func (w *ConfigWatcher) Load(ctx context.Context) error {
-	cfg, err := LoadEffectiveConfigFromFile(w.filePath)
-	if err != nil {
-		return fmt.Errorf("initial config load: %w", err)
+	// Use the parser's ParseFileForLifecycle (provider-pack + bundled merges,
+	// validate, normalize) so the initial load shares the same pipeline as
+	// every subsequent hot-reload, watcher tick, and test-injected config.
+	result := w.lifecycle.parser.ParseFile(w.filePath)
+	if result.Failed() {
+		return fmt.Errorf("initial config load: %w", result.Err)
 	}
-	cfg.NormalizePaths()
-
+	cfg := result.Config
+	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
+		return fmt.Errorf("apply provider pack: %w", err)
+	}
+	cfg.MergeBundledProviders()
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("initial config validation: %w", err)
 	}
@@ -77,19 +85,17 @@ func (w *ConfigWatcher) Load(ctx context.Context) error {
 	}
 
 	// Apply to reloaders through the lifecycle.
-	if err := w.lifecycle.applyParsed(ctx, nil, &cfg); err != nil {
+	if err := w.lifecycle.applyParsed(ctx, nil, cfg, SourceFilePoll, w.filePath); err != nil {
 		return fmt.Errorf("initial config apply: %w", err)
 	}
 
 	// Emit initial-loaded event.
-	if w.lifecycle.hub != nil {
-		w.lifecycle.emitEvent(events.ConfigFileChanged, events.ConfigChangePayload{
-			Timestamp:   time.Now().Unix(),
-			Status:      events.StatusApplied,
-			NewSnapshot: &cfg,
-			Fields:      []string{"*"},
-		})
-	}
+	w.lifecycle.emitConfigChangeEvent(events.ConfigFileChanged, events.ConfigChangePayload{
+		Timestamp:   time.Now().Unix(),
+		Status:      events.StatusApplied,
+		NewSnapshot: cfg,
+		Fields:      []string{"*"},
+	}, SourceFilePoll, w.filePath)
 
 	go w.pollLoop(ctx)
 	return nil
@@ -138,7 +144,7 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 		case <-ticker.C:
 			hash, err := FileHash(w.filePath)
 			if err != nil {
-				// File disappeared or is inaccessible — wait for next tick.
+				// File disappeared or is inaccessible, wait for next tick.
 				w.lifecycle.emitError("config_file_read",
 					fmt.Sprintf("cannot read config file: %v", err))
 				continue
@@ -152,10 +158,10 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 			w.lastContentHash = hash
 			w.mu.Unlock()
 
-			w.lifecycle.emitEvent(events.ConfigFileChanged, events.ConfigChangePayload{
+			w.lifecycle.emitConfigChangeEvent(events.ConfigFileChanged, events.ConfigChangePayload{
 				Timestamp: time.Now().Unix(),
 				Status:    events.StatusFileDetected,
-			})
+			}, SourceFilePoll, w.filePath)
 
 			if err := w.lifecycle.ApplyFromFile(ctx, w.filePath); err != nil {
 				w.lifecycle.emitError("config_reload", err.Error())

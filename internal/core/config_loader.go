@@ -41,23 +41,16 @@ var (
 //go:embed bundled_providers.toml
 var bundledProvidersTOML string
 
-// LoadConfigFromFile reads and parses a TOML config file into a Config struct.
-// It starts with DefaultConfig and overlays values from the file.
-//
-// v1.0.6: path fields are normalized (tilde-expanded) before return. Pre-fix,
-// callers that used LoadConfigFromFile directly (bypassing
-// cmdutil.LoadConfig's wrapper, which DID call NormalizePaths) got back
-// literal "~/.roboticus/workspace" strings. That broke downstream
-// os.Stat / os.Open calls silently — the firmware-migration path was
-// the P1-G audit finding where a default config with
-// `workspace = "~/.roboticus/workspace"` never matched any real file.
-// Normalizing here means no caller can skip the step even if they don't
-// realize it exists.
 // LoadConfigOrSeed loads the config, returning normalized DEFAULTS when the file does not exist
 // yet. It is the EXPLICIT opt-in for a genuine first run.
 //
 // Use it only where "no config yet" is a legitimate state to proceed from -- never on a path that
 // then WRITES the result back, which is how a missing file turns into a wiped config.
+//
+// Deprecated: prefer ConfigParser.ParseFile(). The new parser returns a
+// structured ParseResult that distinguishes file-not-found, parse, and validation
+// failures without string-matching error text. This function exists for backward
+// compatibility during the migration.
 func LoadConfigOrSeed(path string) (Config, error) {
 	cfg, err := LoadConfigFromFile(path)
 	if errors.Is(err, ErrNotFound) {
@@ -66,48 +59,20 @@ func LoadConfigOrSeed(path string) (Config, error) {
 	return cfg, err
 }
 
+// LoadConfigFromFile reads and parses a TOML config file into a Config struct.
+// It starts with DefaultConfig and overlays values from the file. Validation
+// and path normalization are applied before returning.
+//
+// Deprecated: prefer ConfigParser.ParseFile(). The new parser returns a
+// structured ParseResult with content hash, timing, and explicit stage errors.
+// This function delegates to the package-level parser for backward compatibility
+// during the migration.
 func LoadConfigFromFile(path string) (Config, error) {
-	cfg := DefaultConfig()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			// DefaultConfig carries literal "~/..." paths too — normalize so the
-			// file-not-found branch matches the file-present branch.
-			cfg.NormalizePaths()
-			// Defaults are returned for a first run, but an ERROR is returned WITH them.
-			//
-			// This used to return (defaults, nil), which let a caller act on a fabricated config while
-			// believing it had read the operator's. The worst case is not a bad write, it is a silent
-			// SECURITY-POSTURE swap: a reader handed a path that does not resolve gets
-			// the filesystem allowlist, sandbox limits and agency authority at their DEFAULTS,
-			// and proceeds as if the operator had chosen them. 19 of the 21 callers in the tree only read.
-			//
-			// A loader cannot know whether a missing file means "first run, seed me" or "you were handed
-			// the wrong path", so it must not decide. Callers that have established seeding is correct
-			// call LoadConfigOrSeed and say so.
-			return cfg, fmt.Errorf("%w: config file %s", ErrNotFound, path)
-		}
-		return cfg, fmt.Errorf("read config: %w", err)
+	result := packageParser.ParseFile(path)
+	if result.Config == nil {
+		return Config{}, result.Err
 	}
-	if err := tomlUnmarshal(data, &cfg); err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, err)
-	}
-	// Resolve roboticus alias: working_budget_pct overrides working_budget when set.
-	if cfg.Memory.WorkingBudgetPct != 0 {
-		cfg.Memory.WorkingBudget = cfg.Memory.WorkingBudgetPct
-	}
-	// Self-heal a bricked security.threat_caution_ceiling in-memory: an existing
-	// TOML carrying a stale-schema value (e.g. the UI-offered "medium") would
-	// otherwise fail Validate() forever, blocking every config save. Healing here
-	// (the single load entrypoint) unbricks the daemon on next start without the
-	// operator hand-editing TOML; the heal logs loudly what it changed.
-	cfg.healThreatCautionCeiling()
-	// Self-heal stored-but-invalid claim-authority strings (e.g. the phantom
-	// "None" the old UI schema offered) so an existing TOML does not newly brick
-	// Validate() now that these fields are parsed and enforced.
-	cfg.healSecurityAuthorities()
-	cfg.NormalizePaths()
-	return cfg, nil
+	return *result.Config, result.Err
 }
 
 // LoadEffectiveConfigFromFile loads a config file and applies the same
@@ -121,6 +86,10 @@ func LoadConfigFromFile(path string) (Config, error) {
 // Boot-time viper env/flag overlays (ROBOTICUS_*) are intentionally not
 // reproduced here: they are process-start inputs, and the file is the
 // canonical live source once the daemon is running.
+//
+// Deprecated: prefer the ConfigParser approach, which separates parsing from
+// provider-merge concerns. For new code, use packageParser.ParseFile() then
+// call cfg.MergeProviderPackFromFile + cfg.MergeBundledProviders manually.
 func LoadEffectiveConfigFromFile(path string) (Config, error) {
 	cfg, err := LoadConfigFromFile(path)
 	if err != nil {
@@ -133,9 +102,10 @@ func LoadEffectiveConfigFromFile(path string) (Config, error) {
 	return cfg, nil
 }
 
-// MarshalTOML serialises a Config as TOML bytes.
+// MarshalTOML serialises a Config as TOML bytes. Delegates to the package-level
+// parser's marshal function so custom marshalers wired in tests are respected.
 func MarshalTOML(cfg *Config) ([]byte, error) {
-	return tomlMarshal(cfg)
+	return packageParser.Marshal(cfg)
 }
 
 // MergeBundledProviders adds embedded fallback provider configs for well-known
@@ -214,7 +184,7 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			// Embedding config must be backfilled too. Struct-serialized settings
 			// (the norm) write every provider with empty embedding fields, which
 			// otherwise shadow the embedding endpoint from the provider pack /
-			// bundled defaults — silently degrading the semantic embedder to the
+			// bundled defaults, silently degrading the semantic embedder to the
 			// n-gram floor.
 			if existing.EmbeddingPath == "" {
 				existing.EmbeddingPath = bcfg.EmbeddingPath
@@ -315,7 +285,7 @@ func parseProvidersTOMLLegacy(data string) map[string]ProviderConfig {
 		case "balance_path":
 			cfg.BalancePath = val
 		case "api_key_env":
-			// Ignored — keys come from keystore, not env vars.
+			// Ignored, keys come from keystore, not env vars.
 		case "api_key_ref":
 			cfg.APIKeyRef = val
 		case "is_local":

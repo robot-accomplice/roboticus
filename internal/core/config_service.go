@@ -113,7 +113,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to marshal patched config: %w", err)
 	}
 
-	// json.Unmarshal MERGES into existing maps — it overwrites/adds keys but never deletes
+	// json.Unmarshal MERGES into existing maps, it overwrites/adds keys but never deletes
 	// keys absent from the JSON. That is correct for partial struct patches (a partial
 	// `agency` object must keep the fields it omits, e.g. agency_level) but WRONG for a map
 	// the patch fully specifies: a provider the operator deleted from `providers` was
@@ -155,6 +155,14 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		}
 	}
 
+	// Pre-write backup: snapshot the current on-disk config so we can revert
+	// if the lifecycle's hot-reload fails. Non-fatal if the file doesn't exist
+	// (first run), the write and lifecycle notify still proceed.
+	var patchBackupPath string
+	if bp, err := BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays); err == nil {
+		patchBackupPath = bp
+	}
+
 	// Write the validated config as TOML.
 	tomlBytes, err := MarshalTOML(&merged)
 	if err != nil {
@@ -168,13 +176,28 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to write config file: %w", err)
 	}
 
-	// Notify the daemon lifecycle so hot-reloaders fire immediately and
-	// structured change events are emitted, instead of waiting for the
+	// Notify the daemon lifecycle so hot-reloaders fire immediately with
+	// rollback and structured change events, instead of waiting for the
 	// next watcher poll (up to 5 second latency).
+	//
+	// Using NotifyFileChanged instead of ApplyFromFile avoids re-reading a
+	// file the service just wrote: NotifyFileChanged re-reads the file through
+	// the parser (with boot-path provider merges), validates, then applies
+	// reloaders with rollback and event emission. If the lifecycle rejects the
+	// change, the on-disk file is reverted from the backup by the lifecycle
+	// itself (via applyParsed's file-level revert), no manual rename needed.
 	if lc := daemonLifecycle; lc != nil {
-		// Best-effort hot-reload notify: a failure here must not fail the config
-		// write that already succeeded, and any rollback is emitted via event.
-		_ = lc.ApplyFromFile(context.Background(), path)
+		if err := lc.NotifyFileChanged(context.Background(), path, SourceHTTPPatch); err != nil {
+			// Lifecycle handles file-level revert internally; if it failed,
+			// the backup is our safety net.
+			if patchBackupPath != "" {
+				if rerr := os.Rename(patchBackupPath, path); rerr != nil {
+					log.Warn().Err(rerr).Str("backup", patchBackupPath).
+						Msg("config_service: failed to revert config file after rejected hot-reload; restore manually from backup dir")
+				}
+			}
+			return path, fmt.Errorf("hot-reload rejected patch: %w", err)
+		}
 	}
 
 	return path, nil
