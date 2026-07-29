@@ -28,7 +28,7 @@ func (rq *RouteQueries) GetPipelineTrace(ctx context.Context, id string) *sql.Ro
 // ListToolCallsByTurn returns tool calls for a turn.
 func (rq *RouteQueries) ListToolCallsByTurn(ctx context.Context, turnID string) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, tool_name, arguments_json, output, status, duration_ms, created_at
+		`SELECT id, turn_id, tool_name, input, output, status, duration_ms, created_at
 		 FROM tool_calls WHERE turn_id = ? ORDER BY created_at ASC`, turnID)
 }
 

@@ -11,6 +11,8 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
+
+	"github.com/rs/zerolog/log"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
@@ -53,6 +55,14 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	}
 	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
 	if err != nil {
+		// Never swallow this. Returning zero evidence silently is indistinguishable
+		// from "the model called no tools", and that is exactly how a query naming a
+		// column the table does not have (arguments_json, where the schema says input)
+		// graded every benchmark on chat phrasing alone without one word of complaint:
+		// tool grounding, written-artifact recovery, and answer-grounding all read as
+		// absent rather than as broken.
+		log.Error().Err(err).Str("turn_id", turnID).
+			Msg("tool ledger read failed; grading falls back to chat phrasing for this turn")
 		return ev
 	}
 	defer func() { _ = rows.Close() }()
@@ -61,6 +71,8 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		var id, tid, toolName, argsJSON, output, status, createdAt string
 		var durationMs int64
 		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
+			log.Error().Err(err).Str("turn_id", turnID).
+				Msg("tool ledger row unreadable; this call is invisible to grading")
 			continue
 		}
 		ev.ToolAttempted = true

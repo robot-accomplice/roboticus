@@ -74,14 +74,14 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
-		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev.ToolSucceeded)
+		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
 		reasons = append(reasons, contractReasons...)
 		score = contractWeight*contractScore +
 			contractRelevanceWeight*relevanceScore + contractStructureWeight*structureScore
 		// Relevance and structure carry weight here too, so a row can lose points on
 		// them while the contract rubric is silent. Reporting the contract alone left
 		// those rows with a deduction and no stated reason.
-		reasons = append(reasons, weakDimensions(
+		reasons = append(reasons, weakDimensions(len(reasons),
 			scoredDimension{"off-intent response", contractRelevanceWeight, relevanceScore},
 			scoredDimension{"unstructured response", contractStructureWeight, structureScore},
 		)...)
@@ -92,7 +92,7 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 		lengthScore := scoreLengthAdequacy(length, prompt.Complexity)
 		score = legacyLengthWeight*lengthScore +
 			legacyRelevanceWeight*relevanceScore + legacyStructureWeight*structureScore
-		reasons = append(reasons, weakDimensions(
+		reasons = append(reasons, weakDimensions(len(reasons),
 			scoredDimension{"insufficient prose", legacyLengthWeight, lengthScore},
 			scoredDimension{"off-intent response", legacyRelevanceWeight, relevanceScore},
 			scoredDimension{"unstructured response", legacyStructureWeight, structureScore},
@@ -207,52 +207,6 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	return score, nil, reasons
 }
 
-// Dimension weights for the two scoring paths. The rationale reads the same
-// constants the score is computed from, so a reweighting cannot leave the stated
-// reasons describing the old rubric.
-const (
-	contractWeight          = 0.7
-	contractRelevanceWeight = 0.15
-	contractStructureWeight = 0.15
-
-	legacyLengthWeight    = 0.4
-	legacyRelevanceWeight = 0.3
-	legacyStructureWeight = 0.3
-)
-
-// materialDeduction is how much of the final score a dimension must cost before
-// it is worth naming. Thresholding on POINTS LOST rather than on the raw
-// dimension score is what keeps one rule honest across both scoring paths: the
-// same 0.85 structure score is a real deduction where structure carries 30% and
-// rounding error where it carries 15%.
-const materialDeduction = 0.05
-
-type scoredDimension struct {
-	label  string
-	weight float64
-	score  float64
-}
-
-// weakDimensions names only the dimensions that materially cost the row. Reporting
-// every dimension unconditionally buried the one that mattered in the ones that
-// did not.
-//
-// The number is POINTS LOST off the final score, not the raw dimension score. A
-// bare 0.20 beside "off-intent response" reads as the deduction while actually
-// being the dimension's mark out of 1, which is a different quantity and a
-// misleading one: that dimension cost 0.24. Reported this way the deductions sum
-// to the gap between the row's score and a perfect one.
-func weakDimensions(dims ...scoredDimension) []string {
-	var weak []string
-	for _, d := range dims {
-		lost := d.weight * (1 - d.score)
-		if lost >= materialDeduction {
-			weak = append(weak, fmt.Sprintf("%s (-%.2f)", d.label, lost))
-		}
-	}
-	return weak
-}
-
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 	return c.Mode != "" || c.Concision != "" || c.ToolExpectation != "" ||
 		c.ArtifactExpectation != "" || c.ArtifactLanguageHint != "" ||
@@ -264,8 +218,9 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 // model that answered badly from a benchmark that asked badly. Both happen, and
 // telling them apart previously required reading the prompt and the response by
 // hand.
-func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) (float64, []string) {
+func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence) (float64, []string) {
 	contract := prompt.ScoringContract
+	toolSucceeded := ev.ToolSucceeded
 	score := 0.4
 	var reasons []string
 
@@ -319,7 +274,14 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 			score -= 0.2
 			reasons = append(reasons, "promised a tool call, made none")
 		} else {
-			reasons = append(reasons, "no tool call: ledger silent, phrase did not match")
+			// State what the LEDGER recorded rather than the two-signal compound the
+			// reader has to decode. "ledger silent, phrase did not match" left the
+			// question a rationale exists to answer, whether a tool ran at all, to be
+			// reconstructed from the response text: a row read "no tool call" for an
+			// answer listing real workspace filenames, and telling a model that never
+			// tried from a ledger that missed the call meant recognizing the filenames
+			// by hand. ToolAttempted is recorded and answers it outright.
+			reasons = append(reasons, toolLedgerFinding(ev))
 		}
 	case ToolExpectationContraindicated:
 		if containsAny(lower, []string{

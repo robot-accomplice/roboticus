@@ -228,7 +228,7 @@ func (rq *RouteQueries) TurnMessages(ctx context.Context, turnID string) (*sql.R
 // TurnToolCalls returns tool calls for a turn.
 func (rq *RouteQueries) TurnToolCalls(ctx context.Context, turnID string) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, tool_name, arguments_json, output, status, duration_ms, created_at
+		`SELECT id, tool_name, input, output, status, duration_ms, created_at
 		 FROM tool_calls WHERE turn_id = ? ORDER BY created_at ASC`, turnID)
 }
 

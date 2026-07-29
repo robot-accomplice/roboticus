@@ -41,7 +41,7 @@ type exerciseActivity struct {
 	frame     int
 	completed int
 	total     int
-	started   time.Time
+	waitSince time.Time
 	stop      chan struct{}
 	done      chan struct{}
 }
@@ -57,12 +57,12 @@ var activeExerciseActivity *exerciseActivity
 // free of animation frames.
 func startExerciseActivity(w io.Writer, total int) *exerciseActivity {
 	a := &exerciseActivity{
-		w:       w,
-		tty:     core.IsTerminalWriter(w),
-		total:   total,
-		started: time.Now(),
-		stop:    make(chan struct{}),
-		done:    make(chan struct{}),
+		w:         w,
+		tty:       core.IsTerminalWriter(w),
+		total:     total,
+		waitSince: time.Now(),
+		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 	activeExerciseActivity = a
 	if !a.tty {
@@ -103,6 +103,7 @@ func (a *exerciseActivity) WithRowWrite(fn func()) {
 	a.erase()
 	fn()
 	a.completed++
+	a.waitSince = time.Now()
 	a.draw()
 }
 
@@ -127,10 +128,11 @@ func (a *exerciseActivity) Stop() {
 // draw writes the waiting line. Caller holds the mutex.
 func (a *exerciseActivity) draw() {
 	frame := core.SpinnerFrames[a.frame%len(core.SpinnerFrames)]
-	// Elapsed is the useful number while waiting: it is what tells an operator
-	// whether a slow model is progressing or wedged.
-	elapsed := time.Since(a.started).Round(time.Second)
-	line := fmt.Sprintf("%s%c  %d/%d scored, %s elapsed, waiting on the model...",
+	// Time waiting on THIS response, reset at every completed row. Run-total
+	// elapsed grows whether or not the current call is making progress, so it
+	// cannot answer the question the line exists for: is this one wedged.
+	elapsed := time.Since(a.waitSince).Round(time.Second)
+	line := fmt.Sprintf("%s%c  %d/%d scored, waiting %s on the model...",
 		benchmarkFieldIndent, frame, a.completed, a.total, elapsed)
 	// A failed write to the terminal is not worth surfacing: this line is
 	// cosmetic, and reporting it would interrupt the run it exists to narrate.

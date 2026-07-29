@@ -88,8 +88,8 @@ func TestScoringRationale_NamesTheMechanismNotJustTheVerdict(t *testing.T) {
 // beside the reason that actually mattered.
 func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
 	const score = 0.80
-	heavy := weakDimensions(scoredDimension{"unstructured response", legacyStructureWeight, score})
-	light := weakDimensions(scoredDimension{"unstructured response", contractStructureWeight, score})
+	heavy := weakDimensions(0, scoredDimension{"unstructured response", legacyStructureWeight, score})
+	light := weakDimensions(0, scoredDimension{"unstructured response", contractStructureWeight, score})
 
 	if len(heavy) == 0 {
 		t.Fatalf("a %.2f dimension at weight %.2f costs %.3f and must be named",
@@ -104,10 +104,30 @@ func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
 	// The number is the deduction, not the dimension's mark. A bare "0.20" beside
 	// "off-intent response" reads as the points lost while being the score out of 1,
 	// which is a different quantity: at 30% weight that dimension cost 0.24.
-	off := weakDimensions(scoredDimension{"off-intent response", legacyRelevanceWeight, 0.20})
+	dim := scoredDimension{"off-intent response", legacyRelevanceWeight, 0.20}
+	off := weakDimensions(1, dim)
 	if len(off) != 1 || !strings.Contains(off[0], "(-0.24)") {
 		t.Fatalf("weak dimension = %v; must report the points lost off the final score "+
 			"(-0.24), not the dimension's own mark (0.20)", off)
+	}
+
+	// Alone, the cost is dead weight: the row already shows its score and its grade,
+	// so a single deduction adds no information and spends words to say it.
+	if solo := weakDimensions(0, dim); len(solo) != 1 || strings.Contains(solo[0], "-0.24") {
+		t.Fatalf("sole reason = %v; with nothing to rank against, the cost repeats what the "+
+			"row's own score already says", solo)
+	}
+}
+
+// Multiple reasons are ordered by what they cost, so the one worth arguing with
+// reads first rather than being buried behind a rounding-error deduction.
+func TestWeakDimensions_OrderedByCost(t *testing.T) {
+	got := weakDimensions(0,
+		scoredDimension{"unstructured response", legacyStructureWeight, 0.60},
+		scoredDimension{"insufficient prose", legacyLengthWeight, 0.02},
+	)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "insufficient prose") {
+		t.Fatalf("reasons = %v; the costliest deduction must lead", got)
 	}
 }
 
