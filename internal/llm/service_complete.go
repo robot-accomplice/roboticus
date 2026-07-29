@@ -4,6 +4,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"roboticus/internal/core"
 	"time"
@@ -373,6 +374,17 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			log.Debug().Err(lastErr).Msg("measured LLM provider failed")
 			return nil, lastErr
 		}
+		// A CANCELLED caller is not a failed provider. Shutdown, Ctrl-C and a finished
+		// benchmark run all cancel in-flight requests, and reporting that as "all LLM
+		// providers failed" is wrong twice over: no provider failed, and the line lands at
+		// ERROR on the operator's console at exactly the moment a run is printing its
+		// results. It also recorded a TERMINAL INFERENCE FAILURE, which puts shutdown noise
+		// into the recorded state that later analysis counts as real failures. Diagnosing
+		// from recorded state only works while the record means what it says.
+		if callerCancelled(lastErr) {
+			log.Debug().Err(lastErr).Msg("inference abandoned: caller cancelled")
+			return nil, lastErr
+		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
 		recordTerminalInferenceFailureCaller(ctx, lastErr)
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
@@ -447,4 +459,18 @@ func providerModelHasReasonCode(pm providerModel, targets []RouteTarget, code st
 		}
 	}
 	return false
+}
+
+// callerCancelled reports whether an inference attempt ended because the CALLER went away rather
+// than because a provider failed.
+//
+// It is a named function so the classification is testable on its own: driving the whole attempt
+// loop to reach one branch needs a router, an observation recorder and a live transport, and a
+// test that heavy tends to be written once and then not extended when the rule changes.
+//
+// Deadline expiry is deliberately NOT included. A call that ran out of time genuinely failed to
+// produce an answer, and the operator wants that loud; only an explicit cancellation means nobody
+// is waiting for the result any more.
+func callerCancelled(err error) bool {
+	return errors.Is(err, context.Canceled)
 }
