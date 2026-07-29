@@ -230,6 +230,12 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		runStatus := "completed"
 		runNotes := ""
+		// Say so before the wait. Building the runtime starts the bundled chat host when
+		// nothing is serving, and a cold start provisions a GGUF and loads several gigabytes
+		// of weights: minutes of silence that reads as a hang.
+		if _, enabled := llm.EffectiveChatHost(&cfg); enabled {
+			printBenchmarkStartingLocalHost(cmd.OutOrStdout())
+		}
 		runtime, err := daemon.NewBenchmarkRuntime(cmd.Context(), &cfg, store)
 		if err != nil {
 			runStatus = "failed"

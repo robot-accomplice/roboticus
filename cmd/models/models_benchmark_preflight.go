@@ -108,3 +108,12 @@ func stdinIsTerminal() bool {
 	}
 	return info.Mode()&os.ModeCharDevice != 0
 }
+
+// printBenchmarkStartingLocalHost announces the local chat host start.
+//
+// The wait is real work, not slack: a cold start provisions the GGUF and loads several gigabytes
+// of weights, which is minutes during which nothing else prints. Announcing it is the difference
+// between a run that looks wedged and one that is doing what it said.
+func printBenchmarkStartingLocalHost(out io.Writer) {
+	_, _ = fmt.Fprintf(out, "\n  Local chat host: starting (a cold start provisions the model and loads weights; this can take several minutes).\n")
+}

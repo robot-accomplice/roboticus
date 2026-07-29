@@ -1,6 +1,11 @@
 package daemon
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"roboticus/internal/core"
@@ -127,4 +132,68 @@ func findProvider(providers []llm.Provider, name string) (llm.Provider, bool) {
 		}
 	}
 	return llm.Provider{}, false
+}
+
+// A benchmark must not require the daemon in order to measure a local model.
+//
+// THE DEFECT THIS PINS. Local models moved behind a sidecar the daemon owns, and the benchmark
+// runtime only ever PROBED for it. With the daemon stopped, the probe failed, the bundled provider
+// was pruned, and `models exercise` could not measure a local model at all. The advice it logged,
+// start the daemon, contradicts the documented practice the preflight itself prints: a daemon
+// running during a benchmark adds host and writer contention that skews the measurement. The
+// operator was told to choose between measuring a local model and measuring it cleanly.
+//
+// ensureBenchmarkChatSidecar closes that by starting the host itself. This test covers the two
+// decisions it makes WITHOUT starting a process: it must not start one when the host is disabled
+// by config, and it must not start a second one when something is already serving the port, which
+// would race two processes onto the same loopback port.
+func TestEnsureBenchmarkChatSidecar_DoesNotStartWhatItShouldNotOwn(t *testing.T) {
+	t.Run("disabled by config", func(t *testing.T) {
+		cfg := core.DefaultConfig()
+		cfg.Models.LocalChatHost.Enable = false
+		stop, started := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		if started {
+			t.Fatal("the bundled chat host is disabled, so nothing must be started for it")
+		}
+		stop() // always safe
+	})
+
+	t.Run("nil config", func(t *testing.T) {
+		stop, started := ensureBenchmarkChatSidecar(context.Background(), nil)
+		if started {
+			t.Fatal("no config means no host to start")
+		}
+		stop()
+	})
+
+	t.Run("already serving is adopted, not duplicated", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+		port := srv.Listener.Addr().(*net.TCPAddr).Port
+		t.Setenv(llm.EnvChatSidecarPort, strconv.Itoa(port))
+
+		cfg := core.DefaultConfig()
+		cfg.Models.LocalChatHost.Enable = true
+		stop, started := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		if started {
+			t.Fatal("something is already serving the sidecar port; starting a second process " +
+				"would race two llama-servers onto one loopback port")
+		}
+		stop()
+	})
+}
+
+// The stop function must never be nil, on any path. A runtime that has to nil-check its own
+// teardown grows a leak the first time a caller forgets.
+func TestEnsureBenchmarkChatSidecar_StopIsAlwaysCallable(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.LocalChatHost.Enable = false
+	stop, _ := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+	if stop == nil {
+		t.Fatal("stop must be callable even when nothing was started")
+	}
+	stop()
+	stop() // idempotent: Close may run after an error path already tore down
 }

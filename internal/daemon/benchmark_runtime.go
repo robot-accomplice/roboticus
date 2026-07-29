@@ -34,6 +34,9 @@ type BenchmarkRuntime struct {
 	bgWorker *core.BackgroundWorker
 	errBus   *core.ErrorBus
 	cancel   context.CancelFunc
+	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
+	// serving, so a runtime never stops a sidecar it does not own.
+	stopSidecar func()
 }
 
 func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
@@ -47,6 +50,11 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	if store == nil {
 		return nil, fmt.Errorf("benchmark runtime: store is required")
 	}
+
+	// Start the bundled chat host if nothing is serving, BEFORE the provider list is built:
+	// the prune below probes reachability, and a benchmark that silently drops the local
+	// provider measures a different set of models than the operator asked for.
+	stopSidecar, startedSidecar := ensureBenchmarkChatSidecar(ctx, cfg)
 
 	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
 		return bundledChatSidecarReachable(ctx)
@@ -65,6 +73,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, errBus)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, err
 	}
 	llmSvc.SeedStartup(ctx, store)
@@ -108,12 +117,14 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	loadedSkills, err := skillInv.Reload(ctx)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: skill inventory reload: %w", err)
 	}
 
 	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
 	}
 	pipe := newBenchmarkPipeline(benchmarkPipelineParams{
@@ -134,13 +145,17 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		errBus:        errBus,
 	})
 
-	return &BenchmarkRuntime{
+	rt := &BenchmarkRuntime{
 		Pipeline: pipe,
 		Store:    store,
 		bgWorker: bgWorker,
 		errBus:   errBus,
 		cancel:   cancel,
-	}, nil
+	}
+	if startedSidecar {
+		rt.stopSidecar = stopSidecar
+	}
+	return rt, nil
 }
 
 func (r *BenchmarkRuntime) Close() {
@@ -155,6 +170,11 @@ func (r *BenchmarkRuntime) Close() {
 	}
 	if r.errBus != nil {
 		r.errBus.Drain(3 * time.Second)
+	}
+	// Last: the sidecar outlives the pipeline that was using it, so it is stopped only after
+	// in-flight work has drained.
+	if r.stopSidecar != nil {
+		r.stopSidecar()
 	}
 }
 
