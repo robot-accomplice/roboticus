@@ -137,6 +137,33 @@ var chatModelCatalog = []ChatModel{
 //     requires an explicit operator license decision, not just a quality verdict.
 var chatModelEvalCandidates = []ChatModel{
 	{
+		// Added 2026-07-29 to close a MEASURED gap, not a suspected one. On the 35-prompt
+		// matrix the local Qwen2.5-3B primary WINS conversation (96%) and memory recall (91%)
+		// outright, beating every cloud model exercised, and loses coding: the CODING oracle
+		// reported "no top-level Upper matching the func Upper(string) string contract" on a
+		// trivial row and failures climbed with complexity. That is a primary with one gap, and
+		// nothing in the catalog was coding-tuned to route the gap to.
+		//
+		// Same family as the incumbent primary deliberately: identical chat template and
+		// tool-calling behaviour, so the sidecar's chat-template validation gate has nothing new
+		// to qualify. 4.68 GB of weights, 96 bytes off Qwen2.5-7B-Instruct, which is a known-
+		// affordable footprint on this class of host. The 14B Coder would code better and is not
+		// worth it: 14B on Metal here is measured slow with memory as the root cause.
+		//
+		// It is an EVAL CANDIDATE rather than a catalog entry because "is it actually better at
+		// code" is a question for the harness, not for a hardware tier. Exercise it and see.
+		ID:          "qwen2.5-coder-7b",
+		Label:       "Qwen2.5 Coder 7B Instruct (Apache-2.0)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+			Revision: "1f629da0c8bed16b9e50cee91c70693650e66c35",
+			File:     "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+			SHA256:   "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+			Size:     4683074336,
+		},
+	},
+	{
 		// Validated (2026-07-07, M4-base + LittleLamb) as the capability/speed sweet spot for
 		// local tool-use: 3/3 correct multi-step tool turns that complete, where the 7B is too
 		// slow (deadline) and the 1.5B too weak (0/3). NOT in chatModelCatalog because the Qwen
