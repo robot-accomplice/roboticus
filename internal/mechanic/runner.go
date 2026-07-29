@@ -36,7 +36,7 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 			done = opts.Progress(d.Name(), i+1, len(domains))
 		}
 		apply := shouldApply(d.Tier(), opts)
-		domainReport, _ := repairDomain(ctx, d, apply, opts.Selection)
+		domainReport, _ := repairDomain(ctx, d, apply, opts.Selection, opts.Inputs)
 		if done != nil {
 			done()
 		}
@@ -52,8 +52,15 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 // wholesale-apply domain) goes through the plain Repair path unchanged. The
 // tier-safety decision stays upstream in shouldApply — this only routes an
 // already-authorized apply to the selective variant.
-func repairDomain(ctx context.Context, d DomainRepairer, apply bool, sel Selection) (DomainReport, error) {
+func repairDomain(ctx context.Context, d DomainRepairer, apply bool, sel Selection, inputs map[string]ActionInputs) (DomainReport, error) {
 	if apply {
+		// A domain that asks the operator questions is preferred over the plain
+		// selective path: routing it to RepairSelected would drop the answers it
+		// declared Action.Inputs to collect, and it would apply with the question
+		// unanswered rather than not at all.
+		if pr, ok := d.(parameterisedRepairer); ok {
+			return pr.RepairSelectedWithInputs(ctx, sel, inputs)
+		}
 		if sr, ok := d.(selectiveRepairer); ok {
 			return sr.RepairSelected(ctx, sel)
 		}

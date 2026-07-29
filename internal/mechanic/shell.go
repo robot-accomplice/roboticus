@@ -68,7 +68,38 @@ type Action struct {
 	// bare "needs your action". Empty for actions the mechanic applies or proposes
 	// to apply itself.
 	Remediation string `json:"remediation,omitempty"`
+
+	// Inputs are values the operator must supply before this action can be applied.
+	//
+	// Most proposals are fully determined at propose time: the mechanic knows the
+	// file to delete or the plugin to prune, and the operator only says yes or no.
+	// Some are not. Banning a model that is currently the primary requires naming
+	// its replacement, and no amount of detection can settle that. Without a way to
+	// declare the missing value, such a proposal has to fall back to an empty Key
+	// and a Remediation telling the operator to go and do it themselves, which is
+	// exactly the dead-end the charter forbids.
+	//
+	// Empty for the ordinary yes/no proposal.
+	Inputs []ActionInput `json:"inputs,omitempty"`
 }
+
+// ActionInput is one value an operator must provide for a parameterised apply.
+type ActionInput struct {
+	// Name keys the value in ActionInputs.
+	Name string `json:"name"`
+	// Prompt is the question put to the operator, in their language rather than
+	// the field's: it is what the CLI asks and what the modal labels.
+	Prompt string `json:"prompt"`
+	// Options constrains the answer when the valid set is knowable. A modal renders
+	// it as a picker and the CLI as a numbered choice; empty means free text.
+	// Offering the set is what keeps the operator from having to know the exact
+	// spelling of a model route to answer a question about it.
+	Options []string `json:"options,omitempty"`
+}
+
+// ActionInputs carries the operator's answers for one action, keyed by
+// ActionInput.Name.
+type ActionInputs map[string]string
 
 // Selection is the operator's per-item apply decision, keyed by Action.Key. A nil
 // Selection means "apply every proposed item" — auto-apply domains and any caller
@@ -145,6 +176,17 @@ type DomainRepairer interface {
 // operator's accept/decline is all-or-nothing for that domain.
 type selectiveRepairer interface {
 	RepairSelected(ctx context.Context, sel Selection) (DomainReport, error)
+}
+
+// parameterisedRepairer is the optional capability for a domain whose apply needs
+// operator-supplied values, declared per action via Action.Inputs.
+//
+// Additive, and deliberately a separate interface rather than a wider Selection:
+// every existing domain and caller keeps working untouched, and only a domain that
+// genuinely asks a question has to implement it. The runner prefers this over
+// RepairSelected when a domain implements it.
+type parameterisedRepairer interface {
+	RepairSelectedWithInputs(ctx context.Context, sel Selection, inputs map[string]ActionInputs) (DomainReport, error)
 }
 
 // MechanicReport is the single unified report aggregating every domain that ran.
@@ -258,4 +300,8 @@ type Options struct {
 	// every confirmed domain (wholesale). It has no effect on the propose pass or on
 	// domains that do not implement selectiveRepairer.
 	Selection Selection
+	// Inputs carries the operator's answers to Action.Inputs, keyed by Action.Key
+	// and then by input name. Only a parameterisedRepairer reads it; every other
+	// domain ignores it entirely.
+	Inputs map[string]ActionInputs
 }
