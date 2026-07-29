@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -352,3 +353,59 @@ func llmIntentClassForSession(session *Session) string {
 		return ""
 	}
 }
+
+// toolSchemaFloorTokens is the smallest input budget left after reserving for tool schemas. A
+// pathological tool set must not drive the budget to zero: that would strip the system prompt and
+// memory and send the model a request made entirely of tool definitions, which is a worse failure
+// than the overflow this reserve exists to prevent. Hitting the floor means the turn is carrying
+// more tool schema than it can afford, which is the tool-search path's problem to solve, not the
+// budgeter's to hide.
+const toolSchemaFloorTokens = 1024
+
+// budgetAfterToolSchemas is the input budget with the tool schemas' cost taken out.
+//
+// THE DEFECT THIS CLOSES: the budget counted MESSAGES only (sumMessageTokens), while tool schemas
+// ride on the request's separate Tools field and are serialized into the prompt by the provider.
+// They were therefore invisible to the budget by construction. A MEMORY_RECALL turn against a
+// 16384-token sidecar budgeted 12288 for messages, added the schema JSON on top, and the provider
+// rejected the assembled 16700-token request outright: "exceeds the available context size". The
+// turn produced nothing, and no amount of trimming HISTORY could have prevented it, because
+// history was never the part that overflowed.
+//
+// Reserving is the honest fix. Everything that reaches the model has to be counted by whatever
+// decides how much fits, or the decision is about a different request than the one that is sent.
+func (cb *ContextBuilder) budgetAfterToolSchemas() int {
+	budget := cb.config.effectiveBudget()
+	reserve := cb.toolSchemaTokens()
+	if reserve <= 0 {
+		return budget
+	}
+	if remaining := budget - reserve; remaining >= toolSchemaFloorTokens {
+		return remaining
+	}
+	// The floor is a floor, never a raise: a caller that deliberately budgeted less than the
+	// floor (a tight tier, a test) must not have its budget INCREASED by a reserve whose whole
+	// purpose is to take space away.
+	return min(budget, toolSchemaFloorTokens)
+}
+
+// toolSchemaTokens estimates what the attached tool definitions cost once serialized. It measures
+// the JSON actually sent rather than the name and description alone, because a tool's parameter
+// schema is usually the larger half and is exactly what a name-only estimate would miss.
+func (cb *ContextBuilder) toolSchemaTokens() int {
+	if len(cb.toolDefs) == 0 {
+		return 0
+	}
+	raw, err := json.Marshal(cb.toolDefs)
+	if err != nil {
+		// Unmarshalable defs are not a reason to under-reserve: fall back to a per-tool
+		// estimate rather than reserving nothing and re-opening the overflow.
+		return len(cb.toolDefs) * fallbackTokensPerToolSchema
+	}
+	return llm.EstimateTokens(string(raw))
+}
+
+// fallbackTokensPerToolSchema is the per-tool reserve used only when the definitions cannot be
+// marshaled. It is deliberately generous: under-reserving reproduces the overflow, over-reserving
+// costs some history.
+const fallbackTokensPerToolSchema = 200

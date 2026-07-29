@@ -119,7 +119,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 // memory index, ambient notes, tool defs, tool catalog) and resolves the
 // trailing overlay, returning the seeded build state with budget accounting.
 func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay []string) *buildState {
-	st := &buildState{budget: cb.config.effectiveBudget()}
+	st := &buildState{budget: cb.budgetAfterToolSchemas()}
 
 	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
 	// ceiling so deep history is trimmed (uncached prefill dominates local latency). Only
