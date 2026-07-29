@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 )
@@ -87,7 +88,7 @@ func TestConfigureFileLoggerWritesToFile(t *testing.T) {
 	dir := t.TempDir()
 	logFile := filepath.Join(dir, "sub", DaemonLogFileName) // sub/ must be created
 
-	if err := ConfigureFileLogger(logFile, LogFormatJSON); err != nil {
+	if err := ConfigureFileLogger(logFile, LogFormatJSON, 7); err != nil {
 		t.Fatalf("ConfigureFileLogger returned error: %v", err)
 	}
 	t.Cleanup(func() { ConfigureLogger(nil, LogFormatJSON) }) // close the file so Windows TempDir cleanup can delete it
@@ -95,7 +96,10 @@ func TestConfigureFileLoggerWritesToFile(t *testing.T) {
 
 	LogCtx(context.Background()).Error().Str("k", "v").Msg("measured LLM provider failed")
 
-	data, err := os.ReadFile(logFile)
+	// One file per day: the caller supplies the path whose DIRECTORY is used, and
+	// the sink writes today's dated file inside it.
+	dated := filepath.Join(filepath.Dir(logFile), DaemonLogFileNameFor(time.Now()))
+	data, err := os.ReadFile(dated)
 	if err != nil {
 		t.Fatalf("log file was not written: %v", err)
 	}
@@ -121,7 +125,7 @@ func TestConfigureFileLoggerFallsBackOnOpenError(t *testing.T) {
 	}
 	logFile := filepath.Join(notADir, "logs", DaemonLogFileName)
 
-	err := ConfigureFileLogger(logFile, LogFormatJSON)
+	err := ConfigureFileLogger(logFile, LogFormatJSON, 7)
 	if err == nil {
 		t.Fatal("expected an error when the log file cannot be opened, got nil (silent log loss)")
 	}

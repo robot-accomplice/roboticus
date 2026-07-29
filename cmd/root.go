@@ -335,7 +335,11 @@ func initLogger() {
 	// and they run quiet (level=error) anyway.
 	if shouldRouteLogsToFile() {
 		logFile := core.ResolveDaemonLogFilePath(viper.GetString("server.log_dir"))
-		if err := core.ConfigureFileLogger(logFile, format); err != nil {
+		maxDays := viper.GetInt("server.log_max_days")
+		if maxDays <= 0 {
+			maxDays = core.DefaultConfig().Server.LogMaxDays
+		}
+		if err := core.ConfigureFileLogger(logFile, format, maxDays); err != nil {
 			// Fail loud, don't lose logs: ConfigureFileLogger already fell
 			// back to stderr. Tell the operator once, on stderr, why.
 			fmt.Fprintf(os.Stderr, "warning: could not open log file (%v); logging to stderr instead\n", err)

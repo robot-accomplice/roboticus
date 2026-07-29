@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -45,10 +44,12 @@ const (
 // dashboard LogRingBuffer is created later in boot) without losing the original
 // file/console output.
 var (
-	logOut         io.Writer = os.Stderr
-	logFormat      string
-	logSink        io.Writer
-	currentLogFile *os.File
+	logOut    io.Writer = os.Stderr
+	logFormat string
+	logSink   io.Writer
+	// currentLogWriter is the rotating file sink, held so reconfiguring the logger
+	// closes the file it owns instead of leaking the descriptor.
+	currentLogWriter *dailyLogWriter
 )
 
 // ConfigureLogger installs the canonical roboticus logger as the global logger.
@@ -61,9 +62,9 @@ func ConfigureLogger(out io.Writer, format string) {
 	if out == nil {
 		out = os.Stderr
 	}
-	if currentLogFile != nil && out != io.Writer(currentLogFile) {
-		_ = currentLogFile.Close()
-		currentLogFile = nil
+	if currentLogWriter != nil && out != io.Writer(currentLogWriter) {
+		_ = currentLogWriter.Close()
+		currentLogWriter = nil
 	}
 	logOut = out
 	logFormat = format
@@ -122,23 +123,23 @@ func ResolveDaemonLogFilePath(logDir string) string {
 // format selection as ConfigureLogger is honored for the file (LogFormatJSON
 // emits structured JSON; anything else emits the console format).
 //
+// Output goes to ONE FILE PER DAY, and maxDays is both the retention window and
+// the resulting file count. A single ever-growing file made a search return
+// five-week-old lines with nothing marking them stale.
+//
 // Fail-loud: if the directory or file cannot be created/opened, the logger is
 // left pointing at stderr (via ConfigureLogger) so logs are never silently
 // lost, and the open error is returned for the caller to surface as a single
 // clear warning.
-func ConfigureFileLogger(logFilePath, format string) error {
+func ConfigureFileLogger(logFilePath, format string, maxDays int) error {
 	dir := filepath.Dir(logFilePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		ConfigureLogger(nil, format)
-		return fmt.Errorf("create log dir %s: %w", dir, err)
-	}
-	f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	w, err := newDailyLogWriter(dir, maxDays, time.Now())
 	if err != nil {
 		ConfigureLogger(nil, format)
-		return fmt.Errorf("open log file %s: %w", logFilePath, err)
+		return err
 	}
-	ConfigureLogger(f, format)
-	currentLogFile = f
+	ConfigureLogger(w, format)
+	currentLogWriter = w
 	return nil
 }
 

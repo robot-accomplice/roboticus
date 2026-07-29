@@ -1212,6 +1212,17 @@
       "workstreamId": "mechanic-universal-coverage",
       "dependsOn": [],
       "summary": "models.routing.mode was a validated enum that never reached the Router: the daemon copied six routing fields into RouterConfig and dropped Mode, so `mode = \"primary\"` was dead config and scoring chose the model regardless. Wiring it exposed the harder question, which the operator settled: a pin outranks every SCORING input (cost, latency, tier, metascore) because naming a model is intent rather than a hint, but it must not outrank a policy ban or a capability. A ban is the operator's own recorded judgement with a reason code; tool incapability makes the request a guaranteed 400 that assessTargetsForRequest already refuses for unpinned models. Both bypasses were measured before being fixed, not inferred. The pin is now matched against the ELIGIBLE target set, so an unusable pin falls through to the next eligible route and the turn still completes. core.Config.PinBanConflicts() is the single detection every surface will consume (startup alert, mechanic actions, and the pin/ban modals), reporting rather than rejecting because both settings are deliberate operator acts and only the operator can know which is stale; it carries the recorded human_reason so an alert can say WHY the ban exists rather than stating a bare contradiction. It covers fallbacks and the local_chat_host GGUF pin, not just models.primary, and treats benchmark_only as banning live routing alongside disabled. The consuming surfaces are NOT yet built."
+    },
+    {
+      "id": "daemon-log-daily-rotation",
+      "title": "The daemon log rotates daily and retention actually runs",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "server.log_max_days was defined, defaulted to 7 and documented in the config schema while being read by NOTHING: ConfigureFileLogger opened a single roboticus.log with O_APPEND and never rotated or pruned. Prod accumulated 2026-06-19 through 2026-07-29, 40 days in one 20MB file, so a search returned five-week-old lines with nothing marking them stale. That is what made retired bundled-local boot lines read as current during a live investigation and cost it a wrong first hypothesis; the string had not been emitted since 2026-07-03. Output is now one file per day (roboticus.YYYY-MM-DD.log, the convention already present in the log dir), rolling over on the first write after midnight so no supervising goroutine is needed, and maxDays is both the retention window and the resulting file count. Retention only removes files matching its own dated pattern, so the legacy undated roboticus.log and foreign files like launchd.err.log are never touched: a retention setting must not delete operator data it did not create. maxDays <= 0 disables pruning rather than erasing everything, because 'keep zero days' is never what an unset value means. A clock seam makes rollover testable without waiting for midnight. All four tests mutation-verified."
     }
   ],
   "features": [
