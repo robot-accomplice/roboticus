@@ -236,11 +236,18 @@ type scoredDimension struct {
 // weakDimensions names only the dimensions that materially cost the row. Reporting
 // every dimension unconditionally buried the one that mattered in the ones that
 // did not.
+//
+// The number is POINTS LOST off the final score, not the raw dimension score. A
+// bare 0.20 beside "off-intent response" reads as the deduction while actually
+// being the dimension's mark out of 1, which is a different quantity and a
+// misleading one: that dimension cost 0.24. Reported this way the deductions sum
+// to the gap between the row's score and a perfect one.
 func weakDimensions(dims ...scoredDimension) []string {
 	var weak []string
 	for _, d := range dims {
-		if d.weight*(1-d.score) >= materialDeduction {
-			weak = append(weak, fmt.Sprintf("%s (%.2f)", d.label, d.score))
+		lost := d.weight * (1 - d.score)
+		if lost >= materialDeduction {
+			weak = append(weak, fmt.Sprintf("%s (-%.2f)", d.label, lost))
 		}
 	}
 	return weak

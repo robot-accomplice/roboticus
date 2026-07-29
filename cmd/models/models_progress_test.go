@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"strings"
 	"testing"
 
@@ -380,12 +381,14 @@ func TestFormatExerciseFailureReason_ShowsRubricReasonsForNonCoding(t *testing.T
 	}
 }
 
-// A top-grade row carries no rationale.
+// Only a clean A carries no rationale.
 //
-// The column exists to point at the rows worth arguing with. Explaining an A
+// The column exists to point at the rows worth arguing with, and explaining an A
 // alongside every other row buries the deductions that are the reason to read the
-// table at all, and it costs a wrapped continuation line per row for nothing.
-func TestFormatExerciseRationale_SilentOnATopGrade(t *testing.T) {
+// table at all. An A- is NOT that case: the minus means the row lost points, and
+// why it lost them is precisely what the column is for. Suppressing on the whole
+// A band would hide the deduction on every row in the 90-95 range.
+func TestFormatExerciseRationale_SilentOnlyOnACleanA(t *testing.T) {
 	o := llm.PromptOutcome{
 		Quality:          0.97,
 		GradingReasons:   []string{"tool credited on phrasing, ledger silent"},
@@ -395,9 +398,12 @@ func TestFormatExerciseRationale_SilentOnATopGrade(t *testing.T) {
 		t.Fatalf("rationale = %q for an A row; a row that lost no points has nothing to explain", got)
 	}
 
-	o.Quality = 0.82
-	if got := formatExerciseRationale(o); got == "" {
-		t.Fatal("a sub-A row lost points and must say why")
+	for _, q := range []float64{0.92, 0.82} {
+		o.Quality = q
+		if got := formatExerciseRationale(o); got == "" {
+			t.Fatalf("quality %.2f (%s) lost points and must say why", q,
+				modelbench.QualitativeGradeFromFraction(q))
+		}
 	}
 }
 

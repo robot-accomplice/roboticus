@@ -100,6 +100,15 @@ func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
 			"the deduction that did cost the row: %v", score, contractStructureWeight,
 			contractStructureWeight*(1-score), light)
 	}
+
+	// The number is the deduction, not the dimension's mark. A bare "0.20" beside
+	// "off-intent response" reads as the points lost while being the score out of 1,
+	// which is a different quantity: at 30% weight that dimension cost 0.24.
+	off := weakDimensions(scoredDimension{"off-intent response", legacyRelevanceWeight, 0.20})
+	if len(off) != 1 || !strings.Contains(off[0], "(-0.24)") {
+		t.Fatalf("weak dimension = %v; must report the points lost off the final score "+
+			"(-0.24), not the dimension's own mark (0.20)", off)
+	}
 }
 
 // A genuine ledger-confirmed tool call must be distinguishable from one merely

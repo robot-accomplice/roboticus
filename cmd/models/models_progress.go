@@ -470,11 +470,13 @@ func formatBenchmarkSeconds(ms int64) string {
 // Order matters: the coding benchmark's machine-derived summary is the most
 // specific account available, then the rubric's per-expectation reasons, and only
 // if the grader recorded nothing at all does the response preview stand in.
-// formatExerciseRationale renders WHY a row scored below full marks. A top grade
+// formatExerciseRationale renders WHY a row scored below full marks. A clean A
 // needs no explanation, so it gets none: the column exists to point at the rows
 // worth arguing with, and a rationale beside every A is noise that hides them.
+// An A- keeps its rationale, since the minus IS a deduction and the reason for it
+// is exactly what the column is for.
 func formatExerciseRationale(o llm.PromptOutcome) string {
-	if strings.HasPrefix(modelbench.QualitativeGradeFromFraction(o.Quality), modelbench.QualitativeGradeA) {
+	if modelbench.QualitativeGradeFromFraction(o.Quality) == modelbench.QualitativeGradeA {
 		return ""
 	}
 	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {
