@@ -227,3 +227,52 @@ func TestScoringRationale_ASubPerfectRowAlwaysStatesSomething(t *testing.T) {
 			"spread of sub-threshold losses", score)
 	}
 }
+
+// A capped row states that it was capped.
+//
+// THE DEFECT THIS PINS, from a real row. TOOL_USE:C2 rendered
+//
+//	0.49  F  tool credited on phrasing, ledger silent
+//
+// The listed reason is a caveat about how tool credit was granted. It is not what produced 0.49:
+// that came from the confabulation guard, because a tool was attempted, it FAILED, and the model
+// answered confidently anyway. Every cap was a bare minFloat, and several return from the scorer
+// immediately, so the ceiling that overrode the grade never reached the rationale and the score
+// was attributed to the wrong cause.
+//
+// A cap is the most important thing to say about a row that has one: it is not one deduction among
+// several, it is a ceiling that discarded the rest of the arithmetic.
+func TestScoringRationale_ACappedRowSaysItWasCapped(t *testing.T) {
+	prompt := ExercisePrompt{
+		Intent:          IntentToolUse,
+		Complexity:      ComplexityModerate,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	// The observed shape: a tool ran, it did not succeed, and the answer states a confident
+	// result anyway. Phrase matching grants tool credit; the confabulation guard caps it.
+	score, _, reasons := ScoreExerciseResponseWithReasons(prompt,
+		"The workspace contains 3 sessions, found in the command output.",
+		ResponseEvidence{ToolAttempted: true, ToolSucceeded: false})
+
+	joined := strings.Join(reasons, "; ")
+	if !strings.Contains(joined, "capped") {
+		t.Fatalf("score %.2f was capped and the rationale never says so: %q. The reader attributes "+
+			"the number to the deductions listed, which did not produce it", score, joined)
+	}
+	if !strings.Contains(joined, "FAILED") {
+		t.Fatalf("the cap is stated but not its cause: %q. 'capped' without the reason is the "+
+			"same dead end as a bare number", joined)
+	}
+}
+
+// A ceiling above the score is not a finding. Reporting caps that did not bite would bury the one
+// that did, which is the noise this whole column exists to remove.
+func TestScoringRationale_AnUnbitingCapIsSilent(t *testing.T) {
+	var reasons []string
+	if got := capScore(0.30, 0.49, &reasons, "capped: should not appear"); got != 0.30 {
+		t.Fatalf("capScore lowered a score already under the ceiling: %.2f", got)
+	}
+	if len(reasons) != 0 {
+		t.Fatalf("a cap that did not bite was reported anyway: %v", reasons)
+	}
+}

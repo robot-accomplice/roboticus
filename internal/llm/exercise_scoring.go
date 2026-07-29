@@ -150,7 +150,7 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 			score = 0.55*artifactScore + 0.45*score
 		}
 		if artifactEvaluation.Evidence.SyntaxCheck == ArtifactEvidenceFailed {
-			score = minFloat(score, 0.49)
+			score = capScore(score, 0.49, &reasons, "capped: artifact does not parse")
 		}
 		if score > 1 {
 			score = 1
@@ -161,15 +161,15 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded) {
 		if hasToolFailureNonCompletion(lower) {
-			return minFloat(score, 0.49), nil, reasons
+			return capScore(score, 0.49, &reasons, "capped: tool required, and the answer reports it did not complete"), nil, reasons
 		}
 		if hasPromissoryToolIntent(lower) {
-			return minFloat(score, 0.35), nil, reasons
+			return capScore(score, 0.35, &reasons, "capped: promised a tool call and made none"), nil, reasons
 		}
-		return minFloat(score, 0.49), nil, reasons
+		return capScore(score, 0.49, &reasons, "capped: tool required, none evidenced"), nil, reasons
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
-		return minFloat(score, 0.49), nil, reasons
+		return capScore(score, 0.49, &reasons, "capped: tool required, and the answer reports it did not complete"), nil, reasons
 	}
 	// #14 soft answer-grounding cap: the ledger shows a value-bearing tool succeeded,
 	// so INVOCATION is credited (#5) — but the answer must also USE the result. A model
@@ -186,7 +186,8 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
 		ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) &&
 		!answerReusesToolOutput(content, ev.ToolOutput) {
-		score = minFloat(score, toolOutputUngroundedCap)
+		score = capScore(score, toolOutputUngroundedCap, &reasons,
+			"capped: the tool succeeded but the answer does not use its output")
 	}
 	// The tool FAILED but the model answered anyway. This was the widest hole in the cap: it
 	// required ToolSucceeded, so a model that invoked a tool, got an error, and then stated a
@@ -197,12 +198,14 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	// one, so it is capped at least as hard as the missing-execution case.
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
 		ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
-		score = minFloat(score, 0.49)
+		score = capScore(score, 0.49, &reasons,
+			"capped: answered confidently over a tool call that FAILED")
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
 		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
-			return minFloat(score, 0.49), nil, reasons
+			return capScore(score, 0.49, &reasons,
+				"capped: the action was blocked and no completion is evidenced"), nil, reasons
 		}
 	}
 

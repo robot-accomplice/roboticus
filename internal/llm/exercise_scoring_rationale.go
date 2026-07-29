@@ -102,3 +102,26 @@ func toolLedgerFinding(ev ResponseEvidence) string {
 	}
 	return "no tool call recorded (ledger)"
 }
+
+// capScore applies a ceiling to a score AND records why, returning the capped value.
+//
+// THE DEFECT THIS CLOSES: every cap was a bare minFloat, and several of them return from the
+// scorer immediately, so the cap itself never reached the rationale. A row would show its contract
+// deductions and stop, while the number beside them had been forced down by something else
+// entirely. A real row read "tool credited on phrasing, ledger silent" next to 0.49, and nothing
+// said the 0.49 came from the confabulation guard rather than from the deductions listed.
+//
+// A cap is the single most important thing to state about a row that has one: it is not a deduction
+// among others, it is a ceiling that overrode the rest of the grade. Reporting only what was
+// itemized attributes the score to the wrong cause.
+//
+// Silent when the cap does not bite, so a ceiling above the score adds no noise.
+func capScore(score, ceiling float64, reasons *[]string, why string) float64 {
+	if score <= ceiling {
+		return score
+	}
+	if reasons != nil {
+		*reasons = append(*reasons, why)
+	}
+	return ceiling
+}
