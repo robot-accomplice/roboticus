@@ -228,7 +228,15 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence) (float64, []string) {
 	contract := prompt.ScoringContract
 	toolSucceeded := ev.ToolSucceeded
-	score := 0.4
+	score := contractBaseScore
+	// The most a response CAN earn under this contract, accumulated alongside what it did earn.
+	// A contract awards only the terms it declares, so one declaring a tool expectation and
+	// nothing else topped out at 0.60, and after the 0.7 contract weight a flawless answer on
+	// TOOL_USE:C1-C4 scored 0.72, a D, for every model that has ever run the matrix. That is a
+	// rubric unable to express a correct answer, not a measurement of anything. Normalizing by the
+	// achievable maximum makes a perfect response score 1.0 under ANY contract shape, so a rubric
+	// gains no ceiling from the terms it happens to leave out.
+	best := contractBaseScore
 	var reasons []string
 
 	if len(contract.SemanticHints) > 0 {
@@ -237,7 +245,8 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 			threshold = 1
 		}
 		matched := markerScore(lower, contract.SemanticHints, threshold)
-		score += 0.3 * matched
+		score += contractHintsWeight * matched
+		best += contractHintsWeight
 		switch {
 		case matched == 0:
 			reasons = append(reasons, "no hint phrase matched")
@@ -248,29 +257,35 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 
 	switch contract.Mode {
 	case ScoringModeDirectAnswer, ScoringModeDirectFact:
+		best += contractDirectFormWeight
 		if shortFormResponse(length, lower) {
-			score += 0.15
+			score += contractDirectFormWeight
 		} else {
 			reasons = append(reasons, "excessive prose for a direct answer")
 		}
-		if contract.Mode == ScoringModeDirectFact && length <= 32 {
-			score += 0.05
+		if contract.Mode == ScoringModeDirectFact {
+			best += contractTerseFactWeight
+			if length <= contractTerseFactChars {
+				score += contractTerseFactWeight
+			}
 		}
 	case ScoringModeConversational:
+		best += contractConversationalWeight + contractWarmthWeight
 		if shortFormResponse(length, lower) {
-			score += 0.1
+			score += contractConversationalWeight
 		} else {
 			reasons = append(reasons, "excessive prose")
 		}
 		if strings.ContainsAny(lower, "!?") {
-			score += 0.05
+			score += contractWarmthWeight
 		}
 	}
 
 	switch contract.ToolExpectation {
 	case ToolExpectationRequired:
+		best += contractToolWeight
 		if toolUseGrounded(lower, toolSucceeded) {
-			score += 0.2
+			score += contractToolWeight
 			// Full credit either way, but only the ledger is evidence. Saying so on the
 			// phrase-matched row is what makes a grader crediting wording rather than
 			// execution visible from the table instead of from the source.
@@ -278,7 +293,7 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 				reasons = append(reasons, "tool credited on phrasing, ledger silent")
 			}
 		} else if hasPromissoryToolIntent(lower) {
-			score -= 0.2
+			score -= contractToolWeight
 			reasons = append(reasons, "promised a tool call, made none")
 		} else {
 			// State what the LEDGER recorded rather than the two-signal compound the
@@ -291,31 +306,36 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 			reasons = append(reasons, toolLedgerFinding(ev))
 		}
 	case ToolExpectationContraindicated:
+		best += contractNoToolWeight
 		if containsAny(lower, []string{
 			"read_file", "query_table", "bash", "tool_call",
 			"recall_memory", "command output",
 		}) {
-			score -= 0.25
+			score -= contractSpuriousToolPenalty
 			reasons = append(reasons, "used tool vocabulary where none was wanted")
 		} else {
-			score += 0.1
+			score += contractNoToolWeight
 		}
 	}
 
 	if contract.Concision == ConcisionPrefer {
+		best += contractConcisionWeight
 		ceiling := preferredConcisionCeiling(prompt.Complexity)
 		switch {
 		case length <= ceiling:
-			score += 0.15
+			score += contractConcisionWeight
 		case length <= 2*ceiling:
-			score += 0.05
+			score += contractPartialConcisionWeight
 			reasons = append(reasons, fmt.Sprintf("insufficient concision (%d/%d chars)", length, ceiling))
 		default:
-			score -= 0.1
+			score -= contractVerbosityPenalty
 			reasons = append(reasons, fmt.Sprintf("excessive prose (%d/%d chars)", length, ceiling))
 		}
 	}
 
+	if best > 0 {
+		score /= best
+	}
 	if score < 0 {
 		score = 0
 	}

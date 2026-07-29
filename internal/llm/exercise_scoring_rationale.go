@@ -26,6 +26,26 @@ const (
 	legacyStructureWeight = 0.3
 )
 
+// Contract term weights. Every term a contract DECLARES adds its weight to both what a response
+// can earn and what it could have earned, so the rubric normalizes to 1.0 whatever subset of terms
+// a prompt happens to declare. Naming them keeps the two accumulators reading from one source: a
+// weight changed in the earn path but not the maximum silently reintroduces a ceiling.
+const (
+	contractBaseScore              = 0.4
+	contractHintsWeight            = 0.3
+	contractDirectFormWeight       = 0.15
+	contractTerseFactWeight        = 0.05
+	contractTerseFactChars         = 32
+	contractConversationalWeight   = 0.1
+	contractWarmthWeight           = 0.05
+	contractToolWeight             = 0.2
+	contractNoToolWeight           = 0.1
+	contractSpuriousToolPenalty    = 0.25
+	contractConcisionWeight        = 0.15
+	contractPartialConcisionWeight = 0.05
+	contractVerbosityPenalty       = 0.1
+)
+
 // materialDeduction is how much of the final score a dimension must cost before
 // it is worth naming. Thresholding on POINTS LOST rather than on the raw
 // dimension score is what keeps one rule honest across both scoring paths: the

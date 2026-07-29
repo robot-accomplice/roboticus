@@ -154,3 +154,51 @@ func TestScoringRationale_DistinguishesLedgerFromInference(t *testing.T) {
 		t.Fatalf("tool credit granted on wording alone did not say the ledger was silent: %v", inferred)
 	}
 }
+
+// A rubric must be able to express a correct answer, whatever terms it declares.
+//
+// THE DEFECT, measured across the whole matrix: a contract awards only the terms it declares, and
+// TOOL_USE:C1-C4 declare ToolExpectation and nothing else. Their maximum was 0.4 base + 0.2 tool =
+// 0.60, and after the 0.7 contract weight a FLAWLESS tool-using answer scored 0.72, a D. Every
+// model that has ever run the matrix was capped at D on four of the five TOOL_USE rows, and the
+// observed 0.56/0.61/0.68/0.64 all sat under that cap. Nothing in the output said so, because a
+// ceiling looks exactly like a model doing badly.
+//
+// The guard is over the REAL matrix rather than a constructed contract, because the defect was
+// never in the scorer's arithmetic. It was in which terms a prompt happened to declare, so only a
+// check over the actual prompts can catch the next prompt that declares few.
+func TestScoringContract_EveryRowCanReachATopGrade(t *testing.T) {
+	for _, ep := range ExerciseMatrix {
+		if !hasExplicitScoringContract(ep.ScoringContract) {
+			continue
+		}
+		perfect, _ := perfectContractScore(ep)
+		row := contractWeight*perfect + contractRelevanceWeight + contractStructureWeight
+		if row < 0.95 {
+			t.Errorf("%s:C%d caps at %.2f, so no model can score better than %s no matter how well "+
+				"it answers; the rubric cannot express a correct response",
+				ep.Intent, int(ep.Complexity), row, "that grade")
+		}
+	}
+}
+
+// perfectContractScore returns what a response satisfying every declared term earns, exercising the
+// real scorer rather than a re-derivation of it.
+func perfectContractScore(ep ExercisePrompt) (float64, []string) {
+	c := ep.ScoringContract
+	body := "yes"
+	if len(c.SemanticHints) > 0 {
+		for _, h := range c.SemanticHints {
+			body += " " + h
+		}
+	}
+	if c.Mode == ScoringModeConversational {
+		body += "!"
+	}
+	ev := ResponseEvidence{}
+	if c.ToolExpectation == ToolExpectationRequired {
+		ev.ToolSucceeded = true
+		ev.ToolAttempted = true
+	}
+	return scorePromptContractWithReasons(ep, body, len(body), ev)
+}
