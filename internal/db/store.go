@@ -402,6 +402,12 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 		return core.WrapError(core.ErrDatabase, "failed to begin transaction", err)
 	}
 	defer finish()
+	// The safety net belongs here, not in beginWriteTx: this is the scope that owns
+	// the transaction end to end, so a panic in fn cannot leave it open. Rollback
+	// after a successful Commit is a no-op (ErrTxDone), so the happy path is
+	// unaffected. Registered after finish() so it runs BEFORE the writer gate is
+	// released, keeping the whole BEGIN..END hold inside the accounted window.
+	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		_ = tx.Rollback()
 		return err

@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -193,5 +195,68 @@ func TestWriterGate_NoDeadlockUnderLoad(t *testing.T) {
 	defer g.mu.Unlock()
 	if g.critical != 0 {
 		t.Errorf("critical in-flight count = %d after all writers released, want 0", g.critical)
+	}
+}
+
+// InTx must be able to USE the transaction it was handed, and its writes must
+// survive the commit.
+//
+// Encodes WHY: beginWriteTx hands the transaction to its caller, so it must not
+// own the transaction's end. When a `defer tx.Rollback()` was added inside
+// beginWriteTx, the deferred call fired as soon as beginWriteTx RETURNED -- before
+// InTx had written anything -- and every statement then failed with "sql:
+// transaction has already been committed or rolled back". That took down the whole
+// exercise-persistence path. A finish func that also committed compounded it: on
+// the error path it re-committed a transaction InTx had deliberately rolled back.
+func TestInTx_TransactionStaysUsableAndCommits(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	if err := store.InTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `CREATE TABLE writer_gate_probe (id TEXT PRIMARY KEY)`)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO writer_gate_probe (id) VALUES ('a')`)
+		return err
+	}); err != nil {
+		t.Fatalf("InTx failed; the caller could not use the transaction it was given: %v", err)
+	}
+
+	var n int
+	if err := store.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM writer_gate_probe`).Scan(&n); err != nil {
+		t.Fatalf("probe table unreadable after commit: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("committed row count = %d, want 1; the transaction did not durably commit", n)
+	}
+}
+
+// A failed InTx body must leave NOTHING behind. Encodes WHY: an unconditional
+// Commit in the shared finish func would commit the very transaction InTx rolled
+// back, turning a reported failure into silent bad data.
+func TestInTx_FailedBodyCommitsNothing(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	if _, err := store.writeDB.ExecContext(ctx, `CREATE TABLE rollback_probe (id TEXT PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("body failed")
+	if err := store.InTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rollback_probe (id) VALUES ('a')`); err != nil {
+			return err
+		}
+		return wantErr
+	}); !errors.Is(err, wantErr) {
+		t.Fatalf("InTx error = %v, want the body's error", err)
+	}
+
+	var n int
+	if err := store.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM rollback_probe`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("rolled-back row count = %d, want 0; a failed transaction was committed anyway", n)
 	}
 }
