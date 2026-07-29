@@ -106,8 +106,50 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	} else {
 		bootDetail("fallbacks", "none")
 	}
+	reportPinBanConflicts(cfg)
 	log.Info().Str("primary", cfg.Models.Primary).Int("providers", len(providers)).Msg("[startup 4/12] LLM service ready")
 	return llmSvc, nil
+}
+
+// emitBootAdvisory is the seam over bootAdvisory. The real one writes straight to
+// stderr with theme escapes, which a test cannot read back, so the advisory this
+// phase exists to produce would otherwise be unverifiable.
+var emitBootAdvisory = bootAdvisory
+
+// reportPinBanConflicts surfaces every model this config both routes to and bans.
+//
+// It reports beside the route it contradicts rather than failing the boot: both
+// the pin and the ban are deliberate operator acts carrying recorded reasons, so
+// the daemon cannot know which is stale, and refusing to start would punish the
+// operator for a contradiction only they can resolve. Routing already survives
+// this by falling through to the next eligible model, which is precisely why it
+// must be announced: a silent fallthrough means the operator keeps believing the
+// pinned model is serving their turns.
+func reportPinBanConflicts(cfg *core.Config) {
+	if cfg == nil {
+		return
+	}
+	for _, c := range cfg.PinBanConflicts() {
+		detail := fmt.Sprintf("%s is set as %s but is banned by policy (%s); routing will fall through to the next eligible model",
+			c.Model, c.Role, c.State)
+		if c.Reason != "" {
+			// The operator's own recorded reason is what makes the conflict
+			// answerable instead of a bare contradiction they must go and look up.
+			detail += " -- recorded reason: " + c.Reason
+		}
+		conflict := c
+		// bootAdvisory, NOT log.Warn: this phase runs inside core.SuppressLogging,
+		// so a direct log.Warn here writes into a disabled logger and reaches nobody
+		// (the #392 defect). The advisory prints now and re-logs once logging is live.
+		emitBootAdvisory(detail, func() {
+			log.Warn().
+				Str("model", conflict.Model).
+				Str("role", conflict.Role).
+				Str("state", conflict.State).
+				Str("reason", conflict.Reason).
+				Msg("configuration conflict: a routed model is banned by policy; routing falls through to the next eligible model")
+		})
+	}
 }
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
