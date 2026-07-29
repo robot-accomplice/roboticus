@@ -361,3 +361,33 @@ func TestFormatExerciseFailureReason_FallsBackWhenNoReasonRecorded(t *testing.T)
 		t.Fatal("a row with no recorded grading reason rendered nothing at all")
 	}
 }
+
+// A non-CODING failure must show the rubric's reasons, not the model's prose.
+//
+// Encodes WHY this case specifically: a TOOL_USE row scored 0.49 for asking which
+// README was meant, and the row showed a fragment of that question. Nothing said
+// the deduction was a missing tool call rather than a bad answer, so telling a
+// model failure from a benchmark failure meant reading the prompt by hand.
+func TestFormatExerciseFailureReason_ShowsRubricReasonsForNonCoding(t *testing.T) {
+	o := llm.PromptOutcome{
+		Content:        "Which README? There could be several in the workspace.",
+		GradingReasons: []string{"tool expected, none made (+0.00 of a possible +0.20)", "concise: 54 chars within 200 (+0.15)"},
+	}
+	got := formatExerciseFailureReason(o)
+	if !strings.Contains(got, "tool expected, none made") {
+		t.Fatalf("failure reason = %q; the rubric's own account must win over response prose", got)
+	}
+}
+
+// The coding benchmark's machine-derived summary outranks the generic rubric
+// reasons, being the more specific account of the same failure.
+func TestFormatExerciseFailureReason_CodingSummaryOutranksRubric(t *testing.T) {
+	o := llm.PromptOutcome{
+		Content:          "here is some prose",
+		GradingReasons:   []string{"semantic hints 0% of 1 required (+0.00)"},
+		ArtifactEvidence: &llm.CodingArtifactEvidence{QualitativeSummary: "no code artifact found in the response"},
+	}
+	if got := formatExerciseFailureReason(o); got != "no code artifact found in the response" {
+		t.Fatalf("failure reason = %q; the machine-derived coding summary is the more specific account", got)
+	}
+}

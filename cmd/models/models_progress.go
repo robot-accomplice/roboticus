@@ -465,13 +465,15 @@ func formatBenchmarkSeconds(ms int64) string {
 // sentence fragment. That is the difference between an operator seeing "the model
 // wrote no fenced block" and squinting at prose trying to infer it.
 //
-// Falls back to the response preview when the grader recorded no reason, which is
-// currently every non-CODING intent: those rows score through the rubric in
-// exercise_scoring.go, which now computes its reasons but does not yet carry them
-// out to the row.
+// Order matters: the coding benchmark's machine-derived summary is the most
+// specific account available, then the rubric's per-expectation reasons, and only
+// if the grader recorded nothing at all does the response preview stand in.
 func formatExerciseFailureReason(o llm.PromptOutcome) string {
 	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {
 		return o.ArtifactEvidence.QualitativeSummary
+	}
+	if len(o.GradingReasons) > 0 {
+		return strings.Join(o.GradingReasons, "; ")
 	}
 	return formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
 }

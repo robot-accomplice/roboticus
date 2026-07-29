@@ -163,6 +163,11 @@ type PromptOutcome struct {
 	ModelStateStart  *modelstate.Snapshot
 	ModelStateEnd    *modelstate.Snapshot
 	ArtifactEvidence *CodingArtifactEvidence
+	// GradingReasons is the rubric's own account of the score: which expectation
+	// was met, which was missed, and what each was worth. A row shows this instead
+	// of the model's prose when it fails, because the question a failure raises is
+	// why it failed, and 80 truncated characters of response never answered it.
+	GradingReasons []string
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call

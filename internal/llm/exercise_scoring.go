@@ -44,9 +44,23 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 // regression). Non-coding scoring is unchanged — it reads the chat only, which
 // is where conversation/relevance actually live.
 func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence) {
+	score, evidence, _ := ScoreExerciseResponseWithReasons(prompt, content, ev)
+	return score, evidence
+}
+
+// ScoreExerciseResponseWithReasons is the scorer proper, returning the rubric's
+// own account of the score alongside it.
+//
+// A bare number cannot distinguish a model that answered badly from a benchmark
+// that asked badly, and both happen. Without the reasons, explaining a failed row
+// meant reading the prompt and the response by hand: a TOOL_USE row scored 0.49
+// for asking which README was meant, and nothing on the row said the deduction was
+// a missing tool call rather than a bad answer.
+func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence, []string) {
 	if content == "" && ev.WrittenArtifact == "" {
-		return 0.0, nil
+		return 0.0, nil, []string{"empty response and no written artifact"}
 	}
+	var reasons []string
 
 	lower := strings.ToLower(content)
 	length := len(content)
@@ -60,7 +74,8 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
-		contractScore := scorePromptContract(prompt, lower, length, ev.ToolSucceeded)
+		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev.ToolSucceeded)
+		reasons = append(reasons, contractReasons...)
 		score = 0.7*contractScore + 0.15*relevanceScore + 0.15*structureScore
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract.
@@ -83,7 +98,10 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
 			res := RunCodingBenchmark(asn, codingContent, exerciseCodingSeed(prompt))
 			ev := res.Evidence
-			return res.Score, &ev
+			if ev.QualitativeSummary != "" {
+				reasons = append(reasons, ev.QualitativeSummary)
+			}
+			return res.Score, &ev, reasons
 		}
 	}
 
@@ -102,20 +120,20 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 			score = 1
 		}
 		evidence := artifactEvaluation.Evidence
-		return score, &evidence
+		return score, &evidence, reasons
 	}
 
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded) {
 		if hasToolFailureNonCompletion(lower) {
-			return minFloat(score, 0.49), nil
+			return minFloat(score, 0.49), nil, reasons
 		}
 		if hasPromissoryToolIntent(lower) {
-			return minFloat(score, 0.35), nil
+			return minFloat(score, 0.35), nil, reasons
 		}
-		return minFloat(score, 0.49), nil
+		return minFloat(score, 0.49), nil, reasons
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
-		return minFloat(score, 0.49), nil
+		return minFloat(score, 0.49), nil, reasons
 	}
 	// #14 soft answer-grounding cap: the ledger shows a value-bearing tool succeeded,
 	// so INVOCATION is credited (#5) — but the answer must also USE the result. A model
@@ -148,7 +166,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
 		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
-			return minFloat(score, 0.49), nil
+			return minFloat(score, 0.49), nil, reasons
 		}
 	}
 
@@ -170,7 +188,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 		}
 	}
 
-	return score, nil
+	return score, nil, reasons
 }
 
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
