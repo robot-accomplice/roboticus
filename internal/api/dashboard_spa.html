@@ -8360,6 +8360,20 @@
       // Per-use-case recommendation: for each intent class, the highest-grade measured
       // model on that axis. Derived from real axis grades, never invented.
       function gradeRank(g) { if (!g) return -1; var ord = { A: 4, B: 3, C: 2, D: 1, F: 0 }; return (ord[String(g).charAt(0)] != null ? ord[String(g).charAt(0)] : 0) + (String(g).indexOf('+') >= 0 ? 0.3 : String(g).indexOf('-') >= 0 ? -0.3 : 0); }
+      // The local recommendation is DERIVED, never a literal. It used to read
+      // a hardcoded retired placeholder rather than a model: it could not be
+      // attributed, compared, or acted on, and it stayed wrong no matter which
+      // weights were actually pinned.
+      function bestLocal() {
+        var best = null, bestR = -1;
+        measured.forEach(function(m) {
+          if (!m || typeof m.model !== 'string') { return; }
+          if (m.model.indexOf('bundled-llama.cpp/') !== 0 && m.model.indexOf('ollama/') !== 0) { return; }
+          var r = gradeRank(m.grade);
+          if (r > bestR) { bestR = r; best = m; }
+        });
+        return best;
+      }
       function bestFor(intent) {
         var best = null, bestR = -1;
         measured.forEach(function(m) {
@@ -8380,7 +8394,13 @@
       var anyRunning = (c.running || []).some(function(r) { return r && r.status === 'running'; });
       var recCard = '<div class="card" style="padding:18px"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Recommended per use case</div>'
         + useRow('Coding', 'CODING') + useRow('Tool use', 'TOOL_USE') + useRow('Conversation', 'CONVERSATION')
-        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-llama.cpp/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
+        + (function() {
+            var bl = bestLocal();
+            var val = bl
+              ? '<span style="font-family:var(--font-mono);font-size:0.74rem">' + esc(bl.model) + '</span> ' + self._gradeChip(bl.grade)
+              : '<span style="color:var(--outline);font-size:0.74rem">no local model measured yet</span>';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="display:flex;align-items:center;gap:7px">' + val + '</span></div>';
+          })() + '</div>';
       var refreshCard = '<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:9px;justify-content:center"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase">Refresh evidence</div>'
         + '<p style="font-size:0.8rem;color:var(--muted);margin:0">Exercise the routing-chain models through the real pipeline to regenerate measured grades. Host-disruptive and inference-costly: it runs in the background and grades update when each finishes.</p>'
         + '<button class="btn" id="models-exercise-all" style="align-self:flex-start;margin-top:4px;font-size:0.64rem;letter-spacing:0.08em;text-transform:uppercase"' + (anyRunning ? ' disabled' : '') + '>' + (anyRunning ? '<span class="mini-spin"></span> Exercising…' : 'Run exercise') + '</button></div>';
@@ -8395,22 +8415,28 @@
           var total = run.total || 0, done = run.done || 0;
           var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
           var lbl = total > 0 ? ('exercising… ' + done + '/' + total) : 'starting…';
-          action = '<div style="min-width:140px">'
+          action = '<div style="flex:1;min-width:180px">'
             + '<div style="font-size:0.62rem;color:var(--accent);margin-bottom:3px;display:flex;align-items:center;gap:5px"><span class="mini-spin"></span>' + lbl + '</div>'
             + '<div style="height:5px;background:var(--surface-2);border-radius:3px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent);transition:width 0.3s ease"></div></div></div>';
         } else if (run && run.status === 'failed') {
-          action = '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;max-width:220px">'
+          action = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1">'
             + statusBadgeHTML('error', '✕ exercise failed')
-            + '<span style="font-size:0.6rem;color:var(--muted);text-align:right;word-break:break-word" title="' + esc(run.error || '') + '">' + esc((run.error || '').slice(0, 80)) + '</span>'
+            + '<span style="font-size:0.6rem;color:var(--muted);word-break:break-word;flex:1;min-width:140px" title="' + esc(run.error || '') + '">' + esc((run.error || '').slice(0, 160)) + '</span>'
             + '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Retry</button></div>';
         } else {
           action = '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
         }
+        // The action (progress bar, retry block, or Exercise button) gets its OWN
+        // row beneath the metrics. Inlined beside overall/quality/evidence/latency
+        // it crowded them on every card and squeezed a running model's progress bar
+        // and a failed model's error text into whatever space was left over.
+        var actionRow = '<div style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + action + '</div>';
         if (!m) {
           return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
             + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
             + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + esc(name) + '</span>'
-            + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--outline)"><span>not measured yet</span>' + action + '</span></div></div>';
+            + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--outline)"><span>not measured yet</span></span></div>'
+            + actionRow + '</div>';
         }
         var axisChips = (m.axes || []).map(function(a) {
           return '<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' ' + self._gradeChip(a.grade) + '</span>';
@@ -8423,8 +8449,8 @@
           + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
           + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
           + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + self._fmtDuration(m.avg_latency_ms) + '</b></span>'
-          + action
           + '</span></div>'
+          + actionRow
           + (axisChips ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
           + '</div>';
       }
