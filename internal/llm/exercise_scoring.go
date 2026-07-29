@@ -95,14 +95,6 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
 		reasons = append(reasons, contractReasons...)
 		score = contractScore
-		if len(reasons) == 0 && score < contractFullMarks {
-			// Every point a contract row loses comes from a declared term, and each of those
-			// emits a reason, so this should be unreachable. It exists because "no grading
-			// rationale recorded" appearing on a scored row is the one output this column
-			// must never produce, and a silent scorer is exactly what it was built to end.
-			reasons = append(reasons, fmt.Sprintf("contract rubric %.0f%% (-%.2f)",
-				score*100, 1-score))
-		}
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract. It grades 22
 		// of the 35 matrix rows, so leaving it silent would leave most of the table
@@ -115,6 +107,16 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 			scoredDimension{"off-intent response", legacyRelevanceWeight, relevanceScore},
 			scoredDimension{"unstructured response", legacyStructureWeight, structureScore},
 		)...)
+	}
+
+	// A scored row that lost points must always say something. Both paths report only
+	// deductions above the reporting floor, so a row can shed several small amounts and reach
+	// here with nothing itemized: a real 0.93 row printed "no grading rationale recorded",
+	// which reads as a defect in the scorer rather than what it is, a spread of losses too
+	// small to name individually. That string is reserved for a genuine scorer gap, so this
+	// closes the only honest way to reach it.
+	if len(reasons) == 0 && score < contractFullMarks {
+		reasons = append(reasons, fmt.Sprintf("below full marks (-%.2f), no single deduction above the reporting floor", 1-score))
 	}
 
 	// EXECUTION-GROUNDED coding benchmark: when the contract names a coding

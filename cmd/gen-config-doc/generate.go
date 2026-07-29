@@ -68,6 +68,19 @@ func symbolizePath(s string) string {
 	return s
 }
 
+// maxRenderedListEntries bounds a rendered list default. Real config lists are short (3 to 8);
+// past this the manifest would bloat and a reader would skim rather than read it.
+const maxRenderedListEntries = 12
+
+// formatListEntry renders one element of a list default, quoting strings so an enum of words reads
+// as values rather than prose.
+func formatListEntry(v reflect.Value) string {
+	if v.Kind() == reflect.String {
+		return fmt.Sprintf("%q", symbolizePath(v.String()))
+	}
+	return fmt.Sprintf("%v", v.Interface())
+}
+
 func formatDefault(v reflect.Value) string {
 	if !v.IsValid() {
 		return "`" + selfknowledge.NoDefaultRendering + "`"
@@ -86,11 +99,31 @@ func formatDefault(v reflect.Value) string {
 		return fmt.Sprintf("`%d`", v.Uint())
 	case reflect.Float32, reflect.Float64:
 		return fmt.Sprintf("`%g`", v.Float())
-	case reflect.Slice, reflect.Map:
+	case reflect.Slice:
 		if v.Len() == 0 {
 			return "`[]`"
 		}
-		return fmt.Sprintf("`%d entries`", v.Len())
+		// The real values, never a count. "3 entries" is a SUMMARY, and the grader states the
+		// default as an authoritative fact the answer must not contradict: a model that correctly
+		// enumerated agency.allowed_action_classes was failed for "contradicting" the string
+		// "3 entries", which is not a value and cannot be contradicted (#397). Beyond the cap the
+		// field renders as unauthored, because a TRUNCATED list stated as authoritative is the
+		// same defect wearing a longer coat.
+		if v.Len() > maxRenderedListEntries {
+			return "`" + selfknowledge.NoDefaultRendering + "`"
+		}
+		parts := make([]string, 0, v.Len())
+		for i := 0; i < v.Len(); i++ {
+			parts = append(parts, formatListEntry(v.Index(i)))
+		}
+		return "`[" + strings.Join(parts, ", ") + "]`"
+	case reflect.Map:
+		if v.Len() == 0 {
+			return "`[]`"
+		}
+		// Map ordering is not stable across runs, and an unstable default would make the release
+		// gate nondeterministic (#393). Unauthored is the honest rendering.
+		return "`" + selfknowledge.NoDefaultRendering + "`"
 	case reflect.Pointer:
 		if v.IsNil() {
 			return "`" + selfknowledge.NoDefaultRendering + "`"

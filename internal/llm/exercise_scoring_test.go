@@ -202,3 +202,28 @@ func perfectContractScore(ep ExercisePrompt) (float64, []string) {
 	}
 	return scorePromptContractWithReasons(ep, body, len(body), ev)
 }
+
+// A scored row that lost points always says something.
+//
+// Both scoring paths report only deductions above the reporting floor, so a row can shed several
+// small amounts and arrive with nothing itemized. A real INTROSPECTION:C0 row scored 0.93 and
+// printed "no grading rationale recorded", which reads as a defect in the scorer rather than what
+// it was: a spread of losses too small to name individually. That string is reserved for a genuine
+// scorer gap, and this closes the only honest way to reach it.
+func TestScoringRationale_ASubPerfectRowAlwaysStatesSomething(t *testing.T) {
+	// A legacy row (no contract) whose dimensions are each strong enough to fall under the
+	// reporting floor, but which together leave the row short of full marks.
+	prompt := ExercisePrompt{Intent: IntentIntrospection, Complexity: ComplexityTrivial}
+	score, _, reasons := ScoreExerciseResponseWithReasons(prompt,
+		"I can explain my own limitations: my context is bounded and I verify before I claim.",
+		ResponseEvidence{})
+
+	if score >= contractFullMarks {
+		t.Skipf("fixture scored %.2f, full marks, so there is nothing to explain", score)
+	}
+	if len(reasons) == 0 {
+		t.Fatalf("a row scoring %.2f reported no reason at all; the renderer then prints "+
+			"'no grading rationale recorded', which blames the scorer for what is really a "+
+			"spread of sub-threshold losses", score)
+	}
+}

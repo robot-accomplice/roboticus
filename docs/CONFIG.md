@@ -295,7 +295,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `watch_mode` | bool | `true` | n/a | Watches the skills dir for changes. | `config_subsystems.go:96` |
 | `script_timeout_seconds` | int | `30` | n/a | Per-script timeout. | `config_subsystems.go:98` |
 | `script_max_output_bytes` | int | `1048576` | n/a | Max script stdout captured. | `config_subsystems.go:100` |
-| `allowed_interpreters` | []string | `8 entries` | n/a | Allowed script interpreters (WIRED). | `config_subsystems.go:102` |
+| `allowed_interpreters` | []string | `["sh", "bash", "python3", "node", "ruby", "perl", "pwsh", "gosh"]` | n/a | Allowed script interpreters (WIRED). | `config_subsystems.go:102` |
 | `sandbox_env` | bool | `true` | n/a | Sandbox script environment. | `config_subsystems.go:104` |
 | `hot_reload` | bool | `true` | n/a | Hot-reload skills. | `config_subsystems.go:106` |
 | `script_max_memory_bytes` | int64 | `268435456` | n/a | Per-script memory cap; overrides sandbox mem ceiling for scripts. (`ScriptSandboxConfig`) | `config_subsystems.go:108` |
@@ -373,8 +373,8 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `cadence_minutes` | int | `360` | n/a | Agency loop cadence. | `agency_config.go:83` |
 | `max_concurrent_tasks` | int | `1` | n/a | Max concurrent agency tasks. | `agency_config.go:85` |
 | `cloud_token_daily_limit` | int | `0` | n/a | Daily cloud-token budget for agency. | `agency_config.go:87` |
-| `allowed_scopes` | []string | `3 entries` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:89` |
-| `allowed_action_classes` | []string | `3 entries` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:91` |
+| `allowed_scopes` | []string | `["scheduler", "tasks", "memory"]` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:89` |
+| `allowed_action_classes` | []string | `["observe", "summarize", "diagnose"]` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:91` |
 | `quiet_hours_start` | string | `unset` | n/a | Quiet-hours start. (with end) | `agency_config.go:93` |
 | `decision_cooldown_minutes` | int | `30` | n/a | Suppresses re-deciding the same candidate within this window, bounding audit bloat. | `agency_config.go:107` |
 | `max_candidate_attempts` | int | `5` | n/a | Park a candidate after N failed investigations. | `agency_config.go:109` |
@@ -781,7 +781,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 |---|---|---|---|---|---|
 | `top_k` | int | `3` | n/a | Maximum number of tools kept after ranking, regardless of token budget. Rust default: 15. Zero falls back to the default. | `config_types.go:15` |
 | `token_budget` | int | `4000` | n/a | Cumulative token cap for the selected tool set. Rust default: 4000. Zero falls back to the default. | `config_types.go:19` |
-| `always_include` | []string | `3 entries` | n/a | Names tools pinned into the selected set regardless of score. Rust pins a 12-item operational-tools list at runtime (see the Rust implementation). Go pins only names that exist in Go's registry — pinning a name that isn't registered is a silent no-op and hides the intent. Go's default list is the functional analogue: memory recall primitives plus operational introspection tools. Names beyond Rust's list that exist in Go (e.g. get_subagent_status) are included because they serve the same purpose Rust's pinned tools serve — keeping memory + subagent/skill reach reachable at every turn regardless of the query. Empty list disables pinning entirely; the default list is applied when this field is unset. | `config_types.go:35` |
+| `always_include` | []string | `["request_tools", "recall_memory", "get_tool_list"]` | n/a | Names tools pinned into the selected set regardless of score. Rust pins a 12-item operational-tools list at runtime (see the Rust implementation). Go pins only names that exist in Go's registry — pinning a name that isn't registered is a silent no-op and hides the intent. Go's default list is the functional analogue: memory recall primitives plus operational introspection tools. Names beyond Rust's list that exist in Go (e.g. get_subagent_status) are included because they serve the same purpose Rust's pinned tools serve — keeping memory + subagent/skill reach reachable at every turn regardless of the query. Empty list disables pinning entirely; the default list is applied when this field is unset. | `config_types.go:35` |
 
 ## `[web_tools]`: WebToolsConfig (`config_subsystems.go:278`)
 
