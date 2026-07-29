@@ -33,6 +33,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from typing import Dict, List, Optional
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +136,54 @@ SUITE: List[SoakRunner] = [
         env={},
     ),
 ]
+
+
+def resolve_instance_dir(instance: str) -> str:
+    """The instance whose config the local-primary runners actually route through."""
+    return os.path.expanduser(instance or os.environ.get(
+        "SOAK_SOURCE_ROOT", os.path.join(os.path.expanduser("~"), ".roboticus-dev")))
+
+
+def instance_model_identity(instance_dir: str) -> Dict[str, str]:
+    """Read the model identity the suite is about to measure.
+
+    A scorecard that records only pass/fail cannot be attributed to anything: the
+    same battery is green on a 30B MoE and on a 1.5B floor, and six months later
+    nothing says which one produced the numbers. The configured primary and the
+    pinned GGUF are what make a stored result comparable to the next one.
+    """
+    cfg_path = os.path.join(instance_dir, "roboticus.toml")
+    identity = {"instance_dir": instance_dir, "config_path": cfg_path}
+    try:
+        with open(cfg_path, "rb") as f:
+            cfg = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        # Recorded rather than raised: an unreadable config must not abort a soak,
+        # but a silently absent model identity is the defect this exists to end.
+        identity["error"] = f"could not read model identity: {exc}"
+        return identity
+    models = cfg.get("models", {}) or {}
+    identity["configured_primary"] = str(models.get("primary", "") or "")
+    identity["configured_fallbacks"] = ", ".join(models.get("fallbacks", []) or [])
+    gguf = (models.get("local_chat_host", {}) or {}).get("gguf", {}) or {}
+    identity["pinned_gguf"] = str(gguf.get("file", "") or "")
+    identity["pinned_gguf_sha256"] = str(gguf.get("sha256", "") or "")
+    return identity
+
+
+def runner_model_route(r: "SoakRunner") -> str:
+    """What THIS runner's row can honestly claim about its model.
+
+    An explicit SOAK_LOCAL_MODEL is the model, full stop. Everything else is
+    recorded as "instance-default" rather than being filled in from the configured
+    primary: several runners force the LOCAL route themselves (littlelamb needs a
+    local primary for the tool-decision path), so copying the primary in would
+    stamp deepseek onto rows that never touched it. A field that says
+    "instance-default" is honest and points at the suite-level identity; a field
+    that names the wrong model is worse than an empty one, because it will be
+    believed.
+    """
+    return r.env.get("SOAK_LOCAL_MODEL") or "instance-default"
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -260,6 +309,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.instance:
         base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
 
+    model_identity = instance_model_identity(resolve_instance_dir(args.instance))
+    print(f"model under test: {model_identity.get('configured_primary') or 'UNKNOWN'}"
+          f" (pinned gguf: {model_identity.get('pinned_gguf') or 'none'})", flush=True)
+
     results: List[Dict[str, object]] = []
     for i, r in enumerate(runners, 1):
         env = dict(base_env)
@@ -270,6 +323,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         log_path = os.path.join(report_dir, f"{r.name}.log")
         print(f"[{i}/{len(runners)}] {r.name}: running (serialized) -> {log_path}", flush=True)
         res = run_one(r, env, log_path)
+        # Stamp the route onto the runner's own row: a suite-level primary alone
+        # cannot distinguish a runner that overrode the route from one that did not.
+        res["model_route"] = runner_model_route(r)
         status = "PASS" if res["passed"] else f"FAIL (exit {res['exit_code']})"
         print(f"[{i}/{len(runners)}] {r.name}: {status} in {res['duration_s']}s", flush=True)
         results.append(res)
@@ -281,6 +337,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "passed": not failures,
         "failures": failures,
         "report_dir": report_dir,
+        "model_identity": model_identity,
     }
     scorecard_path = os.path.join(report_dir, "scorecard.json")
     with open(scorecard_path, "w") as f:
@@ -288,7 +345,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print("\n=== Release soak suite scorecard ===")
     for res in results:
-        print(f"  {res['name']:<18} {'PASS' if res['passed'] else 'FAIL':<5} {res['duration_s']}s  {res['log']}")
+        print(f"  {res['name']:<18} {'PASS' if res['passed'] else 'FAIL':<5} {res['duration_s']}s  "
+              f"{str(res.get('model_route', 'unknown')):<28} {res['log']}")
     if failures:
         print(f"\nSUITE FAILED -- unresolved: {', '.join(failures)}")
         print("Gate-on-resolution: each failure must be RCA'd to a recorded-state")
