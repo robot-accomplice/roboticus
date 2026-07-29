@@ -104,6 +104,10 @@ type ExercisePhaseTimings struct {
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
 	ResponseText string
+	// DecodeTokensPerSec is the generation rate the RUNTIME reported, zero when it did not.
+	// Carried rather than recomputed: only the runtime can separate prompt evaluation from
+	// generation, and a rate derived from total latency is a different quantity.
+	DecodeTokensPerSec float64
 	// WrittenArtifact is code the model delivered to disk via a file-writing
 	// tool this turn, recovered from the tool_calls ledger. The coding grader
 	// falls back to it when the chat response summarizes the work instead of
@@ -149,6 +153,10 @@ type PromptOutcome struct {
 	LatencyMs       int64
 	ModelLatencyMs  int64
 	PromptTimeoutMs int64
+	// DecodeTokensPerSec is the model's real GENERATION rate as reported by the runtime that
+	// produced the tokens, zero when unreported. This is what "tok/s" means everywhere else,
+	// and it is the number a model comparison needs.
+	DecodeTokensPerSec float64
 	// TokensPerSec is the measured EFFECTIVE throughput of this prompt: estimated output
 	// tokens produced per model-attributable wall-second (end-to-end, so it reflects what a
 	// user experiences on this host, not raw generation eval rate). 0 when there is no

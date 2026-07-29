@@ -241,6 +241,21 @@ type Response struct {
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
 	FinishReason     string     `json:"finish_reason"`
 	Usage            Usage      `json:"usage"`
+	// DecodeTokensPerSec is the model's real GENERATION rate, as reported by the runtime that
+	// produced the tokens. Zero when the provider does not report it.
+	//
+	// It exists because deriving it is not possible from the outside. Output tokens over total
+	// latency includes prompt evaluation, which for a short answer after a long prefill yields
+	// a number like 0.4 that is arithmetically true and, printed under a heading meaning decode
+	// speed, reads as the framework crippling the model. tok/s has one established meaning and
+	// only the runtime can measure it: llama.cpp reports prompt-eval and generation separately
+	// precisely because they are different quantities.
+	//
+	// Zero rather than a substituted estimate. A provider that does not report its decode rate
+	// leaves the question unanswered, and an unanswered question must not be filled in with a
+	// different measurement wearing the same name.
+	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
+
 	// Metadata set by the service — not from the provider wire format.
 	Provider  string `json:"-"` // provider name that produced this response
 	IsLocal   bool   `json:"-"` // whether the provider is local
