@@ -88,8 +88,9 @@ func TestScoringRationale_NamesTheMechanismNotJustTheVerdict(t *testing.T) {
 // beside the reason that actually mattered.
 func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
 	const score = 0.80
+	const lightWeight = 0.15
 	heavy := weakDimensions(0, scoredDimension{"unstructured response", legacyStructureWeight, score})
-	light := weakDimensions(0, scoredDimension{"unstructured response", contractStructureWeight, score})
+	light := weakDimensions(0, scoredDimension{"unstructured response", lightWeight, score})
 
 	if len(heavy) == 0 {
 		t.Fatalf("a %.2f dimension at weight %.2f costs %.3f and must be named",
@@ -97,8 +98,8 @@ func TestWeakDimensions_NamedByPointsLostNotRawScore(t *testing.T) {
 	}
 	if len(light) != 0 {
 		t.Fatalf("a %.2f dimension at weight %.2f costs only %.3f; naming it crowds out "+
-			"the deduction that did cost the row: %v", score, contractStructureWeight,
-			contractStructureWeight*(1-score), light)
+			"the deduction that did cost the row: %v", score, lightWeight,
+			lightWeight*(1-score), light)
 	}
 
 	// The number is the deduction, not the dimension's mark. A bare "0.20" beside
@@ -172,8 +173,7 @@ func TestScoringContract_EveryRowCanReachATopGrade(t *testing.T) {
 		if !hasExplicitScoringContract(ep.ScoringContract) {
 			continue
 		}
-		perfect, _ := perfectContractScore(ep)
-		row := contractWeight*perfect + contractRelevanceWeight + contractStructureWeight
+		row, _ := perfectContractScore(ep)
 		if row < 0.95 {
 			t.Errorf("%s:C%d caps at %.2f, so no model can score better than %s no matter how well "+
 				"it answers; the rubric cannot express a correct response",

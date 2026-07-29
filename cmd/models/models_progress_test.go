@@ -511,3 +511,29 @@ func TestWarnIfLedgerWasUnreadable_SummarizesOncePerRunWithCounts(t *testing.T) 
 		t.Fatalf("a run with no ledger fault printed %q", quiet)
 	}
 }
+
+// A row that failed BEFORE grading says what happened, not that the grader was silent.
+//
+// The rejected-response and empty-response paths never reach the scorer, so GradingReasons is
+// empty by construction. Reporting "no grading rationale recorded" there blamed the grader for a
+// row it never saw, and put a defect-shaped message on an ordinary transport failure. The string
+// is reserved for the case it was built for: a row that WAS scored, came in below top marks, and
+// still could not say why.
+func TestFormatExerciseRationale_UngradedRowNamesWhatHappened(t *testing.T) {
+	rejected := llm.PromptOutcome{OutcomeClass: llm.ExerciseOutcomeResponseRejected}
+	got := formatExerciseRationale(rejected)
+	if strings.Contains(got, "no grading rationale recorded") {
+		t.Fatalf("rationale = %q; the row was never graded, so this reads as a scorer defect "+
+			"on what is really a rejected response", got)
+	}
+	if !strings.Contains(got, "not graded") {
+		t.Fatalf("rationale = %q; must say the row was never scored", got)
+	}
+
+	// A row that WAS scored and still says nothing keeps the defect-shaped message.
+	scored := llm.PromptOutcome{OutcomeClass: llm.ExerciseOutcomeCleanPass, Quality: 0.6}
+	if got := formatExerciseRationale(scored); got != "no grading rationale recorded" {
+		t.Fatalf("rationale = %q; a scored sub-A row with no reasons is a real scorer gap "+
+			"and must still be called out", got)
+	}
+}

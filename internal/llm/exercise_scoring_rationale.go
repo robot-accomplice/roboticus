@@ -13,14 +13,13 @@ import (
 	"sort"
 )
 
-// Dimension weights for the two scoring paths. The rationale reads the same
-// constants the score is computed from, so a reweighting cannot leave the stated
-// reasons describing the old rubric.
-const (
-	contractWeight          = 0.7
-	contractRelevanceWeight = 0.15
-	contractStructureWeight = 0.15
+// Dimension weights for the LEGACY scoring path, the one used by prompts that declare no
+// contract. The rationale reads the same constants the score is computed from, so a reweighting
+// cannot leave the stated reasons describing the old rubric.
+// contractFullMarks is the score at or above which a contract row lost nothing worth stating.
+const contractFullMarks = 0.999
 
+const (
 	legacyLengthWeight    = 0.4
 	legacyRelevanceWeight = 0.3
 	legacyStructureWeight = 0.3

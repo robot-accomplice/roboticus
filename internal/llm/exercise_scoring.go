@@ -81,17 +81,28 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
+		// A contract declares what the prompt is testing, so it IS the rubric. The intent
+		// and structure heuristics predate contracts and, measured against 45 recorded
+		// contract-graded responses, are noise on top of one: relevance disagreed with a
+		// perfect contract score on 38 of them and structure on all 45. They are lexicons,
+		// so they score vocabulary rather than correctness. "It's 17:38 on Thursday, July
+		// 29, 2026, in a UTC+2 timezone." scored 0.20 relevance, "Hello!" 0.20, "4" 0.36,
+		// and every oracle-verified coding solution between 0.64 and 0.81 -- correct answers
+		// marked down for being terse and natural. Structure never awarded full marks to
+		// anything, which makes it a flat tax rather than a discriminator. Together they
+		// docked 30% of every contract row for word choice, which is what made TOOL_USE look
+		// consistently poor on top of its ceiling.
 		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
 		reasons = append(reasons, contractReasons...)
-		score = contractWeight*contractScore +
-			contractRelevanceWeight*relevanceScore + contractStructureWeight*structureScore
-		// Relevance and structure carry weight here too, so a row can lose points on
-		// them while the contract rubric is silent. Reporting the contract alone left
-		// those rows with a deduction and no stated reason.
-		reasons = append(reasons, weakDimensions(len(reasons),
-			scoredDimension{"off-intent response", contractRelevanceWeight, relevanceScore},
-			scoredDimension{"unstructured response", contractStructureWeight, structureScore},
-		)...)
+		score = contractScore
+		if len(reasons) == 0 && score < contractFullMarks {
+			// Every point a contract row loses comes from a declared term, and each of those
+			// emits a reason, so this should be unreachable. It exists because "no grading
+			// rationale recorded" appearing on a scored row is the one output this column
+			// must never produce, and a silent scorer is exactly what it was built to end.
+			reasons = append(reasons, fmt.Sprintf("contract rubric %.0f%% (-%.2f)",
+				score*100, 1-score))
+		}
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract. It grades 22
 		// of the 35 matrix rows, so leaving it silent would leave most of the table
