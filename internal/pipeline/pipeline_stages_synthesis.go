@@ -129,6 +129,13 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		if agenttools.ToolOutputLacksReadableContent(content) {
 			continue
 		}
+		// A DISCOVERY tool's output describes what the agent could do, never what it found. The
+		// readability filter above cannot catch it, because a tool catalogue is readable prose:
+		// asked to review a week of email, the agent handed the user the catalogue itself. Which
+		// tool produced the text settles it; how the text looks does not.
+		if agenttools.ToolIsDiscoveryScaffolding(msgs[i].Name) {
+			continue
+		}
 		if len(content) > 200 {
 			content = textutil.TruncateBytes(content, 200) + "..."
 		}

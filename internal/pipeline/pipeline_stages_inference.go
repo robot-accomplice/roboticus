@@ -46,6 +46,21 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	guarded, guardDone, guardErr := p.runGuardedInference(ctx, cfg, session, policy, activeGuards, tr, dr)
 	if guardDone {
+		// Persist the diagnostics for a turn that FAILED, which is the case that most needs them
+		// and the only one that did not have them. storeTurnDiagnostics ran after
+		// "response_finalized", so a turn that died during inference recorded nothing about the
+		// prompt it died on. A context-overflow rejection is exactly when an operator needs to
+		// know what filled the window, and it was the one failure that wrote no assembled-prompt
+		// capture at all: diagnosis then rests on argument instead of evidence.
+		if guardErr != nil {
+			dr.SetSummaryField("status", "failed")
+			dr.RecordEvent("inference_failed", "error",
+				"the turn produced no answer",
+				"The system could not produce an answer for this turn.",
+				map[string]any{"error": guardErr.Error()},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
 		return nil, guardErr
 	}
 	result, turns := guarded.content, guarded.turns

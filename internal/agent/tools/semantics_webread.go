@@ -163,3 +163,32 @@ func webReadTransportStatusLine(lower string) bool {
 		strings.Contains(lower, " moved") ||
 		strings.Contains(lower, " found")
 }
+
+// discoveryScaffoldingTools are the framework's own tool-DISCOVERY tools. Their output describes
+// what the agent could do, never what it found, so it is never an answer to a user's question.
+var discoveryScaffoldingTools = map[string]bool{
+	"get_tool_list": true,
+	"request_tools": true,
+}
+
+// ToolIsDiscoveryScaffolding reports whether a tool's output is framework scaffolding rather than
+// evidence about the user's request.
+//
+// THE DEFECT THIS CLOSES, from a real turn. Asked to review a week of email, the agent called
+// get_tool_list three times across four react turns, never called read_inbox despite it appearing
+// in the second and third listings, and the answer-synthesis fallback then handed the user the tool
+// catalogue itself:
+//
+//	Available tools (73). Load the ones you need with request_tools:
+//	- echo: Echo the input message back as output. Useful for testing.
+//	...
+//
+// The existing filter asks whether output is READABLE, and a tool catalogue is perfectly readable
+// prose, so it passed. The question that filter cannot answer is whether the output is an ANSWER.
+// That is a property of which tool produced it, not of how the text looks, so this matches on the
+// tool's IDENTITY rather than its content: a name check cannot be defeated by a catalogue that
+// happens to read well, and does not accidentally suppress a genuine result that happens to
+// mention tools.
+func ToolIsDiscoveryScaffolding(toolName string) bool {
+	return discoveryScaffoldingTools[strings.ToLower(strings.TrimSpace(toolName))]
+}
