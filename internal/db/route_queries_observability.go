@@ -28,7 +28,12 @@ func (rq *RouteQueries) GetPipelineTrace(ctx context.Context, id string) *sql.Ro
 // ListToolCallsByTurn returns tool calls for a turn.
 func (rq *RouteQueries) ListToolCallsByTurn(ctx context.Context, turnID string) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, tool_name, input, output, status, duration_ms, created_at
+		// output and duration_ms are nullable, and a tool that returned nothing writes NULL to
+		// both. Scanning those into string/int64 fails the whole row, so a call that RAN became
+		// a call the grader never saw. COALESCE at the source keeps "ran but produced no output"
+		// distinguishable from "did not run", which is the distinction ToolAttempted exists for.
+		`SELECT id, turn_id, tool_name, input, COALESCE(output, ''), status,
+		        COALESCE(duration_ms, 0), created_at
 		 FROM tool_calls WHERE turn_id = ? ORDER BY created_at ASC`, turnID)
 }
 

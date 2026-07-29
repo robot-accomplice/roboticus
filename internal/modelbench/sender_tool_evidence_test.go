@@ -42,13 +42,16 @@ func TestTurnToolEvidenceFromStore_ReadsTheRealSchema(t *testing.T) {
 		`INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, tid, sid); err != nil {
 		t.Fatalf("seed turn: %v", err)
 	}
-	for _, tc := range []struct{ id, name, input, output, status string }{
-		{"tc-1", "query_table", `{"table":"sessions"}`, "310 rows", "success"},
-		{"tc-2", "write_file", `{"path":"/tmp/solve.go","content":"package main"}`, "written", "success"},
+	for _, tc := range []struct {
+		id, name, input, status string
+		output                  any
+	}{
+		{"tc-1", "query_table", `{"table":"sessions"}`, "success", "310 rows"},
+		{"tc-2", "write_file", `{"path":"/tmp/solve.go","content":"package main"}`, "success", "written"},
 	} {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status, duration_ms, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 5, datetime('now'))`,
+			 VALUES (?, ?, ?, ?, ?, ?, NULL, datetime('now'))`,
 			tc.id, tid, tc.name, tc.input, tc.output, tc.status); err != nil {
 			t.Fatalf("seed tool call %s: %v", tc.id, err)
 		}
@@ -70,5 +73,53 @@ func TestTurnToolEvidenceFromStore_ReadsTheRealSchema(t *testing.T) {
 	if ev.WrittenArtifact == "" {
 		t.Error("WrittenArtifact is empty though a file-write tool carried content; the CODING " +
 			"grader then scores a file-delivered solution as 'no artifact found'")
+	}
+}
+
+// A tool call that returned NOTHING is still a tool call.
+//
+// output and duration_ms are nullable, and a tool that produced no output writes NULL to both.
+// Scanning NULL into string/int64 fails the ENTIRE row, so the call vanished from the evidence:
+// six of them in one real turn, every one graded as though the model had called nothing. It
+// cannot ground an answer, since nothing came back to ground it in, but it is unambiguously an
+// ATTEMPT, and separating "tried and got nothing" from "never tried" is the only thing
+// ToolAttempted exists for.
+//
+// The NULL row is the ONLY row here on purpose. Beside a normal one it proves nothing, because
+// the normal one satisfies every assertion on its own.
+func TestTurnToolEvidenceFromStore_CountsACallThatReturnedNothing(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/nullout.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+
+	const sid, tid = "sess-null", "turn-null"
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES (?, 'a', 'benchmark', 'active', datetime('now'), datetime('now'))`, sid); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, tid, sid); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status, duration_ms, created_at)
+		 VALUES ('tc-null', ?, 'bash', '{"cmd":"true"}', NULL, 'success', NULL, datetime('now'))`,
+		tid); err != nil {
+		t.Fatalf("seed tool call: %v", err)
+	}
+
+	ev := TurnToolEvidenceFromStore(ctx, store, tid)
+
+	if !ev.ToolAttempted {
+		t.Fatal("a recorded call with a NULL output was not counted as attempted; the row failed " +
+			"to scan and the model reads as having called nothing")
+	}
+	if ev.ToolSucceeded {
+		t.Error("a call that returned no output cannot ground an answer, so it must not be " +
+			"credited as a value-bearing success")
 	}
 }
