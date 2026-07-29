@@ -97,7 +97,23 @@ type LoopsAnalysis struct {
 // Repair runs every loop check. apply is ignored: this domain proposes only and mutates nothing,
 // so there is no apply path to gate. It is analysis, and the runner's tier choke point keeps it
 // that way.
-func (d loopsDomain) Repair(ctx context.Context, _ bool) (DomainReport, error) {
+func (d loopsDomain) Repair(ctx context.Context, apply bool) (DomainReport, error) {
+	return d.run(ctx, apply, nil)
+}
+
+// RepairSelected applies only the findings the operator accepted (selectiveRepairer).
+//
+// The loops domain was entirely report-only: every finding it raised carried a Remediation telling
+// the operator to go and do it themselves. That is right for a diagnosis the mechanic genuinely
+// cannot act on (a job whose channel was deleted needs a human to say which channel), and wrong for
+// one it can: archiving a session that has been "active" with no message for weeks is bounded,
+// reversible, and needs no decision. The charter is conclude -> recommend -> ACT, and a finding that
+// can only ever recommend is a dead end wearing a diagnosis.
+func (d loopsDomain) RepairSelected(ctx context.Context, sel Selection) (DomainReport, error) {
+	return d.run(ctx, true, sel)
+}
+
+func (d loopsDomain) run(ctx context.Context, apply bool, sel Selection) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 	if d.store == nil || d.cfg == nil {
 		return report, nil
@@ -113,7 +129,7 @@ func (d loopsDomain) Repair(ctx context.Context, _ bool) (DomainReport, error) {
 
 	d.checkCronJobs(ctx, &report, &analysis)
 	d.checkAgencyProductivity(ctx, &report, &analysis)
-	d.checkStuckActiveSessions(ctx, &report, &analysis)
+	d.checkStuckActiveSessions(ctx, &report, &analysis, apply, sel)
 	d.checkBalancePollerFreshness(ctx, &report, &analysis)
 	d.checkSilentGuards(ctx, &report, &analysis)
 
@@ -241,7 +257,7 @@ func (d loopsDomain) checkAgencyProductivity(ctx context.Context, report *Domain
 // a session is archived, not when it is used, so reading it as an activity proxy would call a busy
 // session stale and a stale one fresh. Hygiene's session retention reaps DORMANT EXPIRED sessions,
 // so one that never leaves 'active' is never reaped and never reported -- it just accumulates.
-func (d loopsDomain) checkStuckActiveSessions(ctx context.Context, report *DomainReport, a *LoopsAnalysis) {
+func (d loopsDomain) checkStuckActiveSessions(ctx context.Context, report *DomainReport, a *LoopsAnalysis, apply bool, sel Selection) {
 	if !a.Mature {
 		return
 	}
@@ -256,12 +272,66 @@ func (d loopsDomain) checkStuckActiveSessions(ctx context.Context, report *Domai
 		return
 	}
 	a.StaleActiveSessions = count
-	report.Proposed = append(report.Proposed, Action{
-		Summary: fmt.Sprintf("%d session(s) have been 'active' with no new message for over %d days: they are stuck, not idle",
+	const key = "loops:stale-active-sessions"
+	action := Action{
+		Key: key,
+		Summary: fmt.Sprintf("archive %d session(s) that have been 'active' with no new message for over %d days: they are stuck, not idle",
 			count, int(staleActiveSessionAge.Hours()/24)),
-		Remediation: "archive them so the retention sweep can eventually reclaim them. An active session is never reaped " +
-			"by hygiene (it reaps dormant expired ones), so a session that never leaves 'active' accumulates forever.",
-	})
+		Reversal: "the sessions are set to 'archived', not deleted; their messages and turns are untouched and the " +
+			"status can be set back to 'active' directly",
+	}
+	if !apply || !sel.Accepts(key) {
+		report.Proposed = append(report.Proposed, action)
+		return
+	}
+	ids, err := d.staleActiveSessionIDs(ctx, cutoff)
+	if err != nil {
+		action.Error = err.Error()
+		report.Failed = append(report.Failed, action)
+		return
+	}
+	archived := 0
+	for _, id := range ids {
+		if aerr := d.store.ArchiveSession(ctx, id); aerr != nil {
+			// Per-item resilience: one session that will not archive records its own cause
+			// rather than abandoning the rest of the batch.
+			report.Failed = append(report.Failed, Action{
+				Summary: fmt.Sprintf("archive stuck session %s", id),
+				Error:   aerr.Error(),
+			})
+			continue
+		}
+		archived++
+	}
+	if archived > 0 {
+		action.Summary = fmt.Sprintf("archived %d stuck 'active' session(s) with no message for over %d days",
+			archived, int(staleActiveSessionAge.Hours()/24))
+		report.Applied = append(report.Applied, action)
+	}
+}
+
+// staleActiveSessionIDs lists the sessions the stuck-session check counted, using the SAME cutoff
+// so the apply pass acts on exactly what the propose pass reported rather than re-deriving a window
+// that may have moved between the two.
+func (d loopsDomain) staleActiveSessionIDs(ctx context.Context, cutoff string) ([]string, error) {
+	rows, err := d.store.QueryContext(ctx,
+		`SELECT s.id FROM sessions s
+		 WHERE s.status = 'active'
+		   AND COALESCE((SELECT MAX(m.created_at) FROM session_messages m WHERE m.session_id = s.id), s.created_at) < ?`,
+		cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if serr := rows.Scan(&id); serr != nil {
+			return nil, serr
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // checkBalancePollerFreshness reports a balance poller that has stopped producing.

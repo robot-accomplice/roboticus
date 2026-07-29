@@ -323,7 +323,7 @@ func TestCheckStuckActiveSessions_ReportsAnActiveSessionNothingHasTouched(t *tes
 	d := loopsDomain{cfg: cfg, store: store}
 	report := DomainReport{}
 	a := matureAnalysis()
-	d.checkStuckActiveSessions(context.Background(), &report, a)
+	d.checkStuckActiveSessions(context.Background(), &report, a, false, nil)
 
 	if len(report.Proposed) != 1 || a.StaleActiveSessions != 1 {
 		t.Fatalf("an active session with no message for over the window must be reported; got %+v (%+v)", report.Proposed, a)
@@ -339,7 +339,7 @@ func TestCheckStuckActiveSessions_IgnoresArchivedAndRecentSessions(t *testing.T)
 
 	d := loopsDomain{cfg: cfg, store: store}
 	report := DomainReport{}
-	d.checkStuckActiveSessions(context.Background(), &report, matureAnalysis())
+	d.checkStuckActiveSessions(context.Background(), &report, matureAnalysis(), false, nil)
 	if len(report.Proposed) != 0 {
 		t.Fatalf("an archived session and a live one are both fine; got %+v", report.Proposed)
 	}
@@ -441,5 +441,72 @@ func TestCheckSilentGuards_DeclinesWithoutAGuardSet(t *testing.T) {
 	d.checkSilentGuards(context.Background(), &report, a)
 	if len(report.Proposed) != 0 || a.GuardsChecked != 0 {
 		t.Fatalf("no guard set means no inventory; got %+v (checked=%d)", report.Proposed, a.GuardsChecked)
+	}
+}
+
+// A stuck session the mechanic reports must also be one it can ACT on.
+//
+// The loops domain was entirely report-only: every finding carried a Remediation telling the
+// operator to go and do it themselves. That is correct for a diagnosis the mechanic genuinely
+// cannot settle (a job whose delivery channel was deleted needs a human to say which channel it
+// should use instead), and wrong for one it can. Archiving a session that has been "active" with
+// no message for weeks moves a row, deletes nothing, and needs no decision, so leaving it as advice
+// was a dead end wearing a diagnosis. The charter is conclude -> recommend -> ACT.
+func TestCheckStuckActiveSessions_ArchivesWhenTheOperatorAccepts(t *testing.T) {
+	cfg, store := loopsFixture(t)
+	insertSession(t, store, "stuck", "active", staleActiveSessionAge+48*time.Hour)
+	insertSession(t, store, "busy", "active", time.Hour)
+
+	d := loopsDomain{cfg: cfg, store: store}
+	report := DomainReport{}
+	d.checkStuckActiveSessions(context.Background(), &report, matureAnalysis(), true,
+		Selection{"loops:stale-active-sessions": true})
+
+	if len(report.Applied) != 1 {
+		t.Fatalf("an accepted stuck-session finding must be applied, not merely proposed; "+
+			"applied=%+v proposed=%+v failed=%+v", report.Applied, report.Proposed, report.Failed)
+	}
+
+	var stuck, busy string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT status FROM sessions WHERE id = 'stuck'`).Scan(&stuck); err != nil {
+		t.Fatalf("read stuck session: %v", err)
+	}
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT status FROM sessions WHERE id = 'busy'`).Scan(&busy); err != nil {
+		t.Fatalf("read busy session: %v", err)
+	}
+	if stuck != "archived" {
+		t.Fatalf("stuck session status is %q, want archived: the finding was accepted and the "+
+			"mechanic reported applying it", stuck)
+	}
+	if busy != "active" {
+		t.Fatalf("a session messaged an hour ago is %q; the apply must act on exactly what the "+
+			"proposal counted, not on every active session", busy)
+	}
+}
+
+// Declining leaves the finding as a proposal and touches nothing. Per-item consent is the whole
+// point of a key: an accepted finding acts, a declined one does not.
+func TestCheckStuckActiveSessions_DeclinedChangesNothing(t *testing.T) {
+	cfg, store := loopsFixture(t)
+	insertSession(t, store, "stuck", "active", staleActiveSessionAge+48*time.Hour)
+
+	d := loopsDomain{cfg: cfg, store: store}
+	report := DomainReport{}
+	d.checkStuckActiveSessions(context.Background(), &report, matureAnalysis(), true,
+		Selection{"loops:stale-active-sessions": false})
+
+	if len(report.Applied) != 0 || len(report.Proposed) != 1 {
+		t.Fatalf("a declined finding must stay proposed and apply nothing; applied=%+v proposed=%+v",
+			report.Applied, report.Proposed)
+	}
+	var status string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT status FROM sessions WHERE id = 'stuck'`).Scan(&status); err != nil {
+		t.Fatalf("read session: %v", err)
+	}
+	if status != "active" {
+		t.Fatalf("session status is %q after a DECLINED finding; consent was not honoured", status)
 	}
 }
