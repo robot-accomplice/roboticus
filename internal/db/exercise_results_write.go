@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/rs/zerolog/log"
@@ -11,8 +12,21 @@ import (
 	"roboticus/internal/modelstate"
 )
 
-const exerciseResultInsertSQL = `INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, artifact_evidence_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json)
-		 VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`
+const exerciseResultInsertSQL = `INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, artifact_evidence_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json, grading_reasons_json, ledger_fault)
+		 VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`
+
+// marshalGradingReasons renders the reasons as JSON, empty when there are none so the column
+// stays NULL rather than holding a literal "null" or "[]" that a reader must special-case.
+func marshalGradingReasons(reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(reasons)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
 
 func exerciseResultArgs(row ExerciseResultRow) []any {
 	passed := 0
@@ -23,6 +37,7 @@ func exerciseResultArgs(row ExerciseResultRow) []any {
 		row.ID, row.RunID, row.TurnID, row.Model, row.IntentClass, row.Complexity,
 		row.Prompt, row.Content, row.Quality, row.LatencyMs, row.PhaseTimings, row.ArtifactEvidence, passed, row.ResultClass, row.ErrorMsg,
 		hostresources.Marshal(row.ResourceStart), hostresources.Marshal(row.ResourceEnd), modelstate.Marshal(row.ModelStateStart), modelstate.Marshal(row.ModelStateEnd),
+		marshalGradingReasons(row.GradingReasons), row.LedgerFault,
 	}
 }
 

@@ -34,26 +34,33 @@ type BaselineRunRow struct {
 
 // ExerciseResultRow is a single persisted exercise prompt result.
 type ExerciseResultRow struct {
-	ID               string                  `json:"id"`
-	RunID            string                  `json:"run_id"`
-	TurnID           string                  `json:"turn_id,omitempty"`
-	Model            string                  `json:"model"`
-	IntentClass      string                  `json:"intent_class"`
-	Complexity       string                  `json:"complexity"`
-	Prompt           string                  `json:"prompt"`
-	Content          string                  `json:"content,omitempty"`
-	Quality          float64                 `json:"quality"`
-	LatencyMs        int64                   `json:"latency_ms"`
-	PhaseTimings     string                  `json:"phase_timings_json,omitempty"`
-	ArtifactEvidence string                  `json:"artifact_evidence_json,omitempty"`
-	Passed           bool                    `json:"passed"`
-	ResultClass      string                  `json:"result_class,omitempty"`
-	ErrorMsg         string                  `json:"error_msg,omitempty"`
-	CreatedAt        string                  `json:"created_at"`
-	ResourceStart    *hostresources.Snapshot `json:"resource_start,omitempty"`
-	ResourceEnd      *hostresources.Snapshot `json:"resource_end,omitempty"`
-	ModelStateStart  *modelstate.Snapshot    `json:"model_state_start,omitempty"`
-	ModelStateEnd    *modelstate.Snapshot    `json:"model_state_end,omitempty"`
+	ID               string  `json:"id"`
+	RunID            string  `json:"run_id"`
+	TurnID           string  `json:"turn_id,omitempty"`
+	Model            string  `json:"model"`
+	IntentClass      string  `json:"intent_class"`
+	Complexity       string  `json:"complexity"`
+	Prompt           string  `json:"prompt"`
+	Content          string  `json:"content,omitempty"`
+	Quality          float64 `json:"quality"`
+	LatencyMs        int64   `json:"latency_ms"`
+	PhaseTimings     string  `json:"phase_timings_json,omitempty"`
+	ArtifactEvidence string  `json:"artifact_evidence_json,omitempty"`
+	// GradingReasons is the rubric's own account of the score, persisted so a stored row can be
+	// argued with later. Without it a recorded 0.49 says nothing about whether the model or the
+	// benchmark was at fault.
+	GradingReasons []string `json:"grading_reasons,omitempty"`
+	// LedgerFault marks a row whose tool evidence could not be READ. Not a deduction: it says the
+	// grade rests on signals that were missing rather than absent, which no other column can say.
+	LedgerFault     string                  `json:"ledger_fault,omitempty"`
+	Passed          bool                    `json:"passed"`
+	ResultClass     string                  `json:"result_class,omitempty"`
+	ErrorMsg        string                  `json:"error_msg,omitempty"`
+	CreatedAt       string                  `json:"created_at"`
+	ResourceStart   *hostresources.Snapshot `json:"resource_start,omitempty"`
+	ResourceEnd     *hostresources.Snapshot `json:"resource_end,omitempty"`
+	ModelStateStart *modelstate.Snapshot    `json:"model_state_start,omitempty"`
+	ModelStateEnd   *modelstate.Snapshot    `json:"model_state_end,omitempty"`
 }
 
 // InsertBaselineRun persists or updates the metadata record for a baseline run.

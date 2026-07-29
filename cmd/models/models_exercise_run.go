@@ -75,37 +75,7 @@ func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, mod
 // row, which keeps a long exercise from starving a concurrent daemon on the shared
 // state.db (the observed wedge).
 func buildExerciseResultRow(runID string, o llm.PromptOutcome) db.ExerciseResultRow {
-	errMsg := ""
-	if o.Err != nil {
-		errMsg = o.Err.Error()
-	}
-	artifactEvidence := ""
-	if o.ArtifactEvidence != nil {
-		if raw, err := json.Marshal(o.ArtifactEvidence); err == nil {
-			artifactEvidence = string(raw)
-		}
-	}
-	return db.ExerciseResultRow{
-		ID:               db.NewID(),
-		RunID:            runID,
-		TurnID:           o.TurnID,
-		Model:            o.Model,
-		IntentClass:      o.Prompt.Intent.String(),
-		Complexity:       o.Prompt.Complexity.String(),
-		Prompt:           o.Prompt.Prompt,
-		Content:          o.Content,
-		Quality:          o.Quality,
-		LatencyMs:        o.LatencyMs,
-		PhaseTimings:     modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
-		ArtifactEvidence: artifactEvidence,
-		Passed:           o.Passed,
-		ResultClass:      string(o.OutcomeClass),
-		ErrorMsg:         errMsg,
-		ResourceStart:    o.ResourceStart,
-		ResourceEnd:      o.ResourceEnd,
-		ModelStateStart:  o.ModelStateStart,
-		ModelStateEnd:    o.ModelStateEnd,
-	}
+	return modelbench.ExerciseResultRowFrom(runID, o.Model, o)
 }
 
 func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
