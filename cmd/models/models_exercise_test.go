@@ -392,3 +392,35 @@ func TestComputeChurn(t *testing.T) {
 		t.Fatalf("clean session must be 0%% churn, got wasted=%d ratio=%.2f", clean.wastedCalls, clean.churnRatio())
 	}
 }
+
+// Rendering must be part of the run's recorded identity.
+//
+// Encodes WHY: a run drawing its progress table and 120ms activity line to a
+// terminal is doing work a redirected run is not, and on a loaded host that
+// drawing competes with the inference being timed. Two runs of the same model
+// under different display modes are NOT the same measurement, so they must not
+// share a config fingerprint and be compared as if they were. A co-resident
+// session hit the same class from the other side: an emulator that looked
+// memory-starved was bottlenecked on software rendering into a host window, and
+// going headless took a capture from over 90s to 1.95s on identical load.
+func TestExerciseConfigMap_RecordsRenderingMode(t *testing.T) {
+	cfg := core.DefaultConfig()
+	got := exerciseConfigMap(cfg)
+
+	val, ok := got["exercise_rendering_to_terminal"]
+	if !ok {
+		t.Fatal("the run config records no rendering mode; a drawn run and a piped run " +
+			"would be indistinguishable when their latencies are compared")
+	}
+	if _, isBool := val.(bool); !isBool {
+		t.Fatalf("rendering mode = %T, want bool", val)
+	}
+
+	// It must MOVE the fingerprint, or recording it changes nothing.
+	drawn := map[string]any{"exercise_rendering_to_terminal": true}
+	piped := map[string]any{"exercise_rendering_to_terminal": false}
+	if exerciseConfigFingerprint(drawn) == exerciseConfigFingerprint(piped) {
+		t.Fatal("display mode does not affect the config fingerprint, so an interactive run " +
+			"and a redirected one still compare as identical conditions")
+	}
+}

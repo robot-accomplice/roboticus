@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -189,6 +190,19 @@ func exerciseConfigMap(cfg core.Config) map[string]any {
 	if err := json.Unmarshal(b, &out); err != nil {
 		return map[string]any{}
 	}
+	// Rendering is part of the measurement's IDENTITY, not an incidental of how the
+	// command was invoked. A run whose progress table and activity line are being
+	// drawn to a terminal is doing work a redirected run is not, and on a loaded
+	// host that drawing competes with the inference being timed. Folding it into the
+	// config fingerprint means an interactive run and a piped one can never be
+	// mistaken for the same conditions when their numbers are compared later.
+	//
+	// The neighbouring lesson came from a co-resident session: an Android emulator
+	// that looked memory-starved was actually bottlenecked on software rendering
+	// into a host window, and going headless took a capture from >90s to 1.95s.
+	// Same binary, same load. A model must never look slow because something drew a
+	// progress bar.
+	out["exercise_rendering_to_terminal"] = core.IsTerminalWriter(os.Stdout)
 	return out
 }
 
