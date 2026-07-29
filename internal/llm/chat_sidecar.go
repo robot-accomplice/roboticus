@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 
@@ -270,8 +271,81 @@ func evaluateSidecarGenerationProbe(rawContent, rawReasoning string) error {
 	if content == "" && reasoning == "" {
 		return fmt.Errorf("sidecar generation probe returned empty content and no reasoning (process up but not generating)")
 	}
-	if reasoning == "" && !strings.Contains(strings.ToLower(content), sidecarGenerationProbeToken) {
-		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
+	if reasoning == "" && !contentEchoesProbeToken(content) {
+		return fmt.Errorf("sidecar generation probe output does not resemble the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
 	}
 	return nil
+}
+
+// probeTokenMaxEdits is how far a word may be from the probe token and still count as an attempt at
+// it. Two edits on a nine-character neologism is unambiguous: random or off-prompt output does not
+// land there, while a model that read the prompt and mis-spelled a made-up word does.
+const probeTokenMaxEdits = 2
+
+// contentEchoesProbeToken reports whether the probe response contains a word that is the probe
+// token or a near-miss of it.
+//
+// THE DEFECT THIS CLOSES: the check was an exact substring match, and "roboticus" is a neologism no
+// tokenizer holds as one token. A 1.5B model answered "roboricus", one substituted character, and
+// the gate concluded the host had "never passed generation validation" and fell back, taking a
+// working model offline. Exact matching tests whether a model can SPELL an invented proper noun;
+// the property the gate exists for is whether the output DERIVED FROM THE PROMPT at all, which
+// distinguishes a live host from a dead one, an embedding-only build, or the wrong endpoint.
+// "roboricus" answers that beyond doubt.
+//
+// This matters beyond one model. The smaller the model the likelier the typo, so an exact match
+// silently raises the floor on what can serve locally, which is the opposite of the direction the
+// product is trying to go.
+func contentEchoesProbeToken(content string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(content), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if editDistanceWithin(word, sidecarGenerationProbeToken, probeTokenMaxEdits) {
+			return true
+		}
+	}
+	return false
+}
+
+// editDistanceWithin reports whether a and b are within max single-character edits of each other.
+// It bails out early rather than computing the full distance, since the only question asked is
+// whether the answer is small.
+func editDistanceWithin(a, b string, max int) bool {
+	if a == b {
+		return true
+	}
+	if len(a)-len(b) > max || len(b)-len(a) > max {
+		return false
+	}
+	prev := make([]int, len(b)+1)
+	curr := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		curr[0] = i
+		best := curr[0]
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			curr[j] = minInt(prev[j]+1, minInt(curr[j-1]+1, prev[j-1]+cost))
+			if curr[j] < best {
+				best = curr[j]
+			}
+		}
+		if best > max {
+			return false // every alignment on this row already exceeds the budget
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(b)] <= max
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

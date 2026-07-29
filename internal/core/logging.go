@@ -1,11 +1,13 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -180,4 +182,70 @@ func SuppressLogging() (restore func()) {
 	prev := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.Disabled)
 	return func() { zerolog.SetGlobalLevel(prev) }
+}
+
+// DivertLoggingToFile sends log output to path for the duration of a controlled-output phase,
+// returning a restore func and a counter of ERROR-or-worse lines captured while diverted.
+//
+// THE DEFECT THIS CLOSES, repeatedly. A CLI command that renders a table writes to stdout while
+// the global logger writes to stderr, and the two interleave: a benchmark run had an ERR line
+// land inside its own results table, and before that a wall of red mid-table from a per-row
+// diagnostic. The reader sees a structured report shot through with log lines, which does not read
+// as "a warning occurred", it reads as the application failing.
+//
+// SuppressLogging is the wrong instrument for this. It sets the global level to Disabled, so a
+// genuine error that happens during the phase is destroyed rather than relocated, and the operator
+// is left with a clean table and no idea anything went wrong. Diverting keeps every line, in a file
+// the operator can read, and the count lets the caller say "N errors were logged" once, in the
+// structured output, instead of N times through the middle of it.
+//
+// Restore is safe to call once; the file is closed with it.
+func DivertLoggingToFile(path string) (restore func(), errorCount func() int) {
+	noop := func() {}
+	zero := func() int { return 0 }
+	if strings.TrimSpace(path) == "" {
+		return noop, zero
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return noop, zero
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		// Diverting is an output-hygiene improvement, never a reason to fail the command that
+		// asked for it. Unable to divert means logs keep going where they were going.
+		return noop, zero
+	}
+	prevOut, prevFormat := logOut, logFormat
+	counter := &errorLineCounter{}
+	prevSink := logSink
+	logSink = counter
+	ConfigureLogger(f, prevFormat)
+	return func() {
+		logSink = prevSink
+		ConfigureLogger(prevOut, prevFormat)
+		_ = f.Close()
+	}, counter.Count
+}
+
+// errorLineCounter counts log lines at ERROR level or worse. It reads the level out of the JSON
+// the sink receives rather than being told by the caller, so it cannot drift from what was
+// actually logged.
+type errorLineCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *errorLineCounter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"level":"error"`)) || bytes.Contains(p, []byte(`"level":"fatal"`)) {
+		c.mu.Lock()
+		c.n++
+		c.mu.Unlock()
+	}
+	return len(p), nil
+}
+
+func (c *errorLineCounter) Count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }

@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/daemon"
 	"roboticus/internal/db"
 	"roboticus/internal/hostresources"
@@ -230,6 +231,16 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		runStatus := "completed"
 		runNotes := ""
+		// From here to the end of the scorecard, this command OWNS the terminal: every line is
+		// part of a structured table. Log output is diverted to the instance log file for the
+		// duration, because stdout and stderr interleave and an ERR line landing inside the
+		// results reads as the application failing rather than as a warning that occurred. It is
+		// diverted rather than SUPPRESSED so nothing is destroyed: the count is reported once,
+		// below the table, pointing at the file.
+		restoreLogging, loggedErrors := core.DivertLoggingToFile(
+			core.ResolveDaemonLogFilePath(cfg.Server.LogDir))
+		defer restoreLogging()
+
 		// Say so before the wait. Building the runtime starts the bundled chat host when
 		// nothing is serving, and a cold start provisions a GGUF and loads several gigabytes
 		// of weights: minutes of silence that reads as a hang.
@@ -435,6 +446,8 @@ scored latency averages. Cloud models skip warm-up.`,
 		// quiet-host baselines afterwards.
 		warnIfHostWasContended(snapshots)
 		warnIfLedgerWasUnreadable(faults)
+		// Once, after the table, naming where the detail went. Silent when nothing was logged.
+		noteDivertedErrors(cmd.OutOrStdout(), loggedErrors(), core.ResolveDaemonLogFilePath(cfg.Server.LogDir))
 
 		if firstErr != nil {
 			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {
