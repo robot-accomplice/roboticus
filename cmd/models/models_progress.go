@@ -476,7 +476,10 @@ func formatBenchmarkSeconds(ms int64) string {
 // An A- keeps its rationale, since the minus IS a deduction and the reason for it
 // is exactly what the column is for.
 func formatExerciseRationale(o llm.PromptOutcome) string {
-	if modelbench.QualitativeGradeFromFraction(o.Quality) == modelbench.QualitativeGradeA {
+	// A ledger fault outranks the top-grade suppression: it does not explain a deduction, it says
+	// the grade rests on evidence that could not be read, and that is exactly the row an operator
+	// must not take at face value.
+	if o.LedgerFault == "" && modelbench.QualitativeGradeFromFraction(o.Quality) == modelbench.QualitativeGradeA {
 		return ""
 	}
 	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {

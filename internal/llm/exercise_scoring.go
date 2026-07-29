@@ -28,6 +28,10 @@ type ResponseEvidence struct {
 	// one" are different failures, and only this field can tell a model that confabulated over a
 	// failed tool from one that simply never tried.
 	ToolAttempted bool
+	// LedgerFault describes a failure to READ the ledger, empty when it read cleanly. Every other
+	// field's zero value means "the model did not do this"; this one says they may be missing
+	// rather than absent, which is the only way the grade can admit it is unsupported.
+	LedgerFault string
 }
 
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
@@ -61,6 +65,9 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 		return 0.0, nil, []string{"empty response and no written artifact"}
 	}
 	var reasons []string
+	if ev.LedgerFault != "" {
+		reasons = append(reasons, ev.LedgerFault)
+	}
 
 	lower := strings.ToLower(content)
 	length := len(content)

@@ -449,3 +449,32 @@ func TestExerciseActivity_ReportsPerPromptWaitAndRunTotal(t *testing.T) {
 		}
 	}
 }
+
+// A ledger fault is stated ON THE ROW, and survives the top-grade suppression.
+//
+// It was logged instead, and zerolog wrote a wall of red straight through the middle of the
+// benchmark table: six identical ERR lines for one turn, interleaved with the spinner the
+// activity indicator exists to keep un-interleaved. That reads as the application falling over
+// when the actual impact is one row graded on less evidence than it should have been.
+//
+// It also outranks the clean-A suppression, because it is not explaining a deduction. It says the
+// grade rests on signals that could not be read, which is precisely the row an operator must not
+// take at face value, and a top score is where that warning is easiest to miss.
+func TestFormatExerciseRationale_StatesALedgerFaultEvenOnATopGrade(t *testing.T) {
+	o := llm.PromptOutcome{
+		Quality:     0.97,
+		LedgerFault: "3 tool call(s) unreadable, invisible to grading",
+	}
+	got := formatExerciseRationale(o)
+	if got == "" {
+		t.Fatal("an A row whose tool ledger could not be read reported nothing; the grade is " +
+			"unsupported and the operator has no way to know")
+	}
+
+	// Without the fault the same row stays silent: this must not become a second reason to
+	// explain a perfect score.
+	o.LedgerFault = ""
+	if quiet := formatExerciseRationale(o); quiet != "" {
+		t.Fatalf("rationale = %q for a clean A; only the ledger fault earns an exception", quiet)
+	}
+}

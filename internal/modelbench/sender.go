@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,8 +12,6 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
-
-	"github.com/rs/zerolog/log"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
@@ -39,6 +38,15 @@ type TurnToolEvidence struct {
 	ToolOutput      string
 	// ToolAttempted is true when the turn invoked any tool, successful or not.
 	ToolAttempted bool
+	// LedgerFault describes a failure to READ the ledger, empty when the read was clean.
+	//
+	// It is carried rather than logged. A read failure is not a runtime error to announce, it is
+	// a GRADING fact: it says this row's tool signals are missing rather than absent, which is
+	// the one thing a zero value cannot say for itself. Logging it wrote a wall of red through
+	// the middle of the benchmark table, which reads as the application falling over when the
+	// actual impact is one deduction on one row. The rationale column is where a grading fact
+	// belongs, on the row it affects.
+	LedgerFault string
 }
 
 // TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
@@ -61,18 +69,17 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		// graded every benchmark on chat phrasing alone without one word of complaint:
 		// tool grounding, written-artifact recovery, and answer-grounding all read as
 		// absent rather than as broken.
-		log.Error().Err(err).Str("turn_id", turnID).
-			Msg("tool ledger read failed; grading falls back to chat phrasing for this turn")
+		ev.LedgerFault = "tool ledger unreadable; graded on chat text alone"
 		return ev
 	}
 	defer func() { _ = rows.Close() }()
 	var parts, outputs []string
+	unreadable := 0
 	for rows.Next() {
 		var id, tid, toolName, argsJSON, output, status, createdAt string
 		var durationMs int64
 		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
-			log.Error().Err(err).Str("turn_id", turnID).
-				Msg("tool ledger row unreadable; this call is invisible to grading")
+			unreadable++
 			continue
 		}
 		ev.ToolAttempted = true
@@ -100,6 +107,9 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	// it scored, and an iterative model that wrote then edited got both revisions glued
 	// together. Prefer the last non-test file written (the final revision of the solution),
 	// falling back to the last write of any kind.
+	if unreadable > 0 {
+		ev.LedgerFault = fmt.Sprintf("%d tool call(s) unreadable, invisible to grading", unreadable)
+	}
 	ev.WrittenArtifact = pickPrimaryArtifact(parts)
 	ev.ToolOutput = strings.Join(outputs, "\n")
 	return ev
@@ -234,6 +244,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			ToolSucceeded:    toolEvidence.ToolSucceeded,
 			ToolAttempted:    toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
+			LedgerFault:      toolEvidence.LedgerFault,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

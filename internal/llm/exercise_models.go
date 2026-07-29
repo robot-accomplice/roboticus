@@ -121,7 +121,11 @@ type PromptDispatch struct {
 	// ToolOutput is the concatenated output of the succeeded value-bearing tool
 	// calls, for the #14 answer-grounding check: a distinctive token echoed in the
 	// answer proves the model USED the result rather than confabulating past it.
-	ToolOutput       string
+	ToolOutput string
+	// LedgerFault describes a failure to READ the tool ledger for this turn, empty when the read
+	// was clean. A missing signal and an absent one grade the same and mean opposite things, so
+	// the difference is carried to the grader and stated on the row.
+	LedgerFault      string
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings
@@ -168,6 +172,10 @@ type PromptOutcome struct {
 	// of the model's prose when it fails, because the question a failure raises is
 	// why it failed, and 80 truncated characters of response never answered it.
 	GradingReasons []string
+	// LedgerFault marks a row whose tool signals could not be READ. It is not a deduction: it
+	// says the grade, whatever it is, rests on less evidence than it should. That is worth
+	// stating even on a row that scored top marks, where a rationale is otherwise suppressed.
+	LedgerFault string
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call
