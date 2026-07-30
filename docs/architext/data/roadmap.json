@@ -2483,6 +2483,23 @@
         "The same file already refuses subagent-orchestrates-subagent via db.IsSubagentName, so a nesting boundary exists to build the result contract onto.",
         "internal/agent/memory/manager_classify.go summarizes a tool result to 150 chars for MEMORY ingestion, which is the shape a bounded subagent result should take for CONTEXT."
       ]
+    },
+    {
+      "id": "fetch-result-bound-denominated-in-bytes",
+      "title": "http_fetch's 256KB cap is 65,536 tokens: bound the ADMISSION, not the download",
+      "summary": "MEASURED ROOT CAUSE (2026-07-30) of the context overflow previously carried as undiagnosed. Read back from the retained soak state.db of the DeepSeek battery (66 turns carrying a persisted ContextFootprint, which has been annotating every turn via internal/llm/routing_trace.go and had never been queried). FINDING: 4 of 66 turns (6.1%) exceeded their token budget -- 1.4x, 2.2x, 2.7x and 2.8x, each with unused=0, all with a valid non-zero budget. The worst turn was ONE message containing two http_fetch results of 65,439 and 65,520 tokens: raw HTML from bbc.com and yahoo.com on the prompt 'What's the geopolitical situation?'. Not accumulated history. CAUSE: internal/agent/tools/web.go:247 caps the fetch with io.LimitReader(resp.Body, 256*1024). The cap works exactly as written; it is denominated in BYTES. 262,144 chars / 4 = 65,536 tokens, matching the observations. Nobody converted the limit into the currency it actually spends. Against the 48.6k budget in use one fetch is 1.3x the window; against the bundled sidecar's real --ctx-size 16384 a SINGLE fetch is 4x the entire window. Projected onto 16,384 tokens, 19.7% of these turns would overflow and 34.8% would run past 80% full -- so on the local path, which is where this product's ambitions lie, pressure is routine rather than occasional. SECOND FAILURE, SAME TURN: of ~131,000 tokens fetched, memory retained 162 characters -- 'http_fetch: Source URL: ... <!DOCTYPE html><html lang=\"en-GB\"><head><meta charSet=' -- because summarizeToolOutput takes the first 150 chars and HTML's first 150 chars are boilerplate. The payload was kept IN FULL where it did damage and discarded where it would have helped. Truncation fails both halves at once; EXTRACTION bounds admission, preserves saliency and yields something worth persisting. The sibling path browser_read_page extracts structure and ranks it by salience (internal/browser/read_salience.go); http_fetch does neither, and it is the path that overflowed. WHAT WOULD NOT HAVE HELPED: supersession-based compaction. The two results were never superseded -- two different live URLs. compactSupersededReadPages also fired ZERO times across all 66 turns and is gated on the single literal tool name browser_read_page (loop_progress.go:317) while the registry holds 63 tools. CAVEAT: every figure is a chars/4 estimate, and this project has already recorded that estimator undercounting real usage.prompt_tokens by ~7x; HTML tokenizes badly, so these are FLOORS. FIX SHAPE: bound tool-result ADMISSION in tokens relative to the target window, and extract rather than truncate. Extends context-budget-clamp-to-sidecar-ctx (which recorded the budgeter/sidecar disagreeing by up to 16x) and tool-schema-estimate-measure-not-fudge (whose 'backstop overflow guarantee' is the guarantee that did not hold here). Design in docs/plans/2026-07-30-context-occupancy-system-plan.md; governed by decision context-admission-is-the-decision-point.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "Retained soak state.db: 4/66 turns with used_tokens > token_budget and unused=0; max 136,683 against a 48,649 budget.",
+        "ContextFootprint details for that turn: two role=tool name=http_fetch items at 65,439 and 65,520 tokens, previews beginning '<!DOCTYPE html>'.",
+        "internal/agent/tools/web.go:247 io.ReadAll(io.LimitReader(resp.Body, 256*1024)) = 262,144 chars = 65,536 tokens at chars/4.",
+        "episodic_memory rows for the same fetches: 162 chars each, content is the DOCTYPE and meta tags.",
+        "turn_diagnostic_events: zero superseded_read_pages_compacted across the run."
+      ]
     }
   ]
 }
