@@ -30,6 +30,7 @@ import argparse
 import dataclasses
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -323,6 +324,58 @@ def preflight_load_gate(load_per_cpu: float, threshold: float) -> Optional[str]:
     return None
 
 
+def host_swap_used_pct() -> Optional[float]:
+    """Percentage of swap in use, or None if it cannot be read.
+
+    Unreadable is NOT treated as zero: a gate that silently passes when its input is
+    missing is the failure it exists to prevent. The caller distinguishes the two.
+    """
+    try:
+        out = subprocess.check_output(["sysctl", "-n", "vm.swapusage"], text=True, timeout=5)
+    except Exception:
+        return None
+    nums = re.findall(r"(\d+\.?\d*)M", out)
+    if len(nums) < 2:
+        return None
+    total, used = float(nums[0]), float(nums[1])
+    if total <= 0:
+        return 0.0
+    return (used / total) * 100.0
+
+
+def preflight_memory_gate(swap_used_pct: Optional[float], threshold: float) -> Optional[str]:
+    """Abort reason if the host is memory-thrashing, else None.
+
+    THE GAP THIS CLOSES: preflight_load_gate measures CPU only. On 2026-07-30 the
+    seed-baseline stage ran on a host with 0.06GB free, 12.5GB compressed and swap 96.6%
+    full. The local 8B's weights were evicted and re-faulted every request, so each turn
+    took ~300s instead of seconds -- a 38-scenario stage that would have run for many hours
+    while measuring the swap subsystem rather than the model. CPU load was only 1.6/cpu, so
+    the existing gate passed it.
+
+    That is the same invalidation the load gate exists to stop, reached by a different road.
+    A local-primary soak loads multi-GB weights and is far more sensitive to memory pressure
+    than to CPU, so the stage the operator made a HARD release gate is exactly the one the
+    old gate could not protect.
+    """
+    if swap_used_pct is None:
+        return (
+            "could not read host swap usage, so memory pressure cannot be ruled out. A "
+            "memory-thrashing host evicts the local model's weights between requests and "
+            "measures the swap subsystem instead of the model. Verify the host is quiesced, "
+            "or override with SOAK_SKIP_LOAD_GATE=1."
+        )
+    if swap_used_pct > threshold:
+        return (
+            f"host swap is {swap_used_pct:.0f}% used, above the {threshold:.0f}% ceiling; a "
+            "memory-thrashing host evicts the local model's weights between requests (observed "
+            "2026-07-30: ~300s per turn on an 8B with swap 96.6% full), so the run measures "
+            "paging, not behaviour. Quiesce the host (close browsers/apps holding memory) or "
+            "override with SOAK_MAX_SWAP_USED_PCT=<n>."
+        )
+    return None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     runners = selected_runners(args.only)
@@ -336,7 +389,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     # weak bundled model, invalidating the behavioral gate and burning credit. Abort
     # before the first runner; override with SOAK_MAX_LOAD_PER_CPU or SOAK_SKIP_LOAD_GATE=1.
     threshold = float(os.environ.get("SOAK_MAX_LOAD_PER_CPU", "2.0"))
-    reason = preflight_load_gate(host_load_per_cpu(), threshold)
+    swap_threshold = float(os.environ.get("SOAK_MAX_SWAP_USED_PCT", "50"))
+    reason = (preflight_load_gate(host_load_per_cpu(), threshold)
+              or preflight_memory_gate(host_swap_used_pct(), swap_threshold))
     if reason and os.environ.get("SOAK_SKIP_LOAD_GATE") != "1":
         print(f"PRE-FLIGHT ABORT: {reason}", flush=True)
         return 2
