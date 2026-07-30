@@ -3,7 +3,7 @@
 //
 // The problem, measured on a real example-target.test results page captured from a v1.6.0 gate run: 144 elements
 // in 10 KB, of which the "Apply" button -- the only element that advances the task -- sat at
-// position 98. Twenty-one identical "Save item" buttons and ~48 footer links preceded it. A weak local
+// position 98. Fifteen identical "Save item" buttons and the whole footer preceded it. A weak local
 // model had to reason past all of that to find the one control that mattered, on every web turn, and
 // every one of those bytes was also prompt cost.
 //
@@ -137,7 +137,7 @@ func salienceScore(el map[string]any, lowerName string, repeats int) int {
 		score += scoreNamelessLink
 	}
 
-	// Repeated labels (21 "Save item" buttons beside 21 listings) are demoted progressively, but the
+	// Repeated labels (15 "Save item" buttons beside 15 listings) are demoted progressively, but the
 	// penalty is capped so a long repeated list can never sink below site boilerplate: the tenth
 	// listing still matters more than the cookie notice.
 	if p := repeats * scoreRepeatPenalty; p > 0 {

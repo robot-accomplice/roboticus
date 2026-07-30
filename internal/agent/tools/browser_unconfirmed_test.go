@@ -15,7 +15,7 @@ type unconfirmedStubBrowser struct{}
 
 func (b *unconfirmedStubBrowser) Start() error          { return nil }
 func (b *unconfirmedStubBrowser) CurrentRefs() []string { return nil }
-func (b *unconfirmedStubBrowser) CurrentURL() string    { return "https://listings.example/apply" }
+func (b *unconfirmedStubBrowser) CurrentURL() string    { return "https://listings.example/submit" }
 func (b *unconfirmedStubBrowser) Execute(_ context.Context, a *browser.BrowserAction) browser.ActionResult {
 	if a.Kind == browser.ActionScreenshot {
 		return browser.ActionResult{} // no receipt in the test

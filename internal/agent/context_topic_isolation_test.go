@@ -40,7 +40,7 @@ func TestBuildRequest_StaleOffTopicSummarizedNotRawReplayed(t *testing.T) {
 	messages := []llm.Message{
 		// Stale, topically-unrelated block (user untagged as in prod; assistant
 		// carries the topic tag).
-		{Role: "user", Content: "The client is relocating to " + staleMarker + "."},
+		{Role: "user", Content: "The depot is transferring to " + staleMarker + "."},
 		{Role: "assistant", Content: "Noted the leaseback and transfer details.", TopicTag: "leaseback"},
 		// Recent on-topic activity (a different topic).
 		{Role: "user", Content: "How do I make quicksort stable?"},

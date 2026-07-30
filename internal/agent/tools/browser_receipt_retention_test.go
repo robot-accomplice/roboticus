@@ -65,7 +65,7 @@ func TestPruneReceipts_ConfigDriven(t *testing.T) {
 // suffix; empty audit yields nothing (no panic, no noise).
 func TestDescribeClickAudit(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{
-		"element": "button#apply", "label": "Quick submit", "post_click_url": "https://listings.example/apply/step2",
+		"element": "button#apply", "label": "Quick submit", "post_click_url": "https://listings.example/submit/step2",
 	})
 	got := describeClickAudit(data)
 	for _, want := range []string{"button#apply", "Quick submit", "step2"} {

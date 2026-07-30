@@ -1,6 +1,6 @@
 // Rule-14 instrumentation coverage for the assembled-prompt capture: the exact
 // messages array sent to the LLM is persisted (bounded) per turn so a stale-line
-// "history bleed" (e.g. a stale-topic line carried in via raw history vs recall)
+// "history bleed" (e.g. a stale leaseback line carried in via raw history vs recall)
 // can be byte-proven from recorded state after the fact. Pre-capture, only an INT
 // message COUNT (request_messages) and an approx-token NUMBER were persisted —
 // neither recorded the actual bytes, so the bleed was undiagnosable.
@@ -17,7 +17,7 @@ import (
 )
 
 // TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine builds a
-// known multi-message assembled prompt (including a distinctive stale-topic-style
+// known multi-message assembled prompt (including a distinctive stale-topic
 // line), records the capture into the recorder, flushes via the existing
 // storeTurnDiagnostics per-turn write, reads it back, and asserts the distinctive
 // line and the ordered roles survive in recorded state.
@@ -26,7 +26,7 @@ func TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine(t *testin
 	pipe := New(PipelineDeps{Store: store})
 	dr := NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
 
-	const distinctive = "The client is relocating to Northgate under a leaseback arrangement."
+	const distinctive = "The depot is transferring to Northgate under a leaseback arrangement."
 	msgs := []llm.Message{
 		{Role: "system", Content: "You are a helpful assistant."},
 		{Role: "user", Content: "What did we decide last time?"},
@@ -61,7 +61,7 @@ func TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine(t *testin
 			t.Fatalf("message[%d] role = %q, want %q (ordering lost)", i, cap.Messages[i].Role, want)
 		}
 	}
-	if !strings.Contains(cap.Messages[2].Content, "Dubai") || !strings.Contains(cap.Messages[2].Content, "leaseback") {
+	if !strings.Contains(cap.Messages[2].Content, "Northgate") || !strings.Contains(cap.Messages[2].Content, "leaseback") {
 		t.Fatalf("distinctive stale-topic line not persisted in assembled prompt: %q", cap.Messages[2].Content)
 	}
 	if cap.Messages[2].Truncated {
@@ -79,7 +79,7 @@ func TestCaptureAssembledPrompt_PreservesContextKindForBleedRCA(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: "system", Content: "preamble", ContextKind: llm.ContextKindSystem},
 		{Role: "system", Content: "[earlier topic summary]", ContextKind: llm.ContextKindTopicSummary},
-		{Role: "user", Content: "stale stale-topic line", ContextKind: llm.ContextKindHistory},
+		{Role: "user", Content: "stale leaseback line", ContextKind: llm.ContextKindHistory},
 		{Role: "user", Content: "current request", ContextKind: llm.ContextKindCurrentUser},
 	}
 

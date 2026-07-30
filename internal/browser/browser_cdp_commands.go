@@ -134,7 +134,7 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // was. The record refutes that: at 14:30:49 the agent read the listing page (16.5KB, untruncated),
 // clicked e33 "Apply", did NOT re-read, and typed identity into e34..e40 -- which that read shows
 // were "Price estimate from example-target.test", "See my results", "Example Vendor AG", "See vendor profile", "4
-// jobs". Every one of them NAMED. It walked forward from the ref it had just clicked and ignored the
+// listings". Every one of them NAMED. It walked forward from the ref it had just clicked and ignored the
 // names entirely. This chain fixes a real defect that had no part in that incident; the stale-ref
 // re-read gap did.
 //

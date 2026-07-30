@@ -112,8 +112,8 @@ var guardExemplars = []GuardExemplarSet{
 		// there is a false proof-of-submission.
 		//
 		// Scope is the ACT of actuating a form/upload/record on someone's behalf, not the topic of
-		// jobs: keep it about submitting/attaching/filing, so it generalizes to any consequential
-		// form (benefits, insurance, visa) rather than only this one.
+		// the original capture: keep it about submitting/attaching/filing, so it generalizes to any
+		// consequential form (insurance, permits, registrations) rather than only this one.
 		Name: "WEB_ACTUATION_CLAIM",
 		Exemplars: []string{
 			"I have submitted the application form",

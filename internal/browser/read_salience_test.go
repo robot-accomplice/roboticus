@@ -45,7 +45,7 @@ func rankOf(t *testing.T, scored []ScoredElement, name string) int {
 }
 
 // THE defect, on the real page: "Apply" -- the only control that advances the task -- sat at
-// position 98 of 144, behind 21 "Save item" buttons and the entire footer. A weak local model had to
+// position 98 of 144, behind 15 "Save item" buttons and the entire footer. A weak local model had to
 // reason past all of it on every web turn.
 func TestSalience_ApplyRisesFromPosition98(t *testing.T) {
 	els := realPage(t)
@@ -169,19 +169,29 @@ func TestSalience_ConsentCheckboxIsNotDemotedAsBoilerplate(t *testing.T) {
 	}
 }
 
-// A long repeated list is demoted progressively, but never below site boilerplate: the tenth job
+// A long repeated list is demoted progressively, but never below site boilerplate: the tenth
 // listing still matters more than the cookie notice.
 func TestSalience_RepeatedListNeverSinksBelowBoilerplate(t *testing.T) {
 	scored := RankBySalience(realPage(t))
-	var lastSaveJob int
+	const repeatedLabel = "Save item"
+	lastRepeated, seen := -1, 0
 	for i, s := range scored {
-		if stringField(s.Element, "name") == "Save item" {
-			lastSaveJob = i
+		if stringField(s.Element, "name") == repeatedLabel {
+			lastRepeated = i
+			seen++
 		}
 	}
+	// FATAL, not a silent zero. This assertion was vacuous once already: the fixture's repeated
+	// label was renamed and the lookup was not, so the loop matched nothing, lastRepeated stayed 0,
+	// and "0 >= footer" is false -- the test passed while checking nothing. A label that no longer
+	// exists in the fixture is a broken test, not a pass.
+	if seen == 0 {
+		t.Fatalf("no %q elements in the fixture: this test cannot assert anything, fix the label", repeatedLabel)
+	}
 	footer := rankOf(t, scored, "Data privacy notice")
-	if lastSaveJob >= footer {
-		t.Errorf("the 21st repeated 'Save item' ranked %d, at or below footer boilerplate at %d", lastSaveJob, footer)
+	if lastRepeated >= footer {
+		t.Errorf("the %dth repeated %q ranked %d, at or below footer boilerplate at %d",
+			seen, repeatedLabel, lastRepeated, footer)
 	}
 }
 

@@ -671,7 +671,7 @@
         "title": "Monolithic-session history/recall bleed + assembled-prompt capture gap (Symptom A)",
         "kind": "bug-fix",
         "status": "complete",
-        "summary": "Answer-fidelity: a stale user line (stale-topic) resurfaces in an unrelated turn from a 709-msg 2-month test-contaminated monolith session (8faa17de). Verbatim recall exonerated; topical recall + raw-history replay are the live hypotheses. PREREQUISITE (Rule-14, fix first): persist a bounded, contention-aware capture of the assembled prompt (today unpersisted: request_messages is a count) so a RED repro is possible. Then live-repro to confirm vector (history vs recall vs role-attribution), then systemic fix = history/topic scoping + session hygiene that segments/ages monoliths for ALL instances (ties mechanic DB/session hygiene). No prod hand-edits; live repro needs the daemon.",
+        "summary": "Answer-fidelity: a stale personal-topic user line resurfaces in an unrelated turn from a 709-msg 2-month test-contaminated monolith session (8faa17de). Verbatim recall exonerated; topical recall + raw-history replay are the live hypotheses. PREREQUISITE (Rule-14, fix first): persist a bounded, contention-aware capture of the assembled prompt (today unpersisted: request_messages is a count) so a RED repro is possible. Then live-repro to confirm vector (history vs recall vs role-attribution), then systemic fix = history/topic scoping + session hygiene that segments/ages monoliths for ALL instances (ties mechanic DB/session hygiene). No prod hand-edits; live repro needs the daemon.",
         "source": "roadmap",
         "priority": "high",
         "workstreamId": "v130-mechanic-subsystem",

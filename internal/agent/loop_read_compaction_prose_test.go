@@ -21,7 +21,7 @@ import (
 // clicked e34. Every superseded read adds another 7.5KB of that in front of the live one.
 //
 // Keep the breadcrumb (url + title): the agent must still be able to say which page it saw and which
-// job it picked. Everything else on a superseded read is reclaimable -- it can re-read the page.
+// listing it picked. Everything else on a superseded read is reclaimable -- it can re-read the page.
 func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 	older := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"SPECIALIST WIDGET LOGISTICS ENGINEER","text":"` +
 		strings.Repeat("DAS SIND WIR. Wir sind ein Schweizer Unternehmen. ", 160) +
