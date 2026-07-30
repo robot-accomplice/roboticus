@@ -2500,6 +2500,22 @@
         "episodic_memory rows for the same fetches: 162 chars each, content is the DOCTYPE and meta tags.",
         "turn_diagnostic_events: zero superseded_read_pages_compacted across the run."
       ]
+    },
+    {
+      "id": "history-rehydration-bound-denominated-in-messages",
+      "title": "History rehydration caps 50 MESSAGES, which is 11k-493k tokens: the accumulation twin",
+      "summary": "MEASURED 2026-07-30, and the SECOND site of one class -- see fetch-result-bound-denominated-in-bytes for the burst site. Enumerating the class rather than the site: both are bounds denominated in a unit unrelated to the resource they spend. db.LoadRecentContextMessages (internal/db/session_context_load.go:17) rehydrates the last 50 messages. That is a COUNT. Measured per-message history cost across the 62 non-burst turns of the retained battery state.db: median 233 tokens, p90 1,370, max 9,862. Converting the cap into what it actually spends: 50 x median = 11,670 tokens (0.7x a 16,384 window, fits); 50 x p90 = 68,525 (4.2x the window, 1.41x a 48.6k budget); 50 x max observed = 493,100 (30.1x the window). THE SAME CAP COSTS 0.7x TO 30x THE LOCAL WINDOW -- a 44x spread hiding behind a fixed-looking number. A count-based cap is a token cap with an unknown multiplier. These are short soak turns (233-token median); real conversation with substantive assistant answers sits nearer p90, where an ordinary full-length session already exceeds a 16k window by 4x. GOOD NEWS in the same function, and worth preserving: tool results and intermediate ReAct/empty-content assistant turns are NEVER persisted, so a burst does not rehydrate on the next turn. The burst and accumulation paths are genuinely separate and this design choice is why. Nothing guards the accumulation path either: compactSupersededReadPages covers 1 tool of 63 and fired zero times across the run; the backstop is a config boolean with no notion of pressure. CAVEAT: a projection from per-message cost, not an observation of a long session. The dataset's longest session is exactly 50 messages -- at the cap -- so it cannot show behaviour past the boundary. A long-session measurement is the falsifier. FIX SHAPE: bound rehydration in TOKENS against the target window, not in messages. Design in docs/plans/2026-07-30-context-occupancy-system-plan.md; governed by decision context-admission-is-the-decision-point.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/db/session_context_load.go:17 -- 'the last 50', LIMIT 50 on session_messages, ordered desc then re-ordered asc.",
+        "Same file documents that tool results and intermediate ReAct turns are never persisted (the burst does not rehydrate).",
+        "62 non-burst turns from the retained battery state.db: per-message history tokens median 233, p90 1,370, max 9,862.",
+        "50 x p90 = 68,525 tokens = 4.2x the bundled sidecar's real --ctx-size 16384."
+      ]
     }
   ]
 }
