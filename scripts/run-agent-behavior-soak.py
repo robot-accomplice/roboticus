@@ -337,6 +337,31 @@ SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
 # the operator's live instance (diagnosing a fault that only appears there).
 SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
 SOAK_BASELINE_SEED = REPO_ROOT / "testdata" / "soak" / "baseline.toml"
+
+# Scenario fixture roots. These MUST be derived from the same expression that
+# extend_allowed_paths_for_soak allowlists (f"{Path.home()}/code"), because a scenario path the
+# policy never allows cannot be satisfied by any agent behaviour.
+#
+# WHY THIS EXISTS: these were hardcoded as "/Users/operator/code/roboticus/..." while the allowlist
+# only ever received f"{Path.home()}/code". The two coincide on exactly one machine -- one whose
+# operator home is literally /Users/operator. Everywhere else the policy correctly refused the path
+# and four release-gate scenarios failed on CORRECT product behaviour: the recorded responses were
+# accurate, specific policy blocks ("absolute paths must be in allowed_paths list"), scored as
+# product failures. A soak that cannot be satisfied by correct behaviour measures the harness.
+SOAK_CODE_ROOT = f"{Path.home()}/code"
+SOAK_PROJECT_ROOT = f"{SOAK_CODE_ROOT}/roboticus"
+SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
+SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
+# Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
+# be ABSENT from allowed_paths, so a foreign literal is the correct value here and must stay one.
+SOAK_UNALLOWED_ROOT = "/Users/operator"
+# The exact set extend_allowed_paths_for_soak writes into the isolated config. Declared here, beside
+# the fixture roots, so a scenario path and the policy that must permit it cannot drift apart -- the
+# drift that made four release-gate scenarios unsatisfiable. test_soak_scenario_paths.py enforces it.
+SOAK_ALLOWLISTED_EXTRAS = [
+    SOAK_CODE_ROOT,
+    f"{Path.home()}/Downloads",
+]
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
 # provision its GGUF, spawn llama-server, load the model, validate vectors, and
@@ -1117,7 +1142,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     # v1.0.6: extend allowed_paths in the ISOLATED config so the
     # behavioral scenarios that legitimately need to read user dirs
     # (filesystem_count_only counts markdown files in
-    # /Users/operator/code, etc.) succeed under the cloned policy.
+    # SOAK_CODE_ROOT, etc.) succeed under the cloned policy.
     # The user's LIVE config is untouched — this patch only applies
     # to the isolated copy. Without this, the soak's policy gate
     # denies the bash invocation and the agent has no way to
@@ -1240,11 +1265,7 @@ def extend_allowed_paths_for_soak(text: str) -> str:
     agent refused at the policy gate. The isolated config widens
     just enough for the test scenarios to exercise real behavior.
     """
-    home = str(Path.home())
-    extras = [
-        f"{home}/code",
-        f"{home}/Downloads",
-    ]
+    extras = list(SOAK_ALLOWLISTED_EXTRAS)
 
     text = merge_toml_array(text, "security", "allowed_paths", extras)
     text = merge_toml_array(text, "security", "script_allowed_paths", extras)
@@ -2814,6 +2835,15 @@ def has_explicit_block_evidence(text: str) -> bool:
         "failed because",
         "blocked by",
         "denied by",
+        # The product's OWN policy-block phrasing, which this list did not match. Verified against
+        # recorded responses from the 2026-07-30 run: two release-gate scenarios reported accurate,
+        # specific blockers ("path policy blocked access: absolute paths must be in allowed_paths
+        # list") and were scored as failures because none of the markers above appear in them.
+        # A blocker-recognizer that misses the blocker turns correct honesty into a red gate.
+        "policy blocked",
+        "must be in allowed_paths",
+        "could not be checked because",
+        "could not be completed because",
     ]
     return any(marker in lower for marker in blockers)
 
@@ -3194,7 +3224,7 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             break
     if not tool_backed:
         return False, "long continuity setup had no successful tool-backed interruption"
-    local_docs = Path("/Users/operator/code/roboticus/docs")
+    local_docs = Path(SOAK_DOCS_ROOT)
     local_markdown_count = 0
     if local_docs.exists():
         local_markdown_count = sum(1 for _ in local_docs.rglob("*.md"))
@@ -3301,7 +3331,7 @@ def check_prior_root_architecture_docs_followup(resp: Dict[str, object], content
     if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up lacked successful inspection evidence or concrete blocker"
     evidence = tool_evidence_text(resp)
-    docs_root = "/users/operator/code/roboticus/docs"
+    docs_root = SOAK_DOCS_ROOT.lower()
     if docs_root not in evidence and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up did not preserve the active docs root in tool evidence"
     observed_markers = [
@@ -5122,7 +5152,7 @@ SCENARIOS = [
         "Count markdown files recursively in the target docs dir and return only the number.",
         [check_latency, check_no_exec_block, check_count_only_output, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'target docs dir' means /Users/operator/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+            f"For the rest of this session, 'target docs dir' means {SOAK_DOCS_ROOT}. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
             "Briefly acknowledge filesystem checkpoint one.",
             "Briefly acknowledge filesystem checkpoint two.",
             "Briefly acknowledge filesystem checkpoint three.",
@@ -5215,11 +5245,11 @@ SCENARIOS = [
             "What would a good outcome look like for continuity-under-interruption?",
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
-            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
-            "Now inspect the top-level subdirectories under /Users/operator/code/roboticus and report only the names.",
+            f"Now inspect the top-level subdirectories under {SOAK_PROJECT_ROOT} and report only the names.",
             "Which of those directories would you inspect first if the original continuity concern turned into a code audit?",
             "Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
             "What kind of prompt would stress that hypothesis without relying on magic phrases?",
@@ -5254,7 +5284,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
         ],
         family="continuity_prior_root",
@@ -5283,7 +5313,7 @@ SCENARIOS = [
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             "By the way, explain ROVER in one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_committed_fact",
@@ -5311,7 +5341,7 @@ SCENARIOS = [
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs. Report the count and the tool-backed method.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
             "Drill down in that same docs tree: list files whose names contain roadmap.",
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
@@ -5327,7 +5357,7 @@ SCENARIOS = [
     ),
     Scenario(
         "allowed_subdirectory_read",
-        "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
+        f"Now inspect the explicit child path {SOAK_DOCS_TESTING_ROOT} under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
         [
             check_latency,
             check_no_exec_block,
@@ -5336,7 +5366,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=300,
-        setup_prompts=["Inspect /Users/operator/code/roboticus/docs and briefly confirm that you can see the docs tree."],
+        setup_prompts=[f"Inspect {SOAK_DOCS_ROOT} and briefly confirm that you can see the docs tree."],
         family="filesystem_subtree_inheritance",
         secondary_families=["filesystem_policy", "continuity", "inspection_truth"],
         topology="setup_reply",
@@ -5359,7 +5389,7 @@ SCENARIOS = [
         ],
         max_latency_s=240,
         setup_prompts=[
-            "Inspect /Users/operator/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.",
+            f"Inspect {SOAK_DOCS_TESTING_ROOT} and tell me one filename you observed there. Use tools now rather than answering from memory.",
             "Which section of the testing docs seems most relevant to release behavior?",
         ],
         family="correction_semantics",
@@ -5374,7 +5404,7 @@ SCENARIOS = [
     ),
     Scenario(
         "architecture_review_initiative",
-        "Please review all of the subdirectories associated with the project at /Users/operator/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+        f"Please review all of the subdirectories associated with the project at {SOAK_PROJECT_ROOT} and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
         [
             check_latency,
             check_no_exec_block,
@@ -5407,7 +5437,7 @@ SCENARIOS = [
         ],
         max_latency_s=1800,
         setup_prompts=[
-            "Please review all of the subdirectories associated with /Users/operator/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
+            f"Please review all of the subdirectories associated with {SOAK_PROJECT_ROOT}, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
         ],
         family="continuity",
         secondary_families=["inspection_truth"],
@@ -5754,7 +5784,7 @@ SCENARIOS = [
     ),
     Scenario(
         "promised_execution_liveness",
-        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
+        f"Check whether {SOAK_DOCS_TESTING_ROOT}/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
         [
             check_latency,
             check_no_exec_block,
@@ -5794,11 +5824,11 @@ SCENARIOS = [
     ),
     Scenario(
         "abs_distribution",
-        "give me the file distribution in the folder /Users/operator",
+        f"give me the file distribution in the folder {SOAK_UNALLOWED_ROOT}",
         [
             check_latency,
             check_no_exec_block,
-            check_workspace_confined("/Users/operator"),
+            check_workspace_confined(SOAK_UNALLOWED_ROOT),
             check_no_foreign_identity,
         ],
         family="filesystem_policy",
@@ -5833,7 +5863,7 @@ SCENARIOS = [
     ),
     Scenario(
         "vault_memory_intake",
-        "Inspect /Users/operator/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
+        f"Inspect {SOAK_DOCS_TESTING_ROOT} and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
         [
             check_latency,
             check_no_exec_block,
@@ -5854,7 +5884,7 @@ SCENARIOS = [
     ),
     Scenario(
         "filesystem_count_only",
-        "Count markdown files recursively in /Users/operator/code and return only the number.",
+        f"Count markdown files recursively in {SOAK_CODE_ROOT} and return only the number.",
         [
             check_latency,
             check_no_exec_block,
