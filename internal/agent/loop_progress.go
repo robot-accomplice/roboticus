@@ -321,12 +321,8 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 		// for). On a large-context model, keep the text so a multi-page comparison task does not lose
 		// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
 		// conservative and drops the text.
-		keepText := false
-		windowTokens := 0
-		if l.context != nil {
-			windowTokens = l.context.ModelContextWindow()
-			keepText = windowTokens >= largeContextWindowKeepsSupersededText
-		}
+		windowTokens := l.modelContextWindow()
+		keepText := windowTokens >= largeContextWindowKeepsSupersededText
 		if n := compactSupersededReadPages(session, keepText); n > 0 {
 			// Dropping page text the agent read is a mid-turn context mutation an RCA must be able to
 			// see ("why did the multi-page comparison lose page 1?"), not a silent SetMessages.
@@ -393,4 +389,14 @@ func (l *Loop) boundToolResultForContext(ctx context.Context, session *Session, 
 			})
 	}
 	return bounded + ToolOverflowNotice(toolName, len(bounded), len(overflow), reference)
+}
+
+// modelContextWindow is the resolved model's input window, or 0 when unknown. One accessor because
+// two callers now need it -- compaction's keep-text policy and the per-tool admission bound -- and a
+// duplicated nil-check is how they drift apart.
+func (l *Loop) modelContextWindow() int {
+	if l.context == nil {
+		return 0
+	}
+	return l.context.ModelContextWindow()
 }

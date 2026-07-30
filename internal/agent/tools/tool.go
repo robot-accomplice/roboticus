@@ -94,6 +94,13 @@ type Context struct {
 	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
 	ConsentConfirmed bool
 
+	// ContextWindowTokens is the resolved model's input context window, so a tool can bound its
+	// OWN contribution in the currency the context actually spends. A byte cap protects bandwidth
+	// and says nothing about tokens: http_fetch's 256KB limiter is 65,536 tokens, measured at 5.6x
+	// an entire 11,785-token budget on the 3B that ships. Zero means unknown -- callers fall back to
+	// their previous fixed cap rather than guessing.
+	ContextWindowTokens int
+
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
 

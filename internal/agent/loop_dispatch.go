@@ -341,6 +341,7 @@ func buildListToolsHook(reg *ToolRegistry) func(string) []agenttools.ToolCatalog
 
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
+		ContextWindowTokens:      l.modelContextWindow(),
 		SessionID:                session.ID,
 		AgentID:                  session.AgentID,
 		AgentName:                session.AgentName,
