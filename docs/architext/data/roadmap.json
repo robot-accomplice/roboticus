@@ -2452,6 +2452,37 @@
         "git grep 'ed25519.' over non-test Go: only two GenerateKey sites (internal/channel/matrix_crypto.go and internal/db/runtime_repo.go) and zero Verify calls.",
         "git grep 'device_private_key' over non-test Go: one write site, zero readers."
       ]
+    },
+    {
+      "id": "generalize-superseded-output-compaction",
+      "title": "Superseded-output compaction is gated on one tool NAME; make it a tool property",
+      "summary": "SOURCE-DERIVED (2026-07-30). compactSupersededReadPages is the mechanism that stops a page read from accumulating in context: it replaces an older browser_read_page result with a url+title breadcrumb, dropping 44-58% of the payload (7,477 of 16,984 chars on the recorded listing page) while keeping enough for the agent to say which page it saw. It is well designed and it is wired to exactly ONE literal tool name: internal/agent/loop_progress.go gates on `toolName == readPageToolName` where readPageToolName == \"browser_read_page\". The registry has 63 tools. Several produce output that is large AND supersedable by a later call: bash, browser_read_text, list_directory, glob_files, inventory_projects, fetch_asset, and MCP bridge results. None of them is compacted, ever. WHAT TO BUILD: promote 'is supersedable' and 'what survives supersession' from a hardcoded name to a declared property on the Tool interface, so a new tool states its compaction contract at definition rather than inheriting silence. The existing browser_read_page behaviour becomes one implementation of that contract, including its large-context-window policy boundary (largeContextWindowKeepsSupersededText = 100_000) which should stay a policy of the mechanism, not of the tool. GATE: a test that fails when a tool declares large output and no compaction contract, so the next tool cannot be added into silence. Governed by decision context-admission-is-the-decision-point.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/agent/loop_progress.go: `if toolName == readPageToolName && !isError` is the only trigger for compactSupersededReadPages.",
+        "internal/agent/loop_read_compaction.go: `const readPageToolName = \"browser_read_page\"`.",
+        "63 Name() implementations across internal/agent/tools/*.go; compaction covers 1.",
+        "internal/session/session_messages.go: AddToolResult(callID, toolName, output string, isError bool) admits an unbounded string."
+      ]
+    },
+    {
+      "id": "subagent-executor-bounded-result-contract",
+      "title": "Set the subagent result contract BEFORE an executor exists (bounded result, never a transcript)",
+      "summary": "SOURCE-DERIVED (2026-07-30), and cheap only while it stays unbuilt. internal/agent/tools/subagent_orchestration.go creates a PLAN and marks it failed immediately, because no executor runs the assignments -- honestly recorded after issue #20 (524 outcomes sat 'planned' for 16 days with zero errors because nothing was ever attempted). So roboticus does not yet have the orchestrator-pollution failure, and the moment to design against it is now. THE FAILURE TO DESIGN OUT (Rahul Garg, 'The Orchestrator's Tax'): an orchestrator that polls a subagent for status imports the subagent's raw transcript -- intermediate reasoning, tool output, JSONL -- into its own context, where it is then carried forward on every subsequent turn. The cost is not the tokens, which are spent once; it is that the orchestrator's later decisions are all made through the debris. WHAT TO BUILD INTO THE EXECUTOR CONTRACT: a subagent returns a BOUNDED result (conclusion plus evidence pointers), never its transcript; a status query returns status only and is structurally incapable of returning a transcript; the transcript is persisted and retrievable out-of-band for RCA, which satisfies Rule 14 without paying context for it. Also worth encoding from the same source: overlapping file ownership between subtasks is a signal to CONSOLIDATE rather than parallelize, which matches the existing single-writer-for-code practice. Governed by decision context-admission-is-the-decision-point.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/agent/tools/subagent_orchestration.go: CreateWorkflow records a plan, then MarkFailed with 'subagent orchestration is plan-only on this build: no executor runs the assignments'.",
+        "The same file already refuses subagent-orchestrates-subagent via db.IsSubagentName, so a nesting boundary exists to build the result contract onto.",
+        "internal/agent/memory/manager_classify.go summarizes a tool result to 150 chars for MEMORY ingestion, which is the shape a bounded subagent result should take for CONTEXT."
+      ]
     }
   ]
 }

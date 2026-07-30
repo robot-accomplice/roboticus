@@ -896,6 +896,26 @@
       "relatedFlows": [
         "whisper-sidecar-startup"
       ]
+    },
+    {
+      "id": "context-admission-is-the-decision-point",
+      "status": "accepted",
+      "title": "Context admission is the decision point: a byte admitted is paid for every turn after",
+      "context": "Six independent mechanisms in this codebase solve the same problem and none of them names it. read_salience RANKS a page's elements instead of dumping them (the 'Apply' control sat at position 98 of 144, behind 15 repeated buttons and the whole footer). compactSupersededReadPages replaces a superseded page read with a url+title breadcrumb, dropping 44-58% of the payload. The tool surface is a small always-native floor plus an embedder-ranked catalog hydrated on demand via request_tools, rather than 63 schemas resident every turn. The memory reranker's stated job is to DISCARD weak evidence, not reorder it. Memory ingestion summarizes a tool result to 150 chars. Prompt compression is a configured pass. Each was built as a local fix for a local symptom -- context overflow, a weak model losing the one live control, retrieval noise -- so the shared principle was never written down and cannot govern the next mechanism. External write-up of the same effect: Rahul Garg, 'The Orchestrator's Tax' (Thoughtworks, 2026).",
+      "decision": "Treat context ADMISSION as the decision point, because a byte admitted to a turn is paid for on every turn that follows it, not once. Consequently: (1) a mechanism that admits tool output into a turn must state how it is BOUNDED and how it becomes SUPERSEDED, and both must be properties of the TOOL rather than a hardcoded tool name; (2) prefer returning the answer to the question actually asked over the material the answer was derived from -- a count and a file list, not the matching lines; (3) when output is superseded, keep the breadcrumb that lets the agent say what it saw and drop the body it can re-fetch; (4) a future subagent EXECUTOR must return a bounded result, must never import a subagent's transcript into the orchestrator, and must not import a transcript to answer a status query.",
+      "consequences": [
+        "Names an existing family so the next mechanism inherits the principle instead of re-deriving it from its own local symptom.",
+        "Makes a latent gap actionable: superseded-output compaction is gated on the single literal tool name browser_read_page (internal/agent/loop_progress.go), while 63 tools exist and several produce large supersedable output (bash, browser_read_text, list_directory, glob_files, inventory_projects, MCP bridge results). Tracked as generalize-superseded-output-compaction.",
+        "Makes a second gap explicit: Session.AddToolResult admits an unbounded string, so a single large result that is never superseded is never compacted at all. Only supersession triggers compaction today.",
+        "Point (4) costs nothing now precisely because orchestrate-subagents is plan-only with no executor wired, so the result contract can be set before it is built rather than retrofitted after an orchestrator has been polluted. Tracked as subagent-executor-bounded-result-contract.",
+        "Accepts a cost: bounding admission can drop material a later turn wanted. The breadcrumb rule is the mitigation -- the agent must always be able to say WHAT it saw and re-fetch the body, so a bound degrades to a re-read rather than to amnesia."
+      ],
+      "relatedNodes": [
+        "unified-pipeline",
+        "memory-system",
+        "managed-cdp-browser"
+      ],
+      "relatedFlows": []
     }
   ]
 }
