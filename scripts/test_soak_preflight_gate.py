@@ -36,46 +36,63 @@ check("reason names the override env", "SOAK_MAX_LOAD_PER_CPU" in reason)
 
 # --- memory-pressure gate ---
 #
-# The load gate measures CPU only, and that is not what invalidated the 2026-07-30 seed-baseline
-# run: CPU load was a healthy 1.6/cpu while the host had 0.06GB free, 12.5GB compressed and swap
-# 96.6% full. The local 8B's weights were evicted and re-faulted between requests, so each turn
-# took ~300s instead of seconds. A 38-scenario stage would have run for hours measuring the swap
-# subsystem rather than the model -- the same invalidation the load gate exists to stop, reached by
-# a road it does not watch. A local-primary soak loads multi-GB weights, so the stage the operator
-# made a HARD release gate is precisely the one CPU load cannot protect.
+# The load gate measures CPU only, and CPU is not what invalidated the 2026-07-30 seed-baseline
+# run: load was a healthy 1.6/cpu while the host had 0.06GB free, 12.5GB compressed and 20.4M
+# cumulative swapouts. The local 8B's weights were evicted between requests -- RSS collapsed from
+# 8.27GB to 0.27GB -- so each turn took ~300s instead of seconds, and a 38-scenario stage was on
+# track to spend hours measuring the swap subsystem. A local-primary soak loads multi-GB weights,
+# so the stage the operator made a HARD release gate is the one CPU load cannot protect.
 
-# The observed thrash must abort.
-check("swap 96.6% aborts", mod.preflight_memory_gate(96.6, 50.0) is not None)
-check("swap 100% aborts", mod.preflight_memory_gate(100.0, 50.0) is not None)
-# A host with headroom proceeds.
-check("swap 5% proceeds", mod.preflight_memory_gate(5.0, 50.0) is None)
-check("swap 0% proceeds", mod.preflight_memory_gate(0.0, 50.0) is None)
-# Boundary: at threshold proceeds, just over aborts.
-check("at-threshold (50%) proceeds", mod.preflight_memory_gate(50.0, 50.0) is None)
-check("just-over (50.1%) aborts", mod.preflight_memory_gate(50.1, 50.0) is not None)
+G = mod.preflight_memory_gate  # (free_pct, swapout_rate, min_free_pct, max_swapout_rate)
 
-# UNREADABLE MUST NOT PASS. A gate that silently proceeds when its own input is missing is the
-# failure it exists to prevent -- absence reading as "healthy" is how an invalid run gets blessed.
-check("unreadable swap aborts rather than assuming healthy",
-      mod.preflight_memory_gate(None, 50.0) is not None)
+# Sustained paging aborts: that IS the pathology, weights being evicted and re-faulted.
+check("heavy paging aborts", G(50.0, 5000.0, 10.0, 1000.0) is not None)
+check("paging just over the ceiling aborts", G(50.0, 1000.1, 10.0, 1000.0) is not None)
+check("no paging on a roomy host proceeds", G(80.0, 0.0, 10.0, 1000.0) is None)
+check("paging at the ceiling proceeds", G(80.0, 1000.0, 10.0, 1000.0) is None)
 
-# The reason must be actionable: name the measurement and the override knob.
-reason = mod.preflight_memory_gate(96.6, 50.0)
-check("memory reason names the measured swap", "97%" in reason or "96" in reason)
-check("memory reason names the override env", "SOAK_MAX_SWAP_USED_PCT" in reason)
-check("memory reason says what to do", "quiesce" in reason.lower())
+# A genuinely starved host aborts even if paging has not yet spiked.
+check("starved host aborts", G(3.0, 0.0, 10.0, 1000.0) is not None)
+check("at the free floor proceeds", G(10.0, 0.0, 10.0, 1000.0) is None)
 
-# And the reader must actually be wired to a real measurement on this host.
-live = mod.host_swap_used_pct()
-check("host swap usage is readable as a number", isinstance(live, float))
-check("host swap usage is a percentage", live is None or 0.0 <= live <= 100.0)
+# The measured healthy baseline on this host must PASS. A gate that cries wolf gets overridden by
+# habit, which is worse than no gate -- and the DeepSeek battery passed with as little as 13.85%
+# memory available, so tightness alone must not fail a working run.
+check("the observed healthy host (81% free, 0 swapouts/s) proceeds", G(81.0, 0.0, 10.0, 1000.0) is None)
+check("a tight but working host (13.85% avail, no paging) proceeds", G(13.85, 0.0, 10.0, 1000.0) is None)
+
+# UNREADABLE MUST NOT PASS. A gate that proceeds when its own input is missing is the failure it
+# exists to prevent: absence reading as "healthy" is how an invalid run gets blessed.
+check("unreadable free pct aborts", G(None, 0.0, 10.0, 1000.0) is not None)
+check("unreadable swapout rate aborts", G(50.0, None, 10.0, 1000.0) is not None)
+
+# Reasons must be actionable.
+reason = G(50.0, 5000.0, 10.0, 1000.0)
+check("paging reason names the rate", "5000" in reason)
+check("paging reason names its override", "SOAK_MAX_SWAPOUT_RATE" in reason)
+starved = G(3.0, 0.0, 10.0, 1000.0)
+check("starved reason names its override", "SOAK_MIN_FREE_MEM_PCT" in starved)
+check("reasons say what to do", "quiesce" in reason.lower() and "quiesce" in starved.lower())
+
+# The readers must be wired to real, non-sticky measurements on this host. vm.swapusage is
+# deliberately NOT used: it is sticky, reading 96.6% used on a host with 7.8GB free and no paging.
+live_free, live_rate = mod.host_memory_free_pct(), mod.host_swapout_rate(0.5)
+check("free pct is readable", isinstance(live_free, float))
+check("free pct is a percentage", live_free is None or 0.0 <= live_free <= 100.0)
+check("swapout rate is readable", isinstance(live_rate, float))
+check("swapout rate is non-negative", live_rate is None or live_rate >= 0.0)
 
 # WIRING. The checks above prove the gate FUNCTION works; they cannot prove main() consults it.
-# An unwired gate is inert -- it passes its own tests forever while protecting nothing, which is the
-# exact shape of the defects this release has been clearing all day. Assert the call site exists.
+# An unwired gate is inert -- it passes its own tests forever while protecting nothing.
 src = (pathlib.Path(__file__).parent / "run-release-soak-suite.py").read_text(encoding="utf-8")
-check("main() consults the memory gate", "preflight_memory_gate(host_swap_used_pct()" in src)
+check("main() consults the memory gate", "preflight_memory_gate(host_memory_free_pct()" in src)
 check("main() still consults the load gate", "preflight_load_gate(host_load_per_cpu()" in src)
-check("the memory threshold is operator-overridable", "SOAK_MAX_SWAP_USED_PCT" in src)
+check("both memory thresholds are operator-overridable",
+      "SOAK_MIN_FREE_MEM_PCT" in src and "SOAK_MAX_SWAPOUT_RATE" in src)
+# The sticky signal must be GONE, not merely unused. Matching the bare string would match the
+# docstring that explains why it was rejected, so assert the removed reader by name and that
+# nothing shells out to it.
+check("the sticky swap-usage reader is removed", "def host_swap_used_pct" not in src)
+check("nothing shells out to vm.swapusage", '"vm.swapusage"' not in src)
 
 print("all preflight gate tests passed")
