@@ -34,8 +34,12 @@ import (
 
 // CodingBenchmarkResult is the full outcome of one assignment evaluation.
 type CodingBenchmarkResult struct {
-	Score    float64
-	Evidence CodingArtifactEvidence
+	// ToolchainMissing propagates the environment fact to the caller so an exercise row can be
+	// classed as INFRA rather than as a model quality failure. Without it the 0.00 is
+	// indistinguishable from a real compile failure and lands in the scorecard the router reads.
+	ToolchainMissing bool
+	Score            float64
+	Evidence         CodingArtifactEvidence
 }
 
 // RunCodingBenchmark scores a model artifact against an assignment on the
@@ -49,6 +53,15 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 		Language:    "go",
 		SyntaxCheck: ArtifactEvidenceSkipped,
 		VetCheck:    ArtifactEvidenceSkipped,
+	}
+
+	// The toolchain is checked BEFORE the artifact, because its absence is a fact about this machine
+	// and says nothing about the response. Deciding it later would already have produced a verdict
+	// ("does not compile") that the environment, not the model, earned.
+	if !codeArtifactToolAvailable("go") {
+		evidence.ToolchainMissing = true
+		evidence.QualitativeSummary = "Go toolchain unavailable on the grading host: coding axes ungradable (this is NOT a statement about the response)"
+		return CodingBenchmarkResult{Score: 0.0, Evidence: evidence, ToolchainMissing: true}
 	}
 
 	artifact := extractPrimaryCodeArtifact(content)

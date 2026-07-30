@@ -41,6 +41,9 @@ var ExerciseInfraFailureClasses = []string{
 	"provider_circuit_open", "response_rejected",
 	"model_not_found", "forced_tool_choice_unsupported",
 	"parse_empty_choices", "max_turns_exceeded",
+	// The grading host lacked the coding toolchain. Excluded for exactly the reason named above:
+	// otherwise a missing `go` binary scores every CODING row 0.00 and is baked into the priors.
+	"coding_toolchain_unavailable",
 }
 
 // scorecardExclusionPredicate returns the SQL `NOT (...)` clause that drops

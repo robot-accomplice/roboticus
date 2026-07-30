@@ -75,9 +75,16 @@ func (d *Daemon) Start(s service.Service) error {
 		log.Info().Str("path", d.pidFilePath).Int("pid", os.Getpid()).Msg("pid file written")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	d.cancel = cancel
-	d.runtimeCtx = ctx
+	// Reuse the context the BUILDER created (see phaseInfra). Minting a second one here is what
+	// orphaned bgWorker's tree from the daemon's: the worker had already been constructed against
+	// the builder's context by the time Start ran. Only fall back for a daemon assembled without
+	// the builder (tests), which must still be cancellable.
+	if d.runtimeCtx == nil || d.cancel == nil {
+		builtCtx, builtCancel := context.WithCancel(context.Background())
+		d.cancel = builtCancel
+		d.runtimeCtx = builtCtx
+	}
+	ctx := d.runtimeCtx
 
 	// Expose runtime chat-sidecar restart to the dashboard controls (install / enable /
 	// disable) so an installed or toggled model activates without a daemon restart.

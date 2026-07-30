@@ -259,7 +259,9 @@ func (b *daemonBuilder) phasePipeline() {
 		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
 	)
 	if productKnowledgeErr != nil {
-		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
+		bootAdvisory("product knowledge source unavailable: the agent cannot answer questions about itself from the embedded pack", func() {
+			log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
+		})
 	} else {
 		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
 		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
@@ -378,7 +380,9 @@ func (b *daemonBuilder) phaseSupport() error {
 	// Sync hippocampus schema registry.
 	hippo := db.NewHippocampusRegistry(b.store)
 	if err := hippo.SyncBuiltinTables(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("hippocampus sync failed")
+		bootAdvisory("hippocampus sync failed: memory recall may be degraded", func() {
+			log.Warn().Err(err).Msg("hippocampus sync failed")
+		})
 	}
 
 	// approvalMgr is constructed in Phase 10 above so the executor

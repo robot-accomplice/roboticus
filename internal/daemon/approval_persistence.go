@@ -55,7 +55,9 @@ func (b *daemonBuilder) wireApprovalPersistence() {
 	// it once approved — force-timing-out would silently kill in-flight workflows across a restart.
 	if !b.cfg.Approvals.Async {
 		if n, err := repo.ExpirePending(context.Background()); err != nil {
-			log.Warn().Err(err).Msg("failed to reconcile orphaned pending approvals at startup")
+			bootAdvisory("failed to reconcile orphaned pending approvals at startup", func() {
+				log.Warn().Err(err).Msg("failed to reconcile orphaned pending approvals at startup")
+			})
 		} else if n > 0 {
 			log.Info().Int64("count", n).Msg("reconciled orphaned pending approvals from prior run (marked timed_out)")
 		}

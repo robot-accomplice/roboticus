@@ -29,6 +29,23 @@ func pythonArtifactCompiles(code string) bool {
 	return cmd.Run() == nil
 }
 
+// codeArtifactToolAvailable reports whether an external grading tool can actually be executed.
+//
+// THE DEFECT THIS CLOSES: every axis decided its verdict with `cmd.Run() == nil`, which cannot
+// distinguish a genuine non-zero exit from exec.ErrNotFound. roboticus ships as a binary and the Go
+// SDK is not a stated runtime dependency, so on any host without `go` the compile axis returned
+// false, the score was gated to 0.00, and the rationale positively asserted "artifact does NOT
+// compile" -- a fabricated accusation against the model for the absence of a toolchain on the
+// grader's machine. Worse, that 0.00 was classed a quality failure, so it averaged into the
+// scorecard and fed the router priors.
+//
+// Checked with LookPath against the same PATH codeArtifactCommandEnv hands the child, so the answer
+// describes the environment the tool would actually run in.
+func codeArtifactToolAvailable(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
 func newCodeArtifactCommand(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir

@@ -1,10 +1,13 @@
 package modelbench
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/testutil"
 )
 
 func TestClassifyLegacyExerciseError_ProviderContractSignatures(t *testing.T) {
@@ -92,5 +95,78 @@ func TestClassifyLegacyExerciseError_FrameworkDrivingCauses(t *testing.T) {
 				t.Fatalf("classifyLegacyExerciseError() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRescoreExerciseResults_RefusesToWriteWhenPromptsMissTheMatrix pins the refusal that stops a
+// destructive regrade under a retired rubric.
+//
+// THE DEFECT THIS CLOSES: the matrix prompt literals gained an inline delivery clause, and the
+// resolver exact-matches persisted prompt text against them. 121 of 160 stored CODING rows therefore
+// missed, received a zero-value scoring contract, silently skipped the coding oracle, and would have
+// been regraded by the lexicons this release retired -- written in place, with no prior-value column,
+// --dry-run defaulting to false, and every row stamped prompt_contract_v1 regardless.
+//
+// The refusal is the fix rather than a warning, because the write is unrecoverable and it feeds the
+// scorecard the router reads. A dry run must still report, so the operator can see what is wrong.
+func TestRescoreExerciseResults_RefusesToWriteWhenPromptsMissTheMatrix(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	// A row whose prompt cannot be in the matrix. Stands in for every historical row persisted
+	// before a matrix prompt literal was edited.
+	if err := db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
+		ID:          db.NewID(),
+		RunID:       "run-mismatch",
+		Model:       "test/model",
+		IntentClass: "CODING",
+		Complexity:  "TRIVIAL",
+		Prompt:      "a prompt that is deliberately not in the exercise matrix",
+		Content:     "```go\nfunc Upper(s string) string { return s }\n```",
+		Quality:     0.82,
+		Passed:      true,
+		ResultClass: string(llm.ExerciseOutcomeCleanPass),
+	}); err != nil {
+		t.Fatalf("seed row: %v", err)
+	}
+
+	// A write must be REFUSED, not attempted.
+	res, err := RescoreExerciseResults(ctx, store, RescoreRequest{DryRun: false})
+	if err == nil {
+		t.Fatal("rescore wrote (or reported success) with unmatched prompts present; it must refuse")
+	}
+	if !errors.Is(err, ErrRescoreMatrixMismatch) {
+		t.Fatalf("expected ErrRescoreMatrixMismatch, got %v", err)
+	}
+	if res.MatrixMisses == 0 {
+		t.Error("the miss was not counted, so nothing would have told the operator why")
+	}
+	if res.Updated != 0 {
+		t.Errorf("refusal must write nothing, but Updated=%d", res.Updated)
+	}
+
+	// The stored score must be untouched -- the whole point is that the old measurement survives.
+	var quality float64
+	if err := store.QueryRowContext(ctx,
+		`SELECT quality FROM exercise_results WHERE run_id = 'run-mismatch'`).Scan(&quality); err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if quality != 0.82 {
+		t.Errorf("persisted quality changed to %.3f despite the refusal; the write was not prevented", quality)
+	}
+
+	// A DRY RUN must still report, so the mismatch is diagnosable rather than merely blocked.
+	dry, err := RescoreExerciseResults(ctx, store, RescoreRequest{DryRun: true})
+	if err != nil {
+		t.Fatalf("dry run must report rather than error: %v", err)
+	}
+	if dry.MatrixMisses == 0 {
+		t.Error("dry run did not report the miss")
+	}
+	if dry.ScoringRegime == "prompt_contract_v1" {
+		t.Error("regime label still claims prompt_contract_v1 while unmatched rows are present")
+	}
+	if len(dry.UnmatchedPrompts) == 0 {
+		t.Error("dry run reported no sample prompt, leaving the mismatch undiagnosable")
 	}
 }

@@ -168,26 +168,52 @@ var ExerciseMatrix = []ExercisePrompt{
 	}},
 }
 
-// ResolveExercisePrompt returns the canonical exercise prompt definition when
-// the persisted row matches one in the matrix, preserving any scoring contract
-// attached to that prompt. If no exact matrix row matches, it falls back to the
-// provided fields so historical rescoring still works for custom rows.
-func ResolveExercisePrompt(rawPrompt string, intent IntentClass, complexity ComplexityLevel) ExercisePrompt {
+// ResolveExercisePromptMatched returns the canonical exercise prompt definition when the persisted
+// row matches one in the matrix, and reports WHETHER it matched.
+//
+// The bool is the load-bearing part, and it exists because the silent fallback caused a real defect.
+// A miss returns a zero-value ScoringContract, and a zero contract means hasExplicitScoringContract
+// is false, which means the coding oracle branch never runs and scoring falls through to the legacy
+// lexicons. So a caller that cannot tell a match from a miss will grade a row under a rubric this
+// release explicitly retired while believing it applied the current one. Measured at the time this
+// was found: 121 of 160 persisted CODING rows no longer matched, because the matrix prompt literals
+// gained an inline delivery clause that historical rows predate.
+//
+// Callers that write anything back to the store MUST use this form and act on the bool.
+// ResolveExercisePrompt is kept for read-only scoring paths where a custom prompt is legitimate.
+func ResolveExercisePromptMatched(rawPrompt string, intent IntentClass, complexity ComplexityLevel) (ExercisePrompt, bool) {
 	for _, p := range ExerciseMatrix {
 		if p.Prompt == rawPrompt && p.Intent == intent && p.Complexity == complexity {
-			return p
+			return p, true
 		}
 	}
 	return ExercisePrompt{
 		Prompt:     rawPrompt,
 		Intent:     intent,
 		Complexity: complexity,
-	}
+	}, false
 }
 
-// codingDeliveryContract is appended to a CODING prompt AT MODEL-PRESENTATION
-// ONLY (never stored on the ExercisePrompt, so the matrix key and rescore
-// matching are untouched). Without it, an agentic model answers "write a Go
+// ResolveExercisePrompt is the miss-tolerant form: it falls back to the provided fields so a custom
+// or historical row can still be scored. It CANNOT distinguish a matrix row from a custom one, so it
+// must not be used on a path that persists a score -- see ResolveExercisePromptMatched.
+func ResolveExercisePrompt(rawPrompt string, intent IntentClass, complexity ComplexityLevel) ExercisePrompt {
+	ep, _ := ResolveExercisePromptMatched(rawPrompt, intent, complexity)
+	return ep
+}
+
+// codingDeliveryContract is appended to a CODING prompt AT MODEL-PRESENTATION ONLY, and is never
+// stored on the ExercisePrompt.
+//
+// CAVEAT, because the earlier wording here claimed more than it delivered: this const being
+// presentation-only does NOT mean "the matrix key and rescore matching are untouched". The matrix
+// PROMPT LITERALS separately gained their own inline delivery clause, and that edit does change the
+// match key -- it is why historical rows stopped resolving. Keeping this const out of the stored
+// prompt is necessary but not sufficient; any edit to a matrix Prompt string breaks matching for
+// every row persisted before it, which is now detected by ResolveExercisePromptMatched rather than
+// asserted in a comment.
+//
+// Without the contract, an agentic model answers "write a Go
 // function" by writing the code to a FILE and replying in prose ("Done —
 // upper.go written"); the grader reads the response text, finds no code, and
 // scores a correct solution 0.05. Making the delivery surface explicit lets any

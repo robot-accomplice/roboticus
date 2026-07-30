@@ -50,7 +50,14 @@ const (
 	ExerciseOutcomeValidityAmbiguous     ExerciseOutcomeClass = "validity_ambiguous"
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
-	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
+	// ExerciseOutcomeCodingToolchainUnavailable means the GRADER lacked the toolchain, so the coding
+	// axes could not be evaluated. It is an environment fact, never a model verdict, and it is listed
+	// in db.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
+	// router priors. Previously this situation was indistinguishable from a compile failure and was
+	// recorded as quality_gate_failure at 0.00 with a rationale asserting the artifact did not
+	// compile -- an accusation the model had not earned.
+	ExerciseOutcomeCodingToolchainUnavailable ExerciseOutcomeClass = "coding_toolchain_unavailable"
+	ExerciseOutcomeResponseRejected           ExerciseOutcomeClass = "response_rejected"
 
 	// Framework-driving and precise provider failures. Before these existed,
 	// each fell through to transport_error (or provider_timeout via the latency

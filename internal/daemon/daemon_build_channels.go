@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -106,8 +107,10 @@ func (b *daemonBuilder) telegramToken() string {
 func (b *daemonBuilder) registerTelegram() bool {
 	token := b.telegramToken()
 	if token == "" {
-		log.Warn().Str("keystore_name", channel.DefaultTelegramTokenKeystoreName).
-			Msg("telegram is enabled but no bot token is in the keystore: adapter NOT registered")
+		bootAdvisory("telegram is enabled but no bot token is in the keystore: adapter NOT registered", func() {
+			log.Warn().Str("keystore_name", channel.DefaultTelegramTokenKeystoreName).
+				Msg("telegram is enabled but no bot token is in the keystore: adapter NOT registered")
+		})
 		return false
 	}
 	// Discover allowed chat IDs from existing Telegram sessions in the DB,
@@ -132,7 +135,9 @@ func (b *daemonBuilder) registerTelegram() bool {
 	b.telegramWebhook = tgAdapter
 	// Clear any stale webhook so getUpdates polling works.
 	if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("telegram: failed to delete webhook")
+		bootAdvisory("telegram: failed to delete the existing webhook (polling may conflict with it)", func() {
+			log.Warn().Err(err).Msg("telegram: failed to delete webhook")
+		})
 	}
 	b.router.Register(tgAdapter)
 	log.Info().Msg("telegram adapter registered (polling mode)")
@@ -157,8 +162,10 @@ func (b *daemonBuilder) registerWhatsApp() bool {
 func (b *daemonBuilder) registerDiscord() bool {
 	token := resolveChannelToken("", channel.DefaultDiscordTokenKeystoreName, b.ks)
 	if token == "" {
-		log.Warn().Str("keystore_name", channel.DefaultDiscordTokenKeystoreName).
-			Msg("discord enabled but no bot token in the keystore: adapter NOT registered")
+		bootAdvisory("discord is enabled but no bot token is in the keystore: adapter NOT registered", func() {
+			log.Warn().Str("keystore_name", channel.DefaultDiscordTokenKeystoreName).
+				Msg("discord enabled but no bot token in the keystore: adapter NOT registered")
+		})
 		return false
 	}
 	b.router.Register(channel.NewDiscordAdapter(channel.DiscordConfig{
@@ -179,7 +186,9 @@ func (b *daemonBuilder) registerSignal() bool {
 	// Signal carries no bot token: it talks to a local signal-cli JSON-RPC daemon, so the
 	// daemon URL is the whole connection. Without it there is nothing to talk to.
 	if strings.TrimSpace(b.cfg.Channels.Signal.DaemonURL) == "" {
-		log.Warn().Msg("signal enabled but channels.signal.daemon_url is empty (signal-cli JSON-RPC endpoint): adapter NOT registered")
+		bootAdvisory("signal is enabled but channels.signal.daemon_url is empty: adapter NOT registered", func() {
+			log.Warn().Msg("signal enabled but channels.signal.daemon_url is empty (signal-cli JSON-RPC endpoint): adapter NOT registered")
+		})
 		return false
 	}
 	b.router.Register(channel.NewSignalAdapter(channel.SignalConfig{
@@ -202,8 +211,10 @@ func (b *daemonBuilder) registerMatrix() bool {
 		token = strings.TrimSpace(b.cfg.Matrix.AccessToken)
 	}
 	if token == "" {
-		log.Warn().Str("keystore_name", channel.DefaultMatrixTokenKeystoreName).
-			Msg("matrix enabled but no access token (keystore, access_token_env, or access_token): adapter NOT registered")
+		bootAdvisory("matrix is enabled but no access token is available: adapter NOT registered", func() {
+			log.Warn().Str("keystore_name", channel.DefaultMatrixTokenKeystoreName).
+				Msg("matrix enabled but no access token (keystore, access_token_env, or access_token): adapter NOT registered")
+		})
 		return false
 	}
 	matrixAdapter, err := channel.NewMatrixAdapter(channel.MatrixConfig{
@@ -216,7 +227,9 @@ func (b *daemonBuilder) registerMatrix() bool {
 		SyncTimeoutMs: b.cfg.Matrix.SyncTimeoutSeconds * 1000,
 	})
 	if err != nil {
-		log.Warn().Err(err).Msg("matrix adapter construction failed: NOT registered")
+		bootAdvisory("matrix adapter construction failed: NOT registered", func() {
+			log.Warn().Err(err).Msg("matrix adapter construction failed: NOT registered")
+		})
 		return false
 	}
 	b.router.Register(matrixAdapter)
@@ -234,7 +247,9 @@ func (b *daemonBuilder) registerA2A() bool {
 		NonceTTL:         b.cfg.A2A.NonceTTLSeconds,
 	})
 	if err != nil {
-		log.Warn().Err(err).Msg("a2a adapter construction failed: NOT registered")
+		bootAdvisory("a2a adapter construction failed: NOT registered", func() {
+			log.Warn().Err(err).Msg("a2a adapter construction failed: NOT registered")
+		})
 		return false
 	}
 	b.router.Register(a2aAdapter)
@@ -245,7 +260,9 @@ func (b *daemonBuilder) registerA2A() bool {
 func (b *daemonBuilder) registerEmail() bool {
 	emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.cfg.Security.Filesystem.DenyOnEmptyAllowlist, b.ks)
 	if err != nil {
-		log.Warn().Err(err).Msg("email adapter skipped")
+		bootAdvisory("email adapter skipped: it will neither send nor receive", func() {
+			log.Warn().Err(err).Msg("email adapter skipped")
+		})
 		return false
 	}
 	emailAdapter := channel.NewEmailAdapterFromMailConfig(emailCfg)
@@ -294,8 +311,11 @@ func (b *daemonBuilder) warnTelegramTokenWithoutFlag() {
 	if b.telegramToken() == "" {
 		return
 	}
-	log.Warn().Msg("a telegram bot token is in the keystore but channels.telegram.enabled is not true: " +
-		"telegram will NOT start. Set enabled = true to run it; the token alone is a stored credential, not a request to go live.")
+	bootAdvisory("a telegram bot token is in the keystore but channels.telegram.enabled is not true: telegram will NOT start",
+		func() {
+			log.Warn().Msg("a telegram bot token is in the keystore but channels.telegram.enabled is not true: " +
+				"telegram will NOT start. Set enabled = true to run it; the token alone is a stored credential, not a request to go live.")
+		})
 }
 
 // recoverStrandedDeliveries returns in-flight rows from a previous unclean
@@ -304,11 +324,15 @@ func (b *daemonBuilder) recoverStrandedDeliveries() {
 	recovered, err := b.store.ExecContext(context.Background(),
 		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`)
 	if err != nil {
-		log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
+		bootAdvisory("delivery queue: failed to recover stranded in-flight messages", func() {
+			log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
+		})
 		return
 	}
 	if n, _ := recovered.RowsAffected(); n > 0 {
-		log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
+		bootAdvisory(fmt.Sprintf("delivery queue: recovered %d stranded in-flight message(s)", n), func() {
+			log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
+		})
 	}
 }
 
@@ -339,7 +363,10 @@ func (b *daemonBuilder) reportChannelStatus(enabledButUnwired []string) {
 	bootDetail("active", strings.Join(activeChannels, ", "))
 	if len(enabledButUnwired) > 0 {
 		bootDetail("enabled but NOT wired (will not deliver)", strings.Join(enabledButUnwired, ", "))
-		log.Warn().Strs("channels", enabledButUnwired).
-			Msg("these channels are enabled in config but have no adapter wired: they cannot send or receive")
+		bootAdvisory("these channels are enabled in config but have no adapter wired: "+strings.Join(enabledButUnwired, ", "),
+			func() {
+				log.Warn().Strs("channels", enabledButUnwired).
+					Msg("these channels are enabled in config but have no adapter wired: they cannot send or receive")
+			})
 	}
 }

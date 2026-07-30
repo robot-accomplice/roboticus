@@ -2,6 +2,8 @@ package modelbench
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/db"
@@ -40,7 +42,23 @@ type RescoreResult struct {
 	ScoringRegime  string           `json:"scoring_regime"`
 	FilteredModels []string         `json:"filtered_models"`
 	FilteredRunID  string           `json:"filtered_run_id"`
+	// MatrixMisses counts rows whose persisted prompt matches NO current matrix row. Such a row
+	// resolves to a zero-value scoring contract, which silently disqualifies it from the coding
+	// oracle and hands it to the retired lexicons. It is reported because a rescore that regrades
+	// under the wrong rubric while labelling itself with the right one is worse than no rescore.
+	MatrixMisses int `json:"matrix_misses"`
+	// UnmatchedPrompts samples the offending prompts so the mismatch is diagnosable without a
+	// separate DB query. Capped: the count is the signal, the sample is the lead.
+	UnmatchedPrompts []string `json:"unmatched_prompts,omitempty"`
 }
+
+// ErrRescoreMatrixMismatch is returned INSTEAD of writing when any row fails to match the current
+// matrix. Refusing is the whole point: the write is an in-place UPDATE with no prior-value column,
+// so a wrong regrade is unrecoverable, and it feeds the scorecard the router reads.
+var ErrRescoreMatrixMismatch = errors.New("rescore refused: persisted prompts do not match the current exercise matrix")
+
+// maxUnmatchedPromptSamples bounds the diagnostic sample.
+const maxUnmatchedPromptSamples = 10
 
 // RescoreExerciseResults recomputes persisted exercise quality/pass values
 // using the current benchmark rubric.
@@ -59,6 +77,11 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 		FilteredRunID:  runID,
 	}
 
+	// FIRST PASS: establish whether every row can be graded under the regime this rescore claims.
+	// This runs before any write, because the write is destructive and in place. A row that misses
+	// the matrix gets a zero scoring contract, skips the coding oracle, and is scored by the retired
+	// lexicons -- so writing it back would replace a measurement with a worse one while stamping it
+	// prompt_contract_v1.
 	for _, row := range rows {
 		intent, err := llm.ParseIntentClassStrict(row.IntentClass)
 		if err != nil {
@@ -68,7 +91,38 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 		if err != nil {
 			continue
 		}
-		prompt := llm.ResolveExercisePrompt(row.Prompt, intent, complexity)
+		if _, matched := llm.ResolveExercisePromptMatched(row.Prompt, intent, complexity); !matched {
+			result.MatrixMisses++
+			if len(result.UnmatchedPrompts) < maxUnmatchedPromptSamples {
+				result.UnmatchedPrompts = append(result.UnmatchedPrompts, row.Prompt)
+			}
+		}
+	}
+	if result.MatrixMisses > 0 {
+		// The regime label must describe what would actually be applied, not what was intended.
+		result.ScoringRegime = "mixed_unmatched_rows_present"
+		if !req.DryRun {
+			return result, fmt.Errorf("%w: %d of %d rows unmatched; re-run with --dry-run to inspect, "+
+				"or reconcile the matrix prompt literals with the persisted rows before rescoring",
+				ErrRescoreMatrixMismatch, result.MatrixMisses, result.TotalRows)
+		}
+	}
+
+	for _, row := range rows {
+		intent, err := llm.ParseIntentClassStrict(row.IntentClass)
+		if err != nil {
+			continue
+		}
+		complexity, err := llm.ParseComplexityLevel(row.Complexity)
+		if err != nil {
+			continue
+		}
+		prompt, matched := llm.ResolveExercisePromptMatched(row.Prompt, intent, complexity)
+		if !matched {
+			// Counted in the first pass. Never scored: a zero contract would route it to the
+			// retired lexicons, and reporting that number as a rescore is the defect itself.
+			continue
+		}
 		newClass := NormalizeExerciseResultClass(row)
 		newQuality := 0.0
 		newPassed := false
@@ -88,7 +142,8 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			ev := TurnToolEvidenceFromStore(ctx, store, row.TurnID)
 			// Reasons are captured, not discarded. A rescored row carrying a fresh number and
 			// the old row's rationale would describe a grade it no longer holds.
-			newQuality, _, newReasons = llm.ScoreExerciseResponseWithReasons(prompt, row.Content, llm.ResponseEvidence{
+			var codingEv *llm.CodingArtifactEvidence
+			newQuality, codingEv, newReasons = llm.ScoreExerciseResponseWithReasons(prompt, row.Content, llm.ResponseEvidence{
 				WrittenArtifact: ev.WrittenArtifact,
 				ToolSucceeded:   ev.ToolSucceeded,
 				ToolOutput:      ev.ToolOutput,
@@ -98,7 +153,13 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			})
 			newFault = ev.LedgerFault
 			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""
-			if row.ErrorMsg == "" && strings.TrimSpace(row.Content) != "" {
+			if codingEv != nil && codingEv.ToolchainMissing {
+				// The grader, not the model, is why there is no score. Classing this as a quality
+				// failure would average a missing `go` binary into the scorecard and the priors.
+				newClass = string(llm.ExerciseOutcomeCodingToolchainUnavailable)
+				newPassed = row.Passed
+				newQuality = row.Quality
+			} else if row.ErrorMsg == "" && strings.TrimSpace(row.Content) != "" {
 				if newPassed {
 					newClass = string(llm.ExerciseOutcomeCleanPass)
 				} else {

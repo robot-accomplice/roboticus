@@ -60,7 +60,14 @@ type daemonBuilder struct {
 	startupStart time.Time
 	ready        bool
 
-	store         *db.Store
+	store *db.Store
+	// runtimeCtx/runtimeCancel are created HERE, in the builder, rather than in Start().
+	// bgWorker must be rooted in the same context tree as the rest of the daemon: it is constructed
+	// during phaseInfra and handed to subsystems at build time, so it cannot simply be deferred to
+	// Start(), and rooting it in context.Background() left inbound turns and the mail poller
+	// unreachable by d.cancel() at shutdown.
+	runtimeCtx    context.Context
+	runtimeCancel context.CancelFunc
 	bgWorker      *core.BackgroundWorker
 	errBus        *core.ErrorBus
 	errBusCancel  context.CancelFunc
@@ -217,7 +224,16 @@ func (b *daemonBuilder) phaseWallet() error {
 // (whose cancel funds the ready-guard defer in New), and opens the keystore so
 // LLM providers can resolve API keys from it. (Boot phase 4 infrastructure.)
 func (b *daemonBuilder) phaseInfra() {
-	b.bgWorker = core.NewBackgroundWorker(32)
+	// THE DEFECT THIS CLOSES: bgWorker was built with core.NewBackgroundWorker(32), which roots its
+	// internal context in context.Background(). d.runtimeCtx/d.cancel were created later, in Start(),
+	// so the two trees were permanently disjoint and nothing re-parented them. Every inbound chat
+	// turn and the mail poller were submitted with the worker's own context, so d.cancel() at
+	// shutdown could not reach them; the only signal was Drain(5s), which WAITS the full timeout
+	// before cancelling. Stop() then closed the MCP connections and the store while a turn could
+	// still be mid-flight. Rooting the worker in the runtime context makes d.cancel() an immediate,
+	// real cancellation for that work, the same guarantee every other subsystem already has.
+	b.runtimeCtx, b.runtimeCancel = context.WithCancel(context.Background())
+	b.bgWorker = core.NewBackgroundWorkerWithContext(b.runtimeCtx, 32)
 
 	// Centralized error bus — all subsystems report errors here instead of
 	// silently discarding them. Subscribers log, count, and surface errors.
@@ -232,7 +248,9 @@ func (b *daemonBuilder) phaseInfra() {
 	// Open keystore early so LLM providers can resolve API keys from it.
 	ks, ksErr := core.OpenKeystoreMachineForConfig(b.cfg)
 	if ksErr != nil {
-		log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
+		bootAdvisory("keystore failed to open: provider key management unavailable, so API keys cannot be resolved", func() {
+			log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
+		})
 	}
 	b.ks = ks
 }
@@ -324,6 +342,8 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		eventBus:           b.eventBus,
 		inboundDeduper:     b.inboundDeduper,
 		bgWorker:           b.bgWorker,
+		runtimeCtx:         b.runtimeCtx,
+		cancel:             b.runtimeCancel,
 		errBus:             b.errBus,
 		embedClient:        b.embedClient,
 		memMgr:             b.memMgr,
