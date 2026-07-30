@@ -728,6 +728,81 @@ def config_uses_bundled_embedder(config_path: Path) -> bool:
     return re.search(r"(?m)^\s*embedding_engine\s*=\s*['\"]bundled['\"]", text) is not None
 
 
+CHAT_HOST_BIND_TIMEOUT = int(os.environ.get("SOAK_CHAT_HOST_BIND_TIMEOUT", "300"))
+
+
+def config_primary_bundled_gguf(config_path: Path) -> Optional[str]:
+    """The pinned GGUF filename when [models].primary routes through the BUNDLED chat host, else None.
+
+    A cloud primary needs no local host, so the guard must skip rather than fail.
+    """
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    primary = (toml_section_string(text, "models", "primary") or "").strip()
+    if not primary.startswith("bundled-"):
+        return None
+    return (toml_section_string(text, "models.local_chat_host.gguf", "file") or "").strip() or None
+
+
+def assert_chat_host_serving(config_path: Path, chat_port: int, timeout_s: int) -> None:
+    """Fail loud if the primary needs the bundled chat host and that host is not serving the PINNED model.
+
+    THE GAP THIS CLOSES (measured 2026-07-30). preflight_primary_route validates the route STATICALLY --
+    config coherent, GGUF on disk -- and passes. It cannot see whether the host is LISTENING when the
+    first turn fires. The chat host loads its weights lazily and a 4.9GB model does not load instantly,
+    so a cold standalone run fired its first scenario in the same second the daemon reported healthy,
+    every provider attempt failed with 'network error ... :PORT/v1/chat/completions', and the run scored
+    28 provider fallbacks as behavioural results. That is precisely the phantom this harness exists to
+    stop producing (see preflight_primary_route's own docstring). The suite masks it by accident of
+    ordering -- the local-chat-host stage runs first and warms the model -- which makes it a property
+    that holds only when the stages run in one particular order.
+
+    PORT-OPEN IS NOT ENOUGH, so this checks WHICH model is served. A bundled chat host whose GGUF is not
+    properly pinned will happily serve a small floor model while status reports success; a soak that
+    accepted a listening socket would then score the floor model under the pinned model's name -- the
+    same phantom, one level subtler.
+    """
+    pinned = config_primary_bundled_gguf(config_path)
+    if not pinned:
+        log_line("[behavior-soak] primary is not the bundled chat host; chat-host bind guard skipped")
+        return
+    url = f"http://127.0.0.1:{chat_port}/v1/models"
+    stem = pinned[:-5] if pinned.lower().endswith(".gguf") else pinned
+    deadline = time.time() + timeout_s
+    last = "no response"
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            served = " ".join(
+                str(m.get("id") or "") for m in (payload.get("data") or []) if isinstance(m, dict)
+            )
+            if served.strip():
+                if stem.lower() in served.lower() or pinned.lower() in served.lower():
+                    log_line(f"[behavior-soak] chat host serving the pinned model ({pinned}) on :{chat_port}")
+                    return
+                raise RuntimeError(
+                    f"the bundled chat host on :{chat_port} is serving {served!r}, NOT the pinned "
+                    f"{pinned!r}. Refusing to score a different model under the primary's name. "
+                    "An unpinned/mis-pinned local_chat_host.gguf serves a small floor model while "
+                    "status reports success."
+                )
+            last = "responded with no model list"
+        except urllib.error.URLError as exc:
+            last = f"not listening ({exc.reason})"
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            last = f"unreadable response ({exc})"
+        time.sleep(2.0)
+    raise RuntimeError(
+        f"the bundled chat host did not serve within {timeout_s}s on :{chat_port} ({last}); the "
+        f"primary needs {pinned!r}. Refusing to run: every turn would fall through the provider chain "
+        "and the scorecard would attribute a fallback model's behaviour to the primary. Raise "
+        "SOAK_CHAT_HOST_BIND_TIMEOUT if the model legitimately needs longer to load."
+    )
+
+
 def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s: int) -> None:
     """Fail loud if the config selects the bundled embedder but the sidecar did
     not actually bind. Without this gate, a sidecar that never provisioned or
@@ -1784,6 +1859,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     atexit.register(cleanup_managed_server, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
     assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
+    assert_chat_host_serving(managed.config_path, parse_base_url()[1] + 1001, CHAT_HOST_BIND_TIMEOUT)
     seed_isolated_scheduler_fixtures(managed.db_path)
     seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
