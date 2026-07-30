@@ -101,37 +101,12 @@ func (t *TreasuryLoopTask) Run(ctx context.Context, tctx *TickContext) TaskResul
 	return TaskResult{Success: true, Message: fmt.Sprintf("usdc=%.4f native=%.4f atoken=%.4f", usdcBalance, nativeBalance, atokenBalance)}
 }
 
-// ---------------------------------------------------------------------------
-// YieldLoopTask — checks aToken balance for earned yield.
-// Matches Rust's yield loop. Reads from wallet_balances for any yield-bearing
-// token entries.
-// ---------------------------------------------------------------------------
-
-type YieldLoopTask struct {
-	Store DB
-}
-
-func (t *YieldLoopTask) Kind() HeartbeatTaskKind { return TaskYield }
-
-func (t *YieldLoopTask) Run(ctx context.Context, _ *TickContext) TaskResult {
-	if t.Store == nil {
-		return TaskResult{Success: false, Message: "no store configured"}
-	}
-
-	// Check for yield-bearing token balances (aTokens, staked positions).
-	var yieldBalance float64
-	row := t.Store.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(balance), 0) FROM wallet_balances WHERE symbol LIKE 'a%' OR symbol LIKE 'st%'`)
-	if err := row.Scan(&yieldBalance); err != nil {
-		return TaskResult{Success: false, Message: fmt.Sprintf("query yield: %v", err)}
-	}
-
-	log.Debug().
-		Float64("yield_balance", yieldBalance).
-		Msg("yield loop: balance check")
-
-	return TaskResult{Success: true, Message: fmt.Sprintf("yield=%.6f", yieldBalance)}
-}
+// TaskYield has no task implementation. The kind stays in the taxonomy (it is classified
+// financial and tested as such), but the YieldLoopTask that once carried it was never
+// constructed anywhere and so could never run. R-BEH-34 allows a dormant subsystem loop to
+// be wired into startup or removed; removed is correct here because TreasuryLoopTask already
+// owns the treasury refresh the daemon actually starts, so wiring a second balance reader
+// would duplicate it rather than add a capability.
 
 // ---------------------------------------------------------------------------
 // MemoryLoopTask — runs memory consolidation.

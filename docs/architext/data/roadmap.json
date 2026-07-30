@@ -2419,6 +2419,22 @@
         "Prerequisite bc08b0f6: the contract is the rubric on a contract row; the intent and structure lexicons disagreed with a perfect contract score on 38 of 45 and 45 of 45 recorded responses respectively.",
         "Tracked as #409 (milestone v1.8.0), which carries the settled design decisions."
       ]
+    },
+    {
+      "id": "dead-export-gate-call-graph-backed",
+      "title": "Extend the dead-export gate to METHODS, which need a call graph it cannot build",
+      "kind": "test",
+      "section": "Code quality",
+      "status": "planned",
+      "priority": "high",
+      "dateAdded": "2026-07-30T00:00:00.000Z",
+      "summary": "CORRECTION to this item's first framing: a dead-export gate already exists and works. slop_dead_exports_test.go covers exported top-level symbols under internal/ and cmd/, its ratchet is empty, and it caught an orphaned struct within seconds during the v1.7.0 fix pass. The gap is narrower and sharper than 'no detector'. That gate DELIBERATELY EXCLUDES METHODS, and its own comment gives the sound reason: a method can be reached through its receiver's interface or via an embedding, which an AST reference scan cannot resolve. Excluding them is correct for that instrument -- including them would produce false accusations against every interface implementation in the tree. That exclusion is exactly the hole the v1.7.0 sweep fell through: fourteen exported RouteQueries methods, referenced only by their own declarations, on a type that IS constructed in six live places. The type being alive is what made the dead methods invisible. WHY IT IS NOT CLOSED BY A STRONGER HEURISTIC: distinguishing 'no caller' from 'reached by interface dispatch' requires a type-aware call graph. magma computes one (RTA; 17,939 nodes and 51,447 edges on this repo) and is what found all fourteen. Approximating it inside go test would add a second, weaker instrument to the gate, and this release repeatedly saw a weak instrument report a class clean while instances sat in the tree. THE WORK: run magma in CI at the pinned SHA and fail on a new dead exported METHOD against a ratcheted baseline, leaving the existing AST gate to own top-level symbols. Open question is the CI dependency (magma is a separate Go install) and where the baseline lives. Shipped alongside this item, where the check IS exactly decidable without a call graph: TestEveryHeartbeatTaskTypeIsConstructed fails a HeartbeatTask implementation nothing constructs.",
+      "evidence": [
+        "slop_dead_exports_test.go:36 excludes methods on purpose (interface/embedding reachability)",
+        "v1.7.0 sweep: 14 exported RouteQueries methods with only their own declaration as a reference",
+        "the receiver type IS constructed in 6 live call sites, so type-level liveness hid the dead methods",
+        "the existing AST gate caught the orphaned AgentDelegationStats struct the same day"
+      ]
     }
   ]
 }

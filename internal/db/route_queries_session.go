@@ -105,13 +105,6 @@ func (rq *RouteQueries) SessionMessageCount(ctx context.Context, sessionID strin
 
 // --- Turns ---
 
-// ListTurnsBySession returns turns for a session.
-func (rq *RouteQueries) ListTurnsBySession(ctx context.Context, sessionID string, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, session_id, thinking, tool_calls_json, tokens_in, tokens_out, cost, model, created_at
-		 FROM turns WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, limit)
-}
-
 // --- Session Analytics ---
 
 // SessionsWithoutNicknames returns sessions lacking nicknames with their first user message.
@@ -144,14 +137,6 @@ func (rq *RouteQueries) ListTurnsForAnalysis(ctx context.Context, sessionID stri
 		        COALESCE(t.cost, 0),
 		        COALESCE((SELECT MAX(ic.cached) FROM inference_costs ic WHERE ic.turn_id = t.id), 0)
 		 FROM turns t WHERE t.session_id = ? ORDER BY t.created_at`, sessionID)
-}
-
-// ContextSnapshotForTurn returns context snapshot data for a turn.
-func (rq *RouteQueries) ContextSnapshotForTurn(ctx context.Context, turnID string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
-		`SELECT COALESCE(token_budget, 0), COALESCE(system_prompt_tokens, 0), COALESCE(memory_tokens, 0),
-		        COALESCE(history_tokens, 0), COALESCE(history_depth, 0)
-		 FROM context_snapshots WHERE turn_id = ?`, turnID)
 }
 
 // ToolCallCountsForTurn returns tool call count and failure count for a turn.
@@ -216,31 +201,6 @@ func (rq *RouteQueries) SessionToolCallCount(ctx context.Context, sessionID stri
 }
 
 // --- Turn Detail ---
-
-// TurnMessages returns messages for a specific turn.
-func (rq *RouteQueries) TurnMessages(ctx context.Context, turnID string) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, role, content, created_at FROM session_messages
-		 WHERE id = ? OR (session_id = (SELECT session_id FROM turns WHERE id = ?) AND created_at <= (SELECT created_at FROM turns WHERE id = ?))
-		 ORDER BY created_at ASC`, turnID, turnID, turnID)
-}
-
-// TurnToolCalls returns tool calls for a turn.
-func (rq *RouteQueries) TurnToolCalls(ctx context.Context, turnID string) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		// Nullable output/duration_ms, coalesced so a tool that returned nothing does not fail
-		// the row scan and vanish from the caller's view. See ListToolCallsByTurn.
-		`SELECT id, tool_name, input, COALESCE(output, ''), status,
-		        COALESCE(duration_ms, 0), created_at
-		 FROM tool_calls WHERE turn_id = ? ORDER BY created_at ASC`, turnID)
-}
-
-// TurnContextSnapshot returns the context snapshot for a turn.
-func (rq *RouteQueries) TurnContextSnapshot(ctx context.Context, turnID string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
-		`SELECT token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, 0
-		 FROM context_snapshots WHERE turn_id = ?`, turnID)
-}
 
 // GetTurnContext returns context snapshot fields for a turn.
 func (rq *RouteQueries) GetTurnContext(ctx context.Context, turnID string) *sql.Row {
@@ -363,7 +323,7 @@ func (rq *RouteQueries) ListTurnMessages(ctx context.Context, id string, limit i
 }
 
 // SessionContextSnapshots returns every turn's context snapshot for a session in ONE query,
-// keyed by turn_id. It replaces a per-turn ContextSnapshotForTurn call issued from inside the
+// keyed by turn_id. It replaced a per-turn snapshot lookup issued from inside the
 // open turns cursor: that shape was 2N+1 queries for an N-turn session, and worse than a plain
 // N+1 because the inner reads ran while the outer cursor was still held on a store whose writer
 // is serialized. One session's analysis could therefore hold read work proportional to its own

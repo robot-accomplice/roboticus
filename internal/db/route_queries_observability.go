@@ -9,20 +9,6 @@ import (
 
 // --- Pipeline Traces ---
 
-// ListPipelineTraces returns recent pipeline traces.
-func (rq *RouteQueries) ListPipelineTraces(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, session_id, channel, total_ms, stages_json, created_at
-		 FROM pipeline_traces ORDER BY created_at DESC LIMIT ?`, limit)
-}
-
-// GetPipelineTrace returns a trace by ID.
-func (rq *RouteQueries) GetPipelineTrace(ctx context.Context, id string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
-		`SELECT id, turn_id, session_id, channel, total_ms, stages_json, created_at
-		 FROM pipeline_traces WHERE id = ?`, id)
-}
-
 // --- Tool Calls ---
 
 // ListToolCallsByTurn returns tool calls for a turn.
@@ -79,12 +65,6 @@ func (rq *RouteQueries) GetCronJob(ctx context.Context, id string) *sql.Row {
 		 FROM cron_jobs WHERE id = ?`, id)
 }
 
-// GetCronJobPayload returns just the payload_json for a cron job.
-func (rq *RouteQueries) GetCronJobPayload(ctx context.Context, id string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
-		`SELECT payload_json FROM cron_jobs WHERE id = ? AND enabled = 1`, id)
-}
-
 // ListCronRuns returns recent cron runs. Legacy installs (error, created_at) are
 // converged to the canonical columns at startup by reconcileCronRunsColumns, and
 // output_text is ensured on every install by ensureOptionalColumns, so this reads
@@ -97,53 +77,13 @@ func (rq *RouteQueries) ListCronRuns(ctx context.Context, limit int) (*sql.Rows,
 
 // --- Model Selection Events ---
 
-// ListModelSelections returns recent model selection events.
-func (rq *RouteQueries) ListModelSelections(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, session_id, agent_id, channel, selected_model, strategy, primary_model, user_excerpt, created_at
-		 FROM model_selection_events ORDER BY created_at DESC LIMIT ?`, limit)
-}
-
 // --- Abuse Events ---
-
-// ListAbuseEvents returns recent abuse events.
-func (rq *RouteQueries) ListAbuseEvents(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, event_type, severity, source, details, created_at
-		 FROM abuse_events ORDER BY created_at DESC LIMIT ?`, limit)
-}
 
 // --- Turn Feedback ---
 
-// ListTurnFeedback returns recent turn feedback.
-func (rq *RouteQueries) ListTurnFeedback(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, session_id, grade, comment, created_at
-		 FROM turn_feedback ORDER BY created_at DESC LIMIT ?`, limit)
-}
-
 // --- Observability ---
 
-// ListRecentTransactions returns recent inference costs for the transaction log.
-func (rq *RouteQueries) ListRecentTransactions(ctx context.Context, hours, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, model, provider, tokens_in, tokens_out, cost, latency_ms, quality_score, escalation, turn_id, cached, created_at
-		 FROM inference_costs
-		 WHERE created_at >= datetime('now', '-' || ? || ' hours')
-		 ORDER BY created_at DESC LIMIT ?`, hours, limit)
-}
-
 // --- Throttle ---
-
-// ProviderCapacity returns capacity metrics per provider.
-func (rq *RouteQueries) ProviderCapacity(ctx context.Context, hours int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT provider, COUNT(*) as calls, SUM(tokens_in + tokens_out) as total_tokens,
-		        AVG(latency_ms) as avg_latency, SUM(cost) as total_cost
-		 FROM inference_costs
-		 WHERE created_at >= datetime('now', '-' || ? || ' hours')
-		 GROUP BY provider ORDER BY calls DESC`, hours)
-}
 
 // AbuseSummary returns total abuse event count in a time window.
 func (rq *RouteQueries) AbuseSummary(ctx context.Context, offset string) (int64, error) {
@@ -317,43 +257,6 @@ func (rq *RouteQueries) DelegationTotals(ctx context.Context) (total, successful
 // not a graded quality score, so there is no average to report (0, honestly, not invented).
 func (rq *RouteQueries) DelegationAvgQuality(ctx context.Context) (float64, error) {
 	return 0, nil
-}
-
-// AgentDelegationStats holds per-agent delegation success rates.
-type AgentDelegationStats struct {
-	AgentName   string
-	Total       int64
-	Successful  int64
-	SuccessRate float64
-	AvgDuration float64
-}
-
-// PerAgentDelegationStats computes per-subagent success rates from
-// agent_delegation_outcomes (one row per delegation; success = status 'completed').
-func (rq *RouteQueries) PerAgentDelegationStats(ctx context.Context) ([]AgentDelegationStats, error) {
-	rows, err := rq.q.QueryContext(ctx,
-		`SELECT subagent_id AS agent_name,
-			COUNT(*) AS total,
-			COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS successful,
-			CASE WHEN COUNT(*) > 0 THEN CAST(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS REAL) / COUNT(*) ELSE 0 END AS success_rate,
-			COALESCE(AVG(COALESCE(duration_ms, 0)), 0) AS avg_duration
-		 FROM agent_delegation_outcomes
-		 GROUP BY subagent_id
-		 ORDER BY total DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var result []AgentDelegationStats
-	for rows.Next() {
-		var s AgentDelegationStats
-		if err := rows.Scan(&s.AgentName, &s.Total, &s.Successful, &s.SuccessRate, &s.AvgDuration); err != nil {
-			return nil, err
-		}
-		result = append(result, s)
-	}
-	return result, rows.Err()
 }
 
 func (rq *RouteQueries) tableColumns(ctx context.Context, table string) (map[string]bool, error) {

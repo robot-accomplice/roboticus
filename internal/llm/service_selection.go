@@ -191,9 +191,6 @@ func ParseModelTier(name string) (ModelTier, bool) {
 	return TierSmall, false
 }
 
-// ValidModelTierNames are the accepted declared-tier values, for validation and operator messages.
-func ValidModelTierNames() []string { return []string{"small", "medium", "large", "frontier"} }
-
 func inferRouteTargetTier(model string) ModelTier {
 	lower := strings.ToLower(model)
 
