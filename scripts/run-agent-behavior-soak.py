@@ -336,7 +336,16 @@ SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
 # SOAK_BASELINE=live restores the old behaviour for a run that deliberately wants to reproduce
 # the operator's live instance (diagnosing a fault that only appears there).
 SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
-SOAK_BASELINE_SEED = REPO_ROOT / "testdata" / "soak" / "baseline.toml"
+# The canonical seed baseline. SOAK_BASELINE_SEED can point an EXPERIMENT at a variant (e.g. the 3B
+# prod ships, rather than the 8B this file pins) without editing the file the release gate measures --
+# editing that file to run an experiment is the hazard this override exists to remove.
+#
+# It is deliberately NOT set by the suite: test_soak_baseline_primary_gate.py asserts that, so the
+# hard #326 gate always measures the canonical baseline and an override cannot silently retarget it.
+# An override is logged loudly for the same reason.
+SOAK_BASELINE_SEED = Path(os.environ.get("SOAK_BASELINE_SEED", "")).expanduser() \
+    if os.environ.get("SOAK_BASELINE_SEED", "").strip() \
+    else REPO_ROOT / "testdata" / "soak" / "baseline.toml"
 
 # Scenario fixture roots. These MUST be derived from the same expression that
 # extend_allowed_paths_for_soak allowlists (f"{Path.home()}/code"), because a scenario path the
@@ -1147,6 +1156,9 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         # fresh isolated state.db: clean config, clean state.
         if not SOAK_BASELINE_SEED.exists():
             raise RuntimeError(f"canonical baseline seed not found: {SOAK_BASELINE_SEED}")
+        if os.environ.get("SOAK_BASELINE_SEED", "").strip():
+            log_line(f"[behavior-soak] SEED BASELINE OVERRIDDEN -> {SOAK_BASELINE_SEED} "
+                     "(experiment mode; this is NOT the canonical release-gate baseline)")
         shutil.copy2(SOAK_BASELINE_SEED, config_path)
     elif mode == "clone":
         if not REAL_CONFIG.exists():

@@ -103,4 +103,9 @@ check("the scorecard records the seed-baseline identity alongside the instance i
 check("the header no longer claims one model under test for the whole suite",
       "model under test:" not in src)
 
+# The seed path is overridable for experiments (SOAK_BASELINE_SEED). The hard #326 gate must never
+# be retargetable that way, or an "experiment" could silently redefine what the release measured.
+check("the suite does not set SOAK_BASELINE_SEED", "SOAK_BASELINE_SEED" not in src)
+check("the gate stage does not carry a seed override", "SOAK_BASELINE_SEED" not in str(gate.env))
+
 print("\nall baseline-primary gate checks passed")
