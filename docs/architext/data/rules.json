@@ -987,6 +987,30 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "measure-what-happened-not-what-it-resembled",
+      "title": "Measure what the thing DID, not what it resembled",
+      "summary": "Every measurement, gate, score and health check must ground in a recorded fact about what EXECUTED: a ledger row, a compiled and run artifact, an actual served model, a real resource reading. A proxy for resemblance (does the prose contain a phrase, does the output spell a word, does the file size imply a footprint) may only stand in for an execution fact where the execution fact is genuinely unobtainable, and it must SAY it is standing in.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 61,
+      "source": "maintainer",
+      "rationale": "Derived from a single day (2026-07-29) in which roughly twenty independent defects were found and every one had the same shape: a resemblance proxy standing in for an execution fact, reporting confidently and wrongly. Tool use was graded by matching chat prose against a keyword list while the tool ledger sat unread; a liveness gate exact-matched an invented word, so a model that typed 'roboricus' was declared not generating and permanently rejected; a mixture-of-experts model's memory footprint was derived from its file size, which cannot describe it; throughput was output tokens over TOTAL latency and labelled tok/s, a term that means decode rate; a coding artifact was graded by compiling the contracted function alone, so a model that factored its solution scored zero for good Go.\n\nThe measures that held up were all execution-grounded: the ledger records that a tool ran, the oracle compiles the code and runs it against randomized inputs, pipeline_traces records which model actually answered. The ones that failed were all grounded in what the output LOOKED LIKE.\n\nThe failure mode is specific and severe: a resemblance proxy produces plausible numbers, so nothing in the output reveals that it is measuring the wrong thing, and the wrongness survives review precisely because the results look reasonable. It also compounds, because decisions get made on it: model selection, release gates and roadmap direction were all set from scores that measured vocabulary.\n\nAPPLIED AS A LITMUS TEST, not just a principle. Before adding or accepting a measurement, ask what recorded fact it reads and what it would report if the thing it measures were broken. If the answer to the second is 'the same as if it were fine', it is not a measurement.",
+      "appliesTo": [
+        "benchmarks",
+        "grading",
+        "health checks",
+        "release gates",
+        "model selection",
+        "mechanic domains",
+        "instrumentation",
+        "status reporting"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }
