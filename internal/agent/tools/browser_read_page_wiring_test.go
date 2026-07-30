@@ -24,12 +24,13 @@ func (s *stubReadPageActuator) CurrentURL() string {
 	return "https://www.example-target.test/en/listings/?location=geneva&term=economic"
 }
 
-// realReadPageEnvelope wraps the captured example-target.test fixture in the CDP envelope cdpReadPage actually
-// returns. Testing against a synthetic page would prove the tool orders whatever fixture was
-// invented for it; this is the page that actually defeated the agent.
+// realReadPageEnvelope wraps the constructed fixture in the CDP envelope cdpReadPage actually returns.
+// The fixture reproduces the structural census of a real search page (144 elements, a nameless button
+// that is the search control, boilerplate chrome), because that census is what the ordering depends
+// on. Built rather than captured: a committed capture carries the live page content along with it.
 func realReadPageEnvelope(t *testing.T) json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../../browser/testdata/readpage_target_results.json")
+	raw, err := os.ReadFile("../../browser/testdata/readpage_listing_search.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}

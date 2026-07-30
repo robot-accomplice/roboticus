@@ -7,12 +7,17 @@ import (
 	"testing"
 )
 
-// realPage loads the read_page payload captured from an actual v1.6.0 gate run against example-target.test.
-// Testing against a synthetic page would prove the ranker orders whatever fixture was invented for
-// it; this is the page that actually defeated the agent.
+// realPage loads a CONSTRUCTED read_page payload reproducing the structural census the ranker is
+// built against: 144 elements, 93 links, 36 buttons, 2 inputs, a nameless button that IS the search
+// control, duplicate names, and chrome that trips the boilerplate markers.
+//
+// Constructed rather than captured, on purpose. A committed capture of a live page carries whatever
+// that page was showing: this fixture WAS a capture, and it held a street address, a phone number and
+// named third parties, not one of which any test ever read. The ranker consumes tag, role, href, type
+// and name, so the census is the fidelity that matters here. The prose never was.
 func realPage(t *testing.T) []map[string]any {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/readpage_target_results.json")
+	raw, err := os.ReadFile("testdata/readpage_listing_search.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}

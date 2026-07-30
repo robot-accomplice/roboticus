@@ -26,8 +26,6 @@ package main
 // the mechanical part is not re-litigated by hand every release, not to replace that reading.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -713,112 +711,83 @@ func TestSlopAudit_TheRetiredBundledLocalPlaceholderStaysRetired(t *testing.T) {
 	}
 }
 
-// privateWorkflowTermDigests is the ban list for the operator's private workflow, held as SHA-256
-// digests of lowercased tokens rather than as the tokens themselves.
-//
-// The digests are the whole point. A gate that forbids a string normally has to SPELL that string,
-// which would put every term back into the public repository this test exists to keep them out of --
-// the check would become the leak. Hashing lets the gate be specific and public at the same time.
-//
-// It is a ban list rather than a ratchet because the correct count is zero and always was. The terms
-// entered the repo as narrative colour in comments, fixtures and architecture data, describing what a
-// live gate run had been pointed at; none of them was ever load-bearing for the code.
-//
-// WHY THIS EXISTS AT ALL: the terms were removed once, in a commit whose stated purpose was that the
-// repository is public. That pass edited three lines that still carried the institution's name and
-// never opened six files carrying the credential key names. A removal that has to happen twice will
-// happen a third time, which is exactly what this stops.
-//
-// To ban a further term, add the SHA-256 of its lowercased form. Do not write the term in this file.
-var privateWorkflowTermDigests = map[string]struct{}{
-	"c356cef035ba1a2f9bad7db453ea6d78edf0297d7ff6e01b6f8edf9788213e4a": {},
-	"eafe15979d8c289f2ab453d34215dd62cb573d23b18da6e77860e8e6f3641451": {},
-	"c907ece0292cc96ef3b019f7ee9bed136706b098c7a5b65e73f0ab3432b9076b": {},
-	"0f22c91b3ac172efb981d73f3336077eb11f38fabd152f86cf02072878cc2dd3": {},
-	"d769c3588479a05c526e00ab755c031770a51c25a0db2828400def5945f68c1f": {},
-	"3de85ca2289bfa7be03c8b01df7c2fd1357c2a09ac9556fc52003334edb891c2": {},
-	"c4918b6f7f5c57c1eb286afab4b6cce1af655d6e2f291b6238582ba8412ee678": {},
-	"9423b8a088448df29c1d4c748842f119be698c94c33c1aa1dba0b01fbfba97ba": {},
-	"3b51715fb0c1b3b9293c79770e507cf461d7850ac3300c650ac0ad1177509b45": {},
-	"ce2fe7f083497973a2ab5fee6649271f9c04ae54e13b14b1071f62c879caae9b": {},
-	"cdb560121ebcd8e70d2e84e284531c52f463bcc1987a84dacb1e3aa1089a05b3": {},
-	"51f362abd94840346d18cc80f60429efe1705dec27b10060e4e60ee1ca7087e9": {},
-	"e918fdbd8458ceaebf4f8c6f4c451e3a48da30da8d6cdf982c5774f358023630": {},
-	"92d46204d8e9aeb3b37873c794348b3132ab9c9f33a89f2063c46180914c0104": {},
-	"9df5c54933340b7f41abfd8c878e52b983ddbae7c1ecf793035b157ac4bed5ed": {},
-	"ec8b778e04b2ff16f644d1d58b86e2f25ce380bcbe1c6eb83e6bffb89a941fba": {},
-	"45c849714eed79ed50fe3922aa4fe97b6debc59c784ffa1416b198d5d22275ea": {},
-	"0a4116743cb20ae95d247e8de2d77aeaa31def198c101a5b54b379c3c2245044": {},
-	"119a8d0ed4eab9b728c96bafad5a1281962f996010d35be9b4f9c6127a664187": {},
-	"e83c0a7332a6ccfd6e4abd512380cf5d22a8906443dda87e8c53c977ef6c09cb": {},
-	"c3f7cea30283e904e9f057847b3aa86f72fe8a3df389bf2a0f62ffa5d62a2425": {},
-	"2baf1021cc418266a522a48e0cab7bb1e680735e1c2cc7ddd69fdbb5e03b2708": {},
-	"18b8a905f6f945c9992bb64e538f2a35f575ccc2b5b97315b166fa19b973ee69": {},
-}
+// reservedHostRE matches the hostnames a fixture is allowed to name: the RFC 2606 / RFC 6761 example
+// and test names, plus loopback. Anything else is a real host on the real internet.
+var reservedHostRE = regexp.MustCompile(`^(localhost|127\.0\.0\.1|\[?::1\]?|(.+\.)?example\.(com|net|org)|(.+\.)?(example|test|invalid|localhost))$`)
 
-// privateTermWordRE extracts comparable tokens. Dots and hyphens are kept inside a token so a domain
-// and a hyphenated compound survive as one word; a leading letter or digit is required so punctuation
-// runs do not become tokens.
-var privateTermWordRE = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}.'-]*`)
+// hostInURLRE pulls the host out of an absolute URL.
+var hostInURLRE = regexp.MustCompile(`(?i)https?://([a-z0-9._-]+)`)
 
-// privateTermDigest hashes one already-lowercased candidate.
-func privateTermDigest(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
+// fictionPhoneRE matches the number ranges reserved for documentation and fiction, which a fixture may
+// legitimately carry: the NANP 555 range and obvious sequential placeholders.
+var fictionPhoneRE = regexp.MustCompile(`^\+?(1?555[0-9]{4,7}|1234567890|00000000000|[0]+)$`)
 
-// TestSlopAudit_NoPrivateWorkflowTerms keeps the operator's private workflow out of a public repo.
+// phoneShapeRE matches an international dialling shape with separators, e.g. "+41 12 345 67 89".
+var phoneShapeRE = regexp.MustCompile(`\+[1-9][0-9]{0,3}([ .-][0-9]{2,4}){3,}`)
+
+// webArtifactSignatureRE recognises the CONTENT of a captured page in a file whose name may say
+// nothing: an HTML document, an HTTP archive, or a DOM element payload.
+var webArtifactSignatureRE = regexp.MustCompile(`(?i)(<!doctype\s+html|<html[\s>]|"log"\s*:\s*\{\s*"version"|"entries"\s*:\s*\[|"elements"\s*:\s*\[)`)
+
+// TestSlopAudit_NoCapturedWebPagesInTestdata forbids committing a captured live web page as a fixture.
 //
-// Both single words and adjacent PAIRS are checked, because several of the terms are two words and a
-// unigram-only check would miss every one of them -- the same blind spot that let a word-boundary
-// regex report this class clean while three instances sat in the tree.
+// A capture is not a fixture, it is a copy of whatever a third party's page happened to be showing at
+// the moment it was taken, and it enters the repo wholesale because nobody reads 144 elements before
+// committing them. This one did: the fixture that used to live here was a real search-results page,
+// and alongside the DOM the tests actually consumed it carried a street address with its postal code,
+// a phone number, a named company with its real URL, and seventeen third-party listings with their
+// locations. Not one of those fields was read by any test. They were pure payload.
 //
-// Binary files are skipped by a UTF-8 validity test rather than by extension: a compressed image can
-// contain any byte sequence, and one in this repo happens to contain a short banned token by pure
-// coincidence. Deciding by content rather than by filename keeps that from being either a false
-// failure or a hand-maintained exemption list.
+// The rule is about the ACT, not about any particular page: do not capture live pages into testdata.
+// Build the fixture. A constructed page can reproduce the structural census a reader depends on --
+// element count, tag mix, a nameless control, duplicate names, boilerplate chrome -- which is the only
+// thing the code under test consumes, and it carries nothing else with it.
 //
-// The failure names the FILE AND LINE and never the term, for the same reason the list is hashed.
-// Open the line; the offending word is in it.
-func TestSlopAudit_NoPrivateWorkflowTerms(t *testing.T) {
+// The check is content-based, because a capture cannot hide what it is: it names its own origin. A web
+// artifact under testdata/ may reference only the RFC 2606 / RFC 6761 reserved names, and may carry a
+// telephone number only from the documentation ranges. A constructed fixture satisfies both without
+// trying. Naming the file something innocuous does not help, since the signature is in the content.
+func TestSlopAudit_NoCapturedWebPagesInTestdata(t *testing.T) {
 	t.Parallel()
 
-	self := filepath.Base("slop_audit_test.go")
 	var found []string
 	for _, path := range trackedFiles(t) {
-		if filepath.Base(path) == self {
+		if !strings.Contains(filepath.ToSlash(path), "/testdata/") {
 			continue
 		}
 		src, err := os.ReadFile(path)
 		if err != nil || !utf8.Valid(src) {
 			continue
 		}
-		for i, line := range strings.Split(string(src), "\n") {
-			words := privateTermWordRE.FindAllString(strings.ToLower(line), -1)
-			hit := false
-			for j, w := range words {
-				if _, bad := privateWorkflowTermDigests[privateTermDigest(w)]; bad {
-					hit = true
-					break
-				}
-				if j+1 < len(words) {
-					if _, bad := privateWorkflowTermDigests[privateTermDigest(w+" "+words[j+1])]; bad {
-						hit = true
-						break
-					}
-				}
+		body := string(src)
+		ext := strings.ToLower(filepath.Ext(path))
+		isArtifact := ext == ".html" || ext == ".htm" || ext == ".har" || ext == ".mhtml" ||
+			ext == ".webarchive" || webArtifactSignatureRE.MatchString(body)
+		if !isArtifact {
+			continue
+		}
+		for _, m := range hostInURLRE.FindAllStringSubmatch(body, -1) {
+			host := strings.ToLower(strings.Trim(m[1], "."))
+			if !reservedHostRE.MatchString(host) {
+				found = append(found, relPath(t, path)+"  real host: "+host)
+				break
 			}
-			if hit {
-				found = append(found, relPath(t, path)+":"+itoa(i+1))
+		}
+		for _, m := range phoneShapeRE.FindAllString(body, -1) {
+			bare := strings.NewReplacer(" ", "", "-", "", ".", "").Replace(m)
+			if !fictionPhoneRE.MatchString(bare) {
+				found = append(found, relPath(t, path)+"  telephone shape outside the documentation ranges")
+				break
 			}
 		}
 	}
 	sort.Strings(found)
 	if len(found) > 0 {
-		t.Errorf("a term from the private-workflow ban list is committed at:\n  %s\n\n"+
-			"This repository is PUBLIC. These terms describe the operator's private workflow and its\n"+
-			"subject, and they are never load-bearing for the code -- say what the code DOES instead.\n"+
-			"The term is not printed here on purpose; open the line and it is the identifying word.",
+		t.Errorf("captured live web content committed under testdata/:\n  %s\n\n"+
+			"Do not capture web pages into testdata. Build the fixture instead: reproduce the structure\n"+
+			"the code under test consumes and nothing else. A capture brings the whole page with it,\n"+
+			"including the parts no test reads, and those are the parts that should never have been\n"+
+			"committed. Fixtures may name only RFC 2606 / RFC 6761 reserved hosts.",
 			strings.Join(found, "\n  "))
 	}
 }

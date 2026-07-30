@@ -1,0 +1,909 @@
+{
+ "elements": [
+  {
+   "name": "Skip to content",
+   "ref": "e0",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Cookie settings",
+   "ref": "e1",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Cookie notice",
+   "ref": "e2",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Data privacy notice",
+   "ref": "e3",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Terms of Use",
+   "ref": "e4",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Legal notice",
+   "ref": "e5",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Sitemap",
+   "ref": "e6",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "FAQ about search",
+   "ref": "e7",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Deutsch",
+   "ref": "e8",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Francais",
+   "ref": "e9",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "English",
+   "ref": "e10",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Settings",
+   "ref": "e11",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Profile",
+   "ref": "e12",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Logout",
+   "ref": "e13",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Open in new tab",
+   "ref": "e14",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Explore partners",
+   "ref": "e15",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Followed partners",
+   "ref": "e16",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Alert",
+   "ref": "e17",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Recommendations",
+   "ref": "e18",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Company portraits",
+   "ref": "e19",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Post a listing",
+   "ref": "e20",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Compare rates",
+   "ref": "e21",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Affiliate Program",
+   "ref": "e22",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "To the App Store.",
+   "ref": "e23",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "To the Google Play Store",
+   "ref": "e24",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "(c) 2026 Example Holdings AG",
+   "ref": "e25",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 25",
+   "ref": "e26",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 26",
+   "ref": "e27",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 27",
+   "ref": "e28",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 28",
+   "ref": "e29",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 29",
+   "ref": "e30",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 30",
+   "ref": "e31",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 31",
+   "ref": "e32",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 32",
+   "ref": "e33",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 33",
+   "ref": "e34",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 34",
+   "ref": "e35",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 35",
+   "ref": "e36",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 36",
+   "ref": "e37",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 37",
+   "ref": "e38",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 38",
+   "ref": "e39",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 39",
+   "ref": "e40",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 40",
+   "ref": "e41",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 41",
+   "ref": "e42",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 42",
+   "ref": "e43",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 43",
+   "ref": "e44",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 44",
+   "ref": "e45",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 45",
+   "ref": "e46",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 46",
+   "ref": "e47",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 47",
+   "ref": "e48",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 48",
+   "ref": "e49",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 49",
+   "ref": "e50",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 50",
+   "ref": "e51",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 51",
+   "ref": "e52",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 52",
+   "ref": "e53",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 53",
+   "ref": "e54",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 54",
+   "ref": "e55",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 55",
+   "ref": "e56",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 56",
+   "ref": "e57",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 57",
+   "ref": "e58",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 58",
+   "ref": "e59",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 59",
+   "ref": "e60",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 60",
+   "ref": "e61",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 61",
+   "ref": "e62",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 62",
+   "ref": "e63",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 63",
+   "ref": "e64",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 64",
+   "ref": "e65",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 65",
+   "ref": "e66",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 66",
+   "ref": "e67",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 67",
+   "ref": "e68",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 68",
+   "ref": "e69",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 69",
+   "ref": "e70",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 70",
+   "ref": "e71",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 71",
+   "ref": "e72",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 72",
+   "ref": "e73",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 73",
+   "ref": "e74",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 74",
+   "ref": "e75",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 75",
+   "ref": "e76",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 76",
+   "ref": "e77",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 77",
+   "ref": "e78",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 78",
+   "ref": "e79",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 79",
+   "ref": "e80",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 80",
+   "ref": "e81",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Listing 81",
+   "ref": "e82",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e83",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e84",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e85",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e86",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e87",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e88",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e89",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e90",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e91",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e92",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e93",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Title or keywords",
+   "ref": "e94",
+   "role": "combobox",
+   "tag": "input",
+   "type": "text"
+  },
+  {
+   "name": "",
+   "ref": "e95",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Cities or regions",
+   "ref": "e96",
+   "role": "combobox",
+   "tag": "input",
+   "type": "text"
+  },
+  {
+   "name": "Apply",
+   "ref": "e97",
+   "role": "button",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Search",
+   "ref": "e98",
+   "role": "button",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "All filters",
+   "ref": "e99",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Relevance",
+   "ref": "e100",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Published since",
+   "ref": "e101",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Category",
+   "ref": "e102",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Next",
+   "ref": "e103",
+   "role": "button",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Start",
+   "ref": "e104",
+   "role": "button",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Add rate",
+   "ref": "e105",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Report this listing",
+   "ref": "e106",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "See my results",
+   "ref": "e107",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Search by partner",
+   "ref": "e108",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "See partner profile",
+   "ref": "e109",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Jump to results",
+   "ref": "e110",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Go to smart search",
+   "ref": "e111",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Page 2",
+   "ref": "e112",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Page 3",
+   "ref": "e113",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Page 4",
+   "ref": "e114",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Page 5",
+   "ref": "e115",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e116",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e117",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e118",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e119",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e120",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e121",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e122",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e123",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e124",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e125",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e126",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e127",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e128",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e129",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Save item",
+   "ref": "e130",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Region 131",
+   "ref": "e131",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 132",
+   "ref": "e132",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 133",
+   "ref": "e133",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 134",
+   "ref": "e134",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 135",
+   "ref": "e135",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 136",
+   "ref": "e136",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 137",
+   "ref": "e137",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 138",
+   "ref": "e138",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 139",
+   "ref": "e139",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Region 140",
+   "ref": "e140",
+   "role": "",
+   "tag": "div"
+  },
+  {
+   "name": "Badge 141",
+   "ref": "e141",
+   "role": "",
+   "tag": "span"
+  },
+  {
+   "name": "Badge 142",
+   "ref": "e142",
+   "role": "",
+   "tag": "span"
+  },
+  {
+   "name": "Badge 143",
+   "ref": "e143",
+   "role": "",
+   "tag": "span"
+  }
+ ],
+ "more": 10,
+ "title": "Example listings search - example-target.test",
+ "url": "https://www.example-target.test/en/listings/?term=example"
+}

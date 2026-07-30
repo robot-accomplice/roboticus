@@ -7,11 +7,12 @@ import (
 	"testing"
 )
 
-// realEnvelope wraps the captured example-target.test fixture in the CDP envelope cdpReadPage actually returns,
-// so the shaper is exercised against the real payload shape rather than a convenient one.
+// realEnvelope wraps the constructed fixture in the CDP envelope cdpReadPage actually returns, so the
+// shaper is exercised against the real payload SHAPE rather than a convenient one. The shape is the
+// contract under test; the page content never was, which is why the fixture is built, not captured.
 func realEnvelope(t *testing.T) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/readpage_target_results.json")
+	raw, err := os.ReadFile("testdata/readpage_listing_search.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}
