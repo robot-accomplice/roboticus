@@ -94,4 +94,13 @@ battery = [r for r in mod.SUITE if r.name == "battery"][0]
 check("the battery still reports its own DeepSeek route",
       mod.runner_model_route(battery) == "deepseek/deepseek-v4-flash")
 
+# The scorecard must not put a single model at the top of a suite that measures two. Before the
+# gate stage existed the header was true; adding a stage that runs a different primary made it a
+# misleading headline over the release's central artifact, which is believed harder than a row.
+src = (pathlib.Path(__file__).parent / "run-release-soak-suite.py").read_text(encoding="utf-8")
+check("the scorecard records the seed-baseline identity alongside the instance identity",
+      '"seed_baseline_model_identity": seed_identity,' in src)
+check("the header no longer claims one model under test for the whole suite",
+      "model under test:" not in src)
+
 print("\nall baseline-primary gate checks passed")

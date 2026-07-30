@@ -365,9 +365,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.instance:
         base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
 
+    # TWO identities, because the suite no longer measures a single model. Most runners route
+    # through the live dev/test INSTANCE config; the baseline-primary gate copies the canonical
+    # seed baseline over the isolated config, so a different primary serves its turns. A single
+    # "model under test" line naming only the instance would put the wrong model at the top of
+    # the release's central evidence artifact -- and a headline is believed harder than a row.
     model_identity = instance_model_identity(resolve_instance_dir(args.instance))
-    print(f"model under test: {model_identity.get('configured_primary') or 'UNKNOWN'}"
+    seed_identity = seed_baseline_model_identity()
+    seed_runners = sorted(r.name for r in runners if r.env.get("SOAK_BASELINE") == "seed")
+    print(f"instance-routed model: {model_identity.get('configured_primary') or 'UNKNOWN'}"
           f" (pinned gguf: {model_identity.get('pinned_gguf') or 'none'})", flush=True)
+    if seed_runners:
+        print(f"seed-baseline model:   {seed_identity.get('configured_primary') or 'UNKNOWN'}"
+              f" (pinned gguf: {seed_identity.get('pinned_gguf') or 'none'})"
+              f" -- serves: {', '.join(seed_runners)}", flush=True)
+    print("per-runner attribution is authoritative; see each row's model_route.", flush=True)
 
     results: List[Dict[str, object]] = []
     for i, r in enumerate(runners, 1):
@@ -394,6 +406,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "failures": failures,
         "report_dir": report_dir,
         "model_identity": model_identity,
+        "seed_baseline_model_identity": seed_identity,
     }
     scorecard_path = os.path.join(report_dir, "scorecard.json")
     with open(scorecard_path, "w") as f:
