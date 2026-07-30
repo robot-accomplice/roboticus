@@ -2516,6 +2516,21 @@
         "62 non-burst turns from the retained battery state.db: per-message history tokens median 233, p90 1,370, max 9,862.",
         "50 x p90 = 68,525 tokens = 4.2x the bundled sidecar's real --ctx-size 16384."
       ]
+    },
+    {
+      "id": "context-budget-magic-numbers-enumerated",
+      "title": "13 hardcoded context/memory bounds, 8 distinct values, zero config keys",
+      "summary": "ENUMERATED 2026-07-30 (the class, not the site -- an earlier note named only two). Every bound that decides what occupies or is retained from the model's context is a bare literal at its call site. None is config-driven (no matching keys in core/config_types.go or config_subsystems.go) and none is derived from the model's context window. This trips the project's own no-hardcoding rule directly. SITES: pipeline_run_stages_memory.go:62 = 2048 (memory retrieval budget, via DecideRetrievalStrategy); pipeline_run_stages_memory.go:162 = 512 (active-context budget); pipeline_stages_envelope.go:122 = 1024 (envelope memory budget); memory/manager_classify.go = 150 at FIVE sites (tool-output summarization); memory/compaction.go:298 = 150 (compressed entry); pipeline/post_turn.go:52 and :88 = 512 (chunk size, computed twice, the second inside a log line); tools/web.go:102 = 64KB and tools/web.go:247 = 256KB (fetch caps); db/session_context_load.go = 50 (history rehydration, a message COUNT). THREE OBSERVATIONS. (1) 150 appears SIX times and is the value that reduced ~131,000 tokens of fetched news to the string '<!DOCTYPE html><html lang=\"en-GB\"><head><meta charSet=' in episodic memory -- copy-pasted, so a fix at one site leaves five. (2) 512 is used three times for two unrelated purposes (a retrieval budget and a chunk size), so the number carries no meaning. (3) web.go disagrees with ITSELF: two fetch paths with a 4x spread in cap, and which path serves which tool is unverified. RELATION TO THE OVERFLOW ITEMS: fetch-result-bound-denominated-in-bytes and history-rehydration-bound-denominated-in-messages are two members of THIS class that were measured causing overflow. The rest are unmeasured -- present, but not yet shown to cause harm. Do not infer that they do. FIX SHAPE: config-driven with 0=auto (the project's stated convention), and for the ones that spend context, auto means derived from the model's window rather than a constant.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Code quality",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "git grep -nE ', ?(150|256|512|1024|2048|4096|8192|16384|32768|65536|100000|128000)\\)' over internal/agent, internal/pipeline, internal/llm, internal/session (non-test).",
+        "No RetrievalBudget / SummaryMaxChars / ChunkSize / MaxOutputTokens keys exist in internal/core/config_types.go or config_subsystems.go.",
+        "episodic_memory rows from the retained battery state.db: 162 chars each, content is the DOCTYPE and meta tags -- the 150-char truncation observed in effect."
+      ]
     }
   ]
 }
