@@ -94,17 +94,6 @@ func (sm *ServiceManager) GetService(serviceID string) (ServiceDefinition, bool)
 	return svc, ok
 }
 
-// ListServices returns all available services.
-func (sm *ServiceManager) ListServices() []ServiceDefinition {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	svcs := make([]ServiceDefinition, 0, len(sm.catalog))
-	for _, svc := range sm.catalog {
-		svcs = append(svcs, svc)
-	}
-	return svcs
-}
-
 // CreateQuote creates a quote for a service request.
 func (sm *ServiceManager) CreateQuote(serviceID, requester string, params json.RawMessage) (*ServiceRequest, error) {
 	sm.mu.Lock()
@@ -245,11 +234,4 @@ func (sm *ServiceManager) CatalogSize() int {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	return len(sm.catalog)
-}
-
-// RequestCount returns the total number of requests.
-func (sm *ServiceManager) RequestCount() int {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	return len(sm.requests)
 }

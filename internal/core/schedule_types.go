@@ -14,19 +14,6 @@ const (
 	ScheduleKindAt
 )
 
-func (k ScheduleKind) String() string {
-	switch k {
-	case ScheduleKindCron:
-		return "cron"
-	case ScheduleKindEvery:
-		return "every"
-	case ScheduleKindAt:
-		return "at"
-	default:
-		return "unknown"
-	}
-}
-
 // PaymentHandler handles HTTP 402 Payment Required responses (x402 protocol).
 //
 // Implementors receive the JSON response body from a 402 response and must

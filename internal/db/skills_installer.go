@@ -39,13 +39,3 @@ func (si *Installer) Install(ctx context.Context, name, content string) (string,
 	}
 	return spec.SourcePath, nil
 }
-
-// Activate enables a skill by name in the database.
-func (si *Installer) Activate(ctx context.Context, name string) error {
-	if si.store == nil {
-		return fmt.Errorf("no store")
-	}
-	_, err := si.store.ExecContext(ctx,
-		`UPDATE skills SET enabled = 1 WHERE name = ?`, name)
-	return err
-}

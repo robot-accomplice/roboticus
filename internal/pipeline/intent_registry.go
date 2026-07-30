@@ -53,13 +53,6 @@ type IntentClassifier interface {
 	Classify(content string) (Intent, float64)
 }
 
-// IntentClassifierFunc adapts a function to the IntentClassifier interface.
-type IntentClassifierFunc func(string) (Intent, float64)
-
-func (f IntentClassifierFunc) Classify(content string) (Intent, float64) {
-	return f(content)
-}
-
 // IntentRegistry holds classifiers and picks the highest-confidence result.
 type IntentRegistry struct {
 	classifiers []IntentClassifier

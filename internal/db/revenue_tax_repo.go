@@ -120,11 +120,6 @@ func (r *RevenueTaxRepository) ReleaseRevenueTaxClaim(ctx context.Context, oppor
 	return n > 0, nil
 }
 
-// MarkRevenueTaxFailed records a failure with reason.
-func (r *RevenueTaxRepository) MarkRevenueTaxFailed(ctx context.Context, opportunityID, reason string) (bool, error) {
-	return r.updateRevenueTaxStatus(ctx, opportunityID, "failed", &reason, nil, []string{"in_progress", "submitting"})
-}
-
 // MarkRevenueTaxConfirmed marks a tax payout as confirmed with tx hash.
 func (r *RevenueTaxRepository) MarkRevenueTaxConfirmed(ctx context.Context, opportunityID, txHash string) (bool, error) {
 	return r.updateRevenueTaxStatus(ctx, opportunityID, "confirmed", nil, &txHash, []string{"submitted", "submitting"})

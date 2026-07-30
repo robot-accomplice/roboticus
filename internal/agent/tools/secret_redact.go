@@ -12,14 +12,6 @@ import (
 // RegisterSecretValues installs the operator's literal secret values; see redact.RegisterSecretValues.
 func RegisterSecretValues(vals []string) { redact.RegisterSecretValues(vals) }
 
-// RegisterIdentityValues installs the operator's identity values as word-boundary, no-length-floor
-// scrub matchers; see redact.RegisterIdentityValues.
-func RegisterIdentityValues(vals []string) { redact.RegisterIdentityValues(vals) }
-
-// RegisterCredentialValues installs the operator's login secrets as exact-substring, no-length-floor
-// scrub literals; see redact.RegisterCredentialValues.
-func RegisterCredentialValues(vals []string) { redact.RegisterCredentialValues(vals) }
-
 // RedactSecrets scrubs likely secrets from untrusted output; see redact.RedactSecrets.
 func RedactSecrets(s string) (string, []string) { return redact.RedactSecrets(s) }
 

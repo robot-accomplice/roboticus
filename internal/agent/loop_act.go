@@ -184,15 +184,6 @@ func (l *Loop) terminate(reason string) {
 	l.doneReason = reason
 }
 
-// ReactTrace returns the collected tool execution trace entries (flight recorder).
-func (l *Loop) ReactTrace() []ReactTraceEntry {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	entries := make([]ReactTraceEntry, len(l.traceEntries))
-	copy(entries, l.traceEntries)
-	return entries
-}
-
 // truncate limits a string to maxLen characters.
 func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {

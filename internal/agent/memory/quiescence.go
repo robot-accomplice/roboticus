@@ -46,13 +46,6 @@ func (q *QuiescenceGate) IsQuiescent() bool {
 	return time.Since(q.lastActivity) >= q.threshold
 }
 
-// LastActivity returns the timestamp of the most recent activity.
-func (q *QuiescenceGate) LastActivity() time.Time {
-	q.mu.RLock()
-	defer q.mu.RUnlock()
-	return q.lastActivity
-}
-
 // TimeSinceActivity returns the duration since the last activity.
 func (q *QuiescenceGate) TimeSinceActivity() time.Duration {
 	q.mu.RLock()

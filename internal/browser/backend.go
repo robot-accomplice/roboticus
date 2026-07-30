@@ -27,16 +27,3 @@ type Backend interface {
 	// IsAvailable reports whether the backend is currently available.
 	IsAvailable() bool
 }
-
-// CdpBackend wraps the existing Browser as a Backend implementation.
-type CdpBackend struct {
-	browser *Browser
-}
-
-func (cb *CdpBackend) Execute(ctx context.Context, action *BrowserAction) ActionResult {
-	return cb.browser.Execute(ctx, action)
-}
-
-func (cb *CdpBackend) Name() string { return "cdp" }
-
-func (cb *CdpBackend) IsAvailable() bool { return cb.browser.IsRunning() }

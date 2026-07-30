@@ -118,14 +118,8 @@ func (t *Theme) WithNerdMode(nerd bool) *Theme {
 	return t
 }
 
-// ColorsEnabled reports whether ANSI color codes are active.
-func (t *Theme) ColorsEnabled() bool { return t.enabled }
-
 // DrawEnabled reports whether typewriter effects are active.
 func (t *Theme) DrawEnabled() bool { return t.draw }
-
-// Variant returns the active color palette.
-func (t *Theme) Variant() ThemeVariant { return t.variant }
 
 // ---------------------------------------------------------------------------
 // Icons — Rust parity: nerdmode gives ASCII, default gives unicode/emoji.

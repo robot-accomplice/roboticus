@@ -124,10 +124,6 @@ func (e *EmailAdapter) isSenderAllowed(sender string) bool {
 	return e.service.SenderAllowed(sender)
 }
 
-func BuildXOAuth2Token(username, accessToken string) string {
-	return mail.BuildXOAuth2Token(username, accessToken)
-}
-
 func mailConfig(cfg EmailConfig) mail.Config {
 	return mail.Config{
 		FromAddress:    cfg.FromAddress,

@@ -49,13 +49,6 @@ func (r *SessionRepository) CreateSession(ctx context.Context, id, agentID, scop
 	return err
 }
 
-// ArchiveSession sets a session's status to 'archived'.
-func (r *SessionRepository) ArchiveSession(ctx context.Context, sessionID string) error {
-	_, err := r.q.ExecContext(ctx,
-		`UPDATE sessions SET status = 'archived' WHERE id = ?`, sessionID)
-	return err
-}
-
 // DeleteSession removes a session and all dependent records.
 // Must delete child rows in dependency order before the parent session,
 // because SQLite enforces FK constraints when foreign_keys=ON.
