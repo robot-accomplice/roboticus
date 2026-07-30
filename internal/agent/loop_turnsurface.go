@@ -39,7 +39,6 @@ func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Sessio
 				"task_planned_action": session.TaskPlannedAction(),
 			},
 		)
-		obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
 		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
 	}
 	l.terminate("loop terminated: exploratory read-only tool churn")

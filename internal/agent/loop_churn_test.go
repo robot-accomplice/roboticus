@@ -46,8 +46,11 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	if got := loop.DoneReason(); got != "loop terminated: same-route no-progress churn" {
 		t.Fatalf("done reason = %q", got)
 	}
-	if got := obs.summary["termination_cause"]; got != "same_route_no_progress" {
-		t.Fatalf("termination_cause = %v, want same_route_no_progress", got)
+	// primary_diagnosis, not termination_cause: the recorder's summary switch has no default case, so
+	// only keys it handles reach a column. termination_cause was never one of them -- it was recorded
+	// solely by the permissive test double, which is why asserting it proved nothing about production.
+	if got := obs.summary["primary_diagnosis"]; got != "same_route_no_progress_churn" {
+		t.Fatalf("primary_diagnosis = %v, want same_route_no_progress_churn", got)
 	}
 	found := false
 	for _, ev := range obs.events {
@@ -142,8 +145,11 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	if len(recorder.records) != 2 {
 		t.Fatalf("records = %d, want 2", len(recorder.records))
 	}
-	if got := obs.summary["termination_cause"]; got != "exploratory_tool_churn" {
-		t.Fatalf("termination_cause = %v, want exploratory_tool_churn", got)
+	// primary_diagnosis, not termination_cause: the recorder's summary switch has no default case, so
+	// only keys it handles reach a column. termination_cause was never one of them -- it was recorded
+	// solely by the permissive test double, which is why asserting it proved nothing about production.
+	if got := obs.summary["primary_diagnosis"]; got != "exploratory_tool_churn" {
+		t.Fatalf("primary_diagnosis = %v, want exploratory_tool_churn", got)
 	}
 	found := false
 	for _, ev := range obs.events {

@@ -372,7 +372,6 @@ func (l *Loop) terminateSameRouteNoProgress(ctx context.Context, session *Sessio
 				"repeat_threshold":  max(1, l.config.MaxSameRouteNoProgress),
 			},
 		)
-		obs.SetSummaryField("termination_cause", "same_route_no_progress")
 		obs.SetSummaryField("primary_diagnosis", "same_route_no_progress_churn")
 	}
 	l.terminate("loop terminated: same-route no-progress churn")

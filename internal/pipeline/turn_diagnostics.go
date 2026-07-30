@@ -9,27 +9,35 @@ import (
 )
 
 type TurnDiagnosticSummary struct {
-	TurnID                 string  `json:"turn_id"`
-	SessionID              string  `json:"session_id"`
-	Channel                string  `json:"channel"`
-	Status                 string  `json:"status"`
-	FinalModel             string  `json:"final_model,omitempty"`
-	FinalProvider          string  `json:"final_provider,omitempty"`
-	TotalMs                int64   `json:"total_ms"`
-	InferenceAttempts      int     `json:"inference_attempts"`
-	TotalInferenceMs       int64   `json:"total_inference_ms"`
-	MaxAttemptMs           int64   `json:"max_attempt_ms"`
-	PromptTokensTotal      int     `json:"prompt_tokens_total"`
-	DecodeTokensTotal      int     `json:"decode_tokens_total"`
-	FallbackCount          int     `json:"fallback_count"`
-	ToolCallCount          int     `json:"tool_call_count"`
-	GuardRetryCount        int     `json:"guard_retry_count"`
-	VerifierRetryCount     int     `json:"verifier_retry_count"`
-	ReplaySuppressionCount int     `json:"replay_suppression_count"`
-	RequestMessages        int     `json:"request_messages"`
-	RequestMessagesJSON    string  `json:"request_messages_json,omitempty"`
-	RequestTools           int     `json:"request_tools"`
-	RequestApproxTokens    int     `json:"request_approx_tokens"`
+	TurnID                 string `json:"turn_id"`
+	SessionID              string `json:"session_id"`
+	Channel                string `json:"channel"`
+	Status                 string `json:"status"`
+	FinalModel             string `json:"final_model,omitempty"`
+	FinalProvider          string `json:"final_provider,omitempty"`
+	TotalMs                int64  `json:"total_ms"`
+	InferenceAttempts      int    `json:"inference_attempts"`
+	TotalInferenceMs       int64  `json:"total_inference_ms"`
+	MaxAttemptMs           int64  `json:"max_attempt_ms"`
+	PromptTokensTotal      int    `json:"prompt_tokens_total"`
+	DecodeTokensTotal      int    `json:"decode_tokens_total"`
+	FallbackCount          int    `json:"fallback_count"`
+	ToolCallCount          int    `json:"tool_call_count"`
+	GuardRetryCount        int    `json:"guard_retry_count"`
+	VerifierRetryCount     int    `json:"verifier_retry_count"`
+	ReplaySuppressionCount int    `json:"replay_suppression_count"`
+	RequestMessages        int    `json:"request_messages"`
+	RequestMessagesJSON    string `json:"request_messages_json,omitempty"`
+	RequestTools           int    `json:"request_tools"`
+	RequestApproxTokens    int    `json:"request_approx_tokens"`
+	// RequestToolSchemaTokens and RequestAssembledTokens split the request estimate so an overflow
+	// dominated by the tool preamble is distinguishable from one dominated by the conversation.
+	RequestToolSchemaTokens int `json:"request_tool_schema_tokens"`
+	RequestAssembledTokens  int `json:"request_assembled_tokens"`
+	// RequestToolSchemasJSON is the bounded capture of the tool schemas actually offered. The token
+	// figures above are ESTIMATES from EstimateTokens; this is the payload they were estimated from,
+	// so an overflow blamed on the estimator under-counting dense JSON can be settled from bytes.
+	RequestToolSchemasJSON string  `json:"request_tool_schemas_json,omitempty"`
 	ContextPressure        string  `json:"context_pressure,omitempty"`
 	ResourcePressure       string  `json:"resource_pressure,omitempty"`
 	ResourceSnapshotJSON   string  `json:"resource_snapshot_json,omitempty"`
@@ -217,6 +225,12 @@ func (r *TurnDiagnosticsRecorder) SetSummaryField(key string, value any) {
 		r.summary.RequestTools = diagnosticToInt(value)
 	case "request_approx_tokens":
 		r.summary.RequestApproxTokens = diagnosticToInt(value)
+	case "request_tool_schema_tokens":
+		r.summary.RequestToolSchemaTokens = diagnosticToInt(value)
+	case "request_assembled_tokens":
+		r.summary.RequestAssembledTokens = diagnosticToInt(value)
+	case "request_tool_schemas_json":
+		r.summary.RequestToolSchemasJSON = diagnosticToString(value)
 	}
 	r.dirty = true
 }

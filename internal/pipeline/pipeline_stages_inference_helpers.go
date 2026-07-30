@@ -82,6 +82,9 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		// so a context-window overflow (dominated by the tool preamble, not the
 		// conversation) is provable from recorded state instead of inferred.
 		dr.SetSummaryField("request_tool_schema_tokens", toolTokens)
+		// The ESTIMATE above cannot be used to check itself. Capture the real schema payload so a
+		// context overflow blamed on token-dense tool JSON is falsifiable from recorded state.
+		dr.SetSummaryField("request_tool_schemas_json", captureToolSchemas(selectedTools))
 		dr.SetSummaryField("request_assembled_tokens", assembledApproxTokens)
 		dr.SetSummaryField("context_pressure", pressure)
 		dr.SetSummaryField("user_narrative", "")

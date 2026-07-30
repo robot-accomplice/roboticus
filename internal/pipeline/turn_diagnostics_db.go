@@ -106,12 +106,14 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			`UPDATE turn_diagnostics SET
 				session_id = ?, channel = ?, status = ?, final_model = ?, final_provider = ?, total_ms = ?,
 				inference_attempts = ?, total_inference_ms = ?, max_attempt_ms = ?, prompt_tokens_total = ?, decode_tokens_total = ?, fallback_count = ?, tool_call_count = ?, guard_retry_count = ?, verifier_retry_count = ?, replay_suppression_count = ?,
-				request_messages = ?, request_messages_json = ?, request_tools = ?, request_approx_tokens = ?, context_pressure = ?, resource_pressure = ?,
+				request_messages = ?, request_messages_json = ?, request_tools = ?, request_approx_tokens = ?,
+				request_tool_schema_tokens = ?, request_assembled_tokens = ?, request_tool_schemas_json = ?, context_pressure = ?, resource_pressure = ?,
 				resource_snapshot_json = ?, primary_diagnosis = ?, diagnosis_confidence = ?, user_narrative = ?, operator_narrative = ?, recommendations_json = ?
 			WHERE turn_id = ?`,
 			summary.SessionID, summary.Channel, summary.Status, summary.FinalModel, summary.FinalProvider, summary.TotalMs,
 			summary.InferenceAttempts, summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal, summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
-			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens, summary.ContextPressure, summary.ResourcePressure,
+			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ContextPressure, summary.ResourcePressure,
 			summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence, summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 			summary.TurnID,
 		)
@@ -120,14 +122,16 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			`INSERT INTO turn_diagnostics (
 				id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
 				inference_attempts, total_inference_ms, max_attempt_ms, prompt_tokens_total, decode_tokens_total, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count, replay_suppression_count,
-				request_messages, request_messages_json, request_tools, request_approx_tokens, context_pressure, resource_pressure,
+				request_messages, request_messages_json, request_tools, request_approx_tokens,
+				request_tool_schema_tokens, request_assembled_tokens, request_tool_schemas_json, context_pressure, resource_pressure,
 				resource_snapshot_json, primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			db.NewID(), summary.TurnID, summary.SessionID, summary.Channel, summary.Status,
 			summary.FinalModel, summary.FinalProvider, summary.TotalMs, summary.InferenceAttempts,
 			summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal,
 			summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
-			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens, summary.ContextPressure,
+			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ContextPressure,
 			summary.ResourcePressure, summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence,
 			summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 		)
