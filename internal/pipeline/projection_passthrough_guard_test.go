@@ -9,7 +9,7 @@ import (
 // user as final answers. Each defeated a previous fix, which is why they are pinned here as data
 // rather than described in prose.
 const (
-	leakedReadPageJSON = `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","title":"Search on example-target.test","elements":[{"name":"Skip to content","ref":"e0","role":"","tag":"but...`
+	leakedReadPageJSON = `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","title":"site search on example-target.test","elements":[{"name":"Skip to content","ref":"e0","role":"","tag":"but...`
 
 	leakedReadPageText = "url: https://www.example-target.test/en/listings/?location=geneva&term=solutions%20architect\n" +
 		"title: 18 Example Term listings in Geneva - example-target.test\n" +

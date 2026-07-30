@@ -55,7 +55,7 @@ func (f *fakeActuator) Execute(ctx context.Context, a *browser.BrowserAction) br
 // WHY it must be written, and it is not the guard argument. Gate run 5 proved the fabrication gone
 // WITHOUT any completion guard -- the tool-boundary refusals shape it away, and a guard would be the
 // thing to cull. The ledger earns its place on step 3 of the workflow: "record the submission --
-// employer, title, URL". Today the agent sources those from its OWN NARRATION, which is exactly how
+// external organization, title, URL". Today the agent sources those from its OWN NARRATION, which is exactly how
 // run 4 invented "Tech Company Ltd." for a listing it never opened. The ledger is the framework's record
 // of what it actually did on the web, so code supplies the fact and the model composes prose around
 // something it cannot author.

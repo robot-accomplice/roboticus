@@ -19,9 +19,9 @@ func TestRecallBatch_NormalizesTheGatheringSet(t *testing.T) {
 	}{
 		{"batch alone", []string{"task brief", "candidate profile"}, "", []string{"task brief", "candidate profile"}},
 		{"single alone", nil, "task brief", []string{"task brief"}},
-		{"both merge", []string{"task brief"}, "cv location", []string{"task brief", "cv location"}},
+		{"both merge", []string{"task brief"}, "document location", []string{"task brief", "document location"}},
 		{"asking twice costs one lookup", []string{"task brief", "Task Brief", " task brief "}, "", []string{"task brief"}},
-		{"a duplicate of the single form collapses too", []string{"cv"}, "document", []string{"cv"}},
+		{"a duplicate of the single form collapses too", []string{"document"}, "Document", []string{"document"}},
 		{"empties are not queries", []string{"", "  ", "task brief"}, "", []string{"task brief"}},
 		{"nothing asked, nothing returned", nil, "", nil},
 	}

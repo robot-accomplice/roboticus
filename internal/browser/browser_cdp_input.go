@@ -45,7 +45,7 @@ func cdpTypeScript(action *BrowserAction) string {
   // Ask the ACTED ELEMENT whether the page accepted the value. Landing text in the right element is
   // not the same as the page ACCEPTING it, and only the second means the form was filled.
   //
-  // The failure this closes: an agent typed a job title into the DATE field of a government
+  // The failure this closes: an agent typed a listing title into the DATE field of an official
   // follow-up-record form. The element was a text input, so every check we had passed and we reported
   // success; the page meanwhile showed "Datumsformat ungültig" and refused to submit. The verdict
   // was already in the DOM after this very blur -- nothing read it.
@@ -53,7 +53,7 @@ func cdpTypeScript(action *BrowserAction) string {
   // Measured on that live form, which decided the shape (do not "simplify" this without re-measuring):
   //   * aria-invalid: ZERO on the whole document. It is a real convention that this form ignores, so
   //     it cannot be the only signal -- but it is kept, for the forms that do set it.
-  //   * checkValidity(): TRUE for a job title, because the field is <input type="text"> and its
+  //   * checkValidity(): TRUE for a listing title, because the field is <input type="text"> and its
   //     validation is the framework's, not HTML5's. Useless here.
   //   * PAGE-LEVEL counts (26 [role=alert], 15 :invalid, 13 .ng-invalid) cannot be attributed to the
   //     field just acted on -- the empty required fields are in those counts. Field-scoped only.

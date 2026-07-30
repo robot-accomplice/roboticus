@@ -27,7 +27,7 @@ var ledgerKinds = map[browser.ActionKind]db.ActuationKind{
 // recordActuationOutcome writes what the framework KNOWS about a terminal actuation, keyed on the page.
 //
 // This is the ledger's only production writer, and it exists because step 3 of a web workflow ("record
-// what you applied to -- employer, title, URL") otherwise sources its facts from the agent's own
+// what you applied to -- external organization, title, URL") otherwise sources its facts from the agent's own
 // narration. That is precisely how a run invented "Tech Company Ltd." for a listing it never opened. With
 // the ledger written, code holds the fact and the model composes prose around something it cannot
 // author.

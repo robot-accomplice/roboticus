@@ -12,7 +12,7 @@ import (
 // it reached the user. One line of JSON, and truncated mid-token: both properties matter, because
 // the first repair attempt required PARSEABLE JSON and this is not parseable, so it would have
 // passed its own test while still shipping the defect.
-const realBrowserReadPageOutput = `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","title":"Search on example-target.test","elements":[{"name":"Skip to content","ref":"e0","role":"","tag":"but...`
+const realBrowserReadPageOutput = `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","title":"site search on example-target.test","elements":[{"name":"Skip to content","ref":"e0","role":"","tag":"but...`
 
 func webEvidenceContext(toolName, output string) *GuardContext {
 	return &GuardContext{
@@ -71,7 +71,7 @@ func TestWebReadEvidence_FetcherJSONBodyIsStillSurfaced(t *testing.T) {
 // FINAL answer - cutting off a run that had already reached a example-target.test results page.
 func TestWebReadEvidence_ReadPageTextDumpNeverBecomesTheAnswer(t *testing.T) {
 	dump := "url: https://www.example-target.test/en/\n" +
-		"title: Search on example-target.test, the leading online listings portal on the Swiss market\n" +
+		"title: search on example-target.test, a listings portal\n" +
 		"150 interactive elements, most decision-relevant first:\n" +
 		"e20 combobox/text \"Title or keyword\""
 	evidence, ok := latestSuccessfulWebReadEvidence(webEvidenceContext("browser_read_page", dump))

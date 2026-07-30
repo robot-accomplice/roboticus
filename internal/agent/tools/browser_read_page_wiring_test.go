@@ -29,7 +29,7 @@ func (s *stubReadPageActuator) CurrentURL() string {
 // invented for it; this is the page that actually defeated the agent.
 func realReadPageEnvelope(t *testing.T) json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../../browser/testdata/readpage_search_results.json")
+	raw, err := os.ReadFile("../../browser/testdata/readpage_target_results.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}

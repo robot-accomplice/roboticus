@@ -39,7 +39,7 @@ func TestReadPage_NamesAFieldByItsLabel(t *testing.T) {
 
 // autocomplete is the W3C field-identity attribute (given-name, family-name, email, tel...). Where a
 // form sets it, it is a stronger signal than any label text and it is language-independent -- which
-// matters on a Swiss site that may render de/fr/it. Unknown whether example-filing.test sets it (unmeasured:
+// matters on a multilingual site that may render de/fr/it. Unknown whether example-filing.test sets it (unmeasured:
 // the form needs an authenticated session), so it is carried as an ADDITIONAL signal, never a required
 // one, and the first real run reports what was actually there.
 func TestReadPage_CarriesAutocompleteWhenPresent(t *testing.T) {

@@ -17,8 +17,8 @@ import "testing"
 //
 // Recorded (roboticus.db): 11 of 112 browser_read_page calls returned exactly that shell, e.g.
 //
-//	{"url":"https://www.example-target.test/en/","title":"Search on example-target.test, the leading online listings portal
-//	 on the Swiss market","text":"","elements":[]}   status=success   duration_ms=14
+//	{"url":"https://www.example-target.test/en/","title":"Search on example-target.test, a listings portal
+//	 for a market","text":"","elements":[]}   status=success   duration_ms=14
 //
 // 14ms, against a settle budget of >=30s. The wait cannot have run: one poll alone is 250ms, and the
 // only other exit needs a stable rendered sample, impossible on the first iteration. The probe failed

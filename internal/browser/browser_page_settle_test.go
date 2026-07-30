@@ -5,7 +5,7 @@ import "testing"
 // TestPageSample_Rendered pins the judgement that decides whether read_page fires.
 //
 // This is the functional-gate gate's first failure, recorded live: navigating to example-target.test returned
-// {"url":"https://www.example-target.test/en/","title":"Search on example-target.test...","text":"","elements":[]}.
+// {"url":"https://www.example-target.test/en/","title":"site search on example-target.test...","text":"","elements":[]}.
 // Title present, body empty -- the page had reached readyState=complete and had NOT hydrated.
 // The agent was handed an empty page, had nothing to act on, and the run ended at its first step.
 //

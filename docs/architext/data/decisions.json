@@ -787,7 +787,7 @@
       "consequences": [
         "A capable local model cannot 'earn' looser containment by behaving well: the gate is structural, so good behaviour and injected behaviour are treated identically.",
         "browser_click/type are deliberately NOT auto-gated -- they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security. Containment is targeted at the RCE-equivalent surface, not spread thin.",
-        "Shadow-by-default means the honest cost of the safe posture is that a workflow must be explicitly promoted to actuate, which is why the functional gate (a real posting applied end-to-end) is a separate, deliberate step."
+        "Shadow-by-default means the honest cost of the safe posture is that a workflow must be explicitly promoted to actuate, which is why the functional gate (a real record applied end-to-end) is a separate, deliberate step."
       ],
       "relatedNodes": [
         "managed-cdp-browser",

@@ -12,7 +12,7 @@ import (
 // nothing listens to, and returns true. The tool reports SUCCESS for text that went nowhere.
 //
 // Recorded consequence (2026-07-16, real run): the agent clicked "Apply", did NOT re-read the page,
-// and typed the operator's identity into stale refs from the job POSTING -- first name into a <div>
+// and typed the operator's identity into stale refs from the listing record -- first name into a <div>
 // avatar, last name into a "Browse listings" nav link, full name into a "Skip to content" button, and it
 // tried to attach the document to a "See vendor profile" link. Every type returned success. The form fill
 // was entirely fictional, and the agent went on to report the submission completed.

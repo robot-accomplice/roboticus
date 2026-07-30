@@ -33,7 +33,7 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `grounding_judge_enabled` | bool | `true` | n/a | Enables grounding-judge adjudication; gates grounding_judge_model/timeout below. | `config_types.go:169` |
 | `grounding_judge_model` | string | `unset` | n/a | Model for the grounding judge (empty -> default route), with grounding_judge_enabled. | `config_types.go:171` |
 | `grounding_judge_timeout_ms` | int | `15000` | n/a | Grounding-judge timeout in milliseconds, with grounding_judge_enabled. | `config_types.go:173` |
-| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Geneva, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:180` |
+| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Zurich, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:180` |
 
 ## `[server]`: ServerConfig (`config_types.go:184`)
 

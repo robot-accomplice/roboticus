@@ -12,7 +12,7 @@ import (
 // it; this is the page that actually defeated the agent.
 func realPage(t *testing.T) []map[string]any {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/readpage_search_results.json")
+	raw, err := os.ReadFile("testdata/readpage_target_results.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}
@@ -127,9 +127,9 @@ func TestSalience_NamelessButtonIsNotDemoted(t *testing.T) {
 // they outrank everything -- including a page full of tempting links.
 func TestSalience_FormControlsOutrankNavigation(t *testing.T) {
 	scored := RankBySalience(realPage(t))
-	jobTitle := rankOf(t, scored, "Title or keywords") // an <input>
-	if jobTitle >= 10 {
-		t.Errorf("the search input ranked %d; form controls must lead", jobTitle)
+	titleField := rankOf(t, scored, "Title or keywords") // an <input>
+	if titleField >= 10 {
+		t.Errorf("the search input ranked %d; form controls must lead", titleField)
 	}
 }
 

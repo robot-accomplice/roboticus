@@ -171,7 +171,7 @@ type AgentConfig struct {
 	GroundingJudgeModel string `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
 	// GroundingJudgeTimeoutMs is the grounding-judge timeout in milliseconds, with grounding_judge_enabled.
 	GroundingJudgeTimeoutMs int `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
-	// HomeLocation is the agent's default physical location (e.g. "Geneva,
+	// HomeLocation is the agent's default physical location (e.g. "Zurich,
 	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
 	// language may carry an unbound placeholder ("current location") that a web
 	// provider resolves to its own default (a datacenter city); at execution the

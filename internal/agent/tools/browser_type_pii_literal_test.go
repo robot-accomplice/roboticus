@@ -79,7 +79,7 @@ func TestBrowserType_RefusesTheOperatorsIdentityValueAsLiteralText(t *testing.T)
 }
 
 // Parity: ordinary page-derived text must still type. The guard keys on an EXACT match with a stored
-// identity value, so a job title, an employer, a search term are untouched.
+// identity value, so a listing title, an external organization, a search term are untouched.
 func TestBrowserType_OrdinaryTextIsNotRefusedAsPII(t *testing.T) {
 	id := &piiIdentity{vals: map[string]string{"identity.full_name": "Jordan Kessler"}}
 	tctx := &Context{Workspace: t.TempDir(), Identity: id}

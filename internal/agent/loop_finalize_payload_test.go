@@ -28,7 +28,7 @@ func sessionWithToolResults(outputs ...string) *Session {
 func TestFinalizeContent_NeverJoinsASerializedPayload(t *testing.T) {
 	readable := "Jordan Blake Kessler, Chief Technology Officer and Senior Systems Engineer, Springfield."
 	payloads := map[string]string{
-		"browser_tabs envelope": `{"tabs":[{"index":0,"url":"https://www.example-target.test/en/listings/","title":"18 Example Term listings in Geneva","current":true}]}`,
+		"browser_tabs envelope": `{"tabs":[{"index":0,"url":"https://www.example-target.test/en/listings/","title":"18 Example Term listings in Example City","current":true}]}`,
 		"read_page envelope":    `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","elements":[{"ref":"e0"}]}}}`,
 		"json array":            `[{"id":1,"name":"first"},{"id":2,"name":"second"}]`,
 	}

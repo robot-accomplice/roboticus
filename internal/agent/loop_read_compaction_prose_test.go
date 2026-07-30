@@ -25,8 +25,8 @@ import (
 func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 	older := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"SPECIALIST WIDGET LOGISTICS ENGINEER","text":"` +
 		strings.Repeat("DAS SIND WIR. Wir sind ein Schweizer Unternehmen. ", 160) +
-		`","elements":[{"ref":"e33","tag":"button","name":"Apply"},{"ref":"e34","tag":"span","name":"Price estimate"}]}}}`
-	newer := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"t","text":"live page text","elements":[{"ref":"e1","tag":"button","name":"Apply"}]}}}`
+		`","elements":[{"ref":"e33","tag":"button","name":"Submit"},{"ref":"e34","tag":"span","name":"Rate estimate"}]}}}`
+	newer := `{"result":{"value":{"url":"https://example-target.test/en/listings/detail/abc","title":"t","text":"live page text","elements":[{"ref":"e1","tag":"button","name":"Submit"}]}}}`
 
 	s := NewSession("s", "a", "n")
 	s.SetMessages([]llm.Message{
@@ -63,8 +63,8 @@ func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 // refs, but KEEPS its text -- a multi-page comparison on a cloud window must not lose prior pages'
 // content for a budget problem it does not have.
 func TestCompaction_LargeContextKeepsSupersededText(t *testing.T) {
-	older := `{"result":{"value":{"url":"https://example-target.test/a","title":"Listing A","text":"UNIQUE_PROSE_MARKER the first role's description","elements":[{"ref":"e33","tag":"button","name":"Apply"}]}}}`
-	newer := `{"result":{"value":{"url":"https://example-target.test/b","title":"Listing B","text":"the second role","elements":[{"ref":"e1","tag":"button","name":"Apply"}]}}}`
+	older := `{"result":{"value":{"url":"https://example-target.test/a","title":"Listing A","text":"UNIQUE_PROSE_MARKER the first role's description","elements":[{"ref":"e33","tag":"button","name":"Submit"}]}}}`
+	newer := `{"result":{"value":{"url":"https://example-target.test/b","title":"Listing B","text":"the second role","elements":[{"ref":"e1","tag":"button","name":"Submit"}]}}}`
 
 	s := NewSession("s", "a", "n")
 	s.SetMessages([]llm.Message{
@@ -85,7 +85,7 @@ func TestCompaction_LargeContextKeepsSupersededText(t *testing.T) {
 // The reclaim must be worth having: a superseded read should collapse to a breadcrumb, not shrink 5%.
 func TestCompaction_SupersededReadCollapsesToABreadcrumb(t *testing.T) {
 	big := `{"result":{"value":{"url":"https://example-target.test/x","title":"t","text":"` +
-		strings.Repeat("prose ", 1500) + `","elements":[{"ref":"e1","tag":"button","name":"Apply"}]}}}`
+		strings.Repeat("prose ", 1500) + `","elements":[{"ref":"e1","tag":"button","name":"Submit"}]}}}`
 	newer := `{"result":{"value":{"url":"https://example-target.test/y","title":"t2","text":"x","elements":[{"ref":"e1"}]}}}`
 
 	s := NewSession("s", "a", "n")

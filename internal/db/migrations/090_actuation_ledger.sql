@@ -4,7 +4,7 @@
 -- failure only as English prose (fixed at the source by tools.Result.Outcome), so the truthfulness
 -- guards could only ask whether a tool RAN, never whether it SUCCEEDED -- and a model asserting
 -- "Submit Success: Yes" after three observed failures contradicted nothing. On a surface like the
--- Swiss the authority follow-up-record log, whose entries are counted and transmitted as an official PDF, that is a
+-- official follow-up-record log, whose entries are counted and transmitted as an official PDF, that is a
 -- false proof-of-submission.
 --
 -- Keyed on (session_id, page_key, kind), NOT on the tool's ref:

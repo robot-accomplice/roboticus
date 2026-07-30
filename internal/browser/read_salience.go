@@ -55,7 +55,7 @@ var actionVerbs = []string{
 var boilerplateMarkers = []string{
 	"terms of use", "terms and conditions", "privacy", "data privacy", "cookie", "legal notice",
 	"imprint", "sitemap", "app store", "google play", "©", "copyright", "affiliate",
-	"about example-target.test", "faq", "post a job", "compare salaries", "job portraits", "skip to",
+	"about example-target.test", "faq", "post a listing", "compare rates", "company portraits", "skip to",
 }
 
 // interactiveRoles are ARIA roles that make an element a candidate next step regardless of tag.

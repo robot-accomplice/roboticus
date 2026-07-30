@@ -58,7 +58,7 @@ var ErrNoActuation = errors.New("db: no actuation recorded")
 //
 // page_key must come from browser.NormalizeURL: refs churn (a stale-ref re-read turns e87 into e9,
 // so ref-linkage cannot group an attempt with its retry) while the URL survives the re-read AND
-// separates one job posting from the next. Keying on the action class alone would let a genuine
+// separates one job record from the next. Keying on the action class alone would let a genuine
 // success for job A clear a fabricated claim about job B in the same session -- which is the
 // multi-apply flow, and fails OPEN on a fraud surface.
 func RecordActuation(ctx context.Context, store Querier, sessionID, pageKey string, kind ActuationKind, terminal ActuationTerminal, detail string) error {

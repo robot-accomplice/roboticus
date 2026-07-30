@@ -54,7 +54,7 @@ func navReadFirstError(target string) string {
 // trivial differences. Returns "" for an unparseable or host-less (relative) URL.
 // NormalizeURL is the canonical page identity used across the tree: lowercased scheme+host, a
 // trailing slash trimmed, and the query PRESERVED (a query-param listing id must not collapse two
-// distinct postings onto one key).
+// distinct records onto one key).
 //
 // Exported so the actuation ledger keys terminal outcomes on the same identity navigation
 // provenance already uses, rather than growing a second normalizer that could drift from it.

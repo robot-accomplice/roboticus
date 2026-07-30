@@ -1,6 +1,6 @@
 {
- "url": "https://www.example-target.test/en/listings/?location=geneva&term=economic",
- "title": "86 Economic listings in Geneva - example-target.test",
+ "url": "https://www.example-target.test/en/listings/?location=example-city&term=economic",
+ "title": "86 Category A listings in Example City - example-target.test",
  "elements": [
   {
    "name": "Skip to content",
@@ -23,7 +23,7 @@
    "tag": "a"
   },
   {
-   "name": "Browse listings",
+   "name": "Find a listing",
    "ref": "e3",
    "role": "",
    "tag": "a"
@@ -42,7 +42,7 @@
    "tag": "a"
   },
   {
-   "name": "Salary estimator",
+   "name": "Rate estimator",
    "ref": "e6",
    "role": "",
    "tag": "a"
@@ -73,7 +73,7 @@
    "tag": "div"
   },
   {
-   "name": "Browse listings",
+   "name": "Find a listing",
    "ref": "e11",
    "role": "",
    "tag": "a"
@@ -92,7 +92,7 @@
    "tag": "a"
   },
   {
-   "name": "Salary estimator",
+   "name": "Rate estimator",
    "ref": "e14",
    "role": "",
    "tag": "a"
@@ -110,19 +110,19 @@
    "tag": "a"
   },
   {
-   "name": "Job Alert",
+   "name": "Listing Alert",
    "ref": "e17",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Saved jobs",
+   "name": "Saved listings",
    "ref": "e18",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Applications",
+   "name": "Submissions",
    "ref": "e19",
    "role": "",
    "tag": "a"
@@ -152,7 +152,7 @@
    "tag": "a"
   },
   {
-   "name": "Fran\u00e7ais",
+   "name": "Français",
    "ref": "e24",
    "role": "",
    "tag": "a"
@@ -224,7 +224,7 @@
    "tag": "div"
   },
   {
-   "name": "Occupational field",
+   "name": "Category",
    "ref": "e35",
    "role": "button",
    "tag": "div"
@@ -255,31 +255,31 @@
    "type": "button"
   },
   {
-   "name": "Search",
+   "name": "site search",
    "ref": "e40",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Job recommendations",
+   "name": "Recommendations",
    "ref": "e41",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Job alerts",
+   "name": "Listing alerts",
    "ref": "e42",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Saved jobs",
+   "name": "Saved listings",
    "ref": "e43",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Applications",
+   "name": "Submissions",
    "ref": "e44",
    "role": "",
    "tag": "a"
@@ -292,279 +292,279 @@
    "type": "button"
   },
   {
-   "name": "Get alerts for new jobs!Activate",
+   "name": "Get alerts for new listings!Activate",
    "ref": "e46",
    "role": "button",
    "tag": "div"
   },
   {
-   "name": "4 weeks agoManager Tax 80-100% (w/m/d)Place of work:Gen\u00e8veWo",
+   "name": "4 weeks agoExample Role AlphaPlace of work:Example CityWorkload",
    "ref": "e47",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e48",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "4 weeks agoCentral Filing EmployeePlace of work:Gen\u00e8veWorklo",
+   "name": "4 weeks agoExample Role BetaPlace of work:Example CityWorkload",
    "ref": "e49",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e50",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Last yearAccount Manager, Partner Strategy, India and South ",
+   "name": "Last yearExample Role GammaPlace of work:Example CityWorkload",
    "ref": "e51",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e52",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Add salary",
+   "name": "Add rate",
    "ref": "e53",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "4 days agoLead, Cyber ResiliencePlace of work:GenevaWorkload",
+   "name": "4 days agoExample Role DeltaPlace of work:Example CityWorkload",
    "ref": "e54",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e55",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 weeks agoHead, Education, Skills and Learning, Centre for ",
+   "name": "2 weeks agoExample Role EpsilonPlace of work:Example CityWorkload",
    "ref": "e56",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e57",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 quarters agoLead, Global Materials CollaborationPlace of w",
+   "name": "2 quarters agoExample Role ZetaPlace of work:Example CityWorkload",
    "ref": "e58",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e59",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Last yearSenior Auditor(s) in Financial Services - GenevaPla",
+   "name": "Last yearExample Role EtaPlace of work:Example CityWorkload",
    "ref": "e60",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e61",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "5 days agoLead, Technology and Innovation, Centre for Cybers",
+   "name": "5 days agoExample Role ThetaPlace of work:Example CityWorkload",
    "ref": "e62",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e63",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "3 weeks agoSwiss Public Affairs Coordinator - German Speakin",
+   "name": "3 weeks agoExample Role IotaPlace of work:Example CityWorkload",
    "ref": "e64",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e65",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Last monthSpecialist, Middle East and North Africa, Centre f",
+   "name": "Last monthExample Role KappaPlace of work:Example CityWorkload",
    "ref": "e66",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e67",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 years agoManager Auditor(s) in Financial Services - Geneva",
+   "name": "2 years agoExample Role LambdaPlace of work:Example CityWorkload",
    "ref": "e68",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e69",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Last monthGrant Accounting ManagerPlace of work:GenevaWorklo",
+   "name": "Last monthExample Role MuPlace of work:Example CityWorkload",
    "ref": "e70",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e71",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "6 days agoSpecialist, Event ManagementPlace of work:GenevaWo",
+   "name": "6 days agoExample Role NuPlace of work:Example CityWorkload",
    "ref": "e72",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e73",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "3 weeks agoData and Partnerships Lead, Strategic Intelligenc",
+   "name": "3 weeks agoExample Role XiPlace of work:Example CityWorkload",
    "ref": "e74",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e75",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "3 weeks agoSenior Consultant \u2013 Valuation and ModellingPlace ",
+   "name": "3 weeks agoExample Role OmicronPlace of work:Example CityWorkload",
    "ref": "e76",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e77",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 quarters agoTax Intern (8\u201312 months), 80\u2013100% (w/m/d)Place",
+   "name": "2 quarters agoExample Role PiPlace of work:Example CityWorkload",
    "ref": "e78",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e79",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 quarters agoSpecialist, Large-Scale Industrial Technology ",
+   "name": "2 quarters agoExample Role RhoPlace of work:Example CityWorkload",
    "ref": "e80",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e81",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "2 quarters agoSenior Consultant \u2013 Valuation and ModellingPla",
+   "name": "2 quarters agoExample Role AlphaPlace of work:Example CityWorkload",
    "ref": "e82",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e83",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "5 days agoSpatial Planning Specialist for FCC Project (SR-SE",
+   "name": "5 days agoExample Role BetaPlace of work:Example CityWorkload",
    "ref": "e84",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e85",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "3 weeks agoEvents Security SpecialistPlace of work:GenevaWor",
+   "name": "3 weeks agoExample Role GammaPlace of work:Example CityWorkload",
    "ref": "e86",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e87",
    "role": "",
    "tag": "button",
    "type": "button"
   },
   {
-   "name": "Get alerts for new jobs!Activate",
+   "name": "Get alerts for new listings!Activate",
    "ref": "e88",
    "role": "button",
    "tag": "div"
@@ -619,7 +619,7 @@
    "tag": "a"
   },
   {
-   "name": "Save item",
+   "name": "Save listing",
    "ref": "e97",
    "role": "",
    "tag": "button",
@@ -639,7 +639,7 @@
    "tag": "a"
   },
   {
-   "name": "Price estimate from example-target.test",
+   "name": "Rate estimate from example-target.test",
    "ref": "e100",
    "role": "button",
    "tag": "span"
@@ -670,7 +670,7 @@
    "tag": "a"
   },
   {
-   "name": "5 jobs",
+   "name": "5 listings",
    "ref": "e105",
    "role": "",
    "tag": "a"
@@ -707,7 +707,7 @@
    "tag": "a"
   },
   {
-   "name": "Tax",
+   "name": "Category A",
    "ref": "e111",
    "role": "",
    "tag": "a"
@@ -719,19 +719,19 @@
    "tag": "a"
   },
   {
-   "name": "Job Offers",
+   "name": "Listing Offers",
    "ref": "e113",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "economic",
+   "name": "category-b",
    "ref": "e114",
    "role": "",
    "tag": "a"
   },
   {
-   "name": "Browse listings",
+   "name": "Find a listing",
    "ref": "e115",
    "role": "",
    "tag": "a"
@@ -767,7 +767,7 @@
    "tag": "a"
   },
   {
-   "name": "Post a job",
+   "name": "Post a listing",
    "ref": "e121",
    "role": "",
    "tag": "a"
@@ -779,7 +779,7 @@
    "tag": "a"
   },
   {
-   "name": "Job portraits",
+   "name": "Company portraits",
    "ref": "e123",
    "role": "",
    "tag": "a"
@@ -881,7 +881,7 @@
    "tag": "a"
   },
   {
-   "name": "\u00a9 2026 Example Holdings AG",
+   "name": "© 2026 Example Holdings AG",
    "ref": "e140",
    "role": "",
    "tag": "a"
@@ -893,7 +893,7 @@
    "tag": "a"
   },
   {
-   "name": "Fran\u00e7ais",
+   "name": "Français",
    "ref": "e142",
    "role": "",
    "tag": "a"

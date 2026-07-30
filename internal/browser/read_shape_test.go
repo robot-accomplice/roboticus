@@ -11,7 +11,7 @@ import (
 // so the shaper is exercised against the real payload shape rather than a convenient one.
 func realEnvelope(t *testing.T) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/readpage_search_results.json")
+	raw, err := os.ReadFile("testdata/readpage_target_results.json")
 	if err != nil {
 		t.Fatalf("fixture: %v", err)
 	}

@@ -2494,7 +2494,7 @@
       "name": "Web-interactive actuation turn",
       "status": "partial",
       "summary": "The agent reads a real web page through the managed CDP browser and acts on it (click/type/upload). Read-then-act is the whole shape: actuation is only permitted against refs from a page the agent actually read, so the model cannot act on a page it imagined.",
-      "trigger": "A turn requires interacting with a live web page (locating a posting, filling a form, uploading a document).",
+      "trigger": "A turn requires interacting with a live web page (locating a record, filling a form, uploading a document).",
       "actors": [
         "operator",
         "managed-cdp-browser"
@@ -2611,7 +2611,7 @@
       ],
       "knownGaps": [
         "Prompt injection from page content is not solvable by a 7-9B local model; containment is structural (shadow default, gated evaluate, ref constraint), not model judgement.",
-        "The functional gate is not yet met: an agent locating, applying to, and recording a real posting end-to-end remains unproven, which is why this flow is status: partial."
+        "The functional gate is not yet met: an agent locating, applying to, and recording a real record end-to-end remains unproven, which is why this flow is status: partial."
       ],
       "observability": [
         "Screenshot receipts under <workspace>/receipts",

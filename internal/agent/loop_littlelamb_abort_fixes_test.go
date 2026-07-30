@@ -31,7 +31,7 @@ func TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft(t *testing.T) {
 	defer sidecar.Close()
 
 	mock := &requestCapturingCompleter{responses: []*llm.Response{{
-		Content:      "The three values are ID=9300, region=us-west-2, salary=$500.",
+		Content:      "The three values are ID=9300, region=us-west-2, fee=$500.",
 		FinishReason: "stop",
 	}}}
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
