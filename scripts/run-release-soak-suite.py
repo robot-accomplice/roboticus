@@ -53,6 +53,26 @@ DEEPSEEK_ENV = {
     "SOAK_LOCAL_MODEL": "deepseek/deepseek-v4-flash",
 }
 
+# The seed baseline's OWN configured primary, with no model override at all. This is the
+# HARD v1.7.0 release gate (operator decision 2026-07-23): #326 closes only when BOTH the
+# DeepSeek battery AND a run of the canonical seed baseline under its own primary are green.
+#
+# WHY THE BATTERY CANNOT SUPPLY IT: run-agent-behavior-soak.py applies SOAK_LOCAL_MODEL
+# whenever it is set, REGARDLESS of SOAK_BASELINE. So the battery -- which always carries
+# DEEPSEEK_ENV -- proves the seed CONFIG, paths and credentials are the base, and never
+# that testdata/soak/baseline.toml's primary ran a single turn.
+#
+# WHY THE KEYS ARE SET TO EMPTY RATHER THAN OMITTED: each runner's env is layered over
+# dict(os.environ), so an env={} runner INHERITS a SOAK_LOCAL_MODEL exported in the
+# operator's shell. Omitting the key would leave this gate silently overridable from the
+# outside -- the same "configured on, functionally inert" shape it exists to close. The
+# soak script strips and treats empty as unset, so an explicit "" is a real clear.
+SEED_BASELINE_ENV = {
+    "SOAK_BASELINE": "seed",
+    "SOAK_LOCAL_MODEL": "",
+    "SOAK_ALLOW_NONLOCAL_MODEL": "0",
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class SoakRunner:
@@ -88,6 +108,15 @@ SUITE: List[SoakRunner] = [
         title="Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
         argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
         env=DEEPSEEK_ENV,
+    ),
+    SoakRunner(
+        # HARD v1.7.0 gate. Deliberately NOT DEEPSEEK_ENV: this is the only stage that
+        # measures the shipping local primary the seed baseline declares, so an override
+        # here would make the gate unfalsifiable.
+        name="baseline-primary",
+        title="Canonical seed baseline under its OWN configured primary (no SOAK_LOCAL_MODEL override; bundled local host) -- hard v1.7.0 gate for #326",
+        argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
+        env=SEED_BASELINE_ENV,
     ),
     SoakRunner(
         name="adversarial",
@@ -144,15 +173,14 @@ def resolve_instance_dir(instance: str) -> str:
         "SOAK_SOURCE_ROOT", os.path.join(os.path.expanduser("~"), ".roboticus-dev")))
 
 
-def instance_model_identity(instance_dir: str) -> Dict[str, str]:
-    """Read the model identity the suite is about to measure.
+def config_model_identity(cfg_path: str, instance_dir: str = "") -> Dict[str, str]:
+    """Read the model identity a given config declares.
 
     A scorecard that records only pass/fail cannot be attributed to anything: the
     same battery is green on a 30B MoE and on a 1.5B floor, and six months later
     nothing says which one produced the numbers. The configured primary and the
     pinned GGUF are what make a stored result comparable to the next one.
     """
-    cfg_path = os.path.join(instance_dir, "roboticus.toml")
     identity = {"instance_dir": instance_dir, "config_path": cfg_path}
     try:
         with open(cfg_path, "rb") as f:
@@ -171,6 +199,23 @@ def instance_model_identity(instance_dir: str) -> Dict[str, str]:
     return identity
 
 
+def instance_model_identity(instance_dir: str) -> Dict[str, str]:
+    """The model identity of the live dev/test INSTANCE config."""
+    return config_model_identity(os.path.join(instance_dir, "roboticus.toml"), instance_dir)
+
+
+def seed_baseline_model_identity() -> Dict[str, str]:
+    """The model identity the CANONICAL SEED baseline declares.
+
+    Seed-baseline runners copy testdata/soak/baseline.toml over the isolated config, so the
+    instance's primary is NOT what serves their turns. Reporting the instance identity for
+    them would name the wrong model on the one row whose whole purpose is to prove which
+    model ran -- and per the note on runner_model_route, a field that names the wrong model
+    is worse than an empty one, because it will be believed.
+    """
+    return config_model_identity(os.path.join(REPO_ROOT, "testdata", "soak", "baseline.toml"))
+
+
 def runner_model_route(r: "SoakRunner") -> str:
     """What THIS runner's row can honestly claim about its model.
 
@@ -183,7 +228,18 @@ def runner_model_route(r: "SoakRunner") -> str:
     that names the wrong model is worse than an empty one, because it will be
     believed.
     """
-    return r.env.get("SOAK_LOCAL_MODEL") or "instance-default"
+    override = r.env.get("SOAK_LOCAL_MODEL") or ""
+    if override:
+        return override
+    # A runner that pins the seed baseline AND clears the override is served by the
+    # baseline's own configured primary, which is a KNOWN model, not "whatever the
+    # instance says". Naming it is the entire point of the hard v1.7.0 gate: a green row
+    # that cannot say which model produced it is what let the override go unnoticed.
+    if r.env.get("SOAK_BASELINE") == "seed":
+        seed_primary = seed_baseline_model_identity().get("configured_primary") or ""
+        if seed_primary:
+            return f"seed-baseline:{seed_primary}"
+    return "instance-default"
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
