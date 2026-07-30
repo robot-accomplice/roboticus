@@ -83,6 +83,12 @@
       "name": "Consequential-actuation terminal outcomes",
       "sensitivity": "high",
       "handling": "The framework's own record of what each consequential actuation ACTUALLY did (actuation_ledger: session_id + normalized page URL + action kind -> terminal outcome). It exists so a success claim can be grounded in a fact the model cannot author: an agent asserted a completed submission after its own tools reported failure, and the target of such a record can be an external compliance system where a false entry is a false declaration. Treated high because the page key is a normalized URL of a site the operator acted on (browsing/act history), and the detail carries verbatim tool failure text. Written ONLY from a deterministic tool outcome (tools.Result.Outcome); never from model prose. Terminal defaults to unverified, and nothing may upgrade it to success except a tool that reported success -- absence of evidence is recorded as absence. Session-scoped, age-bounded retention with the rest of the RCA telemetry."
+    },
+    {
+      "id": "device-identity-keys",
+      "name": "Device identity keypair and paired-device records",
+      "sensitivity": "critical",
+      "handling": "The daemon's own ed25519 device keypair is generated on first read of the runtime devices surface and persisted to the identity table as hex, key by key: device_id, device_public_key and device_private_key. The PRIVATE key is stored in CLEARTEXT in state.db (internal/db/runtime_repo.go GetOrCreateDeviceIdentity), not in the keystore that holds every other secret, and no code reads it back -- the getter returns only the id, the public key and the fingerprint. Treat it as a secret at rest with no consumer: it must never be returned by an API response, logged, or included in a support bundle or diagnostics export, and any future signing use must move it into the keystore rather than read it from identity. Paired-device rows (paired_devices: id, public_key_hex, device_name, state) are caller-supplied identifiers, not proof of possession, and must not be treated as authenticated identities."
     }
   ]
 }

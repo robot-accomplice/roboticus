@@ -285,6 +285,17 @@
       "mitigations": ["Shadow execution mode is the default and is enforced in the Browser.Execute chokepoint (actuation staged, not executed) with fail-closed normalization, so a tool cannot opt out.", "browser_evaluate (arbitrary in-page JS, RCE-equivalent) is added to the gated set whenever the browser runtime is enabled, even if the operator did not list it. PRECONDITION: gating only blocks under approvals.enabled=true. With approvals disabled the tool executes with a warning, so this mitigation is NOT in force on that configuration; the daemon warns at boot when the combination is present.", "Actuation arguments are constrained to the LIVE ref set from a page the agent actually read, so a ref fabricated from page text cannot be actuated.", "Operator PII reaches forms through identity_ref indirection, so the value never enters the model context or a durable tool-input record.", "Consequential actuation writes a screenshot receipt, so what happened is recoverable after the fact rather than inferred."],
       "relatedNodes": ["managed-cdp-browser", "browser-actuation-tools"],
       "relatedFlows": ["web-actuation-turn"]
+    },
+    {
+      "id": "device-pairing-verifies-nothing",
+      "title": "Device pairing records unattested claims and stores a cleartext private key with no consumer",
+      "category": "technical",
+      "severity": "high",
+      "status": "accepted",
+      "summary": "The device surface reads as a pairing/trust mechanism and is not one. POST /pair takes the device id and public key from the request body with no proof of possession; POST /{id}/verify only flips a state column and verifies nothing (ed25519.Verify appears in no non-test code path); the stored public_key_hex is never read. Meanwhile the daemon's own ed25519 PRIVATE key is written to the identity table in cleartext -- not the keystore that holds every other secret -- as a side effect of a GET on the list route, and no code ever reads it back. Exposure today is bounded because no capability, authority or trust decision consults a paired-device row, so the registry cannot be used to escalate; the standing hazard is that a future feature reads these rows as authenticated identities, or that the cleartext key reaches a diagnostics export.",
+      "mitigations": ["Recorded in data classification as device-identity-keys: the private key must never be returned by an API response, logged, or included in a support bundle or diagnostics export, and any future signing use must move it into the keystore rather than read it from the identity table.", "No caller grants capability or authority from a paired-device row, so the registry is inert rather than an authority-escalation path.", "The pairing routes sit on the same loopback-bound HTTP surface as the rest of /api/**.", "The decision to implement real proof of possession or remove the surface is tracked as roadmap item device-pairing-real-trust-or-removal."],
+      "relatedNodes": ["device-pairing-registry", "api-server", "sqlite-store", "config-keystore"],
+      "relatedFlows": ["device-pairing"]
     }
   ]
 }

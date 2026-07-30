@@ -2435,6 +2435,23 @@
         "the receiver type IS constructed in 6 live call sites, so type-level liveness hid the dead methods",
         "the existing AST gate caught the orphaned AgentDelegationStats struct the same day"
       ]
+    },
+    {
+      "id": "device-pairing-real-trust-or-removal",
+      "title": "Decide the device-pairing surface: real proof of possession, or remove it and its cleartext key",
+      "summary": "SOURCE-DERIVED FINDING (2026-07-30, while recording the pairing surface in Architext for v1.7.0 ABORT condition C7). The four /api/runtime/devices routes read as a pairing/trust mechanism and are not one. POST /pair takes device_id, public_key_hex and device_name straight from the request body with no challenge, nonce or signature, so a paired_devices row records a CLAIM. POST /{id}/verify only updates the row's state column -- ed25519.Verify appears in NO non-test code path anywhere in the product, so nothing is verified. The stored public_key_hex is never read for any purpose. Meanwhile GetOrCreateDeviceIdentity generates the daemon's own ed25519 keypair and writes device_private_key to the identity table as CLEARTEXT hex -- not the keystore that holds every other secret -- as a side effect of a GET on the list route, and no code ever reads it back. EXPOSURE TODAY IS BOUNDED: no capability, authority or trust decision consults a paired-device row, so the registry cannot currently be used to escalate. THE DECISION (not a bug fix, which is why it is a roadmap item): either (a) implement real pairing -- a signed challenge proving possession of the claimed public key, with the daemon's private key moved into the keystore so it can actually sign -- or (b) remove the keypair generation and the verify route, and record the surface honestly as a non-cryptographic device label. Note that (b) is not simply deleting the private-key write: discarding the private key makes the published device identity and fingerprint unprovable forever, which cements the weaker model. WHY DEFERRED PAST v1.7.0: this changes a trust boundary and, under option (a), what the daemon's identity means; both are design choices that need the operator's ruling, and either would land untested by the release's soak because the freeze is already past its abort premortem. Shipping a trust-boundary change without soak coverage is a worse outcome than shipping the inert registry that is already there and is now accurately documented. RECORDED MEANWHILE: node device-pairing-registry, flow device-pairing, data class device-identity-keys (the private key must never be returned by an API, logged, or included in a diagnostics export), and risk device-pairing-verifies-nothing.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Security",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/api/routes/runtime.go PairRuntimeDevice: device_id, public_key_hex and device_name are decoded from the body and only checked non-empty.",
+        "internal/api/routes/runtime.go VerifyPairedDevice: updates state only; no cryptographic check.",
+        "internal/db/runtime_repo.go GetOrCreateDeviceIdentity: writes device_private_key to the identity table as hex; the function returns only id, public key and fingerprint.",
+        "git grep 'ed25519.' over non-test Go: only two GenerateKey sites (internal/channel/matrix_crypto.go and internal/db/runtime_repo.go) and zero Verify calls.",
+        "git grep 'device_private_key' over non-test Go: one write site, zero readers."
+      ]
     }
   ]
 }

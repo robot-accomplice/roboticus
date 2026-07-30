@@ -4001,6 +4001,61 @@
         "internal/bundledsidecar contract: the macos-speech OS-helper entry satisfies the nine requirements (one exemption, mutation-proven on-device and attribution witnesses)",
         "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
       ]
+    },
+    {
+      "id": "device-pairing-registry",
+      "type": "module",
+      "name": "Device pairing registry",
+      "summary": "Four HTTP routes under /api/runtime/devices that record, list, state-flip and delete paired-device rows, plus the daemon's own device identity. It is a REGISTRY, not an authentication mechanism: no route proves possession of a key, and no ed25519 signature is verified anywhere in the product.",
+      "responsibilities": [
+        "Record a caller-supplied device id, public key hex and device name as a paired_devices row in state 'pending'.",
+        "Flip a paired-device row to a verified state on request.",
+        "List paired devices alongside the daemon's own device id, public key and fingerprint.",
+        "Delete a paired-device row.",
+        "Generate and persist the daemon's ed25519 device identity on first use of the list route."
+      ],
+      "owner": "internal/api/routes",
+      "sourcePaths": [
+        "internal/api/routes/runtime.go",
+        "internal/api/server_routes.go",
+        "internal/db/runtime_repo.go"
+      ],
+      "runtime": "Go HTTP handlers over the SQLite store",
+      "interfaces": [
+        "GET /api/runtime/devices",
+        "POST /api/runtime/devices/pair",
+        "POST /api/runtime/devices/{id}/verify",
+        "DELETE /api/runtime/devices/{id}"
+      ],
+      "dependencies": [
+        "api-server",
+        "sqlite-store"
+      ],
+      "dataHandled": [
+        "device-identity-keys",
+        "public-metadata"
+      ],
+      "security": [
+        "POST /pair accepts the device id, public key and name entirely from the request body. There is no challenge, nonce, or signature, so the row records a CLAIM, never a verified identity.",
+        "POST /{id}/verify only updates the row's state column. Despite the name it performs no cryptographic verification: ed25519.Verify does not appear in any non-test code path.",
+        "A paired device's public_key_hex is stored and listed but never used to verify anything.",
+        "GET /api/runtime/devices has the side effect of generating and persisting the daemon's ed25519 PRIVATE key in cleartext, so a plain read creates a secret at rest.",
+        "Nothing downstream grants capability, authority, or trust on the basis of a paired-device row, which is the only reason the unverified registry is not currently an authority-escalation path."
+      ],
+      "observability": [
+        "Route errors only. A pairing attempt, a state flip, and an unpair are not distinguishable in recorded state, and the identity generation logs nothing."
+      ],
+      "relatedFlows": [
+        "device-pairing"
+      ],
+      "relatedDecisions": [],
+      "knownRisks": [
+        "device-pairing-verifies-nothing"
+      ],
+      "verification": [
+        "internal/api/routes/runtime_workspace_test.go exercises all four routes.",
+        "internal/api/route_parity_test.go and server_endpoints_test.go pin the route set."
+      ]
     }
   ]
 }

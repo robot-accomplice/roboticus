@@ -847,7 +847,8 @@
           "name": "HTTP Boundary",
           "nodeIds": [
             "api-public-routes",
-            "api-ws-upgrader"
+            "api-ws-upgrader",
+            "device-pairing-registry"
           ]
         },
         {
