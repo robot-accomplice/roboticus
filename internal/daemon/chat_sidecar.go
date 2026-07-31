@@ -206,9 +206,7 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			defer probeTimer.Stop()
 			select {
 			case <-served:
-				label := chatGPUBackendLabel(d.cfg)
-				log.Info().Str("backend", label).Msg("bundled chat host serving on the GPU binary")
-				d.publishChatBackend(label)
+				d.publishChatBackend(chatGPUBackendLabel(d.cfg))
 				<-gpuDone   // GPU served; keep it until ctx is cancelled (restart/shutdown)
 				cancelGPU() // releases the context; a no-op here since ctx is already done
 				return
@@ -262,8 +260,20 @@ func chatCPUBackendLabel() string {
 }
 
 // publishChatBackend records the active chat-host offload backend on the LLM service so
-// /status can report which binary actually served (vulkan-gpu / metal / cpu).
+// /status can report which binary actually served (vulkan-gpu / metal / cpu), and LOGS it
+// so the fact survives into recorded state.
+//
+// The log line is not decoration (#438). Only the GPU path used to log, while the
+// CPU/Metal path published silently — and macOS takes the CPU/Metal path, where the
+// bundled binary is Metal-accelerated. So on the platform where offload status matters
+// most, no artifact recorded whether offload happened, and a v1.7.0 gate RCA into local
+// latency could not answer it. Publishing and logging in one place keeps every future
+// backend from reintroducing the gap.
 func (d *Daemon) publishChatBackend(backend string) {
+	log.Info().
+		Str("backend", backend).
+		Bool("gpu_accelerated", llm.ChatHostBackendIsGPUAccelerated(backend)).
+		Msg("bundled chat host: active offload backend")
 	if d.llm != nil {
 		d.llm.SetChatHostBackend(backend)
 	}

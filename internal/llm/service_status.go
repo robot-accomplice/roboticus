@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"roboticus/internal/core"
@@ -100,6 +101,40 @@ func (s *Service) ApplyModelPolicies(policies map[string]ModelPolicy) {
 // the live ACTIVE backend (which binary actually served), not the configured GpuLayers.
 func (s *Service) SetChatHostBackend(backend string) {
 	s.chatHostBackend.Store(backend)
+	activeChatHostBackend.Store(backend)
+}
+
+// activeChatHostBackend mirrors the serving Service's backend at package scope so
+// callers that hold no Service reference can still tell the truth about the host.
+// The failure presenter is the motivating caller: it runs from pipeline code that
+// reaches llm through package-level probes (see BundledChatSidecarLoading), and
+// before this it simply ASSERTED the local model "runs on CPU today" (#438). On
+// macOS that is false: the bundled CPU binary is Metal-accelerated, so the honest
+// answer was available and never asked for.
+var activeChatHostBackend atomic.Value
+
+// Backend labels published by the daemon when the bundled chat sidecar serves.
+const (
+	ChatHostBackendMetal     = "metal"
+	ChatHostBackendVulkanGPU = "vulkan-gpu"
+	ChatHostBackendCPU       = "cpu"
+)
+
+// ActiveChatHostBackend reports the backend that actually served, or "" when the
+// bundled chat host has not reported one (no bundled host, or not started/served).
+// Empty means UNKNOWN and callers must not assert hardware facts from it.
+func ActiveChatHostBackend() string {
+	if v, ok := activeChatHostBackend.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+// ChatHostBackendIsGPUAccelerated reports whether the named backend offloads to the
+// GPU. Metal counts: on macOS the bundled "CPU" binary embeds Metal, which is exactly
+// the distinction the old CPU-asserting message got wrong.
+func ChatHostBackendIsGPUAccelerated(backend string) bool {
+	return backend == ChatHostBackendMetal || backend == ChatHostBackendVulkanGPU
 }
 
 // ChatHostBackend returns the active bundled chat-host offload backend, or "" when the
