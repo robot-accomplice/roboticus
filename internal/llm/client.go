@@ -114,7 +114,9 @@ func NewClient(p *Provider) (*Client, error) {
 
 	return &Client{
 		provider: p,
-		httpClient: &http.Client{
+		// Wrapped so EVERY provider response is observed for rate-limit signals (#439),
+		// including call sites added later.
+		httpClient: withRateLimitCapture(&http.Client{
 			// Per-call deadlines are carried by the request context. A fixed
 			// http.Client timeout would silently override longer baseline
 			// model-call budgets.
@@ -124,7 +126,7 @@ func NewClient(p *Provider) (*Client, error) {
 				MaxIdleConnsPerHost: 10,
 				IdleConnTimeout:     90 * time.Second,
 			},
-		},
+		}, p.Name),
 		defaultTimeout: providerTimeout,
 		apiKey:         apiKey,
 	}, nil
@@ -145,7 +147,7 @@ func NewClientWithHTTP(p *Provider, httpClient httpx.HTTPDoer) (*Client, error) 
 	}
 	return &Client{
 		provider:       p,
-		httpClient:     httpClient,
+		httpClient:     withRateLimitCapture(httpClient, p.Name),
 		defaultTimeout: defaultProviderTimeout(p),
 		apiKey:         apiKey,
 	}, nil

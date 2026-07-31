@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 	"strings"
 	"time"
@@ -55,13 +56,20 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 
 	pc := &pipelineContext{
-		cfg:       cfg,
-		input:     input,
-		start:     time.Now(),
-		tr:        NewTraceRecorder(),
-		dr:        NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
-		procGroup: proc.NewTurnGroup(),
+		cfg:        cfg,
+		input:      input,
+		start:      time.Now(),
+		tr:         NewTraceRecorder(),
+		dr:         NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		procGroup:  proc.NewTurnGroup(),
+		rateLimits: llm.NewRateLimitCollector(),
 	}
+	// Bind the turn's rate-limit collector so EVERY provider response this turn makes is
+	// observed, not just the one that failed. Throttling shows in the approach: providers
+	// degrade before they reject, so a failure-only record can report ample headroom at
+	// the instant things broke while missing that headroom had been falling for minutes
+	// (#439).
+	ctx = llm.WithRateLimitCollector(ctx, pc.rateLimits)
 	// Bind the turn's process-group set to the context every stage and every tool runs under. This
 	// is the writer side of finalizeTurn's reap: a tool that spawns a subprocess registers it here
 	// (proc.RunInTurn) and the turn reaps the whole tree on exit, however the turn ends.

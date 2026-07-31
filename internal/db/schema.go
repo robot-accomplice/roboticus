@@ -126,6 +126,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "turn_diagnostics", Column: "request_tool_schema_tokens", ColType: "INTEGER NOT NULL DEFAULT 0"},
 		{Table: "turn_diagnostics", Column: "request_assembled_tokens", ColType: "INTEGER NOT NULL DEFAULT 0"},
 		{Table: "turn_diagnostics", Column: "request_tool_schemas_json", ColType: "TEXT"},
+		{Table: "turn_diagnostics", Column: "provider_rate_limit_json", ColType: "TEXT"},
 		{Table: "cron_jobs", Column: "delivery_recipient", ColType: "TEXT"},
 	}
 

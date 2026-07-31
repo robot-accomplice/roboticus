@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 )
 
@@ -19,6 +20,11 @@ type pipelineContext struct {
 	// Trace recorder — spans are opened and closed by each stage.
 	tr *TraceRecorder
 	dr *TurnDiagnosticsRecorder
+
+	// rateLimits accumulates the worst provider rate-limit observation across every
+	// provider call this turn makes, so a cloud failure can be attributed to throttling
+	// rather than guessed at (#439).
+	rateLimits *llm.RateLimitCollector
 
 	// State accumulated across stages.
 	session          *Session

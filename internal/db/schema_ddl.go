@@ -776,6 +776,7 @@ CREATE TABLE IF NOT EXISTS turn_diagnostics (
     request_tool_schema_tokens INTEGER NOT NULL DEFAULT 0,
     request_assembled_tokens INTEGER NOT NULL DEFAULT 0,
     request_tool_schemas_json TEXT,
+    provider_rate_limit_json TEXT,
     context_pressure TEXT,
     resource_pressure TEXT,
     primary_diagnosis TEXT,

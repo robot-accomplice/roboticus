@@ -37,15 +37,25 @@ type TurnDiagnosticSummary struct {
 	// RequestToolSchemasJSON is the bounded capture of the tool schemas actually offered. The token
 	// figures above are ESTIMATES from EstimateTokens; this is the payload they were estimated from,
 	// so an overflow blamed on the estimator under-counting dense JSON can be settled from bytes.
-	RequestToolSchemasJSON string  `json:"request_tool_schemas_json,omitempty"`
-	ContextPressure        string  `json:"context_pressure,omitempty"`
-	ResourcePressure       string  `json:"resource_pressure,omitempty"`
-	ResourceSnapshotJSON   string  `json:"resource_snapshot_json,omitempty"`
-	PrimaryDiagnosis       string  `json:"primary_diagnosis,omitempty"`
-	DiagnosisConfidence    float64 `json:"diagnosis_confidence,omitempty"`
-	UserNarrative          string  `json:"user_narrative,omitempty"`
-	OperatorNarrative      string  `json:"operator_narrative,omitempty"`
-	RecommendationsJSON    string  `json:"recommendations_json,omitempty"`
+	RequestToolSchemasJSON string `json:"request_tool_schemas_json,omitempty"`
+	// ProviderRateLimitJSON is the worst provider rate-limit observation seen across every
+	// provider call this turn made: remaining request/token headroom, any Retry-After, and
+	// whether the provider explicitly signalled throttling. Empty means the provider
+	// published nothing, which is UNKNOWN and must not be read as healthy.
+	//
+	// It exists so a cloud failure can be attributed to throttling rather than guessed at.
+	// Without it every provider failure collapsed into an unfalsifiable "provider
+	// degraded", which deferred the Kimi baselining for several releases on a cause the
+	// evidence later contradicted (#439).
+	ProviderRateLimitJSON string  `json:"provider_rate_limit_json,omitempty"`
+	ContextPressure       string  `json:"context_pressure,omitempty"`
+	ResourcePressure      string  `json:"resource_pressure,omitempty"`
+	ResourceSnapshotJSON  string  `json:"resource_snapshot_json,omitempty"`
+	PrimaryDiagnosis      string  `json:"primary_diagnosis,omitempty"`
+	DiagnosisConfidence   float64 `json:"diagnosis_confidence,omitempty"`
+	UserNarrative         string  `json:"user_narrative,omitempty"`
+	OperatorNarrative     string  `json:"operator_narrative,omitempty"`
+	RecommendationsJSON   string  `json:"recommendations_json,omitempty"`
 }
 
 type TurnDiagnosticEvent struct {
@@ -231,6 +241,8 @@ func (r *TurnDiagnosticsRecorder) SetSummaryField(key string, value any) {
 		r.summary.RequestAssembledTokens = diagnosticToInt(value)
 	case "request_tool_schemas_json":
 		r.summary.RequestToolSchemasJSON = diagnosticToString(value)
+	case "provider_rate_limit_json":
+		r.summary.ProviderRateLimitJSON = diagnosticToString(value)
 	}
 	r.dirty = true
 }
