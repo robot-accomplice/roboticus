@@ -147,3 +147,73 @@ func TestRateLimit_CaptureCannotBeBypassed(t *testing.T) {
 			"silently bypass rate-limit observation", c.httpClient)
 	}
 }
+
+func boolPtr(b bool) *bool { return &b }
+
+// TestAttribute_NamesTheCauseTheEvidenceSupports. Each branch must be reachable only
+// from a signal the provider actually sent.
+func TestAttribute_NamesTheCauseTheEvidenceSupports(t *testing.T) {
+	cases := []struct {
+		name    string
+		obs     *ProviderRateLimitObservation
+		balance *bool
+		want    string
+	}{
+		{"429 is throttling", &ProviderRateLimitObservation{Statuses: []int{429}}, nil, CauseRateLimited},
+		{"Retry-After is throttling", &ProviderRateLimitObservation{ThrottleShaped: true}, nil, CauseRateLimited},
+		{"402 is funding", &ProviderRateLimitObservation{Statuses: []int{402}}, nil, CauseFundingExhausted},
+		{"an exhausted balance is funding", &ProviderRateLimitObservation{Statuses: []int{500}}, boolPtr(true), CauseFundingExhausted},
+		{"401 is authentication", &ProviderRateLimitObservation{Statuses: []int{401}}, nil, CauseAuthentication},
+		{"403 is authentication", &ProviderRateLimitObservation{Statuses: []int{403}}, nil, CauseAuthentication},
+		{"400 is our request format", &ProviderRateLimitObservation{Statuses: []int{400}}, nil, CauseRequestFormat},
+		{"422 is our request format", &ProviderRateLimitObservation{Statuses: []int{422}}, nil, CauseRequestFormat},
+	}
+	for _, tc := range cases {
+		if got, _ := AttributeProviderFailure(tc.obs, tc.balance); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestAttribute_SaysUndeterminedOutLoud is the assertion that keeps this honest. The
+// v1.7.0 battery degraded with a read-body timeout and NO provider signal; the record
+// must say so rather than let a reader supply a plausible story. Silence is what made
+// "provider degraded" unfalsifiable in the first place.
+func TestAttribute_SaysUndeterminedOutLoud(t *testing.T) {
+	if got, all := AttributeProviderFailure(nil, nil); got != CauseUndetermined || len(all) != 0 {
+		t.Errorf("no evidence at all: got %q/%v, want %q with no causes", got, all, CauseUndetermined)
+	}
+	// A timeout with no status and no headers is exactly the Gate 3 shape.
+	timeoutShaped := &ProviderRateLimitObservation{Observed: true, RemainingRequests: RateLimitUnknown}
+	if got, _ := AttributeProviderFailure(timeoutShaped, nil); got != CauseUndetermined {
+		t.Errorf("a read-body timeout with no provider signal attributed to %q; it must stay %q, "+
+			"because guessing here is the exact failure this record replaces", got, CauseUndetermined)
+	}
+}
+
+// TestAttribute_PrecedenceIsByWhatTheOperatorMustDo. When several causes are evidenced,
+// report the one that changes the next action: funding and auth are standing conditions
+// that will not clear on their own, so they outrank throttling, which does.
+func TestAttribute_PrecedenceIsByWhatTheOperatorMustDo(t *testing.T) {
+	obs := &ProviderRateLimitObservation{Statuses: []int{429, 402}, ThrottleShaped: true}
+	got, all := AttributeProviderFailure(obs, nil)
+	if got != CauseFundingExhausted {
+		t.Errorf("primary = %q, want %q: waiting out a rate limit never fixes an empty account", got, CauseFundingExhausted)
+	}
+	if len(all) < 2 {
+		t.Errorf("causes = %v; both evidenced causes must be retained, or the record hides half of what happened", all)
+	}
+}
+
+// TestAttribute_UnknownBalanceIsNotSolvency. nil balance means the probe could not
+// answer; treating it as "funded" would clear the very cause we failed to rule out.
+func TestAttribute_UnknownBalanceIsNotSolvency(t *testing.T) {
+	obs := &ProviderRateLimitObservation{Statuses: []int{500}}
+	got, _ := AttributeProviderFailure(obs, nil)
+	if got == CauseFundingExhausted {
+		t.Error("an unconsulted balance must not be reported as exhausted")
+	}
+	if got != CauseUndetermined {
+		t.Errorf("a bare 500 with no other signal attributed to %q, want %q", got, CauseUndetermined)
+	}
+}

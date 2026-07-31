@@ -40,6 +40,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 			Format:           APIFormat(pc.Format),
 			APIKeyRef:        pc.APIKeyRef,
 			ChatPath:         pc.ChatPath,
+			BalancePath:      pc.BalancePath,
 			EmbeddingPath:    pc.EmbeddingPath,
 			EmbeddingModel:   pc.EmbeddingModel,
 			IsLocal:          pc.IsLocal,

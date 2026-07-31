@@ -23,7 +23,11 @@ type Provider struct {
 	// nil -- meaning no key, which is what a test without a keystore should get.
 	resolveKey KeyResolverFunc
 	// APIKeyEnv removed — keys come from keystore via KeyResolver only.
-	ChatPath         string            `json:"chat_path,omitempty"`
+	ChatPath string `json:"chat_path,omitempty"`
+	// BalancePath is the provider-relative endpoint reporting remaining credit, empty when the
+	// provider offers none. Consulted on provider FAILURE so a cloud fault can be attributed to
+	// funding rather than guessed at (#439).
+	BalancePath      string            `json:"balance_path,omitempty"`
 	EmbeddingPath    string            `json:"embedding_path,omitempty"`
 	EmbeddingModel   string            `json:"embedding_model,omitempty"`
 	IsLocal          bool              `json:"is_local,omitempty"`

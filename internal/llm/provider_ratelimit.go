@@ -2,10 +2,13 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"roboticus/internal/httpx"
 )
@@ -75,6 +78,16 @@ type ProviderRateLimitObservation struct {
 	ThrottleShaped bool `json:"throttle_shaped"`
 	// Statuses seen this turn, so a 402/403 is visible next to the headroom figures.
 	Statuses []int `json:"statuses,omitempty"`
+	// BalanceExhausted is the result of consulting the provider's balance endpoint on
+	// failure. Nil means UNKNOWN (no balance_path declared, or the probe failed), which
+	// is deliberately distinct from false.
+	BalanceExhausted *bool `json:"balance_exhausted,omitempty"`
+	// PrimaryCause and Causes are the attribution derived from the signals above. Written
+	// so a reader does not have to re-derive it, and so "we could not tell" is recorded
+	// explicitly as CauseUndetermined rather than left as an absence someone fills in
+	// with a plausible story.
+	PrimaryCause string   `json:"primary_cause,omitempty"`
+	Causes       []string `json:"causes,omitempty"`
 }
 
 func newObservation() *ProviderRateLimitObservation {
@@ -185,6 +198,130 @@ func firstInt(h http.Header, names []string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// Attributed causes for a provider failure. These are the routine causes that must be
+// told apart, plus an explicit UNDETERMINED so the record can say "we do not know"
+// instead of implying a verdict it did not earn.
+const (
+	CauseRateLimited      = "rate_limited"
+	CauseFundingExhausted = "funding_exhausted"
+	CauseAuthentication   = "authentication"
+	CauseRequestFormat    = "request_format"
+	CauseUndetermined     = "undetermined"
+)
+
+// AttributeProviderFailure derives the cause(s) a provider failure is EVIDENCED by.
+//
+// Deterministic on purpose: this is classification from recorded signals, not a judgement
+// call, so it is code rather than a model prompt. It only ever returns a cause the
+// provider's own response supports. Latency is deliberately not an input — slow is not
+// evidence of throttled, and treating it as such is how "provider degraded" became an
+// unfalsifiable verdict in the first place.
+//
+// balanceExhausted is nil when no balance was consulted (provider declares no
+// balance_path, or the probe failed), which is distinct from false.
+func AttributeProviderFailure(obs *ProviderRateLimitObservation, balanceExhausted *bool) (primary string, all []string) {
+	if obs == nil && balanceExhausted == nil {
+		return CauseUndetermined, nil
+	}
+	seen := map[string]bool{}
+	add := func(c string) {
+		if !seen[c] {
+			seen[c] = true
+			all = append(all, c)
+		}
+	}
+	if balanceExhausted != nil && *balanceExhausted {
+		add(CauseFundingExhausted)
+	}
+	if obs != nil {
+		if obs.ThrottleShaped {
+			add(CauseRateLimited)
+		}
+		for _, status := range obs.Statuses {
+			switch status {
+			case http.StatusPaymentRequired:
+				add(CauseFundingExhausted)
+			case http.StatusTooManyRequests:
+				add(CauseRateLimited)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				add(CauseAuthentication)
+			case http.StatusBadRequest, http.StatusUnprocessableEntity:
+				add(CauseRequestFormat)
+			}
+		}
+	}
+	if len(all) == 0 {
+		return CauseUndetermined, nil
+	}
+	// Precedence when several causes are evidenced in one turn: report the one that
+	// changes the operator's next action most. Funding and auth are standing conditions
+	// that will not clear on their own; rate limiting clears with time; a format fault is
+	// ours to fix. Ordering by "what must a human do now" beats ordering by frequency.
+	for _, c := range []string{CauseFundingExhausted, CauseAuthentication, CauseRequestFormat, CauseRateLimited} {
+		if seen[c] {
+			return c, all
+		}
+	}
+	return CauseUndetermined, all
+}
+
+// balanceProbeTimeout bounds the extra call. It runs only on a turn that already failed,
+// so it must never become a second source of latency on top of the first.
+const balanceProbeTimeout = 5 * time.Second
+
+// balanceExhausted consults this provider's balance endpoint and reports whether credit
+// is gone. Returns nil for UNKNOWN: the provider declares no balance_path, there is no
+// key, or the probe itself failed. Nil is not false, and callers must not read it as
+// "funded" — that conflation is how a depleted account stays invisible.
+func (c *Client) balanceExhausted(ctx context.Context) *bool {
+	if c == nil || c.provider == nil || strings.TrimSpace(c.provider.BalancePath) == "" || c.apiKey == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, balanceProbeTimeout)
+	defer cancel()
+	endpoint := strings.TrimRight(c.provider.URL, "/") + "/" + strings.TrimLeft(strings.TrimSpace(c.provider.BalancePath), "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil
+	}
+	// OpenAI-style balance shape (DeepSeek): {is_available, balance_infos:[...]}.
+	var parsed struct {
+		IsAvailable *bool `json:"is_available"`
+	}
+	if json.Unmarshal(body, &parsed) != nil || parsed.IsAvailable == nil {
+		return nil
+	}
+	exhausted := !*parsed.IsAvailable
+	return &exhausted
+}
+
+// ProviderBalanceExhausted reports whether the named provider is out of credit, or nil
+// when that cannot be established. Called on provider FAILURE only.
+func (s *Service) ProviderBalanceExhausted(ctx context.Context, provider string) *bool {
+	if s == nil {
+		return nil
+	}
+	client, ok := s.providers[strings.TrimSpace(provider)]
+	if !ok {
+		return nil
+	}
+	return client.balanceExhausted(ctx)
 }
 
 type ctxKeyRateLimit struct{}
