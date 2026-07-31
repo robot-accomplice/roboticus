@@ -17,7 +17,7 @@ import (
 // the constrained-router call. temperature 0 makes the forced selection deterministic.
 const (
 	nPredict       = 256
-	temperature    = 0.0
+	temperature    = llm.DeterministicTemperature
 	requestTimeout = 60 * time.Second
 )
 

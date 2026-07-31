@@ -107,7 +107,7 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 	if err != nil {
 		return providerVerificationResult{}, err
 	}
-	temp := 0.0
+	temp := llm.DeterministicTemperature
 	_, err = client.Complete(ctx, &llm.Request{
 		Model:     providerModel,
 		MaxTokens: 4,

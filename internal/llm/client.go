@@ -190,6 +190,7 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	if err := c.validateContentCapabilities(req); err != nil {
 		return nil, err
 	}
+	c.conformSamplingParameters(req)
 	var (
 		body []byte
 		err  error

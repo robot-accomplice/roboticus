@@ -55,6 +55,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
 				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
 				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
+				FixedTemperatureModels:              pc.Behavior.FixedTemperatureModels,
 			},
 		})
 	}
