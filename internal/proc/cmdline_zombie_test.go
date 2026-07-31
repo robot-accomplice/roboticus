@@ -33,26 +33,35 @@ func TestAnyCommandLineMatches_AZombieDoesNotBlockProvingAbsence(t *testing.T) {
 	defer func() { _ = cmd.Wait() }()
 	pid := cmd.Process.Pid
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	// Poll the observable condition rather than sleeping a fixed amount: how long the
+	// kernel takes to leave a reaped child in Z state is host-dependent, so any fixed
+	// wait is either flaky or slow. assert.Eventually is not used here because a host
+	// that never produces a zombie is a SKIP, not a failure, and Eventually fails.
+	isZombie := func() bool {
 		p, err := process.NewProcess(int32(pid))
-		if err == nil {
-			if st, serr := p.Status(); serr == nil {
-				zombie := false
-				for _, s := range st {
-					if s == process.Zombie {
-						zombie = true
-					}
-				}
-				if zombie {
-					break
-				}
+		if err != nil {
+			return false
+		}
+		st, serr := p.Status()
+		if serr != nil {
+			return false
+		}
+		for _, s := range st {
+			if s == process.Zombie {
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
+		return false
+	}
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(5 * time.Second)
+	for !isZombie() {
+		select {
+		case <-deadline:
 			t.Skipf("child %d never became a zombie on this host; nothing to reproduce", pid)
+		case <-tick.C:
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 
 	// Nothing on the host matches this, so a scan that can see clearly must prove absence.
