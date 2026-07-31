@@ -50,6 +50,24 @@ func (e *TerminalFailure) Unwrap() error {
 	return e.Err
 }
 
+// ContentOriginFrameworkFailureNotice marks a turn whose assistant content was
+// written by this presenter rather than produced by the model. It travels with the
+// turn so a consumer can tell the two apart WITHOUT pattern-matching the prose.
+//
+// WHY THIS EXISTS (#437). The presenter's messages are persisted and returned in the
+// same `content` field a model answer occupies, and nothing distinguished them. The
+// v1.7.0 Gate 3 run scored 18 of 151 assistant messages (12%) that were presenter
+// output as if the model had said them: a turn that TIMED OUT was reported as
+// "benchmark-threshold recall did not preserve the committed 0.50 pass floor",
+// because the recall check searched the timeout notice for "0.50" and found none.
+//
+// The failure mode is not only misleading diagnoses. Any check phrased as an absence
+// ("contains no stale claim", "contains no foreign identity") passes trivially on a
+// notice that contains none of the forbidden tokens, so a gate can go GREEN on text
+// the model never produced. Marking the turn is what lets a consumer refuse to grade
+// it at all.
+const ContentOriginFrameworkFailureNotice = "framework_failure_notice"
+
 // UserVisibleFailureMessage converts terminal pipeline failures into concise
 // operator-facing text. It intentionally omits raw provider/framework error
 // payloads; detailed RCA remains in logs and diagnostics. Keep this as the

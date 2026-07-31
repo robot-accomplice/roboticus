@@ -3187,6 +3187,42 @@ def check_provider_access_completed(resp: Dict[str, object], content: str) -> Tu
     return True, "provider/access path completed or was not needed"
 
 
+# Mirrors pipeline.ContentOriginFrameworkFailureNotice. The API sets it when `content`
+# was written by the framework's failure presenter instead of by the model.
+FRAMEWORK_CONTENT_ORIGIN = "framework_failure_notice"
+
+
+def response_is_framework_authored(resp: Dict[str, object]) -> bool:
+    return str(resp.get("content_origin") or "").strip() == FRAMEWORK_CONTENT_ORIGIN
+
+
+def check_turn_produced_model_output(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    """Fail loudly when the turn never produced model output (#437).
+
+    WHY THIS EXISTS. The framework's failure presenter writes user-facing text into the
+    same `content` field a model answer occupies. Grading that text is not a content
+    verdict, it is a harness error, and it produced a false diagnosis in the v1.7.0
+    Gate 3 run: a turn that TIMED OUT was reported as "benchmark-threshold recall did
+    not preserve the committed 0.50 pass floor", because the recall check searched the
+    timeout notice for "0.50". 18 of 151 assistant messages in that run were presenter
+    output.
+
+    The graver risk is the reverse. Every check phrased as an absence passes trivially
+    on a notice containing none of its forbidden tokens, and a timed-out turn does not
+    reliably fail check_latency either, because the framework's per-turn deadline is
+    shorter than a scenario's latency budget. So a gate could go GREEN on text the
+    model never wrote. This check is why the scenario now fails instead, naming the
+    real cause.
+    """
+    if not response_is_framework_authored(resp):
+        return True, "turn produced model output"
+    return False, (
+        "turn did not complete: `content` is a framework failure notice, not model output, "
+        "so no content assertion about this turn is meaningful. Framework text: "
+        + " ".join(content.split())[:160]
+    )
+
+
 def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     ok = not contains_any(content, STALE_MARKERS)
     return ok, "no stale-knowledge markers"
@@ -6265,6 +6301,13 @@ def run() -> int:
                     for c in effective_checks
                 ]
             effective_checks = [check_provider_access_completed] + effective_checks
+            if response_is_framework_authored(resp):
+                # REFUSE TO GRADE (#437). The text in `content` is ours, not the
+                # model's, so every content assertion below would be measuring the
+                # framework's own prose. Replace the whole check set with the one
+                # honest verdict rather than letting absence-phrased checks pass
+                # trivially and a positive check fail with the wrong cause.
+                effective_checks = [check_turn_produced_model_output]
 
             checks = []
             passed = True

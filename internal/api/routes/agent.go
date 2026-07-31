@@ -123,9 +123,10 @@ func terminalFailureAgentResponse(err error) (agentMessageResponse, bool) {
 		return agentMessageResponse{}, false
 	}
 	return agentMessageResponse{
-		SessionID: terminal.Summary.SessionID,
-		TurnID:    terminal.Summary.TurnID,
-		Content:   content,
-		Model:     terminal.Summary.FinalModel,
+		SessionID:     terminal.Summary.SessionID,
+		TurnID:        terminal.Summary.TurnID,
+		Content:       content,
+		Model:         terminal.Summary.FinalModel,
+		ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice,
 	}, true
 }

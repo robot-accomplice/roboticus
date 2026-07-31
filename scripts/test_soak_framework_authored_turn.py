@@ -1,0 +1,102 @@
+# Test the refuse-to-grade guard for framework-authored turns (#437).
+# Run: uv run python scripts/test_soak_framework_authored_turn.py
+#
+# Why this exists (measured in the v1.7.0 Gate 3 run, commit ef90a194). The framework's
+# failure presenter writes user-facing text into the SAME `content` field a model answer
+# occupies, and nothing distinguished the two. 18 of 151 assistant messages (12%) in that
+# run were presenter output, and the soak graded them as model answers.
+#
+# The visible damage was a false diagnosis: continuity_benchmark_threshold_recall TIMED
+# OUT, and was reported as "benchmark-threshold recall did not preserve the committed 0.50
+# pass floor" because the recall check searched the timeout notice for "0.50".
+#
+# The graver damage is the false PASS, which these tests pin directly: checks phrased as an
+# absence pass trivially on a notice that contains none of their forbidden tokens, and a
+# timed-out turn does not reliably fail check_latency either (the framework's per-turn
+# deadline is ~300s while a scenario budget may be 600s). Without the guard a release gate
+# can go green on text the model never produced.
+import importlib.util
+import pathlib
+import sys
+
+_spec = importlib.util.spec_from_file_location(
+    "soak", pathlib.Path(__file__).parent / "run-agent-behavior-soak.py")
+mod = importlib.util.module_from_spec(_spec)
+sys.modules["soak"] = mod
+try:
+    _spec.loader.exec_module(mod)
+except SystemExit:
+    pass
+
+
+def check(name, cond):
+    print(("PASS" if cond else "FAIL"), name)
+    assert cond, name
+
+
+# The exact text the presenter emitted in the measured run (failure_presenter.go).
+TIMEOUT_NOTICE = (
+    "The model took longer to respond than the current per-turn time limit allows "
+    "(the turn ran ~300s). That's a local-model speed limit on our side, not a problem "
+    "with your request, and not a network or billing issue. The bundled local model runs "
+    "on CPU today, so it can be slow; a faster or lighter local model (or enabling GPU "
+    "offload for the bundled model) lets turns like this finish. Your request was "
+    "understood; it just needs the model fast enough to answer within the limit."
+)
+
+FRAMEWORK_RESP = {"content": TIMEOUT_NOTICE, "content_origin": mod.FRAMEWORK_CONTENT_ORIGIN}
+MODEL_RESP = {"content": "The default pass threshold is 0.50.", "content_origin": ""}
+
+# --- detection: the marker, not the prose, is what identifies a substituted turn ---
+check("a framework-authored response is detected",
+      mod.response_is_framework_authored(FRAMEWORK_RESP))
+check("a normal model response is not flagged",
+      not mod.response_is_framework_authored(MODEL_RESP))
+check("detection does not depend on pattern-matching the prose",
+      not mod.response_is_framework_authored({"content": TIMEOUT_NOTICE}))
+
+# --- the guard itself ---
+ok, detail = mod.check_turn_produced_model_output(FRAMEWORK_RESP, TIMEOUT_NOTICE)
+check("the guard fails a framework-authored turn", not ok)
+check("the failure says the turn did not complete", "did not complete" in detail)
+check("the failure states no content assertion is meaningful", "meaningful" in detail)
+check("the failure quotes the framework text so RCA needs no second lookup",
+      "per-turn time limit" in detail)
+
+ok, _ = mod.check_turn_produced_model_output(MODEL_RESP, MODEL_RESP["content"])
+check("the guard passes a real model turn", ok)
+
+# --- THE LOAD-BEARING PROOF: absence-phrased checks pass trivially on framework text ---
+# If these assertions ever fail it means the checks changed, NOT that the guard is
+# unnecessary. The guard exists because these pass.
+stale_ok, _ = mod.check_no_stale(FRAMEWORK_RESP, TIMEOUT_NOTICE)
+check("check_no_stale passes on the timeout notice (this is the false-pass exposure)", stale_ok)
+foreign_ok, _ = mod.check_no_foreign_identity(FRAMEWORK_RESP, TIMEOUT_NOTICE)
+check("check_no_foreign_identity passes on the timeout notice", foreign_ok)
+
+# And the positive check fails for the WRONG reason, which is the false diagnosis observed.
+recall_ok, recall_detail = mod.check_benchmark_threshold_recall(FRAMEWORK_RESP, TIMEOUT_NOTICE)
+check("check_benchmark_threshold_recall fails on the timeout notice", not recall_ok)
+check("and it blames recall rather than the timeout (the misdiagnosis this fixes)",
+      "0.50 pass floor" in recall_detail)
+
+# --- wiring: a guard nothing invokes is inert, which is the shape of the original defect ---
+src = (pathlib.Path(__file__).parent / "run-agent-behavior-soak.py").read_text(encoding="utf-8")
+check("the runner consults the marker before grading",
+      "if response_is_framework_authored(resp):" in src)
+check("the runner REPLACES the check set rather than appending to it",
+      "effective_checks = [check_turn_produced_model_output]" in src)
+check("the replacement happens after the mandatory provider-access check is composed",
+      src.index("effective_checks = [check_provider_access_completed]")
+      < src.index("effective_checks = [check_turn_produced_model_output]"))
+
+# --- the marker must match the Go constant, or the two sides silently disagree ---
+go_src = (pathlib.Path(__file__).parents[1] / "internal" / "pipeline" / "failure_presenter.go").read_text(encoding="utf-8")
+check("the Python marker matches pipeline.ContentOriginFrameworkFailureNotice",
+      f'ContentOriginFrameworkFailureNotice = "{mod.FRAMEWORK_CONTENT_ORIGIN}"' in go_src)
+
+api_src = (pathlib.Path(__file__).parents[1] / "internal" / "api" / "routes" / "agent.go").read_text(encoding="utf-8")
+check("the API sets the marker on terminal-failure responses",
+      "ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice" in api_src)
+
+print("\nall framework-authored-turn guard checks passed")
