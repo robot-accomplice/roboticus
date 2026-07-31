@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"crypto/sha256"
 	"fmt"
 )
 
@@ -68,6 +69,8 @@ func (f *ToolMessageNormalizationFactory) NormalizeProviderMessages(input Provid
 	if f == nil {
 		f = NewToolMessageNormalizationFactory()
 	}
+	// Conform BEFORE any normalizer runs, so every provider path inherits it.
+	input.Messages = conformToolCallIDs(input.Messages)
 	for _, normalizer := range f.normalizers {
 		if !normalizer.Qualifies(input) {
 			continue
@@ -98,4 +101,88 @@ func (f *ToolMessageNormalizationFactory) NormalizeProviderMessages(input Provid
 		Fidelity:    ToolMessageRepaired,
 		Reason:      fmt.Sprintf("no qualified provider-message normalizer for format %q", input.Format),
 	}
+}
+
+// ── Tool-call ID conformance ────────────────────────────────────────────────
+//
+// Tool-call IDs are opaque correlation keys: nothing in this codebase parses meaning out of one
+// (verified -- no prefix checks, no splits). Their ONLY semantic requirement is that an assistant
+// tool_call and its matching tool result agree within a single request.
+//
+// But they are not opaque to every CONSUMER. Mistral's chat template validates the format and
+// raises inside the template:
+//
+//	Jinja Exception: Tool call IDs should be alphanumeric strings with length 9!
+//
+// which llama.cpp surfaces as a 400 before the model ever sees the request. Measured on the
+// v1.7.0 Gate 3 run: 175 such events, 5 of 38 scenarios failed.
+//
+// The IDs come from TWO uncontrolled sources, which is why fixing our generators alone is not
+// enough. Probed directly against Ministral-8B via llama.cpp, five samples:
+//
+//	2561782006 (10)  vJIdfyOPVLTiPdEcK5w1lpHWALostelO (32)  1 (1)
+//	f4403c38-0c02-4362-a497-d804a2000d47 (36, hyphens)      5321 (4)
+//
+// Not one is 9-char alphanumeric -- the runtime mints IDs its own template rejects, and we cannot
+// fix that upstream. The other source is ours: eight bespoke mint sites (text_%s, call_%s_%d, ...)
+// used when a tool call is parsed rather than received structured.
+//
+// So conformance is applied HERE, at the single boundary every provider request passes through,
+// rather than at eight generation sites that would still miss the model's own IDs.
+//
+// 9-char alphanumeric is chosen because it satisfies the strictest known consumer and is valid for
+// every provider format supported here; none documents a required ID shape, and the rewrite keeps
+// each request internally consistent, which is the only property that carries meaning.
+
+const conformedToolCallIDLen = 9
+
+func toolCallIDConforms(id string) bool {
+	if len(id) != conformedToolCallIDLen {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// conformToolCallID maps any id deterministically onto 9 alphanumeric characters. Deterministic so
+// the assistant call and its tool result map identically without threading state between them.
+func conformToolCallID(id string) string {
+	if toolCallIDConforms(id) {
+		return id
+	}
+	const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	sum := sha256.Sum256([]byte(id))
+	out := make([]byte, conformedToolCallIDLen)
+	for i := 0; i < conformedToolCallIDLen; i++ {
+		out[i] = alphabet[int(sum[i])%len(alphabet)]
+	}
+	return string(out)
+}
+
+// conformToolCallIDs rewrites every tool-call id in the message list. An empty id is left alone:
+// absence is a different condition from a malformed value, and inventing one here would mask a
+// missing correlation key rather than fix a format.
+func conformToolCallIDs(msgs []Message) []Message {
+	out := make([]Message, len(msgs))
+	copy(out, msgs)
+	for i := range out {
+		if len(out[i].ToolCalls) > 0 {
+			calls := make([]ToolCall, len(out[i].ToolCalls))
+			copy(calls, out[i].ToolCalls)
+			for j := range calls {
+				if calls[j].ID != "" {
+					calls[j].ID = conformToolCallID(calls[j].ID)
+				}
+			}
+			out[i].ToolCalls = calls
+		}
+		if out[i].ToolCallID != "" {
+			out[i].ToolCallID = conformToolCallID(out[i].ToolCallID)
+		}
+	}
+	return out
 }
