@@ -88,6 +88,10 @@ type ProviderRateLimitObservation struct {
 	// with a plausible story.
 	PrimaryCause string   `json:"primary_cause,omitempty"`
 	Causes       []string `json:"causes,omitempty"`
+	// providerFromFailure records that Provider names a provider that actually FAILED, so a
+	// later successful fallback cannot overwrite it. Unexported: an internal aggregation
+	// rule, not part of the recorded fact.
+	providerFromFailure bool
 }
 
 func newObservation() *ProviderRateLimitObservation {
@@ -104,10 +108,36 @@ func newObservation() *ProviderRateLimitObservation {
 type RateLimitCollector struct {
 	mu  sync.Mutex
 	obs *ProviderRateLimitObservation
+	// balanceOnce memoizes the balance probe. The turn's diagnostics are flushed MANY
+	// times (every stage that records an event writes them), so an unmemoized probe
+	// would fire a network call per flush instead of once per turn.
+	balanceOnce sync.Once
+	balance     *bool
 }
 
 func NewRateLimitCollector() *RateLimitCollector {
 	return &RateLimitCollector{obs: newObservation()}
+}
+
+// ObservationWithAttribution returns the turn's observation with the failure cause
+// attributed, consulting the balance probe at most once per turn and only when a failure
+// status was actually seen. Returns nil when nothing was observed.
+//
+// This is what the diagnostics flush calls. Attribution lives here rather than at a
+// pipeline stage because the flush is the ONE path every turn takes, including turns that
+// fail before any post-inference stage runs — which are precisely the turns this record
+// exists to explain.
+func (c *RateLimitCollector) ObservationWithAttribution(ctx context.Context, probeBalance func(context.Context, string) *bool) *ProviderRateLimitObservation {
+	obs := c.Observation()
+	if obs == nil {
+		return nil
+	}
+	if len(obs.Statuses) > 0 && probeBalance != nil && obs.Provider != "" {
+		c.balanceOnce.Do(func() { c.balance = probeBalance(ctx, obs.Provider) })
+		obs.BalanceExhausted = c.balance
+	}
+	obs.PrimaryCause, obs.Causes = AttributeProviderFailure(obs, obs.BalanceExhausted)
+	return obs
 }
 
 // Observation returns a copy of what was seen, or nil when no provider response in this
@@ -126,8 +156,10 @@ func (c *RateLimitCollector) Observation() *ProviderRateLimitObservation {
 	return &cp
 }
 
-// record folds one provider response into the turn's worst-case view.
-func (c *RateLimitCollector) record(provider string, resp *http.Response) {
+// Record folds one provider response into the turn's worst-case view. Exported so callers
+// outside this package (notably the pipeline's persistence tests) can drive the collector
+// with a real http.Response instead of reaching through the doer.
+func (c *RateLimitCollector) Record(provider string, resp *http.Response) {
 	if c == nil || resp == nil {
 		return
 	}
@@ -138,12 +170,18 @@ func (c *RateLimitCollector) record(provider string, resp *http.Response) {
 	// rate-limit signal, or a status that is not a plain success. A 200 carrying no
 	// headers teaches nothing, and recording it would manufacture an "observation" that
 	// asserts unknown values as if they had been measured.
-	learned := resp.StatusCode < 200 || resp.StatusCode > 299
-	if provider != "" {
-		o.Provider = provider
-	}
-	if learned {
+	failed := resp.StatusCode < 200 || resp.StatusCode > 299
+	learned := failed
+	if failed {
 		o.Statuses = append(o.Statuses, resp.StatusCode)
+	}
+	// Name the provider that FAILED, never whichever merely spoke last. A turn that falls
+	// back from A to B ends with B returning 200, and attributing A's 402 to B would both
+	// mislabel the record and send the balance probe to the wrong account. A provider name
+	// from a non-failing response is kept only while no failure has been seen.
+	if provider != "" && (failed || !o.providerFromFailure) {
+		o.Provider = provider
+		o.providerFromFailure = failed
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		o.ThrottleShaped = true
@@ -355,7 +393,7 @@ type rateLimitRecordingDoer struct {
 func (d rateLimitRecordingDoer) Do(req *http.Request) (*http.Response, error) {
 	resp, err := d.inner.Do(req)
 	if resp != nil && req != nil {
-		rateLimitCollectorFrom(req.Context()).record(d.provider, resp)
+		rateLimitCollectorFrom(req.Context()).Record(d.provider, resp)
 	}
 	return resp, err
 }

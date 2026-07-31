@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"roboticus/internal/llm"
 	"sync"
 	"time"
 
@@ -84,7 +85,13 @@ type TurnRecommendation struct {
 }
 
 type TurnDiagnosticsRecorder struct {
-	mu                sync.Mutex
+	mu sync.Mutex
+	// rateLimits is the turn's provider rate-limit collector. It lives on the RECORDER so
+	// the observation is folded in at the single diagnostics-flush chokepoint, which every
+	// turn reaches on every exit path -- including turns that fail before any post-inference
+	// stage runs. Attaching it at a stage instead meant the record existed only for turns
+	// that SUCCEEDED, i.e. never for the failures it was built to explain (#439).
+	rateLimits        *llm.RateLimitCollector
 	start             time.Time
 	seq               int
 	flushedEvents     int

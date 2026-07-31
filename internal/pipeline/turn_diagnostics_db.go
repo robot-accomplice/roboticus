@@ -83,6 +83,21 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
 
+	// Fold the provider rate-limit observation in BEFORE the dirty gate. It is new
+	// information about the turn, so it must be able to make the record dirty; computing
+	// it after SnapshotForFlush meant a clean recorder discarded it unwritten (#439).
+	if collector := dr.RateLimitCollector(); collector != nil {
+		var probe func(context.Context, string) *bool
+		if p.llmSvc != nil {
+			probe = p.llmSvc.ProviderBalanceExhausted
+		}
+		if obs := collector.ObservationWithAttribution(persistCtx, probe); obs != nil {
+			if encoded, marshalErr := json.Marshal(obs); marshalErr == nil {
+				dr.NoteRateLimitJSON(string(encoded))
+			}
+		}
+	}
+
 	summary, events, ok := dr.SnapshotForFlush("")
 	if !ok {
 		return
@@ -107,13 +122,13 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 				session_id = ?, channel = ?, status = ?, final_model = ?, final_provider = ?, total_ms = ?,
 				inference_attempts = ?, total_inference_ms = ?, max_attempt_ms = ?, prompt_tokens_total = ?, decode_tokens_total = ?, fallback_count = ?, tool_call_count = ?, guard_retry_count = ?, verifier_retry_count = ?, replay_suppression_count = ?,
 				request_messages = ?, request_messages_json = ?, request_tools = ?, request_approx_tokens = ?,
-				request_tool_schema_tokens = ?, request_assembled_tokens = ?, request_tool_schemas_json = ?, context_pressure = ?, resource_pressure = ?,
+				request_tool_schema_tokens = ?, request_assembled_tokens = ?, request_tool_schemas_json = ?, provider_rate_limit_json = ?, context_pressure = ?, resource_pressure = ?,
 				resource_snapshot_json = ?, primary_diagnosis = ?, diagnosis_confidence = ?, user_narrative = ?, operator_narrative = ?, recommendations_json = ?
 			WHERE turn_id = ?`,
 			summary.SessionID, summary.Channel, summary.Status, summary.FinalModel, summary.FinalProvider, summary.TotalMs,
 			summary.InferenceAttempts, summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal, summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
 			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
-			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ContextPressure, summary.ResourcePressure,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ProviderRateLimitJSON, summary.ContextPressure, summary.ResourcePressure,
 			summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence, summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 			summary.TurnID,
 		)
@@ -123,15 +138,15 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 				id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
 				inference_attempts, total_inference_ms, max_attempt_ms, prompt_tokens_total, decode_tokens_total, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count, replay_suppression_count,
 				request_messages, request_messages_json, request_tools, request_approx_tokens,
-				request_tool_schema_tokens, request_assembled_tokens, request_tool_schemas_json, context_pressure, resource_pressure,
+				request_tool_schema_tokens, request_assembled_tokens, request_tool_schemas_json, provider_rate_limit_json, context_pressure, resource_pressure,
 				resource_snapshot_json, primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			db.NewID(), summary.TurnID, summary.SessionID, summary.Channel, summary.Status,
 			summary.FinalModel, summary.FinalProvider, summary.TotalMs, summary.InferenceAttempts,
 			summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal,
 			summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
 			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
-			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ContextPressure,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ProviderRateLimitJSON, summary.ContextPressure,
 			summary.ResourcePressure, summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence,
 			summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 		)

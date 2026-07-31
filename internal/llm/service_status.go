@@ -130,11 +130,19 @@ func ActiveChatHostBackend() string {
 	return ""
 }
 
-// ChatHostBackendIsGPUAccelerated reports whether the named backend offloads to the
-// GPU. Metal counts: on macOS the bundled "CPU" binary embeds Metal, which is exactly
-// the distinction the old CPU-asserting message got wrong.
+// ChatHostBackendIsGPUAccelerated reports whether the named backend offloads to the GPU.
+//
+// Derived from the daemon's publishing CONVENTION rather than an enumeration of known
+// backends: chatGPUBackendLabel emits "<id>-gpu" for every GPU binary it can build
+// (cuda, rocm, sycl, vulkan), so a hardcoded list silently goes stale the moment another
+// backend ships. An earlier version listed only metal and vulkan-gpu, which would have
+// told a CUDA or ROCm user their GPU-offloaded host was not accelerated — reintroducing
+// the exact false hardware claim #438 exists to remove.
+//
+// Metal is special-cased because it is the one GPU path NOT published with the suffix:
+// on macOS the bundled "CPU" binary embeds Metal and publishes plain "metal".
 func ChatHostBackendIsGPUAccelerated(backend string) bool {
-	return backend == ChatHostBackendMetal || backend == ChatHostBackendVulkanGPU
+	return backend == ChatHostBackendMetal || strings.HasSuffix(backend, "-gpu")
 }
 
 // ChatHostBackend returns the active bundled chat-host offload backend, or "" when the

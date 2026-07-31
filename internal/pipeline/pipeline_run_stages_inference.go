@@ -3,7 +3,6 @@ package pipeline
 
 import (
 	"context"
-	"encoding/json"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -271,23 +270,6 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 	pc.dr.SetSummaryField("session_id", pc.session.ID)
 	pc.dr.SetSummaryField("turn_id", pc.turnID)
 	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
-	// Ride along on the diagnostics write that already happens, rather than writing per
-	// provider call: state.db has a single serialized writer and is always contended, so
-	// a per-call row would be the real cost of this capture. The header read itself is
-	// free (net/http has already parsed them) (#439).
-	if obs := pc.rateLimits.Observation(); obs != nil {
-		// Consult the balance endpoint ONLY when the turn actually saw a failure status.
-		// Statuses holds non-2xx responses exclusively, so a non-empty list is the
-		// failure signal. Probing on every turn that merely published headers would add
-		// a network call to the healthy path, which is not what this is for.
-		if len(obs.Statuses) > 0 && p.llmSvc != nil && obs.Provider != "" {
-			obs.BalanceExhausted = p.llmSvc.ProviderBalanceExhausted(ctx, obs.Provider)
-		}
-		obs.PrimaryCause, obs.Causes = llm.AttributeProviderFailure(obs, obs.BalanceExhausted)
-		if encoded, marshalErr := json.Marshal(obs); marshalErr == nil {
-			pc.dr.SetSummaryField("provider_rate_limit_json", string(encoded))
-		}
-	}
 	p.storeTurnDiagnostics(ctx, pc.dr)
 
 	// Mark task completed. Idempotent with the deferred finalizeTurn, which also ends the task.

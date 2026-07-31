@@ -217,3 +217,54 @@ func TestAttribute_UnknownBalanceIsNotSolvency(t *testing.T) {
 		t.Errorf("a bare 500 with no other signal attributed to %q, want %q", got, CauseUndetermined)
 	}
 }
+
+// TestRateLimit_NamesTheFAILINGProviderNotTheFallback. A turn that falls back from A to B
+// ends with B returning 200. Naming B would mislabel A's failure AND send the balance
+// probe to the wrong account, reporting "no balance_path" for a provider that was never
+// the problem. Found by review, not by the original tests, which never spanned providers.
+func TestRateLimit_NamesTheFAILINGProviderNotTheFallback(t *testing.T) {
+	c := NewRateLimitCollector()
+	c.Record("deepseek", respWith(402, nil)) // the provider that actually failed
+	c.Record("moonshot", respWith(200, nil)) // successful fallback, speaks last
+	c.Record("moonshot", respWith(200, map[string]string{"x-ratelimit-remaining-requests": "900"}))
+
+	obs := c.Observation()
+	if obs == nil {
+		t.Fatal("expected an observation")
+	}
+	if obs.Provider != "deepseek" {
+		t.Errorf("provider = %q, want \"deepseek\": the record must name the provider whose 402 it "+
+			"carries, or the balance probe queries the wrong account", obs.Provider)
+	}
+	if len(obs.Statuses) != 1 || obs.Statuses[0] != 402 {
+		t.Errorf("statuses = %v, want [402]", obs.Statuses)
+	}
+}
+
+// TestRateLimit_ProviderStillNamedWhenNothingFailed keeps the other half: a header-only
+// observation should still say who published it.
+func TestRateLimit_ProviderStillNamedWhenNothingFailed(t *testing.T) {
+	c := NewRateLimitCollector()
+	c.Record("openai", respWith(200, map[string]string{"x-ratelimit-remaining-requests": "12"}))
+	obs := c.Observation()
+	if obs == nil || obs.Provider != "openai" {
+		t.Errorf("header-only observation lost the provider name: %+v", obs)
+	}
+}
+
+// TestChatHostBackendIsGPUAccelerated_CoversEveryPublishedGPUBackend. The daemon publishes
+// "<id>-gpu" for every GPU binary it can build (cuda, rocm, sycl, vulkan). An enumeration
+// of two backends told CUDA and ROCm users their GPU host was not accelerated — the same
+// false hardware claim #438 exists to remove, reintroduced one layer down.
+func TestChatHostBackendIsGPUAccelerated_CoversEveryPublishedGPUBackend(t *testing.T) {
+	for _, backend := range []string{"metal", "vulkan-gpu", "cuda-gpu", "rocm-gpu", "sycl-gpu"} {
+		if !ChatHostBackendIsGPUAccelerated(backend) {
+			t.Errorf("%q is a GPU-offloaded backend the daemon can publish, but is reported as not accelerated", backend)
+		}
+	}
+	for _, backend := range []string{"cpu", ""} {
+		if ChatHostBackendIsGPUAccelerated(backend) {
+			t.Errorf("%q must not be reported as GPU-accelerated", backend)
+		}
+	}
+}
