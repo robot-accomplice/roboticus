@@ -237,7 +237,7 @@ const sidecarGenerationProbeMaxTokens = 64
 // a tiny one-shot completion. It gates on LIVENESS (is the host generating?), not
 // final-answer correctness — see the thinking-model handling below.
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
-	zero := 0.0
+	zero := DeterministicTemperature
 	resp, err := c.Complete(ctx, &Request{
 		Model:       BundledChatGGUF.File,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},

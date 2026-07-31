@@ -347,6 +347,20 @@ type ProviderBehavior struct {
 	RejectImageContent *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
 	// RejectRequiredToolChoice marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown.
 	RejectRequiredToolChoice *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
+	// FixedTemperatureModels maps an exact model id served by this provider to the
+	// only temperature that model accepts; any other value is rejected at the wire.
+	//
+	// Keyed per MODEL, not per provider, because the constraint is not provider-wide:
+	// measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto
+	// accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it
+	// ("invalid temperature: only 1 is allowed for this model", HTTP 400). A
+	// provider-wide flag would strip determinism from the moonshot-v1 line.
+	//
+	// Exact ids only, never globs: a pattern like "kimi-*" would silently assert
+	// compatibility with unvetted future models we have no control over, and a false
+	// compatibility claim is worse than an honest gap. An undeclared model keeps its
+	// requested temperature and fails loudly at the provider rather than being guessed at.
+	FixedTemperatureModels map[string]float64 `json:"fixed_temperature_models,omitempty" toml:"fixed_temperature_models" mapstructure:"fixed_temperature_models"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must

@@ -139,7 +139,7 @@ func (lr *LLMReranker) buildRequest(query string, candidates []Evidence) *llm.Re
 		Model:          strings.TrimSpace(lr.config.Model),
 		Messages:       []llm.Message{{Role: "system", Content: "You are a retrieval reranker. Output strict JSON only."}, {Role: "user", Content: b.String()}},
 		MaxTokens:      220,
-		Temperature:    ptrFloat(0),
+		Temperature:    ptrFloat(llm.DeterministicTemperature),
 		NoEscalate:     true,
 		AgentRole:      "subagent",
 		TurnWeight:     "light",

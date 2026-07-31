@@ -52,7 +52,7 @@ const (
 // Honest limit: temperature 0 removes the dominant source of variance, not every source. Batching
 // and KV-cache reuse in the local host can still perturb a token. This is verified by repeated runs
 // rather than assumed from the setting.
-var selfKnowledgeTemperature = func() *float64 { t := 0.0; return &t }()
+var selfKnowledgeTemperature = func() *float64 { t := llm.DeterministicTemperature; return &t }()
 
 // selfKnowledgeLLM is the narrow slice of the LLM service this file needs.
 type selfKnowledgeLLM interface {

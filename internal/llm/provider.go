@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -56,6 +57,21 @@ type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
 	RejectImageContent                  bool `json:"reject_image_content,omitempty"`
 	RejectRequiredToolChoice            bool `json:"reject_required_tool_choice,omitempty"`
+	// FixedTemperatureModels maps an exact model id to the only temperature it
+	// accepts. Per-model because the constraint is not provider-wide; see
+	// core.ProviderBehavior.FixedTemperatureModels for the measurement and for why
+	// glob patterns are refused.
+	FixedTemperatureModels map[string]float64 `json:"fixed_temperature_models,omitempty"`
+}
+
+// FixedTemperatureFor reports the only temperature the named model accepts, and
+// whether the model declares such a constraint. Exact match on the trimmed id.
+func (b ProviderBehavior) FixedTemperatureFor(model string) (float64, bool) {
+	if len(b.FixedTemperatureModels) == 0 {
+		return 0, false
+	}
+	t, ok := b.FixedTemperatureModels[strings.TrimSpace(model)]
+	return t, ok
 }
 
 // APIFormat identifies which wire format a provider speaks.

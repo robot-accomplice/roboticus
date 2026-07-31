@@ -347,6 +347,27 @@ evidence and still requires successful evidence or exhausted selected evidence
 paths before finalization; this flag only prevents sending an unsupported wire
 field.
 
+`fixed_temperature_models` records models that accept exactly one temperature.
+Unlike the flags above it is keyed per model, not per provider, because the
+constraint is not uniform across a provider's catalogue: on the pay-per-token
+Moonshot API the `kimi-*` models reject any temperature but `1` while the
+`moonshot-v1-*` models on the same endpoint and key accept `0`. A provider-wide
+flag would strip determinism from the models that support it.
+
+```toml
+[providers.moonshot.behavior.fixed_temperature_models]
+"kimi-k3" = 1.0
+"kimi-k2.7-code" = 1.0
+```
+
+Roboticus clamps a request's temperature to the declared value once, at the
+point every wire format passes through, so no serializer can bypass it. Keys are
+exact model ids and glob patterns are deliberately not supported: a pattern such
+as `kimi-*` would assert compatibility with models nobody has measured, and a
+false compatibility claim is worse than an honest gap. An undeclared model keeps
+the caller's temperature and fails at the provider, which is the signal to
+measure that model and declare it.
+
 ## Web Tools
 
 `web_search` is a configured public-web discovery capability. It is read-only
