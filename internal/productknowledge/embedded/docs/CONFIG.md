@@ -93,11 +93,11 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `role_eligibility.<name>.orchestrator` | bool | `false` | n/a | Marks this model eligible to run the operator-facing orchestrator turn. | `config_models.go:175` |
 | `role_eligibility.<name>.subagent` | bool | `false` | n/a | Marks this model eligible to run bounded subagent work. | `config_models.go:177` |
 | `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:179` |
-| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:373` |
-| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:375` |
-| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:377` |
-| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:379` |
-| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:381` |
+| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:387` |
+| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:389` |
+| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:391` |
+| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:393` |
+| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:395` |
 | `stream_by_default` | bool | `false` | n/a | Stream responses by default. | `config_models.go:14` |
 | `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:320` |
 | `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:322` |
@@ -152,6 +152,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:345` |
 | `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:347` |
 | `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:349` |
+| `behavior.fixed_temperature_models` | map[string]float64 | `[]` | n/a | Maps an exact model id served by this provider to the only temperature that model accepts; any other value is rejected at the wire. Keyed per MODEL, not per provider, because the constraint is not provider-wide: measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it ("invalid temperature: only 1 is allowed for this model", HTTP 400). A provider-wide flag would strip determinism from the moonshot-v1 line. Exact ids only, never globs: a pattern like "kimi-*" would silently assert compatibility with unvetted future models we have no control over, and a false compatibility claim is worse than an honest gap. An undeclared model keeps its requested temperature and fails loudly at the provider rather than being guessed at. | `config_models.go:363` |
 
 ## `providers_file` (`config.go:41`)
 
