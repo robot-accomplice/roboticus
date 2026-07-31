@@ -100,3 +100,26 @@ check("the API sets the marker on terminal-failure responses",
       "ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice" in api_src)
 
 print("\nall framework-authored-turn guard checks passed")
+
+# --- the two follow-on findings from the release-readiness review ---
+
+# A refused turn must stay INSIDE the proof-coverage denominator. Note proof_class="mixed"
+# short-circuits to "mixed" (already in the denominator), so the class that mattered is a
+# single-class scenario like tool_observed. Left as "not_scored" it
+# dropped out entirely, so reported proof coverage ROSE as timeouts rose: the metric
+# improved exactly when the system got worse.
+refused_checks = [{"check": "check_turn_produced_model_output", "ok": False, "detail": "turn did not complete"}]
+check("a refused turn is classified 'missing', not 'not_scored'",
+      mod.classify_proof_result("tool_observed", ["check_benchmark_threshold_recall"], refused_checks) == "missing")
+check("a refused turn stays in the proof-coverage denominator",
+      mod.classify_proof_result("tool_observed", ["check_benchmark_threshold_recall"], refused_checks) in {"met", "missing", "mixed"})
+
+# The SSE path carries no content_origin, so the guard was unreachable for streamed
+# scenarios. A terminal `error` event is the stream's equivalent statement.
+src = (pathlib.Path(__file__).parent / "run-agent-behavior-soak.py").read_text(encoding="utf-8")
+check("a streamed terminal error is marked framework-authored",
+      'body["content_origin"] = FRAMEWORK_CONTENT_ORIGIN' in src)
+check("the stream marker is keyed off the terminal error event",
+      'if terminal_type == "error":' in src)
+
+print("\nfollow-on review findings covered")

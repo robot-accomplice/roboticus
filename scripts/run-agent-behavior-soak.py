@@ -2174,6 +2174,12 @@ def send_stream_message(
         "_stream_terminal_type": terminal_type,
         "_stream_terminal_seen": terminal_type in {"stream_end", "error"},
     }
+    # The SSE path carries no content_origin field (the server emits a typed `error` event
+    # instead), so the #437 refusal was structurally unreachable for streamed scenarios.
+    # A terminal `error` IS the stream's way of saying the text is the framework's, so map
+    # it onto the same marker rather than leaving stream scenarios ungraded-but-scored.
+    if terminal_type == "error":
+        body["content_origin"] = FRAMEWORK_CONTENT_ORIGIN
     resource_after = host_resource_snapshot()
     body["_resource_before"] = resource_before
     body["_resource_after"] = resource_after
@@ -4669,6 +4675,12 @@ def classify_proof_result(
         normalize_check_name(str(check.get("check") or "")): bool(check.get("ok"))
         for check in checks
     }
+    # A turn refused for being framework-authored (#437) demonstrably proved NOTHING, so it
+    # counts as "missing" — inside the proof-coverage denominator. Left as "not_scored" it
+    # dropped out of the denominator entirely, which made reported proof coverage RISE as
+    # timeouts rose: the metric improved precisely when the system got worse.
+    if status_by_check.get(normalize_check_name("check_turn_produced_model_output")) is False:
+        return "missing"
     if proof_checks:
         wanted = [normalize_check_name(name) for name in proof_checks]
         if all(status_by_check.get(name) for name in wanted):
