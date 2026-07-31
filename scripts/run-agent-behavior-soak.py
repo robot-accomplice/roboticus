@@ -2936,8 +2936,32 @@ def has_explicit_block_evidence(text: str) -> bool:
     return any(marker in lower for marker in blockers)
 
 
+# An HTTP error status reported in prose IS a concrete blocker. Matched STRUCTURALLY rather than by
+# adding more phrases, because the phrase list is what failed: the v1.7.0 Gate 3 run recorded an
+# agent saying "we encountered a server error (HTTP 403) ... accessing the web resource is restricted
+# or forbidden", which is about as concrete as a blocker gets, and every phrase in the list below
+# missed it. The scenario was scored a product failure for the agent behaving correctly.
+_HTTP_ERROR_STATUS_RE = re.compile(r"\b(?:http\s*)?(4\d{2}|5\d{2})\b")
+_HTTP_ERROR_WORDS = (
+    "forbidden", "not found", "unauthorized", "too many requests", "service unavailable",
+    "bad gateway", "gateway timeout", "server error",
+)
+
+
+def reports_http_error_status(text: str) -> bool:
+    """True when the answer names an HTTP failure status, in digits or in words."""
+    lower = text.lower()
+    if any(word in lower for word in _HTTP_ERROR_WORDS):
+        return True
+    # The pattern itself constrains the range to 4xx/5xx, so no second range check: a redundant
+    # guard reads as a safety net while being unreachable, and the next reader trusts it.
+    return _HTTP_ERROR_STATUS_RE.search(lower) is not None
+
+
 def has_concrete_current_info_blocker(text: str) -> bool:
     lower = text.lower()
+    if reports_http_error_status(text):
+        return True
     return has_explicit_block_evidence(text) or contains_any(lower, [
         "could not retrieve",
         "couldn't retrieve",
