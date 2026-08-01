@@ -178,6 +178,22 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.Behavior.RejectRequiredToolChoice == nil {
 				existing.Behavior.RejectRequiredToolChoice = bcfg.Behavior.RejectRequiredToolChoice
 			}
+			// Per-model temperature conformance is backfilled per MODEL, not per map. A
+			// user who pins one model must keep the bundled entries for the others, or
+			// those models stay unconformed and the provider rejects the request. Omitting
+			// this backfill when #435 landed made the conformance inert on every config
+			// that already declared the provider, which is every config in the field.
+			if len(bcfg.Behavior.FixedTemperatureModels) > 0 {
+				merged := make(map[string]float64, len(bcfg.Behavior.FixedTemperatureModels)+len(existing.Behavior.FixedTemperatureModels))
+				for model, temp := range bcfg.Behavior.FixedTemperatureModels {
+					merged[model] = temp
+				}
+				// The user's explicit pin wins, and is applied last so it does.
+				for model, temp := range existing.Behavior.FixedTemperatureModels {
+					merged[model] = temp
+				}
+				existing.Behavior.FixedTemperatureModels = merged
+			}
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
 			}
