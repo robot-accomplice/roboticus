@@ -203,11 +203,21 @@ def unmet(gate, version, allow_dirty):
 
 # --------------------------------------------------------------------------------------
 
+def default_report_dir():
+    """A soak with no --report-dir must still write somewhere findable, not to an empty string.
+    `just gate soak` passes no report dir, so the unsubstituted form produced `--report-dir `
+    and would have failed at launch -- a phantom command in the runner built to remove them."""
+    return "tmp-soak-suite/" + time.strftime("%Y%m%d-%H%M%S")
+
+
 def run_gate(gate, version, report_dir, dry, allow_dirty):
     reasons = unmet(gate, version, allow_dirty)
     if reasons:
         return dict(id=gate["id"], status="SKIPPED", seconds=0, reasons=reasons)
-    cmd = (gate["cmd"] or "").format(version=version or "", report_dir=report_dir or "")
+    rd = report_dir or (default_report_dir() if "{report_dir}" in (gate["cmd"] or "") else "")
+    if rd:
+        (REPO / rd).mkdir(parents=True, exist_ok=True)
+    cmd = (gate["cmd"] or "").format(version=version or "", report_dir=rd)
     if dry:
         return dict(id=gate["id"], status="DRY", seconds=0, cmd=cmd)
     t0 = time.time()
