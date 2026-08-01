@@ -56,7 +56,22 @@ func NewBackgroundWorkerWithContext(parent context.Context, maxConcurrency int) 
 	if maxConcurrency < 1 {
 		maxConcurrency = 16
 	}
-	ctx, cancel := context.WithCancel(parent)
+	// DETACHED from the parent's cancellation, deliberately, while keeping its values.
+	//
+	// Drain documents "wait first, cancel second", and that contract was false at its only
+	// production call site: the daemon rooted this worker in the runtime context and Stop()
+	// cancels that BEFORE draining, so every worker goroutine exited the instant cancel fired
+	// and Drain became dead code. Anything queued at that moment, and everything submitted
+	// during the up-to-35s wg.Wait() that follows, was discarded.
+	//
+	// The worst case is an inbound channel message: the poller POPS it off the adapter and
+	// only then submits, so a dropped submit loses a message already taken off the wire — no
+	// answer, no error, nothing above Debug.
+	//
+	// Detaching makes Drain's contract true no matter what order a caller shuts things down
+	// in, rather than relying on a caller to keep two lines in sequence. That reliance is what
+	// already failed. Shutdown still terminates: Drain waits with a timeout, then cancels.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	w := &BackgroundWorker{
 		queue:  make(chan backgroundTask, maxConcurrency*256),
 		ctx:    ctx,
@@ -93,7 +108,7 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	case w.queue <- backgroundTask{name: name, fn: fn}:
 	case <-w.ctx.Done():
 		w.wg.Done()
-		log.Debug().Str("task", name).Msg("background task cancelled before enqueue")
+		log.Warn().Str("task", name).Msg("background task DROPPED before enqueue — the worker is shut down; if this names an inbound message it was already taken off the wire and is now lost")
 	default:
 		w.wg.Done()
 		log.Warn().Str("task", name).Msg("background worker queue full, dropping task")
@@ -121,7 +136,7 @@ func (w *BackgroundWorker) run(task backgroundTask) {
 	}()
 	select {
 	case <-w.ctx.Done():
-		log.Debug().Str("task", task.name).Msg("background task cancelled before execution")
+		log.Warn().Str("task", task.name).Msg("background task DROPPED before execution — queued work discarded at shutdown")
 		return
 	default:
 	}
