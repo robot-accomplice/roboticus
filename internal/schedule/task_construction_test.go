@@ -88,12 +88,21 @@ func TestEveryHeartbeatTaskTypeIsConstructed(t *testing.T) {
 
 	var orphaned []string
 	for _, name := range taskTypes {
-		// Composite-literal construction, qualified or not, in any tracked Go file.
+		// Composite-literal construction, qualified or not, in any tracked PRODUCTION Go
+		// file. Test files are excluded, and that exclusion is the whole check.
+		//
+		// As first written this counted construction in any tracked file, so a task
+		// constructed by its own unit test satisfied it. MetricSnapshotTask (#442) passed
+		// this gate for its entire life on the strength of tasks_test.go, while nothing in
+		// the daemon ever created one. The gate proved the type was CONSTRUCTIBLE and
+		// claimed it was WIRED, which is the wiring-blind shape the gate exists to catch,
+		// in the gate itself. YieldLoopTask, the defect it was written against, had no
+		// construction anywhere including tests, so the distinction never came up.
 		out, _ := exec.Command("git", "-C", repo, "grep", "-lE",
 			`(&|\[\]|= )(schedule\.)?`+name+`\{`, "--", "*.go").Output()
 		var sites []string
 		for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			if f = strings.TrimSpace(f); f != "" && filepath.Base(f) != "task_construction_test.go" {
+			if f = strings.TrimSpace(f); f != "" && !strings.HasSuffix(f, "_test.go") {
 				sites = append(sites, f)
 			}
 		}
