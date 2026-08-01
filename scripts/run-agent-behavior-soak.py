@@ -4669,8 +4669,6 @@ def classify_proof_result(
     proof_checks: List[str],
     checks: List[Dict[str, object]],
 ) -> str:
-    if proof_class == "mixed":
-        return "mixed"
     status_by_check = {
         normalize_check_name(str(check.get("check") or "")): bool(check.get("ok"))
         for check in checks
@@ -4679,8 +4677,17 @@ def classify_proof_result(
     # counts as "missing" — inside the proof-coverage denominator. Left as "not_scored" it
     # dropped out of the denominator entirely, which made reported proof coverage RISE as
     # timeouts rose: the metric improved precisely when the system got worse.
+    #
+    # This precedes the proof_class dispatch deliberately, and that ordering is the whole
+    # fix for the residual. The aggregator credits "mixed" to the NUMERATOR as well as the
+    # denominator, so while this check sat below the mixed short-circuit, a refused turn in
+    # any of the nine proof_class="mixed" scenarios scored as proof MET. "Produced no model
+    # output" is a statement about the turn, not about its proof class, so nothing keyed on
+    # the class may run ahead of it.
     if status_by_check.get(normalize_check_name("check_turn_produced_model_output")) is False:
         return "missing"
+    if proof_class == "mixed":
+        return "mixed"
     if proof_checks:
         wanted = [normalize_check_name(name) for name in proof_checks]
         if all(status_by_check.get(name) for name in wanted):

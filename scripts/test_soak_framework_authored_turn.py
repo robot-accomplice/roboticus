@@ -103,9 +103,7 @@ print("\nall framework-authored-turn guard checks passed")
 
 # --- the two follow-on findings from the release-readiness review ---
 
-# A refused turn must stay INSIDE the proof-coverage denominator. Note proof_class="mixed"
-# short-circuits to "mixed" (already in the denominator), so the class that mattered is a
-# single-class scenario like tool_observed. Left as "not_scored" it
+# A refused turn must stay INSIDE the proof-coverage denominator. Left as "not_scored" it
 # dropped out entirely, so reported proof coverage ROSE as timeouts rose: the metric
 # improved exactly when the system got worse.
 refused_checks = [{"check": "check_turn_produced_model_output", "ok": False, "detail": "turn did not complete"}]
@@ -113,6 +111,24 @@ check("a refused turn is classified 'missing', not 'not_scored'",
       mod.classify_proof_result("tool_observed", ["check_benchmark_threshold_recall"], refused_checks) == "missing")
 check("a refused turn stays in the proof-coverage denominator",
       mod.classify_proof_result("tool_observed", ["check_benchmark_threshold_recall"], refused_checks) in {"met", "missing", "mixed"})
+
+# The denominator was only half the defect. proof_class="mixed" short-circuited ABOVE the
+# refusal check, and the aggregator counts "mixed" into the NUMERATOR as well as the
+# denominator (`if proof_status in {"met", "mixed"}: proof_met += 1`). So for the nine
+# proof_class="mixed" scenarios -- including continuity_benchmark_threshold_recall, the
+# scenario the #437 RCA was written about -- a turn that produced NO model output scored as
+# proof MET. proof_completion_rate is 25% of the qualitative score, so the instrument
+# overstated readiness on precisely the failure mode it exists to expose.
+check("a refused turn is 'missing' even when the scenario's proof_class is 'mixed'",
+      mod.classify_proof_result("mixed", [], refused_checks) == "missing")
+check("a refused mixed-class turn is NOT credited to the proof numerator",
+      mod.classify_proof_result("mixed", [], refused_checks) not in {"met", "mixed"})
+
+# The correction must not swing the other way: a mixed-class turn that DID produce model
+# output is still "mixed". Without this the fix could pass by collapsing the class entirely.
+produced_checks = [{"check": "check_turn_produced_model_output", "ok": True}]
+check("a mixed-class turn that produced model output is still 'mixed'",
+      mod.classify_proof_result("mixed", [], produced_checks) == "mixed")
 
 # The SSE path carries no content_origin, so the guard was unreachable for streamed
 # scenarios. A terminal `error` event is the stream's equivalent statement.
