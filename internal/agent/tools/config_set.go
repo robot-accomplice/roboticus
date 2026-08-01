@@ -23,6 +23,7 @@ import (
 // write path ALSO refuses agency/authority mutations (AllowAuthorityMutation=false); this
 // is the belt to that suspenders, refusing whole sections before the write is attempted.
 var agentProtectedConfigSections = map[string]bool{
+	// --- fund / secret / authority (the original threat model) ---
 	"wallet":       true,
 	"treasury":     true, // autonomous-spend caps (daily/per-payment/transfer limits) — enforced in internal/wallet/treasury.go
 	"yield":        true, // pool_address is a live fund-destination the wallet supplies USDC to (internal/wallet/yield.go)
@@ -32,6 +33,32 @@ var agentProtectedConfigSections = map[string]bool{
 	"a2a":          true,
 	"security":     true,
 	"approvals":    true,
+
+	// --- CONTAINMENT, CAPABILITY and AUDIT-EVIDENCE boundaries ---
+	//
+	// Added v1.7.0 after an ABORT premortem found the dealbreaker: this map was authored
+	// against a FUND-SAFETY threat model, so a section that contains no money but does
+	// contain the agent's own restraints fell outside it. `browser` was unprotected, and
+	// browser.mode is what internal/browser/browser_mode.go calls a "CODE-ENFORCED safety
+	// boundary ... so a prompt-injection or a model slip cannot perform an irreversible
+	// real-world action" -- named there as the fix for the v1.6.0 premortem's convergent
+	// dealbreaker. The release shipped that fix in a form the contained actor could switch
+	// off, with one call, needing no injection leg: the shadow-mode refusal message hands
+	// the model the escape verbatim.
+	//
+	// The test is not "does this section move money". It is: does it define what the agent
+	// may DO, or what record survives of what it did. A contained actor must not hold the
+	// pen on its own containment, nor on the evidence.
+	"browser":   true, // actuation containment (mode), read-first contract, receipt retention
+	"camera":    true, // physical-world capture capability
+	"listen":    true, // ambient microphone capability
+	"sandbox":   true, // execution containment
+	"workspace": true, // filesystem path confinement
+	"plugins":   true, // code-execution surface
+	"mcp":       true, // external tool surface
+	"devices":   true, // pairing, i.e. which principals are trusted
+	"update":    true, // self-update is code replacement
+	"retention": true, // the audit-evidence window
 }
 
 // agentMapTypedSections are top-level config sections backed by a Go map (not a struct).
@@ -121,7 +148,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 	section := parts[0]
 	if agentProtectedConfigSections[section] {
 		return &Result{Output: fmt.Sprintf(
-			"Refused: the %q section stays operator-CLI-only (fund/secret/authority). Ask the operator to run `roboticus config set %s %s`.",
+			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `roboticus config set %s %s`.",
 			section, key, args.Value), Source: "builtin"}, nil
 	}
 	if agentMapTypedSections[section] {
