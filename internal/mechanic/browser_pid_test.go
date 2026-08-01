@@ -15,6 +15,7 @@ import (
 	"roboticus/internal/browser"
 	"roboticus/internal/browserruntime"
 	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 // Recording the browser's PID at spawn turns "is a Chrome stranded?" from a port probe into a
@@ -80,7 +81,34 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
-	return cmd.Process.Pid
+	pid := cmd.Process.Pid
+
+	// cmd.Start() returns once the fork is under way, but every caller immediately runs a scan
+	// that gates on proc.CommandLine naming this profile, and that only becomes true after the
+	// child has EXEC'd. Measured on an idle host the window is 1.4-2.2ms, so this fixture has
+	// always been racing it and usually winning; under full-suite parallel load it loses, and
+	// TestCheckStrandedBrowsers_ReportsABrowserNothingWillEverAdopt reports "got []" for a
+	// helper that is perfectly alive. Establish the precondition rather than assume it, which
+	// is the same correction c387cc0c made for the zombie-reap guard.
+	//
+	// Polled, not slept: the exec window is host- and load-dependent, so any fixed wait is
+	// either flaky or slow. The condition is the production predicate itself, so a pass here
+	// means the scan can genuinely see the helper.
+	observable := func() bool {
+		cmdline, readable := proc.CommandLine(pid)
+		return readable && browser.CommandLineNamesProfile(cmdline, profileDir)
+	}
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(10 * time.Second)
+	for !observable() {
+		select {
+		case <-deadline:
+			t.Fatalf("helper pid %d never became observable as a browser naming %s", pid, profileDir)
+		case <-tick.C:
+		}
+	}
+	return pid
 }
 
 // browserNamedTestBinary copies this test binary to a path whose NAME reads as a browser, and
