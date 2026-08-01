@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"roboticus/internal/core"
 )
@@ -36,7 +35,6 @@ func TestStopBackgroundWork_DrainsBeforeCancelling(t *testing.T) {
 	var ran atomic.Int64
 	for i := 0; i < 8; i++ {
 		d.bgWorker.Submit("inbound:test", func(context.Context) {
-			time.Sleep(2 * time.Millisecond) // still queued/in-flight when Stop is called
 			ran.Add(1)
 		})
 	}

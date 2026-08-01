@@ -262,6 +262,17 @@ jobs:
       - name: Soak-harness grading guards
         run: bash scripts/run-soak-guards.sh
 
+      # The CI-parity ratchet, run HERE rather than left to the Go test.
+      #
+      # release_gates_drift_test.go lives in `package main` at the repo root, which the Test
+      # matrix runs on three OSes, and it drives the registry through `uv` -- absent on a
+      # runner. It now skips rather than failing with a message naming the wrong cause, but a
+      # skipped ratchet is a ratchet that does not run, which is the defect class this repo
+      # already tracks. scripts/release_gates.py is stdlib-only, so plain python3 drives it
+      # here with no toolchain to install, on one OS instead of three.
+      - name: Release-gate CI parity
+        run: python3 scripts/release_gates.py --parity
+
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

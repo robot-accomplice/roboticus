@@ -14,9 +14,30 @@ import (
 // locally for the life of the test and red in CI, and reached a release candidate. A gate that
 // is weaker than CI is not a weaker gate. It is a gate that always passes.
 
+// runGates drives the registry, skipping when the toolchain to drive it is absent.
+//
+// The LookPath guard mirrors scripts/soak_baseline_test.go, which had the convention already;
+// this test broke it. Without the guard these ran in `package main` at the repo root -- the
+// package all three Test matrix jobs execute via `go test ./...` -- while nothing in .github/
+// installs uv. So CI went red on every OS the moment the branch was pushed, and CI red = no
+// go-live.
+//
+// Worse than red: CombinedOutput returns an EMPTY buffer when the binary is missing, so the
+// failure read "a release gate has drifted from ci.yml:" with nothing after the colon. Six
+// months on, that sends a reader diffing ci.yml against the registry for a defect that does
+// not exist, because the real fault -- missing toolchain -- was swallowed into an empty %s.
+// Distinguishing "could not run" from "drifted" is the point; a gate that cannot say which is
+// worse than one that does not run.
 func runGates(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Skipf("uv is not installed on this host, so the gate registry cannot be driven: %v", err)
+	}
 	out, err := exec.Command("uv", append([]string{"run", "python", "scripts/release_gates.py"}, args...)...).CombinedOutput()
+	if err != nil && len(strings.TrimSpace(string(out))) == 0 {
+		t.Fatalf("the gate registry produced NO output and failed to run (%v). This is a "+
+			"toolchain or script failure, NOT a drifted gate -- do not go looking in ci.yml.", err)
+	}
 	return string(out), err
 }
 

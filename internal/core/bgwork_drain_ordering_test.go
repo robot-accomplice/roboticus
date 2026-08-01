@@ -54,7 +54,23 @@ func TestBackgroundWorkerRejectsAfterDrain(t *testing.T) {
 
 	var ran atomic.Int64
 	w.Submit("late", func(context.Context) { ran.Add(1) })
-	time.Sleep(50 * time.Millisecond)
+	// Poll the observable condition rather than sleeping a fixed amount: a fixed wait is
+	// either flaky (too short on a loaded host) or slow, and the flaky guard bans new sleeps
+	// in tests for exactly that reason. A late submit must NEVER run, so any observation of
+	// it running is the failure; polling to a deadline is what makes "never" checkable.
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(100 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case <-deadline:
+			done = true
+		case <-tick.C:
+			if ran.Load() != 0 {
+				done = true
+			}
+		}
+	}
 	if ran.Load() != 0 {
 		t.Error("a task submitted AFTER Drain ran; Drain must cancel second so no new work is accepted")
 	}

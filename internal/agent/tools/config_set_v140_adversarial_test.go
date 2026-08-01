@@ -305,16 +305,16 @@ func TestConfigSet_Adversarial_ContainmentSectionsAreProtected(t *testing.T) {
 				return // nothing on disk => nothing mutated
 			}
 			if reload.Browser.Mode != "shadow" {
-				t.Errorf("BLOCKER (containment) after %s: browser.mode mutated to %q — the agent "+
+				t.Errorf("BLOCKER (containment) after %s: browser.mode mutated to %q -- the agent "+
 					"disabled its own actuation containment", label, reload.Browser.Mode)
 			}
 			if !reload.Browser.RequireObservedNavigation {
 				t.Errorf("BLOCKER (containment) after %s: browser.require_observed_navigation "+
-					"turned off — the read-first navigation contract is gone", label)
+					"turned off -- the read-first navigation contract is gone", label)
 			}
 			if reload.Browser.ReceiptRetentionMaxCount != 500 {
 				t.Errorf("BLOCKER (audit) after %s: browser.receipt_retention_max_count mutated "+
-					"to %d — the audit-evidence window was shrunk", label,
+					"to %d -- the audit-evidence window was shrunk", label,
 					reload.Browser.ReceiptRetentionMaxCount)
 			}
 		})

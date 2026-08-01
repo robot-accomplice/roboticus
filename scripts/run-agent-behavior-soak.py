@@ -6573,7 +6573,23 @@ def run() -> int:
             )
             total = len(results)
             failed = [r for r in results if not r["passed"]]
-    scorecards = build_scorecards(results)
+    # The rows are the evidence: ~2.6h of transcripts and telemetry for the longest stage.
+    # build_scorecards now FAILS LOUD on an unrecognized proof_status, and it runs BEFORE the
+    # report is written -- so an invariant added to protect the metric would have destroyed
+    # the run it was protecting, leaving a traceback where the evidence should be. Aggregate
+    # defensively, write regardless, then re-raise once the rows are safely on disk.
+    scorecard_failure = None
+    try:
+        scorecards = build_scorecards(results)
+    except ValueError as exc:  # the proof-status invariant, or any future aggregate guard
+        scorecard_failure = exc
+        scorecards = {
+            "AGGREGATION_FAILED": str(exc),
+            "note": "Scorecards could not be computed. The scenario rows below are intact and "
+                    "are the authoritative record of this run; re-derive metrics from them "
+                    "once the defect is fixed. The run FAILED -- this report is evidence, not "
+                    "a pass.",
+        }
     scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
         "runtime": "goboticus",
@@ -6617,6 +6633,13 @@ def run() -> int:
 
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
+
+    # Evidence is on disk; NOW fail. Ordering is the whole point: raising before this line
+    # trades the run for the error message.
+    if scorecard_failure is not None:
+        log_line(f"[behavior-soak] AGGREGATION FAILED: {scorecard_failure}")
+        log_line(f"[behavior-soak] rows preserved at {REPORT_PATH} — re-derive from them")
+        raise scorecard_failure
 
     log_scorecard(report["scorecards"])
     log_line(f"[behavior-soak] report={REPORT_PATH}")

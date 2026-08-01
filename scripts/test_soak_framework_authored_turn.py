@@ -205,4 +205,15 @@ for w in writers:
     check(f"proof_status writer {w} is the shared constant or the classifier's own result",
           w in {"PROOF_STATUS_UNPROVEN", "proof_status"})
 
+# The invariant must not cost the run the evidence it protects. build_scorecards runs BEFORE
+# the report is written, so a bare raise there destroys ~2.6h of transcripts and telemetry for
+# the longest stage and leaves a traceback in their place -- making the defect unfixable and
+# the run unrepeatable. Aggregate defensively, write, THEN raise.
+check("aggregation failure is caught rather than killing the run",
+      "except ValueError as exc:  # the proof-status invariant" in src)
+check("the rows are still written when aggregation fails",
+      "AGGREGATION_FAILED" in src)
+check("and it re-raises only AFTER the report is on disk",
+      src.index("json.dump(report, f, indent=2)") < src.index("raise scorecard_failure"))
+
 print("\nproof-status class guard covered")
