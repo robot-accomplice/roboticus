@@ -452,8 +452,7 @@ func surgicalRewriteConfigLocked(path, backupPath string, edit func([]string) ([
 	if perr := tomlUnmarshal(out, &reparsed); perr != nil {
 		return restoreFromBackup(path, backupPath, fmt.Errorf("surgical edit produced unparseable TOML: %w", perr))
 	}
-	reparsed.healThreatCautionCeiling()
-	reparsed.healSecurityAuthorities()
+	reparsed.healAliases()
 	if verr := reparsed.Validate(); verr != nil {
 		return restoreFromBackup(path, backupPath, fmt.Errorf("surgically edited config failed validation: %w", verr))
 	}

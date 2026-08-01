@@ -191,12 +191,8 @@ func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
 		return result
 	}
 
-	// Resolve aliases and self-heal (same as load-time healing in config_loader.go).
-	if cfg.Memory.WorkingBudgetPct != 0 {
-		cfg.Memory.WorkingBudget = cfg.Memory.WorkingBudgetPct
-	}
-	cfg.healThreatCautionCeiling()
-	cfg.healSecurityAuthorities()
+	// Resolve aliases and self-heal. ONE call: see healAliases.
+	cfg.healAliases()
 
 	// Validate.
 	validator := p.Validator()

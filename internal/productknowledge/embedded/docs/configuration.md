@@ -496,9 +496,9 @@ limits below or it is rejected before signing.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `daily_cap` | float | `2000` | Maximum daily spend in USD. |
+| `daily_cap` | float | `2000` | Maximum daily spend in USD. **Alias**: resolved on load against `daily_transfer_limit` (the key the x402 gate enforces); if both are set the *more restrictive* wins, and both names then report the enforced value. |
 | `per_payment_cap` | float | `100` | Maximum per-payment amount in USD. Must be > 0. |
-| `transfer_limit` | float | `500` | Maximum single transfer amount in USD. |
+| `transfer_limit` | float | `500` | Maximum hourly transfer total in USD. **Alias**: resolved on load against `hourly_transfer_limit` (the key the x402 gate enforces); the *more restrictive* wins. This is the gate that bounds a 402-retry runaway, so it is the one to check. |
 | `minimum_reserve` | float | `5` | Minimum wallet balance to maintain. Must be >= 0. |
 
 ---

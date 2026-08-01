@@ -306,11 +306,16 @@ type CacheConfig struct {
 
 // TreasuryConfig holds financial policy limits.
 type TreasuryConfig struct {
-	// DailyCap is daily spend cap (Go alias mirroring `daily_transfer_limit`).
+	// DailyCap is the daily spend cap. It is an ALIAS: on load it is resolved against
+	// `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE
+	// RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader
+	// of either sees the cap that is really in force.
 	DailyCap float64 `json:"daily_cap" toml:"daily_cap" mapstructure:"daily_cap"`
 	// PerPaymentCap is per-payment cap.
 	PerPaymentCap float64 `json:"per_payment_cap" toml:"per_payment_cap" mapstructure:"per_payment_cap"`
-	// TransferLimit is transfer limit (Go alias mirroring `hourly_transfer_limit`). (no consumer found in scan)
+	// TransferLimit is the per-hour transfer cap. It is an ALIAS: on load it is resolved
+	// against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE
+	// RESTRICTIVE of the two wins.
 	TransferLimit float64 `json:"transfer_limit" toml:"transfer_limit" mapstructure:"transfer_limit"`
 	// MinimumReserve is minimum wallet reserve.
 	MinimumReserve float64 `json:"minimum_reserve" toml:"minimum_reserve" mapstructure:"minimum_reserve"`
