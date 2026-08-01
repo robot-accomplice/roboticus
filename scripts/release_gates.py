@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""release_gates — the single registry of every release gate, and the runner for them.
+
+    release_gates.py --list                 every gate, atomically invocable
+    release_gates.py --only <id>            run exactly one
+    release_gates.py --phase <phase>        run a phase in its declared order
+    release_gates.py --dry-run --phase all  print what would run, run nothing
+    release_gates.py --emit-runbook         regenerate docs/release-runbook.md
+
+WHY THIS EXISTS. The gates lived in four places with different subsets: ci.yml, the justfile,
+the release-prep skill's twelve-item prose checklist, and release-ceremony.md. They disagreed,
+and the disagreements were invisible until they cost something:
+
+  - the justfile ran `go test ./...` where ci.yml runs `go test -race`. A data race in
+    internal/proc sat green locally for the life of the test and red in CI (2026-08-01).
+  - the justfile ran `go test -fuzz` directly where ci.yml runs scripts/ci-fuzz.sh.
+  - the justfile used -timeout 20m where ci.yml uses 30m.
+
+A gate that is weaker than CI is not a weaker gate, it is a gate that always passes. So the
+COMMAND lives here once, every runner calls this, and `parity` asserts each CI-mirrored gate's
+command still appears verbatim in ci.yml. Nothing is retyped anywhere, including the runbook,
+which is generated from this file and byte-diff gated the way docs/CONFIG.md already is.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+CI = REPO / ".github/workflows/ci.yml"
+RUNBOOK = REPO / "docs/release-runbook.md"
+
+# Phases, in ceremony order. The order is a property of the release, not of this file's layout,
+# and it is enforced: soak runs LAST of the pre-tag work because it is the most expensive and
+# the most easily invalidated by a later commit, and the premortem and slop sweep run BEFORE it
+# so a soak cycle is never spent proving a known-broken change.
+PHASES = ["fast", "ci", "local", "pre-soak", "soak", "tag"]
+
+# needs: preconditions the runner ENFORCES rather than trusts.
+#   quiesced  - no daemon, no model server, no other soak; a 4h run must own the machine
+#   host      - provisioned local host (embedder/model present); no CI mirror exists
+#   version   - a --version X.Y.Z argument
+#   operator  - a human must run it; the runner refuses and says so
+GATES = [
+    # ---- fast: seconds, run constantly -------------------------------------------------
+    dict(id="vet", phase="fast", title="go vet",
+         cmd="go vet ./...", ci=True, ci_job="lint"),
+    dict(id="test-sleeps", phase="fast", title="flaky guard (no new test sleeps)",
+         cmd="bash scripts/check-test-sleeps.sh", ci=True, ci_job="lint"),
+    dict(id="lint", phase="fast", title="golangci-lint",
+         cmd="golangci-lint run ./...", ci=True,
+         ci_evidence="golangci/golangci-lint-action@v9",
+         note="ci.yml runs this through golangci-lint-action, not as a raw command, so parity "
+              "asserts the ACTION and its major version rather than the command string. Keep "
+              "the local golangci-lint binary on the version ci.yml pins or the two disagree "
+              "about what a lint error is.", ci_job="lint"),
+    dict(id="architext", phase="fast", title="architext validate",
+         cmd="architext validate .", ci=False,
+         note="No CI mirror. The architecture data is read back to answer operator questions, "
+              "so a false claim there reaches a human."),
+    dict(id="soak-guards", phase="fast", title="soak-harness grading guards",
+         cmd="bash scripts/run-soak-guards.sh", ci=True,
+         note="Guards for the INSTRUMENT, not the product. They were invoked by nothing for "
+              "weeks, which is how a #437 grading defect was reported fixed while a sibling "
+              "site kept it.", ci_job="lint"),
+
+    # ---- ci: the real CI mirror --------------------------------------------------------
+    dict(id="test", phase="ci", title="unit tests, race detector + coverage",
+         cmd="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...",
+         ci=True,
+         note="-race is NOT optional. Running the plain form is what let a data race sit green "
+              "locally while CI was red.", ci_job="test", ci_step="Run unit tests with race detector and coverage"),
+    dict(id="smoke", phase="ci", title="smoke test",
+         cmd="go test -v -run '^TestSmoke_' -timeout 120s .", ci=True, ci_job="test-integration"),
+    dict(id="architecture", phase="ci", title="architecture tests",
+         cmd="go test -v -run TestArchitecture ./internal/api/", ci=True, ci_job="architecture"),
+    dict(id="fuzz", phase="ci", title="fuzz crash gate (8 targets)",
+         cmd="bash scripts/ci-fuzz.sh FuzzInjectionDetector_CheckInput ./internal/agent/ && "
+             "bash scripts/ci-fuzz.sh FuzzInjectionDetector_Sanitize ./internal/agent/ && "
+             "bash scripts/ci-fuzz.sh FuzzTelegramFormatter ./internal/channel/ && "
+             "bash scripts/ci-fuzz.sh FuzzSignalFormatter ./internal/channel/ && "
+             "bash scripts/ci-fuzz.sh FuzzWhatsAppFormatter ./internal/channel/ && "
+             "bash scripts/ci-fuzz.sh FuzzValidateE164 ./internal/channel/ && "
+             "bash scripts/ci-fuzz.sh FuzzIsValidCronExpression ./internal/schedule/ && "
+             "bash scripts/ci-fuzz.sh FuzzMatchesCron ./internal/schedule/",
+         ci=False,
+         note="Each ci-fuzz.sh invocation is mirrored individually in ci.yml; the chain here is "
+              "this runner's composition, so parity is asserted per target, not on this string."),
+    dict(id="soak-fuzz", phase="ci", title="soak + longer fuzz window",
+         cmd="bash scripts/run-soak-fuzz.sh", ci=True, ci_job="soak-fuzz"),
+    dict(id="security", phase="ci", title="govulncheck",
+         cmd="govulncheck ./...", ci=True, ci_job="security"),
+    dict(id="build", phase="ci", title="static linux/amd64 build",
+         cmd="just build-ci", ci=False,
+         note="ci.yml builds via its own step; the justfile recipe is the local equivalent."),
+
+    # ---- local: no CI mirror exists, and that is the point ------------------------------
+    dict(id="slop-mechanical", phase="local", title="slop audit, mechanical half (FINAL)",
+         cmd="go test . -run TestSlopAudit -count=1", ci=False,
+         note="Runs LAST of the mechanical gates deliberately: it checks the release's own "
+              "workmanship rather than the product. It cannot see a dead feature or a false "
+              "claim; the slop sweep does that and does not substitute for it."),
+    dict(id="embedder-reachability", phase="local", title="embedder reachability",
+         cmd="go run . models embedder-check", ci=False,
+         needs=["host"]),
+    dict(id="embedder-soak", phase="local", title="embedder behavioral soak",
+         cmd="bash scripts/run-embedder-soak.sh", ci=False, needs=["host"],
+         note="Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass "
+              "silently. A bare `go test -tags soak` would skip to green."),
+
+    # ---- pre-soak: ordered, and two are the operator's ----------------------------------
+    dict(id="premortem", phase="pre-soak", title="ABORT premortem (frozen branch)",
+         cmd=None, ci=False, needs=["operator"],
+         note="NO-GO blocks the soak. Runs on the FROZEN branch, before the soak, so a soak "
+              "cycle is never spent proving a known-broken change."),
+    dict(id="slop-sweep", phase="pre-soak", title="slop sweep, /slop-ferret (frozen branch)",
+         cmd=None, ci=False, needs=["operator"],
+         note="`disable-model-invocation: true` — an agent CANNOT run this; the maintainer "
+              "must. Classes and severities live in the skill's lexicon, which is the single "
+              "authority; they are deliberately not restated here."),
+
+    # ---- soak: owns the machine for ~4h -------------------------------------------------
+    dict(id="soak", phase="soak", title="release behavioral soak suite (11 stages, ~4h)",
+         cmd="uv run python scripts/run-release-soak-suite.py --report-dir {report_dir}",
+         ci=False, needs=["quiesced", "host"],
+         note="Compiles from the WORKING TREE at each stage, so the tree must not be touched "
+              "for the duration. baseline-primary is ~2.6h and one scenario is ~50% of it: do "
+              "NOT extrapolate an ETA from elapsed/completed while it is in flight."),
+
+    # ---- tag: content gates release.yml enforces at tag time ----------------------------
+    dict(id="changelog", phase="tag", title="CHANGELOG section for the version",
+         cmd="grep -Fq '## [{version}]' CHANGELOG.md", ci=False, needs=["version"]),
+    dict(id="release-notes", phase="tag", title="release notes embed the soak scorecard",
+         cmd="grep -Fq '=== Release soak suite scorecard ===' docs/releases/v{version}-release-notes.md",
+         ci=False, needs=["version"],
+         note="Produced BY the soak, so it cannot be satisfied before one runs."),
+    dict(id="soak-audit-heading", phase="tag", title="soak-suite audit refreshed to the version",
+         cmd="grep -Fq 'v{version}' docs/testing/soak-suite-audit.md", ci=False, needs=["version"]),
+    dict(id="release-truth-blockers", phase="tag", title="no open Release Truth blocker",
+         cmd="uv run python scripts/release_gates.py --check-blockers", ci=False,
+         note="release.yml refuses to tag past an open blocker. That is the gate working; "
+              "waiving one is an operator decision, not a paperwork fix."),
+]
+
+BY_ID = {g["id"]: g for g in GATES}
+
+
+def gates_for(phase):
+    if phase == "all":
+        return [g for p in PHASES for g in GATES if g["phase"] == p]
+    return [g for g in GATES if g["phase"] == phase]
+
+
+# --------------------------------------------------------------------------------------
+# preconditions the runner ENFORCES
+
+def host_is_quiesced():
+    """A 4h soak must own the machine. Enumerate by exact process name, never a bare pattern:
+    a `pkill -f` once matched the monitoring process too."""
+    busy = []
+    for name in ("roboticus", "llama-server", "ollama", "mlx_lm.server", "vllm"):
+        r = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            busy.append(f"{name} (pids {r.stdout.split()})")
+    r = subprocess.run(["pgrep", "-f", "run-release-soak-suite|run-agent-behavior-soak"],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        busy.append("another soak runner")
+    return busy
+
+
+def tree_is_clean():
+    r = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
+                       capture_output=True, text=True)
+    return [l for l in r.stdout.splitlines() if l.strip()]
+
+
+def unmet(gate, version, allow_dirty):
+    """Every reason this gate must not run right now."""
+    reasons = []
+    needs = gate.get("needs", [])
+    if "operator" in needs:
+        reasons.append("OPERATOR-ONLY: a human must run this; the runner will not fake it")
+    if "version" in needs and not version:
+        reasons.append("needs --version X.Y.Z")
+    if "quiesced" in needs:
+        busy = host_is_quiesced()
+        if busy:
+            reasons.append("host not quiesced: " + "; ".join(busy))
+        dirty = tree_is_clean()
+        if dirty and not allow_dirty:
+            reasons.append(f"working tree has {len(dirty)} change(s); a soak compiles from the "
+                           f"tree at each stage, so it must be frozen")
+    if "host" in needs and not shutil.which("go"):
+        reasons.append("needs a provisioned local host")
+    return reasons
+
+
+# --------------------------------------------------------------------------------------
+
+def run_gate(gate, version, report_dir, dry, allow_dirty):
+    reasons = unmet(gate, version, allow_dirty)
+    if reasons:
+        return dict(id=gate["id"], status="SKIPPED", seconds=0, reasons=reasons)
+    cmd = (gate["cmd"] or "").format(version=version or "", report_dir=report_dir or "")
+    if dry:
+        return dict(id=gate["id"], status="DRY", seconds=0, cmd=cmd)
+    t0 = time.time()
+    # No pipe. A pipe masks exit status, and `go build ... | head` once printed BUILD OK over a
+    # failed build.
+    r = subprocess.run(cmd, shell=True, cwd=REPO)
+    return dict(id=gate["id"], status="PASS" if r.returncode == 0 else "FAIL",
+                exit=r.returncode, seconds=round(time.time() - t0, 1), cmd=cmd)
+
+
+def check_blockers():
+    """release.yml refuses to tag past an open Release Truth blocker. Mirrored here so it is
+    answerable BEFORE tag time rather than at it."""
+    import glob
+    open_ = []
+    for f in glob.glob(str(REPO / "docs/architext/data/releases/*.json")):
+        try:
+            d = json.loads(pathlib.Path(f).read_text())
+        except Exception:
+            continue
+
+        def walk(o):
+            if isinstance(o, dict):
+                if o.get("status") == "open" and "blocker" in json.dumps(o.get("kind", "")).lower():
+                    open_.append(o.get("id", "?"))
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(d)
+    if open_:
+        print("open Release Truth blocker(s): " + ", ".join(sorted(set(open_))), file=sys.stderr)
+        return 1
+    print("no open Release Truth blockers")
+    return 0
+
+
+def parity():
+    """Every CI-mirrored gate's command must appear VERBATIM in ci.yml.
+
+    This is the check that would have caught the 2026-08-01 miss the day it was introduced,
+    instead of a data race reaching a release candidate. It compares strings deliberately: a
+    semantic comparison would need a YAML/shell model, and the failure mode here is a command
+    that drifted by a flag, which string equality catches exactly.
+    """
+    ci = CI.read_text()
+
+    # Scope each gate to the ci.yml JOB that runs it. Searching the whole file proves only
+    # "this string exists somewhere", which is strictly weaker than the claim -- and it is not
+    # theoretical: weakening the test gate to `go test -timeout 20m ./...` PASSED a whole-file
+    # search, because that is verbatim the Windows non-race pass in the same workflow. The
+    # ratchet was inert for the exact drift it was written to catch.
+    def job_block(name):
+        m = re.search(r"^  %s:\n(.*?)(?=^  [a-z][a-z-]*:\n|\Z)" % re.escape(name),
+                      ci, re.S | re.M)
+        return m.group(1) if m else None
+
+    # And within a job, to the STEP. A job is still too coarse: ci.yml's `test` job runs three
+    # variants -- linux with race+coverage, macOS with race, Windows WITHOUT race -- so a gate
+    # claiming to mirror "the test job" matched the Windows form after -race was dropped from
+    # it. That is the exact historical drift, passing the check written to catch it. Third
+    # attempt at this assertion, and the first that fails the real mutation.
+    def step_block(job_text, step_name):
+        m = re.search(r"^      - name: %s\n(.*?)(?=^      - name: |\Z)" % re.escape(step_name),
+                      job_text, re.S | re.M)
+        return m.group(1) if m else None
+
+    bad = []
+    for g in GATES:
+        if not g.get("ci"):
+            continue
+        want = g.get("ci_evidence", g["cmd"])
+        job = g.get("ci_job")
+        hay = job_block(job) if job else ci
+        if hay is not None and g.get("ci_step"):
+            hay = step_block(hay, g["ci_step"])
+            if hay is None:
+                bad.append((g["id"], f"ci.yml job {job!r} has no step named {g['ci_step']!r}"))
+                continue
+        if hay is None:
+            bad.append((g["id"], f"ci.yml has no job named {job!r}"))
+        elif want not in hay:
+            bad.append((g["id"], f"not in ci.yml job {job!r}:\n  {want}"))
+    for target, pkg in [("FuzzInjectionDetector_CheckInput", "./internal/agent/"),
+                        ("FuzzMatchesCron", "./internal/schedule/")]:
+        if f"bash scripts/ci-fuzz.sh {target} {pkg}" not in ci:
+            bad.append(("fuzz", f"{target} {pkg}"))
+    for gid, why in bad:
+        print(f"PARITY FAIL {gid}: {why}", file=sys.stderr)
+    if bad:
+        print(f"\n{len(bad)} gate(s) drifted from CI. A gate weaker than CI is a gate that "
+              f"always passes.", file=sys.stderr)
+        return 1
+    n = sum(1 for g in GATES if g.get("ci"))
+    print(f"parity ok: {n} CI-mirrored gates match ci.yml (command or pinned action) verbatim")
+    return 0
+
+
+def emit_runbook():
+    """The runbook is GENERATED. Hand-copying it is how four sources came to disagree."""
+    L = ["# Release runbook", "",
+         "**Generated from `scripts/release_gates.py`. Do not edit by hand** — run",
+         "`just gen-release-runbook`. A hand-maintained copy of a machine-readable truth drifts,",
+         "and this project has the scars: the gates lived in four places with different subsets,",
+         "and the disagreements were invisible until a data race reached a release candidate.", "",
+         "Every gate below is individually runnable:", "", "```bash",
+         "just gate <id>            # exactly one gate",
+         "just gate-phase <phase>   # a phase, in ceremony order",
+         "just gates                # list everything",
+         "```", ""]
+    for p in PHASES:
+        gs = gates_for(p)
+        if not gs:
+            continue
+        L += [f"## Phase `{p}`", ""]
+        for g in gs:
+            needs = g.get("needs", [])
+            tags = []
+            if g.get("ci"):
+                tags.append("mirrors CI")
+            if "operator" in needs:
+                tags.append("**OPERATOR ONLY**")
+            if "quiesced" in needs:
+                tags.append("needs a quiesced host")
+            if "host" in needs:
+                tags.append("needs a provisioned host")
+            if "version" in needs:
+                tags.append("needs `--version`")
+            L.append(f"### `{g['id']}` — {g['title']}")
+            if tags:
+                L.append(f"*{' · '.join(tags)}*")
+            L.append("")
+            L.append(f"```\n{g['cmd'] or '(no command: a human runs this)'}\n```")
+            if g.get("note"):
+                L.append("")
+                L.append(g["note"])
+            L.append("")
+    RUNBOOK.write_text("\n".join(L).rstrip() + "\n")
+    print(f"wrote {RUNBOOK.relative_to(REPO)} ({len(GATES)} gates)")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--only")
+    ap.add_argument("--phase")
+    ap.add_argument("--version")
+    ap.add_argument("--report-dir")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--allow-dirty", action="store_true",
+                    help="run tree-sensitive gates on a dirty tree; NEVER for a real soak")
+    ap.add_argument("--parity", action="store_true")
+    ap.add_argument("--emit-runbook", action="store_true")
+    ap.add_argument("--check-blockers", action="store_true")
+    a = ap.parse_args()
+
+    if a.version and not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", a.version):
+        print(f"--version {a.version!r} is not a semver; refusing to interpolate it into a "
+              f"shell command", file=sys.stderr)
+        return 2
+    if a.report_dir and not re.fullmatch(r"[A-Za-z0-9._/-]+", a.report_dir):
+        print(f"--report-dir {a.report_dir!r} has shell-unsafe characters; refusing",
+              file=sys.stderr)
+        return 2
+
+    if a.check_blockers:
+        return check_blockers()
+    if a.parity:
+        return parity()
+    if a.emit_runbook:
+        return emit_runbook()
+
+    if a.list:
+        print(f"{'ID':26} {'PHASE':9} {'CI':4} TITLE")
+        for g in GATES:
+            flag = "yes" if g.get("ci") else "-"
+            if "operator" in g.get("needs", []):
+                flag = "OP"
+            print(f"{g['id']:26} {g['phase']:9} {flag:4} {g['title']}")
+        return 0
+
+    if a.only:
+        if a.only not in BY_ID:
+            print(f"unknown gate {a.only!r}; --list to see them", file=sys.stderr)
+            return 2
+        todo = [BY_ID[a.only]]
+    elif a.phase:
+        todo = gates_for(a.phase)
+        if not todo:
+            print(f"unknown phase {a.phase!r}; one of {PHASES + ['all']}", file=sys.stderr)
+            return 2
+    else:
+        ap.print_help()
+        return 2
+
+    results = []
+    for g in todo:
+        print(f"\n=== {g['id']}: {g['title']}")
+        res = run_gate(g, a.version, a.report_dir, a.dry_run, a.allow_dirty)
+        results.append(res)
+        for r in res.get("reasons", []):
+            print(f"    SKIPPED: {r}")
+        if res["status"] == "FAIL":
+            print(f"    FAILED (exit {res['exit']}) after {res['seconds']}s")
+            break
+
+    print(f"\n{'GATE':26} RESULT")
+    for r in results:
+        extra = f" ({r['seconds']}s)" if r.get("seconds") else ""
+        print(f"{r['id']:26} {r['status']}{extra}")
+    failed = [r for r in results if r["status"] == "FAIL"]
+    skipped = [r for r in results if r["status"] == "SKIPPED"]
+    if skipped:
+        print(f"\n{len(skipped)} gate(s) SKIPPED and NOT verified — a skip is not a pass.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

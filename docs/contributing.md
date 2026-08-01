@@ -167,6 +167,12 @@ Complete **all** of these before the release PR merges:
 6. **Spec docs**: Update affected specs (e.g. `docs/memory-architecture-spec.md`)
 7. **Product-knowledge pack**: `docs/product-knowledge/manifest.json` and its source-backed docs — bump the `release` marker, point time-anchored sources (e.g. release-notes) at this release, and document any new user-facing capability/behavior in the referenced wiki/doc (the manifest stores no derivable content; the source docs are authority). Internal-only behavior needs no pack surface. Verify manifest source paths resolve and the productknowledge/manifest tests pass.
 
+> **The gate list lives in [`docs/release-runbook.md`](release-runbook.md), which is GENERATED from
+> `scripts/release_gates.py`.** Every gate is individually runnable with `just gate <id>`;
+> `just gates` lists them and `just gate-phase <phase>` runs a phase in ceremony order.
+> This file deliberately does not restate the commands: they lived in four places that
+> disagreed, and the disagreement reached a release candidate as a data race.
+
 8. **Slop audit**: run the global `/slop-ferret` skill (operator-invoked; an agent cannot run it) against the release diff on the frozen release branch, BEFORE the soak. It reads the diff adversarially for work that looks finished and is not — features nothing calls, tests that cannot fail, comments claiming behaviour the code lacks, guards whose condition can never be true. Severity is a property of each class and lives in that skill's lexicon (`~/.claude/skills/slop-ferret/references/ai-slop-lexicon.md`); it is not restated here, because a second authority for severity is how two identical data sets produced rates 8% apart. The mechanical half (`go test . -run TestSlopAudit`) runs in the normal suite AND as the final gate of the `release-prep` sequence — last, because it checks the release's own workmanship rather than the product. It does not replace the read.
 
 Skipping any item is a release defect.

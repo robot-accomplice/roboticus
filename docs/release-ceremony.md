@@ -18,6 +18,13 @@ It covers:
 This ceremony is normative for post-parity releases and for the final
 Rust-to-Go cutover release.
 
+
+> **The gate list lives in [`docs/release-runbook.md`](release-runbook.md), which is GENERATED from
+> `scripts/release_gates.py`.** Every gate is individually runnable with `just gate <id>`;
+> `just gates` lists them and `just gate-phase <phase>` runs a phase in ceremony order.
+> This file deliberately does not restate the commands: they lived in four places that
+> disagreed, and the disagreement reached a release candidate as a data race.
+
 ## Release Objectives
 
 Every Roboticus release must guarantee all of the following:

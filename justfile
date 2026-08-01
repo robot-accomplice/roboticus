@@ -19,6 +19,40 @@ ci: ci-test
 # Local/release superset that also includes the parity audit.
 ci-plus: ci-test parity-audit
 
+# --- Release gates: one registry, atomically invocable ---------------------------------
+#
+# Every gate's COMMAND lives in scripts/release_gates.py and nowhere else. These recipes
+# delegate. They used to restate the commands, which is how `test` came to run -timeout 20m
+# against CI's 30m, `fuzz-ci` came to call `go test -fuzz` where CI calls scripts/ci-fuzz.sh,
+# and the plain `go test ./...` habit hid a data race that CI's -race caught.
+#
+#   just gates                 list every gate
+#   just gate test             run exactly one
+#   just gate-phase fast       run a phase in ceremony order
+#   just gate-parity           assert no gate has drifted from ci.yml
+#   just release-plan          print the whole ceremony, run nothing
+
+gates:
+    uv run python scripts/release_gates.py --list
+
+gate id:
+    uv run python scripts/release_gates.py --only {{id}}
+
+gate-phase phase:
+    uv run python scripts/release_gates.py --phase {{phase}}
+
+gate-parity:
+    uv run python scripts/release_gates.py --parity
+
+release-plan:
+    uv run python scripts/release_gates.py --phase all --dry-run
+
+# Regenerate docs/release-runbook.md from the gate registry. The runbook is GENERATED; the
+# TestReleaseRunbookIsNotStale byte-diff gate fails until this is re-run, exactly as
+# docs/CONFIG.md already works.
+gen-release-runbook:
+    uv run python scripts/release_gates.py --emit-runbook
+
 # --- CI stages (also usable standalone) ---
 
 lint:
@@ -27,13 +61,13 @@ lint:
     golangci-lint run ./...
 
 test:
-    go test -race -coverprofile=coverage.out -covermode=atomic -timeout 20m ./...
+    go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
 
 # Same flags as CI `test` job; writes coverage.out + browsable coverage.html and prints total %.
 coverage:
     #!/usr/bin/env bash
     set -euo pipefail
-    go test -race -coverprofile=coverage.out -covermode=atomic -timeout 20m ./...
+    go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
     go tool cover -html=coverage.out -o coverage.html
     echo ""
     echo "coverage.html (open in a browser)"
@@ -84,15 +118,7 @@ soak-fuzz:
 # the tests that would have caught it were never executed. A guard nothing runs is the
 # defect class this repo already tracks, applied to its own test suite.
 soak-guards:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Runs every guard, including the operator-host ones: this recipe is invoked on the
-    # machine that runs the soak, which is exactly where those are meaningful. CI honours
-    # the `# soak-guard-scope: operator-host` marker and skips them instead.
-    for f in scripts/test_soak_*.py; do
-        printf '  %-52s ' "$(basename "$f")"
-        uv run python "$f" > /tmp/soak-guard.log 2>&1 && echo ok || { echo FAIL; cat /tmp/soak-guard.log; exit 1; }
-    done
+    bash scripts/run-soak-guards.sh
 
 # Full release behavioral-soak suite: serialized, DeepSeek-routed, gate-on-resolution,
 # unified scorecard. Local-only (needs Ollama + the dev/test instance). The release gate.

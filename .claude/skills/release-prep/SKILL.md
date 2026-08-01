@@ -28,6 +28,17 @@ Run each from the repo root. Capture output; a non-zero exit is a FAIL.
 
 Gates 1–9 mirror the core CI jobs but are **not** full CI parity: `.github/workflows/ci.yml` also runs the fuzz harnesses (`FuzzInjectionDetector_*`, formatter/cron fuzzers) and the soak script (`scripts/run-soak-fuzz.sh`), plus a Windows non-race test pass. A green run here means the fast gates pass — say so honestly; do not present it as "CI will pass." Gates 10–11 are local-only release gates with no CI mirror (embedder reachability and the embedder behavioral soak).
 
+## The gate list is NOT here
+
+It is in `docs/release-runbook.md`, generated from `scripts/release_gates.py`, and every gate is runnable
+atomically with `just gate <id>`. Run `just gate-phase fast`, then `ci`, then `local`.
+
+This skill used to enumerate twelve gates as prose. That made it a fourth opinion beside
+ci.yml, the justfile and release-ceremony.md, and they disagreed: the justfile ran
+`go test ./...` where CI runs `go test -race`, so a data race sat green locally and red in
+CI until it reached a release candidate. `just gate-parity` now fails if any gate drifts
+from ci.yml, and it is asserted in the normal test suite.
+
 ## Output
 
 Print a checklist:

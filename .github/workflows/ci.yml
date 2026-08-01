@@ -260,15 +260,7 @@ jobs:
       # in a list here, so a new host-dependent guard declares itself instead of relying on
       # someone remembering to edit this file. `just soak-guards` runs all of them locally.
       - name: Soak-harness grading guards
-        run: |
-          for f in scripts/test_soak_*.py; do
-            if grep -q '^# soak-guard-scope: operator-host' "$f"; then
-              echo "--- $f  SKIPPED (operator-host scope: validates the soak machine itself)"
-              continue
-            fi
-            echo "--- $f"
-            python3 "$f"
-          done
+        run: bash scripts/run-soak-guards.sh
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
