@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"roboticus/internal/llm"
 	"roboticus/testutil"
@@ -149,5 +150,49 @@ func TestStoreTurnDiagnostics_NoCollectorLeavesColumnEmpty(t *testing.T) {
 	if raw != "" {
 		t.Errorf("an unobserved turn wrote %q; silence must stay silence rather than becoming "+
 			"a record that asserts values nobody measured", raw)
+	}
+}
+
+// A slow balance endpoint must not cost the diagnostics record.
+//
+// The probe is an external HTTP call that was folded in on the DATABASE WRITE's context. A
+// hanging balance endpoint consumed that budget, the following SELECT failed on deadline,
+// and because SnapshotForFlush drains the events before the write they were never retried:
+// the entire turn_diagnostics row was lost. On the FAILURE path, which is the only path
+// this record exists for, and on the one provider that declares a balance_path.
+func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{Store: store})
+
+	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-slow", "api")
+	dr.AttachRateLimitCollector(recordedObservation(t, 402))
+
+	// A probe that never answers: it burns its entire budget and returns UNKNOWN, which is
+	// exactly what a hung balance endpoint does.
+	var probeElapsed time.Duration
+	slowProbe := func(ctx context.Context, _ string) *bool {
+		start := time.Now()
+		<-ctx.Done()
+		probeElapsed = time.Since(start)
+		return nil
+	}
+
+	pipe.foldRateLimitObservation(dr, slowProbe)
+	if probeElapsed < balanceProbeBudget {
+		t.Fatalf("probe returned after %v, so it did not exhaust its budget and this test "+
+			"is not exercising the starvation case", probeElapsed)
+	}
+
+	pipe.storeTurnDiagnostics(context.Background(), dr)
+
+	var raw string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COALESCE(provider_rate_limit_json, '') FROM turn_diagnostics WHERE turn_id = ?`,
+		"turn-rl-slow").Scan(&raw); err != nil {
+		t.Fatalf("the diagnostics row is absent after a slow probe: %v", err)
+	}
+	if raw == "" {
+		t.Fatal("provider_rate_limit_json is empty: the observation was dropped because the " +
+			"balance probe ate the persistence budget")
 	}
 }

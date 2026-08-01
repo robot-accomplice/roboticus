@@ -15,6 +15,13 @@ import (
 
 const persistenceFlushTimeout = 5 * time.Second
 
+// balanceProbeBudget bounds the diagnostics balance probe, which is an external HTTP call
+// folded into the turn record. It is deliberately its OWN budget rather than a share of
+// persistenceFlushTimeout: a probe running on the write's budget can consume all of it, and
+// because the events are drained before the write they are not retried, so a slow balance
+// endpoint would cost the entire diagnostics record on the failure path.
+const balanceProbeBudget = 5 * time.Second
+
 // Outcome represents the result of a pipeline run.
 type Outcome struct {
 	SessionID          string `json:"session_id"`

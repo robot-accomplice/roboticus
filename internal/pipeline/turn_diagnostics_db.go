@@ -75,28 +75,50 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 	}
 }
 
+// foldRateLimitObservation attaches the turn's provider rate-limit observation to the
+// recorder, consulting the balance probe on a context of its own.
+//
+// Separated from storeTurnDiagnostics so the network call is bounded independently of the
+// database write, and so a test can drive a deliberately slow probe without an llm.Service.
+func (p *Pipeline) foldRateLimitObservation(dr *TurnDiagnosticsRecorder, probe func(context.Context, string) *bool) {
+	collector := dr.RateLimitCollector()
+	if collector == nil {
+		return
+	}
+	probeCtx, cancel := context.WithTimeout(context.Background(), balanceProbeBudget)
+	defer cancel()
+	obs := collector.ObservationWithAttribution(probeCtx, probe)
+	if obs == nil {
+		return
+	}
+	if encoded, marshalErr := json.Marshal(obs); marshalErr == nil {
+		dr.NoteRateLimitJSON(string(encoded))
+	}
+}
+
 func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnosticsRecorder) {
 	if p.store == nil || dr == nil {
 		return
 	}
-	persistCtx, cancel := p.persistenceContext()
-	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
-	defer cancel()
-
 	// Fold the provider rate-limit observation in BEFORE the dirty gate. It is new
 	// information about the turn, so it must be able to make the record dirty; computing
 	// it after SnapshotForFlush meant a clean recorder discarded it unwritten (#439).
-	if collector := dr.RateLimitCollector(); collector != nil {
-		var probe func(context.Context, string) *bool
-		if p.llmSvc != nil {
-			probe = p.llmSvc.ProviderBalanceExhausted
-		}
-		if obs := collector.ObservationWithAttribution(persistCtx, probe); obs != nil {
-			if encoded, marshalErr := json.Marshal(obs); marshalErr == nil {
-				dr.NoteRateLimitJSON(string(encoded))
-			}
-		}
+	//
+	// It also runs BEFORE the persistence context is created, on its own budget. Folding may
+	// make an external HTTP call (the balance probe), and on the write's budget a hanging
+	// balance endpoint consumed all of it: the following SELECT then failed on deadline, and
+	// because SnapshotForFlush had already drained the events they were never retried. The
+	// whole diagnostics record was lost on the failure path, which is the only path it exists
+	// for. The clock that bounds the database write must start after the network call.
+	var probe func(context.Context, string) *bool
+	if p.llmSvc != nil {
+		probe = p.llmSvc.ProviderBalanceExhausted
 	}
+	p.foldRateLimitObservation(dr, probe)
+
+	persistCtx, cancel := p.persistenceContext()
+	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
+	defer cancel()
 
 	summary, events, ok := dr.SnapshotForFlush("")
 	if !ok {
