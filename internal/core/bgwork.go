@@ -56,22 +56,15 @@ func NewBackgroundWorkerWithContext(parent context.Context, maxConcurrency int) 
 	if maxConcurrency < 1 {
 		maxConcurrency = 16
 	}
-	// DETACHED from the parent's cancellation, deliberately, while keeping its values.
+	// Rooted in the parent, deliberately: shutdown cancellation MUST reach in-flight work.
+	// That is the previous premortem's finding and it still holds.
 	//
-	// Drain documents "wait first, cancel second", and that contract was false at its only
-	// production call site: the daemon rooted this worker in the runtime context and Stop()
-	// cancels that BEFORE draining, so every worker goroutine exited the instant cancel fired
-	// and Drain became dead code. Anything queued at that moment, and everything submitted
-	// during the up-to-35s wg.Wait() that follows, was discarded.
-	//
-	// The worst case is an inbound channel message: the poller POPS it off the adapter and
-	// only then submits, so a dropped submit loses a message already taken off the wire — no
-	// answer, no error, nothing above Debug.
-	//
-	// Detaching makes Drain's contract true no matter what order a caller shuts things down
-	// in, rather than relying on a caller to keep two lines in sequence. That reliance is what
-	// already failed. Shutdown still terminates: Drain waits with a timeout, then cancels.
-	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	// The v1.7.0 premortem found the other half — Stop() cancelled BEFORE draining, so every
+	// worker exited the instant cancel fired and Drain became dead code. Detaching this
+	// context from the parent would fix that and silently re-break the first finding, so the
+	// repair belongs in Stop()'s ORDERING (drain, then cancel), not here. See
+	// daemon_lifecycle.go.
+	ctx, cancel := context.WithCancel(parent)
 	w := &BackgroundWorker{
 		queue:  make(chan backgroundTask, maxConcurrency*256),
 		ctx:    ctx,

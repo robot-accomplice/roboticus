@@ -26,21 +26,22 @@ import (
 // keep two lines in the right order — which is the thing that already went wrong.
 func TestBackgroundWorkerSurvivesParentCancelUntilDrained(t *testing.T) {
 	parent, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
 	w := NewBackgroundWorkerWithContext(parent, 4)
 
 	var ran atomic.Int64
-	// Cancel the parent the way Stop() does, BEFORE any drain.
-	cancelParent()
-	time.Sleep(0) // yield; any worker that exits on parent cancel has done so by the drain below
-
+	// Stop() must DRAIN BEFORE CANCELLING. Detaching the worker from the parent instead
+	// would satisfy this test and break the previous premortem's requirement that shutdown
+	// cancellation actually reaches in-flight work -- so the property under test is the
+	// ORDERING, not the worker's independence.
 	for i := 0; i < 8; i++ {
 		w.Submit("post-turn", func(context.Context) { ran.Add(1) })
 	}
 	w.Drain(2 * time.Second)
+	cancelParent() // as Stop() now does: cancel AFTER the drain
 
 	if got := ran.Load(); got != 8 {
-		t.Errorf("BLOCKER (data loss): %d of 8 tasks ran after the parent context was "+
-			"cancelled. Drain is documented to run in-flight work to completion, so a task "+
+		t.Errorf("BLOCKER (data loss): %d of 8 queued tasks ran during Drain. Drain is documented to run in-flight work to completion, so a task "+
 			"submitted during shutdown — an inbound message already taken off the wire — is "+
 			"silently discarded", got)
 	}

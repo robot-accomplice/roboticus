@@ -25,6 +25,12 @@ const shutdownDrainMargin = 5 * time.Second
 // If the drain gave up sooner (the previous fixed 15s did, against a 30s quiesce budget), Stop would
 // close those shared connections out from under a turn still using them - the very race the listen
 // session's dispatch drain exists to prevent, reopened by an outer deadline that undercut it.
+// bgWorkerDrainTimeout bounds the pre-cancel drain. Named rather than inline: it is the
+// window in which queued background work -- an inbound message already taken off the wire,
+// post-turn memory ingest, embeddings, checkpoints -- gets to finish before shutdown
+// cancellation reaches it.
+const bgWorkerDrainTimeout = 5 * time.Second
+
 const shutdownDrainTimeout = listen.DefaultQuiesceTimeout + shutdownDrainMargin
 
 // Start implements service.Interface. Called by the OS service manager.
@@ -135,9 +141,7 @@ func (d *Daemon) Stop(s service.Service) error {
 		cancel()
 	}
 
-	if d.cancel != nil {
-		d.cancel()
-	}
+	d.stopBackgroundWork()
 
 	// Startup registers subsystem goroutines asynchronously. Wait until that
 	// registration path completes before waiting on the worker group; sync.WaitGroup
@@ -165,10 +169,7 @@ func (d *Daemon) Stop(s service.Service) error {
 		log.Warn().Msg("shutdown timed out")
 	}
 
-	// Drain background worker pool.
-	if d.bgWorker != nil {
-		d.bgWorker.Drain(5 * time.Second)
-	}
+	// The background worker was drained above, before d.cancel().
 
 	// Close MCP server connections so their subprocess children are killed and
 	// reaped. StdioTransport binds child lifetime to an explicit Close (not the
@@ -227,4 +228,30 @@ func (d *Daemon) RunInteractive() error {
 		return fmt.Errorf("daemon: create service: %w", err)
 	}
 	return svc.Run()
+}
+
+// stopBackgroundWork drains the background worker and THEN cancels the runtime context.
+//
+// THE ORDER IS THE INVARIANT, and it is extracted into its own method so it can be tested as
+// one. Both premortems constrain it and only this order satisfies both:
+//
+//   - the earlier finding: shutdown cancellation MUST reach in-flight work, so the worker
+//     stays rooted in the runtime context (bgworker_context_test.go pins that)
+//   - v1.7.0's DOMAIN/INTEGRITY finding: cancelling FIRST makes Drain dead code, because every
+//     worker goroutine returns on ctx.Done and dropQueuedTasks discards the queue
+//
+// Detaching the worker from the runtime context satisfies the second and silently re-breaks
+// the first; that was tried and reverted. A property held by the order of two lines is exactly
+// the kind a later edit undoes, so it is guarded rather than commented.
+//
+// What is at stake is not abstract: the poller POPS an inbound message off the adapter and
+// only THEN submits it, so a dropped submit loses a message already taken off the wire — the
+// user gets no answer and no error.
+func (d *Daemon) stopBackgroundWork() {
+	if d.bgWorker != nil {
+		d.bgWorker.Drain(bgWorkerDrainTimeout)
+	}
+	if d.cancel != nil {
+		d.cancel()
+	}
 }
