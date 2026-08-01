@@ -184,10 +184,20 @@ check("the unproven status is inside the denominator and outside the numerator",
 
 # Pin the aggregator's two sets: the constant above is only correct relative to them, so a
 # change to either without a change here must fail loudly.
-check("the denominator admits exactly met/missing/mixed",
-      'proof_status in {"met", "missing", "mixed"}' in src)
-check("the numerator credits exactly met/mixed",
-      'proof_status in {"met", "mixed"}' in src)
+check("the denominator set is named, not inlined", mod.PROOF_STATUS_DENOMINATOR == {"met", "missing", "mixed"})
+check("the numerator set is named, not inlined", mod.PROOF_STATUS_NUMERATOR == {"met", "mixed"})
+check("the unproven status is in the denominator", mod.PROOF_STATUS_UNPROVEN in mod.PROOF_STATUS_DENOMINATOR)
+check("the unproven status is NOT in the numerator", mod.PROOF_STATUS_UNPROVEN not in mod.PROOF_STATUS_NUMERATOR)
+
+# THE INVARIANT, which is what actually closes the class. The writer enumeration below is a
+# syntax grep and cannot see a writer that is not a dict literal (row["telemetry"]["proof_status"]
+# = ..., or a setdefault). The aggregator maps an unrecognized or absent status to "" -- outside
+# BOTH sets -- so such a row would vanish from the denominator, which is the original #437
+# inflation shape. A runtime check is the residual defence a grep cannot be.
+check("an unrecognized proof_status fails LOUD rather than vanishing from the denominator",
+      "raise ValueError(" in src and "outside {sorted(PROOF_STATUS_VALID)}" in src)
+check("not_scored stays valid (a scenario with no proof obligation is not a defect)",
+      "not_scored" in mod.PROOF_STATUS_VALID)
 
 writers = [w.strip() for w in re.findall(r'"proof_status":\s*([^,\n]+)', src)]
 check("every proof_status writer was found", len(writers) >= 3)

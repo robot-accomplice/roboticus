@@ -4706,9 +4706,22 @@ def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]
 #   "mixed"       credited it to the numerator again          (error_row_for_scenario, the
 #                 path a soak TIMEOUT actually takes, which is the failure mode the whole
 #                 guard exists for)
-# Enumerate the writers, not the site. scripts/test_soak_framework_authored_turn.py asserts
-# over every "proof_status" writer in this file so a fifth site cannot reintroduce it.
+# Enumerate the writers, not the site. The guard asserts over every "proof_status" writer in
+# this file -- but that is a SYNTAX grep and cannot see a writer that is not a dict literal
+# (row["telemetry"]["proof_status"] = ..., or a setdefault), so it does not by itself prevent
+# a fifth site. The residual defence is the runtime invariant in the aggregator below, which
+# fails loud on any status outside PROOF_STATUS_VALID.
 PROOF_STATUS_UNPROVEN = "missing"
+
+# The membership sets, named once so the constant above is checkable against them and so a
+# change to either cannot silently invalidate it. The aggregator counts a row when its status
+# is in the DENOMINATOR and credits it when in the NUMERATOR; anything else is a defect, not a
+# category, because it would drop the row from the metric entirely.
+PROOF_STATUS_DENOMINATOR = {"met", "missing", "mixed"}
+PROOF_STATUS_NUMERATOR = {"met", "mixed"}
+# not_scored is a legitimate "this scenario declares no proof obligation" and stays outside
+# both sets deliberately; it is valid, unlike an unrecognized string.
+PROOF_STATUS_VALID = PROOF_STATUS_DENOMINATOR | {"not_scored"}
 
 
 def classify_proof_result(
@@ -4879,9 +4892,22 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         if row.get("passed"):
             severity_weight_pass += weight
         proof_status = str(((row.get("telemetry") or {}).get("proof_status")) or "")
-        if proof_status in {"met", "missing", "mixed"}:
+        # An unrecognized or absent status lands OUTSIDE both sets, so the row silently
+        # vanishes from the denominator -- which is precisely the original #437 inflation
+        # shape: coverage RISES as failures rise. The source-level guard over writers cannot
+        # catch a writer that is not a dict literal (row["telemetry"]["proof_status"] = ...,
+        # or a setdefault), so this is the invariant that actually closes the class. Fail
+        # loud: a run whose instrument is broken is not evidence, and a silent drop is the
+        # failure mode this whole line of work exists to stop.
+        if proof_status not in PROOF_STATUS_VALID:
+            raise ValueError(
+                f"scenario {row.get('scenario') or row.get('name')!r} carries proof_status "
+                f"{proof_status!r}, which is outside {sorted(PROOF_STATUS_VALID)}. It would be "
+                f"dropped from the proof-coverage denominator without appearing anywhere. Use "
+                f"PROOF_STATUS_UNPROVEN for a turn that proved nothing.")
+        if proof_status in PROOF_STATUS_DENOMINATOR:
             proof_rows += 1
-            if proof_status in {"met", "mixed"}:
+            if proof_status in PROOF_STATUS_NUMERATOR:
                 proof_met += 1
         diagnosis = str(((row.get("telemetry") or {}).get("primary_diagnosis")) or "").strip()
         if diagnosis and diagnosis != "pass":
