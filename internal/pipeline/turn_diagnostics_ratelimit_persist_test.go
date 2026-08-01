@@ -177,13 +177,19 @@ func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T
 		return nil
 	}
 
-	pipe.foldRateLimitObservation(dr, slowProbe)
+	// Injected on the pipeline, NOT passed to the fold helper directly. The first version of
+	// this test called foldRateLimitObservation itself, so the ORDERING inside
+	// storeTurnDiagnostics was never exercised and the pre-fix body passed it verbatim: a
+	// test for a budget-starvation fix that could not fail. Driving the production entry
+	// point is the whole assertion.
+	pipe.balanceProbe = slowProbe
+
+	pipe.storeTurnDiagnostics(context.Background(), dr)
+
 	if probeElapsed < balanceProbeBudget {
 		t.Fatalf("probe returned after %v, so it did not exhaust its budget and this test "+
 			"is not exercising the starvation case", probeElapsed)
 	}
-
-	pipe.storeTurnDiagnostics(context.Background(), dr)
 
 	var raw string
 	if err := store.QueryRowContext(context.Background(),

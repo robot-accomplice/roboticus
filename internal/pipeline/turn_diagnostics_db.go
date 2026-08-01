@@ -110,11 +110,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 	// because SnapshotForFlush had already drained the events they were never retried. The
 	// whole diagnostics record was lost on the failure path, which is the only path it exists
 	// for. The clock that bounds the database write must start after the network call.
-	var probe func(context.Context, string) *bool
-	if p.llmSvc != nil {
-		probe = p.llmSvc.ProviderBalanceExhausted
-	}
-	p.foldRateLimitObservation(dr, probe)
+	p.foldRateLimitObservation(dr, p.balanceProbe)
 
 	persistCtx, cancel := p.persistenceContext()
 	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting

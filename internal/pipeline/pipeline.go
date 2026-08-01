@@ -161,9 +161,20 @@ var _ Runner = (*Pipeline)(nil)
 // Pipeline is the unified factory. Connectors call Run() with a Config preset
 // and an Input — the pipeline handles everything else.
 type Pipeline struct {
-	store           *db.Store
-	modelHistory    modelSelectionHistory
-	llmSvc          *llm.Service
+	store        *db.Store
+	modelHistory modelSelectionHistory
+	llmSvc       *llm.Service
+	// balanceProbe is the provider-balance lookup folded into turn diagnostics. It is a
+	// field rather than a direct llmSvc method call so the diagnostics write path can be
+	// exercised with a probe that behaves badly (slow, failing) without standing up an
+	// llm.Service. Nil means UNKNOWN and the fold skips it, which is the same meaning
+	// llmSvc == nil already carried.
+	//
+	// Introduced because the first test for the probe/persistence budget split could not
+	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
+	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
+	// same reason the original #439 defects were only catchable at the database.
+	balanceProbe    func(context.Context, string) *bool
 	injection       InjectionChecker
 	retriever       MemoryRetriever
 	skills          SkillMatcher
@@ -326,6 +337,7 @@ func New(deps PipelineDeps) *Pipeline {
 		store:                 deps.Store,
 		modelHistory:          db.NewModelSelectionRepository(deps.Store),
 		llmSvc:                deps.LLM,
+		balanceProbe:          balanceProbeFor(deps.LLM),
 		injection:             deps.Injection,
 		retriever:             deps.Retriever,
 		skills:                deps.Skills,
@@ -406,4 +418,14 @@ func RunPipeline(ctx context.Context, p Runner, cfg Config, input Input) (*Outco
 		return &Outcome{Parked: true}, nil
 	}
 	return out, err
+}
+
+// balanceProbeFor adapts the llm service to the diagnostics balance-probe signature,
+// returning nil when there is no service so the fold skips the lookup entirely rather than
+// calling through a service that cannot answer. Nil means UNKNOWN, never "funded".
+func balanceProbeFor(svc *llm.Service) func(context.Context, string) *bool {
+	if svc == nil {
+		return nil
+	}
+	return svc.ProviderBalanceExhausted
 }
