@@ -4682,13 +4682,33 @@ def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]
         "telemetry": {
             "primary_diagnosis": detail,
             "failure_categories": ["model_route_isolation"],
-            "proof_status": "failed",
+            "proof_status": PROOF_STATUS_UNPROVEN,
             "setup_turns": 0,
             "tool_calls": {},
         },
         "content_preview": detail,
         "content": detail,
     }
+
+
+# The proof status of a turn that produced no model output, WHEREVER that is decided.
+#
+# It must land INSIDE the proof-coverage denominator and OUTSIDE the numerator. Read against
+# the aggregator, "missing" is the only status that does both: a row counts when its status
+# is met/missing/mixed, and is credited when it is met/mixed.
+#
+# A named constant rather than a literal because this same defect has now been found four
+# times, in four disguises, and each earlier fix was applied at the one site in front of the
+# author while a sibling site kept the bug:
+#   "not_scored"  dropped the row out of the DENOMINATOR      (classify_proof_result)
+#   "mixed"       credited it to the NUMERATOR                (classify_proof_result)
+#   "failed"      dropped it out of the denominator again     (route-isolation error row)
+#   "mixed"       credited it to the numerator again          (error_row_for_scenario, the
+#                 path a soak TIMEOUT actually takes, which is the failure mode the whole
+#                 guard exists for)
+# Enumerate the writers, not the site. scripts/test_soak_framework_authored_turn.py asserts
+# over every "proof_status" writer in this file so a fifth site cannot reintroduce it.
+PROOF_STATUS_UNPROVEN = "missing"
 
 
 def classify_proof_result(
@@ -5173,7 +5193,7 @@ def error_row_for_scenario(
         "telemetry": {
             "primary_diagnosis": detail,
             "failure_categories": [scenario.family],
-            "proof_status": "missing" if scenario.proof_class != "mixed" else "mixed",
+            "proof_status": PROOF_STATUS_UNPROVEN,
             "setup_turns": len(transcript),
             "tool_calls": {
                 "final_calls": 0,

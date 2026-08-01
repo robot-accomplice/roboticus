@@ -246,6 +246,20 @@ jobs:
       - name: Flaky-test guard (no new test sleeps)
         run: bash scripts/check-test-sleeps.sh
 
+      # Guards for the soak HARNESS itself: they pin the grading rules the release gate
+      # depends on. Stdlib-only and seconds to run; no instance, no network.
+      #
+      # These existed unrun for weeks -- no CI step, no justfile recipe, no shell caller --
+      # which is how a #437 grading defect was reported fixed while a sibling site kept it.
+      # The tests that would have caught it were never executed. Added here as well as to
+      # `just soak-guards` so the local recipe does not become stronger than CI.
+      - name: Soak-harness grading guards
+        run: |
+          for f in scripts/test_soak_*.py; do
+            echo "--- $f"
+            python3 "$f"
+          done
+
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

@@ -11,7 +11,7 @@ default:
     @just --list
 
 # Replicates the GitHub Actions CI workflow (sequential; jobs run in parallel on CI).
-ci-test: lint test smoke fuzz-ci soak-fuzz architecture build-ci security
+ci-test: lint test smoke fuzz-ci soak-fuzz soak-guards architecture build-ci security
 
 # Back-compat alias for the shorter historical recipe name.
 ci: ci-test
@@ -74,6 +74,22 @@ parity-audit:
 # Soak + longer fuzz window; matches `soak-fuzz` job env in ci.yml
 soak-fuzz:
     SOAK_ROUNDS=2 FUZZ_SECONDS=20 bash scripts/run-soak-fuzz.sh
+
+# Guard scripts for the soak HARNESS itself: they pin the grading rules the release gate
+# depends on (proof-status accounting, framework-authored turns, the chat-host and
+# baseline-primary preflights). They run in seconds and need no instance.
+#
+# These existed for weeks and NOTHING invoked them -- not CI, not the justfile, not a shell
+# script. That is why a #437 defect could be reported fixed while a sibling site kept it:
+# the tests that would have caught it were never executed. A guard nothing runs is the
+# defect class this repo already tracks, applied to its own test suite.
+soak-guards:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for f in scripts/test_soak_*.py; do
+        printf '  %-52s ' "$(basename "$f")"
+        uv run python "$f" > /tmp/soak-guard.log 2>&1 && echo ok || { echo FAIL; cat /tmp/soak-guard.log; exit 1; }
+    done
 
 # Full release behavioral-soak suite: serialized, DeepSeek-routed, gate-on-resolution,
 # unified scorecard. Local-only (needs Ollama + the dev/test instance). The release gate.

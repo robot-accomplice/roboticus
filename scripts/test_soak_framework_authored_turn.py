@@ -163,3 +163,36 @@ check("a non-streamed refusal still quotes content", "the model is taking too lo
 check("a non-streamed refusal still names `content`", "`content`" in detail)
 
 print("\nstreamed-refusal detail covered")
+
+# --- THE CLASS, not the site ---
+#
+# This defect has now been found four times, in four disguises, and each earlier fix was
+# applied at the one site in front of the author:
+#   "not_scored"  dropped the row out of the DENOMINATOR      (classify_proof_result)
+#   "mixed"       credited it to the NUMERATOR                (classify_proof_result)
+#   "failed"      dropped it out of the denominator again     (route-isolation error row)
+#   "mixed"       credited it to the numerator again          (error_row_for_scenario, the
+#                 path a soak TIMEOUT actually takes -- it survived the fix above, and a
+#                 release-readiness review caught it)
+#
+# A turn that produced no model output proved nothing, wherever that is decided. So this
+# asserts over EVERY writer in the file rather than over the one most recently repaired.
+import re
+
+check("the unproven status is inside the denominator and outside the numerator",
+      mod.PROOF_STATUS_UNPROVEN == "missing")
+
+# Pin the aggregator's two sets: the constant above is only correct relative to them, so a
+# change to either without a change here must fail loudly.
+check("the denominator admits exactly met/missing/mixed",
+      'proof_status in {"met", "missing", "mixed"}' in src)
+check("the numerator credits exactly met/mixed",
+      'proof_status in {"met", "mixed"}' in src)
+
+writers = [w.strip() for w in re.findall(r'"proof_status":\s*([^,\n]+)', src)]
+check("every proof_status writer was found", len(writers) >= 3)
+for w in writers:
+    check(f"proof_status writer {w} is the shared constant or the classifier's own result",
+          w in {"PROOF_STATUS_UNPROVEN", "proof_status"})
+
+print("\nproof-status class guard covered")
