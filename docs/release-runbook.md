@@ -145,16 +145,9 @@ Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silentl
 (no command: a human runs this)
 ```
 
-NO-GO blocks the soak. Runs on the FROZEN branch, before the soak, so a soak cycle is never spent proving a known-broken change.
+NO-GO blocks the soak. Runs on the FROZEN branch, ideally before the soak, so a soak cycle is never spent proving a known-broken change.
 
-### `slop-sweep` — slop sweep, /slop-ferret (frozen branch)
-***OPERATOR ONLY***
-
-```
-(no command: a human runs this)
-```
-
-`disable-model-invocation: true` — an agent CANNOT run this; the maintainer must. Classes and severities live in the skill's lexicon, which is the single authority; they are deliberately not restated here.
+IT NEEDS NO HOST. It is an adversarial READ of the frozen tree: no ports, no instance, no model server. So if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a cost optimisation, not an invariant, and killing a running soak spends exactly the cycle the rule exists to protect. Done once, 2026-08-01: the kill also orphaned the daemon and its two llama-server sidecars, which respawned until the supervisor chain itself was killed.
 
 ## Phase `soak`
 

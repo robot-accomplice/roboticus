@@ -116,13 +116,25 @@ GATES = [
     # ---- pre-soak: ordered, and two are the operator's ----------------------------------
     dict(id="premortem", phase="pre-soak", title="ABORT premortem (frozen branch)",
          cmd=None, ci=False, needs=["operator"],
-         note="NO-GO blocks the soak. Runs on the FROZEN branch, before the soak, so a soak "
-              "cycle is never spent proving a known-broken change."),
-    dict(id="slop-sweep", phase="pre-soak", title="slop sweep, /slop-ferret (frozen branch)",
-         cmd=None, ci=False, needs=["operator"],
-         note="`disable-model-invocation: true` — an agent CANNOT run this; the maintainer "
-              "must. Classes and severities live in the skill's lexicon, which is the single "
-              "authority; they are deliberately not restated here."),
+         note="NO-GO blocks the soak. Runs on the FROZEN branch, ideally before the soak, so a "
+              "soak cycle is never spent proving a known-broken change.\n\n"
+              "IT NEEDS NO HOST. It is an adversarial READ of the frozen tree: no ports, no "
+              "instance, no model server. So if a soak is ALREADY RUNNING, run this "
+              "CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a "
+              "cost optimisation, not an invariant, and killing a running soak spends exactly "
+              "the cycle the rule exists to protect. Done once, 2026-08-01: the kill also "
+              "orphaned the daemon and its two llama-server sidecars, which respawned until "
+              "the supervisor chain itself was killed."),
+    # slop-sweep was HERE and is dropped from the v1.7.0 chain (operator decision,
+    # 2026-08-01): the /slop-ferret skill is being replaced by a separate application, and a
+    # gate must not block a release on a tool we are not using. The sweep DID run for v1.7.0
+    # at bd8afdd6 -- verdict INCOMPLETE, two findings, both fixed -- so this release is not
+    # unswept, it is un-gated. Restore a gate here when the replacement exists.
+    #
+    # NOTE the standing rule `pre-release-slop-audit` in docs/architext/data/rules.json still
+    # mandates the sweep. That is deliberate and left for the maintainer: it is a protected
+    # rule, and dropping a standing rule is a bigger decision than dropping it from one
+    # release's chain. Flagged rather than silently reconciled.
 
     # ---- soak: owns the machine for ~4h -------------------------------------------------
     dict(id="soak", phase="soak", title="release behavioral soak suite (11 stages, ~4h)",
