@@ -278,7 +278,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 1. **Authority** - risk level vs sender authority (Creator/SelfGenerated/Peer/External)
 2. **CommandSafety** - blocks Forbidden risk tools unconditionally
-3. **Financial** - amount thresholds + drain/withdraw_all detection
+3. **Financial** - numeric amount thresholds
 4. **PathProtection** - workspace-only enforcement, protected paths, traversal detection
 5. **RateLimit** - per-tool sliding window (30/min default)
 6. **Validation** - argument size (100KB), shell injection patterns
