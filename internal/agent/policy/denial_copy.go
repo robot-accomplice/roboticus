@@ -43,7 +43,7 @@ func toolPolicyRulePriority(rule string) int {
 		return 1
 	case "command_safety":
 		return 2
-	case "financial", "financial_drain":
+	case "financial":
 		return 3
 	case "path_protection":
 		return 4

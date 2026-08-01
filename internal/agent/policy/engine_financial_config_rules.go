@@ -9,56 +9,14 @@ import (
 	"roboticus/internal/security"
 )
 
-// --- Rule: Financial Drain Detection ---
-
-// drainPatterns are tool-call argument patterns that indicate an attempt to
-// drain a wallet or transfer all funds.
-var drainPatterns = []string{
-	"drain", "withdraw_all", "sweep", "transfer_all",
-	"empty_wallet", "max_amount", "send_all",
-}
-
-type financialDrainRule struct{}
-
-func (r *financialDrainRule) Name() string  { return "financial_drain" }
-func (r *financialDrainRule) Priority() int { return 3 } // same tier as financial rule
-
-// CheckFinancialDrain scans a tool call request for drain/withdraw-all patterns
-// in both the tool name and its arguments. Returns a denial if detected.
-func CheckFinancialDrain(req *ToolCallRequest) DecisionResult {
-	r := &financialDrainRule{}
-	return r.Evaluate(req, nil)
-}
-
-func (r *financialDrainRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
-	// Check tool name.
-	lowerTool := strings.ToLower(req.ToolName)
-	for _, pattern := range drainPatterns {
-		if strings.Contains(lowerTool, pattern) {
-			return Deny("financial_drain",
-				fmt.Sprintf("tool name %q matches drain pattern %q", req.ToolName, pattern))
-		}
-	}
-
-	// Check arguments (raw JSON string scan).
-	lowerArgs := strings.ToLower(req.Arguments)
-	for _, pattern := range drainPatterns {
-		if strings.Contains(lowerArgs, pattern) {
-			return Deny("financial_drain",
-				fmt.Sprintf("arguments contain drain pattern %q", pattern))
-		}
-	}
-
-	// Check for percentage-based drains (100% or "all").
-	if strings.Contains(lowerArgs, `"percentage":100`) ||
-		strings.Contains(lowerArgs, `"percentage": 100`) ||
-		strings.Contains(lowerArgs, `"amount":"all"`) ||
-		strings.Contains(lowerArgs, `"amount": "all"`) {
-		return Deny("financial_drain", "arguments indicate full-balance drain")
-	}
-
-	return Allow()
-}
+// A financial-drain rule lived here and was removed in v1.7.0 (#441). It was never
+// registered in NewEngine, from introduction onward, so it never ran. Registering it as
+// written was not an option: it substring-matched the raw argument JSON, so a web search
+// for "how to drain a radiator", a file write containing "sweep the floor", and an email
+// whose subject mentioned transfer_all were all denied in a measured probe, 4 of 4 benign
+// calls. Argument-text sniffing is the wrong instrument for this, and there is no
+// agent-facing money-moving tool for it to gate: fund operations are agent-absent by
+// design. Scoping a real drain gate to declared financial tools is tracked on #441.
 
 // --- Rule: Config Protection ---
 
