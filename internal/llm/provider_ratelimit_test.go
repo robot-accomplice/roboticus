@@ -268,3 +268,50 @@ func TestChatHostBackendIsGPUAccelerated_CoversEveryPublishedGPUBackend(t *testi
 		}
 	}
 }
+
+// The balance memo must be keyed by PROVIDER. A single sync.Once memoized the first answer
+// and applied it to whatever provider the observation later named, and Record renames the
+// provider on every subsequent FAILING response. So a fallback deepseek -> moonshot carried
+// deepseek's "out of credit" onto moonshot, and because CauseFundingExhausted outranks
+// CauseAuthentication in the precedence list, a funded provider with an auth fault was
+// recorded as out of funds -- and the operator would be sent to top up the wrong account.
+func TestObservationWithAttribution_BalanceMemoIsKeyedByProvider(t *testing.T) {
+	c := NewRateLimitCollector()
+
+	var asked []string
+	probe := func(_ context.Context, provider string) *bool {
+		asked = append(asked, provider)
+		exhausted := provider == "deepseek" // only deepseek is actually out of credit
+		return &exhausted
+	}
+
+	// The turn starts on deepseek, which returns 402 (payment required).
+	c.Record("deepseek", &http.Response{StatusCode: http.StatusPaymentRequired, Header: http.Header{}})
+	first := c.ObservationWithAttribution(context.Background(), probe)
+	if first == nil || first.Provider != "deepseek" {
+		t.Fatalf("first observation should name deepseek; got %+v", first)
+	}
+	if first.BalanceExhausted == nil || !*first.BalanceExhausted {
+		t.Fatalf("deepseek is out of credit; got %v", first.BalanceExhausted)
+	}
+
+	// It falls back to moonshot, which fails on AUTH, not funding.
+	c.Record("moonshot", &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}})
+	second := c.ObservationWithAttribution(context.Background(), probe)
+	if second == nil || second.Provider != "moonshot" {
+		t.Fatalf("second observation should name moonshot; got %+v", second)
+	}
+	if second.BalanceExhausted == nil || *second.BalanceExhausted {
+		t.Fatalf("moonshot is FUNDED: its balance must be probed rather than inherited from "+
+			"deepseek; got %v (probes asked: %v)", second.BalanceExhausted, asked)
+	}
+	// NOT asserted here, and deliberately: second.PrimaryCause is still CauseFundingExhausted,
+	// because Statuses is turn-wide while Provider is singular, so deepseek's 402 attaches to a
+	// record naming moonshot. That is a separate data-shape defect, filed as #445, and it is a
+	// different bug from this one -- fixing the memo is what made it visible, by making
+	// balance_exhausted correct while primary_cause stayed wrong. Asserting it here would fail
+	// for a reason this test does not own; deleting the observation would lose it.
+	if len(asked) != 2 || asked[0] != "deepseek" || asked[1] != "moonshot" {
+		t.Errorf("each provider must be probed once; asked=%v", asked)
+	}
+}

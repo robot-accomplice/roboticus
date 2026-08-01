@@ -108,15 +108,45 @@ func newObservation() *ProviderRateLimitObservation {
 type RateLimitCollector struct {
 	mu  sync.Mutex
 	obs *ProviderRateLimitObservation
-	// balanceOnce memoizes the balance probe. The turn's diagnostics are flushed MANY
-	// times (every stage that records an event writes them), so an unmemoized probe
+	// balances memoizes the balance probe PER PROVIDER. The turn's diagnostics are flushed
+	// MANY times (every stage that records an event writes them), so an unmemoized probe
 	// would fire a network call per flush instead of once per turn.
-	balanceOnce sync.Once
-	balance     *bool
+	//
+	// Keyed by provider, because a single sync.Once was not: Record renames o.Provider on
+	// every later FAILING response, so on a fallback A -> B the memo taken for A was applied
+	// to the record once it named B. CauseFundingExhausted outranks CauseAuthentication, so a
+	// funded provider with an auth fault was recorded as out of credit. That is the same
+	// wrong-attribution defect the provider-naming fix removed, one layer down.
+	balances map[string]*bool
 }
 
 func NewRateLimitCollector() *RateLimitCollector {
-	return &RateLimitCollector{obs: newObservation()}
+	return &RateLimitCollector{obs: newObservation(), balances: map[string]*bool{}}
+}
+
+// memoizedBalance probes a provider's balance at most once per turn PER PROVIDER, so a
+// fallback never inherits the balance of the provider it fell back from. The probe runs
+// outside the lock: it is a network call, and holding the collector mutex across it would
+// block every concurrent Record for the probe's whole duration.
+func (c *RateLimitCollector) memoizedBalance(ctx context.Context, provider string, probe func(context.Context, string) *bool) *bool {
+	c.mu.Lock()
+	if known, seen := c.balances[provider]; seen {
+		c.mu.Unlock()
+		return known
+	}
+	c.mu.Unlock()
+
+	result := probe(ctx, provider)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A concurrent flush may have probed the same provider first; keep the first answer so
+	// the record cannot change under a reader that already saw it.
+	if known, seen := c.balances[provider]; seen {
+		return known
+	}
+	c.balances[provider] = result
+	return result
 }
 
 // ObservationWithAttribution returns the turn's observation with the failure cause
@@ -133,8 +163,7 @@ func (c *RateLimitCollector) ObservationWithAttribution(ctx context.Context, pro
 		return nil
 	}
 	if len(obs.Statuses) > 0 && probeBalance != nil && obs.Provider != "" {
-		c.balanceOnce.Do(func() { c.balance = probeBalance(ctx, obs.Provider) })
-		obs.BalanceExhausted = c.balance
+		obs.BalanceExhausted = c.memoizedBalance(ctx, obs.Provider, probeBalance)
 	}
 	obs.PrimaryCause, obs.Causes = AttributeProviderFailure(obs, obs.BalanceExhausted)
 	return obs
