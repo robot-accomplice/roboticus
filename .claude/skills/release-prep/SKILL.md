@@ -52,6 +52,6 @@ Then: **Verdict — CORE GATES GREEN** (gates 1–9 pass; remind the maintainer 
 
 ## Not covered here: the slop audit
 
-Gate 12 is the mechanical HALF of the slop audit. It cannot see a feature nothing calls, a test that cannot go red, or a comment claiming a guarantee the code does not provide — all of which this project has shipped through a fully green gate run. The `slop-audit` skill is the separate, mandatory pre-release read that covers them, and it runs on the frozen branch BEFORE the soak. A green run here is not a substitute for it; say so in the verdict if the slop audit has not been run.
+Gate 12 is the mechanical HALF of the slop audit. It cannot see a feature nothing calls, a test that cannot go red, or a comment claiming a guarantee the code does not provide — all of which this project has shipped through a fully green gate run. The global `/slop-ferret` skill is the separate, mandatory pre-release read that covers them (operator-invoked; an agent cannot run it), and it runs on the frozen branch BEFORE the soak. A green run here is not a substitute for it; say so in the verdict if the slop audit has not been run.
 
 This skill verifies; it does not fix, commit, tag, or push. Releases follow the project's gitflow (cut after the audit passes), so leave the actual release ceremony to the maintainer.

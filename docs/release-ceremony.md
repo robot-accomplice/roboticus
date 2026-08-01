@@ -110,12 +110,13 @@ Before tagging:
 
 The release candidate must pass:
 
-- the **slop audit** (`slop-audit` skill) against `<last-release-tag>..HEAD`, run on the
+- the **slop sweep** (the global `/slop-ferret` skill, operator-invoked) against `<last-release-tag>..HEAD`, run on the
   frozen branch before the soak. It is a blocking gate because the defects it finds
   ship as capability: a feature nothing calls, a test that cannot go red, a comment
   claiming a guarantee the code does not provide, a guard whose condition is
   unreachable. Every example in that skill is a real defect this project shipped.
-  Classes 1–4 block the release; classes 5–7 are fix-now-or-file with a stated reason.
+  Each class carries its own severity in that skill's lexicon (`~/.claude/skills/slop-ferret/references/ai-slop-lexicon.md`),
+  which is the single authority; this file deliberately does not restate it.
   The mechanical half (`go test . -run TestSlopAudit`) is part of the normal suite and
   covers unfinished-work markers and assertion-free tests only — it does not stand in
   for the read.
