@@ -72,6 +72,27 @@ func (g *TurnGroup) Add(p *os.Process) {
 	g.mu.Unlock()
 }
 
+// Registered reports how many processes are currently in the group.
+//
+// It exists because registration cannot otherwise be observed without a DATA RACE. exec's Start
+// writes cmd.Process on the goroutine running the command, so a second goroutine polling
+// cmd.Process to learn "has it started yet" races that write. A test did exactly that and CI's
+// `go test -race` caught it while a plain `go test ./...` stayed green for the life of the test,
+// which is why it survived: the local gate was weaker than CI.
+//
+// Reading the group instead is both race-free (under the same mutex Add takes) and the truer
+// question. What callers actually want to know is whether RunInTurn REGISTERED the child, not
+// whether exec assigned a pid; those are different instants and only the first one matters to a
+// reap.
+func (g *TurnGroup) Registered() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.procs)
+}
+
 // Remove drops a process whose command has already been waited on, so a later Reap cannot signal it.
 //
 // This is not bookkeeping tidiness. Waiting on a command reaps the child and RELEASES ITS PID back to

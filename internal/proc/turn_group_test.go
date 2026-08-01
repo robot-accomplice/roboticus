@@ -89,7 +89,7 @@ func TestRunInTurn_RegistersTheChildWithTheTurn(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- proc.RunInTurn(ctx, cmd) }()
 
-	waitForStart(t, cmd)
+	waitForRegistered(t, g)
 	if _, err := g.Reap(); err != nil {
 		t.Fatalf("Reap: %v", err)
 	}
@@ -239,17 +239,27 @@ func startSleeperInGroup(t *testing.T, g *proc.TurnGroup) *exec.Cmd {
 	return cmd
 }
 
-// waitForStart polls until the command has a started process, so a test never reads cmd.Process
-// before RunInTurn's Start returned.
-func waitForStart(t *testing.T, cmd *exec.Cmd) {
+// waitForRegistered blocks until RunInTurn has registered its child with the group.
+//
+// It used to poll cmd.Process, and its comment claimed that stopped a test reading cmd.Process
+// before Start returned. It was the racy read: exec's Start writes that field on the goroutine
+// running the command, so polling it from the test goroutine IS the data race, and `go test -race`
+// (what ci.yml and `just test` run) failed on it. A plain `go test ./...` never saw it.
+//
+// Registration is also the condition the test actually depends on: it reaps through the group next,
+// and a pid that exec has assigned but RunInTurn has not yet registered is invisible to a reap.
+func waitForRegistered(t *testing.T, g *proc.TurnGroup) {
 	t.Helper()
-	deadline := time.Now().Add(exitDeadline)
-	for time.Now().Before(deadline) {
-		if cmd.Process != nil {
-			return
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(exitDeadline)
+	for g.Registered() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("RunInTurn never registered the child with the turn group")
+		case <-tick.C:
 		}
 	}
-	t.Fatal("the command never started")
 }
 
 // requireExits asserts the process actually died. It waits rather than polling IsAlive: the helper
