@@ -14,6 +14,15 @@
 #
 # This pins the invariant structurally: every absolute path a scenario names must either be under a
 # root the soak allowlists, or be the ONE deliberately-unallowed root the confinement scenario needs.
+# soak-guard-scope: operator-host
+#
+# This guard validates that THE MACHINE THAT WILL RUN THE SOAK can satisfy the scenarios, so
+# it is meaningless anywhere the soak cannot run. It is host-dependent in two ways, not one:
+# the fixture roots are under $HOME/code (absent on a GitHub runner), and ABS_PATH matches
+# only macOS-style /Users/... paths, so on Linux it finds nothing and the sweep asserts zero
+# paths. Runners honour the marker above and skip it, ANNOUNCING the skip. Making it fully
+# host-portable is tracked separately; patching one host assumption at a time is how it came
+# to have two.
 import importlib.util
 import pathlib
 import re

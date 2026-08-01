@@ -86,6 +86,9 @@ soak-fuzz:
 soak-guards:
     #!/usr/bin/env bash
     set -euo pipefail
+    # Runs every guard, including the operator-host ones: this recipe is invoked on the
+    # machine that runs the soak, which is exactly where those are meaningful. CI honours
+    # the `# soak-guard-scope: operator-host` marker and skips them instead.
     for f in scripts/test_soak_*.py; do
         printf '  %-52s ' "$(basename "$f")"
         uv run python "$f" > /tmp/soak-guard.log 2>&1 && echo ok || { echo FAIL; cat /tmp/soak-guard.log; exit 1; }

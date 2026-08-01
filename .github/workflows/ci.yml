@@ -253,9 +253,19 @@ jobs:
       # which is how a #437 grading defect was reported fixed while a sibling site kept it.
       # The tests that would have caught it were never executed. Added here as well as to
       # `just soak-guards` so the local recipe does not become stronger than CI.
+      # A guard marked `# soak-guard-scope: operator-host` validates the machine that will RUN
+      # the soak (fixture roots under $HOME/code, macOS-style /Users paths) and is meaningless
+      # here, where the checkout is /home/runner/work/... — it fails, and takes every job that
+      # needs `lint` with it. Skips are ANNOUNCED, and the marker lives in the guard rather than
+      # in a list here, so a new host-dependent guard declares itself instead of relying on
+      # someone remembering to edit this file. `just soak-guards` runs all of them locally.
       - name: Soak-harness grading guards
         run: |
           for f in scripts/test_soak_*.py; do
+            if grep -q '^# soak-guard-scope: operator-host' "$f"; then
+              echo "--- $f  SKIPPED (operator-host scope: validates the soak machine itself)"
+              continue
+            fi
             echo "--- $f"
             python3 "$f"
           done
