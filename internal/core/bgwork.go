@@ -101,7 +101,7 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	case w.queue <- backgroundTask{name: name, fn: fn}:
 	case <-w.ctx.Done():
 		w.wg.Done()
-		log.Warn().Str("task", name).Msg("background task DROPPED before enqueue — the worker is shut down; if this names an inbound message it was already taken off the wire and is now lost")
+		log.Warn().Str("task", name).Msg("background task DROPPED before enqueue: the worker is shut down. If this names an inbound message, it was already taken off the wire and is now lost.")
 	default:
 		w.wg.Done()
 		log.Warn().Str("task", name).Msg("background worker queue full, dropping task")
@@ -129,7 +129,7 @@ func (w *BackgroundWorker) run(task backgroundTask) {
 	}()
 	select {
 	case <-w.ctx.Done():
-		log.Warn().Str("task", task.name).Msg("background task DROPPED before execution — queued work discarded at shutdown")
+		log.Warn().Str("task", task.name).Msg("background task DROPPED before execution: queued work discarded at shutdown.")
 		return
 	default:
 	}
