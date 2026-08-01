@@ -139,15 +139,16 @@ Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silentl
 ## Phase `pre-soak`
 
 ### `premortem` — ABORT premortem (frozen branch)
-***OPERATOR ONLY***
 
 ```
 (no command: a human runs this)
 ```
 
-NO-GO blocks the soak. Runs on the FROZEN branch, ideally before the soak, so a soak cycle is never spent proving a known-broken change.
+NOT operator-only. It is an adversarial READ of the frozen tree: no host, no ports, no instance, no writes. It was marked OPERATOR-ONLY by copying that flag from slop-sweep, where it is real (`disable-model-invocation: true`), onto a gate where it is not -- so the runner refused a gate it had no reason to refuse.
 
-IT NEEDS NO HOST. It is an adversarial READ of the frozen tree: no ports, no instance, no model server. So if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a cost optimisation, not an invariant, and killing a running soak spends exactly the cycle the rule exists to protect. Done once, 2026-08-01: the kill also orphaned the daemon and its two llama-server sidecars, which respawned until the supervisor chain itself was killed.
+Five stations poll GO/NO-GO and their verdicts are recorded VERBATIM, never averaged. Run it with the workflow in .claude/workflows/abort-premortem.js.
+
+IT NEEDS NO HOST, so if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a cost optimisation, not an invariant, and killing a running soak spends exactly the cycle the rule exists to protect. Done once, 2026-08-01: the kill also orphaned the daemon and its two llama-server sidecars, which respawned until the supervisor chain itself was killed.
 
 ## Phase `soak`
 

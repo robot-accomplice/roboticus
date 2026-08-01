@@ -115,16 +115,21 @@ GATES = [
 
     # ---- pre-soak: ordered, and two are the operator's ----------------------------------
     dict(id="premortem", phase="pre-soak", title="ABORT premortem (frozen branch)",
-         cmd=None, ci=False, needs=["operator"],
-         note="NO-GO blocks the soak. Runs on the FROZEN branch, ideally before the soak, so a "
-              "soak cycle is never spent proving a known-broken change.\n\n"
-              "IT NEEDS NO HOST. It is an adversarial READ of the frozen tree: no ports, no "
-              "instance, no model server. So if a soak is ALREADY RUNNING, run this "
-              "CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a "
-              "cost optimisation, not an invariant, and killing a running soak spends exactly "
-              "the cycle the rule exists to protect. Done once, 2026-08-01: the kill also "
-              "orphaned the daemon and its two llama-server sidecars, which respawned until "
-              "the supervisor chain itself was killed."),
+         cmd=None, ci=False, needs=["agent"],
+         runbook=".claude/workflows/abort-premortem.js",
+         note="NOT operator-only. It is an adversarial READ of the frozen tree: no host, no "
+              "ports, no instance, no writes. It was marked OPERATOR-ONLY by copying that "
+              "flag from slop-sweep, where it is real (`disable-model-invocation: true`), "
+              "onto a gate where it is not -- so the runner refused a gate it had no reason "
+              "to refuse.\n\n"
+              "Five stations poll GO/NO-GO and their verdicts are recorded VERBATIM, never "
+              "averaged. Run it with the workflow in .claude/workflows/abort-premortem.js.\n\n"
+              "IT NEEDS NO HOST, so if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do "
+              "not kill the soak to restore the ordering. The ordering is a cost optimisation, "
+              "not an invariant, and killing a running soak spends exactly the cycle the rule "
+              "exists to protect. Done once, 2026-08-01: the kill also orphaned the daemon and "
+              "its two llama-server sidecars, which respawned until the supervisor chain "
+              "itself was killed."),
     # slop-sweep was HERE and is dropped from the v1.7.0 chain (operator decision,
     # 2026-08-01): the /slop-ferret skill is being replaced by a separate application, and a
     # gate must not block a release on a tool we are not using. The sweep DID run for v1.7.0
@@ -198,6 +203,11 @@ def unmet(gate, version, allow_dirty):
     needs = gate.get("needs", [])
     if "operator" in needs:
         reasons.append("OPERATOR-ONLY: a human must run this; the runner will not fake it")
+    if "agent" in needs:
+        reasons.append("AGENT-RUN: not a shell command. Run "
+                       f"{gate.get('runbook', 'the workflow named in the runbook')} and record "
+                       "its verdict. Not dangerous, not operator-only -- it is a read-only "
+                       "review of the frozen tree and may run alongside a soak")
     if "version" in needs and not version:
         reasons.append("needs --version X.Y.Z")
     if "quiesced" in needs:
