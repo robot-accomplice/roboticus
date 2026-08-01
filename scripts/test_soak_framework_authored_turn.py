@@ -139,3 +139,27 @@ check("the stream marker is keyed off the terminal error event",
       'if terminal_type == "error":' in src)
 
 print("\nfollow-on review findings covered")
+
+# On the STREAM path `content` is empty: agent_stream.go returns on a terminal `error`
+# before any chunk is written, so the framework's prose lives in that event's `error` field.
+# The refusal detail asserted "`content` is a framework failure notice" and then quoted
+# nothing, so the RCA property this guard exists for -- the failure quotes the framework text
+# so no second lookup is needed -- silently did not hold for streamed scenarios.
+stream_resp = {
+    "content_origin": mod.FRAMEWORK_CONTENT_ORIGIN,
+    "_stream_events": [{"type": "chunk", "delta": ""}, {"type": "error", "error": "no healthy model route"}],
+}
+ok, detail = mod.check_turn_produced_model_output(stream_resp, "")
+check("a streamed refusal still fails the turn", ok is False)
+check("a streamed refusal quotes the framework text from the terminal error event",
+      "no healthy model route" in detail)
+check("a streamed refusal does not claim the text is in `content`",
+      "`content`" not in detail)
+
+# The non-streamed path must keep quoting content, and keep naming it.
+body_resp = {"content_origin": mod.FRAMEWORK_CONTENT_ORIGIN}
+ok, detail = mod.check_turn_produced_model_output(body_resp, "the model is taking too long")
+check("a non-streamed refusal still quotes content", "the model is taking too long" in detail)
+check("a non-streamed refusal still names `content`", "`content`" in detail)
+
+print("\nstreamed-refusal detail covered")

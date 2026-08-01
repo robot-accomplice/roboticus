@@ -3222,11 +3222,38 @@ def check_turn_produced_model_output(resp: Dict[str, object], content: str) -> T
     """
     if not response_is_framework_authored(resp):
         return True, "turn produced model output"
-    return False, (
-        "turn did not complete: `content` is a framework failure notice, not model output, "
-        "so no content assertion about this turn is meaningful. Framework text: "
-        + " ".join(content.split())[:160]
+    field, text = framework_authored_text(resp, content)
+    detail = (
+        f"turn did not complete: {field} is a framework failure notice, not model output, "
+        "so no content assertion about this turn is meaningful."
     )
+    if text:
+        detail += " Framework text: " + text[:160]
+    return False, detail
+
+
+def framework_authored_text(resp: Dict[str, object], content: str) -> Tuple[str, str]:
+    """Return (field_name, prose) for the framework text on a refused turn.
+
+    The body path writes the notice into `content`. The STREAM path cannot: agent_stream.go
+    returns on a terminal `error` event before any chunk is written, so `content` is empty
+    and the prose lives in that event's `error` field. The refusal detail named `content`
+    unconditionally and then quoted nothing, which broke the property the guard exists for --
+    that the failure carries its own cause so RCA needs no second lookup -- for exactly the
+    streamed scenarios the guard had just been extended to cover.
+    """
+    text = " ".join(content.split())
+    if text:
+        return "`content`", text
+    events = resp.get("_stream_events")
+    if isinstance(events, list):
+        for event in reversed(events):
+            if not isinstance(event, dict) or str(event.get("type") or "") != "error":
+                continue
+            prose = " ".join(str(event.get("error") or "").split())
+            if prose:
+                return "the terminal `error` event", prose
+    return "this turn", ""
 
 
 def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
