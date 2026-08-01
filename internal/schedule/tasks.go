@@ -3,7 +3,6 @@ package schedule
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -424,40 +423,11 @@ func (t *MaintenanceLoopTask) shouldRunBackup() bool {
 }
 
 // ---------------------------------------------------------------------------
-// MetricSnapshotTask — periodic metric snapshot for observability.
+// A MetricSnapshotTask lived here and was removed in v1.7.0 (#442). It was never
+// constructed, while its three siblings above are all wired in
+// internal/daemon/daemon_heartbeats.go, and wiring it would have produced a
+// write-only table: nothing calls MetricsRepository.LatestSnapshot, so the rows
+// had no reader. If periodic metric telemetry is wanted, the task and a consumer
+// belong in the same change. The metric_snapshots table and its retention rules
+// are left in place; dropping them is a schema migration, tracked on #442.
 // ---------------------------------------------------------------------------
-
-type MetricSnapshotTask struct {
-	Store DB
-}
-
-func (t *MetricSnapshotTask) Kind() HeartbeatTaskKind { return TaskMetricSnapshot }
-
-func (t *MetricSnapshotTask) Run(ctx context.Context, tctx *TickContext) TaskResult {
-	if t.Store == nil {
-		return TaskResult{Success: false, Message: "no store configured"}
-	}
-
-	payload, err := json.Marshal(map[string]any{
-		"timestamp":      tctx.Timestamp.Format(time.RFC3339),
-		"survival_tier":  tctx.SurvivalTier.String(),
-		"credit_balance": tctx.CreditBalance,
-		"usdc_balance":   tctx.USDCBalance,
-	})
-	if err != nil {
-		return TaskResult{Success: false, Message: fmt.Sprintf("marshal snapshot: %v", err)}
-	}
-
-	// Record a metric snapshot row for historical tracking.
-	_, err = t.Store.ExecContext(ctx,
-		`INSERT INTO metric_snapshots (id, metrics_json, alerts_json)
-		 VALUES (hex(randomblob(16)), ?, NULL)`,
-		string(payload))
-	if err != nil {
-		// Table may not exist yet; this is non-fatal.
-		log.Debug().Err(err).Msg("metric snapshot: insert skipped (table may not exist)")
-		return TaskResult{Success: true, Message: "snapshot skipped (no table)"}
-	}
-
-	return TaskResult{Success: true, Message: "snapshot recorded"}
-}

@@ -3,7 +3,6 @@ package schedule
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -84,41 +83,6 @@ func TestMemoryLoopTask_Run_UsesConsolidationFunc(t *testing.T) {
 	}
 	if result.Message != "indexed=1 deduped=2 promoted=3 pruned=4" {
 		t.Fatalf("message = %q", result.Message)
-	}
-}
-
-func TestMetricSnapshotTask_Run_WritesCurrentSchema(t *testing.T) {
-	store := &stubDB{}
-	task := &MetricSnapshotTask{Store: store}
-	tctx := &TickContext{
-		CreditBalance: 12.5,
-		USDCBalance:   42.75,
-		SurvivalTier:  core.SurvivalTierStable,
-		Timestamp:     time.Date(2026, 4, 17, 10, 30, 0, 0, time.UTC),
-	}
-
-	result := task.Run(context.Background(), tctx)
-	if !result.Success {
-		t.Fatalf("task should succeed: %+v", result)
-	}
-	if store.execQuery == "" {
-		t.Fatal("expected insert query to run")
-	}
-	if want := "INSERT INTO metric_snapshots (id, metrics_json, alerts_json)"; store.execQuery[:len(want)] != want {
-		t.Fatalf("query = %q", store.execQuery)
-	}
-	if len(store.execArgs) != 1 {
-		t.Fatalf("arg count = %d, want 1", len(store.execArgs))
-	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(store.execArgs[0].(string)), &payload); err != nil {
-		t.Fatalf("unmarshal payload: %v", err)
-	}
-	if payload["survival_tier"] != "stable" {
-		t.Fatalf("survival_tier = %v", payload["survival_tier"])
-	}
-	if payload["timestamp"] != "2026-04-17T10:30:00Z" {
-		t.Fatalf("timestamp = %v", payload["timestamp"])
 	}
 }
 
