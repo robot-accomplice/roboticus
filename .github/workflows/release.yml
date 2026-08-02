@@ -137,7 +137,7 @@ jobs:
           ver="${TAG_NAME#v}"; ver="${ver%-rc*}"
           detail="docs/architext/data/releases/v${ver//./-}.json"
           [ -f "$detail" ] || { echo "::error title=Missing Release Truth::${detail} not found for release v${ver}. Author the Release Truth detail before tagging." >&2; exit 1; }
-          open="$(jq -r '[.blockers[]? | select((.status // "open") | IN("verified-mitigated","resolved","closed","fixed") | not) | "\(.id) [\(.status // "open")]"] | join("; ")' "$detail")"
+          open="$(jq -r '[.blockers[]? | select((.status // "open") | IN("verified-mitigated","resolved","closed","fixed","complete","completed") | not) | "\(.id) [\(.status // "open")]"] | join("; ")' "$detail")"
           if [ -n "$open" ]; then
             echo "::error title=Open Release Truth blocker::release v${ver} has unresolved blocker(s): ${open}. Close them with recorded evidence (or record the justified pull) before tagging." >&2
             exit 1

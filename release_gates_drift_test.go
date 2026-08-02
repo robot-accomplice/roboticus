@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -73,5 +77,96 @@ func TestReleaseRunbookIsNotStale(t *testing.T) {
 	if strings.TrimSpace(string(after)) != "" {
 		t.Fatalf("docs/release-runbook.md is stale against the gate registry. "+
 			"Run `just gen-release-runbook` and commit.\n%s", after)
+	}
+}
+
+// TestReleaseGateClosedVocabulary pins the two implementations of "which blocker statuses count
+// as closed" to each other.
+//
+// There are two, and there has to be: release.yml enforces the gate in CI with jq, and
+// scripts/release_gates.py mirrors it so the same gate is runnable locally without a tag. They
+// were equal only by coincidence, nothing compared them, and both were equally wrong about the
+// data -- 13 blockers across v1.1.0 and v1.2.0 are written "complete", which neither set knew, so
+// both read them as OPEN. That never blocked a tag (the gate is scoped to the release being
+// tagged) which is exactly why it went unnoticed: a gate that is wrong in the safe direction
+// produces no symptom until the day it does.
+func TestReleaseGateClosedVocabulary(t *testing.T) {
+	yml, err := os.ReadFile(".github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("read release.yml: %v", err)
+	}
+	m := regexp.MustCompile(`IN\(((?:"[a-z-]+",?)+)\)`).FindSubmatch(yml)
+	if m == nil {
+		t.Fatal("could not find the blocker-status IN(...) list in release.yml: the gate was " +
+			"rewritten and this parity test now checks nothing, which is worse than no test")
+	}
+	fromYML := map[string]bool{}
+	for _, q := range regexp.MustCompile(`"([a-z-]+)"`).FindAllStringSubmatch(string(m[1]), -1) {
+		fromYML[q[1]] = true
+	}
+
+	py, err := os.ReadFile("scripts/release_gates.py")
+	if err != nil {
+		t.Fatalf("read release_gates.py: %v", err)
+	}
+	pm := regexp.MustCompile(`CLOSED = \{([^}]*)\}`).FindSubmatch(py)
+	if pm == nil {
+		t.Fatal("could not find CLOSED in release_gates.py")
+	}
+	fromPY := map[string]bool{}
+	for _, q := range regexp.MustCompile(`"([a-z-]+)"`).FindAllStringSubmatch(string(pm[1]), -1) {
+		fromPY[q[1]] = true
+	}
+
+	if len(fromYML) == 0 || len(fromPY) == 0 {
+		t.Fatalf("parsed an empty vocabulary (yml=%d py=%d); the test would pass vacuously",
+			len(fromYML), len(fromPY))
+	}
+	for s := range fromYML {
+		if !fromPY[s] {
+			t.Errorf("release.yml accepts blocker status %q but release_gates.py does not: the "+
+				"local gate would block a tag that CI would allow", s)
+		}
+	}
+	for s := range fromPY {
+		if !fromYML[s] {
+			t.Errorf("release_gates.py accepts blocker status %q but release.yml does not: the "+
+				"local gate would pass a release CI then rejects, which is the worse direction", s)
+		}
+	}
+
+	// The statuses actually written on blockers must all be understood by the gate. This is the
+	// half that matters: two implementations can agree perfectly and still both be wrong about
+	// the data, which is precisely what happened.
+	files, _ := filepath.Glob("docs/architext/data/releases/v*.json")
+	seen := map[string]string{}
+	for _, f := range files {
+		var doc struct {
+			Blockers []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"blockers"`
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if json.Unmarshal(b, &doc) != nil {
+			continue
+		}
+		for _, bl := range doc.Blockers {
+			st := bl.Status
+			if st == "" {
+				st = "open"
+			}
+			if !fromYML[st] && st != "open" {
+				seen[st] = filepath.Base(f) + ":" + bl.ID
+			}
+		}
+	}
+	for st, where := range seen {
+		t.Errorf("blocker status %q (%s) is in neither the closed vocabulary nor \"open\", so the "+
+			"gate silently treats it as open: a typo and a deliberate status are indistinguishable",
+			st, where)
 	}
 }
