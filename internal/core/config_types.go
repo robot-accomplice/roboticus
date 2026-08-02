@@ -323,7 +323,10 @@ type TreasuryConfig struct {
 	HourlyTransferLimit float64 `json:"hourly_transfer_limit" toml:"hourly_transfer_limit" mapstructure:"hourly_transfer_limit"`
 	// DailyTransferLimit is daily transfer limit.
 	DailyTransferLimit float64 `json:"daily_transfer_limit" toml:"daily_transfer_limit" mapstructure:"daily_transfer_limit"`
-	// DailyInferenceBudget is daily inference spend budget.
+	// DailyInferenceBudget is the intended daily LLM inference spend cap in USD. NOT
+	// CURRENTLY ENFORCED: the value is plumbed through to the treasury policy but no
+	// code checks it, so autonomous inference spend is bounded only by provider
+	// credit. Set it to record intent; do not rely on it as a control.
 	DailyInferenceBudget float64           `json:"daily_inference_budget" toml:"daily_inference_budget" mapstructure:"daily_inference_budget"`
 	RevenueSwap          RevenueSwapConfig `json:"revenue_swap" toml:"revenue_swap" mapstructure:"revenue_swap"`
 }

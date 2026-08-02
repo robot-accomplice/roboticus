@@ -248,41 +248,27 @@ func (p *Pipeline) persistDirectStageReply(ctx context.Context, pc *pipelineCont
 // caller should return (out, err) immediately. Extracted verbatim from Run
 // (~120-line function cap).
 func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*Outcome, error, bool) {
-	if out, err := p.stageSkillFirst(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageToolActionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemCountDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArtifactBlockedDestinationDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArtifactWriteDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemListingDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageMemoryIntakeDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {
-		return out, err, true
+	// ONE gate over every short-circuit stage. These reach persistence, the scheduler and the
+	// filesystem WITHOUT traversing the policy engine that governs the model's tool calls, so
+	// the authority rule is applied here against each stage's declared effect risk. See
+	// direct_stage_authority.go for why this is a table rather than a check inside the one
+	// stage a premortem happened to find.
+	for _, stage := range directStages() {
+		if !directStageAuthorized(pc.secClaim.Authority, stage.risk) {
+			// Skip rather than refuse: a stage that does not match its trigger returns
+			// (nil, nil) and the turn falls through to the model path, which then applies
+			// the SAME rule at loop_dispatch and produces a proper, explained denial. An
+			// unauthorized sender therefore gets the governed answer, not a second refusal
+			// vocabulary invented here.
+			log.Debug().
+				Str("stage", stage.name).
+				Str("authority", pc.secClaim.Authority.String()).
+				Msg("direct stage skipped: authority below the effect risk it performs")
+			continue
+		}
+		if out, err := stage.fn(p, ctx, pc); out != nil || err != nil {
+			return out, err, true
+		}
 	}
 	return nil, nil, false
 }

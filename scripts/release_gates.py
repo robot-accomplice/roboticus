@@ -159,7 +159,8 @@ GATES = [
     dict(id="soak-audit-heading", phase="tag", title="soak-suite audit refreshed to the version",
          cmd="grep -Fq 'v{version}' docs/testing/soak-suite-audit.md", ci=False, needs=["version"]),
     dict(id="release-truth-blockers", phase="tag", title="no open Release Truth blocker",
-         cmd="uv run python scripts/release_gates.py --check-blockers", ci=False,
+         cmd="uv run python scripts/release_gates.py --check-blockers --version {version}",
+         ci=False, needs=["version"],
          note="release.yml refuses to tag past an open blocker. That is the gate working; "
               "waiving one is an operator decision, not a paperwork fix."),
 ]
@@ -250,31 +251,67 @@ def run_gate(gate, version, report_dir, dry, allow_dirty):
                 exit=r.returncode, seconds=round(time.time() - t0, 1), cmd=cmd)
 
 
-def check_blockers():
-    """release.yml refuses to tag past an open Release Truth blocker. Mirrored here so it is
-    answerable BEFORE tag time rather than at it."""
+def check_blockers(version=None):
+    """Mirror release.yml's open-blocker gate. FAIL-CLOSED, like the thing it mirrors.
+
+    The first version of this could not fail. It read
+    `o.get("status") == "open" and "blocker" in json.dumps(o.get("kind","")).lower()` --
+    and blocker records carry no `kind` field at all (they are id/title/severity/status/detail),
+    nor does any `kind` value in any of the 41 release files contain "blocker". The predicate
+    was unsatisfiable on this schema, so the gate always printed "no open Release Truth
+    blockers" and returned 0. A gate that always passes, shipped inside the file written to
+    eliminate that class.
+
+    It was also fail-OPEN in shape: it asked "is this explicitly open?" where release.yml asks
+    "is this NOT explicitly closed?". Those differ on every status the closed-set does not
+    name -- `implementing`, `in-progress`, a typo, a missing field.
+
+    And it swallowed everything: a bare `except Exception: continue` meant an unparseable
+    Release Truth file produced the same reassuring sentence as a clean one. There was no
+    recorded state distinguishing "examined and found none" from "could not look".
+    """
     import glob
-    open_ = []
-    for f in glob.glob(str(REPO / "docs/architext/data/releases/*.json")):
+    CLOSED = {"verified-mitigated", "resolved", "closed", "fixed"}
+    # SCOPED to the release being tagged, exactly as release.yml is
+    # (detail="docs/architext/data/releases/v${ver//./-}.json"). Scanning every file instead
+    # reports blockers from long-shipped releases and turns a real signal into noise the
+    # reader learns to skip.
+    if not version:
+        print("gate: --version X.Y.Z is required; this mirrors release.yml, which scopes to "
+              "the release being tagged", file=sys.stderr)
+        return 2
+    want = REPO / f"docs/architext/data/releases/v{version.replace('.', '-')}.json"
+    if not want.is_file():
+        print(f"gate: Release Truth detail {want.name} not found for v{version}; author it "
+              f"before tagging", file=sys.stderr)
+        return 1
+    files = [str(want)]
+
+    open_, unreadable = [], []
+    for f in files:
         try:
             d = json.loads(pathlib.Path(f).read_text())
-        except Exception:
+        except Exception as exc:
+            # NOT swallowed. A file we cannot read is a blocker we cannot see.
+            unreadable.append(f"{pathlib.Path(f).name}: {exc}")
             continue
+        for b in d.get("blockers") or []:
+            if not isinstance(b, dict):
+                continue
+            status = str(b.get("status") or "open").strip().lower()
+            if status not in CLOSED:
+                open_.append(f"{b.get('id', '?')} [{status}] in {pathlib.Path(f).name}")
 
-        def walk(o):
-            if isinstance(o, dict):
-                if o.get("status") == "open" and "blocker" in json.dumps(o.get("kind", "")).lower():
-                    open_.append(o.get("id", "?"))
-                for v in o.values():
-                    walk(v)
-            elif isinstance(o, list):
-                for v in o:
-                    walk(v)
-        walk(d)
-    if open_:
-        print("open Release Truth blocker(s): " + ", ".join(sorted(set(open_))), file=sys.stderr)
+    if unreadable:
+        print("gate: Release Truth file(s) could not be parsed, so their blockers are UNKNOWN:\n  "
+              + "\n  ".join(unreadable), file=sys.stderr)
         return 1
-    print("no open Release Truth blockers")
+    if open_:
+        print("gate: open Release Truth blocker(s):\n  " + "\n  ".join(sorted(set(open_)))
+              + "\n\nrelease.yml refuses the tag on these. Close them with recorded evidence, "
+                "or record the justified pull.", file=sys.stderr)
+        return 1
+    print(f"no open Release Truth blockers ({len(files)} file(s) examined)")
     return 0
 
 
@@ -408,7 +445,7 @@ def main():
         return 2
 
     if a.check_blockers:
-        return check_blockers()
+        return check_blockers(a.version)
     if a.parity:
         return parity()
     if a.emit_runbook:

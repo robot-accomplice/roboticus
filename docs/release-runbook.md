@@ -187,9 +187,10 @@ grep -Fq 'v{version}' docs/testing/soak-suite-audit.md
 ```
 
 ### `release-truth-blockers` — no open Release Truth blocker
+*needs `--version`*
 
 ```
-uv run python scripts/release_gates.py --check-blockers
+uv run python scripts/release_gates.py --check-blockers --version {version}
 ```
 
 release.yml refuses to tag past an open blocker. That is the gate working; waiving one is an operator decision, not a paperwork fix.
