@@ -414,6 +414,11 @@ const maxLoopDurationFallback = 300 * time.Second
 // Run executes the ReAct loop until completion or context cancellation.
 // It returns the final assistant response content and any error.
 func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
+	// Install this run's spend-decision channel for every inference it makes. It goes on the
+	// context rather than the Service because the Service is process-wide and outlives the run,
+	// while "who can be asked" is a property of the run.
+	ctx = llm.WithSpendAuthorizer(ctx, &spendCeilingAuthorizer{loop: l, session: session})
+
 	loopDuration := l.config.MaxLoopDuration
 	if loopDuration == 0 {
 		loopDuration = maxLoopDurationFallback

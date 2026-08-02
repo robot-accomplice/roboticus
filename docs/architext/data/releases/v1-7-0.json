@@ -997,11 +997,11 @@
     ]
   },
   "counts": {
-    "features": 41,
+    "features": 42,
     "bugFixes": 42,
     "workstreams": 10,
     "blockers": 1,
-    "complete": 76,
+    "complete": 77,
     "inProgress": 0,
     "planned": 7,
     "stretch": 0
@@ -1880,6 +1880,17 @@
       "workstreamId": "realtime-ingestion",
       "dependsOn": [],
       "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the spec type moved into core rather than being mirrored there: WhisperSpec and IsConfigured now live beside the config, internal/voice keeps voice.WhisperSpec as a type alias so sidecar code is unchanged, and VoiceRuntimeConfig.WhisperSidecarSpec is the single config-to-spec conversion. The requirement is enumerated exactly once, as the [voice] keys an unconfigured spec is missing: IsConfigured is that list being empty, and the validator's remediation message is that same list plus the option of setting whisper_sidecar_enable = false."
+    },
+    {
+      "id": "daily-inference-budget-enforced",
+      "title": "Daily inference budget is enforced at the inference sink, and asks the operator in the instance",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "daily_inference_budget shipped as decoration: fully plumbed (config -> TreasuryConfig -> policy, default $50) and documented to operators as an enforced cap, including in the embedded pack the agent quotes back as source-backed fact, while wallet.CheckInferenceBudget had zero non-test callers and real autonomous spend was bounded only by provider credit. Found by the v1.7.0 ABORT premortem. Enforcement now sits at llm.Service, covering BOTH sinks (Complete and Stream; Stream is the interactive path and the larger spender), and is carried by all five NewService sites so no inference path in the process escapes it. On reaching the cap an ATTENDED run opens a core.SpendContinuationApprovalTool approval, states the actual figures to the operator and blocks on their decision for that turn; an UNATTENDED run (API session, cron, benchmark) has nobody to ask and stops. A spend total that cannot be read stops the turn rather than being read as zero spent, since a fail-open money guard is worse than none. In-process approval sentinels moved to a core.InProcessApprovalTools set with a set-based NOT IN, because the resume-sweep exclusion was a per-query literal that a second sentinel would have silently escaped."
     }
   ]
 }

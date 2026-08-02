@@ -112,18 +112,15 @@ func (p *TreasuryPolicy) CheckMinimumReserve(balance Money) error {
 
 // CheckInferenceBudget validates that daily LLM inference spend is within budget.
 //
-// NOT CALLED BY ANYTHING, and that is recorded here rather than left to be rediscovered.
-// The v1.7.0 ABORT premortem found it: the value is fully plumbed (config ->
-// TreasuryConfig -> policy, default $50) and was documented to operators as an enforced
-// "Daily inference spend budget", including in the embedded pack the agent quotes back as
-// source-backed fact. Autonomous LLM spend is in fact bounded only by provider credit.
+// This is the TREASURY's view of the cap, used when reasoning about wallet policy as a whole. It
+// is NOT the enforcement path: enforcement lives at llm.Service.checkInferenceBudget, where every
+// completion in the process passes through a single sink. Siting it there rather than here is
+// deliberate -- the treasury does not see inference calls, and a spend guard installed somewhere
+// the spending does not happen is the defect this whole change was fixing.
 //
-// It is kept rather than deleted because enforcing it is wanted, and the missing pieces are
-// a daily-spend query (no SUM over inference_costs by day exists) and a PRODUCT DECISION
-// this code cannot make: what happens when the budget is hit. Refusing the turn and falling
-// back to a local model are different products. Deleting the method would erase the record
-// of that decision being owed; leaving the DOCS claiming enforcement was the actual defect,
-// and those are corrected.
+// Kept because the treasury policy is asked about its own limits (validation, config explain, the
+// x402 gate's sibling checks) and answering "what is the inference cap" from the policy that owns
+// every other cap is correct. The two agree by construction: both read the same configured value.
 func (p *TreasuryPolicy) CheckInferenceBudget(dailySpend Money) error {
 	if !p.dailyInferenceBudget.IsZero() && p.dailyInferenceBudget.LessThan(dailySpend) {
 		return fmt.Errorf("treasury: daily inference spend %s exceeds budget %s", dailySpend, p.dailyInferenceBudget)

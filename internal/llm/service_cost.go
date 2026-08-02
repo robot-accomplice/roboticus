@@ -60,6 +60,10 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 		modelName = providerName + "/" + modelName
 	}
 
+	// Keep the ceiling's memo current: a burst inside one TTL window must not all see the
+	// same pre-burst total and each pass a budget the first call already exhausted.
+	s.noteSpend(cost)
+
 	_, err := s.store.ExecContext(ctx,
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,
 		 tier, latency_ms, quality_score, escalation, turn_id, cached, created_at)
