@@ -29,6 +29,22 @@ except SystemExit:
     pass
 
 
+def _raises(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+def _err(fn):
+    try:
+        fn()
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
 def check(name, cond):
     print(("PASS" if cond else "FAIL"), name)
     assert cond, name
@@ -217,3 +233,72 @@ check("and it re-raises only AFTER the report is on disk",
       src.index("json.dump(report, f, indent=2)") < src.index("raise scorecard_failure"))
 
 print("\nproof-status class guard covered")
+
+
+# ---------------------------------------------------------------------------
+# The pressure gate must not contradict the severity it declares.
+#
+# Measured 2026-08-02 on the battery stage: 38/38 scenarios passed, the log analysis classified
+# both observed events `stress_only`, the scorecard printed `release_gate_findings=0` -- and the
+# stage FAILED anyway, on those same two events, because MAX_RETRY_MODEL_CALL_WAITS was 0. Two
+# halves of one instrument disagreed about whether the same event was a defect, and the report
+# asserted both at once. A reader who trusted the summary drew the opposite conclusion from a
+# reader who trusted the verdict, and neither of them was reading carelessly.
+#
+# These pin BOTH halves: they fail if someone re-pins a stress_only category at zero tolerance,
+# and equally if someone deletes the assertion in order to make that possible again.
+STRESS_0 = dict(declared={"retry_model_call_wait": "stress_only"},
+                limits={"retry_model_call_wait": 0})
+
+check("a stress_only category with limit 0 is rejected as self-contradictory",
+      _raises(lambda: mod._assert_gates(**STRESS_0)))
+
+check("...and the error names BOTH remedies rather than quietly picking one",
+      all(t in _err(lambda: mod._assert_gates(**STRESS_0))
+          for t in ("release_gate", "raise the limit above 0")))
+
+check("raising the limit resolves it (the budget remedy)",
+      not _raises(lambda: mod._assert_gates(
+          declared={"retry_model_call_wait": "stress_only"},
+          limits={"retry_model_call_wait": 5})))
+
+check("reclassifying to release_gate resolves it (the severity remedy)",
+      not _raises(lambda: mod._assert_gates(
+          declared={"retry_model_call_wait": "release_gate"},
+          limits={"retry_model_call_wait": 0})))
+
+check("an ungated category is never contradictory, whatever its severity",
+      not _raises(lambda: mod._assert_gates(
+          declared={"retry_model_call_wait": "stress_only"},
+          limits={"retry_model_call_wait": None})))
+
+# The SHIPPED configuration, not a constructed one. This is the assertion that would have gone red
+# before the fix, and it is why the check runs at startup as well: a soak that is going to
+# contradict itself should refuse in its first second, not four hours in.
+check("the shipped configuration is self-consistent",
+      not _raises(mod.assert_pressure_gates_agree_with_severity))
+
+check("retry_model_call_wait matches its sibling's treatment: both stress_only, both ungated",
+      mod.MAX_RETRY_MODEL_CALL_WAITS is None and mod.MAX_MULTI_STEP_MODEL_CALL_WAITS is None)
+
+# The counts actually observed on the 2026-08-02 battery run. A stage passing every one of its
+# scenarios must not fail on them.
+check("the observed battery counts (retry=2, multi_step=1) raise no gate failure",
+      not mod.log_model_call_pressure_failures(
+          {"counts_by_category": {"retry_model_call_wait": 2, "multi_step_model_call_wait": 1}}))
+
+# ...but an explicit budget is still a gate, not decoration. Without this, "ungated by default"
+# could decay into "ungatable" and nobody would notice until it mattered.
+_saved = mod.MAX_RETRY_MODEL_CALL_WAITS
+try:
+    mod.MAX_RETRY_MODEL_CALL_WAITS = 3
+    check("an explicit budget still bites when exceeded",
+          bool(mod.log_model_call_pressure_failures(
+              {"counts_by_category": {"retry_model_call_wait": 99}})))
+    check("...and stays quiet within budget",
+          not mod.log_model_call_pressure_failures(
+              {"counts_by_category": {"retry_model_call_wait": 3}}))
+finally:
+    mod.MAX_RETRY_MODEL_CALL_WAITS = _saved
+
+print("\npressure-gate/severity agreement covered")
