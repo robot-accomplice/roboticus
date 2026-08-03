@@ -1000,7 +1000,7 @@
     "features": 43,
     "bugFixes": 42,
     "workstreams": 10,
-    "blockers": 3,
+    "blockers": 4,
     "complete": 78,
     "inProgress": 0,
     "planned": 7,
@@ -1028,6 +1028,13 @@
       "severity": "high",
       "status": "open",
       "detail": "RCA 2026-08-03 from recorded state, replacing an earlier misattribution. long_mixed_topic_continuity failed on BOTH the 2026-08-02 (Ministral-8B) and 2026-08-03 (Qwen3-30B-A3B) runs, at ~301s each time. I first classified it as local-model speed on a loaded box; that was wrong, and the identical number across a 3.7x faster model should have been the tell.\n\nWHAT IT ACTUALLY IS. internal/llm/client.go:35 sets defaultLocalCallTimeout = 300s (a local provider's default per-call bound; config_models.go:210 documents the precedence). The failing turns hit exactly that. The whole session, context ascending:\n  ctx=3981 ok 239s | 4135 ok 174s | 4369 ok 220s | 4446 ok 220s\n  ctx=4491 degraded 300s | 4647 degraded 300s | 5332/5517/5400 degraded 301s\nTurns that COMPLETE take 174-240s of real inference. The cap is 300s. This scenario therefore runs on a 25-70% margin, and its 24-prompt setup walks the context past ~4400 tokens until turns cross the line. It is a MARGIN failure, not a hang and not a slow model: a faster model still needs 174-240s for these turns and stays in the same band.\n\nRULED OUT, each on evidence: context size (5400 assembled tokens against a 16384 window, near the run's own max of 5517 and not close to capacity); MaxLoopDuration (300s, but turns elsewhere in this run ran 1116s with status=ok, so the ReAct wall clock is not what fires); the soak's own budget (max_latency_s=1200, never reached).\n\nINSTRUMENTATION GAP, and it is why this was misdiagnosed. On timeout total_inference_ms is recorded as 0, because the attempt never completed to write its duration. So the recorded state cannot say how long the call would have taken -- the single number that makes this diagnosis obvious is destroyed by the failure it describes. A turn that dies on a call timeout should still record the elapsed time of the attempt that died."
+    },
+    {
+      "id": "weak-model-floor-states-a-falsehood-about-its-own-execution",
+      "title": "The weak-model-floor guard tells the user a web tool did not run on a turn where one ran and succeeded",
+      "severity": "high",
+      "status": "open",
+      "detail": "CONFIRMED, from the 2026-08-03 baseline-primary soak. The scenario fresh_external_info_correction_preserves_web_read regressed (it PASSED on the 2026-08-02 run). What the user was shown, verbatim, is the string at internal/pipeline/guards_weak_model_floor.go:120 -- the guard's own text, not model output:\n\n  \"I couldn't complete this: it needed a live source read, but the web tool didn't run this turn, so I can't give a grounded answer...\"\n\nturn_diagnostic_events for that exact turn record http_fetch with status=success. A web tool DID run. The framework asserted the opposite, in its own voice, as the answer.\n\nThis is a worse shape than the tool-scaffold leak fixed in the same release. That defect showed users internal noise they could recognise as noise. This is a fluent, plausible sentence making a false claim about what the system just did, and the user has no way to detect it. An agent is supposed to be an unerring expert on its own operation.\n\nWHY IT FIRED IS NOT RECOVERABLE, and that is the second finding. The guard rewrites only when executionProgressFromGuardContext(ctx).SuccessfulToolResults == 0, so its GuardContext disagreed with the recorded diagnostics for the same turn. Which of the two possible causes applies -- ToolResults not populated for the guard, or toolResultSignalsFailure classifying that http_fetch result as a failure -- cannot be determined, because NOTHING RECORDS THE GUARD'S DECISION INPUTS. A guard that replaces the user-visible answer writes no record of what it saw or why it acted (Rule 14).\n\nAn attempted reproduction was DISCARDED rather than tuned: it assumed the status-only-output mechanism and did not reproduce, and guessing a repro is how a plausible-but-wrong cause gets recorded as fact. Closing this needs the guard instrumented first, then a replay."
     }
   ],
   "bugFixes": [
