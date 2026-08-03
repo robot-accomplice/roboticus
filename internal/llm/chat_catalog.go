@@ -60,11 +60,15 @@ type ChatModel struct {
 	// Qwen3-30B-A3B is 17.3 GB on disk yet measurably outruns the 4.4 GB 7B. Without this field,
 	// adding a MoE to the catalog would rank it as the slowest option available.
 	//
-	// NOTHING SETS IT. Every entry in chatModelCatalog is dense and leaves this zero, and no MoE is
-	// in the catalog at all -- ChatModelByID("qwen3-30b-a3b") returns false, and the one test that
-	// exercises MoE ranking (moe_speed_axis_test.go) builds its own catalog inline to have a subject.
-	// An earlier version of this comment called Qwen3-30B-A3B "the largest entry in this catalog",
-	// which was never true of this catalog and read as though the field had a live user.
+	// NOTHING SETS IT. Every entry in chatModelCatalog is dense and leaves this zero, so no MoE is
+	// in THIS list -- ChatModelByID("qwen3-30b-a3b") returns false, and the one test that exercises
+	// MoE ranking (moe_speed_axis_test.go) builds its own catalog inline to have a subject.
+	//
+	// "This list" is the load-bearing qualifier. Qwen3-30B-A3B IS in the integrated catalog
+	// (internal/catalog, HuggingFace/Hugging Bay) and installs in one command -- docs/contributing.md
+	// tells developers to do exactly that. What it is absent from is this curated hardware tier list,
+	// so the model is reachable and merely never AUTO-SELECTED. An earlier version of this comment
+	// called it "the largest entry in this catalog", which was never true of this list.
 	//
 	// So the machinery is complete and unreached. That is recorded here rather than left for the
 	// next reader to rediscover, and it is tracked as a release blocker: the 32GiB tier currently
