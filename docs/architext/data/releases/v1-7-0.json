@@ -997,11 +997,11 @@
     ]
   },
   "counts": {
-    "features": 42,
+    "features": 43,
     "bugFixes": 42,
     "workstreams": 10,
-    "blockers": 1,
-    "complete": 77,
+    "blockers": 2,
+    "complete": 78,
     "inProgress": 0,
     "planned": 7,
     "stretch": 0
@@ -1014,6 +1014,13 @@
       "severity": "high",
       "status": "open",
       "detail": "The release-defining gate for v1.6.0 -- a real submission located, completed, and recorded on the filing site -- was executed live and reached the full path but never completed a verified filing within the turn budget. The operator waived it for the v1.6.0 ship and it carries forward. Two v1.7.0 items attack the underlying cause directly: the turn-ceiling continuation (a nearly-finished run is no longer abandoned for want of turns) and the tool-work ledger (a resumed run no longer redoes completed work). Whether they are sufficient is UNPROVEN until the gate is executed again end to end. Tracked as #330."
+    },
+    {
+      "id": "gate-model-differs-from-shipped-primary",
+      "title": "The soak gate measures a different model than production ships",
+      "severity": "high",
+      "status": "open",
+      "detail": "REOPENED 2026-08-03. The 2026-07-30 ABORT scored this risk #6 at 20 (BLOCK): the soak would validate a different model than the release ships. It was recorded as remediated by pinning the baseline to Ministral-8B. That did not remediate it. Production's primary is Qwen2.5-3B-Instruct-Q4_K_M; pinning an 8B replaced one mismatch with a different mismatch, and the posture recorded the risk closed.\n\nThe baseline now pins Qwen3-30B-A3B-Instruct-2507 on operator instruction, chosen by measurement as the most credible local model on this hardware (19.1 tok/s at 3.83GB resident, against Ministral-8B at 10.0 tok/s and 6.85GB). That is the right model for the gate and it does NOT close this risk: the gate measures a 30B-A3B MoE while users run a 3B.\n\nThe two criteria genuinely conflict and only the operator can resolve them. Either production moves to the MoE and both pin to it, closing the gap; or the gate keeps measuring the more capable model and this release ships knowing its behavioural evidence was gathered on a configuration users do not run. Recorded as an open blocker rather than silently carried, because it was already once marked closed on a remediation that did not address it, and this file is read back to answer operator questions about what blocks the release."
     }
   ],
   "bugFixes": [
@@ -1891,6 +1898,17 @@
       "workstreamId": "post-freeze-remediation",
       "dependsOn": [],
       "summary": "daily_inference_budget shipped as decoration: fully plumbed (config -> TreasuryConfig -> policy, default $50) and documented to operators as an enforced cap, including in the embedded pack the agent quotes back as source-backed fact, while wallet.CheckInferenceBudget had zero non-test callers and real autonomous spend was bounded only by provider credit. Found by the v1.7.0 ABORT premortem. Enforcement now sits at llm.Service, covering BOTH sinks (Complete and Stream; Stream is the interactive path and the larger spender), and is carried by all five NewService sites so no inference path in the process escapes it. On reaching the cap an ATTENDED run opens a core.SpendContinuationApprovalTool approval, states the actual figures to the operator and blocks on their decision for that turn; an UNATTENDED run (API session, cron, benchmark) has nobody to ask and stops. A spend total that cannot be read stops the turn rather than being read as zero spent, since a fail-open money guard is worse than none. In-process approval sentinels moved to a core.InProcessApprovalTools set with a set-based NOT IN, because the resume-sweep exclusion was a per-query literal that a second sentinel would have silently escaped."
+    },
+    {
+      "id": "soak-baseline-model-corrected",
+      "title": "The soak baseline pins the model that is most credible on this hardware, chosen by measurement",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "dev-test-harness",
+      "dependsOn": [],
+      "summary": "The hard #326 gate had been measuring Ministral-8B. That model entered the baseline in 65cac838 as a side effect of a RUNTIME decision -- dropping a dependency on ollama, which is not in the repo -- and the commit swapped the model (from qwen3:14b) and emptied the fallback chain while justifying only the runtime change. Operator direction on model selection was not sought and was contradicted. Dropping ollama never required changing the model: any GGUF runs on the bundled host under a digest pin. Re-decided on operator instruction ('whichever model is most credible as a local model on this hardware') and settled by measurement on the M4/32GB box, both models served by the bundled llama.cpp host with identical flags: Qwen3-30B-A3B-Instruct-2507 Q4_K_M reached 19.1 tok/s at 3.83GB resident, against Ministral-8B at 10.0 tok/s and 6.85GB. The MoE is 1.9x faster on 44% less resident memory while being a far more capable model, because only ~3B of its parameters are active per token -- confirming on this hardware the claim docs/CONFIG.md already made, that a 30B-A3B 'outruns the 7B'. No swap pressure at any point; the 17.3GB of weights are Metal-offloaded and never resident in process RSS. Runtime is unchanged (bundled host, digest-pinned), and fallbacks=[] is left alone as a routing-topology question rather than folded into a model change."
     }
   ]
 }
