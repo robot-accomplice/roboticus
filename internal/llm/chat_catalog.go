@@ -56,10 +56,19 @@ type ChatModel struct {
 	// total, and speed is derived from the file size exactly as before.
 	//
 	// It exists because footprint and speed are different axes and a MoE separates them (#249). The
-	// selector's prior is "bigger file = slower", which is true of dense models and wrong here:
-	// Qwen3-30B-A3B is 17.3 GB on disk, the largest entry in this catalog, and it measurably OUTRUNS
-	// the 4.4 GB 7B (~22 tok/s against ~7-10). Without this field, adding a MoE to the catalog would
-	// rank it as the slowest option available.
+	// selector's prior is "bigger file = slower", which is true of dense models and wrong for a MoE:
+	// Qwen3-30B-A3B is 17.3 GB on disk yet measurably outruns the 4.4 GB 7B. Without this field,
+	// adding a MoE to the catalog would rank it as the slowest option available.
+	//
+	// NOTHING SETS IT. Every entry in chatModelCatalog is dense and leaves this zero, and no MoE is
+	// in the catalog at all -- ChatModelByID("qwen3-30b-a3b") returns false, and the one test that
+	// exercises MoE ranking (moe_speed_axis_test.go) builds its own catalog inline to have a subject.
+	// An earlier version of this comment called Qwen3-30B-A3B "the largest entry in this catalog",
+	// which was never true of this catalog and read as though the field had a live user.
+	//
+	// So the machinery is complete and unreached. That is recorded here rather than left for the
+	// next reader to rediscover, and it is tracked as a release blocker: the 32GiB tier currently
+	// resolves to qwen2.5-14b, which measured badly on exactly that class of host.
 	ActiveParamsBillions float64
 }
 
