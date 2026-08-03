@@ -57,7 +57,7 @@ path = "~/.roboticus-soak/state.db"
 # route still override this (SOAK_LOCAL_MODEL / per-runner pin). What changed is that the default
 # names something this project owns, and its absence is now a fast, specific failure rather than
 # a phantom one.
-primary = "bundled-llama.cpp/Ministral-8B-Instruct-2410-Q4_K_M.gguf"
+primary = "bundled-llama.cpp/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf"
 fallbacks = []
 
 [models.local_chat_host]
@@ -69,11 +69,11 @@ enable = true
 [models.local_chat_host.gguf]
 # Pinned by digest so every seed run serves the SAME weights. Without a pin the host falls back
 # to a packaged floor model and reports success while serving something else entirely.
-repo = "bartowski/Ministral-8B-Instruct-2410-GGUF"
-revision = "b4e2ea74eb4eecb178aa88d482c3126b34ad0157"
-file = "Ministral-8B-Instruct-2410-Q4_K_M.gguf"
-sha256 = "bbe8d91c196491b1802b20aba121d2ef38945a8e6c6c6a8710bfd2ef393fe73f"
-size = 4911500096
+repo = "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF"
+revision = "eea7b2be5805a5f151f8847ede8e5f9a9284bf77"
+file = "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf"
+sha256 = "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0"
+size = 18556686752
 
 [models.routing]
 mode = "primary"

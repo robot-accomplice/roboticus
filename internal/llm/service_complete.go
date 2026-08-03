@@ -32,7 +32,9 @@ func (s *Service) Complete(ctx context.Context, req *Request) (*Response, error)
 // SetPaymentHandler installs an x402 payment handler on every provider client,
 // enabling autonomous 402 micropayment retry across the whole service. Passing
 // nil disables it. The handler is expected to be treasury-gated (see
-// wallet.NewX402HandlerGated) — the Service does not itself enforce spend limits.
+// wallet.NewX402HandlerGated); that gating governs x402 micropayments specifically.
+// The Service separately enforces the DAILY INFERENCE BUDGET over provider spend: see
+// checkInferenceBudget, called on every completion.
 func (s *Service) SetPaymentHandler(h PaymentHandler) {
 	for _, c := range s.providers {
 		c.SetPaymentHandler(h)
@@ -237,6 +239,12 @@ func filterAvoidedRoutes(req *Request, chain []providerModel) []providerModel {
 
 func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Response, error) {
 	s.resolveRequestModel(ctx, req)
+
+	// The spend ceiling is checked BEFORE the chain is attempted, so an exhausted budget cannot
+	// be spent by the first provider and only noticed on the second.
+	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
+		return nil, err
+	}
 
 	chain, err := s.buildProviderChain(req)
 	if err != nil {

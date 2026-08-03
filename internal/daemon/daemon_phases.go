@@ -65,7 +65,10 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		Providers:   providers,
 		Primary:     cfg.Models.Primary,
 		Fallbacks:   fallbacks,
-		Policies:    llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		// Every service in the process spends against the SAME daily total, so each one carries
+		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
+		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		Policies:             llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,

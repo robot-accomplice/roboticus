@@ -84,6 +84,24 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	toolResults := make([]string, 0, len(toolMsgs))
 	for _, msg := range toolMsgs {
 		summary := msg.Content
+		// The agent describing its own machinery is not an answer to the user's question. A
+		// capability-inventory result ("Not in the catalog: X. Check the tool catalog for exact
+		// names.") is an instruction addressed to the MODEL, and a memory recall is the memory
+		// subsystem narrating itself. Both are readable prose and neither is serialized, so both
+		// filters below pass them, and a degraded turn that produced no answer shipped them JOINED
+		// as its reply (2026-08-02 soak, web_capability_truth). Dropped first so it cannot ride
+		// along behind a genuine result either -- the readable item at the front laundering the
+		// scaffold behind it is the #387 shape.
+		if agenttools.DescribesAgentItself(msg.Name) {
+			continue
+		}
+		// Memory output keeps its values and loses its narration (see StripMemoryRecallEnvelope).
+		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationMemoryRead {
+			summary = agenttools.StripMemoryRecallEnvelope(summary)
+			if strings.TrimSpace(summary) == "" {
+				continue
+			}
+		}
 		// Skip machine noise (transport status, Playwright code/snapshot echoes,
 		// accessibility-tree refs): dumping it verbatim once shipped a raw
 		// `### Ran Playwright code … [ref=e2]` snapshot as a geopolitical sitrep.

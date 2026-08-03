@@ -271,7 +271,17 @@ def check_blockers(version=None):
     recorded state distinguishing "examined and found none" from "could not look".
     """
     import glob
-    CLOSED = {"verified-mitigated", "resolved", "closed", "fixed"}
+    # The closed vocabulary. "complete"/"completed" are synonyms of "closed" by operator
+    # decision (2026-08-02): 13 blockers across v1.1.0 and v1.2.0 were written "complete",
+    # which this gate read as OPEN. It never bit a tag, because the gate is scoped to the
+    # release being tagged and v1.7.0's only such blocker is genuinely open, and it fails
+    # in the safe direction (a false block, never a false pass). It was still wrong about
+    # the data, and the dominant convention in Release Truth is the one it did not know.
+    #
+    # KEEP IN STEP WITH .github/workflows/release.yml -- TestReleaseGateClosedVocabulary
+    # parses the jq IN(...) list there and fails if these two disagree. They were only ever
+    # equal by coincidence before, which is what let this drift from the data unnoticed.
+    CLOSED = {"verified-mitigated", "resolved", "closed", "fixed", "complete", "completed"}
     # SCOPED to the release being tagged, exactly as release.yml is
     # (detail="docs/architext/data/releases/v${ver//./-}.json"). Scanning every file instead
     # reports blockers from long-shipped releases and turns a real signal into noise the

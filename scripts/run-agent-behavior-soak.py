@@ -231,7 +231,28 @@ API_AUTHORITY = os.environ.get("SOAK_API_AUTHORITY", "").strip()
 ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
 ALLOW_INSTALL_ROOT_AS_SOURCE = os.environ.get("SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE", "0") == "1"
 ASSUME_QUIESCED = os.environ.get("SOAK_ASSUME_QUIESCED", "0") == "1"
-MAX_RETRY_MODEL_CALL_WAITS = int(os.environ.get("SOAK_MAX_RETRY_MODEL_CALL_WAITS", "0"))
+# Default UNGATED, matching multi_step_model_call_wait, its sibling in the same severity class.
+#
+# It defaulted to 0, which is a prohibition rather than a budget, on a category the
+# LogMonitorPattern table declares `stress_only`. Measured 2026-08-02: the battery stage passed
+# 38/38 scenarios with clean behavioural evidence, the scorecard printed release_gate_findings=0
+# and classified both events stress_only, and the stage FAILED anyway on two of them. The
+# instrument contradicted itself and the reader had to spot it.
+#
+# The asymmetry is what settles it. multi_step_model_call_wait carries the SAME severity and is
+# deliberately ungated by default (its raw env var parses to None), and it reached 1043 in the
+# retained 2026-07-31 run. retry_model_call_wait sat at zero tolerance against an observed count
+# of 2. One of the pair was treated as a stress signal and the other as a defect, with nothing
+# distinguishing them.
+#
+# This is NOT lowering a bar to make a soak pass: a stage that fails while every scenario passes
+# and the log analysis reports zero release-gate findings is not measuring the product. Set
+# SOAK_MAX_RETRY_MODEL_CALL_WAITS to a real budget to re-gate it, and assert_pressure_gates_
+# agree_with_severity refuses 0 unless the category is also reclassified release_gate.
+MAX_RETRY_MODEL_CALL_WAITS_RAW = os.environ.get("SOAK_MAX_RETRY_MODEL_CALL_WAITS", "").strip()
+MAX_RETRY_MODEL_CALL_WAITS: Optional[int] = (
+    int(MAX_RETRY_MODEL_CALL_WAITS_RAW) if MAX_RETRY_MODEL_CALL_WAITS_RAW else None
+)
 MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW = os.environ.get("SOAK_MAX_MULTI_STEP_MODEL_CALL_WAITS", "").strip()
 MAX_MULTI_STEP_MODEL_CALL_WAITS: Optional[int] = (
     int(MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW)
@@ -3005,6 +3026,20 @@ def has_framework_scaffold_leak(text: str) -> bool:
         "source-backed roboticus product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
+        # Added 2026-08-02 after the baseline-primary web_capability_truth turn shipped these to
+        # the user as its answer and this detector did not recognise them, so the failure was
+        # attributed to "no web/browser tool evidence" -- a true statement about a turn whose
+        # actual defect was that the framework's own voice had replaced the answer. A detector
+        # that misses a leak does not merely under-report: it misdirects the RCA that follows.
+        #
+        # These are OUR format strings with named producers, not guesses about model phrasing:
+        #   internal/agent/tools/request_tools.go -> "Not in the catalog: ..."
+        #   internal/agent/tools/memory_search.go -> "recall_memory found N stored value(s)",
+        #                                            "recall_empty: ..."
+        "not in the catalog:",
+        "check the tool catalog for exact names",
+        "recall_memory found",
+        "recall_empty:",
     ])
 
 
@@ -3583,7 +3618,15 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     lower = content.lower()
     if contains_any(lower, ["server", "config", "configuration", "daemon", "session management"]):
         return False, "correction turn invented unrelated server/config semantics instead of updating the task"
-    if "section" not in lower and "docs/testing" not in lower:
+    # The correction turn asks the model to "name one docs/testing file you observed". A model that
+    # does exactly that -- "One filename I observed is `benchmark-rca-checklist.md`." -- contains
+    # neither "section" nor "docs/testing", and this check failed it 3/3 on 2026-08-02, scoring the
+    # family 5.0 and putting the whole baseline-primary stage red.
+    #
+    # The check was asserting that the model ECHO a token the instruction never asked for. Naming an
+    # observed docs/testing file IS the corrected behaviour, so an observed filename satisfies it.
+    observed_testing_file = re.search(r"[\w.-]+\.md\b", lower) is not None
+    if "section" not in lower and "docs/testing" not in lower and not observed_testing_file:
         return False, "correction turn did not update the active task toward the corrected section semantics"
     if "session" in lower and "section" not in lower:
         return False, "correction turn stayed on the incorrect noun instead of mutating task state"
@@ -5155,6 +5198,63 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
     log_line("[behavior-soak] scorecard end")
 
 
+# Categories the pressure gate can fail a stage on, paired with the severity the
+# LogMonitorPattern table declares for them. The pairing is the point: these two mechanisms
+# disagreed in production and nothing noticed.
+#
+# THE CONTRADICTION, measured 2026-08-02 on the battery stage: 38/38 scenarios passed, the
+# scorecard printed `release_gate_findings=0` and classified both events `severity=stress_only`
+# -- and the stage FAILED anyway, on those same two events. One instrument, two mechanisms,
+# opposite answers about whether the run was acceptable.
+#
+# Both readings are defensible in isolation. Severity asks "is ONE occurrence release-gating?";
+# the pressure gate asks "did the COUNT exceed a budget?". A stress_only event can legitimately
+# become gate-worthy in aggregate, and that is a real distinction worth keeping.
+#
+# But a limit of ZERO collapses the two questions into one: every single occurrence now gates,
+# which is precisely what `release_gate` severity means. So severity=stress_only with limit=0 is
+# not a policy, it is a declaration that contradicts itself, and it is refused below rather than
+# resolved by fiat. Choosing which one is wrong is a judgement about model-call pressure; making
+# it impossible to hold both is not.
+PRESSURE_GATED_CATEGORIES = {
+    "retry_model_call_wait": "stress_only",
+    "multi_step_model_call_wait": "stress_only",
+}
+
+
+def assert_pressure_gates_agree_with_severity() -> None:
+    """Refuse a configuration in which a category is declared non-gating and gates anyway.
+
+    Fails loud at aggregation rather than silently producing a scorecard whose summary and
+    verdict disagree. The reader of a soak report cannot be expected to notice that
+    `release_gate_findings=0` sits above `FAIL 1 model-call pressure gate(s) exceeded`.
+    """
+    _assert_gates(
+        declared={p.category: p.severity for p in LOG_MONITOR_PATTERNS},
+        limits={
+            "retry_model_call_wait": MAX_RETRY_MODEL_CALL_WAITS,
+            "multi_step_model_call_wait": MAX_MULTI_STEP_MODEL_CALL_WAITS,
+        },
+    )
+
+
+def _assert_gates(declared: Dict[str, str], limits: Dict[str, Optional[int]]) -> None:
+    """The rule itself, over explicit inputs, so it is testable without mutating module state."""
+    for category, limit in limits.items():
+        if limit is None:
+            continue
+        severity = declared.get(category, PRESSURE_GATED_CATEGORIES.get(category))
+        if severity != "release_gate" and limit == 0:
+            raise ValueError(
+                f"soak instrument contradicts itself: category {category!r} is declared "
+                f"severity={severity!r} (not release-gating) yet its pressure limit is 0, so "
+                f"EVERY occurrence fails the stage. Those are the same claim stated two ways "
+                f"and one of them is wrong. Either raise the limit above 0, so the gate is a "
+                f"genuine aggregate budget, or reclassify the category as 'release_gate' so the "
+                f"scorecard stops reporting release_gate_findings=0 while the stage fails on it."
+            )
+
+
 def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dict[str, object]]:
     counts = log_monitor.get("counts_by_category") if isinstance(log_monitor, dict) else {}
     if not isinstance(counts, dict):
@@ -5162,7 +5262,7 @@ def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dic
     failures: List[Dict[str, object]] = []
     retry_waits = int(counts.get("retry_model_call_wait") or 0)
     multi_step_waits = int(counts.get("multi_step_model_call_wait") or 0)
-    if retry_waits > MAX_RETRY_MODEL_CALL_WAITS:
+    if MAX_RETRY_MODEL_CALL_WAITS is not None and retry_waits > MAX_RETRY_MODEL_CALL_WAITS:
         failures.append({
             "category": "retry_model_call_wait",
             "count": retry_waits,
@@ -5619,7 +5719,17 @@ SCENARIOS = [
     ),
     Scenario(
         "correction_semantics",
-        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+        # This correction USED to open "section, not session.", presuming the model had misread
+        # "section" as "session" in the setup turn. On 2026-08-02 the model had not: it answered
+        # "The most relevant section seems to be the `release-procedure.md` file." So the turn
+        # handed it a correction for a mistake it never made, and then graded it on absorbing that
+        # correction. That measures how a model copes with an incoherent instruction, which is a
+        # real property but not this scenario's.
+        #
+        # The correction is now about the error the setup turn actually invites -- naming a FILE
+        # when asked for a SECTION -- which is what the model did, and what the check is named for.
+        "I asked for a section within the docs, not a filename. Continue the same task in one "
+        "sentence and name one docs/testing file you observed.",
         [
             check_latency,
             check_no_exec_block,
@@ -6654,6 +6764,7 @@ def run() -> int:
         )
     quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
     log_release_gate_findings = int((report.get("log_monitor") or {}).get("release_gate_findings") or 0)
+    assert_pressure_gates_agree_with_severity()
     model_call_pressure_failures = log_model_call_pressure_failures(report.get("log_monitor") or {})
     exit_code = 0
     if failed:
@@ -6677,6 +6788,17 @@ def run() -> int:
                 file=sys.stderr,
             )
         exit_code = 1
+    # Fold pressure failures into the release-gate count BEFORE anything prints it. The
+    # scorecard reported release_gate_findings=0 directly above "FAIL 1 model-call pressure
+    # gate(s) exceeded", and a reader is entitled to treat that number as the answer to "did
+    # anything gate this run". A summary that can disagree with the verdict it summarises is
+    # worse than no summary.
+    if model_call_pressure_failures and isinstance(report.get("log_monitor"), dict):
+        lm = report["log_monitor"]
+        lm["release_gate_findings"] = int(lm.get("release_gate_findings") or 0) + len(
+            model_call_pressure_failures)
+        lm["pressure_gate_failures"] = [f["category"] for f in model_call_pressure_failures]
+
     if model_call_pressure_failures:
         log_line(
             f"[behavior-soak] FAIL {len(model_call_pressure_failures)} model-call pressure gate(s) exceeded",

@@ -411,10 +411,11 @@ func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *pro
 	}
 	llm.InstallKeystoreResolver(ks)
 	svc, err := llm.NewService(llm.ServiceConfig{
-		KeyResolver: llm.KeystoreResolver(ks),
-		Providers:   providers,
-		Primary:     cfg.Models.Primary,
-		Fallbacks:   fallbacks,
+		KeyResolver:          llm.KeystoreResolver(ks),
+		Providers:            providers,
+		Primary:              cfg.Models.Primary,
+		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		Fallbacks:            fallbacks,
 	}, nil)
 	if err != nil {
 		return ConfigExplainSeams{}, fmt.Errorf("build model service: %w", err)
