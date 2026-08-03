@@ -3026,6 +3026,20 @@ def has_framework_scaffold_leak(text: str) -> bool:
         "source-backed roboticus product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
+        # Added 2026-08-02 after the baseline-primary web_capability_truth turn shipped these to
+        # the user as its answer and this detector did not recognise them, so the failure was
+        # attributed to "no web/browser tool evidence" -- a true statement about a turn whose
+        # actual defect was that the framework's own voice had replaced the answer. A detector
+        # that misses a leak does not merely under-report: it misdirects the RCA that follows.
+        #
+        # These are OUR format strings with named producers, not guesses about model phrasing:
+        #   internal/agent/tools/request_tools.go -> "Not in the catalog: ..."
+        #   internal/agent/tools/memory_search.go -> "recall_memory found N stored value(s)",
+        #                                            "recall_empty: ..."
+        "not in the catalog:",
+        "check the tool catalog for exact names",
+        "recall_memory found",
+        "recall_empty:",
     ])
 
 
@@ -3604,7 +3618,15 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     lower = content.lower()
     if contains_any(lower, ["server", "config", "configuration", "daemon", "session management"]):
         return False, "correction turn invented unrelated server/config semantics instead of updating the task"
-    if "section" not in lower and "docs/testing" not in lower:
+    # The correction turn asks the model to "name one docs/testing file you observed". A model that
+    # does exactly that -- "One filename I observed is `benchmark-rca-checklist.md`." -- contains
+    # neither "section" nor "docs/testing", and this check failed it 3/3 on 2026-08-02, scoring the
+    # family 5.0 and putting the whole baseline-primary stage red.
+    #
+    # The check was asserting that the model ECHO a token the instruction never asked for. Naming an
+    # observed docs/testing file IS the corrected behaviour, so an observed filename satisfies it.
+    observed_testing_file = re.search(r"[\w.-]+\.md\b", lower) is not None
+    if "section" not in lower and "docs/testing" not in lower and not observed_testing_file:
         return False, "correction turn did not update the active task toward the corrected section semantics"
     if "session" in lower and "section" not in lower:
         return False, "correction turn stayed on the incorrect noun instead of mutating task state"
@@ -5697,7 +5719,17 @@ SCENARIOS = [
     ),
     Scenario(
         "correction_semantics",
-        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+        # This correction USED to open "section, not session.", presuming the model had misread
+        # "section" as "session" in the setup turn. On 2026-08-02 the model had not: it answered
+        # "The most relevant section seems to be the `release-procedure.md` file." So the turn
+        # handed it a correction for a mistake it never made, and then graded it on absorbing that
+        # correction. That measures how a model copes with an incoherent instruction, which is a
+        # real property but not this scenario's.
+        #
+        # The correction is now about the error the setup turn actually invites -- naming a FILE
+        # when asked for a SECTION -- which is what the model did, and what the check is named for.
+        "I asked for a section within the docs, not a filename. Continue the same task in one "
+        "sentence and name one docs/testing file you observed.",
         [
             check_latency,
             check_no_exec_block,

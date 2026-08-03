@@ -323,3 +323,53 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 	}
 	return b
 }
+
+// StripMemoryRecallEnvelope removes renderMemoryResults' self-narrating envelope, returning only
+// the recalled values. It returns "" when there is nothing but narration.
+//
+// It lives here, beside the function that writes that envelope, because it has to know the exact
+// format: a header line, then numbered "N. value (recall id: X)" entries. Anywhere else it would be
+// a guess about another file's output that drifts silently the first time the format changes.
+//
+// Needed because the envelope is written for the MODEL and was reaching the USER. The header and
+// the empty-signal are the memory subsystem describing its own lookup; neither is an answer to
+// anything a user asked. This is the second time this shape has been fixed here -- the first was
+// v1.3.10, when a weak local model echoed an in-result imperative verbatim as its reply, which is
+// why the guidance moved into the tool description. The echo no longer needs a model: the finalize
+// fallback joins tool output into prose directly when the model produced none.
+func StripMemoryRecallEnvelope(content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || strings.HasPrefix(trimmed, emptyRecallSignal) {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		l := strings.TrimSpace(line)
+		if l == "" || strings.HasPrefix(l, "recall_memory found ") {
+			continue
+		}
+		// "1. value (recall id: abc)" -> "value". The id is a handle for the model to fetch more
+		// with; to a reader it is noise that makes a recalled fact look like a database dump.
+		if i := strings.Index(l, ". "); i > 0 && i <= 3 && isAllDigits(l[:i]) {
+			l = l[i+2:]
+		}
+		if j := strings.LastIndex(l, " (recall id: "); j > 0 {
+			l = l[:j]
+		}
+		kept = append(kept, strings.TrimSpace(l))
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
