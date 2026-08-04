@@ -145,11 +145,11 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		dr.RecordEvent("guard_retry_scheduled", "error",
 			"guard chain requested a retry",
 			"The first answer violated a guard, so the system tried again.",
-			map[string]any{
+			withGuardDecisionInputs(map[string]any{
 				"violations":      guardRun.InitialGuardResult.Violations,
 				"retry_reason":    guardRun.InitialGuardResult.RetryReason,
 				"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "scheduled"),
-			},
+			}, session, p.buildGuardContext(session)),
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
@@ -157,10 +157,10 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.InitialGuardResult.ContractEvents),
 			"guard contract violation recorded without retry",
 			"The response violated a guard contract; the finding was recorded as structured RCA evidence without scheduling a retry.",
-			map[string]any{
+			withGuardDecisionInputs(map[string]any{
 				"violations":      guardRun.InitialGuardResult.Violations,
 				"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
-			},
+			}, session, p.buildGuardContext(session)),
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}

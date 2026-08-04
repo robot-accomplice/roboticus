@@ -336,3 +336,57 @@ func summarizeToolResultsForJudge(results []ToolResultEntry) string {
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
+
+// guardDecisionInputs records WHAT A GUARD SAW when it acted, so a guard that rewrites the
+// user-visible answer can be held to account from recorded state.
+//
+// It exists because one did, and could not be. On the 2026-08-03 baseline-primary soak the
+// weak-model floor rewrote a turn's answer to "the web tool didn't run this turn" while
+// turn_diagnostic_events recorded http_fetch with status=success on that same turn. The guard
+// only rewrites when SuccessfulToolResults == 0, so its view disagreed with the diagnostics --
+// and which of the possible causes applied could not be determined afterwards, because nothing
+// recorded the guard's inputs. A framework that replaces a user's answer with a claim about its
+// own execution must record the basis for that claim.
+//
+// tool_messages_in_session is the discriminating field. ToolResults is derived by scanning the
+// session's messages after the last user message (currentTurnToolResults), so a turn whose tool
+// messages were compacted away, or which is evaluated against a rebuilt message list, yields
+// zero results even though the tools ran. Recording both counts separates "no tool ran" from
+// "the tool ran and the guard could not see it" without further inference.
+func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
+	out := map[string]any{}
+	if gc != nil {
+		names := make([]string, 0, len(gc.ToolResults))
+		for _, tr := range gc.ToolResults {
+			names = append(names, tr.ToolName)
+		}
+		progress := executionProgressFromGuardContext(gc)
+		out["tool_results_seen"] = len(gc.ToolResults)
+		out["tool_names_seen"] = names
+		out["successful_tool_results"] = progress.SuccessfulToolResults
+		out["required_action_evidence"] = gc.RequiredActionEvidence
+	}
+	if session != nil {
+		msgs := session.Messages()
+		toolMsgs := 0
+		for _, m := range msgs {
+			if m.Role == "tool" {
+				toolMsgs++
+			}
+		}
+		out["session_messages"] = len(msgs)
+		out["tool_messages_in_session"] = toolMsgs
+	}
+	return out
+}
+
+// withGuardDecisionInputs merges guardDecisionInputs into an event's details without letting a
+// diagnostic addition overwrite a field the event already reports.
+func withGuardDecisionInputs(details map[string]any, session *Session, gc *GuardContext) map[string]any {
+	for k, v := range guardDecisionInputs(session, gc) {
+		if _, exists := details[k]; !exists {
+			details[k] = v
+		}
+	}
+	return details
+}
