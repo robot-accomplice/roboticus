@@ -337,6 +337,25 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 	}
 	summary := r.summary
 	summary.TotalMs = time.Since(r.start).Milliseconds()
+	// Rule 14: an attempt still ACTIVE at flush time never finished, so the
+	// "model_attempt_finished" branch never contributed its duration. That is exactly the
+	// attempt that killed the turn -- a call cut off by the local-call timeout, a cancelled
+	// context, a crash mid-inference -- and it is the one whose length explains the failure.
+	//
+	// Without this, such a turn records total_inference_ms=0 beside a total_ms of five minutes,
+	// which reads as "the time went somewhere other than the model" and is the opposite of the
+	// truth. That reading misdirected two triage passes on long_mixed_topic_continuity before a
+	// session-wide comparison established the turn had simply been killed mid-call.
+	//
+	// Folded into the SNAPSHOT rather than r.summary so a later flush of the same turn, or a
+	// finish event arriving afterwards, cannot double-count it.
+	if r.activeAttempt != nil {
+		inflightMs := time.Since(r.activeAttempt.Started).Milliseconds()
+		summary.TotalInferenceMs += inflightMs
+		if inflightMs > summary.MaxAttemptMs {
+			summary.MaxAttemptMs = inflightMs
+		}
+	}
 	if len(r.recommendations) > 0 {
 		if buf, err := json.Marshal(r.recommendations); err == nil {
 			summary.RecommendationsJSON = string(buf)
