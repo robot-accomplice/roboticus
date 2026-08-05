@@ -182,6 +182,9 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// whether the framework caused the outcome matters most.
 		ToolFaults: dispatch.ToolFaults,
 	}
+	// Attributed once, here, so every branch below reports the same thing: a row whose tool calls
+	// the FRAMEWORK refused is not a measurement of the model, whatever it scored.
+	outcome.FrameworkFault = FrameworkFaultReason(dispatch.ToolFaults)
 
 	switch {
 	case err != nil:
@@ -199,7 +202,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// caller can differentiate via outcome.Err==nil
 		// && !outcome.Passed.
 	default:
-		quality, artifactEvidence, gradingReasons := ScoreExerciseResponseWithReasons(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted, LedgerFault: dispatch.LedgerFault, LedgerConsulted: dispatch.LedgerConsulted})
+		quality, artifactEvidence, gradingReasons := ScoreExerciseResponseWithReasons(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted, LedgerFault: dispatch.LedgerFault, LedgerConsulted: dispatch.LedgerConsulted, FrameworkFault: outcome.FrameworkFault})
 		if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
 			quality = minFloat(quality, 0.49)
 		}

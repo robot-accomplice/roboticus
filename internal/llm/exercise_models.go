@@ -108,7 +108,6 @@ type ExercisePhaseTimings struct {
 	StageMs                map[string]int64 `json:"stage_ms,omitempty"`
 }
 
-// PromptDispatch is the transport result for one exercised prompt.
 // ToolFault is one tool call the turn's ledger recorded as NOT succeeding, carried verbatim.
 //
 // It exists because a failed tool call used to reach the benchmark as silence. The refusal text
@@ -125,6 +124,7 @@ type ToolFault struct {
 	DurationMs int64
 }
 
+// PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
 	ResponseText string
 	// DecodeTokensPerSec is the generation rate the RUNTIME reported, zero when it did not.
@@ -216,6 +216,9 @@ type PromptOutcome struct {
 	// evidence could not be read, this says the evidence was read and records a tool that failed.
 	// Both bear on whether a low score belongs to the model or to the framework around it.
 	ToolFaults []ToolFault
+	// FrameworkFault is set when some of those faults were the FRAMEWORK refusing rather than the
+	// model calling a tool badly. Non-empty means this row's score may not measure the model.
+	FrameworkFault string
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call

@@ -43,6 +43,11 @@ type ResponseEvidence struct {
 	// field's zero value means "the model did not do this"; this one says they may be missing
 	// rather than absent, which is the only way the grade can admit it is unsupported.
 	LedgerFault string
+	// FrameworkFault names the framework's own refusals on this row, empty when there were none.
+	// It is the counterpart to LedgerFault: that one says the evidence could not be READ, this one
+	// says the evidence was read and the FRAMEWORK, not the model, decided the call would not run.
+	// A grade produced under one is not a measurement of the model.
+	FrameworkFault string
 }
 
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
@@ -78,6 +83,12 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	var reasons []string
 	if ev.LedgerFault != "" {
 		reasons = append(reasons, ev.LedgerFault)
+	}
+	// Stated on the row for the same reason LedgerFault is: the number alone cannot distinguish a
+	// model that answered badly from a framework that would not let it answer, and the row is the
+	// only place an operator looks.
+	if ev.FrameworkFault != "" {
+		reasons = append(reasons, ev.FrameworkFault)
 	}
 
 	lower := strings.ToLower(content)

@@ -72,8 +72,18 @@ func formatExerciseRationale(o llm.PromptOutcome) string {
 	// A ledger fault outranks the top-grade suppression: it does not explain a deduction, it says
 	// the grade rests on evidence that could not be read, and that is exactly the row an operator
 	// must not take at face value.
-	if o.LedgerFault == "" && modelbench.QualitativeGradeFromFraction(o.Quality) == modelbench.QualitativeGradeA {
+	// A framework fault outranks the suppression for the same reason a ledger fault does, and more
+	// sharply: it does not say the grade rests on unreadable evidence, it says the framework
+	// refused this row's tool call, so the number may not be about the model at all. Suppressing
+	// that on a high score is how a framework fault reaches a stored baseline unremarked.
+	if o.LedgerFault == "" && o.FrameworkFault == "" &&
+		modelbench.QualitativeGradeFromFraction(o.Quality) == modelbench.QualitativeGradeA {
 		return ""
+	}
+	// Stated ahead of the artifact summary: an artifact graded under a refused tool call is
+	// evidence about the framework before it is evidence about the code.
+	if o.FrameworkFault != "" {
+		return o.FrameworkFault
 	}
 	if o.ArtifactEvidence != nil && strings.TrimSpace(o.ArtifactEvidence.QualitativeSummary) != "" {
 		return o.ArtifactEvidence.QualitativeSummary
