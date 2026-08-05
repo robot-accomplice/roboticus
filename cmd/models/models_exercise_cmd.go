@@ -302,6 +302,14 @@ scored latency averages. Cloud models skip warm-up.`,
 		defer stopSignals()
 		runCtx, cancelRun := context.WithCancel(sigCtx)
 		defer cancelRun()
+		// Install the framework-fault decision channel only when there is someone to ask. A
+		// scripted or cron invocation has no operator, so it keeps today's behaviour: the run
+		// continues and every faulted row still carries its FrameworkFault. Blocking an
+		// unattended sweep forever on an unanswerable prompt would be a worse failure than the
+		// one being reported.
+		if stdinIsTerminal() {
+			runCtx = llm.WithBenchmarkFaultAuthorizer(runCtx, newBenchmarkFaultPrompt(os.Stdin, os.Stdout))
+		}
 		var (
 			errOnce  sync.Once
 			firstErr error
@@ -450,7 +458,14 @@ scored latency averages. Cloud models skip warm-up.`,
 		noteDivertedErrors(cmd.OutOrStdout(), loggedErrors(), core.ResolveDaemonLogFilePath(cfg.Server.LogDir))
 
 		if firstErr != nil {
-			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {
+			// An abandoned run is CANCELED, never completed. That is the whole safety property:
+			// only a completed run replaces the stored baseline, so an operator who stopped a
+			// run on a framework fault must find the previous figures still standing. Sharing the
+			// canceled branch is deliberate rather than lazy -- baseline_runs.status is
+			// CHECK-constrained to running/completed/failed/canceled, and of those, canceled is
+			// what actually happened: the operator chose to stop.
+			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) ||
+				errors.Is(firstErr, llm.ErrBenchmarkAbandoned) {
 				runStatus = "canceled"
 			} else {
 				runStatus = "failed"

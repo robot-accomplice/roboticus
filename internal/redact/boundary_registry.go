@@ -66,6 +66,7 @@ var ContentSinks = []string{
 	"WriteScratchpad",           // task scratchpad rows (durable, model-readable, archived)
 	"ParkScratchpad",            // ...and the transactional dedup+cap+write form, with its OWN caller
 	"AddToolResult",             // tool output into the live model context (thin wrapper)
+	"AddToolResultWithStatus",   // ...the typed-status form, which the enforcement path uses directly
 	"AddToolResultWithMetadata", // ...and the metadata-carrying form, which has its OWN caller
 	"storeSemanticMemory",       // permanent semantic facts
 	"storeProceduralMemory",     // permanent distilled procedures (model-readable, same as above)
@@ -90,9 +91,9 @@ var ContentBoundaries = []BoundarySite{
 	},
 
 	{
-		Sink: "AddToolResult", Caller: "Loop.addToolResultAndRecord",
+		Sink: "AddToolResultWithStatus", Caller: "Loop.addToolResultAndRecord",
 		Class:  BoundaryRedacted,
-		Reason: "Session.AddToolResultWithMetadata scrubs credentials at the sink, which is where every tool result -- browser, http_fetch, file, mail, MCP bridge -- passes through on its way into context. Closed #337.",
+		Reason: "the private addToolResult scrubs credentials at the sink, which is where every tool result -- browser, http_fetch, file, mail, MCP bridge -- passes through on its way into context. Closed #337. This caller moved from AddToolResult to the typed-status form when the executor's recorded status started travelling with the result; the scrub is unchanged because both forms funnel through the same private sink.",
 	},
 	{
 		Sink: "AddToolResultWithMetadata", Caller: "Session.AddToolResult",

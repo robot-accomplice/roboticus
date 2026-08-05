@@ -267,6 +267,9 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	}
 
 	report := ExerciseReport{}
+	// Asked at most once for the whole run. A framework fault is a property of the environment,
+	// so re-asking for every row it touches would train the operator to dismiss the prompt.
+	faultAlreadyRaised := false
 	unreachableLocalProviders := req.UnreachableLocalProviders
 	if unreachableLocalProviders == nil {
 		unreachableLocalProviders = make(map[string]struct{})
@@ -341,6 +344,18 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 
 				if req.OnPrompt != nil {
 					req.OnPrompt(outcome)
+				}
+				// PAUSE IMMEDIATELY on a framework fault, before the next row runs. Finishing the
+				// run and reporting a number would defeat the purpose: a completed run REPLACES
+				// the stored baseline, so continuing through a known-faulty run destroys the last
+				// good evidence rather than merely adding an unreliable figure.
+				if !faultAlreadyRaised && outcome.FrameworkFault != "" {
+					faultAlreadyRaised = true // once per RUN, never once per row or per model
+					if !authorizeFaultedBenchmarkRun(ctx, req, model, outcome.FrameworkFault) {
+						acc.finalize(&mr)
+						report.Models = append(report.Models, mr)
+						return report, ErrBenchmarkAbandoned
+					}
 				}
 				if warmLocal && ExerciseOutcomeIndicatesModelUnreachable(outcome.OutcomeClass) {
 					consecutiveUnreachableFailures++
