@@ -1686,6 +1686,23 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
                 print(msg, flush=True)
         except Exception as e:
             log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
+    # Retain the server log ALONGSIDE the state.db, into the same failure dir, before the rmtree
+    # below deletes the isolated root. The state.db answers "what did the agent record"; the
+    # server log answers "what happened at the transport and process boundary" -- a turn that
+    # never reached the DB, a connection the server dropped, a 404 from a restarting route. The
+    # 2026-08-05 battery proactive_action_liveness failure was exactly that shape (degraded
+    # 210s turn, connection closed, then 404), and its RCA stalled here: the DB had the turn but
+    # the server log that would explain the drop had already been rmtree'd. Retaining only half
+    # the recorded state is how a transport failure looks unfalsifiable.
+    if retain_reason and snapshot_targets and managed.server_log and managed.server_log.exists():
+        server_log_dst = snapshot_targets[0].parent / managed.server_log.name
+        try:
+            shutil.copy2(managed.server_log, server_log_dst)
+            msg = f"[behavior-soak] RETAINED failing server log for RCA -> {server_log_dst}"
+            log_line(msg, file=sys.stderr)
+            print(msg, flush=True)
+        except Exception as e:
+            log_line(f"[behavior-soak] WARN could not retain server log to {server_log_dst}: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
