@@ -42,6 +42,17 @@ type TurnToolEvidence struct {
 	// ledger that found nothing is distinguishable from no ledger at all. See
 	// llm.ResponseEvidence.LedgerConsulted for why that distinction decides a grade.
 	LedgerConsulted bool
+	// Faults are the ledger's non-success calls, reported verbatim.
+	//
+	// A failed tool call used to leave no trace here: output was kept only from success rows and
+	// duration_ms was read and discarded, so a write the sandbox refused was indistinguishable
+	// from a model that chose to write nothing. The benchmark then scored the framework's refusal
+	// as the model's quality.
+	//
+	// This stays a DUMB collector. It does not decide which failures are policy denials or which
+	// durations are implausibly fast; that is the detector's job, kept separate so the collector
+	// cannot filter away evidence a later signal turns out to need.
+	Faults []llm.ToolFault
 	// LedgerFault describes a failure to READ the ledger, empty when the read was clean.
 	//
 	// It is carried rather than logged. A read failure is not a runtime error to announce, it is
@@ -93,9 +104,20 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 			continue
 		}
 		ev.ToolAttempted = true
-		if strings.EqualFold(strings.TrimSpace(status), "success") && strings.TrimSpace(output) != "" {
-			ev.ToolSucceeded = true
-			outputs = append(outputs, output)
+		if strings.EqualFold(strings.TrimSpace(status), "success") {
+			if strings.TrimSpace(output) != "" {
+				ev.ToolSucceeded = true
+				outputs = append(outputs, output)
+			}
+		} else {
+			// Carried, not judged. durationMs was previously scanned and thrown away, which
+			// discarded the "refused before it could have touched the disk" signal entirely.
+			ev.Faults = append(ev.Faults, llm.ToolFault{
+				ToolName:   toolName,
+				Status:     status,
+				Output:     output,
+				DurationMs: durationMs,
+			})
 		}
 		if fileWriteToolNames[bareToolName(toolName)] {
 			var args struct {
@@ -256,6 +278,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			ToolOutput:       toolEvidence.ToolOutput,
 			LedgerFault:      toolEvidence.LedgerFault,
 			LedgerConsulted:  toolEvidence.LedgerConsulted,
+			ToolFaults:       toolEvidence.Faults,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

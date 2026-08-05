@@ -177,6 +177,10 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		ResourceEnd:        &resourceEnd,
 		ModelStateStart:    modelStateStart,
 		ModelStateEnd:      modelStateEnd,
+		// Carried here rather than in the scored branch below: a row that timed out or errored
+		// can still have a failed tool behind it, and that is exactly the row where knowing
+		// whether the framework caused the outcome matters most.
+		ToolFaults: dispatch.ToolFaults,
 	}
 
 	switch {

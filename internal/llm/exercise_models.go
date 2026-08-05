@@ -109,6 +109,22 @@ type ExercisePhaseTimings struct {
 }
 
 // PromptDispatch is the transport result for one exercised prompt.
+// ToolFault is one tool call the turn's ledger recorded as NOT succeeding, carried verbatim.
+//
+// It exists because a failed tool call used to reach the benchmark as silence. The refusal text
+// and the call's duration were both read out of the ledger and discarded, so a write the sandbox
+// refused was indistinguishable from a model that chose to write nothing -- and the framework's
+// refusal was scored as the model's quality (Qwen2.5-Coder-7B CODING, 0.76 -> 0.21, 2026-08-04).
+//
+// Status is the ledger's own value, not a normalized enum: a benchmark that renames the evidence
+// on the way out cannot afterwards be used to settle what happened.
+type ToolFault struct {
+	ToolName   string
+	Status     string
+	Output     string
+	DurationMs int64
+}
+
 type PromptDispatch struct {
 	ResponseText string
 	// DecodeTokensPerSec is the generation rate the RUNTIME reported, zero when it did not.
@@ -138,7 +154,10 @@ type PromptDispatch struct {
 	// LedgerFault describes a failure to READ the tool ledger for this turn, empty when the read
 	// was clean. A missing signal and an absent one grade the same and mean opposite things, so
 	// the difference is carried to the grader and stated on the row.
-	LedgerFault      string
+	LedgerFault string
+	// ToolFaults are the turn's non-success tool calls. A benchmark cannot attribute a low score
+	// to the framework rather than the model without them.
+	ToolFaults       []ToolFault
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings
@@ -193,6 +212,10 @@ type PromptOutcome struct {
 	// says the grade, whatever it is, rests on less evidence than it should. That is worth
 	// stating even on a row that scored top marks, where a rationale is otherwise suppressed.
 	LedgerFault string
+	// ToolFaults are this row's non-success tool calls. Distinct from LedgerFault: that says the
+	// evidence could not be read, this says the evidence was read and records a tool that failed.
+	// Both bear on whether a low score belongs to the model or to the framework around it.
+	ToolFaults []ToolFault
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call

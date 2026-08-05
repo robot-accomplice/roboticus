@@ -341,3 +341,63 @@ func TestExerciseModels_SharedLocalProviderUnreachableStateSkipsLaterCalls(t *te
 		t.Fatalf("progress did not explain provider-level skip:\n%s", progress.String())
 	}
 }
+
+// TestExerciseModels_CarriesToolFaultsToEveryOutcome proves the framework-fault evidence
+// survives the whole exercise path, not just the ledger read that produced it.
+//
+// The chain it protects: the tool ledger records a refused write -> TurnToolEvidenceFromStore
+// collects it -> PromptDispatch.ToolFaults -> PromptOutcome.ToolFaults -> whatever decides
+// whether a low score belongs to the model. Every hop is a place the evidence was previously
+// dropped, and the collector test alone cannot show the hops are connected.
+//
+// It asserts on the SCORED path deliberately. An infrastructure outcome class is already
+// excluded from the scorecard by db.ExerciseInfraFailureClasses, so those rows never poisoned a
+// baseline. The dangerous row is the one that scores normally while a framework fault is what
+// actually produced the score -- which is how a CODING baseline fell to 0.21 and was recorded as
+// the model's quality.
+func TestExerciseModels_CarriesToolFaultsToEveryOutcome(t *testing.T) {
+	fault := ToolFault{
+		ToolName:   "write_file",
+		Status:     "error",
+		Output:     "absolute paths must be in allowed_paths list",
+		DurationMs: 0,
+	}
+	promptSender := func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
+		// A perfectly ordinary-looking answer. The row scores; nothing about the RESPONSE
+		// says the framework refused the write the prompt asked for.
+		return PromptDispatch{ResponseText: "Done.", LatencyMs: 1, ToolFaults: []ToolFault{fault}}, nil
+	}
+	warmupSender := func(ctx context.Context, model string, timeout time.Duration) WarmupResult {
+		return WarmupResult{LatencyMs: 1}
+	}
+	intent := IntentToolUse
+
+	var seen []PromptOutcome
+	req := ExerciseRequest{
+		Models:       []string{"m"},
+		IntentFilter: &intent,
+		Iterations:   1,
+		SendPrompt:   promptSender,
+		SendWarmup:   warmupSender,
+		IsLocal:      func(string) bool { return true },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+		OnPrompt:     func(o PromptOutcome) { seen = append(seen, o) },
+	}
+
+	if _, err := ExerciseModels(context.Background(), req); err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if len(seen) == 0 {
+		t.Fatal("no prompt outcomes observed; the test cannot say anything about them")
+	}
+	for _, o := range seen {
+		if len(o.ToolFaults) != 1 {
+			t.Fatalf("prompt %d carried %d tool faults, want 1: the dispatch reported a refused "+
+				"write and the outcome must not silently drop it", o.PromptIndex, len(o.ToolFaults))
+		}
+		if o.ToolFaults[0] != fault {
+			t.Errorf("prompt %d altered the evidence in transit: got %+v, want %+v",
+				o.PromptIndex, o.ToolFaults[0], fault)
+		}
+	}
+}
