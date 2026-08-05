@@ -274,12 +274,7 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 		obs.RecordEvent("tool_call_finished", rec.Status,
 			"tool execution recorded",
 			"A tool call finished for this turn.",
-			map[string]any{
-				"tool_call_id": rec.ToolCallID,
-				"tool_name":    rec.ToolName,
-				"status":       rec.Status,
-				"duration_ms":  rec.DurationMs,
-			},
+			toolFinishedEventDetails(rec),
 		)
 	}
 	if l.recorder == nil {
@@ -399,4 +394,37 @@ func (l *Loop) modelContextWindow() int {
 		return 0
 	}
 	return l.context.ModelContextWindow()
+}
+
+// toolFinishedEventDetails builds the tool_call_finished payload. A FAILED call additionally
+// carries the arguments it was given and the reason it refused.
+//
+// Those two fields were absent, and their absence made a release-blocking defect undiagnosable.
+// Measured 2026-08-04: every failing write_file on the Qwen2.5-Coder-7B CODING rows recorded
+// exactly {"duration_ms":1,"status":"error","tool_call_id":...,"tool_name":"write_file"} -- so the
+// path the model tried to write, and the sandbox's reason for refusing it, existed nowhere. The
+// only substantive account left was the MODEL's: "It seems there's a configuration issue with the
+// allowed_paths setting". That narration is not evidence, and it misdirected the diagnosis;
+// allowed_paths was in fact correct. `status=error` alone says a tool refused without saying why,
+// which is not a diagnosis, it is a prompt to guess.
+//
+// FAILURE ONLY, deliberately. A successful call's arguments are already durable in
+// state.db tool_calls, and copying every payload onto every event would bury the failures in the
+// trail that exists to make them findable.
+//
+// rec.Input has already been through agenttools.RedactToolInput at the caller, so credential
+// shapes and operator literals are scrubbed before they reach this event -- a diagnostic must not
+// become the place secrets leak.
+func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
+	details := map[string]any{
+		"tool_call_id": rec.ToolCallID,
+		"tool_name":    rec.ToolName,
+		"status":       rec.Status,
+		"duration_ms":  rec.DurationMs,
+	}
+	if rec.Status == "error" {
+		details["tool_input"] = rec.Input
+		details["error"] = rec.Output
+	}
+	return details
 }
