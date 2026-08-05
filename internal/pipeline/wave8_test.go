@@ -42,21 +42,37 @@ func TestExpandedIntents(t *testing.T) {
 // --- #72 Guard Verdict Tests ---
 
 func TestGuardVerdict(t *testing.T) {
-	// Verify the constants exist and have expected values.
+	// Verify the constants exist and have expected values. There is no "rewritten"
+	// verdict: weak_model_floor was the only guard that substituted its own prose for a
+	// model's answer, and it was removed. A guard that supplies replacement Content is
+	// classified from that Content by defaultGuardRecoveryAction, not from a label.
 	if GuardPass != 0 {
 		t.Errorf("GuardPass = %d, want 0", GuardPass)
 	}
-	if GuardRewritten != 1 {
-		t.Errorf("GuardRewritten = %d, want 1", GuardRewritten)
+	if GuardRetryRequested != 1 {
+		t.Errorf("GuardRetryRequested = %d, want 1", GuardRetryRequested)
 	}
-	if GuardRetryRequested != 2 {
-		t.Errorf("GuardRetryRequested = %d, want 2", GuardRetryRequested)
+	if GuardBlocked != 2 {
+		t.Errorf("GuardBlocked = %d, want 2", GuardBlocked)
 	}
 
 	// Verify GuardResult can carry a verdict.
-	result := GuardResult{Passed: false, Verdict: GuardRewritten, Content: "modified"}
-	if result.Verdict != GuardRewritten {
+	result := GuardResult{Passed: false, Verdict: GuardBlocked, Content: ""}
+	if result.Verdict != GuardBlocked {
 		t.Error("GuardResult should carry verdict")
+	}
+}
+
+// TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent pins the replacement for the
+// deleted GuardRewritten label: a guard that hands back replacement Content is still reported
+// as a rewrite, because the classification reads the Content rather than trusting the caller
+// to have set a matching verdict.
+func TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent(t *testing.T) {
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false, Content: "replacement"}); got != "rewrite" {
+		t.Errorf("recovery action = %q, want %q", got, "rewrite")
+	}
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false}); got != "record" {
+		t.Errorf("a failing guard with no replacement should be %q, got %q", "record", got)
 	}
 }
 

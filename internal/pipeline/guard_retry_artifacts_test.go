@@ -45,7 +45,6 @@ func (g *fixerContextGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Passed:  false,
 			Content: "blocked without fixer",
 			Reason:  "missing fixer evidence",
-			Verdict: GuardRewritten,
 		}
 	default:
 		return GuardResult{Passed: true, Content: content}
@@ -62,7 +61,6 @@ func (g *rewriteTrackingGuard) Check(content string) GuardResult {
 			Passed:  false,
 			Content: "clean",
 			Reason:  "rewrote raw content",
-			Verdict: GuardRewritten,
 		}
 	}
 	return GuardResult{Passed: true, Content: content}
@@ -90,7 +88,6 @@ func (g *promptEchoContextGuard) CheckWithContext(content string, ctx *GuardCont
 			Passed:  false,
 			Content: "context-aware rewrite",
 			Reason:  "used session-derived user prompt",
-			Verdict: GuardRewritten,
 		}
 	}
 	return GuardResult{Passed: true, Content: content}
