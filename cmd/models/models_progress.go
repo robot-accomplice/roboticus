@@ -136,7 +136,7 @@ func shortModelLabel(model string) string {
 	if m == "" {
 		m = "?"
 	}
-	return truncateBenchmarkField(m, benchmarkProgressModelWidth)
+	return truncateBenchmarkModel(m, benchmarkProgressModelWidth)
 }
 
 func renderPromptProgressHeader(totalPrompts int) {

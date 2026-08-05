@@ -208,3 +208,32 @@ func truncateBenchmarkField(value string, width int) string {
 	}
 	return string(runes[:width-len(benchmarkEllipsis)]) + benchmarkEllipsis
 }
+
+// truncateBenchmarkModel shortens a MODEL IDENTIFIER, eliding in the middle so both
+// ends survive.
+//
+// truncateBenchmarkField above cuts the tail, which is right for a prompt selector or
+// an outcome, where the head carries the meaning. It is wrong for a model id: the head
+// is a provider prefix shared by every row from that provider, and the identity --
+// size, variant, quantisation -- is in the suffix. Cutting the tail rendered
+// "bundled-llama.cpp/Qwen2.5-Coder-7B" and "bundled-llama.cpp/Qwen2.5-Coder-32B"
+// identically, so the comparison table stopped distinguishing the models it exists to
+// compare. Keeping both ends preserves the provider AND the variant.
+func truncateBenchmarkModel(value string, width int) string {
+	value = strings.TrimSpace(value)
+	if width <= 0 {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= width {
+		return value
+	}
+	if width <= len(benchmarkEllipsis) {
+		return string(runes[:width])
+	}
+	// The tail takes the odd rune: it is the more distinguishing end.
+	keep := width - len(benchmarkEllipsis)
+	tail := (keep + 1) / 2
+	head := keep - tail
+	return string(runes[:head]) + benchmarkEllipsis + string(runes[len(runes)-tail:])
+}

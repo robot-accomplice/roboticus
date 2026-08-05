@@ -120,7 +120,7 @@ func printRecommendationClass(label string, recs []modelbench.Recommendation) {
 		grade := strings.TrimSpace(modelbench.FormatGradeAligned(r.Grade))
 		rows = append(rows, []string{
 			fmt.Sprintf("#%d", i+1),
-			truncateBenchmarkField(r.Model, benchmarkModelColumnWidth),
+			truncateBenchmarkModel(r.Model, benchmarkModelColumnWidth),
 			fmt.Sprintf("%.0f%%", r.Composite*100),
 			fmt.Sprintf("%.0f%%", r.WeightedQuality*100),
 			grade,

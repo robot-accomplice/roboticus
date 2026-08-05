@@ -165,7 +165,7 @@ func printComparisonRow(i int, row comparisonRow, showExercised, showRouting boo
 	}
 	format.WriteString("%-*s  %s %6s  %s  %*s")
 	args = append(args,
-		benchmarkModelColumnWidth, truncateBenchmarkField(row.Model, benchmarkModelColumnWidth),
+		benchmarkModelColumnWidth, truncateBenchmarkModel(row.Model, benchmarkModelColumnWidth),
 		qualityBar(row.AvgQuality), qualityCell,
 		formatComparisonGrade(grade),
 		benchmarkComparisonEvidWidth, fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents)))

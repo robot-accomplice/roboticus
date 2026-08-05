@@ -164,7 +164,7 @@ func formatExerciseModelPlanLine(cfg *core.Config, plan exerciseModelPlan) strin
 		"%s%-*s  %-*s  %*d  %s",
 		benchmarkFieldIndent,
 		benchmarkPlanModelWidth,
-		truncateBenchmarkField(plan.Model, benchmarkPlanModelWidth),
+		truncateBenchmarkModel(plan.Model, benchmarkPlanModelWidth),
 		benchmarkPlanRouteWidth,
 		label,
 		benchmarkPlanRowsWidth,
