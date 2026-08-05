@@ -305,7 +305,10 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	// ref-aware specialization; this is the general policy whose absence let a 256 KiB http_fetch
 	// result -- 33x the read_page result that earned that bespoke fix -- into context ten times.
 	output = l.boundToolResultForContext(ctx, session, toolName, output, isError)
-	session.AddToolResult(tc.ID, toolName, output, isError)
+	// The typed status travels with the result. Every enforcement site above already computed it
+	// (denied, denied_sandbox, blocked_*, out_of_surface, invalid_arguments, ...); dropping it here
+	// is what forced the guard chain to recover a denial by matching phrases in the output.
+	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
 	// A read_page result is ~85% element records whose refs die at the next navigation. Reclaim the
 	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
 	// carrying vocabulary the agent is forbidden to use (the functional-gate gate died exactly there).

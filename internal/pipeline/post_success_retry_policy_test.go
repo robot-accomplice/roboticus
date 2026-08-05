@@ -15,6 +15,10 @@ func TestFailedSourceReadToolSummaries_SanitizesPrivateAddressBlock(t *testing.T
 		ToolResults: []ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output:   "Error: error: fetching from private or reserved addresses is not allowed",
+			// The SSRF guard refused the fetch, so the call failed. This used to be inferred
+			// from the words "not allowed" appearing in the output, which is the coupling the
+			// typed status replaced; the row now states the outcome instead of implying it.
+			CallFailed: true,
 		}},
 	}
 	summary := failedSourceReadToolSummaries(ctx)

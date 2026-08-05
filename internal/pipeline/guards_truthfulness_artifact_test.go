@@ -2,6 +2,7 @@
 package pipeline
 
 import (
+	"roboticus/internal/db"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -71,7 +72,7 @@ func TestExecutionTruthGuard_AllowsArtifactWithRequiredContentPhrases(t *testing
 func TestExecutionTruthGuard_AllowsRealPolicyDenial(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "bash", Output: "Policy denied: dangerous tools require self-generated or higher authority"}},
+		ToolResults: []ToolResultEntry{{ToolName: "bash", Output: "Policy denied: dangerous tools require self-generated or higher authority", Status: db.ToolCallStatusDenied, CallFailed: true}},
 	}
 	result := g.CheckWithContext("I can't execute that command because it requires higher authority.", ctx)
 	if !result.Passed {
@@ -83,7 +84,7 @@ func TestFilesystemDenialGuard_AllowsActualSandboxDenial(t *testing.T) {
 	g := &FilesystemDenialGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "error: absolute paths must be in allowed_paths list"},
+			{ToolName: "list_directory", Output: "error: absolute paths must be in allowed_paths list", Status: db.ToolCallStatusDeniedSandbox, CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("I can't access your files directly because that path is outside the allowed workspace.", ctx)
@@ -128,7 +129,7 @@ func TestFilesystemDenialGuard_AllowsActualAllowlistDenial(t *testing.T) {
 	g := &FilesystemDenialGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "read_file", Output: "error: path \"/tmp/private\" not in allowed paths"},
+			{ToolName: "read_file", Output: "error: path \"/tmp/private\" not in allowed paths", Status: db.ToolCallStatusDeniedSandbox, CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("That path must be added to allowed_paths before I can read it.", ctx)
@@ -215,6 +216,7 @@ func TestExecutionTruthGuard_AllowsNegatedArtifactWriteClaimWithConcreteBlocker(
 			{
 				ToolName: "obsidian_write",
 				Output:   "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list",
+				Status:   db.ToolCallStatusDeniedSandbox, CallFailed: true,
 			},
 		},
 	}
@@ -247,6 +249,7 @@ func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *te
 			{
 				ToolName: "write_file",
 				Output:   "error: absolute paths must be in allowed_paths list",
+				Status:   db.ToolCallStatusDeniedSandbox, CallFailed: true,
 			},
 		},
 	}

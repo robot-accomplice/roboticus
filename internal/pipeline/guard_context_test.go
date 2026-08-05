@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"roboticus/internal/db"
 	"testing"
 )
 
@@ -123,7 +124,7 @@ func TestToolResultSignalsFailure_TrustsTheExecutorNotTheProse(t *testing.T) {
 		},
 		{
 			name:       "successful call returning a policy denial",
-			entry:      ToolResultEntry{ToolName: "bash", Output: "Policy denied: requires operator authority"},
+			entry:      ToolResultEntry{ToolName: "bash", Output: "Policy denied: requires operator authority", Status: db.ToolCallStatusDenied},
 			want:       true,
 			wantReason: "a denial is a typed refusal, not free-text prose matching",
 		},

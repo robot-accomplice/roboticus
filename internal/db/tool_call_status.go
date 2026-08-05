@@ -37,14 +37,14 @@ const (
 	ToolCallStatusError = "error"
 )
 
-// toolCallFrameworkFaultStatuses are the statuses that mean the framework, not the model,
-// determined the outcome.
+// toolCallDenialStatuses are the statuses where the framework REFUSED the call: authority,
+// confinement, or the tool not being available on this turn. The call never ran.
 //
 // Kept as a set rather than a prefix rule on purpose. "blocked_" and "suppressed_" happen to
 // share prefixes today, but matching on that would silently absorb any future status someone
 // names similarly -- including a model-fault one -- which is the same accident-prone matching
 // this whole vocabulary exists to replace.
-var toolCallFrameworkFaultStatuses = map[string]struct{}{
+var toolCallDenialStatuses = map[string]struct{}{
 	ToolCallStatusDenied:                     {},
 	ToolCallStatusDeniedSandbox:              {},
 	ToolCallStatusBlocked:                    {},
@@ -52,8 +52,30 @@ var toolCallFrameworkFaultStatuses = map[string]struct{}{
 	ToolCallStatusBlockedSourceReadRequired:  {},
 	ToolCallStatusBlockedDuplicateSourceRead: {},
 	ToolCallStatusOutOfSurface:               {},
-	ToolCallStatusSuppressed:                 {},
-	ToolCallStatusSuppressedReplay:           {},
+}
+
+// toolCallSuppressionStatuses are the statuses where the framework dropped a call it judged
+// redundant -- a replayed identical call, a duplicate. Distinct from a denial: nothing refused
+// the model's authority, the work was simply already done.
+var toolCallSuppressionStatuses = map[string]struct{}{
+	ToolCallStatusSuppressed:       {},
+	ToolCallStatusSuppressedReplay: {},
+}
+
+// ToolCallStatusIsDenial reports whether the framework REFUSED this call.
+//
+// This is the predicate the guard chain needs. It replaces a marker list that matched tool output
+// for "absolute paths must be in allowed_paths list", "not in allowed paths", "requires operator
+// authority" and friends -- reconstructing, by grepping English, a fact the policy engine and the
+// sandbox had both already established. Reword any of those messages and the match silently
+// stopped working; that is the coupling this removes.
+func ToolCallStatusIsDenial(status string) bool {
+	_, ok := toolCallDenialStatuses[normalizeToolCallStatus(status)]
+	return ok
+}
+
+func normalizeToolCallStatus(status string) string {
+	return strings.ToLower(strings.TrimSpace(status))
 }
 
 // ToolCallStatusIsFrameworkFault reports whether this ledger status means the FRAMEWORK decided
@@ -67,6 +89,10 @@ var toolCallFrameworkFaultStatuses = map[string]struct{}{
 // It answers from the recorded status alone and never inspects the output text. Recovering this
 // from prose is the defect the typed vocabulary above replaced.
 func ToolCallStatusIsFrameworkFault(status string) bool {
-	_, ok := toolCallFrameworkFaultStatuses[strings.ToLower(strings.TrimSpace(status))]
+	norm := normalizeToolCallStatus(status)
+	if _, ok := toolCallDenialStatuses[norm]; ok {
+		return true
+	}
+	_, ok := toolCallSuppressionStatuses[norm]
 	return ok
 }

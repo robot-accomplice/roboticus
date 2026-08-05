@@ -168,6 +168,14 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 			if t := l.tools.Get(execToolName); t != nil && t.Risk() >= agenttools.RiskDangerous {
 				result := "Tool denied: no policy engine is configured, so a dangerous tool cannot be authorized."
 				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
+				// Audited like any other denial. This one is arguably the MORE important of the
+				// two to record: it fires only when the policy engine is missing, which is a
+				// misconfiguration, and the audit row is the evidence that the fail-closed gate
+				// held rather than the tool having quietly run.
+				l.recordPolicyDecision(ctx, execToolName, policy.DecisionResult{
+					Rule:   "fail_closed_no_policy_engine",
+					Reason: "no policy engine is configured, so a dangerous tool cannot be authorized",
+				})
 				log.Error().Str("tool", execToolName).Str("session", session.ID).
 					Msg("policy engine missing; denying dangerous tool (fail-closed)")
 				return true
@@ -187,33 +195,9 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 	l.resetReadOnlyExploration()
 	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
+	l.recordPolicyDecision(ctx, execToolName, decision)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true
-}
-
-func (l *Loop) recordFailedToolTrace(callKey, execToolName string, toolDuration int64, err error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.failedCalls[callKey]++
-	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-		ToolName:      execToolName,
-		DurationMs:    toolDuration,
-		Success:       false,
-		ResultSummary: truncate(err.Error(), 120),
-		Source:        "builtin",
-	})
-}
-
-func (l *Loop) recordSuccessfulToolTrace(execToolName string, toolDuration int64, result *ToolResult) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-		ToolName:      execToolName,
-		DurationMs:    toolDuration,
-		Success:       true,
-		ResultSummary: truncate(result.Output, 120),
-		Source:        result.Source,
-	})
 }
 
 func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {

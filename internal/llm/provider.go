@@ -124,6 +124,10 @@ type Message struct {
 	// same fact in a form the framework can trust. Not sent to the provider, and not
 	// serialized: the only reader is the current turn's in-memory message list.
 	ToolFailed bool `json:"-"`
+	// ToolStatus is the executor's TYPED outcome for a tool result (db.ToolCallStatus*), so a
+	// denial is distinguishable from a tool that broke without reading the output text. Not sent
+	// to the provider, and not serialized: the only reader is the current turn's message list.
+	ToolStatus string `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the model.

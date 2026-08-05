@@ -3,6 +3,7 @@ package session
 
 import (
 	"encoding/json"
+	"roboticus/internal/db"
 
 	"roboticus/internal/llm"
 	"roboticus/internal/redact"
@@ -48,6 +49,22 @@ func (s *Session) AddToolResult(callID, toolName, output string, isError bool) {
 	s.AddToolResultWithMetadata(callID, toolName, output, nil, isError)
 }
 
+// AddToolResultWithStatus appends a tool result carrying the executor's TYPED outcome, from
+// callers that have one (db.ToolCallStatus*).
+//
+// The status is not a more detailed isError. isError decides whether the model sees an "Error: "
+// prefix; the status is what the framework recorded, and the two genuinely differ -- a suppressed
+// replay is recorded with isError=false because the model should not be told its call failed,
+// while its status still says the framework dropped the call.
+//
+// It exists so consumers stop reconstructing the outcome from the output text. The guard chain
+// previously decided "was this a policy or sandbox denial?" by matching phrases like "absolute
+// paths must be in allowed_paths list" against tool output -- a fact the policy engine and the
+// sandbox had already established, recoverable only for as long as nobody rephrased an error.
+func (s *Session) AddToolResultWithStatus(callID, toolName, output, status string, isError bool) {
+	s.addToolResult(callID, toolName, output, status, nil, nil, isError)
+}
+
 // AddToolResultWithMetadata appends a tool result message with optional typed
 // metadata preserved for later verification/RCA consumers.
 func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, metadata json.RawMessage, isError bool) {
@@ -61,6 +78,16 @@ func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, met
 // AddToolResultWithMetadata. The parts are model-produced media, not the tool's
 // text output, so credential scrubbing applies only to the text summary.
 func (s *Session) AddToolResultWithContentParts(callID, toolName, output string, metadata json.RawMessage, parts []llm.ContentPart, isError bool) {
+	// Callers on this path have no typed status of their own; derive the obvious one so the
+	// message still carries a status rather than an empty string that reads as "unknown".
+	status := db.ToolCallStatusSuccess
+	if isError {
+		status = db.ToolCallStatusError
+	}
+	s.addToolResult(callID, toolName, output, status, metadata, parts, isError)
+}
+
+func (s *Session) addToolResult(callID, toolName, output, status string, metadata json.RawMessage, parts []llm.ContentPart, isError bool) {
 	// Every tool result is scrubbed of credentials HERE, on the way into context, because this is the
 	// one place they all pass through. The previous arrangement scrubbed tool INPUT at persistence and
 	// the DISCARDED overflow tail at parking, and left the kept head of the output -- the part the
@@ -78,6 +105,10 @@ func (s *Session) AddToolResultWithContentParts(callID, toolName, output string,
 		// Guards used to recover it by grepping Content for words like "failed", which
 		// misread any tool whose legitimate output contains them (source code, most of all).
 		ToolFailed: isError,
+		// The typed outcome alongside it. Not redundant with ToolFailed: this says WHICH
+		// outcome, which is how a denial is told from a tool that simply broke, and a
+		// suppressed replay carries a status while deliberately not being an error.
+		ToolStatus: status,
 	})
 	remaining := s.pendingCalls[:0]
 	for _, tc := range s.pendingCalls {

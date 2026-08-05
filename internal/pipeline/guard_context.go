@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"roboticus/internal/db"
 	"strconv"
 	"strings"
 
@@ -129,43 +130,28 @@ type ToolResultEntry struct {
 	// Session.AddToolResult rather than inferred from Output. It answers only
 	// "did the call fail"; whether a SUCCESSFUL call returned a failure payload
 	// (an HTTP error page, a policy denial) is a separate, typed question.
-	CallFailed    bool
+	CallFailed bool
+	// Status is the executor's TYPED outcome (db.ToolCallStatus*). It answers WHICH outcome,
+	// which is how a framework denial is told from a tool that broke -- a question that used to
+	// be answered by matching phrases in Output.
+	Status        string
 	Metadata      json.RawMessage
 	ArtifactProof *agenttools.ArtifactProof
 	ReadProof     *agenttools.ArtifactReadProof
 	Inspection    *agenttools.InspectionProof
 }
 
-func toolOutputContainsAny(output string, markers []string) bool {
-	lower := strings.ToLower(output)
-	for _, marker := range markers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-var policyOrSandboxDenialMarkers = []string{
-	"invoked policy:",
-	"policy denied:",
-	"not allowed",
-	"classified as forbidden",
-	"requires operator authority",
-	"requires self-generated or higher authority",
-	"requires peer or higher authority",
-	"approval denied",
-	"approval required",
-	"absolute paths must be in allowed_paths list",
-	"not in allowed paths",
-	"home-directory shortcuts are not allowed",
-	"path escapes workspace boundary",
-	"path resolves outside workspace",
-	"path traversal detected",
-}
-
+// toolResultSignalsPolicyOrSandboxDenial reports whether the FRAMEWORK refused this call --
+// policy authority, sandbox confinement, or the tool not being on this turn's surface.
+//
+// It reads the executor's recorded status. It previously matched the tool OUTPUT against a list
+// of sentences ("absolute paths must be in allowed_paths list", "not in allowed paths",
+// "requires operator authority", "path escapes workspace boundary", ...), reconstructing by
+// grepping English a fact that internal/agent/policy and internal/agent/tools had each already
+// established. That coupling was invisible and unfalsifiable: reword any one of those errors and
+// the guard silently stopped detecting the denial, with no test and no log to say so.
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
-	return toolOutputContainsAny(tr.Output, policyOrSandboxDenialMarkers)
+	return db.ToolCallStatusIsDenial(tr.Status)
 }
 
 // toolResultSignalsFailure reports whether this tool result can ground an answer.
