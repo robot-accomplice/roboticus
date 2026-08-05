@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
 
@@ -77,7 +78,7 @@ func priorFailedSourceCount(session *Session, toolName, args string) int {
 func (l *Loop) suppressDuplicateFailedToolCall(ctx context.Context, session *Session, tc llm.ToolCall, failCount int) {
 	l.resetReadOnlyExploration()
 	output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
-	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, "suppressed", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, db.ToolCallStatusSuppressed, true, 0)
 	log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
 }
 

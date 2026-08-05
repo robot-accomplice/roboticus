@@ -3,12 +3,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"roboticus/internal/agent/policy"
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
 	"roboticus/internal/textutil"
 )
 
@@ -59,7 +61,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		tool := l.tools.Get(execToolName)
 		if tool == nil {
 			l.resetReadOnlyExploration()
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", "unknown_tool", true, 0)
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", db.ToolCallStatusUnknownTool, true, 0)
 			continue
 		}
 
@@ -126,7 +128,17 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				defended := l.scanAndDefendToolOutput(ctx, session, execToolName, result.Output)
 				output = defended + "\n" + output
 			}
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
+			// Classify before recording. A confinement refusal is the FRAMEWORK declining, not
+			// the tool breaking, and collapsing both into "error" is what left a refused
+			// write_file indistinguishable from a genuine tool failure -- so a benchmark scored
+			// the refusal as the model's quality. agenttools.ErrSandboxDenied carries the
+			// distinction as a typed fact; recovering it from the message text is the
+			// anti-pattern this replaces.
+			status := db.ToolCallStatusError
+			if errors.Is(err, agenttools.ErrSandboxDenied) {
+				status = db.ToolCallStatusDeniedSandbox
+			}
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, status, true, toolDuration)
 			continue
 		}
 

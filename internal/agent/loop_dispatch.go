@@ -36,7 +36,7 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 				},
 			)
 		}
-		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusBlocked, true, 0)
 		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
 		return true
 	case policy.ToolGated:
@@ -167,7 +167,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 		if l.tools != nil {
 			if t := l.tools.Get(execToolName); t != nil && t.Risk() >= agenttools.RiskDangerous {
 				result := "Tool denied: no policy engine is configured, so a dangerous tool cannot be authorized."
-				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
 				log.Error().Str("tool", execToolName).Str("session", session.ID).
 					Msg("policy engine missing; denying dangerous tool (fail-closed)")
 				return true
@@ -186,7 +186,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 	}
 	l.resetReadOnlyExploration()
 	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true
 }
@@ -407,7 +407,7 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 				},
 			)
 		}
-		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusInvalidArguments, true, 0)
 		return "", false
 	}
 

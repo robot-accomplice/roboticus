@@ -10,6 +10,7 @@ import (
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
 
@@ -96,7 +97,7 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "out_of_surface", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusOutOfSurface, true, 0)
 	return true
 }
 
@@ -129,7 +130,7 @@ func (l *Loop) blockMutatingToolUnderReadOnly(ctx context.Context, session *Sess
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_readonly_action", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedReadonly, true, 0)
 	return true
 }
 
@@ -155,7 +156,7 @@ func (l *Loop) blockArtifactWriteBeforeSourceRead(ctx context.Context, session *
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_source_read_required", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedSourceReadRequired, true, 0)
 	return true
 }
 
@@ -182,7 +183,7 @@ func (l *Loop) blockRedundantSourceReadForArtifactWrite(ctx context.Context, ses
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_duplicate_source_read", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedDuplicateSourceRead, true, 0)
 	return true
 }
 
@@ -206,7 +207,7 @@ func (l *Loop) blockMutationContract(ctx context.Context, session *Session, tc l
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "invalid_arguments", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusInvalidArguments, true, 0)
 	return true
 }
 
@@ -245,7 +246,7 @@ func (l *Loop) suppressDuplicateReplay(ctx context.Context, session *Session, tc
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "suppressed_replay", false, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusSuppressedReplay, false, 0)
 	log.Warn().
 		Str("tool", execToolName).
 		Str("protected_resource", replayFingerprint.Resource).

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,22 @@ type ToolSandboxSnapshot struct {
 	ScriptConfinement bool
 }
 
+// ErrSandboxDenied marks an error as CONFINEMENT REFUSING A PATH, as opposed to the sandbox
+// being misconfigured or a filesystem call failing.
+//
+// It exists so the refusal is identifiable without reading its message. Every refusal below was
+// an untyped fmt.Errorf, so it reached the tool ledger as status="error" -- the same bucket as a
+// tool that genuinely broke -- and callers who needed the distinction reconstructed it by
+// substring-matching the prose. That is fragile against any rewording, and it is the same
+// anti-pattern typed exec.ExitError inspection replaced on the exec-kill path.
+//
+// The distinction is load-bearing beyond tidiness: a refusal is the FRAMEWORK declining, while a
+// tool failing on the model's own arguments is the MODEL's doing. A benchmark that cannot tell
+// them apart scores the framework's refusal as the model's quality.
+//
+// Wrap with %w; never return it bare, so the specific reason survives for a human reader.
+var ErrSandboxDenied = errors.New("sandbox denied")
+
 // Sandbox limits.
 const (
 	MaxFileBytes     = 1 << 20 // 1 MiB
@@ -30,7 +47,7 @@ const (
 // rejected to avoid shell/user-environment dependent expansion.
 func ResolvePath(path, workspace string, snapshot *ToolSandboxSnapshot) (string, error) {
 	if strings.HasPrefix(path, "~") {
-		return "", fmt.Errorf("home-directory shortcuts are not allowed; use a workspace-relative path or an explicitly allowed absolute path")
+		return "", fmt.Errorf("%w: home-directory shortcuts are not allowed; use a workspace-relative path or an explicitly allowed absolute path", ErrSandboxDenied)
 	}
 
 	if filepath.IsAbs(path) {
@@ -51,7 +68,7 @@ func ResolvePath(path, workspace string, snapshot *ToolSandboxSnapshot) (string,
 				}
 			}
 		}
-		return "", fmt.Errorf("absolute paths must be in allowed_paths list")
+		return "", fmt.Errorf("%w: absolute paths must be in allowed_paths list", ErrSandboxDenied)
 	}
 
 	return NormalizeWorkspaceRelPath(path, workspace)
@@ -82,7 +99,7 @@ func ValidatePath(path, workspace string, snapshot *ToolSandboxSnapshot) error {
 	}
 
 	if !strings.HasPrefix(cleaned, absWorkspace+string(filepath.Separator)) && cleaned != absWorkspace {
-		return fmt.Errorf("path %q escapes workspace %q", path, workspace)
+		return fmt.Errorf("%w: path %q escapes workspace %q", ErrSandboxDenied, path, workspace)
 	}
 
 	if snapshot != nil && len(snapshot.AllowedPaths) > 0 {
@@ -99,7 +116,7 @@ func ValidatePath(path, workspace string, snapshot *ToolSandboxSnapshot) error {
 			}
 		}
 		if !allowed {
-			return fmt.Errorf("path %q not in allowed paths", path)
+			return fmt.Errorf("%w: path %q not in allowed paths", ErrSandboxDenied, path)
 		}
 	}
 
@@ -128,7 +145,7 @@ func NormalizeWorkspaceRelPath(path, workspace string) (string, error) {
 
 	// Verify the resolved path doesn't escape the workspace.
 	if !strings.HasPrefix(abs, absWorkspace+string(filepath.Separator)) && abs != absWorkspace {
-		return "", fmt.Errorf("path %q resolves outside workspace %q", path, workspace)
+		return "", fmt.Errorf("%w: path %q resolves outside workspace %q", ErrSandboxDenied, path, workspace)
 	}
 
 	return abs, nil
