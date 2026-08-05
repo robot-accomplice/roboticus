@@ -121,7 +121,10 @@ soak-guards:
     bash scripts/run-soak-guards.sh
 
 # Full release behavioral-soak suite: serialized, DeepSeek-routed, gate-on-resolution,
-# unified scorecard. Local-only (needs Ollama + the dev/test instance). The release gate.
+# unified scorecard. Needs the dev/test instance and DeepSeek credentials. The release gate.
+# NOT Ollama: this said "needs Ollama" long after the local legs moved to the bundled
+# sidecars, and run-release-soak-suite.py states plainly that the suite has no Ollama
+# dependency. An absent Ollama would have read as a blocked gate on a host that could run.
 soak-suite:
     python3 scripts/run-release-soak-suite.py
 
