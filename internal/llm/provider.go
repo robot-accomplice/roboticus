@@ -117,6 +117,13 @@ type Message struct {
 	Metadata         json.RawMessage `json:"metadata,omitempty"`
 	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
 	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
+	// ToolFailed carries the executor's own verdict on a tool result, so downstream
+	// consumers read the call outcome instead of re-deriving it from the output text.
+	// The model-facing rendering of that verdict is the "Error: " prefix
+	// Session.AddToolResultWithContentParts writes onto Content; this field is the
+	// same fact in a form the framework can trust. Not sent to the provider, and not
+	// serialized: the only reader is the current turn's in-memory message list.
+	ToolFailed bool `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the model.

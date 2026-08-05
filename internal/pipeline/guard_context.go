@@ -123,8 +123,13 @@ type GuardContext struct {
 
 // ToolResultEntry pairs a tool name with its output.
 type ToolResultEntry struct {
-	ToolName      string
-	Output        string
+	ToolName string
+	Output   string
+	// CallFailed is the executor's verdict on this call, carried through from
+	// Session.AddToolResult rather than inferred from Output. It answers only
+	// "did the call fail"; whether a SUCCESSFUL call returned a failure payload
+	// (an HTTP error page, a policy denial) is a separate, typed question.
+	CallFailed    bool
 	Metadata      json.RawMessage
 	ArtifactProof *agenttools.ArtifactProof
 	ReadProof     *agenttools.ArtifactReadProof
@@ -159,23 +164,27 @@ var policyOrSandboxDenialMarkers = []string{
 	"path traversal detected",
 }
 
-var toolFailureMarkers = []string{
-	"error:",
-	"failed",
-	"failure",
-	"insufficient",
-	"rejected",
-	"denied",
-	"signal: killed",
-}
-
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
 	return toolOutputContainsAny(tr.Output, policyOrSandboxDenialMarkers)
 }
 
+// toolResultSignalsFailure reports whether this tool result can ground an answer.
+// It combines exactly two kinds of evidence, and deliberately no third:
+//
+//   - CallFailed -- the executor's own verdict, authoritative on whether the call ran.
+//   - A TYPED failure payload from a call that did run: a parsed HTTP status line, or
+//     the policy/sandbox denial marker set, which matches a refusal the sandbox itself
+//     emits in a fixed form.
+//
+// It does NOT scan the output for free-text failure words. That scan
+// ("error:", "failed", "failure", "insufficient", "rejected", "denied") was how the
+// call outcome used to be recovered before CallFailed carried it, and it misclassified
+// any tool whose legitimate output contains those words -- measured on a CODING prompt,
+// where the output is Go source and its error-handling branches tripped the detector,
+// so the guard chain destroyed a correct answer over the artifact it was grading.
 func toolResultSignalsFailure(tr ToolResultEntry) bool {
-	return toolResultSignalsPolicyOrSandboxDenial(tr) ||
-		toolOutputContainsAny(tr.Output, toolFailureMarkers) ||
+	return tr.CallFailed ||
+		toolResultSignalsPolicyOrSandboxDenial(tr) ||
 		toolOutputHTTPStatusSignalsFailure(tr.Output)
 }
 

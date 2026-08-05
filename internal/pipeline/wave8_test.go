@@ -98,7 +98,7 @@ func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
 	g := &ActionVerificationGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "wallet_transfer", Output: "error: insufficient funds"},
+			{ToolName: "wallet_transfer", Output: "error: insufficient funds", CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("The transfer was successfully transferred to your account.", ctx)

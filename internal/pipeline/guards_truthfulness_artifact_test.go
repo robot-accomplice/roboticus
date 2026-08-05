@@ -36,7 +36,7 @@ func TestExecutionTruthGuard_RejectsWebSourcedArtifactWithoutSuccessfulSourceRea
 		Intents:           []string{"task"},
 		SelectedToolNames: []string{"http_fetch", "write_file"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "http_fetch", Output: "Error: error: url is required"},
+			{ToolName: "http_fetch", Output: "Error: error: url is required", CallFailed: true},
 			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
 		},
 	}

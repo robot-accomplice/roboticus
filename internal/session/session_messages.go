@@ -74,6 +74,10 @@ func (s *Session) AddToolResultWithContentParts(callID, toolName, output string,
 	}
 	s.messages = append(s.messages, llm.Message{
 		Role: "tool", Content: content, ContentParts: parts, ToolCallID: callID, Name: toolName, Metadata: metadata,
+		// The caller's verdict is kept as a fact, not only as the "Error: " prefix above.
+		// Guards used to recover it by grepping Content for words like "failed", which
+		// misread any tool whose legitimate output contains them (source code, most of all).
+		ToolFailed: isError,
 	})
 	remaining := s.pendingCalls[:0]
 	for _, tc := range s.pendingCalls {

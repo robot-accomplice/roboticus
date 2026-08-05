@@ -181,8 +181,9 @@ func TestRecoveredOutcomeForVerifierFailure_DeclinesWhenNoSuccessfulEvidence(t *
 	ctx := &GuardContext{
 		UserPrompt: "Run the query and report what you find.",
 		ToolResults: []ToolResultEntry{{
-			ToolName: "read_query",
-			Output:   "error: connection refused",
+			ToolName:   "read_query",
+			Output:     "error: connection refused",
+			CallFailed: true,
 		}},
 	}
 	result := VerificationResult{

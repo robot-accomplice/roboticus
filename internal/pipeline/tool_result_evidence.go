@@ -27,9 +27,10 @@ func currentTurnToolResults(sess *Session) []ToolResultEntry {
 			continue
 		}
 		entry := ToolResultEntry{
-			ToolName: msgs[i].Name,
-			Output:   msgs[i].Content,
-			Metadata: msgs[i].Metadata,
+			ToolName:   msgs[i].Name,
+			Output:     msgs[i].Content,
+			CallFailed: msgs[i].ToolFailed,
+			Metadata:   msgs[i].Metadata,
 		}
 		if proof, ok := agenttools.ParseArtifactProof(msgs[i].Metadata); ok {
 			entry.ArtifactProof = proof

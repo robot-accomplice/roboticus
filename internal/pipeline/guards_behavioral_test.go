@@ -73,8 +73,9 @@ func TestTaskDeferralGuard_RetriesWhenWebSearchFailsButHTTPFetchRemainsUnused(t 
 		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
 		ToolResults: []ToolResultEntry{
 			{
-				ToolName: "web_search",
-				Output:   "Error: search provider challenge returned instead of search results",
+				ToolName:   "web_search",
+				Output:     "Error: search provider challenge returned instead of search results",
+				CallFailed: true,
 			},
 		},
 	}
