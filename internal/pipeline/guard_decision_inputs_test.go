@@ -93,7 +93,7 @@ func TestGuardDecisionInputs_NilSafe(t *testing.T) {
 // TestWithGuardDecisionInputs_DoesNotOverwriteExistingFields. The merge is additive; an event's
 // own reporting wins.
 func TestWithGuardDecisionInputs_DoesNotOverwriteExistingFields(t *testing.T) {
-	details := map[string]any{"violations": []string{"weak_model_floor"}, "tool_results_seen": 99}
+	details := map[string]any{"violations": []string{"execution_truth"}, "tool_results_seen": 99}
 	out := withGuardDecisionInputs(details, toolMsgSession(t, "http_fetch"), &GuardContext{})
 	if out["tool_results_seen"].(int) != 99 {
 		t.Errorf("tool_results_seen = %v: a diagnostic addition must not clobber a field the event "+

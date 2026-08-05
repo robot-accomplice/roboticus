@@ -224,7 +224,7 @@ style/voice/jargon guards of earlier versions were deliberately culled - see
 
 **Truthfulness**: `execution_truth` (intent-gated), `action_verification` (claimed action vs tool execution), `financial_action_truth`, `current_events_truth` (stale-knowledge markers), `model_identity_truth`
 
-**Behavioral / quality**: `subagent_claim`, `task_deferral`, `empty_response` (retry, not rewrite), `output_contract` (exact bullet count), `code_audit_evidence_order`, `weak_model_floor` (a tool-required, no-tool turn becomes an honest blocker)
+**Behavioral / quality**: `subagent_claim`, `task_deferral`, `empty_response` (retry, not rewrite), `output_contract` (exact bullet count), `code_audit_evidence_order`
 
 **Safety**: `system_prompt_leak`, `config_protection`, `filesystem_denial`, `execution_block`
 

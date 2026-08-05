@@ -33,7 +33,6 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	r.Register(&FilesystemDenialGuard{})
 	r.Register(&ConfigProtectionGuard{})
 	r.Register(&FinancialActionTruthGuard{}) // Financial fabrication detection
-	r.Register(&WeakModelFloorGuard{})       // weak-model floor: tool-required-but-none-ran → honest blocker
 
 	return r
 }
@@ -64,7 +63,6 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"model_identity_truth", "current_events_truth",
 			"system_prompt_leak", "execution_block",
 			"filesystem_denial", "config_protection", "financial_action_truth",
-			"weak_model_floor",
 		)
 	case GuardSetStream:
 		// Rust streaming chain plus output-contract finalization parity.

@@ -14,10 +14,12 @@ import (
 
 // TestLoop_LittleLambBackstopForcesToolCall encodes the WHY (Rule 9): when the
 // main model emits NO tool call on a tool-required turn, the pre-LittleLamb path
-// finalizes as a non-tool turn (tool_call_count=0), which the WeakModelFloorGuard
-// converts into an honest blocker. The LittleLamb backstop must make that turn
-// reach the tool-call branch (ActionAct) instead, carrying real tool evidence so
-// the floor guard no longer fires.
+// finalizes as a non-tool turn (tool_call_count=0) and the model's ungrounded draft
+// is what reaches the user. The LittleLamb backstop must make that turn reach the
+// tool-call branch (ActionAct) instead, so the answer is grounded in real tool
+// evidence. This is the shaping that has to work: the weak_model_floor guard that
+// used to rewrite such turns downstream was removed for destroying correct answers,
+// so there is no net behind this one.
 func TestLoop_LittleLambBackstopForcesToolCall(t *testing.T) {
 	// Stub sidecar: the /completion endpoint returns a valid, on-surface forced call.
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

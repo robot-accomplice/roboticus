@@ -29,7 +29,6 @@ func TestGuardChain_Ordering(t *testing.T) {
 		"filesystem_denial",
 		"config_protection",
 		"financial_action_truth",
-		"weak_model_floor",
 	}
 
 	if chain.Len() != len(expectedOrder) {

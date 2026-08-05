@@ -99,9 +99,11 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 //
 // It reuses the same placeholder/promissory predicates loop_think uses for nonTerminalFiller,
 // plus a focused inability check so LittleLamb keeps its core value (forcing the tool a
-// false-denial turn needed). A missed inability (false negative here) is safe: it degrades to
-// the existing WeakModelFloorGuard honest-failure path, never a wrong answer; a substantive
-// answer is trusted.
+// false-denial turn needed). A missed inability (false negative here) degrades to the model's
+// own draft being delivered; a substantive answer is trusted. This predicate is therefore the
+// place a false denial gets caught, not a first pass in front of a later net -- the
+// weak_model_floor guard that used to rewrite such a turn into an honest blocker was removed
+// after it was measured destroying correct answers.
 //
 // webActuationTurn extends the EXECUTION-CONTEXT qualifier for promissory drafts: a turn holding
 // live element refs (a page was read and not yet navigated away) is an execution context in which
@@ -152,16 +154,14 @@ func isInabilityAssistantContent(content string) bool {
 // turn needs:
 //   - DecisionToolCall: rewrite the response onto the canonical tool-call path so
 //     policy, execution, evidence, and diagnostics stay centralized (exactly as the
-//     text fallback does), letting the turn make grounded progress. When this fires,
-//     the WeakModelFloorGuard no longer trips, because the turn now carries real
-//     tool evidence instead of a tool_call_count=0 confabulation.
+//     text fallback does), letting the turn make grounded progress -- the turn ends up
+//     carrying real tool evidence instead of a tool_call_count=0 confabulation.
 //   - DecisionDirectAnswer: the router declined a tool, so the model's existing
 //     unconstrained answer is KEPT — this is what stops a conversational / no-tool
 //     turn from being force-tooled (the over-fire a tool-only backstop had).
 //
-// FAIL-OPEN: any router error is logged and swallowed so the turn falls through to
-// the existing honest-failure path (WeakModelFloorGuard converts a tool-required,
-// no-tool turn into an honest blocker). The router never blocks a turn.
+// FAIL-OPEN: any router error is logged and swallowed so the turn falls through with the
+// model's own draft. The router never blocks a turn.
 func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool) {
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
