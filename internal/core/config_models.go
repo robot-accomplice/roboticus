@@ -20,7 +20,23 @@ type ModelsConfig struct {
 	// ToolAllowlist is global tool allowlist.
 	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// BenchmarkWorkspaceRetentionRuns bounds how many `models exercise` scratch
+	// workspaces are kept for triage before the oldest are pruned. A benchmark turn
+	// writes into a temporary workspace (never the operator's live one), so a model
+	// that invents a destination cannot litter production and a run's score cannot
+	// couple to whether that write happened to land. Retention is COUNT-based, not
+	// day-based: the requirement is a hard bound regardless of how often the
+	// benchmark runs, which an age window does not give. 0 = auto
+	// (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many
+	// most-recent runs.
+	BenchmarkWorkspaceRetentionRuns int `json:"benchmark_workspace_retention_runs,omitempty" toml:"benchmark_workspace_retention_runs" mapstructure:"benchmark_workspace_retention_runs"`
 }
+
+// DefaultBenchmarkWorkspaceRetentionRuns is how many `models exercise` scratch
+// workspaces are retained when the knob is unset (0 = auto). Five is enough to
+// triage the last several runs without accumulating without bound; each holds only
+// the handful of small files a benchmark turn may have written.
+const DefaultBenchmarkWorkspaceRetentionRuns = 5
 
 // LocalChatHostConfig configures the bundled llama.cpp chat sidecar — a
 // self-contained local chat-generation route that needs no Ollama. It is the

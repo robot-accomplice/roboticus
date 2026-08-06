@@ -39,16 +39,45 @@ type BenchmarkRuntime struct {
 	stopSidecar func()
 }
 
+// pipelineRuntimeOptions distinguishes the isolated benchmark runtime from the
+// real-workspace local runtimes that share this constructor. The benchmark must
+// act in a throwaway workspace; a tui or media-capture turn acts in the operator's
+// real one.
+type pipelineRuntimeOptions struct {
+	isolateWorkspace bool
+}
+
 func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
-	return NewBenchmarkRuntime(ctx, cfg, store)
+	// A local CLI turn (tui, media capture) acts in the operator's REAL workspace.
+	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{})
 }
 
 func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*BenchmarkRuntime, error) {
+	// A benchmark turn acts in an isolated scratch workspace so a model-invented
+	// write neither litters production nor moves the score (establishBenchmarkWorkspace).
+	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{isolateWorkspace: true})
+}
+
+func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, opts pipelineRuntimeOptions) (*BenchmarkRuntime, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("benchmark runtime: config is required")
 	}
 	if store == nil {
 		return nil, fmt.Errorf("benchmark runtime: store is required")
+	}
+
+	// Resolve the workspace the model acts in. A benchmark gets an isolated scratch
+	// dir; every other local runtime uses the operator's real workspace. The agent's
+	// persona config (OS/FIRMWARE/OPERATOR/DIRECTIVES.toml) is still read from the
+	// real workspace below, so an isolated benchmark still measures the real agent.
+	// Resolve it BEFORE the sidecar spins up so a workspace failure aborts cheaply.
+	modelWorkspace := cfg.Agent.Workspace
+	if opts.isolateWorkspace {
+		scratch, err := establishBenchmarkWorkspace(cfg)
+		if err != nil {
+			return nil, err
+		}
+		modelWorkspace = scratch
 	}
 
 	// Start the bundled chat host if nothing is serving, BEFORE the provider list is built:
@@ -126,28 +155,29 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: skill inventory reload: %w", err)
 	}
 
-	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills)
+	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills, modelWorkspace)
 	if err != nil {
 		cancel()
 		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
 	}
 	pipe := newBenchmarkPipeline(benchmarkPipelineParams{
-		cfg:           cfg,
-		store:         store,
-		llmSvc:        llmSvc,
-		tools:         tools,
-		injection:     injection,
-		policyEngine:  policyEngine,
-		approvalMgr:   approvalMgr,
-		memMgr:        memMgr,
-		retriever:     retriever,
-		embedClient:   embedClient,
-		skillMatcher:  skillMatcher,
-		skillInv:      skillInv,
-		basePromptCfg: basePromptCfg,
-		bgWorker:      bgWorker,
-		errBus:        errBus,
+		cfg:            cfg,
+		modelWorkspace: modelWorkspace,
+		store:          store,
+		llmSvc:         llmSvc,
+		tools:          tools,
+		injection:      injection,
+		policyEngine:   policyEngine,
+		approvalMgr:    approvalMgr,
+		memMgr:         memMgr,
+		retriever:      retriever,
+		embedClient:    embedClient,
+		skillMatcher:   skillMatcher,
+		skillInv:       skillInv,
+		basePromptCfg:  basePromptCfg,
+		bgWorker:       bgWorker,
+		errBus:         errBus,
 	})
 
 	rt := &BenchmarkRuntime{
@@ -231,21 +261,24 @@ func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Sto
 // benchmarkPipelineParams carries the constructed runtime dependencies into
 // newBenchmarkPipeline so the pipeline wiring lives apart from NewBenchmarkRuntime.
 type benchmarkPipelineParams struct {
-	cfg           *core.Config
-	store         *db.Store
-	llmSvc        *llm.Service
-	tools         *agent.ToolRegistry
-	injection     *agent.InjectionDetector
-	policyEngine  *policy.Engine
-	approvalMgr   *policy.ApprovalManager
-	memMgr        *memory.Manager
-	retriever     *memory.Retriever
-	embedClient   *llm.EmbeddingClient
-	skillMatcher  *skills.Matcher
-	skillInv      *skillInventory
-	basePromptCfg agent.PromptConfig
-	bgWorker      *core.BackgroundWorker
-	errBus        *core.ErrorBus
+	cfg *core.Config
+	// modelWorkspace is the workspace the model's tool writes resolve against —
+	// scratch for a benchmark, the real workspace otherwise. It is NOT cfg.Agent.Workspace.
+	modelWorkspace string
+	store          *db.Store
+	llmSvc         *llm.Service
+	tools          *agent.ToolRegistry
+	injection      *agent.InjectionDetector
+	policyEngine   *policy.Engine
+	approvalMgr    *policy.ApprovalManager
+	memMgr         *memory.Manager
+	retriever      *memory.Retriever
+	embedClient    *llm.EmbeddingClient
+	skillMatcher   *skills.Matcher
+	skillInv       *skillInventory
+	basePromptCfg  agent.PromptConfig
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
 }
 
 // newBenchmarkPipeline assembles the benchmark pipeline from already-constructed
@@ -318,7 +351,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		BGWorker:      p.bgWorker,
 		Embeddings:    p.embedClient,
 		ErrBus:        p.errBus,
-		Workspace:     cfg.Agent.Workspace,
+		Workspace:     p.modelWorkspace,
 		AllowedPaths:  cfg.Security.AllowedPaths,
 		ObsidianVault: cfg.Obsidian.VaultPath,
 		CheckpointPolicy: &pipeline.CheckpointPolicy{
@@ -379,94 +412,4 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 		log.Warn().Err(err).Msg("benchmark runtime: plugin registry unavailable")
 	}
 	return tools
-}
-
-func benchmarkPolicyConfig(cfg *core.Config) policy.Config {
-	policyCfg := policy.DefaultConfig()
-	policyCfg.MaxTransferCents = int64(cfg.Treasury.PerPaymentCap * 100)
-	policyCfg.RateLimitPerMinute = 30
-	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
-	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
-	return policyCfg
-}
-
-func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
-	retrievalCfg := memory.DefaultRetrievalConfig()
-	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
-	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
-	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
-	retrievalCfg.Reranker.AuthorityBoost = cfg.Memory.RerankerAuthorityBoost
-	retrievalCfg.Reranker.RecencyPenalty = cfg.Memory.RerankerRecencyPenalty
-	retrievalCfg.Reranker.CollapseSpread = cfg.Memory.RerankerCollapseSpread
-	retrievalCfg.LLMReranker.Enabled = cfg.Memory.LLMRerankerEnabled
-	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
-	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
-	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
-	return retrievalCfg
-}
-
-func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
-	embedProviderName := cfg.Memory.EmbeddingProvider
-	if embedProviderName == "" {
-		for name, pc := range cfg.Providers {
-			if pc.EmbeddingModel != "" || pc.EmbeddingPath != "" {
-				embedProviderName = name
-				break
-			}
-		}
-	}
-	if embedProviderName != "" {
-		if pc, ok := cfg.Providers[embedProviderName]; ok {
-			return llm.NewEmbeddingClient(&llm.Provider{
-				Name:           embedProviderName,
-				URL:            pc.URL,
-				Format:         llm.APIFormat(pc.Format),
-				EmbeddingPath:  pc.EmbeddingPath,
-				EmbeddingModel: pc.EmbeddingModel,
-				IsLocal:        pc.IsLocal,
-			})
-		}
-	}
-	return llm.NewEmbeddingClient(nil)
-}
-
-func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) (agent.PromptConfig, error) {
-	boundaryKey, err := newBoundarySecret()
-	if err != nil {
-		return agent.PromptConfig{}, err
-	}
-	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
-	if err != nil {
-		osCfg = core.DefaultOsConfig()
-	}
-	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
-	if err != nil {
-		fwCfg = core.DefaultFirmwareConfig()
-	}
-	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")
-	if err != nil {
-		opCfg = core.DefaultOperatorConfig()
-	}
-	dirCfg, err := core.LoadDirectivesConfig(cfg.Agent.Workspace, "DIRECTIVES.toml")
-	if err != nil {
-		dirCfg = core.DefaultDirectivesConfig()
-	}
-	skillNames := make([]string, 0, len(loadedSkills))
-	for _, s := range loadedSkills {
-		skillNames = append(skillNames, s.Name())
-	}
-	return agent.PromptConfig{
-		AgentName:   cfg.Agent.Name,
-		Firmware:    core.FormatFirmwareRules(fwCfg),
-		Personality: core.FormatOsPersonality(osCfg),
-		Operator:    core.FormatOperatorContext(opCfg),
-		Directives:  core.FormatDirectives(dirCfg),
-		Workspace:   cfg.Agent.Workspace,
-		Skills:      skillNames,
-		Model:       cfg.Models.Primary,
-		ToolNames:   tools.Names(),
-		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: boundaryKey,
-	}, nil
 }
