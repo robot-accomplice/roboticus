@@ -262,7 +262,7 @@ func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Sto
 // newBenchmarkPipeline so the pipeline wiring lives apart from NewBenchmarkRuntime.
 type benchmarkPipelineParams struct {
 	cfg *core.Config
-	// modelWorkspace is the workspace the model's tool writes resolve against —
+	// modelWorkspace is the workspace the model's tool writes resolve against --
 	// scratch for a benchmark, the real workspace otherwise. It is NOT cfg.Agent.Workspace.
 	modelWorkspace string
 	store          *db.Store

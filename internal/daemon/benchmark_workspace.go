@@ -73,7 +73,7 @@ func resolveBenchmarkRetentionRuns(cfg *core.Config) int {
 // via the daemon's mechanic because `models exercise` is a standalone command: if
 // reclamation depended on a running daemon, the directories would grow without
 // bound on a host that only ever runs benchmarks. A prune failure is logged, not
-// fatal — it must never abort a measurement — because the next run reattempts it.
+// fatal -- it must never abort a measurement -- because the next run reattempts it.
 func pruneBenchmarkWorkspaces(base string, keep int) {
 	if keep < 1 {
 		keep = 1

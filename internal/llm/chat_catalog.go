@@ -265,7 +265,7 @@ func RankChatModelsForBudget(availableBytes uint64) []ChatModelFit {
 	return out
 }
 
-// isMoE reports whether this entry is a mixture-of-experts model — one that declares fewer
+// isMoE reports whether this entry is a mixture-of-experts model -- one that declares fewer
 // active parameters than its file size implies. It is the marker the backend-aware auto-pick
 // keys off: a MoE's speed advantage holds only where its full weights are resident in fast
 // shared memory, so it is auto-selected differently from a dense model of the same footprint.
@@ -273,7 +273,7 @@ func (m ChatModel) isMoE() bool { return m.ActiveParamsBillions > 0 }
 
 // denseChatModels is the catalog restricted to dense entries, floor first. The backend-UNAWARE
 // selectors (the coarse RAM-tier picks) use it so a MoE is never auto-selected without a
-// backend confirmation that its shared-memory speed profile actually applies — a MoE shares a
+// backend confirmation that its shared-memory speed profile actually applies -- a MoE shares a
 // dense model's RAM tier but not its speed characteristics, and only eligibleForBackend, which
 // knows the backend, may reason about that difference. The floor is always dense, so the slice
 // is never empty.
@@ -289,7 +289,7 @@ func denseChatModels() []ChatModel {
 
 // SelectChatModel returns the largest DENSE catalog model whose MinRAMBytes fits the given total
 // system RAM. It always returns a usable model: if the machine has less RAM than even the floor
-// requires, or detection failed (totalRAMBytes == 0), it returns the floor — something runnable
+// requires, or detection failed (totalRAMBytes == 0), it returns the floor -- something runnable
 // beats nothing, and the operator can still decline the suggestion.
 //
 // It is dense-only by design: this is the backend-UNAWARE tier primitive, and a MoE's suitability
@@ -376,7 +376,7 @@ func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatM
 }
 
 // fittingModels filters pool to the entries whose MinRAMBytes tier is met by budget, preserving
-// pool's (size-ascending) order. pool is a catalog view — denseChatModels() for the backend-unaware
+// pool's (size-ascending) order. pool is a catalog view -- denseChatModels() for the backend-unaware
 // weighted pick, or the eligible set for the backend-aware one.
 func fittingModels(pool []ChatModel, budget uint64) []ChatModel {
 	out := make([]ChatModel, 0, len(pool))

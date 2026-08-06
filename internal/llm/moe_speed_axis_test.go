@@ -12,8 +12,8 @@ import "testing"
 //
 // Driven through selectWeightedFrom, the metascore scorer shared by both the RAM-tier weighted
 // pick (SelectChatModelWeighted) and the backend-aware setup pick. The public
-// SelectChatModelWeighted is dense-only — a MoE is auto-selected only on a confirmed shared-memory
-// backend — so the #249 speed axis is exercised at the scorer, the one place both picks route a MoE
+// SelectChatModelWeighted is dense-only -- a MoE is auto-selected only on a confirmed shared-memory
+// backend -- so the #249 speed axis is exercised at the scorer, the one place both picks route a MoE
 // through. Candidates are the fitting, size-ascending set the callers pass in.
 func TestSelectWeightedFrom_SpeedFollowsActiveParamsNotFileSize(t *testing.T) {
 	candidates := []ChatModel{

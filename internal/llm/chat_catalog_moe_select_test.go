@@ -39,7 +39,7 @@ func TestSelectChatModelContendedThroughput_MoEReachedOnSharedMemory(t *testing.
 }
 
 // The SETUP pick (setup.go) goes through the weighted-throughput selector. A user who dedicates a
-// 32GB Metal box to the agent and asks for quality should be installed onto the MoE — the whole
+// 32GB Metal box to the agent and asks for quality should be installed onto the MoE -- the whole
 // point of the blocker. On a discrete GPU the dense 14B is installed instead.
 func TestSelectChatModelContendedWeightedThroughput_MoEIsTheSetupPick(t *testing.T) {
 	const host = 32 * GiB

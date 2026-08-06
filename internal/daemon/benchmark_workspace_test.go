@@ -41,7 +41,7 @@ func TestEstablishBenchmarkWorkspace_IsolatesFromOperatorWorkspace(t *testing.T)
 }
 
 // Retention is COUNT-based precisely so it is a hard bound regardless of how often
-// the benchmark runs — an age window would keep every dir created inside it. Prune
+// the benchmark runs -- an age window would keep every dir created inside it. Prune
 // must leave exactly the newest `keep`, and the timestamp-prefixed names sort
 // chronologically so "newest" is unambiguous.
 func TestPruneBenchmarkWorkspaces_KeepsNewestNAsHardBound(t *testing.T) {
@@ -105,8 +105,8 @@ func TestResolveBenchmarkRetentionRuns_ZeroAndNegativeAreAuto(t *testing.T) {
 
 // The isolation must not cost fidelity: the benchmark still has to measure the REAL
 // configured agent. So persona files are read from the operator workspace even when
-// the model acts in a scratch dir. This pins the split — persona from real, working
-// directory scratch — so a future change cannot collapse them and either leak writes
+// the model acts in a scratch dir. This pins the split -- persona from real, working
+// directory scratch -- so a future change cannot collapse them and either leak writes
 // (scratch lost) or measure a default persona (real workspace lost).
 func TestBenchmarkPromptConfig_ReadsPersonaFromRealWorkspaceButPresentsScratch(t *testing.T) {
 	realWS := t.TempDir()

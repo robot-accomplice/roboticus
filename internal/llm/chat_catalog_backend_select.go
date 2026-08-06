@@ -20,10 +20,10 @@ package llm
 //     of the same footprint.
 //
 //   - SPEED is where dense and MoE diverge. A dense model is fast enough only if its tier fits the
-//     throughput budget (total * fraction) — the existing, unchanged rule. A MoE's speed is set by
+//     throughput budget (total * fraction) -- the existing, unchanged rule. A MoE's speed is set by
 //     its few ACTIVE params, not its file size, but that only holds where its full weights are
 //     resident in the fast shared pool the compute reads from: Apple unified memory, an iGPU's
-//     shared RAM, or plain system RAM on CPU — precisely the backends whose fraction is < 1.0. On a
+//     shared RAM, or plain system RAM on CPU -- precisely the backends whose fraction is < 1.0. On a
 //     discrete NVIDIA/AMD GPU (fraction 1.0) VRAM is separate and may not hold the MoE's footprint,
 //     and its profile there is unmeasured, so the MoE is skipped and the dense pick stands.
 //
@@ -44,7 +44,7 @@ func eligibleForBackend(totalRAMBytes uint64, profile HostUsageProfile, throughp
 			if !sharedMemory {
 				continue // discrete GPU: keep the dense pick (see doc comment)
 			}
-			// shared-memory backend: exempt from the dense throughput cap — its speed is its
+			// shared-memory backend: exempt from the dense throughput cap -- its speed is its
 			// active params, and its weights are resident in the fast pool.
 		} else if m.MinRAMBytes > speedBudget && !isFloor {
 			continue // dense: backend cannot run this tier at interactive speed
@@ -59,7 +59,7 @@ func eligibleForBackend(totalRAMBytes uint64, profile HostUsageProfile, throughp
 
 // SelectChatModelContendedThroughput is the hardware-SPEED-aware pick used by the runtime hardware
 // assessment: a model that merely FITS RAM is auto-selected only when the machine can run it at
-// INTERACTIVE speed — the throughput signal the RAM tier alone lacked. Cross-platform measurement
+// INTERACTIVE speed -- the throughput signal the RAM tier alone lacked. Cross-platform measurement
 // (2026-07-08): a discrete GPU (NVIDIA CUDA RTX 3080) runs the 7B at ~5-9s/turn -> fraction 1.0 (RAM
 // is the real constraint, contention governs); an M4-base (Apple Metal, 16GB) runs the SAME 7B at
 // ~50s/turn deadline-failing but Phi-3.5-mini at ~22s -> fraction ~0.5 pins 16GB to the 8GB Phi tier.

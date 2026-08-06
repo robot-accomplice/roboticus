@@ -66,8 +66,8 @@ func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
 
 // benchmarkPromptConfig builds the base prompt config. The agent's persona
 // (OS/FIRMWARE/OPERATOR/DIRECTIVES.toml) is read from cfg.Agent.Workspace so the
-// benchmark measures the REAL configured agent, while modelWorkspace — which may be
-// an isolated scratch dir — is the working directory presented to the model and the
+// benchmark measures the REAL configured agent, while modelWorkspace -- which may be
+// an isolated scratch dir -- is the working directory presented to the model and the
 // one its tool writes resolve against.
 func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill, modelWorkspace string) (agent.PromptConfig, error) {
 	boundaryKey, err := newBoundarySecret()
