@@ -3,18 +3,24 @@ package llm
 import "testing"
 
 // TestChatModelCatalog_WellFormed pins the catalog invariants the hardware-aware
-// suggestion depends on: ascending RAM order (SelectChatModel relies on it), and
+// suggestion depends on: NON-DECREASING RAM order (SelectChatModel relies on it), and
 // every entry being a real, fully-specified pin (commit-SHA revision + 64-hex
 // content SHA256 + positive size). A malformed or mis-ordered entry would either
 // suggest a model the machine cannot run or turn install into a dead route.
+//
+// Order is non-decreasing rather than strictly ascending because a MoE shares a dense
+// model's RAM fit-tier: the qwen3-30b-a3b MoE and the qwen2.5-14b both need a 32GiB-class
+// box to fit, but the MoE runs far faster (fewer active params). They are distinguished by
+// the backend-aware pick (eligibleForBackend), not by the RAM tier, so they legitimately
+// occupy the same MinRAMBytes.
 func TestChatModelCatalog_WellFormed(t *testing.T) {
 	if len(chatModelCatalog) == 0 {
 		t.Fatal("catalog must not be empty")
 	}
 	var prev uint64
 	for i, m := range chatModelCatalog {
-		if i > 0 && m.MinRAMBytes <= prev {
-			t.Errorf("catalog[%d] %q MinRAMBytes %d not strictly ascending (prev %d)", i, m.Label, m.MinRAMBytes, prev)
+		if i > 0 && m.MinRAMBytes < prev {
+			t.Errorf("catalog[%d] %q MinRAMBytes %d not non-decreasing (prev %d)", i, m.Label, m.MinRAMBytes, prev)
 		}
 		prev = m.MinRAMBytes
 		if m.Label == "" {
@@ -48,8 +54,11 @@ func TestBundledChatGGUF_IsFloor(t *testing.T) {
 // fits, never exceed RAM, and always return a usable floor when RAM is tiny or
 // undetected.
 func TestSelectChatModel(t *testing.T) {
-	floor := chatModelCatalog[0]
-	top := chatModelCatalog[len(chatModelCatalog)-1]
+	// SelectChatModel is dense-only (a MoE is auto-selected only through the backend-aware pick),
+	// so the largest model it can return is the largest DENSE entry, not chatModelCatalog's last.
+	dense := denseChatModels()
+	floor := dense[0]
+	top := dense[len(dense)-1]
 
 	cases := []struct {
 		name     string

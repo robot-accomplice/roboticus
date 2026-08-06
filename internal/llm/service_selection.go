@@ -160,8 +160,8 @@ func lastUserExcerpt(req *Request) string {
 //
 // THE DEFECT THIS CLOSES (#248): tier was inferred from name substrings alone, and a substring table
 // cannot know a model it has never seen. Measured on the models actually installed here:
-// Qwen2.5-7B-Instruct reads as Small, and Qwen3-30B-A3B (the pinned local primary) reads as Large on
-// its 30B TOTAL parameters even though only ~3B are active and it measurably outruns the 7B.
+// Qwen2.5-7B-Instruct reads as Small, and Qwen3-30B-A3B (the MoE in the hardware catalog) reads as
+// Large on its 30B TOTAL parameters even though only ~3B are active and it measurably outruns the 7B.
 //
 // An empty declaration changes nothing, so this is additive: a config that declares no tier keeps the
 // exact behaviour it had. An UNPARSEABLE declaration also falls through to the guess rather than
