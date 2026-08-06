@@ -30,9 +30,22 @@ const MaxAutoPayUSDC = 1.0
 // Per-provider call timeout defaults used when a provider does not specify its
 // own TimeoutSecs. Local providers get a longer budget because on-host models
 // can be substantially slower to first byte than remote APIs.
+//
+// The local default is 600s, not 300s, because 300s was a MARGIN failure, not a
+// sane bound. RCA 2026-08-03 (baseline-primary soak, long_mixed_topic_continuity):
+// turns that COMPLETE take 174-240s of real inference, so a 300s cap ran on a
+// 25-70% margin, and as the scenario's context grew the completing turns crept
+// across the line and were killed mid-call at exactly 300s -- on both an 8B dense
+// and a 3.7x-faster MoE, the identical ~301s being the tell that the cap, not the
+// model, was firing. The time varies with OUTPUT length, which is unknown at call
+// start, so no context-scaled formula predicts it; the honest fix is a bound with
+// real headroom over the observed band. 600s clears the 240s completing max ~2.5x
+// while staying well under the soak's 1200s per-turn budget, so a call still making
+// progress is not killed but a genuinely stuck one is. Operators tune per provider
+// via TimeoutSecs (config_models.go timeouts / provider timeout_seconds).
 const (
 	defaultRemoteCallTimeout = 120 * time.Second
-	defaultLocalCallTimeout  = 300 * time.Second
+	defaultLocalCallTimeout  = 600 * time.Second
 )
 
 // providerSlots bounds in-flight requests per provider that declares a

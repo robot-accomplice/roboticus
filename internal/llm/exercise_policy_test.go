@@ -91,8 +91,10 @@ func TestService_ModelCallTimeout_ResolvesPerProviderDefault(t *testing.T) {
 	}
 	svc := &Service{providers: map[string]*Client{"ollama": local, "openai": cloud}}
 
-	if got := svc.ModelCallTimeout("ollama/qwen3:14b"); got != 300*time.Second {
-		t.Fatalf("local model call timeout = %v, want 300s", got)
+	// 600s, the margin-corrected local default (see defaultLocalCallTimeout): a local model's
+	// completing turns were measured at 174-240s and a 300s cap killed the ones that crept past it.
+	if got := svc.ModelCallTimeout("ollama/qwen3:14b"); got != 600*time.Second {
+		t.Fatalf("local model call timeout = %v, want 600s", got)
 	}
 	if got := svc.ModelCallTimeout("openai/gpt-5"); got != 120*time.Second {
 		t.Fatalf("cloud model call timeout = %v, want 120s", got)

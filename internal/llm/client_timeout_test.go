@@ -99,3 +99,49 @@ func TestClientStream_UsesRequestModelCallTimeoutPerCall(t *testing.T) {
 		t.Fatalf("requests = %d, want 1", doer.requests)
 	}
 }
+
+// defaultProviderTimeout resolves the per-call bound: an explicit provider TimeoutSecs always wins,
+// then locality picks the default. Pins the precedence config_models.go documents.
+func TestDefaultProviderTimeout_Precedence(t *testing.T) {
+	cases := []struct {
+		name string
+		p    *Provider
+		want time.Duration
+	}{
+		{"nil provider falls back to remote", nil, defaultRemoteCallTimeout},
+		{"explicit TimeoutSecs wins over locality", &Provider{IsLocal: true, TimeoutSecs: 45}, 45 * time.Second},
+		{"local with no override gets the local default", &Provider{IsLocal: true}, defaultLocalCallTimeout},
+		{"remote with no override gets the remote default", &Provider{IsLocal: false}, defaultRemoteCallTimeout},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := defaultProviderTimeout(c.p); got != c.want {
+				t.Fatalf("defaultProviderTimeout = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// The local default must clear the measured completing band with real margin, or the margin failure
+// this bound exists to fix reappears. RCA 2026-08-03 (long_mixed_topic_continuity): turns that
+// COMPLETE take 174-240s, and the 300s cap killed the ones that crept past it as context grew. The
+// bound must stay comfortably above that band (>= 2x the 240s max) and below the soak's 1200s
+// per-turn budget, so a call still making progress is not killed but a genuinely stuck one is. A
+// future change that tightens it back toward the measured band should fail here.
+func TestDefaultLocalCallTimeout_ClearsMeasuredBandWithMargin(t *testing.T) {
+	const observedCompletingMaxSeconds = 240
+	const soakPerTurnBudget = 1200 * time.Second
+
+	if defaultLocalCallTimeout < 2*observedCompletingMaxSeconds*time.Second {
+		t.Fatalf("local call timeout %s leaves too thin a margin over the measured %ds completing band",
+			defaultLocalCallTimeout, observedCompletingMaxSeconds)
+	}
+	if defaultLocalCallTimeout >= soakPerTurnBudget {
+		t.Fatalf("local call timeout %s must stay below the soak's %s per-turn budget so the turn budget, "+
+			"not the per-call bound, governs a genuinely runaway turn", defaultLocalCallTimeout, soakPerTurnBudget)
+	}
+	// A local model is legitimately slower than a remote API, so its bound must exceed the remote one.
+	if defaultLocalCallTimeout <= defaultRemoteCallTimeout {
+		t.Fatalf("local timeout %s must exceed the remote default %s", defaultLocalCallTimeout, defaultRemoteCallTimeout)
+	}
+}

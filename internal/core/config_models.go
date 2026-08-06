@@ -223,14 +223,14 @@ type ModelPolicyConfig struct {
 }
 
 // ResolveModelTimeout returns the timeout for a specific model.
-// Priority: per-model Timeouts map → local provider default (300s) → global default (120s).
+// Priority: per-model Timeouts map → local provider default (600s) → global default (120s).
 func (mc ModelsConfig) ResolveModelTimeout(model string) int {
 	if mc.Timeouts != nil {
 		if t, ok := mc.Timeouts[model]; ok && t > 0 {
 			return t
 		}
 	}
-	// Default: 120s for cloud, 300s for local (caller determines based on provider).
+	// Default: 120s for cloud, 600s for local (caller determines based on provider).
 	return 0 // 0 means "use caller default"
 }
 
