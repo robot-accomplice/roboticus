@@ -36,18 +36,4 @@ func TestSelectChatModelForAvailableRAM(t *testing.T) {
 	if got := SelectChatModelForAvailableRAM(1 << 40); got.ID != catalog[len(catalog)-1].ID {
 		t.Fatalf("an ample budget must select the largest model, got %s", got.ID)
 	}
-
-	// RankChatModelsForBudget marks fit per model against the same budget, floor first.
-	ranked := RankChatModelsForBudget(budget)
-	if len(ranked) != len(catalog) || ranked[0].Model.ID != floor.ID {
-		t.Fatalf("ranking must cover the catalog floor-first, got %+v", ranked)
-	}
-	for _, r := range ranked {
-		if r.Model.ID == "qwen2.5-14b" && r.Fits {
-			t.Fatal("the 14B must be marked NOT fitting a between-footprints budget")
-		}
-		if r.Model.ID == "qwen2.5-7b" && !r.Fits {
-			t.Fatal("the 7B must be marked fitting a between-footprints budget")
-		}
-	}
 }

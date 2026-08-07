@@ -229,15 +229,6 @@ func (m ChatModel) FitsBudget(availableBytes uint64) bool {
 	return m.EstimatedFootprintBytes() <= availableBytes || m.ID == chatModelCatalog[0].ID
 }
 
-// ChatModelFit is a catalog model annotated with its estimated footprint and whether it fits a
-// given available-RAM budget — the shape the setup/mechanic surfaces render ("these fit; these
-// are too large for how this box is actually used").
-type ChatModelFit struct {
-	Model     ChatModel
-	Footprint uint64
-	Fits      bool
-}
-
 // SelectChatModelForAvailableRAM returns the largest catalog model whose ESTIMATED FOOTPRINT
 // fits within availableBytes (the measured/contended available RAM), falling back to the floor.
 // It is the measured-footprint counterpart to SelectChatModelContended's total-RAM tier pick —
@@ -252,17 +243,6 @@ func SelectChatModelForAvailableRAM(availableBytes uint64) ChatModel {
 		}
 	}
 	return choice
-}
-
-// RankChatModelsForBudget annotates every catalog model with its footprint and whether it fits
-// availableBytes, floor first (size-ascending). The surfaces render it to show the fitting set
-// and, advisory, the models too large for the measured budget.
-func RankChatModelsForBudget(availableBytes uint64) []ChatModelFit {
-	out := make([]ChatModelFit, 0, len(chatModelCatalog))
-	for _, m := range chatModelCatalog {
-		out = append(out, ChatModelFit{Model: m, Footprint: m.EstimatedFootprintBytes(), Fits: m.FitsBudget(availableBytes)})
-	}
-	return out
 }
 
 // isMoE reports whether this entry is a mixture-of-experts model -- one that declares fewer
@@ -347,15 +327,6 @@ func contentionAwareRAM(totalRAMBytes uint64, profile HostUsageProfile) uint64 {
 // shared desktop. SHARED is the safe default profile.
 func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) ChatModel {
 	return SelectChatModel(contentionAwareRAM(totalRAMBytes, profile))
-}
-
-// SelectChatModelContendedWeighted is the setup pick: it fits the contention-aware RAM budget
-// (from the resource-sharing answer -> profile) AND applies the quality-vs-speed weighting (from
-// the preference answer). Among the models that fit how the box is actually used, a quality-leaning
-// weight picks the largest fitting tier and a speed-leaning weight a smaller, faster one — so the
-// two jargon-free setup levers jointly determine the recommendation.
-func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights) ChatModel {
-	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
 }
 
 // The hardware-SPEED-aware picks (SelectChatModelContendedThroughput and its weighted sibling)
