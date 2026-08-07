@@ -2531,6 +2531,21 @@
         "No RetrievalBudget / SummaryMaxChars / ChunkSize / MaxOutputTokens keys exist in internal/core/config_types.go or config_subsystems.go.",
         "episodic_memory rows from the retained battery state.db: 162 chars each, content is the DOCTYPE and meta tags -- the 150-char truncation observed in effect."
       ]
+    },
+    {
+      "id": "memory-age-operating-time-not-wall-clock",
+      "title": "Memory relevance-age on operating-time, not wall-clock (persistent operating-time clock)",
+      "summary": "OPERATOR INSIGHT (2026-08-07): naive expiry on wall-clock elapsed-since-written ignores agent state -- it culls on a false premise. A memory relevance age is the OPERATING HOURS the agent lived through since it was written, not calendar time; an agent mostly powered off accrues no experience yet its memory decays as if the calendar time were lived. CONFIRMED IN CODE: internal/agent/memory/retrieval_episodic.go ages memory as julianday(now)-julianday(created_at) and decays 0.5^(ageDays/EpisodicHalfLife); the recency reranker and the hygiene deletion sweep are likewise wall-clock. MISSING INSTRUMENT: no persistent cumulative operating-time exists -- every uptime is per-process (time.Since(processStartTime), reset on restart), so a memory cannot compute how much experience it lived through. FIX (3 parts): (1) a persistent monotonic operating-time counter that advances only while the agent is active, survives restarts, and never counts wall-clock-while-off; (2) stamp each memory with the operating-time reading at write (an operating_age anchor beside created_at; schema migration); (3) decay + dormancy-cull on the operating-time delta. SCOPE BOUNDARY: apply to relevance-decay + dormancy ONLY; keep wall-clock for statutory COMPLIANCE retention (financial ~7yr, audit ~2yr, security ~1yr). v1.8.0 milestone (operator, 2026-08-07). Tracked as GH issue #446. Ties recall/retention, prune-reactivation-restore-starved-memory, and the consolidation lifecycle.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Memory & retention",
+      "dateAdded": "2026-08-07T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/memory/retrieval_episodic.go:293 decay=0.5^(ageDays/EpisodicHalfLife); ageDays=julianday(now)-julianday(created_at) at sites :93,:121,:149,:179,:333",
+        "No persistent operating-time clock: uptime is per-process only -- internal/api/routes/health.go, internal/statusview/state.go, internal/workspacestate/state.go all use time.Since(processStartTime)",
+        "GH issue: https://github.com/robot-accomplice/roboticus/issues/446"
+      ]
     }
   ]
 }
