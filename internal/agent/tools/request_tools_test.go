@@ -43,3 +43,61 @@ func TestRequestToolsTool_NoHookIsGracefulNotPanic(t *testing.T) {
 		t.Fatalf("missing hook must degrade gracefully, got error: %v", err)
 	}
 }
+
+// A wrong request_tools guess must self-correct in ONE step. The #326 baseline-primary soak
+// RCA (2026-08-07) showed the model guessing non-existent tool names ("web-interaction-method"),
+// getting a bare "Not in the catalog" rejection, and re-guessing -- a tool-discovery loop that on
+// a slow local model burns a 150-350s round-trip per guess and blows the liveness budget. The tool
+// now returns the closest REAL catalog names inline so the model picks the right one on its next
+// step instead of looping.
+func TestRequestToolsTool_UnknownNameSuggestsClosestCatalogNames(t *testing.T) {
+	tctx := &Context{
+		RequestTools: func(names []string) (loaded, unknown []string) {
+			return nil, names // every name unknown
+		},
+		ListTools: func(string) []ToolCatalogEntry {
+			return []ToolCatalogEntry{
+				{Name: "http_fetch", Description: "Fetch content from a web URL over HTTP"},
+				{Name: "web_search", Description: "Search the web for a query"},
+				{Name: "read_file", Description: "Read a local file from disk"},
+			}
+		},
+	}
+	res, err := (&RequestToolsTool{}).Execute(context.Background(), `{"names":["web-interaction-method"]}`, tctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(res.Output, "Not in the catalog: web-interaction-method") {
+		t.Fatalf("must still report the unknown name, got %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "Did you mean") {
+		t.Fatalf("must suggest closest real names to break the guess loop, got %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "http_fetch") && !strings.Contains(res.Output, "web_search") {
+		t.Fatalf("must suggest a real web tool for a web-ish guess, got %q", res.Output)
+	}
+	if strings.Contains(res.Output, "read_file") {
+		t.Fatalf("must not suggest an unrelated tool, got %q", res.Output)
+	}
+}
+
+// When nothing in the catalog resembles the guess, don't fabricate a suggestion -- fall back to
+// pointing at get_tool_list (the full catalog), still in this same turn's result.
+func TestRequestToolsTool_UnknownWithNoCloseMatchFallsBackToCatalog(t *testing.T) {
+	tctx := &Context{
+		RequestTools: func(names []string) (loaded, unknown []string) { return nil, names },
+		ListTools: func(string) []ToolCatalogEntry {
+			return []ToolCatalogEntry{{Name: "read_file", Description: "Read a local file from disk"}}
+		},
+	}
+	res, err := (&RequestToolsTool{}).Execute(context.Background(), `{"names":["zzz_nonsense_qqq"]}`, tctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(res.Output, "Did you mean") {
+		t.Fatalf("must not fabricate a suggestion with no real match, got %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "get_tool_list") {
+		t.Fatalf("must point at the full catalog when it cannot suggest, got %q", res.Output)
+	}
+}

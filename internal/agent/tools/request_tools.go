@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -48,7 +49,66 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 		if b.Len() > 0 {
 			b.WriteString(" ")
 		}
-		fmt.Fprintf(&b, "Not in the catalog: %s. Check the tool catalog for exact names.", strings.Join(unknown, ", "))
+		fmt.Fprintf(&b, "Not in the catalog: %s.", strings.Join(unknown, ", "))
+		// Hand the model the closest REAL names inline so a wrong guess self-corrects on its next
+		// step instead of looping into another slow round-trip. RCA'd from the #326 baseline-primary
+		// soak: the model guessed non-existent names, got a bare rejection, and re-guessed -- a
+		// tool-discovery churn that on a slow local model blows the turn's liveness budget.
+		if sug := suggestCatalogNames(tctx, unknown, 5); len(sug) > 0 {
+			fmt.Fprintf(&b, " Did you mean: %s? Load the exact name with request_tools, or call get_tool_list for the full catalog.", strings.Join(sug, ", "))
+		} else {
+			b.WriteString(" Call get_tool_list to see the exact catalog names.")
+		}
 	}
 	return &Result{Output: b.String()}, nil
+}
+
+// suggestCatalogNames returns up to max real catalog names most similar to the unknown guesses,
+// ranked by how many of the guess's tokens appear in each entry's name+description. It reuses
+// tokenizeForRanking (shared with the tool/workflow search) so "web-interaction-method" resolves
+// to web/http tools rather than an unrelated file tool. Returns nil when nothing overlaps, so the
+// caller falls back to get_tool_list rather than fabricating a suggestion.
+func suggestCatalogNames(tctx *Context, unknown []string, max int) []string {
+	if tctx == nil || tctx.ListTools == nil {
+		return nil
+	}
+	all := tctx.ListTools("")
+	if len(all) == 0 {
+		return nil
+	}
+	want := map[string]struct{}{}
+	for _, u := range unknown {
+		for _, tok := range tokenizeForRanking(strings.ToLower(u)) {
+			want[tok] = struct{}{}
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	type scored struct {
+		name  string
+		score int
+	}
+	ranked := make([]scored, 0, len(all))
+	for _, e := range all {
+		hay := strings.ToLower(e.Name + " " + e.Description)
+		score := 0
+		for tok := range want {
+			if strings.Contains(hay, tok) {
+				score++
+			}
+		}
+		if score > 0 {
+			ranked = append(ranked, scored{e.Name, score})
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
+	out := make([]string, 0, max)
+	for _, r := range ranked {
+		out = append(out, r.name)
+		if len(out) >= max {
+			break
+		}
+	}
+	return out
 }
