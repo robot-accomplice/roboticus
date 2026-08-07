@@ -101,6 +101,26 @@ with tempfile.TemporaryDirectory() as _td:
     check("a clean run retains nothing",
           not (tmp / "pass" / "failures").exists() or not list((tmp / "pass" / "failures").glob("*/")))
 
+    # THE PATH THAT ACTUALLY RUNS. The runner registers its teardown with atexit before it knows
+    # the outcome, so retention only works if the failure path records a reason the atexit entry
+    # point reads. This runner previously registered cleanup_managed_server directly, so
+    # retain_reason was ALWAYS None and retention was inert here -- the 2026-08-06 #326 gate
+    # failure left SOAK_FAILURE_DIR empty and its RCA proceeded without the server log. Exercising
+    # cleanup_managed_server(retain_reason=...) directly (above) could never have caught that.
+    m3 = _managed(tmp / "atexit")
+    mod.stop_managed_server = lambda m: None
+    mod.verify_or_restore = lambda m: []
+    mod.KEEP_ISOLATED_ROOT = True
+    mod.SOAK_FAILURE_DIR = tmp / "atexit" / "failures"
+    mod.DB_SNAPSHOT_PATH = ""
+    mod.set_failure_retain_reason("2 scenario failure(s), 1 quality slice(s), 0 pressure gate(s)")
+    mod.cleanup_managed_server_at_exit(m3)
+    atexit_dirs = list((tmp / "atexit" / "failures").glob("*/"))
+    check("the ATEXIT teardown retains on a recorded failure", len(atexit_dirs) == 1)
+    if atexit_dirs:
+        check("atexit retains the server log too",
+              (atexit_dirs[0] / "behavior-soak-server.log").exists())
+
 if _failures:
     print(f"\n{len(_failures)} check(s) failed")
     sys.exit(1)

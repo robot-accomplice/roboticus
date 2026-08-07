@@ -1655,6 +1655,31 @@ def stop_managed_server(managed: ManagedServer) -> None:
             managed.process.wait(timeout=5)
 
 
+# The reason a gate failure should retain recorded state. The behavior soak registers its
+# teardown with atexit BEFORE it can know whether the run passed, so the failure path records
+# the reason here and cleanup_managed_server_at_exit reads it at teardown.
+#
+# WHY THIS EXISTS (2026-08-07): the sibling runners (adversarial, littlelamb-ratio,
+# answer-fidelity-live) all pass retain_reason on failure, but THIS runner -- the one that
+# executes the #326 baseline-primary gate -- registered `atexit.register(cleanup_managed_server,
+# managed)` with no reason, so retain_reason was always None and BOTH the auto state.db snapshot
+# and the server-log retention were inert here. The 2026-08-06 gate failure left
+# SOAK_FAILURE_DIR empty and its RCA had to proceed without the server log. Retention that only
+# fires for the runners that did not need it is not retention.
+_failure_retain_reason: Optional[str] = None
+
+
+def set_failure_retain_reason(reason: str) -> None:
+    """Record why this run failed, so the atexit teardown retains recorded state."""
+    global _failure_retain_reason
+    _failure_retain_reason = reason
+
+
+def cleanup_managed_server_at_exit(managed: ManagedServer) -> None:
+    """atexit entry point: retains recorded state when the run recorded a failure reason."""
+    cleanup_managed_server(managed, retain_reason=_failure_retain_reason)
+
+
 def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] = None) -> None:
     stop_managed_server(managed)
     if managed.log_handle is not None:
@@ -1906,7 +1931,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         text=True,
         start_new_session=True,
     )
-    atexit.register(cleanup_managed_server, managed)
+    atexit.register(cleanup_managed_server_at_exit, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
     assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
     assert_chat_host_serving(managed.config_path, parse_base_url()[1] + 1001, CHAT_HOST_BIND_TIMEOUT)
@@ -6845,6 +6870,13 @@ def run() -> int:
             )
         exit_code = 1
     if exit_code != 0:
+        # Record WHY before returning: the atexit teardown reads this to retain the state.db
+        # snapshot and the server log for RCA. Without it a gate failure is diagnosed blind.
+        set_failure_retain_reason(
+            f"{len(failed)} scenario failure(s), "
+            f"{len(quality_failures)} quality slice(s), "
+            f"{len(model_call_pressure_failures)} pressure gate(s)"
+        )
         return exit_code
     log_line("[behavior-soak] PASS all scenarios")
     return 0
