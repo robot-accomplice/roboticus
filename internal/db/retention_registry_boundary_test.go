@@ -63,7 +63,9 @@ func TestRetentionBoundary_AgedTurnDiagnostics(t *testing.T) {
 }
 
 // TestRetentionBoundary_AgedStaleMemory pins repairAgedStaleMemory to the exact
-// created_at boundary AND its ExtraWhere (memory_state='stale') on both tables.
+// demoted_at boundary AND its ExtraWhere (memory_state='stale') on both tables.
+// The cutoff is measured from DEMOTION, not creation: the window exists to make a demotion
+// reversible, so cutting on created_at made it zero days wide (see migration 099).
 func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -76,12 +78,12 @@ func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 		}
 	}
 	// stale tier: straddle the cutoff.
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-before", "x", "c", "stale", before)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-at", "x", "c", "stale", at)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-after", "x", "c", "stale", after)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-before", "x", "c", "stale", before, before)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-at", "x", "c", "stale", at, at)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-after", "x", "c", "stale", after, after)
 	// active row strictly before the cutoff must survive — the ExtraWhere gates the prune to the stale tier.
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-active", "x", "c", "active", before)
-	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at) VALUES (?,?,?,?,?,?)`, "sm-before", "c", "k", "v", "stale", before)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-active", "x", "c", "active", before, nil)
+	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?,?)`, "sm-before", "c", "k", "v", "stale", before, before)
 
 	removed, err := store.repairAgedStaleMemory(ctx, now)
 	if err != nil {

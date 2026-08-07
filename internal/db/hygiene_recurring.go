@@ -138,9 +138,15 @@ const staleMemoryRetentionDays = 45
 // memory past staleMemoryRetentionDays. Set-based per table; ONLY the stale tier, ONLY past
 // the generous cutoff — the active brain is untouched and the writer is held only briefly.
 func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64, error) {
+	// Cut on demoted_at, NOT created_at: the window is a REVERSAL window, so it runs from the
+	// demotion, not from the row's birth. Cutting on created_at made it zero days wide -- every row
+	// repairColdMemory demoted (90d uncontacted, so necessarily older than 45d) was deleted by this
+	// call in the same sweep. demoted_at is stamped by a trigger (migration 099) so no demotion
+	// path can skip it, and a NULL demoted_at is never matched, so an unstamped row is retained
+	// rather than destroyed.
 	return s.pruneByRetentionRule(ctx, retentionRule{
 		Tables:        []string{"episodic_memory", "semantic_memory"},
-		CutoffColumn:  "created_at",
+		CutoffColumn:  "demoted_at",
 		ExtraWhere:    "memory_state = 'stale'",
 		RetentionDays: staleMemoryRetentionDays,
 	}, 0, now)
