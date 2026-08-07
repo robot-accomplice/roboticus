@@ -163,6 +163,16 @@ GATES = [
          ci=False, needs=["version"],
          note="release.yml refuses to tag past an open blocker. That is the gate working; "
               "waiving one is an operator decision, not a paperwork fix."),
+    dict(id="release-notes-anchor", phase="tag",
+         title="release-notes gate status describes the tree being tagged",
+         cmd="uv run python scripts/release_gates.py --check-release-notes-anchor --version {version}",
+         ci=False, needs=["version"],
+         note="The notes are go:embed'd and served to operators as source-backed fact, so a stale "
+              "gate claim is the agent lying about its own release. This block has now drifted "
+              "twice; ccce9d68 fixed it as prose with no gate and it rotted again in five days. "
+              "The gate asserts the anchor resolves, is an ancestor of HEAD, and that only "
+              "documentation has changed since -- gate results may lag HEAD, never past a code "
+              "change."),
 ]
 
 BY_ID = {g["id"]: g for g in GATES}
@@ -325,6 +335,98 @@ def check_blockers(version=None):
     return 0
 
 
+def check_release_notes_anchor(version=None):
+    """The release notes' gate-status claims must still describe the tree being tagged.
+
+    WHY THIS GATE EXISTS. docs/releases/<version>-release-notes.md is go:embed'd into the binary
+    and served to operators through search_roboticus_product_knowledge as source-backed fact, so a
+    stale claim there is not a documentation defect -- it is the agent giving a false answer about
+    its own release. The v1.7.0 block twice drifted into exactly that: it claimed "Measured green
+    at dd2d2f87" and "the soak suite is running and has not completed" while dozens of later
+    commits, including blocker fixes, had superseded that commit and the soak had long since
+    finished and produced findings. Commit ccce9d68 rewrote the same block to fix four false
+    claims -- as prose, with no gate -- and it rotted again within five days. A prose fix with no
+    gate is a fix with a shelf life.
+
+    WHAT IT ASSERTS.
+      1. The notes carry an explicit machine-checkable anchor: `<!-- gate-anchor: <sha> -->`.
+         One line, owned by whoever ran the gates, instead of prose a reader must audit.
+      2. Every commit SHA cited anywhere in the file RESOLVES as a git object. The block once
+         cited three SHAs that resolve to nothing, so their claims could not be re-verified
+         against any tree that exists -- unfalsifiable evidence is not evidence.
+      3. The anchor is an ancestor of HEAD, and every commit between the anchor and HEAD touches
+         ONLY documentation. That is the real invariant: gate results may lag HEAD, but only by
+         commits that cannot invalidate them. A single change under internal/, cmd/ or main.go
+         after the anchor means the measured tree is not the shipping tree, and the gates must be
+         re-run and the anchor moved.
+    """
+    import glob
+    if version:
+        files = [f"docs/releases/v{version}-release-notes.md"]
+    else:
+        files = sorted(glob.glob("docs/releases/v*-release-notes.md"))
+    if not files:
+        print("gate: no release-notes file found to check", file=sys.stderr)
+        return 1
+
+    # Paths whose change cannot invalidate a build/test/soak measurement. Everything else can.
+    doc_only = ("docs/", "README", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "architecture_rules.md")
+
+    def resolves(sha):
+        return subprocess.run(["git", "cat-file", "-e", sha + "^{commit}"],
+                              capture_output=True).returncode == 0
+
+    failures = []
+    for path in files:
+        if not os.path.exists(path):
+            failures.append(f"{path}: file does not exist")
+            continue
+        text = open(path, encoding="utf-8").read()
+
+        anchors = re.findall(r"<!--\s*gate-anchor:\s*([0-9a-f]{7,40})\s*-->", text)
+        if len(anchors) != 1:
+            failures.append(
+                f"{path}: expected exactly one `<!-- gate-anchor: <sha> -->` naming the commit the "
+                f"gates were measured at, found {len(anchors)}")
+            continue
+        anchor = anchors[0]
+
+        # Every SHA the file cites must resolve, or its claim cannot be re-verified.
+        for sha in sorted(set(re.findall(r"`([0-9a-f]{7,40})`", text))):
+            if not resolves(sha):
+                failures.append(f"{path}: cites `{sha}`, which resolves to no git object")
+
+        if not resolves(anchor):
+            failures.append(f"{path}: gate-anchor {anchor} resolves to no git object")
+            continue
+        if subprocess.run(["git", "merge-base", "--is-ancestor", anchor, "HEAD"],
+                          capture_output=True).returncode != 0:
+            failures.append(f"{path}: gate-anchor {anchor} is not an ancestor of HEAD")
+            continue
+
+        changed = subprocess.run(["git", "diff", "--name-only", f"{anchor}..HEAD"],
+                                 capture_output=True, text=True)
+        if changed.returncode != 0:
+            failures.append(f"{path}: could not diff {anchor}..HEAD")
+            continue
+        code_changes = [p for p in changed.stdout.split()
+                        if p and not p.startswith(doc_only)]
+        if code_changes:
+            shown = "\n      ".join(code_changes[:10])
+            more = f"\n      ... and {len(code_changes) - 10} more" if len(code_changes) > 10 else ""
+            failures.append(
+                f"{path}: gate results are anchored to {anchor}, but non-documentation changes "
+                f"have landed since -- the measured tree is not the shipping tree:\n      "
+                f"{shown}{more}\n    Re-run the gates at HEAD and move the anchor.")
+
+    if failures:
+        print("gate: release-notes gate status is not trustworthy:\n  - "
+              + "\n  - ".join(failures), file=sys.stderr)
+        return 1
+    print(f"release-notes gate anchor(s) current ({len(files)} file(s) examined)")
+    return 0
+
+
 def parity():
     """Every CI-mirrored gate's command must appear VERBATIM in ci.yml.
 
@@ -443,6 +545,9 @@ def main():
     ap.add_argument("--parity", action="store_true")
     ap.add_argument("--emit-runbook", action="store_true")
     ap.add_argument("--check-blockers", action="store_true")
+    ap.add_argument("--check-release-notes-anchor", action="store_true",
+                    help="the release notes' gate-status claims must still describe the tree being "
+                         "tagged (see check_release_notes_anchor)")
     a = ap.parse_args()
 
     if a.version and not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", a.version):
@@ -456,6 +561,8 @@ def main():
 
     if a.check_blockers:
         return check_blockers(a.version)
+    if a.check_release_notes_anchor:
+        return check_release_notes_anchor(a.version)
     if a.parity:
         return parity()
     if a.emit_runbook:
