@@ -2546,6 +2546,23 @@
         "No persistent operating-time clock: uptime is per-process only -- internal/api/routes/health.go, internal/statusview/state.go, internal/workspacestate/state.go all use time.Since(processStartTime)",
         "GH issue: https://github.com/robot-accomplice/roboticus/issues/446"
       ]
+    },
+    {
+      "id": "semantic-request-tools-name-resolution",
+      "title": "Resolve unknown request_tools names semantically via the nomic embedder",
+      "summary": "RCA of the #326 baseline-primary soak (2026-08-07): when the tool a turn needs is outside its ~3-tool base, the model invents a CAPABILITY DESCRIPTION rather than a tool name, request_tools rejects it, and the model re-guesses. Recorded state: web-interaction-method rejected 5 TIMES in one run without ever self-correcting (2nd most-requested name overall, behind only bash), plus clean_transient_workspace and check_system_health once each; on a slow local model each round-trip is 150-350s, accounting for most of a 980s liveness-budget overrun. v1.7.0 ships a STOPGAP (3822297b): closest real catalog names returned inline, computed by TOKEN OVERLAP (tokenizeForRanking) against ListTools -- it breaks the repeat-guess loop but is precisely the phrase-matching anti-pattern semantic search exists to replace. THE FIX: resolve the unknown name semantically and hydrate the best match in the same step (zero extra model round-trips). Machinery already exists -- ToolRegistry caches per-tool embeddings (registry.go, ec.Embed -> d.Embedding) and RankTools does cosine ranking (tool_search.go) -- and we ship the nomic embedder, so no new dependency. MISSING: (a) an INERT SEAM -- buildRequestToolsHook (loop_dispatch.go:258) takes an *llm.EmbeddingClient and ignores it (_), and its only caller passes nil (loop_act.go:69); (b) the ReAct Loop struct holds no embedder, so it must be wired from the executor through every Loop construction site (daemon + benchmark runtime); (c) buildListToolsHook filters by strings.Contains, so ListTools(query) cannot match a capability phrase. DEFERRED FROM v1.7.0 DELIBERATELY (justification): it is structural wiring into the ReAct hot path and warrants its own soak cycle rather than landing behind a release freeze. Retires the token-overlap path when it lands. Tracked as GH issue #447.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-08-07T00:00:00.000Z",
+      "evidence": [
+        "Failing-run state.db tool_calls: web-interaction-method rejected 5x, clean_transient_workspace 1x, check_system_health 1x (7 unknown-name rejections total)",
+        "Inert seam: internal/agent/loop_dispatch.go:258 buildRequestToolsHook(..., _ *llm.EmbeddingClient); caller internal/agent/loop_act.go:69 passes nil",
+        "Existing semantic machinery: internal/agent/tools/registry.go (per-tool embeddings), internal/agent/tools/tool_search.go RankTools/cosineSimilarity",
+        "v1.7.0 stopgap commit: 3822297b (token-overlap suggestions)",
+        "GH issue: https://github.com/robot-accomplice/roboticus/issues/447"
+      ]
     }
   ]
 }
