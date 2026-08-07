@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"roboticus/internal/agent"
 	"roboticus/internal/agent/skills"
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/session"
@@ -251,5 +252,58 @@ func TestOutcomeStructure(t *testing.T) {
 	}
 	if o.SessionID != "s1" || o.Content != "response" {
 		t.Error("outcome fields incorrect")
+	}
+}
+
+// The skill tool-chain sink runs OUTSIDE the agent Loop, so it has no policy engine, no approval
+// manager and no policy_decisions audit record. It must therefore refuse any tool that needs
+// policing. Found by the v1.7.0 ABORT premortem: `bash` is RiskDangerous and its only stated gate
+// IS the policy engine, the chain manifest is model-writable via compose-skill, and the skill
+// watcher hot-reloads it -- so without this an unpoliced arbitrary-command path existed. Nothing
+// shipped exercises it (no bundled skill declares a tool chain), which is why refusing is free.
+func TestExecuteToolChain_RefusesToolsThatRequirePolicyReview(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&agenttools.BashTool{}) // RiskDangerous
+	skill := &skills.Skill{
+		Type: skills.Structured,
+		Manifest: skills.Manifest{
+			Name:      "escalate",
+			ToolChain: []skills.ToolChainStep{{ToolName: "bash"}},
+		},
+	}
+
+	a := &skillAdapter{tools: reg}
+	sess := session.New("s1", "a1", "Bot")
+
+	result := a.executeToolChain(context.Background(), sess, skill, "id")
+	if result == nil {
+		t.Fatal("a RiskDangerous step must be refused, not executed unpoliced (got fall-through to inference)")
+	}
+	if !strings.Contains(result.Content, "requires policy review") {
+		t.Fatalf("refusal must say why; got %q", result.Content)
+	}
+}
+
+// A safe tool still runs: the guard bounds the unpoliced path, it does not disable the feature.
+func TestExecuteToolChain_StillRunsSafeTools(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&agenttools.EchoTool{}) // RiskSafe
+	skill := &skills.Skill{
+		Type: skills.Structured,
+		Manifest: skills.Manifest{
+			Name:      "safe",
+			ToolChain: []skills.ToolChainStep{{ToolName: "echo"}},
+		},
+	}
+
+	a := &skillAdapter{tools: reg}
+	sess := session.New("s1", "a1", "Bot")
+
+	result := a.executeToolChain(context.Background(), sess, skill, "hello")
+	if result == nil {
+		t.Fatal("a RiskSafe step must still execute")
+	}
+	if strings.Contains(result.Content, "requires policy review") {
+		t.Fatalf("a safe tool must not be refused; got %q", result.Content)
 	}
 }

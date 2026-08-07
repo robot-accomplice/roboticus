@@ -351,6 +351,27 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 			}
 		}
 
+		// This sink has NO policy engine, NO approval manager and NO policy_decisions audit
+		// record -- unlike the agent Loop, where every tool call passes enforceToolPolicy. So it
+		// may only run tools that need no policing. Without this, a structured skill's chain could
+		// execute any registered tool, including `bash` (RiskDangerous, whose only stated gate IS
+		// the policy engine), with authority, command-safety, path-protection, financial,
+		// rate-limit and RBAC rules all skipped and nothing written to the accountability trail --
+		// and the chain manifest is model-writable via compose-skill, which the skill watcher
+		// hot-reloads. Refusing above RiskSafe here keeps the unpoliced path harmless; routing the
+		// chain through policy.Engine properly is tracked separately (GH #448), and until then no
+		// capability is lost that was ever exercised, because no shipped skill declares a chain.
+		if tool.Risk() > agenttools.RiskSafe {
+			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).
+				Str("risk", tool.Risk().String()).
+				Msg("skill tool chain refused a non-safe tool: this path has no policy engine, approvals or audit trail")
+			return &pipeline.Outcome{
+				SessionID: sess.ID,
+				Content: fmt.Sprintf("Skill %q refused at step %d: %q requires policy review, which the skill "+
+					"tool-chain path cannot perform.", skill.Name(), i+1, step.ToolName),
+			}
+		}
+
 		// Build params JSON: merge default params with dynamic substitutions.
 		params := a.buildParams(step.Params, userInput, lastOutput)
 
