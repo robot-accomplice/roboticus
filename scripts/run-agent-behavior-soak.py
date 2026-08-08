@@ -6696,12 +6696,20 @@ def run() -> int:
 
         status = "PASS" if passed else "FAIL"
         log_line(f"[behavior-soak] {status} {scenario.name} latency={resp.get('_latency_s')}s")
-        if not passed:
-            for c in checks:
-                if not c["ok"]:
-                    log_line(f"[behavior-soak] detail {scenario.name} {c['check']}: {c['detail']}")
-            if FAIL_FAST:
-                break
+        # Emit every check's verdict on PASS as well as FAIL. A detail string that appears only on
+        # failure means a GREEN run cannot show what it measured: you cannot confirm WHICH check
+        # ran, cannot see a near-miss creeping toward its bound, and cannot tell a comfortable pass
+        # from a one-percent-margin one -- so the first sign of a regression is the failure itself.
+        #
+        # Measured cost of that (2026-08-08): after the latency gate was changed to assert on
+        # framework-attributable time (b8f827c0), a passing spot run could not confirm the new check
+        # was even in the path, because the pass printed the runner's own latency instead of the
+        # check's verdict. The run was green and told us nothing.
+        for c in checks:
+            mark = "ok" if c["ok"] else "FAILED"
+            log_line(f"[behavior-soak] detail {scenario.name} {c['check']} [{mark}]: {c['detail']}")
+        if not passed and FAIL_FAST:
+            break
 
         time.sleep(SCENARIO_PAUSE)
 
