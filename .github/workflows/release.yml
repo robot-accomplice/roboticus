@@ -144,6 +144,24 @@ jobs:
           fi
           echo "Release Truth blockers all closed for v${ver}."
 
+      - name: Refuse to release notes whose gate status describes a different tree
+        # The release notes are go:embed'd and served to operators through
+        # search_roboticus_product_knowledge as source-backed fact, so a stale gate
+        # claim there is not a documentation defect -- it is the agent giving a false
+        # answer about its own release. That block has drifted twice: ccce9d68 fixed
+        # four false claims in it as prose with no gate, and it rotted again within
+        # five days, ending up 49 commits and 121 non-documentation files behind the
+        # tree being shipped while still reporting "measured green".
+        #
+        # The check itself lives in scripts/release_gates.py (--check-release-notes-anchor)
+        # so it is runnable locally before a tag; this step is what makes it ENFORCED.
+        # A gate that only runs when a human remembers is the failure mode it exists
+        # to prevent -- and the first version of it shipped exactly that way.
+        run: |
+          set -euo pipefail
+          ver="${TAG_NAME#v}"; ver="${ver%-rc*}"
+          uv run python scripts/release_gates.py --check-release-notes-anchor --version "$ver"
+
   test:
     name: Pre-release Validation
     needs: [release_preflight]

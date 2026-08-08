@@ -170,3 +170,67 @@ func TestReleaseGateClosedVocabulary(t *testing.T) {
 			st, where)
 	}
 }
+
+// Every TAG-phase gate must actually be enforced by release.yml, not merely registered.
+//
+// The registry's `ci` flag means "mirrored in ci.yml", so TestReleaseGatesMatchCI skips every
+// tag-phase gate -- and release.yml was compared against nothing. The release-notes anchor gate
+// shipped straight into that hole: its own commit message claimed it "runs as part of the release
+// sequence rather than being something to remember", while `grep -c anchor release.yml` returned 0.
+// It was registered, documented, runnable, and unenforced. A gate written to stop unenforced claims,
+// asserted with an unenforced claim.
+//
+// Matching on the gate ID keeps this honest without pinning shell formatting: the ID is what the
+// registry and the workflow both have to agree on, and a step that no longer names it is a step that
+// no longer runs it.
+func TestTagPhaseGatesAreEnforcedByReleaseWorkflow(t *testing.T) {
+	rawYML, err := os.ReadFile(".github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("read release.yml: %v", err)
+	}
+	// Strip COMMENT lines before matching. The first version of this test matched the whole file
+	// and so was satisfied by the explanatory comment above the step -- deleting the actual
+	// enforcement left it green. A test that a comment can satisfy is not a test.
+	var live []string
+	for _, line := range strings.Split(string(rawYML), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		live = append(live, line)
+	}
+	yml := []byte(strings.Join(live, "\n"))
+
+	py, err := os.ReadFile("scripts/release_gates.py")
+	if err != nil {
+		t.Fatalf("read release_gates.py: %v", err)
+	}
+	// Tag-phase gate ids, as declared in the registry.
+	ids := regexp.MustCompile(`dict\(id="([a-z0-9-]+)", phase="tag"`).FindAllStringSubmatch(string(py), -1)
+	if len(ids) == 0 {
+		t.Fatal("found no tag-phase gates in release_gates.py: the registry was restructured and " +
+			"this test now checks nothing, which is worse than no test")
+	}
+	// Gates release.yml enforces inline rather than by invoking the script. Each is enforced, just
+	// not by name, so it is listed here deliberately instead of weakening the match for everything.
+	enforcedInline := map[string]string{
+		"changelog":              "CHANGELOG.md",
+		"release-notes":          "=== Release soak suite scorecard ===",
+		"soak-audit-heading":     "soak-suite-audit.md",
+		"release-truth-blockers": "Open Release Truth blocker", // enforced by inline jq, not by id
+	}
+	for _, m := range ids {
+		id := m[1]
+		if marker, inline := enforcedInline[id]; inline {
+			if !strings.Contains(string(yml), marker) {
+				t.Errorf("tag gate %q is meant to be enforced inline by release.yml via %q, but that "+
+					"marker is gone -- the gate is now unenforced", id, marker)
+			}
+			continue
+		}
+		if !strings.Contains(string(yml), id) {
+			t.Errorf("tag gate %q is registered in release_gates.py but release.yml never names it, "+
+				"so nothing enforces it at tag time. A gate that runs only when a human remembers is "+
+				"the failure mode these gates exist to prevent.", id)
+		}
+	}
+}
