@@ -194,3 +194,12 @@ uv run python scripts/release_gates.py --check-blockers --version {version}
 ```
 
 release.yml refuses to tag past an open blocker. That is the gate working; waiving one is an operator decision, not a paperwork fix.
+
+### `release-notes-anchor` — release-notes gate status describes the tree being tagged
+*needs `--version`*
+
+```
+uv run python scripts/release_gates.py --check-release-notes-anchor --version {version}
+```
+
+The notes are go:embed'd and served to operators as source-backed fact, so a stale gate claim is the agent lying about its own release. This block has now drifted twice; ccce9d68 fixed it as prose with no gate and it rotted again in five days. The gate asserts the anchor resolves, is an ancestor of HEAD, and that only documentation has changed since -- gate results may lag HEAD, never past a code change.

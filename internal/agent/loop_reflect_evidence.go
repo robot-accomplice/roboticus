@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -62,6 +63,24 @@ func reflectionMissingRequiredActionEvidence(session *Session, content string) (
 				continue
 			}
 			reason := "live external-information turn still lacks web-read proof; call a selected web-read tool or report the concrete tool, policy, network, provider, or source blocker"
+			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
+		case "":
+			continue
+		default:
+			// EVERY other obligation the pipeline can set -- memory_read, delegation, scheduling --
+			// is shaped the same way, by operation class. Previously this switch stopped after the
+			// two cases above, so those obligations were enforced by the task_deferral guard but
+			// never shaped for: the turn finalized on a fluent, evidence-free draft and the guard
+			// rejected it with nothing left to recover. Handling the default here means a new
+			// obligation added to requiredActionEvidenceForTurnPolicy is shaped by construction
+			// rather than silently unenforceable until someone notices a guard firing.
+			proofPresent := sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
+			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
+			if proofPresent || blockerPresent {
+				continue
+			}
+			reason := fmt.Sprintf("this turn requires %s proof and still lacks it; call a selected %s tool "+
+				"or report the concrete tool, policy, provider, or capability blocker", operation, operation)
 			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
 		}
 	}
@@ -154,6 +173,37 @@ func sessionHasWebReadEvidence(session *Session) bool {
 		// The "finalize on NOISE" failure mode the audit flagged is handled at the
 		// answer level by finalizeContent's degenerate-rejection, not by forcing
 		// continuation here.
+		return true
+	}
+	return false
+}
+
+// sessionHasOperationEvidence reports whether this turn already ran a tool of the given operation
+// class and got a usable result back. It is the generalization of sessionHasWebReadEvidence, which
+// was already written as a class comparison; the only thing keeping the other proof obligations
+// from being checked the same way was that nothing asked.
+//
+// WHY IT EXISTS (2026-08-07, #326 baseline-primary RCA). The pipeline can require FIVE kinds of
+// proof for a turn (artifact_write, web_read, memory_read, delegation, scheduling -- see
+// requiredActionEvidenceForTurnPolicy), and the task_deferral guard enforces all of them
+// generically. But the loop-side shaping predicate handled only the first two, so a memory_read,
+// delegation or scheduling obligation was set, never shaped for, and could only be caught AFTER the
+// turn finalized -- at which point the guard rejects the answer with no way to recover it. Measured:
+// asked to review its memories, the model returned a fluent, structured "no proactive action is
+// possible ... 146+ entries exist but contain no actionable patterns" with tool_call_count=0. It
+// never read the memories it described. The guard caught the missing evidence and retried; the retry
+// reproduced it, and the turn died with a framework error notice. A guard firing is a shaping gap.
+func sessionHasOperationEvidence(session *Session, class agenttools.OperationClass) bool {
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != class {
+			continue
+		}
+		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
+			continue
+		}
 		return true
 	}
 	return false
