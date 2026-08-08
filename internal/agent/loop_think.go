@@ -312,6 +312,19 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 			Content: phaseInstruction,
 		})
 	}
+	if phaseInstruction, constrained := constrainRequestToolsForMemoryActionPhase(session, req, l.tools); constrained {
+		req.Messages = append(req.Messages, llm.Message{
+			Role:    "system",
+			Content: phaseInstruction,
+		})
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("memory_action_phase_shaped", "info",
+				"pinned recall_memory and steered the turn to read memory before answering",
+				"The turn required memory-read evidence but had not yet called recall_memory, so the framework pinned that tool into the request and instructed the model to read memory rather than describe its contents from assumption.",
+				map[string]any{"source": "memory_action_phase"},
+			)
+		}
+	}
 	if phaseInstruction, constrained := constrainRequestToolsForDelegationPhase(session, req, l.tools); constrained {
 		req.Messages = append(req.Messages, llm.Message{
 			Role:    "system",
