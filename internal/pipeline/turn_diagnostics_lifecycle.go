@@ -134,6 +134,15 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		// re-prefills an uncached prompt shows up here as another high-latency,
 		// high-prompt-token slice — the KV-cache-miss fingerprint.
 		attemptMs := int64(diagnosticToInt(details["latency_ms"]))
+		if attemptMs == 0 && !started.IsZero() {
+			// The event is TIMED, so its duration is known even when the payload omits it. Relying
+			// on the details field alone is what let a failed attempt count as zero inference: the
+			// failure path recorded `elapsed_ms` while this reads `latency_ms`, so the model's own
+			// failed time was billed to the framework (total minus inference). That is fixed at the
+			// emitter, and this fallback means the next emitter that forgets the field cannot
+			// reopen it -- the measured elapsed is the source of truth, the field is an optimisation.
+			attemptMs = time.Since(started).Milliseconds()
+		}
 		r.summary.TotalInferenceMs += attemptMs
 		if attemptMs > r.summary.MaxAttemptMs {
 			r.summary.MaxAttemptMs = attemptMs

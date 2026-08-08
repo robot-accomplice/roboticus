@@ -84,3 +84,47 @@ func TestStoreTurnDiagnostics_PersistsInferenceTiming(t *testing.T) {
 			totalInf, maxAttempt, promptTok, decodeTok)
 	}
 }
+
+// A FAILED attempt's time is still MODEL time. Framework latency is derived as total minus
+// inference, so an attempt that contributes zero inference is silently billed to the framework --
+// which reads as "our code was slow" when the model spent the time and then errored.
+//
+// Measured (#326 baseline-primary, 2026-08-08): a 157.7s attempt ending in a provider 400 made its
+// turn read 60.3% framework-bound while the framework spent ~1s of it; 173s across the run. The
+// cause was a name split -- the success path records `latency_ms`, the failure path recorded only
+// `elapsed_ms`, and the aggregator reads `latency_ms`. Same class as e6753b01, which fixed it for
+// calls killed in flight. It matters more now that the soak gates on framework-attributable
+// latency: without this, a turn fails the gate for the MODEL's failure.
+func TestSnapshotForFlush_FailedAttemptCountsAsModelTime(t *testing.T) {
+	dr := NewTurnDiagnosticsRecorder("sess-2", "turn-failed-attempt", "api")
+
+	dr.RecordEvent("model_attempt_started", "running", "", "", map[string]any{
+		"provider": "bundled-llama.cpp", "model": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf",
+	})
+	dr.RecordTimedEvent("model_attempt_finished", "ok", "", "", time.Now(), "", map[string]any{
+		"latency_ms": int64(105000),
+	})
+
+	// The failing attempt, as the provider path actually emits it: no latency_ms in details.
+	dr.RecordEvent("model_attempt_started", "running", "", "", map[string]any{
+		"provider": "bundled-llama.cpp", "model": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf",
+	})
+	dr.RecordTimedEvent("model_attempt_finished", "error", "", "", time.Now().Add(-157*time.Second), "",
+		map[string]any{
+			"error": "context capacity exceeded: provider bundled-llama.cpp: 400",
+		})
+
+	summary, _, ok := dr.SnapshotForFlush("degraded")
+	if !ok {
+		t.Fatal("SnapshotForFlush returned ok=false")
+	}
+	if summary.TotalInferenceMs < 250000 {
+		t.Errorf("TotalInferenceMs = %d, want >= 250000: the 157s FAILED attempt is model time too. "+
+			"Counting it as zero bills the model's failure to the framework, because framework "+
+			"latency is total minus inference.", summary.TotalInferenceMs)
+	}
+	if summary.MaxAttemptMs < 150000 {
+		t.Errorf("MaxAttemptMs = %d, want >= 150000 (the failed attempt was the worst one, and a "+
+			"latency RCA that cannot see it looks for the cost in the wrong layer)", summary.MaxAttemptMs)
+	}
+}

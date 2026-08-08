@@ -261,6 +261,16 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		} else {
 			eventDescription = "The model attempt failed and no fallback route remained."
 		}
+		// The time a FAILED attempt spent is still model time, and it is recorded under the same
+		// key the success path uses. The failure path set only `elapsed_ms` (and only
+		// conditionally), while the aggregator reads `latency_ms` -- one fact under two names, so a
+		// failed attempt contributed ZERO to TotalInferenceMs. The consequence is not cosmetic: the
+		// model's own failed time is then billed to the FRAMEWORK, because framework latency is
+		// derived as total minus inference. Measured in the 2026-08-08 baseline-primary soak: a
+		// 157.7s attempt that ended in a provider 400 was attributed to the framework, making that
+		// turn read as 60.3% framework-bound when the framework spent ~1s of it. 173s across the
+		// run. Same class as e6753b01, which fixed it for calls killed in flight.
+		details["latency_ms"] = time.Since(start).Milliseconds()
 		obs.RecordTimedEvent("model_attempt_finished", "error",
 			"inference attempt failed",
 			eventDescription,
