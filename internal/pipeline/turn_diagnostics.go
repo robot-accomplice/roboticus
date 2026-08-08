@@ -134,12 +134,14 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	r.seq++
 	id := db.NewID()
 	details = r.annotateLifecycleDetails(eventType, details)
+	atMs := time.Since(r.start).Milliseconds()
 	r.events = append(r.events, TurnDiagnosticEvent{
 		EventID:         id,
 		TurnID:          r.summary.TurnID,
 		Seq:             r.seq,
 		Type:            eventType,
-		AtMs:            time.Since(r.start).Milliseconds(),
+		AtMs:            atMs,
+		DurationMs:      r.elapsedSincePreviousEvent(atMs),
 		Status:          status,
 		OperatorSummary: operatorSummary,
 		UserSummary:     userSummary,
@@ -148,6 +150,32 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	r.applyLifecycleEvent(eventType, status, details, time.Now())
 	r.dirty = true
 	return id
+}
+
+// elapsedSincePreviousEvent gives a MILESTONE event the cost of the work that produced it: the time
+// since the previous event ENDED. Caller must hold r.mu.
+//
+// WHY. RecordEvent left DurationMs at zero, so `SELECT event_type, SUM(duration_ms) ... GROUP BY 1`
+// -- the obvious way to ask where a turn's non-model time went -- returned nothing for every
+// framework stage, and the answer was recoverable only by differencing at_ms across rows. That is a
+// trick the reader has to already know, and not knowing it is why an investigation into framework
+// spend (2026-08-08) first concluded the data was missing when it was merely unsurfaced. Rule 13
+// asks for state you can root-cause FROM, which means the obvious query has to work.
+//
+// Measured from the PREVIOUS EVENT'S END, not its start: a timed event (model_attempt_finished)
+// carries AtMs = attempt start and DurationMs = the model's elapsed, so differencing from its start
+// would bill the model's 106s to whatever stage happened to follow it -- the exact misattribution
+// being fixed elsewhere in this release.
+func (r *TurnDiagnosticsRecorder) elapsedSincePreviousEvent(atMs int64) int64 {
+	prevEndMs := int64(0)
+	if n := len(r.events); n > 0 {
+		prev := r.events[n-1]
+		prevEndMs = prev.AtMs + prev.DurationMs
+	}
+	if atMs <= prevEndMs {
+		return 0
+	}
+	return atMs - prevEndMs
 }
 
 func (r *TurnDiagnosticsRecorder) RecordTimedEvent(eventType, status, operatorSummary, userSummary string, started time.Time, parentEventID string, details map[string]any) string {
