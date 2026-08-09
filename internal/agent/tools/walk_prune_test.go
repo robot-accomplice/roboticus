@@ -2,12 +2,7 @@
 
 package tools
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The two tiers exist because "skip this directory" has two different justifications, and
 // collapsing them is how four walkers ended up with four disagreeing lists. These tests pin the
@@ -52,57 +47,6 @@ func TestPruneTiers_OrdinaryDirectoriesSurvive(t *testing.T) {
 	}
 }
 
-// TestNoWalkerKeepsItsOwnPruneList is a source ratchet, not a behavioral test.
-//
-// The defect this file fixes was not a wrong list, it was FOUR lists: glob_files, the
-// filesystem-count and architecture-inspection direct stages, and the project inventory each had
-// their own, and the one that got the performance fix was not the one costing twenty seconds a
-// turn. Nothing about Go prevents a fifth walker from declaring a private list tomorrow, and
-// nothing about a behavioral test would notice. So this greps for the tell.
-func TestNoWalkerKeepsItsOwnPruneList(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..")
-	// The one file allowed to name these directories, plus this test.
-	allowed := map[string]bool{
-		filepath.Join("internal", "agent", "tools", "walk_prune.go"):      true,
-		filepath.Join("internal", "agent", "tools", "walk_prune_test.go"): true,
-	}
-	var offenders []string
-	err := filepath.Walk(repoRoot, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		rel, relErr := filepath.Rel(repoRoot, path)
-		if relErr != nil || allowed[rel] {
-			return nil
-		}
-		// Shipped code only. Tests legitimately name these directories to assert ABOUT them,
-		// and scripts/ holds repo-scanning build tooling that walks this checkout rather than a
-		// user's tree, so neither is what this ratchet is looking for.
-		if strings.HasSuffix(rel, "_test.go") {
-			return nil
-		}
-		if !strings.HasPrefix(rel, "internal"+string(filepath.Separator)) &&
-			!strings.HasPrefix(rel, "cmd"+string(filepath.Separator)) {
-			return nil
-		}
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return nil
-		}
-		// node_modules is the canonical member: any private prune list will contain it.
-		if strings.Contains(string(data), `"node_modules"`) {
-			offenders = append(offenders, rel)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk: %v", err)
-	}
-	if len(offenders) > 0 {
-		t.Errorf("these files name prune directories directly instead of calling "+
-			"PruneGeneratedDir/PruneNonAuthoredDir:\n  %s\n"+
-			"Four private lists is what made a file count cost 20s while the walker that got "+
-			"the fix cost 0.9s. Use the shared set, or extend it and say which tier the name "+
-			"belongs to and why.", strings.Join(offenders, "\n  "))
-	}
-}
+// Duplication enforcement for this fact lives in the repo-root domain-fact ratchet
+// (TestDomainFacts_HaveExactlyOneOwner), not here: a second ratchet for one fact would be the
+// same defect it exists to prevent. These tests cover the tier BEHAVIOR.
