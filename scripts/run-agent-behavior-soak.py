@@ -2421,10 +2421,18 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_diagnostics_evidence_error"] = str(err)
 
 
+# Events that conclude a wait on a HUMAN. Their duration is the operator's decision time, which
+# is neither the model's nor the framework's, so it is subtracted from the residue the same way
+# model and tool time are. Without this an operator who took four minutes to approve would be
+# recorded as four minutes of framework latency -- and the release gate asserts that residue.
+APPROVAL_DECISION_EVENTS = ("tool_call_approved", "tool_call_denied_by_approval")
+
+
 def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[object]) -> Dict[str, object]:
     model_attempts: List[Dict[str, object]] = []
     model_total = 0
     tool_total = 0
+    approval_wait_total = 0
     guard_retries = int(summary.get("guard_retry_count") or 0)
     verifier_retries = int(summary.get("verifier_retry_count") or 0)
     for event in events:
@@ -2449,13 +2457,19 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
             })
         elif event_type == "tool_call_finished":
             tool_total += duration
+        elif event_type in APPROVAL_DECISION_EVENTS:
+            approval_wait_total += duration
     total = int(summary.get("total_ms") or 0)
-    overhead = max(0, total - model_total - tool_total)
+    overhead = max(0, total - model_total - tool_total - approval_wait_total)
     contributor = "model_attempts"
     if tool_total > model_total and tool_total >= overhead:
         contributor = "tool_execution"
     elif overhead > model_total and overhead > tool_total:
         contributor = "framework_overhead"
+    # A turn that mostly waited on a person is not a latency finding about the system, and this
+    # field exists to aim an investigator. Checked last among the three so it wins outright.
+    if approval_wait_total > max(model_total, tool_total, overhead):
+        contributor = "operator_approval_wait"
     if guard_retries > 0 or verifier_retries > 0:
         retry_ms = sum(attempt.get("latency_ms", 0) for attempt in model_attempts[1:])
         first_attempt_ms = int(model_attempts[0].get("latency_ms", 0)) if model_attempts else 0
@@ -2465,6 +2479,7 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
         "aggregate_latency_ms": total,
         "model_latency_ms": model_total,
         "tool_latency_ms": tool_total,
+        "approval_wait_ms": approval_wait_total,
         "framework_latency_ms": overhead,
         # Backward-compatible diagnostic keys retained for existing tooling.
         "total_ms": total,

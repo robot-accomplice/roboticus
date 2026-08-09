@@ -4,6 +4,7 @@ package agent
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -271,9 +272,18 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	obs := llm.InferenceObserverFromContext(ctx)
 	if obs != nil {
 		obs.IncrementSummaryCounter("tool_call_count", 1)
-		obs.RecordEvent("tool_call_finished", rec.Status,
+		// TIMED, not a bare milestone: a milestone's duration is the gap since the previous
+		// event ended, which for this event would be the tool's OWN execution time -- work the
+		// framework waited on, not work it did. Anything summing duration_ms by event_type (the
+		// soak harness derives framework latency exactly that way) would then bill tool time to
+		// the framework, or, when the gap collapses to zero, report a tool that took no time at
+		// all. Stamping the measured elapsed here keeps one meaning for duration_ms -- the cost
+		// of the work this event reports -- and makes the NEXT milestone's gap start from the
+		// tool's end, so the dispatch overhead around it still lands on the framework.
+		obs.RecordTimedEvent("tool_call_finished", rec.Status,
 			"tool execution recorded",
 			"A tool call finished for this turn.",
+			time.Now().Add(-time.Duration(rec.DurationMs)*time.Millisecond), "",
 			toolFinishedEventDetails(rec),
 		)
 	}

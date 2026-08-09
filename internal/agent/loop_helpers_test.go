@@ -68,6 +68,13 @@ type observerEvent struct {
 	eventType string
 	status    string
 	details   map[string]any
+	// timed/started record WHICH recorder path produced the event. They matter because the two
+	// paths give duration_ms different provenance: a timed event carries the measured elapsed of
+	// the work it reports, while a bare milestone's duration is synthesized as the gap since the
+	// previous event ended. An event that concludes a non-framework wait (a tool running, an
+	// operator deciding) must take the timed path, or that wait is billed to the framework.
+	timed   bool
+	started time.Time
 }
 
 type recordingObserver struct {
@@ -80,8 +87,10 @@ func (r *recordingObserver) RecordEvent(eventType, status, _, _ string, details 
 	return ""
 }
 
-func (r *recordingObserver) RecordTimedEvent(eventType, status, _, _ string, _ time.Time, _ string, details map[string]any) string {
-	r.events = append(r.events, observerEvent{eventType: eventType, status: status, details: details})
+func (r *recordingObserver) RecordTimedEvent(eventType, status, _, _ string, started time.Time, _ string, details map[string]any) string {
+	r.events = append(r.events, observerEvent{
+		eventType: eventType, status: status, details: details, timed: true, started: started,
+	})
 	return ""
 }
 

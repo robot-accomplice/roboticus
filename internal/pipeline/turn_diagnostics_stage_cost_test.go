@@ -41,7 +41,11 @@ func TestRecordEvent_DoesNotInheritTheModelsElapsedTime(t *testing.T) {
 	// A model attempt that started 5 seconds ago and has just finished.
 	dr.RecordTimedEvent("model_attempt_finished", "ok", "", "", time.Now().Add(-5*time.Second), "",
 		map[string]any{"latency_ms": int64(5000)})
-	dr.RecordEvent("tool_call_finished", "success", "", "", nil)
+	// A genuine framework milestone, deliberately NOT tool_call_finished: that event concludes
+	// work the framework only waited on, so production records it timed (see
+	// loop_wait_attribution_test.go). Using it as the example here would pin a shape the code no
+	// longer produces, and would read as an endorsement of measuring a tool's cost by gap.
+	dr.RecordEvent("context_pressure_assessed", "ok", "", "", nil)
 
 	_, events, ok := dr.SnapshotForFlush("ok")
 	if !ok {

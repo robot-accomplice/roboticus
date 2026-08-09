@@ -62,6 +62,51 @@ ok4, msg4 = chk({"_latency_s": 900.0}, "")
 check("missing attribution falls back to gating on TOTAL (900s vs 300s fails)", not ok4)
 check("and the message admits it fell back", "no framework attribution" in msg4)
 
+# --- what gets SUBTRACTED to produce that framework number ------------------------------------
+#
+# The residue is only as honest as the deductions. Time the framework merely WAITED on -- the model
+# generating, a tool running, an operator deciding -- is not framework cost, and each has to be
+# deducted from its own event or it lands in the residue by default. An operator who takes four
+# minutes to approve a gated tool call would otherwise be recorded as four minutes of framework
+# latency and fail the gate above on a turn where the system did nothing wrong.
+summary = {"total_ms": 100000}
+events = [
+    {"event_type": "model_attempt_finished", "duration_ms": 40000, "details": {"latency_ms": 40000}},
+    {"event_type": "tool_call_finished", "duration_ms": 20000, "details": {"duration_ms": 20000}},
+    {"event_type": "tool_call_approved", "duration_ms": 30000, "details": {}},
+]
+bd = mod.latency_breakdown_from_diagnostics(summary, events)
+check("an operator's approval wait is deducted, not billed to the framework",
+      bd["framework_latency_ms"] == 10000)
+check("and it is reported in its own field rather than folded away",
+      bd["approval_wait_ms"] == 30000)
+check("with the model still the largest slice, the contributor stays the model",
+      bd["primary_latency_contributor"] == "model_attempts")
+
+# Now let the human genuinely dominate: 240s of an operator deciding against a 40s model call.
+bd_human = mod.latency_breakdown_from_diagnostics({"total_ms": 300000}, [
+    {"event_type": "model_attempt_finished", "duration_ms": 40000, "details": {"latency_ms": 40000}},
+    {"event_type": "tool_call_approved", "duration_ms": 240000, "details": {}},
+])
+check("a turn dominated by the approval wait names the operator, not the system",
+      bd_human["primary_latency_contributor"] == "operator_approval_wait")
+
+# A DENIED decision is the same wait -- the operator spent the time either way.
+bd_denied = mod.latency_breakdown_from_diagnostics(summary, [
+    {"event_type": "tool_call_denied_by_approval", "duration_ms": 30000, "details": {}},
+])
+check("a denied decision deducts the same wait as an approved one",
+      bd_denied["approval_wait_ms"] == 30000)
+
+# Tool cost is read from the event's own duration, which the emitter now stamps with the tool's
+# measured elapsed (loop_progress.go records it TIMED). Before that it was the gap since the
+# previous event, which is a different quantity that happened to be near it.
+bd_tool = mod.latency_breakdown_from_diagnostics({"total_ms": 5000}, [
+    {"event_type": "tool_call_finished", "duration_ms": 1500, "details": {"duration_ms": 1500}},
+])
+check("tool execution is deducted from the framework's bill",
+      bd_tool["tool_latency_ms"] == 1500 and bd_tool["framework_latency_ms"] == 3500)
+
 if _failures:
     print(f"\n{len(_failures)} check(s) failed")
     sys.exit(1)

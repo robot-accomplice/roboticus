@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -131,12 +132,21 @@ func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc l
 		)
 	}
 
+	// The wait below blocks on a HUMAN. Both events that conclude it are TIMED from this
+	// instant for the same reason tool_call_finished is: a milestone's duration is the gap
+	// since the previous event ended, so an operator who took four minutes to decide would be
+	// recorded as four minutes of framework latency -- enough on its own to fail the release
+	// soak's framework-latency gate, and to point an RCA at the framework for time a person
+	// spent thinking. Stamping the wait onto the event that ends it keeps duration_ms meaning
+	// the cost of the work the event reports, and starts the next milestone's gap after it.
+	waitStarted := time.Now()
 	status := l.approvals.Wait(ctx, approvalID)
 	if status == policy.ApprovalApproved {
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("tool_call_approved", "ok",
+			obs.RecordTimedEvent("tool_call_approved", "ok",
 				"gated tool call approved",
 				"The operator approved the gated tool call; it will now run.",
+				waitStarted, "",
 				map[string]any{"approval_id": approvalID, "tool_name": execToolName},
 			)
 		}
@@ -149,9 +159,10 @@ func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc l
 		"Ask the operator to approve it, or choose a different action.", execToolName, status)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(status), true, 0)
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("tool_call_denied_by_approval", "error",
+		obs.RecordTimedEvent("tool_call_denied_by_approval", "error",
 			"gated tool call not approved",
 			"The gated tool call was denied or timed out awaiting approval, so it did not run.",
+			waitStarted, "",
 			map[string]any{"approval_id": approvalID, "tool_name": execToolName, "decision": string(status)},
 		)
 	}

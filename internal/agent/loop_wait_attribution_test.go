@@ -1,0 +1,135 @@
+// Code organization: part of package agent, split by responsibility to honor the ~500-line cap.
+package agent
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+)
+
+// A turn's diagnostic events answer one question after the fact: where did the time go? The
+// answer is derived by subtraction -- total, minus the model's inference, minus what the
+// framework waited on, is the framework's own cost, and the release soak's latency gate asserts
+// exactly that residue.
+//
+// Subtraction only works if every event's duration_ms means the same thing. It does not come for
+// free: a bare milestone has no measured span, so the recorder synthesizes one as the gap since
+// the previous event ended. That is right for a framework stage, whose gap IS its cost, and
+// wrong for any event that concludes work the framework was merely WAITING on -- a tool running,
+// an operator deciding. Those must carry their own measured elapsed, so the wait lands on the
+// thing that did it and the next milestone's gap starts after it.
+//
+// These tests pin that distinction at the two sites where the waited-on work is someone else's.
+// They assert the recorder PATH, not a duration, because the path is what fixes the meaning: a
+// bare RecordEvent here silently re-bills the wait to the framework, and nothing downstream can
+// tell that it happened.
+
+func TestRecordToolExecution_BillsTheToolsTimeToTheTool(t *testing.T) {
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+	loop := &Loop{}
+
+	const toolMs = 800
+	loop.recordToolExecution(ctx, ToolExecutionRecord{
+		TurnID: "t1", ToolCallID: "tc1", ToolName: "glob_files",
+		Status: "success", DurationMs: toolMs,
+	})
+
+	ev := findObserverEvent(t, obs, "tool_call_finished")
+	if !ev.timed {
+		t.Fatal("tool_call_finished was recorded as a bare milestone, so its duration_ms is the " +
+			"gap since the previous event -- which is the tool's own execution time. Anything " +
+			"summing duration_ms by event_type then bills tool time to the framework, or reports " +
+			"a tool that took no time at all when the gap collapses to zero.")
+	}
+	elapsed := time.Since(ev.started)
+	if elapsed < toolMs*time.Millisecond || elapsed > (toolMs+2000)*time.Millisecond {
+		t.Errorf("event start is %v ago; it must be the tool's measured %dms, so duration_ms is "+
+			"the tool's cost and the next milestone's gap begins at the tool's end", elapsed, toolMs)
+	}
+}
+
+func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t *testing.T) {
+	// Both events are emitted after ApprovalManager.Wait returns, i.e. after a human decided. An
+	// operator who takes four minutes would otherwise be recorded as four minutes of framework
+	// latency -- enough on its own to fail the soak's framework-latency gate, and enough to point
+	// an RCA at the framework for time a person spent thinking.
+	for _, tc := range []struct {
+		name      string
+		decide    func(*policy.ApprovalManager, string) error
+		wantEvent string
+	}{
+		{
+			name:      "approved",
+			decide:    func(m *policy.ApprovalManager, id string) error { return m.Approve(id, "operator") },
+			wantEvent: "tool_call_approved",
+		},
+		{
+			name:      "denied",
+			decide:    func(m *policy.ApprovalManager, id string) error { return m.Deny(id, "operator", "no") },
+			wantEvent: "tool_call_denied_by_approval",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			approvals := policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
+			loop := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: approvals})
+			obs := &recordingObserver{}
+			ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-appr"), obs)
+			sess := NewSession("sess-appr", "agent-1", "TestBot")
+			call := llm.ToolCall{ID: "tc-appr"}
+
+			// Stand in for the human: decide only after the wait is genuinely blocked, so the
+			// recorded span covers a real wait rather than a zero-length one.
+			const thinkTime = 300 * time.Millisecond
+			go func() {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					if approvals.Status("turn-appr:bash:tc-appr") == policy.ApprovalPending {
+						time.Sleep(thinkTime)
+						_ = tc.decide(approvals, "turn-appr:bash:tc-appr")
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}()
+
+			loop.awaitApprovalDecision(ctx, sess, call, "bash", `{"command":"echo hi"}`)
+
+			ev := findObserverEvent(t, obs, tc.wantEvent)
+			if !ev.timed {
+				t.Fatal(tc.wantEvent + " was recorded as a bare milestone, so its duration_ms is " +
+					"the gap since the previous event -- the operator's think time, charged to " +
+					"the framework")
+			}
+			if elapsed := time.Since(ev.started); elapsed < thinkTime {
+				t.Errorf("event start is only %v ago; it must cover the whole wait (>=%v) so the "+
+					"human's time lands on the approval and not on the next framework stage",
+					elapsed, thinkTime)
+			}
+		})
+	}
+}
+
+// findObserverEvent returns the single recorded event of the given type, failing if it is absent.
+func findObserverEvent(t *testing.T, obs *recordingObserver, eventType string) observerEvent {
+	t.Helper()
+	for _, ev := range obs.events {
+		if ev.eventType == eventType {
+			return ev
+		}
+	}
+	t.Fatalf("no %s event was recorded; got %v", eventType, observerEventTypes(obs))
+	return observerEvent{}
+}
+
+func observerEventTypes(obs *recordingObserver) []string {
+	var out []string
+	for _, ev := range obs.events {
+		out = append(out, ev.eventType)
+	}
+	return out
+}
