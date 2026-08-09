@@ -150,12 +150,10 @@ func countMarkdownFiles(root string) (int, error) {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", "vendor":
+			if agenttools.PruneNonAuthoredDir(d.Name()) {
 				return filepath.SkipDir
-			default:
-				return nil
 			}
+			return nil
 		}
 		lower := strings.ToLower(d.Name())
 		if strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown") {

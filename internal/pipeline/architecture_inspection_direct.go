@@ -131,7 +131,7 @@ func findArchitectureDocs(root string, limit int) ([]string, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if name == ".git" || name == "node_modules" || name == "vendor" {
+			if agenttools.PruneNonAuthoredDir(name) {
 				return filepath.SkipDir
 			}
 			return nil

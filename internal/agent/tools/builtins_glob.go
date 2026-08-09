@@ -16,33 +16,6 @@ var errGlobLimitReached = errors.New("glob result limit reached")
 
 const maxRecursiveGlobVisitedEntries = 5000
 
-// prunedGlobDirs are directory names a recursive walk never descends into: machine-generated
-// trees that hold no file a user authored, and that are large enough to dominate the cost of
-// finding the ones they did.
-//
-// WHY THE VISITED CAP WAS NOT ENOUGH. maxRecursiveGlobVisitedEntries bounds how many entries the
-// callback SEES, but filepath.Walk reads and sorts a directory's entire entry list before invoking
-// the callback for any of them -- so a single node_modules can burn seconds inside one readdir
-// before the counter moves at all. Measured (#326 baseline-primary soak, 2026-08-08):
-// glob_files(**/*.md) over ~/code took 51,455ms, while the same pattern scoped to one repository
-// took 256ms -- a 200x difference from breadth alone, and 87% of ALL tool execution time in a
-// six-hour run. Pruning by name stops the descent BEFORE the expensive readdir.
-//
-// Deliberately conservative: every entry here is regenerated from source by a tool, so excluding it
-// cannot hide a user's own file. Build-output names (dist, build, target) are NOT pruned -- they are
-// ambiguous enough that a project could legitimately keep authored files under them, and a glob that
-// silently misses a real match is a worse failure than a slow one.
-var prunedGlobDirs = map[string]bool{
-	".git":          true,
-	"node_modules":  true,
-	"__pycache__":   true,
-	".venv":         true,
-	".mypy_cache":   true,
-	".pytest_cache": true,
-	".ruff_cache":   true,
-	".gradle":       true,
-}
-
 func globFilesWithPattern(fs FileSystem, root, pattern string, limit int) ([]string, bool, error) {
 	return globFilesWithPatternBounded(fs, root, pattern, limit, maxRecursiveGlobVisitedEntries)
 }
@@ -81,7 +54,7 @@ func globFilesWithPatternBounded(fs FileSystem, root, pattern string, limit, max
 			// Skip the whole subtree rather than paying its readdir. Never prune the root
 			// itself: a caller who points the glob AT node_modules asked for it explicitly,
 			// and returning nothing there would be a silent wrong answer.
-			if path != root && prunedGlobDirs[info.Name()] {
+			if path != root && PruneGeneratedDir(info.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
