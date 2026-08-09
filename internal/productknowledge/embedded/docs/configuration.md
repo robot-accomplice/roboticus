@@ -512,6 +512,46 @@ limits below or it is rejected before signing.
 
 ---
 
+## `[listen]` - Always-On Microphone (v1.7.0)
+
+The listen loop captures audio continuously, gates transcription behind
+voice-activity detection, and starts a turn when it hears the wake phrase. It is
+off until `enabled = true`; every other field has a working default.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Start the listen session when the daemon boots |
+| `device_id` | string | `unset` | Capture input device; unset auto-selects the capture provider's own default input |
+| `wake_phrase` | string | `unset` | Literal phrase that triggers a turn. Unset = auto (`hey robot`) |
+| `stt_backend` | string | `unset` | Speech-to-text engine. Unset = auto (`local`, on-device); `openai`/`cloud` sends audio off the machine |
+| `sample_rate` | int | `0` | Capture sample rate in Hz. `0` = auto (the `[voice]` sample rate) |
+| `channels` | int | `0` | Capture channel count. `0` = auto (1, mono) |
+| `energy_floor` | int | `0` | VAD root-mean-square amplitude a frame must reach to count as voiced. `0` = auto (500) |
+| `min_zero_crossings` | int | `0` | VAD minimum sign changes per frame, rejecting high-energy non-speech. `0` = auto (5) |
+| `hangover_frames` | int | `0` | Silent frames tolerated inside a voiced run before the segment closes. `0` = auto (10) |
+| `max_segment_seconds` | int | `0` | Caps one voiced run, bounding the segment buffer against a continuously-voiced source. `0` = auto (30) |
+| `handle_timeout_seconds` | int | `0` | Bounds one segment's transcribe-plus-dispatch so a hung transcriber cannot block capture. `0` = auto (300) |
+| `retry_backoff_seconds` | int | `0` | Idle wait between capture retries after a failure. `0` = auto (2) |
+
+`stt_backend` defaults to `local` even though `[voice]` defaults to a cloud
+engine. That difference is deliberate: an always-on ambient microphone
+transcribes on-device by default so captured audio never leaves the machine
+without an explicit opt-in.
+
+**Authority.** A listen-origin turn runs the full channel pipeline but resolves
+authority as ambient — pinned to the lowest authority the system has, with a
+ceiling it cannot raise. A wake phrase spoken by a recording, a television, or a
+bystander cannot reach operator, peer, fund, or secret capability, whatever the
+transcript claims.
+
+```toml
+[listen]
+enabled = true
+wake_phrase = "hey robot"
+```
+
+See the wiki page *Voice, Multimodal, And Camera* for the operator-level guide.
+
 ## `[channels]` - Channel Adapter Configuration
 
 Channel adapters use per-channel subsections such as `[channels.telegram]`,

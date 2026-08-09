@@ -106,15 +106,21 @@ internal scaffolding, metadata sections, or role labels.
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
 
-Longer term, voice is expected to move toward an always-listening, fluidly
-conversant experience: the user can address an agent by name, the runtime
-recognizes that the agent is being addressed, and the agent can engage without a
-manual push-to-record ceremony. That target must still remain runtime-owned.
-Wake-word/address detection, streaming capture, interruption handling,
-barge-in, consent, quiet hours, notification policy, retention, and transcript
-creation belong in central voice/session services, not in individual channel
-connectors. The shipped release proof remains the narrower foundation: explicit
-consented capture, STT, canonical pipeline execution, TTS, and audible playback.
+As of v1.7.0 the always-listening experience ships. The runtime captures audio
+continuously, gates transcription behind voice-activity detection, and starts a
+turn when it hears the wake phrase, with no manual push-to-record ceremony. A
+new utterance cancels the turn already in flight, so you can interrupt the agent
+mid-answer. It is off until you turn it on: `listen.enabled` is the single
+switch, and the rest of the `[listen]` section has working defaults. See
+[Always-On Listening](#always-on-listening) below for the settings and the
+security posture, and the `[listen]` section of `docs/configuration.md` for the
+full field list.
+
+Ownership did not move to the connectors to make that work. Wake-phrase
+detection, streaming capture, interruption handling, barge-in, consent, quiet
+hours, notification policy, retention, and transcript creation all live in
+central voice/session services; channels still only transport audio and declare
+what they support.
 
 Video has the same long-term direction. The eventual target is uninterrupted,
 consented visual monitoring and fluid interaction: an agent can observe a
@@ -125,6 +131,65 @@ operator-visible controls for enablement, selected devices, recording state,
 attention policy, redaction, retention, quiet hours, and notification behavior.
 Those controls belong in central runtime media/session services, not in a
 camera provider or channel connector.
+
+## Always-On Listening
+
+Shipped in v1.7.0. The listen loop captures from a microphone continuously,
+decides which audio is speech before transcribing any of it, and starts a turn
+when the wake phrase appears in the transcript.
+
+It is **off until you turn it on**. One switch enables it:
+
+```toml
+[listen]
+enabled = true
+```
+
+Everything else has a working default:
+
+Every field below is left unset (`0` / empty) in a fresh config and resolves to
+the value shown, which is why `enabled = true` is all you need. `docs/configuration.md`
+lists the literal struct defaults; this column is what you actually get.
+
+| Setting | Resolves to | What it does |
+| --- | --- | --- |
+| `wake_phrase` | `hey robot` | The phrase that starts a turn |
+| `stt_backend` | `local` | On-device transcription |
+| `device_id` | (empty) | Capture provider's own default input |
+| `energy_floor` | `500` | Amplitude a frame must reach to count as voiced |
+| `min_zero_crossings` | `5` | Rejects loud non-speech |
+| `hangover_frames` | `10` | Silent frames tolerated inside one utterance |
+| `max_segment_seconds` | `30` | Force-closes a runaway voiced segment |
+| `handle_timeout_seconds` | `300` | Bounds transcribe-plus-dispatch for one segment |
+| `retry_backoff_seconds` | `2` | Idle wait after a capture failure |
+| `sample_rate` / `channels` | voice default / `1` | Capture format |
+
+Two of those defaults are deliberate rather than arbitrary. `stt_backend`
+defaults to `local` even though the `[voice]` section defaults to a cloud
+engine: an always-on microphone transcribes on-device so ambient audio does not
+leave the machine as a side effect of enabling the feature. Set it to `openai`
+or `cloud` only if you actively want that. And the VAD thresholds exist so the
+loop is not transcribing your room continuously; audio that never clears them is
+never sent anywhere.
+
+**Authority posture.** A listen turn runs the full channel pipeline (guards,
+injection defense, session resolution) but resolves authority as *ambient*: it
+is pinned to the lowest authority the system has and cannot escalate to
+operator, peer, fund, or secret capability, regardless of what the transcript
+says or who is speaking. A wake phrase from a recording, a television, or a
+bystander therefore cannot reach a consequential tool. This is set explicitly by
+the listen preset rather than inherited from an identity-less channel claim, so
+it does not depend on an accident of claim resolution.
+
+**Interruption.** A new utterance cancels the turn in flight, so you can talk
+over an answer. Cancellation is token-scoped: a stale caller cannot cancel a
+turn that has since been replaced, and the capture loop waits for the prior turn
+to quiesce before dispatching the next. Because a cancelled turn may already
+have done something irreversible, each interruption writes a `turn_interruptions`
+record naming what committed before the cancel landed.
+
+The full field list, including types and validation, is in the `[listen]`
+section of `docs/configuration.md`.
 
 ## Device Selection
 
