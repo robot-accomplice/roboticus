@@ -429,7 +429,8 @@ type BackupsConfig struct {
 // and logs a warning explaining the consequence. Only 0 falls back to the default, so a
 // misconfiguration cannot silently mean "delete the books".
 type RetentionConfig struct {
-	// FinancialDays bounds transactions, x402_payments, and inference_costs. Default
+	// FinancialDays bounds transactions, x402_payments, inference_costs, and service_requests
+	// (the sole record of payments RECEIVED for a service the agent sold). Default
 	// DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns
 	// (accounting/tax records typically must survive years).
 	FinancialDays int `json:"financial_days" toml:"financial_days" mapstructure:"financial_days"`
