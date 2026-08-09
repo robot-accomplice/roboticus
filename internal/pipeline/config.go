@@ -345,8 +345,7 @@ type ChannelClaimContext struct {
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
-// This replaces the former ResolveAuthority which only returned an AuthorityLevel.
-// The full claim carries source tracking for audit and ceiling enforcement.
+// The claim carries source tracking for audit and ceiling enforcement, not just a level.
 // ResolveBudget returns the token budget for the configured tier.
 // Uses BudgetTokens from core config if set, else falls back to defaults.
 func (c Config) ResolveBudget() int {
@@ -483,12 +482,4 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 		Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 		Ceiling:   core.AuthorityOperator,
 	}
-}
-
-// ResolveAuthority maps AuthorityMode to an AuthorityLevel.
-// Convenience wrapper over ResolveSecurityClaim for callers that only need the
-// level. It uses the default claim security config; production turns resolve
-// through the pipeline with the config-derived levels (see stageAuthority).
-func ResolveAuthority(mode AuthorityMode, claim *ChannelClaimContext) core.AuthorityLevel {
-	return ResolveSecurityClaim(mode, claim, core.DefaultClaimSecurityConfig()).Authority
 }
