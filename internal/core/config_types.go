@@ -190,12 +190,12 @@ type ServerConfig struct {
 	LogDir string `json:"log_dir" toml:"log_dir" mapstructure:"log_dir"`
 	// CronMaxConcurrency is max concurrent cron jobs.
 	CronMaxConcurrency int `json:"cron_max_concurrency" toml:"cron_max_concurrency" mapstructure:"cron_max_concurrency"`
-	// APIKey is the dashboard/API bearer key. When unset, loopback callers are ADMITTED but
-	// not trusted: they proved no identity, so an agent turn from one resolves to the least
-	// authority with a ceiling it cannot raise (pipeline.AuthorityUnauthenticatedAPI), and
-	// the browser routes refuse them outright. Set a key to get the configured
-	// security.api_authority. This said "loopback is trusted when unset", which contradicted
-	// the trust model the rest of the API enforces and read as a licence to grant operator.
+	// APIKey is the dashboard/API bearer key. NOT ENFORCED YET: the daemon accepts the setting
+	// and warns at startup, but the HTTP API still admits any loopback caller without it, so do
+	// not treat the API as authenticated because this is set. Non-loopback callers are refused
+	// outright either way. Enforcing it requires client-side work no first-party client has yet
+	// (the dashboard cannot send a header or fetch a ticket, the CLI has no key flag); until
+	// that ships, turning enforcement on locks the operator out of their own dashboard.
 	APIKey string `json:"api_key" toml:"api_key" mapstructure:"api_key"`
 	// LogMaxDays is log-file retention.
 	LogMaxDays int `json:"log_max_days" toml:"log_max_days" mapstructure:"log_max_days"`

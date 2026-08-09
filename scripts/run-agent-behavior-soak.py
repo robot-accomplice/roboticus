@@ -194,39 +194,6 @@ if should_apply_cli_overrides(sys.argv):
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 
-# The soak AUTHENTICATES to its own instance, and the key is written into the isolated config
-# (build_isolated_config) so the two always agree.
-#
-# It used to send nothing, and got operator authority anyway: with server.api_key unset, any
-# loopback caller was admitted AND granted security.api_authority. The suite was therefore
-# exercising operator-grade workflows through an unauthenticated path, and doing so by accident
-# rather than by declaration -- so it could neither notice that the path existed nor represent a
-# real operator's setup. A keyless caller now resolves to the least authority
-# (pipeline.AuthorityUnauthenticatedAPI), which is what an absent credential should mean, and the
-# soak says out loud which principal it is.
-#
-# Fixed rather than random: an isolated instance is torn down per run, the key never leaves
-# loopback, and a stable value keeps a retained state.db reproducible across a re-run.
-SOAK_API_KEY = "soak-local-operator-key"
-
-
-class _SoakAPIKeyHandler(urllib.request.BaseHandler):
-    """Attach the soak's API key to requests bound for the soak daemon, and only those.
-
-    Scoped by host:port rather than applied globally: the harness also talks to the bundled
-    chat/embedder sidecars on neighbouring loopback ports, and a credential should not be sent
-    to a service that has no business seeing it.
-    """
-
-    def http_request(self, req):
-        if req.host == urllib.parse.urlsplit(BASE_URL).netloc:
-            req.add_unredirected_header("x-api-key", SOAK_API_KEY)
-        return req
-
-    https_request = http_request
-
-
-urllib.request.install_opener(urllib.request.build_opener(_SoakAPIKeyHandler()))
 # Soak tests are long-running by design — timeouts must be extraordinarily high.
 # The HTTP timeout is the hard maximum wall-clock time for a single API call.
 # The latency threshold is the default max acceptable time per scenario.
@@ -1273,11 +1240,6 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     text = upsert_toml_setting(text, "server", "bind", host)
     text = upsert_toml_setting(text, "server", "port", port)
     text = upsert_toml_setting(text, "server", "log_dir", str(log_path))
-    # Declare the principal the suite runs as. Without this the instance has no api_key, the
-    # harness's requests are admitted as unauthenticated loopback, and every turn resolves to the
-    # least authority -- so the scenarios that need a dangerous tool would fail for a reason that
-    # has nothing to do with what they test. See SOAK_API_KEY.
-    text = upsert_toml_setting(text, "server", "api_key", SOAK_API_KEY)
     text = upsert_toml_setting(text, "database", "path", str(db_path))
     text = upsert_toml_setting(text, "daemon", "pid_file", str(pid_path))
     text = upsert_toml_setting(text, "daemon", "auto_restart", False)

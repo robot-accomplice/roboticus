@@ -49,19 +49,6 @@ const (
 	// decision, not an accident of an identity-less channel lookup: an ambient
 	// wake-phrase command can never wield operator or peer capability.
 	AuthorityAmbient
-	// AuthorityUnauthenticatedAPI is an HTTP API turn admitted WITHOUT a key, by the
-	// loopback fallback that applies when no api_key is configured (the default). The
-	// caller proved nothing about who it is: any local process -- a package postinstall
-	// script, a browser extension's native host, a compromised shell -- can produce such
-	// a request. AuthorityAPIKey grants api_authority ("operator" by default) on the
-	// assumption a key was presented, which on this path is false, so the same request
-	// that is refused permission to STOP the browser would otherwise reach bash, config_set
-	// and wallet spend with no key, no approval, and no human in the loop.
-	//
-	// Resolved like AuthorityAmbient, and for the same reason: an unauthenticated surface
-	// is pinned to the least authority with a ceiling it cannot raise. Presenting a
-	// configured api_key keeps AuthorityAPIKey and the configured authority.
-	AuthorityUnauthenticatedAPI
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -119,7 +106,6 @@ type Config struct {
 	ChannelLabel      string // Human-readable label for logging/cost tracking
 }
 
-// PresetAPI returns the standard API preset (full pipeline, standard inference).
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
@@ -276,18 +262,6 @@ func PresetListen(platform string) Config {
 	return cfg
 }
 
-// PresetUnauthenticatedAPI returns the API preset for a request admitted WITHOUT a key,
-// by the loopback fallback that applies when no api_key is configured. Identical to
-// PresetAPI in every stage; only the authority resolution differs (see
-// AuthorityUnauthenticatedAPI). The caller is a local process that proved no identity, so
-// it runs the same pipeline an authenticated caller does and is bounded to what an
-// anonymous external caller may do.
-func PresetUnauthenticatedAPI() Config {
-	cfg := PresetAPI()
-	cfg.AuthorityMode = AuthorityUnauthenticatedAPI
-	return cfg
-}
-
 // PresetCron returns the scheduled task preset (self-generated authority, minimal).
 //
 // Stage rationale for non-default values:
@@ -375,23 +349,6 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 			Ceiling:   core.AuthorityExternal,
 			Channel:   "listen",
-		}
-	}
-	if mode == AuthorityUnauthenticatedAPI {
-		// Keyless loopback API caller (see AuthorityUnauthenticatedAPI). Same treatment as
-		// the ambient microphone, resolved BEFORE the RBAC fast path for the same reason:
-		// that path returns Ceiling=Operator whenever a principal is attached, which would
-		// let an unauthenticated local process escalate by carrying an RBAC binding.
-		//
-		// The SOURCE matters as much as the level. The authenticated path stamps
-		// ClaimSourceAPIKey unconditionally, so on this branch that label was a lie in the
-		// audit trail: it recorded a key that was never presented. Anonymous is what
-		// actually happened.
-		return core.SecurityClaim{
-			Authority: core.AuthorityExternal,
-			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-			Ceiling:   core.AuthorityExternal,
-			Channel:   "api",
 		}
 	}
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based

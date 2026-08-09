@@ -1,10 +1,6 @@
 package routes
 
-import (
-	"context"
-
-	"roboticus/internal/pipeline"
-)
+import "context"
 
 // ctxKeyUnauthedLoopback marks a request that was admitted ONLY because it came from
 // loopback while no API key is configured -- i.e. the caller proved nothing about who it
@@ -25,24 +21,4 @@ func WithUnauthenticatedLoopback(ctx context.Context) context.Context {
 func IsUnauthenticatedLoopback(ctx context.Context) bool {
 	v, _ := ctx.Value(ctxKeyUnauthedLoopback{}).(bool)
 	return v
-}
-
-// APIPresetFor returns the pipeline preset an API turn must run under, downgrading to
-// the unauthenticated preset when the request proved no identity.
-//
-// It exists so the two agent-turn entry points cannot drift apart, and so adding a third
-// is a question the author has to answer. Before this, the loopback tag had exactly two
-// consumers, both governing the BROWSER (lifecycle and state-changing actions), while the
-// route that runs an agent turn -- with bash, config_set and wallet spend behind it --
-// read the tag nowhere and resolved to the configured api_authority ("operator" by
-// default). The narrower surface was gated and the wider one was not.
-//
-// MUST be given the REQUEST's context: a handler that swaps in a detached context for
-// timeout control (see AgentMessage) drops the tag, and reading the preset from that
-// context silently restores the old behavior.
-func APIPresetFor(ctx context.Context) pipeline.Config {
-	if IsUnauthenticatedLoopback(ctx) {
-		return pipeline.PresetUnauthenticatedAPI()
-	}
-	return pipeline.PresetAPI()
 }
