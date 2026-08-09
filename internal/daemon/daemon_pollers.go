@@ -114,11 +114,27 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 		return
 	}
 	if poller, ok := emailAdapter.(interface{ StartMailPoller(context.Context) error }); ok {
-		d.bgWorker.Submit("email:mail-poller", func(bgCtx context.Context) {
-			if err := poller.StartMailPoller(bgCtx); err != nil && bgCtx.Err() == nil {
+		// A long-lived loop belongs on the daemon's own WaitGroup, NOT on bgWorker.
+		//
+		// bgWorker.Submit counts the task into a WaitGroup that Drain blocks on, and cancels the
+		// worker context only AFTER that wait returns. StartMailPoller returns only when its
+		// context is cancelled, so submitting it there made the drain's completion signal
+		// unreachable: every graceful shutdown of a mail-enabled install burned the full
+		// bgWorkerDrainTimeout and then logged "background worker drain timed out" -- a WARN
+		// whose documented meaning is that queued work, possibly an inbound message already
+		// taken off the wire, was discarded. The clean-drain branch was dead code and the
+		// warning was desensitized on every clean stop, which is how a real one would be missed.
+		//
+		// d.wg is where the signal, discord, and treasury loops already live: cancelled with the
+		// daemon context and waited on by the daemon's own shutdown, with no bounded queue and
+		// no drain deadline to starve.
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			if err := poller.StartMailPoller(ctx); err != nil && ctx.Err() == nil {
 				log.Warn().Err(err).Msg("mail poller exited")
 			}
-		})
+		}()
 	}
 
 	d.runChannelPoller(ctx, "email", 30*time.Second)
