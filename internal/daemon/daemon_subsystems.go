@@ -205,6 +205,30 @@ func (d *Daemon) run(ctx context.Context) {
 	log.Info().Msg("all subsystems started")
 }
 
+// apiServerConfigFrom translates the [server] config section into the API server's own config.
+//
+// A named function rather than a few lines inside startAPIServer, because this translation is
+// hand-written field by field and a field left out is invisible: not a compile error, not a test
+// failure, just a setting that silently does nothing. server.api_key was exactly that -- carried
+// on core.Config, documented, validated, read by APIKeyAuth, and never copied here, so the
+// middleware always saw "" and admitted every loopback caller unauthenticated no matter what the
+// operator configured. There was no way to authenticate to the API at all.
+//
+// api_key is deliberately copied UNCONDITIONALLY, unlike Port and Bind, which fall back to their
+// defaults when unset. A credential has no sensible default: "" must mean "no key configured" and
+// never "keep whatever was there".
+func apiServerConfigFrom(cfg *core.Config) api.ServerConfig {
+	srvCfg := api.DefaultServerConfig()
+	if cfg.Server.Port > 0 {
+		srvCfg.Port = cfg.Server.Port
+	}
+	if cfg.Server.Bind != "" {
+		srvCfg.Bind = cfg.Server.Bind
+	}
+	srvCfg.APIKey = cfg.Server.APIKey
+	return srvCfg
+}
+
 // startAPIServer configures and binds the HTTP API, then serves it in a
 // daemon-tracked goroutine. Binding is synchronous and FAILS LOUD: a daemon
 // that cannot expose its API must not keep running half-alive (channels and
@@ -213,13 +237,7 @@ func (d *Daemon) run(ctx context.Context) {
 // false when the bind failed (the daemon has been cancelled and run must
 // abort), true once serving has been launched.
 func (d *Daemon) startAPIServer(ctx context.Context) bool {
-	srvCfg := api.DefaultServerConfig()
-	if d.cfg.Server.Port > 0 {
-		srvCfg.Port = d.cfg.Server.Port
-	}
-	if d.cfg.Server.Bind != "" {
-		srvCfg.Bind = d.cfg.Server.Bind
-	}
+	srvCfg := apiServerConfigFrom(d.cfg)
 
 	// ── Startup Phase: Port conflict resolution (Rust parity) ────────────
 	// Check if the port is already in use and attempt to resolve.
