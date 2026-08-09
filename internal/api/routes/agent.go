@@ -64,7 +64,11 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			runCtx = core.WithModelCallTimeout(runCtx, time.Duration(req.ModelCallTimeoutMs)*time.Millisecond)
 		}
 
-		outcome, err := pipeline.RunPipeline(runCtx, p, pipeline.PresetAPI(), input)
+		// r.Context(), NOT runCtx: when ExecutionTimeoutMs is set, runCtx is derived from
+		// context.Background() so the turn outlives the HTTP request, which also drops the
+		// middleware's authentication tag. Reading the preset from runCtx would grant every
+		// keyless caller full authority again, and only when they passed a timeout.
+		outcome, err := pipeline.RunPipeline(runCtx, p, APIPresetFor(r.Context()), input)
 		if err != nil {
 			if resp, ok := terminalFailureAgentResponse(err); ok {
 				writeJSON(w, http.StatusOK, resp)

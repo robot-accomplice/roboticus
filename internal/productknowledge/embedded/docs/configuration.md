@@ -539,7 +539,7 @@ transcribes on-device by default so captured audio never leaves the machine
 without an explicit opt-in.
 
 **Authority.** A listen-origin turn runs the full channel pipeline but resolves
-authority as ambient — pinned to the lowest authority the system has, with a
+authority as ambient: pinned to the lowest authority the system has, with a
 ceiling it cannot raise. A wake phrase spoken by a recording, a television, or a
 bystander cannot reach operator, peer, fund, or secret capability, whatever the
 transcript claims.

@@ -113,7 +113,7 @@ func PostMessage(p pipeline.Runner, agentName ...string) http.HandlerFunc {
 			Platform:  "api",
 		}
 
-		outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetAPI(), input)
+		outcome, err := pipeline.RunPipeline(r.Context(), p, APIPresetFor(r.Context()), input)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
