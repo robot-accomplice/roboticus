@@ -32,6 +32,7 @@
 1 internal/pipeline/soak_matrix_test.go
 1 internal/pipeline/stage_watchdog_test.go
 2 internal/pipeline/trace_test.go
+1 internal/pipeline/turn_diagnostics_stage_cost_test.go
 1 internal/proc/process_group_unix_test.go
 4 internal/proc/process_test.go
 2 internal/proc/supervisor_test.go

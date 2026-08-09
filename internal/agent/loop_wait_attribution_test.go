@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -82,22 +84,29 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 			sess := NewSession("sess-appr", "agent-1", "TestBot")
 			call := llm.ToolCall{ID: "tc-appr"}
 
-			// Stand in for the human: decide only after the wait is genuinely blocked, so the
-			// recorded span covers a real wait rather than a zero-length one.
-			const thinkTime = 300 * time.Millisecond
+			const approvalID = "turn-appr:bash:tc-appr"
+			done := make(chan struct{})
 			go func() {
-				deadline := time.Now().Add(5 * time.Second)
-				for time.Now().Before(deadline) {
-					if approvals.Status("turn-appr:bash:tc-appr") == policy.ApprovalPending {
-						time.Sleep(thinkTime)
-						_ = tc.decide(approvals, "turn-appr:bash:tc-appr")
-						return
-					}
-					time.Sleep(5 * time.Millisecond)
-				}
+				defer close(done)
+				loop.awaitApprovalDecision(ctx, sess, call, "bash", `{"command":"echo hi"}`)
 			}()
 
-			loop.awaitApprovalDecision(ctx, sess, call, "bash", `{"command":"echo hi"}`)
+			// Stand in for the human, but wait on the OBSERVABLE state rather than a fixed
+			// duration: the turn must actually be blocked on the decision before we make it,
+			// or the recorded span would be zero-length and prove nothing.
+			require.Eventually(t, func() bool {
+				return approvals.Status(approvalID) == policy.ApprovalPending
+			}, 10*time.Second, 20*time.Millisecond, "the turn never reached the approval wait")
+
+			decidedAt := time.Now()
+			if err := tc.decide(approvals, approvalID); err != nil {
+				t.Fatalf("decide: %v", err)
+			}
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("awaitApprovalDecision did not return after the decision")
+			}
 
 			ev := findObserverEvent(t, obs, tc.wantEvent)
 			if !ev.timed {
@@ -105,10 +114,13 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 					"the gap since the previous event -- the operator's think time, charged to " +
 					"the framework")
 			}
-			if elapsed := time.Since(ev.started); elapsed < thinkTime {
-				t.Errorf("event start is only %v ago; it must cover the whole wait (>=%v) so the "+
-					"human's time lands on the approval and not on the next framework stage",
-					elapsed, thinkTime)
+			// The discriminating assertion, and the reason this needs no artificial think-time:
+			// the event's span must START BEFORE the decision was made. Stamping it at RECORD
+			// time -- the mistake -- puts the start after the decision and measures nothing.
+			if !ev.started.Before(decidedAt) {
+				t.Errorf("event start %v is not before the decision at %v; the span must open when "+
+					"the wait begins, so the human's time lands on the approval rather than on "+
+					"whatever framework stage runs next", ev.started, decidedAt)
 			}
 		})
 	}
