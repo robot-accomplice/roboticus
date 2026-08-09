@@ -62,6 +62,22 @@ ok4, msg4 = chk({"_latency_s": 900.0}, "")
 check("missing attribution falls back to gating on TOTAL (900s vs 300s fails)", not ok4)
 check("and the message admits it fell back", "no framework attribution" in msg4)
 
+# The verdict must NAME what it measured. This suffix was the literal string "model-bound" on
+# every passing turn, so filesystem_count_only -- 19.05s of framework inside a 19.13s turn, a
+# direct stage with no model call at all -- was reported as model-bound in the line an
+# investigator reads first.
+_, msg_fw = chk({"_latency_s": 19.13, "_framework_latency_ms": 19050}, "")
+check("a framework-dominated turn is NOT labelled model-bound", "model_attempts" not in msg_fw)
+check("and it says so positively", "framework_overhead" in msg_fw)
+
+_, msg_md = chk({"_latency_s": 500.0, "_framework_latency_ms": 1400}, "")
+check("a genuinely model-bound turn still says so", "model_attempts" in msg_md)
+
+# The recorded contributor wins over the fallback when the payload carries one.
+_, msg_rec = chk({"_latency_s": 300.0, "_framework_latency_ms": 1000,
+                  "_primary_latency_contributor": "operator_approval_wait"}, "")
+check("a recorded contributor is used verbatim", "operator_approval_wait" in msg_rec)
+
 # --- what gets SUBTRACTED to produce that framework number ------------------------------------
 #
 # The residue is only as honest as the deductions. Time the framework merely WAITED on -- the model

@@ -3239,7 +3239,16 @@ def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str
         return ok, f"latency={total_s}s max={limit_s}s (no framework attribution; gated on total)"
     fw_s = float(fw_ms) / 1000.0
     ok = fw_s <= limit_s
-    return ok, f"framework_latency={round(fw_s, 2)}s max={limit_s}s (total={total_s}s, model-bound)"
+    # Name what the measurement SAYS, not what it usually says. This suffix was the hardcoded
+    # string "model-bound" on every passing turn, so a turn that spent 19.05s of its 19.13s inside
+    # the framework was labelled model-bound in the very output an investigator reads first. A
+    # verdict that contradicts its own numbers is worse than no verdict: it aims the next person
+    # away from the code that is actually slow.
+    contributor = resp.get("_primary_latency_contributor")
+    if not isinstance(contributor, str) or not contributor:
+        contributor = "framework_overhead" if total_s > 0 and fw_s >= total_s / 2 else "model_attempts"
+    return ok, (f"framework_latency={round(fw_s, 2)}s max={limit_s}s "
+                f"(total={total_s}s, {contributor})")
 
 
 def check_latency(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
