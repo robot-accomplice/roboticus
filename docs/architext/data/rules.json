@@ -1,6 +1,27 @@
 {
   "rules": [
     {
+      "id": "one-fact-one-owner-no-second-source-of-truth",
+      "title": "One fact, one owner",
+      "summary": "A fact the system acts on must have exactly ONE authority that computes it, and every consumer must read that authority. A second place that derives, caches, reserves, pre-computes or re-parses the same fact is a defect even while both copies agree.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 5,
+      "source": "maintainer",
+      "rationale": "Six defects found in one day (2026-08-10) were the same defect: a fact with more than one source of truth and consumers reading different ones. (1) 'is this draft an answer' answered by an evidence count on one path and the judge on another, so the tool-router stood down on every executing turn and a turn churned to death at 72s. (2) 'how much room is there' derived independently by four caps, which together left 13% of the budget for the turn's own evidence. (3) 'which model serves this turn' read from the configured primary instead of the router, budgeting a 65k turn as 16k. (4) a tool-result storage hook installed on one of two storage paths, leaving the read-page compaction unreachable - ZERO executions in all recorded prod history. (5) the same compaction re-parsing rendered text when the typed payload sat beside it in metadata. (6) tool-schema cost subtracted twice, masked only because the two subtractions disagreed about when tools exist. In every case each copy was individually defensible, review passed, and tests were green - because the tests exercised one path.",
+      "appliesTo": [
+        "context budgeting",
+        "routing",
+        "tool result storage",
+        "adjudication",
+        "any value computed in more than one place"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": true
+      }
+    },
+    {
       "id": "state-your-assumptions-explicitly-if-uncertain-a",
       "title": "State your assumptions explicitly",
       "summary": "State your assumptions explicitly. If uncertain, ask.",
