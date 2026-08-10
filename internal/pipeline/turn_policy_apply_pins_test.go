@@ -365,7 +365,7 @@ func TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap(t *testing.T
 		{Function: llm.ToolFuncDef{Name: "request_tools"}}, // pinned floor -> keep
 		{Function: llm.ToolFuncDef{Name: "write_file"}},    // neither -> drop
 	}
-	got, removed := filterToolDefsForFocusedWebRead(defs)
+	got, removed := filterToolDefsForFocusedWebRead(defs, nil)
 	names := map[string]bool{}
 	for _, d := range got {
 		names[d.Function.Name] = true

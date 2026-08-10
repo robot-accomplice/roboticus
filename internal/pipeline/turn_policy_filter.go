@@ -112,7 +112,7 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 
 	var filtered int
 	if p.ToolProfile == ToolProfileFocusedWebRead {
-		defs, filtered = filterToolDefsForFocusedWebRead(defs)
+		defs, filtered = filterToolDefsForFocusedWebRead(defs, pinSet)
 	} else {
 		defs, filtered = filterToolDefsForPolicy(defs, p, pinSet)
 	}
@@ -149,7 +149,7 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 	return stats, nil
 }
 
-func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
+func filterToolDefsForFocusedWebRead(defs []llm.ToolDef, pinSet map[string]struct{}) ([]llm.ToolDef, int) {
 	if len(defs) == 0 {
 		return defs, 0
 	}
@@ -163,6 +163,15 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
 		// load the execution tools an interactive web task needs (browser_click is
 		// not web-read), since request_tools is the only path to them.
 		name := strings.ToLower(strings.TrimSpace(def.Function.Name))
+		// A PIN survives relevance filtering, which is the entire point of pinning: the caller has
+		// already decided this turn REQUIRES the capability. This filter took no pinSet while its
+		// sibling filterToolDefsForPolicy receives one from the same call site, so a pinned
+		// write_file was added by the pruner and stripped here moments later -- leaving a workflow
+		// surface of thirteen read/actuate tools with nothing able to persist (2026-08-10).
+		if _, pinned := pinSet[def.Function.Name]; pinned {
+			filtered = append(filtered, def)
+			continue
+		}
 		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
 			filtered = append(filtered, def)
 			continue
