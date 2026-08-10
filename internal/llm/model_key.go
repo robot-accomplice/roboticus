@@ -164,3 +164,30 @@ func modelIdentityKeys(provider, model string) []string {
 	keys = add(keys, rawSpec)
 	return keys
 }
+
+// TargetMatchesModelSpec reports whether spec names THIS routing target.
+//
+// One model has two legal spellings in configuration: the full execution spec
+// ("bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf") and the bare model name
+// ("Qwen2.5-3B-Instruct-Q4_K_M.gguf"). RouteTarget.Model always holds the bare form, while
+// models.primary holds whatever the operator wrote. Comparing those two with == is what made
+// models.routing.mode = 'primary' inert: the pin's loop saw the target, compared spellings rather
+// than identities, and never matched. Recorded proof (turn 3c28a7a0): the 3B appears in
+// request_eligible_candidates while requested_model is deepseek on all 73 attempts.
+//
+// This is an IDENTITY match, not a fuzzy one. A bare spec must equal the model name outright, so a
+// pin naming the 3B can never select the 7B, and a provider name alone never matches a model.
+func TargetMatchesModelSpec(target RouteTarget, spec string) bool {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return false
+	}
+	if spec == ModelSpecForTarget(target) {
+		return true
+	}
+	if provider, model := splitModelSpec(spec); model == "" {
+		// Bare spelling: splitModelSpec returns the whole string as `provider`.
+		return provider == strings.TrimSpace(target.Model)
+	}
+	return false
+}

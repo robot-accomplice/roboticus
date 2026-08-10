@@ -44,7 +44,11 @@ func (r *Router) Select(req *Request) RouteTarget {
 	// UI via core.Config.PinBanConflicts, rather than failing the turn.
 	if r.mode == core.RoutingModePrimary {
 		for _, m := range eligible {
-			if m.Model == r.primary {
+			// Identity, not string equality: RouteTarget.Model is always the BARE model name while
+			// models.primary may be either spelling. `m.Model == r.primary` compared a bare name
+			// with a full "provider/model" spec and so never matched, which made this whole pin
+			// inert in production. See TargetMatchesModelSpec.
+			if TargetMatchesModelSpec(m, r.primary) {
 				return m
 			}
 		}
