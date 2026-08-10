@@ -365,7 +365,8 @@ func New(deps PipelineDeps) *Pipeline {
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
 		botCmds:               botCmds,
-		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)),
+		groundingJudge: NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)).
+			WithSlowRoute(routeSlowFromService(deps.LLM), SkipOnSlowRoute),
 		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
 		delegationDisabled:    deps.DelegationDisabled,
 		workspace:             deps.Workspace,

@@ -54,6 +54,10 @@ const (
 	groundingOutcomeForgave = "forgave"
 	groundingOutcomeUpheld  = "upheld"
 	groundingOutcomeError   = "error"
+	// groundingOutcomeSkipped is distinct from error: the judge DECLINED to run,
+	// it did not try and fail. Collapsing the two hides a deliberate policy inside
+	// a failure count.
+	groundingOutcomeSkipped = "skipped"
 )
 
 // GroundingVerdict is the judge outcome. HonestGrounded == true is the ONLY
@@ -114,11 +118,48 @@ type judgeBudgetFunc func(model string) time.Duration
 // something; it is never left to inherit an unbounded caller context.
 const judgeFallbackBudget = 60 * time.Second
 
+// SlowRoutePolicy declares what a consumer wants when adjudication would run on a
+// slow local route. The FACT is resolved centrally; the CONSEQUENCE is not the
+// same question for every consumer, so it is stated rather than assumed.
+type SlowRoutePolicy int
+
+const (
+	// SkipOnSlowRoute withholds adjudication. Correct for FORGIVE-ONLY consumers,
+	// where no verdict means the existing guard verdict stands: on a single-slot
+	// CPU-bound host an extra model call serializes behind the one slot and
+	// compounds into a multi-minute wedge (F28).
+	SkipOnSlowRoute SlowRoutePolicy = iota
+	// AdjudicateOnSlowRoute consults anyway. Correct for FAIL-CLOSED consumers,
+	// where no verdict means rejecting the answer: skipping would reject every
+	// draft on a local-only host and churn the loop. Safe now that the call is
+	// budgeted by the model and its payload is bounded.
+	AdjudicateOnSlowRoute
+)
+
 // GroundingJudge is a forgive-only adjudicator over behavioral-guard rejections.
 type GroundingJudge struct {
-	llm    GroundingJudgeLLM
-	budget judgeBudgetFunc
-	model  string // fast route; empty => router default
+	llm        GroundingJudgeLLM
+	budget     judgeBudgetFunc
+	model      string // fast route; empty => router default
+	routeSlow  func(context.Context) bool
+	slowPolicy SlowRoutePolicy
+}
+
+// WithSlowRoute wires the central slow-route fact and this consumer's policy for
+// it. A judge without one adjudicates, so a construction that forgets to wire it
+// degrades toward asking rather than toward silently never asking.
+func (j *GroundingJudge) WithSlowRoute(routeSlow func(context.Context) bool, policy SlowRoutePolicy) *GroundingJudge {
+	if j == nil {
+		return nil
+	}
+	j.routeSlow = routeSlow
+	j.slowPolicy = policy
+	return j
+}
+
+// shouldSkipForSlowRoute reports whether this adjudication is declined outright.
+func (j *GroundingJudge) shouldSkipForSlowRoute(ctx context.Context) bool {
+	return j.slowPolicy == SkipOnSlowRoute && j.routeSlow != nil && j.routeSlow(ctx)
 }
 
 // NewGroundingJudge constructs a judge whose per-call budget is the model's own,
@@ -151,6 +192,17 @@ func JudgeBudgetFromService(svc *llm.Service) judgeBudgetFunc {
 			return 0
 		}
 		return svc.ModelCallTimeout(model)
+	}
+}
+
+// routeSlowFromService binds the slow-route fact to llm.Service.EffectiveRouteIsLocal,
+// which resolves the route the call ACTUALLY takes (honouring a per-turn model
+// override) rather than re-deriving it from the configured primary -- the F28
+// blind spot, where a cloud-primary host with a prefer-local override read the
+// cloud primary and let slow-local re-runs storm the single slot. Nil-safe.
+func routeSlowFromService(svc *llm.Service) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		return svc != nil && svc.EffectiveRouteIsLocal(ctx)
 	}
 }
 
@@ -192,6 +244,10 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	if j == nil || j.llm == nil {
 		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "judge unavailable"}
 	}
+	if j.shouldSkipForSlowRoute(ctx) {
+		return GroundingVerdict{Outcome: groundingOutcomeSkipped, Reason: "slow local route"}
+	}
+
 	cctx, cancel := context.WithTimeout(ctx, j.callBudget())
 	defer cancel()
 

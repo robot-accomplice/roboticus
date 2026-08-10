@@ -62,9 +62,15 @@ func newDraftAnswerJudge(svc *llm.Service, cfg *core.Config) agent.DraftAnswerJu
 	if svc == nil || cfg == nil {
 		return nil
 	}
+	// AdjudicateOnSlowRoute, deliberately: this consumer is FAIL-CLOSED, so a skip
+	// is a rejection. Withholding adjudication on a local-only host would reject
+	// every draft and churn the loop -- the failure measured on the 2026-08-10 gate
+	// run, arrived at from the other direction. Consulting is safe because the call
+	// is budgeted by the model it lands on and its evidence is bounded.
 	return &draftAnswerJudgeAdapter{
 		judge: pipeline.NewGroundingJudge(svc, cfg.Agent.GroundingJudgeModel,
-			pipeline.JudgeBudgetFromService(svc)),
+			pipeline.JudgeBudgetFromService(svc)).
+			WithSlowRoute(nil, pipeline.AdjudicateOnSlowRoute),
 	}
 }
 

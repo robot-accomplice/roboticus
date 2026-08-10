@@ -288,6 +288,7 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 					"provider":    pm.provider,
 					"model":       pm.model,
 					"reason_code": reasonCode,
+					"llm_caller":  callerTag(ctx),
 				},
 			)
 		}
@@ -361,6 +362,7 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		"model":          pm.model,
 		"tools":          len(inferReq.Tools),
 		"host_resources": attemptStartResources,
+		"llm_caller":     callerTag(ctx),
 	}
 	if requestJSON != "" {
 		details["provider_request_json"] = requestJSON
@@ -451,6 +453,7 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 					"provider":    pm.provider,
 					"model":       pm.model,
 					"reason_code": reasonCode,
+					"llm_caller":  callerTag(ctx),
 				},
 			)
 			obs.SetSummaryField("resource_pressure", pressure)

@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,26 @@ var (
 	unknownCallerStackLast time.Time
 )
 
+// untaggedCaller is what an inference records when nothing tagged its driver. It
+// is a stated value rather than an empty field so "no subsystem claimed this
+// call" is an assertion in the record instead of a hole in it.
+const untaggedCaller = "untagged"
+
+// callerTag resolves the subsystem driving this inference, for BOTH the log and
+// the durable event record.
+//
+// It exists because those two disagreed. On the 2026-08-10 #330 turn the log
+// carried llm_caller=draft_answer_judge while turn_diagnostic_events recorded
+// only that the turn's route had collapsed through nine fallbacks -- so the
+// durable record, which is what an RCA replays, could not name the driver at
+// all. One resolver, used by both sinks, keeps them from drifting again.
+func callerTag(ctx context.Context) string {
+	if caller := core.LLMCallerFromCtx(ctx); strings.TrimSpace(caller) != "" {
+		return caller
+	}
+	return untaggedCaller
+}
+
 // recordTerminalInferenceFailureCaller logs which subsystem drove a terminal
 // inference failure (Rule 14). A tagged caller (core.WithLLMCaller) is named
 // directly; an UNTAGGED caller gets a throttled trimmed goroutine stack so a
@@ -31,7 +52,7 @@ var (
 // triage needed: the 6s-cadence failure storm logged with no preceding pipeline
 // line, leaving the driver unnameable.
 func recordTerminalInferenceFailureCaller(ctx context.Context, err error) {
-	if caller := core.LLMCallerFromCtx(ctx); caller != "" {
+	if caller := callerTag(ctx); caller != untaggedCaller {
 		log.Warn().Str("llm_caller", caller).Err(err).Msg("inference failed (caller tagged)")
 		return
 	}
