@@ -23,6 +23,7 @@ type buildState struct {
 	sysTokCount     int
 	memTokCount     int
 	toolTokCount    int
+	overlayTokCount int
 	digestConsumed  bool // a runtime compaction digest replaced the older history
 }
 
@@ -218,6 +219,22 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		st.toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
 	}
 
+	// Account the remaining non-history components BEFORE bounding tools, because the tool
+	// backstop's reserve is what protects the conversation and it cannot protect what it cannot
+	// see. Both used to be accounted AFTER boundToolPreamble: the grounding tail was added to
+	// sysTokCount further down, and the overlay was resolved after that. The tool budget
+	// therefore reserved budget/toolPreambleReserveDivisor for "the catalog plus a minimum
+	// conversation/overlay floor" while blind to two components that then spent it. Recorded
+	// consequence (turn 3c28a7a0, 2026-08-10): 10,704 tokens of preamble against a 12,288
+	// budget left 1,584 for a turn needing 7,990.
+	//
+	// The grounding tail is COUNTED here and still INJECTED last (see the note at its injection
+	// site); moving the accounting does not move the message, so the KV-prefix property holds.
+	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
+		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
+	}
+	st.overlayTokCount = cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
+
 	// Backstop: cap the hydrated tool-schema preamble against the budget so the
 	// assembled prompt can never overflow the model's real n_ctx. Floor inviolable;
 	// evicted tools stay in the catalog for re-hydration (see context_tool_budget.go).
@@ -247,12 +264,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// host = the dominant local latency). Moving it past the history lets [static prefix +
 	// history] reuse the KV cache; only the trailing grounding + current user re-prefill.
 	// (Recorded-state RCA: cache_n reuse stopped exactly at the static prefix with grounding here.)
-	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
-		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
-	}
-
-	overlayTokCount := cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
-	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - overlayTokCount
+	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount
 
 	// Rule-14 prompt-cache fingerprint: at debug level, emit a (kind, chars, hash) line per
 	// system message so a "why did the KV prefix not cache" RCA can diff two consecutive
@@ -300,14 +312,24 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 
 	st.resolvedOverlay = make([]string, 0, len(overlayInputs))
 	overlayTokCount := 0
-	overlayCap := st.budget / 2
+	// TOTAL allowance, not per-note. The cap was budget/2 applied to each note independently —
+	// twice the whole reserve the tool budget sets aside for catalog plus conversation, and
+	// unbounded across notes, so two briefs could claim the entire budget between them. The
+	// allowance is now what remains once the system prompt, memory and the conversation floor
+	// have been honoured, which is the most an overlay can take without starving the turn of
+	// its own evidence.
+	overlayCap := st.budget - st.sysTokCount - st.memTokCount - conversationFloor(st.budget)
 	for _, note := range overlayInputs {
 		if strings.TrimSpace(note) == "" {
 			continue
 		}
+		remainingCap := overlayCap - overlayTokCount
+		if remainingCap < 0 {
+			remainingCap = 0
+		}
 		noteTokens := cb.estimateTokens(note)
-		if overlayCap > 0 && noteTokens > overlayCap {
-			compacted := memory.CompactText(note, overlayCap)
+		if noteTokens > remainingCap {
+			compacted := memory.CompactText(note, remainingCap)
 			if compacted == "" {
 				log.Warn().
 					Int("note_tokens", noteTokens).
