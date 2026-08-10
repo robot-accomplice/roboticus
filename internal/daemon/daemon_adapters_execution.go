@@ -112,8 +112,8 @@ type executorAdapter struct {
 //
 // Falls back to the configured primary when routing has nothing to say, which is exactly the old
 // behaviour, so an unrouted service is budgeted as before rather than at an unknown window.
-func plannedModel(ctx context.Context, svc *llm.Service) string {
-	if planned := svc.PlannedModel(ctx); planned != "" {
+func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) string {
+	if planned := svc.PlannedModel(ctx, tools); planned != "" {
 		return planned
 	}
 	return svc.Primary()
@@ -182,7 +182,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
@@ -487,7 +487,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

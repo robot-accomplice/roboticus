@@ -37,6 +37,23 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 		return
 	}
 
+	// The resolved window and the budget derived from it, recorded ONCE per turn.
+	//
+	// Nothing recorded these, and their absence cost two wrong diagnoses in one session: the only
+	// trace of the budget was the "context budget exhausted" warning, which fires ONLY when the
+	// budget is blown. So a correct budget looked identical to no budget at all, and the window had
+	// to be back-solved from the warning's other fields. A number the system routinely gets wrong
+	// must be observable when it is RIGHT, not merely when it fails.
+	if obs != nil {
+		obs.RecordEvent("context_budget_resolved", "info",
+			"context window resolved and input budget derived",
+			"Recorded the model context window this turn was budgeted against and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
+			map[string]any{
+				"model_context_window": l.modelContextWindow(),
+				"input_budget":         l.context.InputBudget(),
+			})
+	}
+
 	// Stable prefix: byte-stable within a session, so record its inventory once.
 	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {
 		l.mu.Lock()

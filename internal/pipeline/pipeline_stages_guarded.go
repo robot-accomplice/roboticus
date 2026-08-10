@@ -38,7 +38,7 @@ func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session 
 	// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
 	// delivers the model's content rather than a canned substitution, so capping
 	// re-runs to zero costs no answer, only the doomed slow re-runs.
-	if p.inferenceRouteIsLocal(ctx) {
+	if p.inferenceRouteIsLocal(ctx, session.SelectedToolDefs()) {
 		liveRetryPolicy.MaxRetries = 0
 	}
 	liveRetryPolicy.ErrorOnExhaust = false

@@ -215,6 +215,29 @@ func (cb *ContextBuilder) SetTools(defs []llm.ToolDef) {
 	cb.toolDefs = defs
 }
 
+// InputBudget is the token budget this builder will assemble against, exposed so the turn can
+// RECORD it. See the context_budget_resolved event: the budget was previously observable only when
+// it was exceeded, which made a correct budget indistinguishable from an absent one.
+func (cb *ContextBuilder) InputBudget() int {
+	if cb == nil {
+		return 0
+	}
+	return cb.config.effectiveBudget()
+}
+
+// Tools returns the tool set this builder will put on the request.
+//
+// It exists so a caller that must reason about the turn's tools (the context-window sizer: routing
+// eligibility is tool-gated, so the serving model depends on them) reads the SAME set that ships
+// rather than re-deriving it from the session. Re-deriving is how the sizer ended up asking the
+// router about a tool-free request and getting a different model than the one that served the turn.
+func (cb *ContextBuilder) Tools() []llm.ToolDef {
+	if cb == nil {
+		return nil
+	}
+	return cb.toolDefs
+}
+
 // SetMemory sets the memory block to inject after the system prompt.
 func (cb *ContextBuilder) SetMemory(mem string) {
 	cb.memory = mem

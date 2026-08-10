@@ -219,8 +219,22 @@ func (s *Service) RouteIsLocal(model string) bool {
 // an agency/prefer-local turn overrides to the bundled chat route, yet a Primary()-
 // based gate still read the cloud primary and let the post-success guard/verifier
 // re-runs storm the one slow local slot).
-func (s *Service) EffectiveRouteIsLocal(ctx context.Context) bool {
+// tools must be the turn's selected tool set, because routing eligibility is tool-gated and the
+// serving model changes with it.
+//
+// It used to fall back to s.Primary(), the CONFIGURED primary, which is not a claim about routing.
+// That is the same wrong authority the context-window sizer used, and here it did real damage:
+// every turn served by a cloud model was still marked a slow LOCAL route, so the #29 latency clamp
+// applied. The clamp only bites when its ceiling is below the budget, and with the window wrongly
+// sized to the local 3B (12288) the ceiling (DefaultSlowRouteContextBudget, also 12288) never bit.
+// The moment the window was corrected to 65536/49152, this misclassification clamped it straight
+// back to 12288 and silently undid the fix. Recorded live: context_budget_resolved reported
+// input_budget=49152 while the assembly still worked from ~12288.
+func (s *Service) EffectiveRouteIsLocal(ctx context.Context, tools []ToolDef) bool {
 	model := core.ModelOverrideFromCtx(ctx)
+	if model == "" {
+		model = s.PlannedModel(ctx, tools)
+	}
 	if model == "" {
 		model = s.Primary()
 	}

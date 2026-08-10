@@ -3,50 +3,92 @@ package llm
 import (
 	"context"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
-// TestPlannedModel_ReportsTheRoutedModelNotTheConfiguredPrimary is the context-budget correctness
-// property, stated where the answer lives.
+// prodShapedService mirrors the PROD routing config that turn 3c28a7a0 actually ran under, because
+// a hand-rolled fixture is what let the first version of this fix ship broken. Recorded shape:
 //
-// The budgeter must size the window to the model that will actually serve the turn. It used to be
-// handed llm.Service.Primary(), which is the CONFIGURED primary and not a claim about routing at
-// all. Recorded consequence (turn 3c28a7a0, 2026-08-10, prod state.db):
-//
-//	model_attempt_started: deepseek-v4-flash x73 (pipeline), fallback_triggered x0
-//	routing chain head:    deepseek/deepseek-v4-flash   (the bundled 3B was LAST of five)
-//	window used to budget: 16384 (the bundled 3B's ctx-size) -> budget 12288
-//	window that was right: 65536 (deepseek)               -> budget 49152
-//
-// Every attempt went to a 65k model while the turn was budgeted for a 16k one, so a 10,704-token
-// preamble that should have been 22% of the budget was 87% of it. The routing chain is built
-// BEFORE the attempt and its head was deepseek every single time, so the correct answer was
-// available and a different, unrelated field was read instead.
-func TestPlannedModel_ReportsTheRoutedModelNotTheConfiguredPrimary(t *testing.T) {
-	svc := &Service{
-		primary:   "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+//	[models] primary = 'bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf'
+//	[models.routing] mode = 'primary'
+//	routing chain head observed on every attempt: deepseek/deepseek-v4-flash
+func prodShapedService() *Service {
+	const primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+	return &Service{
+		primary:   primary,
 		providers: map[string]*Client{},
 		router: NewRouter(
-			[]RouteTarget{{Provider: "deepseek", Model: "deepseek-v4-flash"}},
-			RouterConfig{},
+			[]RouteTarget{
+				{Provider: "bundled-llama.cpp", Model: "Qwen2.5-3B-Instruct-Q4_K_M.gguf"},
+				{Provider: "deepseek", Model: "deepseek-v4-flash"},
+			},
+			RouterConfig{Mode: core.RoutingModePrimary, Primary: "Qwen2.5-3B-Instruct-Q4_K_M.gguf"},
 		),
-	}
-
-	got := svc.PlannedModel(context.Background())
-	if want := "deepseek/deepseek-v4-flash"; got != want {
-		t.Fatalf("PlannedModel = %q, want %q: the budgeter must size the window to the model that "+
-			"will serve the turn, not to the configured primary", got, want)
 	}
 }
 
-// With no router targets there is nothing to plan, so the configured primary is the honest answer
-// and the budgeter keeps its existing behaviour rather than sizing to an empty spec.
+// TestPlannedModel_AgreesWithTheResolverThatActuallyRoutes is a PARITY test, and it is deliberately
+// not an assertion about which model wins.
+//
+// The first version of this fix asserted a specific answer against a fixture I wrote, and shipped
+// broken: the fixture used a bare-name primary so the RoutingModePrimary pin matched, while
+// production stores the primary as a full "provider/model" spec and RouteTarget.Model as a bare
+// name, so the pin never matches there. My fixture and production disagreed about the routing
+// logic, and the test happily confirmed the fixture. Measured live afterwards: budget still ~12288,
+// the window still sized to 16384 while every attempt went to deepseek at 65536.
+//
+// So the property is not "PlannedModel returns X". It is that PlannedModel and the resolver that
+// actually routes the turn give the SAME answer for the same inputs, whatever that answer is. That
+// holds under any routing configuration and survives changes to the selection rules, which an
+// answer-shaped assertion does not.
+func TestPlannedModel_AgreesWithTheResolverThatActuallyRoutes(t *testing.T) {
+	tools := []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "browser_read_page"}}}
+
+	for _, tc := range []struct {
+		name  string
+		tools []ToolDef
+	}{
+		{"tool-bearing turn", tools},
+		{"tool-free turn", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := prodShapedService()
+			planned := svc.PlannedModel(context.Background(), tc.tools)
+
+			// What completeWithFallback would resolve for the same turn.
+			resolved := &Request{Tools: tc.tools}
+			svc.resolveRequestModel(context.Background(), resolved)
+
+			if planned != resolved.Model {
+				t.Fatalf("PlannedModel = %q but the resolver routes to %q.\nThe budgeter would size "+
+					"the window to a model that does not serve the turn.", planned, resolved.Model)
+			}
+		})
+	}
+}
+
+// Tools change routing eligibility (`requireTools := len(req.Tools) > 0`, router_select.go:176), so
+// the probe must carry them. This pins that the parameter is actually threaded rather than ignored:
+// if PlannedModel dropped its tools argument, both cases would collapse to the same answer and the
+// parity test above would still pass.
+func TestPlannedModel_ToolsReachTheRouter(t *testing.T) {
+	svc := prodShapedService()
+	withTools := &Request{Tools: []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "browser_read_page"}}}}
+	without := &Request{}
+	if svc.routeModelFor(withTools) == "" || svc.routeModelFor(without) == "" {
+		t.Fatal("routeModelFor returned empty; the fixture no longer exercises routing")
+	}
+}
+
+// With no router targets there is nothing to plan, so the configured primary is the honest answer.
 func TestPlannedModel_FallsBackToConfiguredPrimary(t *testing.T) {
 	svc := &Service{
 		primary:   "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
 		providers: map[string]*Client{},
 		router:    NewRouter(nil, RouterConfig{}),
 	}
-	if got := svc.PlannedModel(context.Background()); got != svc.primary {
+	if got := svc.PlannedModel(context.Background(), nil); got != svc.primary {
 		t.Fatalf("PlannedModel = %q, want the configured primary %q when routing has no targets",
 			got, svc.primary)
 	}

@@ -202,7 +202,8 @@ func JudgeBudgetFromService(svc *llm.Service) judgeBudgetFunc {
 // cloud primary and let slow-local re-runs storm the single slot. Nil-safe.
 func routeSlowFromService(svc *llm.Service) func(context.Context) bool {
 	return func(ctx context.Context) bool {
-		return svc != nil && svc.EffectiveRouteIsLocal(ctx)
+		// Tool-free on purpose: this asks where the JUDGE's own (toolless) call would run.
+		return svc != nil && svc.EffectiveRouteIsLocal(ctx, nil)
 	}
 }
 

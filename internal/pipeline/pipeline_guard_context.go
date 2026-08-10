@@ -230,15 +230,17 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 // to the bundled chat route) the same way Complete() routes. Re-deriving from Primary()
 // here was the F28 blind spot: a cloud-primary host with a prefer-local override read
 // the cloud primary and let the slow-local re-runs storm the one slot.
-func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context) bool {
-	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx)
+func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context, tools []llm.ToolDef) bool {
+	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx, tools)
 }
 
 // groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
 // local route — skip it then: under all-in-on-shaping its forgiveness is redundant
 // (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
+// The judge's own call carries NO tools, so the tool-free routing question is the right one
+// here: it asks where the JUDGE would run, not where the turn's tool-bearing inference goes.
 func (p *Pipeline) groundingJudgeRouteSlow(ctx context.Context) bool {
-	return p.inferenceRouteIsLocal(ctx)
+	return p.inferenceRouteIsLocal(ctx, nil)
 }
 
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for

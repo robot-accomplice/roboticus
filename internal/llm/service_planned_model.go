@@ -14,11 +14,18 @@ import (
 // primary when routing yields nothing, which is what the budgeter used to assume unconditionally.
 //
 // This is a QUESTION, not a turn: it records no selection and annotates no decision.
-func (s *Service) PlannedModel(ctx context.Context) string {
+// The turn's TOOLS must be supplied, because routing eligibility is tool-gated
+// (`requireTools := len(req.Tools) > 0`, router_select.go:176) and the answer changes with them. An
+// empty probe is not a cheap approximation, it is a different question: under RoutingModePrimary a
+// tool-free probe keeps the local primary eligible and the pin returns it, while the real
+// tool-bearing request filters that model out on tool capability and routes to a cloud model with a
+// four-times-larger window. The first version of this function probed with an empty Request and
+// shipped the defect it was written to fix.
+func (s *Service) PlannedModel(ctx context.Context, tools []ToolDef) string {
 	if s == nil || s.router == nil {
 		return ""
 	}
-	req := &Request{}
+	req := &Request{Tools: tools}
 	if override := core.ModelOverrideFromCtx(ctx); override != "" {
 		req.Model = override
 	}

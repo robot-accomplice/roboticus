@@ -76,7 +76,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// route, so the context builder caps history budget for it (uncached prefill dominates
 	// local latency). Set every turn from the resolved route so a prior local turn's flag
 	// never leaks onto a later cloud turn in the same session.
-	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx))
+	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx, pc.session.SelectedToolDefs()))
 
 	// Annotate context budget allocation so the dashboard shows where tokens go.
 	{
