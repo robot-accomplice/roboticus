@@ -165,7 +165,6 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Sanitize model output: HMAC boundary verification + L4 injection scan.
 	// Matches Rust's sanitize_model_output pipeline.
 	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
-	l.applyTextFallbackToolCalls(ctx, req, resp)
 	l.recordTextRecoveredToolCalls(ctx, resp)
 
 	// Ref-space shaping 2B: if the primary decode emitted a browser actuation on a ref that is not in the
