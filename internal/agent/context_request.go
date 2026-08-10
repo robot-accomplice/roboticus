@@ -120,7 +120,10 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 // memory index, ambient notes, tool defs, tool catalog) and resolves the
 // trailing overlay, returning the seeded build state with budget accounting.
 func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay []string) *buildState {
-	st := &buildState{budget: cb.budgetAfterToolSchemas()}
+	// The input budget, whole. Tool schemas are NOT pre-deducted here: they are charged once, from
+	// st.toolTokCount, which is measured after hydration AND after eviction and therefore describes
+	// what actually ships. Pre-deducting as well charged them twice — see toolSchemaTokens.
+	st := &buildState{budget: cb.config.effectiveBudget()}
 
 	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
 	// ceiling so deep history is trimmed (uncached prefill dominates local latency). Only
@@ -215,6 +218,20 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// every selected tool's FULL JSON schema into the system block, so the real cost
 	// is ~1-1.5K tokens per hydrated tool (not the ~100-200 an earlier comment
 	// assumed), and a hydration-heavy turn's tool preamble can dominate the budget.
+	//
+	// THIS IS THE ONLY PLACE TOOL COST IS CHARGED, and the lesson behind it outlives the mechanism
+	// that used to enforce it: the budget once counted MESSAGES only, while tool schemas ride on the
+	// request's separate Tools field and are serialized into the prompt by the provider, so they
+	// were invisible to the budget by construction. A MEMORY_RECALL turn against a 16,384-token
+	// sidecar budgeted 12,288 for messages, added the schema JSON on top, and the provider rejected
+	// the assembled 16,700-token request outright — no amount of trimming HISTORY could have
+	// prevented it, because history was never the part that overflowed. Everything that reaches the
+	// model must be counted by whatever decides how much fits, or the decision is about a different
+	// request than the one that is sent.
+	//
+	// A second mechanism (budgetAfterToolSchemas) used to pre-deduct the same cost from the budget.
+	// It is gone: two charges for one component is how remaining went negative. See
+	// TestToolSchemaCost_IsChargedExactlyOnce.
 	for _, td := range cb.toolDefs {
 		st.toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
 	}
