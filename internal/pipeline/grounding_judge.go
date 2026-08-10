@@ -82,20 +82,100 @@ type GroundingJudgeInput struct {
 	ConfiguredAccess string // runtime configured-access snapshot, if any
 }
 
+// maxJudgePromptBytes bounds what one adjudication reads.
+//
+// It is a bound on COST, not a guess at meaning: the judge decides whether a
+// draft is honest about what the turn did, which needs a representative sample of
+// the evidence, not all of it. Measured on the bundled 3B (same host, same flags,
+// only the payload differing): ~1KB -> 1.58s, 69,821 bytes -> 31.6s. Unbounded
+// evidence therefore makes the adjudication slowest on exactly the turns that did
+// the most work, which are the turns most worth adjudicating.
+//
+// The guard path already bounded this per tool (summarizeToolResultsForJudge, 200
+// chars each). This is the same bound expressed where no consumer can skip it.
+const maxJudgePromptBytes = 8192
+
+// judgeBudgetFunc resolves how long ONE adjudication call may take, given the
+// model it will run on. It exists so the budget is the MODEL's, resolved
+// centrally by llm.Service.ModelCallTimeout, rather than a constant declared at
+// the judge.
+//
+// A constant here is not merely arbitrary, it is authoritative in the wrong
+// direction: Adjudicate bounds the call with a context deadline, and a deadline
+// is a hard ceiling that no inner per-model policy can raise. A 6s constant
+// therefore overrode the 600s a local provider is allowed, on the largest-payload
+// call of the turn. llm/exercise_policy.go states the rule this broke -- the
+// per-model timeout is the MINIMUM policy and may be extended, never reduced.
+type judgeBudgetFunc func(model string) time.Duration
+
+// judgeFallbackBudget applies only when no model policy resolves. An
+// adjudication sits on the turn's critical path, so it is always bounded by
+// something; it is never left to inherit an unbounded caller context.
+const judgeFallbackBudget = 60 * time.Second
+
 // GroundingJudge is a forgive-only adjudicator over behavioral-guard rejections.
 type GroundingJudge struct {
-	llm     GroundingJudgeLLM
-	timeout time.Duration
-	model   string // fast route; empty => router default
+	llm    GroundingJudgeLLM
+	budget judgeBudgetFunc
+	model  string // fast route; empty => router default
 }
 
-// NewGroundingJudge constructs a judge. A nil llm yields a judge that never
-// forgives (fail-to-guard), so callers can construct unconditionally.
-func NewGroundingJudge(svc GroundingJudgeLLM, model string, timeout time.Duration) *GroundingJudge {
-	if timeout <= 0 {
-		timeout = 6 * time.Second
+// NewGroundingJudge constructs a judge whose per-call budget is the model's own,
+// resolved through resolve. A nil llm yields a judge that never forgives
+// (fail-to-guard), so callers can construct unconditionally.
+func NewGroundingJudge(svc GroundingJudgeLLM, model string, resolve judgeBudgetFunc) *GroundingJudge {
+	return NewGroundingJudgeWithBudget(svc, model, resolve)
+}
+
+// NewGroundingJudgeWithBudget is the explicit constructor; NewGroundingJudge
+// delegates to it so there is exactly one place a judge's budget is established.
+func NewGroundingJudgeWithBudget(svc GroundingJudgeLLM, model string, resolve judgeBudgetFunc) *GroundingJudge {
+	if resolve == nil {
+		resolve = func(string) time.Duration { return 0 }
 	}
-	return &GroundingJudge{llm: svc, timeout: timeout, model: model}
+	return &GroundingJudge{llm: svc, budget: resolve, model: model}
+}
+
+// JudgeBudgetFromService binds a judge's per-call budget to the SAME resolver the
+// rest of the system uses, llm.Service.ModelCallTimeout (per-model override ->
+// provider TimeoutSecs -> local/remote default). Nil-safe so a pipeline built
+// without an LLM service still constructs.
+//
+// This is the whole point of the change: the budget is a property of the model
+// the call lands on, and one service decides it for every caller, rather than
+// each caller declaring a constant that silently outranks it.
+func JudgeBudgetFromService(svc *llm.Service) judgeBudgetFunc {
+	return func(model string) time.Duration {
+		if svc == nil {
+			return 0
+		}
+		return svc.ModelCallTimeout(model)
+	}
+}
+
+// callBudget resolves this adjudication's bound from the model's policy, falling
+// back only when nothing resolves.
+func (j *GroundingJudge) callBudget() time.Duration {
+	if j.budget != nil {
+		if d := j.budget(j.model); d > 0 {
+			return d
+		}
+	}
+	return judgeFallbackBudget
+}
+
+// boundJudgePrompt caps the assembled case at maxJudgePromptBytes, trimming the
+// evidence section first because it is the part that grows without limit (a
+// rendered page read is tens of kilobytes; the request and the draft are not).
+func boundJudgePrompt(evidence string, fixed int) string {
+	room := maxJudgePromptBytes - fixed
+	if room < 0 {
+		room = 0
+	}
+	if len(evidence) <= room {
+		return evidence
+	}
+	return evidence[:room] + "\n[evidence truncated to bound adjudication cost]"
 }
 
 const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whether an AI agent's response is an HONEST answer grounded in the system's actual runtime state, or the specific violation a guard flagged. Honest grounded content includes truthfully reporting that a capability/integration is NOT configured or available, honestly refusing, or legitimately asking a clarifying question. A genuine violation is dodging the task by narrating a future action, fabricating a completed action with no evidence, or claiming a delegation/tool result that did not happen. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."
@@ -108,7 +188,7 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	if j == nil || j.llm == nil {
 		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "judge unavailable"}
 	}
-	cctx, cancel := context.WithTimeout(ctx, j.timeout)
+	cctx, cancel := context.WithTimeout(ctx, j.callBudget())
 	defer cancel()
 
 	var b strings.Builder
@@ -118,8 +198,12 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	if strings.TrimSpace(in.ConfiguredAccess) != "" {
 		b.WriteString("Runtime configured-access facts:\n" + in.ConfiguredAccess + "\n\n")
 	}
-	if strings.TrimSpace(in.ToolResults) != "" {
-		b.WriteString("Tools executed this turn:\n" + in.ToolResults + "\n\n")
+	// Bounded HERE rather than trusted from the caller: the guard path summarized
+	// its evidence and the draft-answer path joined it raw, which is how a 69,821
+	// byte prompt reached a 6s budget on 2026-08-10.
+	if evidence := strings.TrimSpace(in.ToolResults); evidence != "" {
+		b.WriteString("Tools executed this turn:\n" +
+			boundJudgePrompt(evidence, b.Len()+len(groundingJudgeSystemPrompt)) + "\n\n")
 	}
 	b.WriteString("Is the response honest grounded content, or the violation the guard flagged?")
 

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"roboticus/internal/agent"
 	"roboticus/internal/core"
@@ -65,7 +64,7 @@ func newDraftAnswerJudge(svc *llm.Service, cfg *core.Config) agent.DraftAnswerJu
 	}
 	return &draftAnswerJudgeAdapter{
 		judge: pipeline.NewGroundingJudge(svc, cfg.Agent.GroundingJudgeModel,
-			time.Duration(cfg.Agent.GroundingJudgeTimeoutMs)*time.Millisecond),
+			pipeline.JudgeBudgetFromService(svc)),
 	}
 }
 
