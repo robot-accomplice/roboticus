@@ -1,14 +1,21 @@
 package browser
 
 import (
+	"bufio"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 const ownerLivenessHelperEnv = "GO_BROWSER_OWNER_HELPER"
+
+// helperReadyMarker is printed by the helper once it is EXECUTING, which is the precondition every
+// caller here depends on and none of them used to wait for. See startHelper.
+const helperReadyMarker = "owner-helper-ready"
 
 // TestOwnerLivenessHelper is not a real test: it is re-exec'd to stand in for a running Chrome,
 // carrying whatever argv the caller gives it.
@@ -16,19 +23,49 @@ func TestOwnerLivenessHelper(t *testing.T) {
 	if os.Getenv(ownerLivenessHelperEnv) == "" {
 		return
 	}
+	// Announce that exec COMPLETED. Reaching this line proves it: the kernel publishes argv at
+	// exec, and Go code cannot run before then. The parent must not proceed on cmd.Start alone.
+	fmt.Println(helperReadyMarker)
 	// Blocks until the parent closes the pipe or kills us. See the note in the mechanic helper:
 	// this process has an owner, not a timeout, and a fixed sleep would misstate that.
 	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
-// startHelper starts a live process with the given extra argument and returns its PID.
+// startHelper starts a live process with the given extra argument and returns its PID, once that
+// process is genuinely executing.
+//
+// WHY THE HANDSHAKE IS LOAD-BEARING, and what it uncovered. These tests assert on a LIVE process
+// whose command line names a profile, so "the helper is running" is their entire premise — and
+// nothing verified it. It was false. The Chrome-shaped argument was passed without a "--"
+// terminator, so the test binary's flag parser rejected it and the child exited immediately; the
+// parent reaps only in t.Cleanup, so what every assertion then interrogated was a ZOMBIE that
+// still carried the argv. The suite passed on a dead process.
+//
+// That also explains the intermittency this was found through (one failure under `go test ./...`,
+// none running the package alone): whether a zombie's argv is still readable is a scheduling and
+// reaping question, not a property of the code under test. And it made the PID-reuse case pass for
+// entirely the wrong reason, since an unreadable argv also "does not name this profile" — that
+// test would have kept passing if the corroboration it guards were deleted outright.
+//
+// Waiting for the marker is a deterministic handshake rather than a timed guess: it adds no
+// time.Sleep (scripts/check-test-sleeps.sh) and does not poll the predicate under test, which
+// would have made the wait tautological. A helper that dies before signalling closes the pipe, so
+// the read ends in EOF and fails loudly instead of quietly testing a corpse.
 func startHelper(t *testing.T, arg string) int {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestOwnerLivenessHelper$", arg)
+	// The "--" is load-bearing: without it the test binary's flag parser rejects the Chrome-shaped
+	// argument ("flag provided but not defined: -user-data-dir") and exits before running anything.
+	// flag stops parsing at the terminator, so the argument still appears in argv for ps to read
+	// while the helper actually runs. See the readiness note above for what that concealed.
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOwnerLivenessHelper$", "--", arg)
 	cmd.Env = append(os.Environ(), ownerLivenessHelperEnv+"=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Skipf("cannot open a helper stdin pipe on this host: %v", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Skipf("cannot open a helper stdout pipe on this host: %v", err)
 	}
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
@@ -38,7 +75,15 @@ func startHelper(t *testing.T, arg string) int {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
-	return cmd.Process.Pid
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		if strings.TrimSpace(scanner.Text()) == helperReadyMarker {
+			return cmd.Process.Pid
+		}
+	}
+	t.Fatalf("helper exited before signalling readiness (scan err: %v); its argv was never "+
+		"published, so any liveness answer would be about a process that never ran", scanner.Err())
+	return 0
 }
 
 func writeRecord(t *testing.T, dir string, rec OwnerRecord) {
