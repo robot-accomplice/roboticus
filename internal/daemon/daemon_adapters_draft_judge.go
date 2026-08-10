@@ -16,7 +16,7 @@ import (
 )
 
 // draftAnswerJudgeAdapter satisfies agent.DraftAnswerJudge using the SAME pipeline.GroundingJudge
-// the guard path adjudicates with — one judging mechanism, two consumers, rather than a second
+// the guard path adjudicates with -- one judging mechanism, two consumers, rather than a second
 // semantic judge in the loop.
 //
 // WHY NOT A SEPARATE JUDGE. A dedicated embedding judge was built and MEASURED against the live

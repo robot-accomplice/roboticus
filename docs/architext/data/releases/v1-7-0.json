@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
-  "lastUpdated": "2026-08-01T18:00:00.000Z",
+  "lastUpdated": "2026-08-10T12:00:00.000Z",
   "updateSource": "2026-07-29 late update: recorded the 26 commits since the previous Release Truth sync as named scope, including the grading-integrity spine and the two open items it leaves (score re-measurement, undiagnosed context overflow). Derived from the git log and from recorded state in state.db (pipeline_traces.inference_params_json, tool_calls, exercise_results).",
   "workstreams": [
     {
@@ -900,6 +900,43 @@
         "workstreamId": "post-freeze-remediation",
         "dependsOn": [],
         "summary": "ConfigParser becomes the single read/parse/validate/normalize spine and the lifecycle gains pre-apply backup, a change store, source attribution and an injectable parser, so no mutation path can skip backup, rollback or event emission. Reviewed: fixed a data race on the revert path (parser read unsynchronized while SetParser writes under the lock) and a payload carrying **Config where every other emitter passes *Config."
+      },
+      {
+        "id": "wedge-suppression-keyed-on-executed-route",
+        "title": "CRITICAL: the verifier's retry was suppressed as a slow local route on a turn that ran entirely on cloud",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "Turn 054fe3b7 persisted prose DESCRIBING a tool call as its answer -- \"Assistant content: [assistant message] / Assistant requested tool browser_read_page with arguments {}.\" -- with status=ok, and the operator saw a normal reply. The verifier caught it correctly (subgoal_coverage, covers 1/2 requested parts) and its retry was suppressed as a slow local route on a single-slot CPU-bound host. That turn ran 3/3 attempts on deepseek-v4-flash at 1673ms with zero fallback_triggered and model_selection_events mode routed. EffectiveRouteIsLocal answers \"is the CONFIGURED PRIMARY local\", which is a different question from \"what did this turn run on\" and routinely a different answer: the router selects a cloud model while the primary stays local. Now keyed on the EXECUTED model and failing closed."
+      },
+      {
+        "id": "answer-judged-not-phrase-matched",
+        "title": "A draft is judged on whether it answers the request, not on the words it uses",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [
+          "wedge-suppression-keyed-on-executed-route"
+        ],
+        "summary": "Three phrase-matchers decided whether a draft could stand as a turn's answer, and a model walked past all three by wrapping a placeholder the lists already knew about in one line of prose. All three are removed and their four goals kept, decided on meaning by the existing pipeline.GroundingJudge (one mechanism, two consumers). The gate sits at finalizeContent, which owns what a turn returns: four of its five callers (deadline, think max-turns, max-turns, idle) returned whatever the last assistant message happened to be with no phase having asked whether it answered anything, and turn 054fe3b7 reached the operator through an exit of that shape. Two compositions over one judge: the ROUTER trusts successful tool evidence (this is the v1.3.9 over-fire guard), the FINALIZER does not, because 054fe3b7 had sixteen successful tool calls behind a draft describing a call it never made. The retry bound is the loop's own noOpCount against IdleThreshold, the bound the removed placeholder retry already rode; no new budget and no new config key. A dedicated embedding judge was built, MEASURED against the live bundled nomic embedder and discarded: a genuine answer scored margin -0.054 while real non-answers scored -0.047 and -0.043, so no threshold separates them. Every stub test was green; only the live measurement caught it. Completing the seam exposed three further defects, each fixed here: a nonTerminalFiller definition that swallowed the empty-with-evidence case before the reflect finalizer and blinded churn detection to a repeated non-answer; an execution-context qualifier hoisted in front of the whole router gate, which silently narrowed the false-denial rescue to execution turns (the one case the old inability list did NOT qualify); and a duplicated last-user-message helper. The daemon refuses to boot without a judge, because an absent judge degrades every turn rather than degrading the check."
+      },
+      {
+        "id": "verifier-suppression-operator-visible",
+        "title": "A suppressed verifier finding is told to the operator, not only recorded",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [
+          "answer-judged-not-phrase-matched"
+        ],
+        "summary": "Under rule failing-loudly-requires-operator-visibility, all four verifier suppression paths failed silently: the hard-contract blocker, grounding forgiveness, the reflect-phase boundary and the slow-local route. Turn 054fe3b7 is what recording alone is worth -- the finding was caught and the suppression recorded correctly, and the operator was still shown a normal reply. Recorded state is PULL: it settles the question afterwards, for someone who already suspects something. Every suppression now converges on one owner at the last point the delivered answer can change, and the operator-facing text is DECLARED on RetryDisposition rather than derived from the RCA-facing reason string, so a new suppression path cannot be added without stating what the operator will be told. Suppressions that ADJUDICATE the doubt away (grounding forgiveness, evidence recovery) deliver unmarked and say so explicitly, because a marker on a settled answer is one the operator learns to skip. The answer itself is preserved verbatim: the weak_model_floor guard that rewrote such turns into an honest blocker was removed after being measured destroying correct answers."
       }
     ],
     "planned": [
@@ -997,11 +1034,11 @@
     ]
   },
   "counts": {
-    "features": 43,
-    "bugFixes": 42,
+    "features": 41,
+    "bugFixes": 45,
     "workstreams": 10,
     "blockers": 6,
-    "complete": 78,
+    "complete": 79,
     "inProgress": 0,
     "planned": 7,
     "stretch": 0
@@ -1660,6 +1697,43 @@
       "workstreamId": "mechanic-universal-coverage",
       "dependsOn": [],
       "summary": "A unit test deleted ~9 GB of production model weights. TestRepairMechanicDomains_AppliesOnlyOnConfirmation passed an empty &core.Config{} with an isolated temp STORE but no Database.Path; core.InstanceDir then fell back to ConfigDir(), the operator's live ~/.roboticus. Under an empty config LocalChatHost.Enable is false, so referencedGGUFFiles returned only the bundled embedder and every real weight in the production instance read as an orphan; the test's prompt returns decideYes for every item, satisfying the consent gate through NamesExplicitly. The pinned Qwen2.5-14B-Instruct-Q4_K_M.gguf, present and sha256-verified at 07:52 that morning, was gone by 09:03. Reproduced deterministically three times with a canary file, bisected to package then to the single test. Every safety property behaved correctly (tier gate, consent gate, referenced-weight guard); they were aimed at the wrong instance. The fail-OPEN default is the defect: core.InstanceDirExplicit now reports whether the config NAMED the instance, and both destructive chokepoints refuse a guess - llm.ggufEntries (shared by OrphanedGGUFs, BrokenGGUFs and models gc) returns nothing, and diskDomain.classes plans no reclaim at all. Read-only callers keep using InstanceDir unchanged. The offending test now names a temp instance. Guard tests plant a decoy weight in the fallback location and assert zero proposals, mutation-verified; a canary survives a full uncached suite where it previously did not."
+    },
+    {
+      "id": "wedge-suppression-keyed-on-executed-route",
+      "title": "CRITICAL: the verifier's retry was suppressed as a slow local route on a turn that ran entirely on cloud",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "Turn 054fe3b7 persisted prose DESCRIBING a tool call as its answer -- \"Assistant content: [assistant message] / Assistant requested tool browser_read_page with arguments {}.\" -- with status=ok, and the operator saw a normal reply. The verifier caught it correctly (subgoal_coverage, covers 1/2 requested parts) and its retry was suppressed as a slow local route on a single-slot CPU-bound host. That turn ran 3/3 attempts on deepseek-v4-flash at 1673ms with zero fallback_triggered and model_selection_events mode routed. EffectiveRouteIsLocal answers \"is the CONFIGURED PRIMARY local\", which is a different question from \"what did this turn run on\" and routinely a different answer: the router selects a cloud model while the primary stays local. Now keyed on the EXECUTED model and failing closed."
+    },
+    {
+      "id": "answer-judged-not-phrase-matched",
+      "title": "A draft is judged on whether it answers the request, not on the words it uses",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [
+        "wedge-suppression-keyed-on-executed-route"
+      ],
+      "summary": "Three phrase-matchers decided whether a draft could stand as a turn's answer, and a model walked past all three by wrapping a placeholder the lists already knew about in one line of prose. All three are removed and their four goals kept, decided on meaning by the existing pipeline.GroundingJudge (one mechanism, two consumers). The gate sits at finalizeContent, which owns what a turn returns: four of its five callers (deadline, think max-turns, max-turns, idle) returned whatever the last assistant message happened to be with no phase having asked whether it answered anything, and turn 054fe3b7 reached the operator through an exit of that shape. Two compositions over one judge: the ROUTER trusts successful tool evidence (this is the v1.3.9 over-fire guard), the FINALIZER does not, because 054fe3b7 had sixteen successful tool calls behind a draft describing a call it never made. The retry bound is the loop's own noOpCount against IdleThreshold, the bound the removed placeholder retry already rode; no new budget and no new config key. A dedicated embedding judge was built, MEASURED against the live bundled nomic embedder and discarded: a genuine answer scored margin -0.054 while real non-answers scored -0.047 and -0.043, so no threshold separates them. Every stub test was green; only the live measurement caught it. Completing the seam exposed three further defects, each fixed here: a nonTerminalFiller definition that swallowed the empty-with-evidence case before the reflect finalizer and blinded churn detection to a repeated non-answer; an execution-context qualifier hoisted in front of the whole router gate, which silently narrowed the false-denial rescue to execution turns (the one case the old inability list did NOT qualify); and a duplicated last-user-message helper. The daemon refuses to boot without a judge, because an absent judge degrades every turn rather than degrading the check."
+    },
+    {
+      "id": "verifier-suppression-operator-visible",
+      "title": "A suppressed verifier finding is told to the operator, not only recorded",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [
+        "answer-judged-not-phrase-matched"
+      ],
+      "summary": "Under rule failing-loudly-requires-operator-visibility, all four verifier suppression paths failed silently: the hard-contract blocker, grounding forgiveness, the reflect-phase boundary and the slow-local route. Turn 054fe3b7 is what recording alone is worth -- the finding was caught and the suppression recorded correctly, and the operator was still shown a normal reply. Recorded state is PULL: it settles the question afterwards, for someone who already suspects something. Every suppression now converges on one owner at the last point the delivered answer can change, and the operator-facing text is DECLARED on RetryDisposition rather than derived from the RCA-facing reason string, so a new suppression path cannot be added without stating what the operator will be told. Suppressions that ADJUDICATE the doubt away (grounding forgiveness, evidence recovery) deliver unmarked and say so explicitly, because a marker on a settled answer is one the operator learns to skip. The answer itself is preserved verbatim: the weak_model_floor guard that rewrote such turns into an honest blocker was removed after being measured destroying correct answers."
     }
   ],
   "features": [
