@@ -838,6 +838,28 @@
       }
     },
     {
+      "id": "failing-loudly-requires-operator-visibility",
+      "title": "A failure the operator does not see is not failing loudly",
+      "summary": "Failing loudly means the failure is DELIVERED to the operator, in the channel they are already using, at the moment it happens -- because a user who issued a request over a channel is sitting there awaiting the response on that same channel. Recording remains mandatory and is not a substitute: logs, database rows, a degraded status and counters are what make the failure root-causable later, but each is PULL and assumes someone is already scanning that surface. Do both. If noticing requires the operator to go and look, the system failed silently however thoroughly it wrote the failure down.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 63,
+      "source": "maintainer",
+      "rationale": "Stated by the operator on 2026-08-10, refuting each machine-facing definition in turn: 'fail loudly == logs' assumes operators constantly scan the logs; '== db write' assumes they constantly scan the database; '== turn degraded' assumes they constantly review the observability UI; '== bounded retry' assumes they know a retry is under way and why. The originating defect is the proof: a turn delivered fabricated tool-call prose, wrote status=ok, and read to the operator as an ordinary reply -- every machine-facing record was in place and the human saw nothing. The same shape recurs across the tree: a 54-59% unmeasured soak residual nobody looked at, a config key that accepted a value and bound nothing, a latency verdict printing 'model-bound' on a turn that was 99.6% framework. All were written down; none reached a person. Corollary for design: the surfacing belongs at the point the answer is delivered and must be owned centrally, or connectors will each grow their own variant and some will omit it.",
+      "appliesTo": [
+        "turn finalization",
+        "verifier and guard outcomes",
+        "channel formatting",
+        "degraded and partial results",
+        "release gates",
+        "diagnostics"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "search-uses-api-not-consumer-browser",
       "title": "Search uses APIs, not consumer browser scraping",
       "summary": "Google, DuckDuckGo, and similar CAPTCHA-gated consumer search pages must not be operated through normal browser sessions as canonical search tools; configured search APIs or gateways are required.",
