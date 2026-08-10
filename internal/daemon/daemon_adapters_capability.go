@@ -214,6 +214,31 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 			obligations = append(obligations, "- Selected memory/runtime inspection tool(s): "+strings.Join(inspectionTools, " or ")+".")
 		}
 	}
+	// DURABLE PROGRESS. A multi-step external workflow must bank each completed item before
+	// starting the next, so the turn's value survives the turn.
+	//
+	// Measured 2026-08-10 on two gate runs: 85 and 97 react turns of real work, ZERO task-level
+	// durable writes between them, and the second ended at the turn ceiling
+	// (turn_ceiling_partial_answer) with all 97 turns discarded. Every other obligation here is
+	// about the FINAL message, so a long workflow is all-or-nothing and the "all" has to arrive in
+	// the least reliable moment of the turn. Recording as it goes also relieves the context the
+	// evidence would otherwise have to occupy until the end.
+	//
+	// Gated on a persistence tool actually being SELECTED, and it names that tool. An obligation
+	// the surface cannot satisfy is the defect fixed hours earlier the same day, where the prompt
+	// advertised 32 skills on surfaces that could not dispatch one.
+	if requiresWebRead {
+		recordTools := selectedOperationNames(defs, agenttools.OperationArtifactWrite)
+		recordTools = append(recordTools, selectedOperationNames(defs, agenttools.OperationDataWrite)...)
+		if len(recordTools) > 0 {
+			obligations = append(obligations,
+				"- Record each completed item with "+strings.Join(recordTools, " or ")+
+					" BEFORE moving on to the next one; do not defer all recording to the end of the turn.",
+				"- A completed item is one whose outcome is settled: finished, decided against, or blocked for a stated reason. Record the outcome either way.",
+				"- The final answer must summarise what was recorded, not re-derive it from memory of earlier steps.",
+			)
+		}
+	}
 	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
 		obligations = append(obligations,
 			"- Literal output-contract turns must include the requested phrase or shape exactly as requested.",
