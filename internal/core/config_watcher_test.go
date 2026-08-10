@@ -58,6 +58,23 @@ func writeConfigAtomic(t *testing.T, path, content string) {
 	require.NoError(t, atomicWriteFile(path, []byte(content), 0o644))
 }
 
+// newWatcherForTest builds a watcher whose poll loop is guaranteed to be drained
+// before the harness removes the directory it watches.
+//
+// Registering the stop as cleanup is what makes it reliable: t.Cleanup runs LIFO
+// and t.TempDir registered its RemoveAll first, so the loop is always stopped
+// before the removal starts. Without it a rejected reload's file-level revert
+// can recreate the config file mid-RemoveAll and the package fails with
+// "directory not empty" -- observed under -race, with the recreated 21KB file
+// still on disk afterwards. Every watcher test goes through here so the next one
+// added inherits the drain instead of rediscovering this.
+func newWatcherForTest(t *testing.T, path string, hub *events.Hub) *ConfigWatcher {
+	t.Helper()
+	w := NewConfigWatcher(path, hub)
+	t.Cleanup(w.Stop)
+	return w
+}
+
 // writeTestConfig writes a minimal valid TOML config to the given path.
 func writeTestConfig(t *testing.T, path, name string) {
 	t.Helper()
@@ -86,7 +103,7 @@ func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -119,7 +136,7 @@ func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	first := &mockReloader{accept: true}
@@ -155,7 +172,7 @@ func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -195,7 +212,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 		return nil
 	})
 
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -229,7 +246,7 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 	writeTestConfig(t, cfgPath, "v1")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -269,7 +286,7 @@ func TestConfigWatcher_DetectsContentChangeWithUnchangedMtime(t *testing.T) {
 	require.NoError(t, os.Chtimes(cfgPath, fixed, fixed))
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(20 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -302,7 +319,7 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	writeTestConfig(t, cfgPath, "boot-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -338,14 +355,14 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 func TestConfigWatcher_EmptyFilePathDefaults(t *testing.T) {
 	// NewConfigWatcher should not panic with zero-value file path.
 	hub := events.NewHub()
-	w := NewConfigWatcher("", hub)
+	w := newWatcherForTest(t, "", hub)
 	assert.NotNil(t, w)
 	assert.Equal(t, 5*time.Second, w.pollDelay)
 }
 
 func TestConfigWatcher_DoubleRegister(t *testing.T) {
 	hub := events.NewHub()
-	w := NewConfigWatcher("/tmp/test.toml", hub)
+	w := newWatcherForTest(t, "/tmp/test.toml", hub)
 
 	w.Register("foo", &mockReloader{accept: true})
 	assert.Equal(t, 1, len(w.lifecycle.reloaders))
@@ -378,7 +395,7 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 		return nil
 	})
 
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

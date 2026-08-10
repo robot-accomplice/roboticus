@@ -248,6 +248,14 @@ func (d *Daemon) RunInteractive() error {
 // only THEN submits it, so a dropped submit loses a message already taken off the wire — the
 // user gets no answer and no error.
 func (d *Daemon) stopBackgroundWork() {
+	// Drained FIRST, and drained rather than cancelled: a rejected reload writes
+	// the last-good config back over the rejected one, so a shutdown that only
+	// cancels can exit part-way through that write and leave the operator's
+	// config file half-written. Stopping it before the worker drain also means
+	// no config change can land on a subsystem that is already going away.
+	if d.configWatcher != nil {
+		d.configWatcher.Stop()
+	}
 	if d.bgWorker != nil {
 		d.bgWorker.Drain(bgWorkerDrainTimeout)
 	}

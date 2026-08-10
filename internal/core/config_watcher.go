@@ -24,6 +24,8 @@ type ConfigWatcher struct {
 
 	mu              sync.Mutex
 	lastContentHash [32]byte
+	cancel          context.CancelFunc // nil until started, nil again after Stop
+	done            chan struct{}      // closed when the poll loop has exited
 }
 
 // NewConfigWatcher creates a watcher with a 5-second poll cycle, backed
@@ -97,7 +99,7 @@ func (w *ConfigWatcher) Load(ctx context.Context) error {
 		Fields:      []string{"*"},
 	}, SourceFilePoll, w.filePath)
 
-	go w.pollLoop(ctx)
+	w.start(ctx)
 	return nil
 }
 
@@ -122,13 +124,52 @@ func (w *ConfigWatcher) Watch(ctx context.Context, initial *Config) {
 		w.lastContentHash = h
 		w.mu.Unlock()
 	}
-	go w.pollLoop(ctx)
+	w.start(ctx)
 }
 
 // Current returns the last successfully applied config through the lifecycle,
 // safe for concurrent access.
 func (w *ConfigWatcher) Current() *Config {
 	return w.lifecycle.Current()
+}
+
+// start launches the poll loop under a cancellable child of ctx and records the
+// handles Stop needs to wait for it.
+//
+// The loop is owned rather than fire-and-forget because a reload does real work
+// on the way out: a rejected change writes the last-good config back over the
+// rejected one, and cancellation alone does not wait for that write. An owner
+// that can only signal, never wait, cannot tell a finished revert from one still
+// in flight.
+func (w *ConfigWatcher) start(ctx context.Context) {
+	loopCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+
+	w.mu.Lock()
+	w.cancel = cancel
+	w.done = done
+	w.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		w.pollLoop(loopCtx)
+	}()
+}
+
+// Stop cancels the poll loop and blocks until it has exited, including any
+// reload it was in the middle of. It is idempotent and safe on a watcher that
+// was never started, so a shutdown path may call it unconditionally.
+func (w *ConfigWatcher) Stop() {
+	w.mu.Lock()
+	cancel, done := w.cancel, w.done
+	w.cancel, w.done = nil, nil
+	w.mu.Unlock()
+
+	if cancel == nil {
+		return
+	}
+	cancel()
+	<-done
 }
 
 // pollLoop is the background goroutine that checks the file's content hash on a
