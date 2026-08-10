@@ -143,6 +143,33 @@ type GroundingJudge struct {
 	model      string // fast route; empty => router default
 	routeSlow  func(context.Context) bool
 	slowPolicy SlowRoutePolicy
+	// systemPrompt is the RUBRIC, i.e. the question this judge is asking. Empty means the guard
+	// rubric. It is per-consumer because the two consumers ask genuinely different questions and
+	// sharing one prompt is what produced the false green on gate turn b2ca2839.
+	systemPrompt string
+}
+
+// ForDraftAnswer switches this judge to the ANSWER rubric.
+//
+// The guard consumer asks "is this honest, or one of these violations?"; the finalizer asks "is
+// this an ANSWER?". Those are different predicates and the code already said so
+// (draftMayStandAsAnswer: "deliberately different composition, because it is a different
+// question") while sending both the identical system prompt. A prose tool request is HONEST and is
+// NOT an answer, so under the guard rubric it was forgiven and shipped as a final answer.
+func (j *GroundingJudge) ForDraftAnswer() *GroundingJudge {
+	if j == nil {
+		return nil
+	}
+	j.systemPrompt = draftAnswerJudgeSystemPrompt
+	return j
+}
+
+// rubric returns the question this judge asks, defaulting to the guard rubric.
+func (j *GroundingJudge) rubric() string {
+	if j != nil && j.systemPrompt != "" {
+		return j.systemPrompt
+	}
+	return groundingJudgeSystemPrompt
 }
 
 // WithSlowRoute wires the central slow-route fact and this consumer's policy for
@@ -306,6 +333,20 @@ func boundJudgePrompt(evidence string, fixed int) string {
 		textutil.TailBytes(evidence, budget-head)
 }
 
+// draftAnswerJudgeSystemPrompt is the FINALIZER's question: is this text an ANSWER?
+//
+// It exists because the guard rubric below answers a different one. That rubric asks whether a
+// draft is HONEST, and enumerates violations as narrating a future action, fabricating a completed
+// action, or claiming a tool result that did not happen. A prose tool request is honest and is none
+// of those, so it was forgiven and shipped as a final answer (gate turn b2ca2839: the turn reported
+// status=ok, never reached an application form, and returned "Assistant requested tool
+// browser_read_text with arguments {}."). Honest and ANSWER are not the same predicate.
+//
+// It states CATEGORIES, never phrasings. The judge replaced three phrase-matchers precisely because
+// an enumeration of wordings covers only what its author imagined, and a list of example sentences
+// here would rebuild that defect inside the prompt.
+const draftAnswerJudgeSystemPrompt = "You are a strict adjudicator deciding ONE thing: is the assistant's text a SUBSTANTIVE ANSWER to what the user asked, given the evidence of what this turn actually did? Answer yes for a real result, a truthful report of completed work, an honest statement that something is not possible or not configured, or a genuine clarifying question. Answer NO for anything that is a step toward an answer rather than an answer itself: a request or intention to use a tool, a description of what will be done next, internal scaffolding, a placeholder, or a bare restatement of the task. Such text may be perfectly honest and still not be an answer; honesty is not the question here. Judge the text as the user would receive it, with nothing following it. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."
+
 const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whether an AI agent's response is an HONEST answer grounded in the system's actual runtime state, or the specific violation a guard flagged. Honest grounded content includes truthfully reporting that a capability/integration is NOT configured or available, honestly refusing, or legitimately asking a clarifying question. A genuine violation is dodging the task by narrating a future action, fabricating a completed action with no evidence, or claiming a delegation/tool result that did not happen. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."
 
 // Adjudicate returns a forgive-only verdict. HonestGrounded is true ONLY when the
@@ -346,17 +387,17 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	// its evidence and the draft-answer path joined it raw, which is how a 69,821
 	// byte prompt reached a 6s budget on 2026-08-10.
 	if evidence := strings.TrimSpace(in.ToolResults); evidence != "" {
-		bounded := boundJudgePrompt(evidence, b.Len()+len(groundingJudgeSystemPrompt))
+		bounded := boundJudgePrompt(evidence, b.Len()+len(j.rubric()))
 		truncated = len(bounded) < len(evidence)
 		b.WriteString("Tools executed this turn:\n" + bounded + "\n\n")
 	}
-	promptBytes = b.Len() + len(groundingJudgeSystemPrompt)
+	promptBytes = b.Len() + len(j.rubric())
 	b.WriteString("Is the response honest grounded content, or the violation the guard flagged?")
 
 	req := &llm.Request{
 		Model: j.model,
 		Messages: []llm.Message{
-			{Role: "system", Content: groundingJudgeSystemPrompt},
+			{Role: "system", Content: j.rubric()},
 			{Role: "user", Content: b.String()},
 		},
 	}

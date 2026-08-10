@@ -68,9 +68,13 @@ func newDraftAnswerJudge(svc *llm.Service, cfg *core.Config) agent.DraftAnswerJu
 	// run, arrived at from the other direction. Consulting is safe because the call
 	// is budgeted by the model it lands on and its evidence is bounded.
 	return &draftAnswerJudgeAdapter{
+		// ForDraftAnswer, deliberately: this consumer asks whether a draft is an ANSWER, not
+		// whether it is honest. Sharing the guard rubric let a prose tool request -- honest, and no
+		// answer at all -- be forgiven and shipped as the turn's final answer (gate turn b2ca2839).
 		judge: pipeline.NewGroundingJudge(svc, cfg.Agent.GroundingJudgeModel,
 			pipeline.JudgeBudgetFromService(svc)).
-			WithSlowRoute(nil, pipeline.AdjudicateOnSlowRoute),
+			WithSlowRoute(nil, pipeline.AdjudicateOnSlowRoute).
+			ForDraftAnswer(),
 	}
 }
 
