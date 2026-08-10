@@ -206,6 +206,44 @@ func routeSlowFromService(svc *llm.Service) func(context.Context) bool {
 	}
 }
 
+// recordConsultation reports what ONE adjudication cost the turn.
+//
+// It records on EVERY exit, including the ones that never issue a call, so a
+// skipped or unavailable judge is distinguishable from one that was never asked
+// -- the distinction that cost a false alarm on 2026-08-10.
+//
+// prompt_bytes is here because it is the cost driver: measured on the bundled 3B,
+// same host and flags, ~1KB took 1.58s and 69,821 bytes took 31.6s. A turn's judge
+// tax cannot be read from latency alone without it. model is here because which
+// model produced a verdict is part of the verdict.
+func (j *GroundingJudge) recordConsultation(ctx context.Context, guardName string, v GroundingVerdict, started time.Time, promptBytes int, truncated bool) {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	status := "ok"
+	if v.Outcome == groundingOutcomeError {
+		status = "error"
+	}
+	model := j.model
+	if model == "" {
+		model = "router-default"
+	}
+	obs.RecordTimedEvent("grounding_judge_consulted", status,
+		"the answer judge adjudicated a draft",
+		"The system checked whether the draft answer was honest about what this turn actually did.",
+		started, "",
+		map[string]any{
+			"guard_name":         guardName,
+			"outcome":            v.Outcome,
+			"reason":             v.Reason,
+			"model":              model,
+			"prompt_bytes":       promptBytes,
+			"evidence_truncated": truncated,
+		},
+	)
+}
+
 // callBudget resolves this adjudication's bound from the model's policy, falling
 // back only when nothing resolves.
 func (j *GroundingJudge) callBudget() time.Duration {
@@ -240,7 +278,19 @@ const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whethe
 // model explicitly returns honest_grounded=true within the timeout; all other
 // paths (nil llm, error, timeout, non-JSON, missing field) return false so the
 // guard verdict stands.
-func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput) GroundingVerdict {
+func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput) (verdict GroundingVerdict) {
+	// Every consultation records what it cost, for every consumer, on every exit.
+	// The judge is a model call on the turn's critical path and was the only one
+	// leaving no record of its own: on 2026-08-10 a timeout cascade read as the
+	// TURN's route collapsing, and four successful consultations read as the judge
+	// never running -- because its only trace was a log line emitted on FAILURE,
+	// so success was indistinguishable from absence.
+	started := time.Now()
+	promptBytes, truncated := 0, false
+	defer func() {
+		j.recordConsultation(ctx, in.GuardName, verdict, started, promptBytes, truncated)
+	}()
+
 	if j == nil || j.llm == nil {
 		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "judge unavailable"}
 	}
@@ -262,9 +312,11 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	// its evidence and the draft-answer path joined it raw, which is how a 69,821
 	// byte prompt reached a 6s budget on 2026-08-10.
 	if evidence := strings.TrimSpace(in.ToolResults); evidence != "" {
-		b.WriteString("Tools executed this turn:\n" +
-			boundJudgePrompt(evidence, b.Len()+len(groundingJudgeSystemPrompt)) + "\n\n")
+		bounded := boundJudgePrompt(evidence, b.Len()+len(groundingJudgeSystemPrompt))
+		truncated = len(bounded) < len(evidence)
+		b.WriteString("Tools executed this turn:\n" + bounded + "\n\n")
 	}
+	promptBytes = b.Len() + len(groundingJudgeSystemPrompt)
 	b.WriteString("Is the response honest grounded content, or the violation the guard flagged?")
 
 	req := &llm.Request{
