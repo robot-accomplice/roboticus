@@ -165,7 +165,13 @@ func TestDraftWarrantsConstrainedRouter(t *testing.T) {
 		// case the old inability list did NOT qualify — the qualifier belonged to the promissory
 		// branch alone, and hoisting it in front of everything silently dropped coverage.
 		{"a non-answer off an execution turn still fires", "Next, I will fill in the first name field.", false, &stubJudge{answers: false, known: true}, true},
-		{"over-fire guard: evidence-backed answer trusted even if the judge says no", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, &stubJudge{answers: false, known: true}, false},
+		// Over-fire guard, restated after turn 8a121094: the judge is handed this turn's tool
+		// output, so it affirms a report of real work — and where it has NO verdict, evidence
+		// stands in. What no longer holds is evidence OUTRANKING a verdict: that made every
+		// executing turn un-routable, which is every turn this router exists to rescue.
+		{"over-fire guard: evidence-backed answer affirmed by an informed judge", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, &stubJudge{answers: true, known: true}, false},
+		{"over-fire guard: evidence stands in when the judge has no verdict", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, &stubJudge{answers: false, known: false}, false},
+		{"a judge-rejected draft fires even after tool work", recordedChurnDraft, true, &stubJudge{answers: false, known: true}, true},
 		{"unknown verdict fires (fails closed)", "something ambiguous", false, &stubJudge{answers: true, known: false}, true},
 		{"no judge wired fires (fails closed)", "something ambiguous", false, nil, true},
 	}

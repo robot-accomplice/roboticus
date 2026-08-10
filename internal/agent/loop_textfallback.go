@@ -113,14 +113,26 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 //     qualifier in front of the whole gate (as an earlier revision of this function did) silently
 //     narrowed the false-denial rescue to execution turns, which is the one case the list did NOT
 //     qualify.
-//   - The over-fire protection is the EVIDENCE fast path inside draftIsSupportedAnswer, not a turn
-//     classification: a substantive answer backed by real tool work is trusted even if the judge
-//     disagrees, so a judge misfire cannot re-open the v1.3.9 regression.
+//   - The over-fire protection is the judge answering WITH this turn's tool output in hand, not a
+//     turn classification and no longer an evidence fast path around the judge. That fast path
+//     returned "supported" on any turn that had run a tool, which disabled this router for the
+//     whole remainder of every executing turn — see draftSupportBasis for turn 8a121094. A judge
+//     misfire still cannot re-open the v1.3.9 regression, because the router's own DIRECT_ANSWER
+//     decision keeps the model's draft when no tool is warranted.
 func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) bool {
+	inadequate, _ := draftRouterGate(ctx, judge, session, request, content)
+	return inadequate
+}
+
+// draftRouterGate is draftWarrantsConstrainedRouter plus the basis that decided it, so the skip
+// event can record WHY the router stood down instead of asserting an adequacy judgement that may
+// never have been made. See draftSupportBasis.
+func draftRouterGate(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) (bool, string) {
 	if strings.TrimSpace(content) == "" {
-		return true
+		return true, draftBasisEmpty
 	}
-	return !draftIsSupportedAnswer(ctx, judge, session, request, content)
+	supported, basis := draftSupportBasis(ctx, judge, session, request, content)
+	return !supported, basis
 }
 
 // applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic
@@ -141,7 +153,7 @@ func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge,
 //
 // FAIL-OPEN: any router error is logged and swallowed so the turn falls through with the
 // model's own draft. The router never blocks a turn.
-func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool) {
+func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool, adequacyBasis string) {
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
 	}
@@ -156,9 +168,15 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	if !draftInadequate {
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("littlelamb_skipped_adequate_draft", "info",
-				"constrained router skipped: the model already produced a substantive direct answer",
-				"The model produced a substantive direct answer (not a placeholder or a promise to act), so the framework kept it instead of running the constrained tool-caller, which on a weak local model could force an unneeded tool and degrade a correct answer.",
-				map[string]any{"draft_len": len(strings.TrimSpace(resp.Content))},
+				"constrained router skipped: draft treated as adequate (basis="+adequacyBasis+")",
+				"The framework kept the model's own draft instead of running the constrained tool-caller, which on a weak local model could force an unneeded tool and degrade a correct answer. The basis records what decided that: a judgement that the draft answers the request, or this turn's earlier tool evidence standing in for one.",
+				map[string]any{
+					"draft_len": len(strings.TrimSpace(resp.Content)),
+					// basis distinguishes an ADJUDICATED adequate draft from one trusted on
+					// evidence alone with the judge never asked (turn 8a121094). The evidence
+					// count itself is already on draft_rejected_as_answer.
+					"basis": adequacyBasis,
+				},
 			)
 		}
 		return

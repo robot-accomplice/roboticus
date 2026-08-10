@@ -116,19 +116,47 @@ func TestDraftGoals_UnevidencedNonAnswersAreRouted(t *testing.T) {
 }
 
 // GOAL 4, the over-fire guard: a SUBSTANTIVE answer backed by real work is trusted, and is never
-// re-routed through the weak constrained decoder. This is the v1.3.9 regression the old comment
-// warns about, and it must survive the removal of the lists.
+// re-routed through the weak constrained decoder (the v1.3.9 regression).
+//
+// The guard is the judge being properly INFORMED — it is handed this turn's tool output, so it
+// affirms a report of that work — plus evidence standing in wherever no verdict exists. It is no
+// longer "evidence outranks the judge". That override was removed after turn 8a121094: because it
+// returned before the judge was reached, ANY turn that had run a tool became un-routable, which
+// is every turn the router exists to rescue. See draftSupportBasis.
 func TestDraftGoals_SubstantiveAnswerAfterRealWorkIsTrusted(t *testing.T) {
 	const answer = "The form is fully filled and the application is submitted; confirmation number is A-4471."
-	// Judge deliberately says NO: evidence alone must be enough to protect the answer, so a
-	// judge misfire cannot re-open the over-fire regression.
-	judge := &stubJudge{answers: false, known: true}
 	sess := execSession(t, true)
+
+	// The judge, holding the evidence, affirms the report of that work.
+	judge := &stubJudge{answers: true, known: true}
 	if !draftIsSupportedAnswer(context.Background(), judge, sess, "apply for the job", answer) {
 		t.Error("a substantive answer backed by successful tool work was not trusted")
 	}
 	if draftWarrantsConstrainedRouter(context.Background(), judge, sess, "apply for the job", answer) {
 		t.Error("over-fire: a real answer after real work was routed to the constrained router")
+	}
+
+	// And where the judge cannot decide, evidence still protects the answer, so an unavailable
+	// verdict can never re-open the over-fire.
+	undecided := &stubJudge{answers: false, known: false}
+	if !draftIsSupportedAnswer(context.Background(), undecided, sess, "apply for the job", answer) {
+		t.Error("evidence did not protect a real answer when the judge had no verdict")
+	}
+}
+
+// The removed override, stated as a property: a draft the judge REJECTS must reach the constrained
+// router no matter how much tool work preceded it. Turn 8a121094 is the cost of the alternative --
+// the router stood down 5 times behind 13 tool results while the finalizer rejected the same draft
+// 4 times, and the loop churn-terminated at 72s with no mechanism able to convert the described
+// tool call into a real one.
+func TestDraftGoals_RejectedDraftIsRoutedDespitePriorToolWork(t *testing.T) {
+	judge := &stubJudge{answers: false, known: true}
+	sess := execSession(t, true)
+	if draftIsSupportedAnswer(context.Background(), judge, sess, "apply for the job", recordedChurnDraft) {
+		t.Error("a judge-rejected draft was treated as supported because the turn had run tools")
+	}
+	if !draftWarrantsConstrainedRouter(context.Background(), judge, sess, "apply for the job", recordedChurnDraft) {
+		t.Error("a judge-rejected draft was not routed to the constrained router")
 	}
 }
 

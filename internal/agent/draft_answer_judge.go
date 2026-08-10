@@ -46,44 +46,87 @@ type DraftAnswerJudge interface {
 //
 // Composition, in the order that keeps each goal:
 //
-//  1. Successful tool evidence this turn => TRUST. This is the over-fire guard: a correct
-//     summarising answer ("the form is submitted, confirmation A-4471") carries no token derivable
-//     from tool output, so any evidence-derivation test would wrongly re-route it. Work happened;
-//     the draft is the report of it.
-//  2. No evidence, judge available => ask. Scaffolding, promises and false denials all fail this
-//     question on their meaning rather than their wording.
-//  3. No evidence, no judge => NOT supported. Fails closed: an unavailable judge is not a licence
-//     to finalize an unevidenced draft, and a loop wired without one should behave visibly, not
-//     silently degrade.
+//  1. Judge available => ASK, and abide by the verdict. The judge receives this turn's successful
+//     tool outputs as evidence, so "the form is submitted, confirmation A-4471" is affirmed on its
+//     meaning, WITH the work in hand — the over-fire guard is the judge being properly informed,
+//     not a bypass around it.
+//  2. No verdict (judge undecided or none wired) => fall back to evidence. Work happened and
+//     nothing can say whether the draft reports it, so the draft is trusted rather than re-routed.
+//  3. No verdict and no evidence => NOT supported. Fails closed: an unavailable judge is not a
+//     licence to finalize an unevidenced draft.
+//
+// WHY EVIDENCE NO LONGER OVERRIDES A VERDICT (turn 8a121094, 2026-08-10). Arm 1 used to be
+// "toolResultCount>0 => TRUST", returning before the judge was reached. Every draft that needs
+// rescuing arrives mid-execution, so that arm switched the constrained router off in exactly the
+// situation it exists for: the turn re-emitted "Assistant content: [assistant message]\nAssistant
+// requested tool browser_read_page with arguments {}." behind 13 successful tool results, the
+// router stood down five times, the finalizer rejected the draft four times with no power to fix
+// it, and the loop churn-terminated at 72s. An evidence COUNT cannot tell a report of work from a
+// description of work never done; that is a question about meaning, and this file's whole premise
+// is that such questions go to the judge. Over-fire stays closed by two independent gates: the
+// judge holds the evidence when it answers, and the router's own DIRECT_ANSWER decision keeps the
+// model's draft when no tool is warranted.
 func draftIsSupportedAnswer(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) bool {
+	supported, _ := draftSupportBasis(ctx, judge, session, request, draft)
+	return supported
+}
+
+// Support basis values. These name WHICH of the three composition arms decided, which is the
+// part an RCA cannot infer from the verdict alone.
+const (
+	draftBasisEmpty          = "empty_draft"     // no draft to support
+	draftBasisJudgeAnswers   = "judge_answers"   // judge said yes
+	draftBasisJudgeRejects   = "judge_rejects"   // judge said no
+	draftBasisJudgeUndecided = "judge_undecided" // judge had no basis, no evidence; fails closed
+	draftBasisNoJudge        = "no_judge"        // none wired, no evidence; fails closed
+	// Evidence decides only where there is no verdict to defer to.
+	draftBasisEvidenceNoJudge   = "evidence_no_judge"
+	draftBasisEvidenceUndecided = "evidence_judge_undecided"
+)
+
+// draftSupportBasis is draftIsSupportedAnswer plus the arm that decided it.
+//
+// The basis exists because the verdict alone is ambiguous in the one direction that matters. Turn
+// 8a121094 recorded five littlelamb_skipped_adequate_draft events reporting "the model already
+// produced a substantive direct answer" on a draft the judge rejected four times in the same turn.
+// The events did not contradict each other: the skip was decided by arm 1 on toolResultCount>0 and
+// the judge was never asked, but nothing in recorded state said so, so the trail read as two judges
+// disagreeing. A diagnostic that cannot distinguish "judged adequate" from "not judged at all"
+// shares the blind spot of the defect it is meant to expose.
+func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) (bool, string) {
 	if strings.TrimSpace(draft) == "" {
-		return false
-	}
-	if toolResultCount(session) > 0 {
-		return true
+		return false, draftBasisEmpty
 	}
 	if judge == nil {
-		return false
+		if toolResultCount(session) > 0 {
+			return true, draftBasisEvidenceNoJudge
+		}
+		return false, draftBasisNoJudge
 	}
 	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session))
 	if !known {
-		return false
+		if toolResultCount(session) > 0 {
+			return true, draftBasisEvidenceUndecided
+		}
+		return false, draftBasisJudgeUndecided
 	}
-	return answers
+	if !answers {
+		return false, draftBasisJudgeRejects
+	}
+	return true, draftBasisJudgeAnswers
 }
 
 // draftMayStandAsAnswer decides whether a draft may be RETURNED to the operator as the turn's
-// answer. Same judge as draftIsSupportedAnswer, deliberately different composition, because it is
-// a different question.
+// answer. Same judge as draftIsSupportedAnswer; the two now differ only in what they do when there
+// is NO verdict.
 //
-// The router asks "should this turn call a tool instead of answering?", and there successful tool
-// evidence is decisive: work happened, and a correct summarising answer carries no token derivable
-// from the tool output, so trusting evidence is what keeps the v1.3.9 over-fire closed.
+// The router can act on a non-answer, so where nothing can judge the draft it prefers the model's
+// own text over a re-route and lets this turn's evidence stand in for a verdict.
 //
-// The finalizer asks "is this text a real answer?", and there evidence is NOT an excuse. Turn
-// 054fe3b7 ran SIXTEEN successful tool calls behind a draft that described a tool call it never
-// made. Under the router's composition that draft is "supported" -- correctly, because the turn
-// had indeed been working. On the way out it must not be.
+// The finalizer is the last exit, so an unjudged draft may not take it: no judge or no verdict
+// means the draft does not stand, and evidence is never an excuse. Turn 054fe3b7 ran SIXTEEN
+// successful tool calls behind a draft that described a tool call it never made, and reached the
+// operator through a terminal path.
 func draftMayStandAsAnswer(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) bool {
 	if strings.TrimSpace(draft) == "" || judge == nil {
 		return false

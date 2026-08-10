@@ -160,7 +160,8 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// router only qualified promissory drafts on turns it could classify as direct execution. The
 	// answer judge asks whether the draft answers THIS request, which covers narration on any turn,
 	// so the flag has no work left to do and is gone rather than left inert.
-	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(ctx, l.judge(), session, lastUserContent(session), resp.Content))
+	draftInadequate, adequacyBasis := draftRouterGate(ctx, l.judge(), session, lastUserContent(session), resp.Content)
+	l.applyLittleLambBackstop(ctx, req, resp, draftInadequate, adequacyBasis)
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)
