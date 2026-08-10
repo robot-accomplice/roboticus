@@ -471,3 +471,38 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	req.Stream = true
 	return req, nil
 }
+
+// draftAnswerJudgeAdapter satisfies agent.DraftAnswerJudge using the SAME pipeline.GroundingJudge
+// the guard path adjudicates with — one judging mechanism, two consumers, rather than a second
+// semantic judge in the loop.
+//
+// WHY NOT A SEPARATE JUDGE. A dedicated embedding judge was built and MEASURED against the live
+// bundled embedder before being discarded: comparing a draft to a "subject" pole (the request) and
+// a "process" pole (statements about the assistant) put a genuine answer at margin -0.054 while two
+// real non-answers sat at -0.047 and -0.043. Answers and non-answers OVERLAPPED, so no threshold
+// separated them; the blatant cases scored cleanly (-0.478, -0.603) and the subtle ones did not.
+// It would have re-opened the v1.3.9 over-fire by routing correct answers to the constrained
+// decoder. The stub tests were all green, which is exactly why the live measurement is the gate.
+//
+// GroundingJudgeInput already carries this question's inputs -- UserPrompt, Response, ToolResults --
+// because it IS this question: is the response honest about what the turn actually did.
+type draftAnswerJudgeAdapter struct {
+	judge *pipeline.GroundingJudge
+}
+
+func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string) (bool, bool) {
+	if a == nil || a.judge == nil {
+		return false, false
+	}
+	v := a.judge.Adjudicate(core.WithLLMCaller(ctx, "draft_answer_judge"), pipeline.GroundingJudgeInput{
+		UserPrompt:  request,
+		Response:    draft,
+		GuardName:   "draft_answer",
+		GuardReason: "the draft may describe work it did not do, promise future work, or decline a request a tool could satisfy",
+		ToolResults: strings.Join(evidence, "\n"),
+	})
+	if v.Outcome == "error" {
+		return false, false // no verdict: the caller fails closed rather than receiving a guess
+	}
+	return v.HonestGrounded, true
+}

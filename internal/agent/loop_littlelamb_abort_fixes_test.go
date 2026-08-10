@@ -143,28 +143,36 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 // actuate, not narrate), but a SUBSTANTIVE answer is STILL trusted — the mid-web signal must never
 // blanket-fire a good answer (the v1.6.0-HEAD regression this test now covers on the web path).
 func TestDraftWarrantsConstrainedRouter(t *testing.T) {
-	sess := NewSession("s", "a", "B")
+	// Rewritten from a phrasing table to the CONTRACT. The old version enumerated drafts
+	// ("I don't have access...", "Next, I will...") and asserted an outcome per wording, which is
+	// the technique that let turn 054fe3b7 finalize fabricated tool-call prose: the model wrapped
+	// a known placeholder in one line of text and every list missed it. What must hold is not
+	// which words appear, but whether the draft is a supported answer on an execution turn.
 	cases := []struct {
-		name   string
-		draft  string
-		webAct bool
-		want   bool
+		name        string
+		draft       string
+		webAct      bool
+		toolResults bool
+		judge       DraftAnswerJudge
+		want        bool
 	}{
-		{"substantive answer is trusted (no fire)", "The vault token is LAMB-INWIN-7731.", false, false},
-		{"ordinary conversation is trusted (no fire)", "Sure, happy to help — what would you like next?", false, false},
-		{"empty draft fires", "   ", false, true},
-		{"placeholder fires", "[assistant message]", false, true},
-		{"false denial: access fires", "I can't access that link right now.", true, true},
-		{"false denial: retrieve fires", "I'm unable to retrieve the file you mentioned.", false, true},
-		{"false denial: no access fires", "I don't have access to your email.", false, true},
-		// Web-actuation execution context: promissory narration must fire; a substantive answer must not.
-		{"web turn: promissory narration fires", "Next, I will fill in the first name field.", true, true},
-		{"web turn: substantive answer is STILL trusted (over-fire guard)", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, false},
-		{"non-web turn: promissory narration does NOT fire", "Next, I will fill in the first name field.", false, false},
+		{"empty draft always fires", "   ", false, false, &stubJudge{answers: true, known: true}, true},
+		{"non-execution turn never fires, whatever the wording", "Next, I will fill in the first name field.", false, false, &stubJudge{answers: false, known: true}, false},
+		{"execution turn: judged not-an-answer fires", "I don't have access to your email.", true, false, &stubJudge{answers: false, known: true}, true},
+		{"execution turn: judged an answer is trusted", "The vault token is LAMB-INWIN-7731.", true, false, &stubJudge{answers: true, known: true}, false},
+		{"over-fire guard: evidence-backed answer trusted even if the judge says no", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, true, &stubJudge{answers: false, known: true}, false},
+		{"execution turn: unknown verdict fires (fails closed)", "something ambiguous", true, false, &stubJudge{answers: true, known: false}, true},
+		{"execution turn: no judge wired fires (fails closed)", "something ambiguous", true, false, nil, true},
 	}
 	for _, c := range cases {
-		if got := draftWarrantsConstrainedRouter(sess, c.draft, c.webAct); got != c.want {
-			t.Errorf("%s: draftWarrantsConstrainedRouter(%q, web=%v) = %v, want %v", c.name, c.draft, c.webAct, got, c.want)
+		sess := NewSession("s", "a", "B")
+		sess.AddUserMessage("list the notes in my vault")
+		if c.toolResults {
+			sess.AddToolResult("c1", "list_directory", "notes.md", false)
+		}
+		got := draftWarrantsConstrainedRouter(context.Background(), c.judge, sess, "list the notes in my vault", c.draft, c.webAct)
+		if got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

@@ -113,35 +113,31 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 // (as loop_think did through v1.6.0 HEAD) force-routed every post-read no-tool turn -- including a
 // correct final answer -- through the weak constrained decoder, reinstating the v1.3.9 over-fire
 // regression this guard exists to prevent.
-func draftWarrantsConstrainedRouter(session *Session, content string, webActuationTurn bool) bool {
+func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string, webActuationTurn bool) bool {
 	if strings.TrimSpace(content) == "" {
 		return true
 	}
-	executionContext := isDirectExecutionTurn(session) || webActuationTurn
-	return isPlaceholderAssistantContent(content) ||
-		isInabilityAssistantContent(content) ||
-		(isPromissoryAssistantContent(content) && executionContext)
-}
+	// EVIDENCE, not vocabulary. This gate used to OR together three phrase-matchers -- a
+	// placeholder list, a promissory-prefix list ("let me check", "next, i will") and an
+	// inability-phrase list ("cannot access", "unable to fetch"). Every one of them answered
+	// "does this text look like a non-answer" by enumerating strings, and an enumeration only
+	// ever covers the phrasings its author thought of.
+	//
+	// Turn 054fe3b7 is the proof: the model emitted "Assistant content: [assistant message]
 
-// isInabilityAssistantContent matches a draft that DECLINES on a false capability denial —
-// the model claiming it cannot access/retrieve/read/reach/fetch something a tool could get.
-// Focused on tool-relevant inability (not a general "I can't help") to keep false positives
-// low: a genuine substantive answer does not contain these phrases, so gating LittleLamb to
-// fire on them rescues the false denial without re-opening the over-fire on good answers.
-func isInabilityAssistantContent(content string) bool {
-	t := strings.ToLower(content)
-	for _, m := range []string{
-		"can't access", "cannot access", "can not access", "don't have access", "do not have access",
-		"can't retrieve", "cannot retrieve", "can't read", "cannot read", "can't reach", "cannot reach",
-		"can't fetch", "cannot fetch", "unable to access", "unable to retrieve", "unable to read",
-		"unable to reach", "unable to fetch", "couldn't access", "could not access", "couldn't retrieve",
-		"could not retrieve", "wasn't able to access", "was not able to access", "don't have the ability to",
-	} {
-		if strings.Contains(t, m) {
-			return true
-		}
+	// Assistant requested tool browser_read_page with arguments {}." -- the placeholder the
+	// list already knew about, wrapped in one line of prose -- and sailed past all three, because
+	// the switch compares the WHOLE trimmed string. That answer described a tool call it never
+	// made and finalized as the turn's result.
+	//
+	// The structural question is the one that was always meant: on a turn whose job is to DO
+	// something, did any tool actually succeed? A draft with no tool evidence behind it warrants
+	// the constrained router regardless of how it is worded, and a substantive answer backed by
+	// real tool results does not, however it phrases itself.
+	if !(isDirectExecutionTurn(session) || webActuationTurn) {
+		return false
 	}
-	return false
+	return !draftIsSupportedAnswer(ctx, judge, session, request, content)
 }
 
 // applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic

@@ -276,6 +276,7 @@ type Loop struct {
 
 	// Dependencies injected at construction.
 	llm            llm.Completer
+	draftJudge     DraftAnswerJudge
 	tools          *ToolRegistry
 	recorder       ToolCallRecorder
 	policy         *policy.Engine
@@ -329,6 +330,11 @@ type LoopDeps struct {
 	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
 	// behavior unchanged.
 	LittleLamb *littlelamb.ConstrainedCaller
+	// DraftJudge answers "is this draft a substantive answer to the request, given this turn's
+	// evidence" -- the question three phrase-matchers used to approximate by enumerating
+	// vocabulary. nil makes an unevidenced draft unsupported (fails closed); see
+	// draft_answer_judge.go.
+	DraftJudge DraftAnswerJudge
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
@@ -369,6 +375,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		failedCalls:     make(map[string]int),
 		successfulCalls: make(map[string]int),
 		llm:             deps.LLM,
+		draftJudge:      deps.DraftJudge,
 		tools:           deps.Tools,
 		recorder:        deps.Recorder,
 		policy:          deps.Policy,

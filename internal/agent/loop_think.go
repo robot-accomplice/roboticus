@@ -163,7 +163,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// blanket OR here (as this did through v1.6.0 HEAD) reinstated the v1.3.9 over-fire regression by
 	// force-tooling correct final answers on every post-read turn.
 	midWebActuationTurn := l.browser != nil && len(l.browser.CurrentRefs()) > 0
-	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content, midWebActuationTurn))
+	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(ctx, l.draftJudge, session, session.LastUserContent(), resp.Content, midWebActuationTurn))
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)
@@ -175,12 +175,19 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return action, nil
 	}
 
-	// nonTerminalFiller is placeholder scaffolding only ("...", "[assistant message]") — malformed
-	// output that must not persist. The brittle isPromissoryAssistantContent phrase-matcher that used
-	// to also gate here was the failing continuation detector the RCA indicts; it is removed. Multi-step
-	// continuation is now handled by shaping (stepPersisting returns to think with tools live so the
-	// model chains naturally) and the reflect finalizer, not by matching future-tense prose.
-	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
+	// nonTerminalFiller is a response that ADVANCED NOTHING: no tool call requested and no
+	// content produced. That is definitional, not a vocabulary judgement.
+	//
+	// It used to be a list of placeholder strings ("[assistant message]", "[agent]", ...), which
+	// is the same enumeration technique as the promissory-prefix matcher removed here earlier --
+	// and it failed the same way. Turn 054fe3b7 emitted the exact placeholder the list knew
+	// about, wrapped in one line of prose, and the whole-string switch missed it. An enumeration
+	// covers only the phrasings its author imagined; a model paraphrases for free.
+	//
+	// A draft that IS worded like filler but carries content is now caught where it matters --
+	// draftWarrantsConstrainedRouter routes any execution-turn draft with no tool evidence to the
+	// constrained router, whatever it says.
+	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
 	nonTerminalFiller := placeholderOnly
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {

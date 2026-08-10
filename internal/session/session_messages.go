@@ -134,6 +134,18 @@ func (s *Session) LastAssistantContent() string {
 	return ""
 }
 
+// LastUserContent returns the most recent user message content -- the request a draft is judged
+// against. Empty when the turn has no user message (a self-generated or resumed turn), which the
+// caller must treat as "no basis to judge" rather than as an empty request.
+func (s *Session) LastUserContent() string {
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		if s.messages[i].Role == "user" {
+			return s.messages[i].Content
+		}
+	}
+	return ""
+}
+
 // LastAssistantPhase returns the execution phase that produced the most recent
 // assistant message when known. Empty string means the provenance was not
 // recorded by the caller.

@@ -223,64 +223,6 @@ func successfulReplayCount(session *Session, toolName string, fingerprint agentt
 	return count
 }
 
-func isPlaceholderAssistantContent(content string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(content))
-	switch trimmed {
-	case "[assistant message]", "assistant message", "[assistant]", "assistant",
-		"[agent message]", "agent message", "[agent]", "agent":
-		return true
-	default:
-		return false
-	}
-}
-
-func isPromissoryAssistantContent(content string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(content))
-	switch {
-	case trimmed == "":
-		return false
-	case strings.HasPrefix(trimmed, "let me check"),
-		strings.HasPrefix(trimmed, "let me inspect"),
-		strings.HasPrefix(trimmed, "let me look"),
-		strings.HasPrefix(trimmed, "let me take a look"),
-		strings.HasPrefix(trimmed, "next, i will"),
-		strings.HasPrefix(trimmed, "next i will"),
-		strings.HasPrefix(trimmed, "i will now"),
-		strings.HasPrefix(trimmed, "i'll now"),
-		strings.HasPrefix(trimmed, "i will proceed"),
-		strings.HasPrefix(trimmed, "i'll proceed"),
-		strings.HasPrefix(trimmed, "i will continue"),
-		strings.HasPrefix(trimmed, "i'll continue"),
-		strings.HasPrefix(trimmed, "i'll check"),
-		strings.HasPrefix(trimmed, "i will check"),
-		strings.HasPrefix(trimmed, "i'll inspect"),
-		strings.HasPrefix(trimmed, "i will inspect"),
-		strings.HasPrefix(trimmed, "i'll look"),
-		strings.HasPrefix(trimmed, "i will look"),
-		strings.HasPrefix(trimmed, "i'll take a look"),
-		strings.HasPrefix(trimmed, "i will take a look"),
-		strings.Contains(trimmed, "\nnext, i will"),
-		strings.Contains(trimmed, "\nnext i will"),
-		strings.Contains(trimmed, "\ni will continue"),
-		strings.Contains(trimmed, "\ni'll continue"),
-		strings.Contains(trimmed, "\ni will proceed"),
-		strings.Contains(trimmed, "\ni'll proceed"),
-		strings.Contains(trimmed, " i will proceed"),
-		strings.Contains(trimmed, " i'll proceed"),
-		strings.Contains(trimmed, " i will now proceed"),
-		strings.Contains(trimmed, " i'll now proceed"),
-		strings.Contains(trimmed, " i will now use"),
-		strings.Contains(trimmed, " i'll now use"),
-		strings.Contains(trimmed, " i will now continue"),
-		strings.Contains(trimmed, " i'll now continue"),
-		strings.Contains(trimmed, "continuing execution"),
-		strings.Contains(trimmed, "executing the next step"):
-		return true
-	default:
-		return false
-	}
-}
-
 // consentConfirmedForCall reports whether an interactive per-call human confirmation actually cleared
 // this tool call. Only an ENABLED approval gate does that, and this is read only after
 // enforceApprovalGate approved the call (a denied gate skips execution and never reaches here). With
