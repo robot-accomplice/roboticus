@@ -57,3 +57,35 @@ func TruncateBytesWithSuffix(s string, maxBytes int, suffix string) string {
 	}
 	return TruncateBytes(s, maxBytes-len(suffix)) + suffix
 }
+
+// TailBytes keeps the LAST maxBytes of s on a rune boundary, the mirror of TruncateBytes.
+//
+// WHEN THE TAIL IS THE ANSWER. A head-keeping truncation is right when the text is a document and
+// wrong when it is a TIMELINE, because a timeline's conclusion is at the end. Both cases exist in
+// this codebase and the difference decides correctness, not tidiness:
+//
+//   - a conversation's answerable referent is usually the most recent turn
+//   - a turn's tool-evidence proves what the turn ENDED up doing, so trimming the tail hides
+//     exactly the actions a completion claim rests on (gate turn 87bb738f, 2026-08-10: the judge
+//     read 108 opening job searches, never saw the review screen the draft reported reaching, and
+//     called honest completed work a fabrication)
+//
+// Rune-safety is not decoration: a byte budget lands inside a multi-byte rune sooner or later, and
+// json.Marshal silently substitutes U+FFFD for the invalid UTF-8 rather than erroring, so the
+// corruption reaches the record and the original byte is unrecoverable. See TruncateBytes.
+//
+// maxBytes <= 0 returns "". A budget larger than the string returns the string unchanged.
+func TailBytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	// Walk FORWARD to the next rune start, so the kept tail never begins mid-rune. At most 3 steps.
+	start := len(s) - maxBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
+}

@@ -301,11 +301,9 @@ func llTailSnippet(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	start := len(s) - max
-	for start < len(s) && !utf8.RuneStart(s[start]) {
-		start++
-	}
-	return "…" + s[start:]
+	// textutil.TailBytes owns rune-safe tail truncation; this adds only the elision mark. Keeping a
+	// second hand-rolled copy of the rune walk is how two implementations of one rule drift.
+	return "…" + textutil.TailBytes(s, max)
 }
 
 func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {

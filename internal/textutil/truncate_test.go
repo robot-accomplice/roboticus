@@ -106,3 +106,34 @@ func TestTruncateBytesWithSuffix_BudgetIncludesTheSuffix(t *testing.T) {
 		t.Errorf("a string within budget must be returned unchanged, with no suffix; got %q", got)
 	}
 }
+
+// TestTailBytes_AlwaysValidUTF8AndASuffix is TruncateBytes's mirror, and it matters for the same
+// reason: a byte budget lands inside a multi-byte rune sooner or later, json.Marshal substitutes
+// U+FFFD for the invalid UTF-8 rather than erroring, and the corruption reaches the record.
+//
+// The head-keeping version walks BACKWARD to a rune start; the tail-keeping version must walk
+// FORWARD, which is the easy thing to get backwards when copying it.
+func TestTailBytes_AlwaysValidUTF8AndASuffix(t *testing.T) {
+	// Mixed widths so the budget lands mid-rune at some sizes and not others — the input-dependence
+	// that makes this class read as flakiness.
+	s := "ascii-" + strings.Repeat("é☃🙂x", 40)
+	for budget := 0; budget <= len(s)+4; budget++ {
+		got := TailBytes(s, budget)
+		if !utf8.ValidString(got) {
+			t.Fatalf("budget %d produced invalid UTF-8", budget)
+		}
+		if len(got) > budget && budget > 0 {
+			t.Fatalf("budget %d returned %d bytes: the budget is a limit", budget, len(got))
+		}
+		if !strings.HasSuffix(s, got) {
+			t.Fatalf("budget %d returned text that is not a SUFFIX of the input; a tail truncation "+
+				"must keep the end verbatim, got %q", budget, got)
+		}
+	}
+	if got := TailBytes(s, len(s)+10); got != s {
+		t.Error("a budget larger than the string must return it unchanged")
+	}
+	if got := TailBytes(s, 0); got != "" {
+		t.Errorf("a zero budget must return empty, got %q", got)
+	}
+}
