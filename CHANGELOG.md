@@ -4,6 +4,43 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-08-10
+
+Realtime conversation ingestion: the agent listens continuously, transcribes on-device by default,
+answers while you are still speaking, and sees through a camera on request. Every path is off by
+default, and the always-on microphone resolves to the least authority the system has with a ceiling
+it cannot raise, by construction rather than convention.
+
+### Added
+- Always-on listen loop with voice-activity detection and wake-phrase turn start; `[listen]`
+  configuration section, documented for operators in the wiki and `docs/configuration.md`.
+- Barge-in: a new utterance cancels the turn in flight, token-scoped so a stale caller cannot
+  cancel a turn that has since been replaced. Each interruption writes a `turn_interruptions`
+  record naming what committed before the cancel landed (migration 097).
+- Camera capture on request, consent-gated by default.
+- Per-turn framework-latency attribution, and a release gate that asserts on the latency this
+  framework is responsible for rather than on wall clock.
+
+### Fixed
+- `service_requests`, the only record that a customer paid, was deleted at 30 days by an
+  unattended sweep. Moved to the financial retention class with its own boundary guard.
+- Waited-on time (tool execution, operator approval) was billed to the framework in turn
+  diagnostics, and the latency verdict printed `model-bound` regardless of what it measured.
+- The mail poller pinned the background worker's WaitGroup, so every graceful shutdown burned the
+  full drain timeout and logged a data-loss warning that meant nothing.
+- Four directory-prune lists disagreed across four walkers; one shared set, two tiers. A project
+  file count over a large tree went from 23.7s to under a second.
+- Inspection-target shaping contradicted itself: two code paths told the model to ask the user
+  before inspecting anything while three told it to inspect first and never claim inability
+  without a failed tool call. One owner now; ambiguity instructs a search.
+- Recursive globs no longer descend into machine-generated trees.
+
+### Known gaps
+- `server.api_key` is accepted and NOT enforced; the daemon warns at boot. Enforcing it today would
+  lock the operator out of the dashboard, so the complete change ships in v1.7.1 (#450).
+- Turn diagnostics do not reconcile, so unrecorded work is indistinguishable from framework time
+  (#458, v1.7.1).
+
 ## [1.6.0] - 2026-07-21
 
 Complex, web-interactive workflow execution: a local-first agent that drives a real Chrome browser
