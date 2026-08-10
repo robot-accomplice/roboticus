@@ -112,19 +112,30 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 		stable = append(stable, "## Active Directives\n"+cfg.Directives+"\n")
 	}
 
-	// 4. Active skills
-	// Rust uses nested subsections: "### Skill N\n{instruction}\n".
+	// 4. Active skills, as a flat list of NAMES.
+	//
+	// This used to render "### Skill N\n{name}\n\n" per skill, mirroring the Rust nested-subsection
+	// form. That inverts the useful part: the H3 title is an ordinal identifying nothing, and the
+	// skill's own name is demoted into the body. Measured on turn 3c28a7a0's recorded prompt, 32
+	// skills whose bodies totalled 588 chars carried 471 chars of "### Skill N" scaffolding - 44% of
+	// the block spent on headers.
+	//
+	// The ordinal is unusable, not merely wasteful: nothing in the prompt, the tool surface, or the
+	// model's vocabulary refers to a skill as "Skill 17", so the number cannot be cited or matched.
+	// A name can. This is a deliberate divergence from the Rust rendering, which is why the parity
+	// note above it is gone rather than silently contradicted.
 	if len(cfg.Skills) > 0 {
-		skillBlock := "## Active Skills\n"
-		for i, name := range cfg.Skills {
-			desc := cfg.SkillDescriptions[name]
-			if desc != "" {
-				skillBlock += fmt.Sprintf("### Skill %d\n%s\n\n", i+1, desc)
+		var b strings.Builder
+		b.WriteString("## Active Skills\n")
+		for _, name := range cfg.Skills {
+			if desc := cfg.SkillDescriptions[name]; desc != "" {
+				fmt.Fprintf(&b, "- %s: %s\n", name, desc)
 			} else {
-				skillBlock += fmt.Sprintf("### Skill %d\n%s\n\n", i+1, name)
+				fmt.Fprintf(&b, "- %s\n", name)
 			}
 		}
-		stable = append(stable, skillBlock)
+		b.WriteString("\n")
+		stable = append(stable, b.String())
 	}
 
 	// 5. Behavioral contract (Rust parity: behavioral_contract_block).
