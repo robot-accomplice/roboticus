@@ -103,8 +103,24 @@ type executorAdapter struct {
 	identity agenttools.IdentityResolver
 }
 
+// plannedModel is the model this turn will actually be routed to, and it is what the context
+// window must be sized from. It used to be a.llmSvc.Primary(), which names the CONFIGURED primary
+// and says nothing about routing: on turn 3c28a7a0 (2026-08-10) all 73 pipeline attempts went to
+// deepseek-v4-flash (65k window) with zero fallbacks, while the budget was built for the bundled
+// 3B's 16,384 — so a 10,704-token preamble that should have been 22% of the budget was 87% of it,
+// and the turn was left 1,584 tokens for evidence it needed 7,990 for.
+//
+// Falls back to the configured primary when routing has nothing to say, which is exactly the old
+// behaviour, so an unrouted service is budgeted as before rather than at an unknown window.
+func plannedModel(ctx context.Context, svc *llm.Service) string {
+	if planned := svc.PlannedModel(ctx); planned != "" {
+		return planned
+	}
+	return svc.Primary()
+}
+
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
-// static model window wins; otherwise, when the primary is the bundled chat
+// static model window wins; otherwise, when the serving model is the bundled chat
 // sidecar (its window is the operator-configurable --ctx-size, absent from the
 // static table), clamp to that real ctx-size so heavy turns do not build requests
 // the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
@@ -166,7 +182,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
@@ -471,7 +487,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

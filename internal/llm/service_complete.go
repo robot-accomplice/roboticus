@@ -198,11 +198,7 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 
 	// Route: select model if not explicitly set.
 	if req.Model == "" {
-		picked := preferConfiguredPrimaryOverFloor(
-			ModelSpecForTarget(s.router.Select(req)),
-			s.primary,
-			func(p string) bool { _, ok := s.providers[p]; return ok },
-		)
+		picked := s.routeModelFor(req)
 		annotateRoutingDecision(ctx, s, req, targetFromModelSpec(picked))
 		req.Model = picked
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
@@ -211,6 +207,21 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 	if req.Model == "" && s.primary != "" {
 		req.Model = s.primary
 	}
+}
+
+// routeModelFor is the model-selection decision with no side effects: no routing annotation, no
+// selection record. resolveRequestModel adds those; PlannedModel deliberately does not, because
+// asking "what would this route to" must not look like a turn that routed.
+//
+// It exists so the two callers cannot drift. A second copy of this rule elsewhere would be the
+// same defect PlannedModel was added to fix: a consumer answering a routing question from
+// something other than the router.
+func (s *Service) routeModelFor(req *Request) string {
+	return preferConfiguredPrimaryOverFloor(
+		ModelSpecForTarget(s.router.Select(req)),
+		s.primary,
+		func(p string) bool { _, ok := s.providers[p]; return ok },
+	)
 }
 
 // filterAvoidedRoutes drops "provider/model" routes the caller excluded via req.AvoidRoutes
