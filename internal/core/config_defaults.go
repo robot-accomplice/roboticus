@@ -172,12 +172,12 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		RetirementSuccessThreshold:  0.7,        // Rust parity
 		RetirementMinDelegations:    10,         // Rust parity
 		GroundingJudgeEnabled:       true,
-		// 15s, not 6s: the judge is forgive-only and fail-closed, so a judge
-		// timeout converts a guard over-fire into a hard turn failure. Live
-		// soak fact (2026-06-10): two consecutive judge calls timed out at 6s
-		// while the same provider's main-turn calls measured 3-11s, so every
-		// adjudication the turn needed was lost to the deadline.
-		GroundingJudgeTimeoutMs: 15000,
+		// The judge's per-call budget is deliberately NOT a knob: it is the budget of
+		// the model the call lands on (pipeline.JudgeBudgetFromService ->
+		// llm.Service.ModelCallTimeout). A constant here failed three times -- raised
+		// 6s -> 15s in 2026-06-10, named an inference-storm driver in the 2026-06-26
+		// RCA, and 6074ms-vs-6000ms on the 2026-08-10 gate turn -- because the call's
+		// cost scales with the evidence it reads and a constant scales with nothing.
 	}
 }
 

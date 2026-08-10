@@ -373,10 +373,9 @@ func (b *daemonBuilder) phasePipeline() error {
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
-		DelegationDisabled:      !b.cfg.Agent.DelegationEnabled,
-		GroundingJudgeEnabled:   b.cfg.Agent.GroundingJudgeEnabled,
-		GroundingJudgeModel:     b.cfg.Agent.GroundingJudgeModel,
-		GroundingJudgeTimeoutMs: b.cfg.Agent.GroundingJudgeTimeoutMs,
+		DelegationDisabled:    !b.cfg.Agent.DelegationEnabled,
+		GroundingJudgeEnabled: b.cfg.Agent.GroundingJudgeEnabled,
+		GroundingJudgeModel:   b.cfg.Agent.GroundingJudgeModel,
 	})
 
 	bootStep(10, bootSteps, "Pipeline assembled")

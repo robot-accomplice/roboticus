@@ -274,10 +274,10 @@ type PipelineDeps struct {
 	// actually gates dispatch instead of only advertising a capability string.
 	DelegationDisabled bool
 
-	// Grounding judge configuration.
-	GroundingJudgeEnabled   bool
-	GroundingJudgeModel     string
-	GroundingJudgeTimeoutMs int
+	// Grounding judge configuration. There is no timeout here: an adjudication is
+	// budgeted like any other call to the model it lands on (JudgeBudgetFromService).
+	GroundingJudgeEnabled bool
+	GroundingJudgeModel   string
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string

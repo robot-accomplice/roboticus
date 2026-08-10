@@ -17,7 +17,7 @@ import (
 // does.
 type slowReloader struct {
 	entered  chan struct{}
-	hold     time.Duration
+	release  chan struct{}
 	finished atomic.Bool
 	seen     atomic.Bool
 }
@@ -34,10 +34,11 @@ func (s *slowReloader) ApplyConfig(context.Context, *Config, *Config) error {
 	case s.entered <- struct{}{}:
 	default:
 	}
-	// Deliberately ignores ctx. The point is work already committed to
-	// finishing -- a half-written config file cannot be un-written by a
-	// cancellation, it can only be waited for.
-	time.Sleep(s.hold)
+	// Blocks until the test releases it, and deliberately ignores ctx: the point
+	// is work already committed to finishing. A half-written config file cannot
+	// be un-written by a cancellation, only waited for. The test controls the
+	// release so the ordering is observed rather than timed.
+	<-s.release
 	s.finished.Store(true)
 	return nil
 }
@@ -66,7 +67,7 @@ func TestConfigWatcher_StopWaitsForAnInFlightReload(t *testing.T) {
 	w := NewConfigWatcher(cfgPath, events.NewHub())
 	w.PollInterval(10 * time.Millisecond)
 
-	reloader := &slowReloader{entered: make(chan struct{}, 1), hold: 500 * time.Millisecond}
+	reloader := &slowReloader{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	w.Register("slow", reloader)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -81,11 +82,33 @@ func TestConfigWatcher_StopWaitsForAnInFlightReload(t *testing.T) {
 		t.Fatal("the poll loop never started a reload; there is nothing to drain")
 	}
 
-	w.Stop()
+	stopped := make(chan struct{})
+	go func() {
+		w.Stop()
+		close(stopped)
+	}()
 
-	require.True(t, reloader.finished.Load(),
+	// The assertion is the WAIT: while the reload is held, Stop must not return.
+	// Cancelling alone would satisfy "no further applies eventually", so that is
+	// deliberately not what is measured.
+	require.Never(t, func() bool {
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	}, 300*time.Millisecond, 20*time.Millisecond,
 		"Stop returned while a reload was still in flight; an owner that can only signal, "+
 			"never wait, cannot tell a finished config revert from one still writing")
+
+	close(reloader.release)
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Stop never returned after the reload completed")
+	}
+	require.True(t, reloader.finished.Load(), "the drained reload did not complete")
 }
 
 // TestConfigWatcher_StopIsSafeUnstartedAndRepeatable keeps Stop callable from a

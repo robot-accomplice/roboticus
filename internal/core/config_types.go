@@ -165,12 +165,10 @@ type AgentConfig struct {
 	RetirementSuccessThreshold float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`
 	// RetirementMinDelegations is the min delegations before retirement eligibility (Rust parity, 10 default).
 	RetirementMinDelegations int `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`
-	// GroundingJudgeEnabled enables grounding-judge adjudication; gates grounding_judge_model/timeout below.
+	// GroundingJudgeEnabled enables grounding-judge adjudication; gates grounding_judge_model below.
 	GroundingJudgeEnabled bool `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
 	// GroundingJudgeModel is the model for the grounding judge (empty -> default route), with grounding_judge_enabled.
 	GroundingJudgeModel string `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
-	// GroundingJudgeTimeoutMs is the grounding-judge timeout in milliseconds, with grounding_judge_enabled.
-	GroundingJudgeTimeoutMs int `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
 	// HomeLocation is the agent's default physical location (e.g. "Zurich,
 	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
 	// language may carry an unbound placeholder ("current location") that a web

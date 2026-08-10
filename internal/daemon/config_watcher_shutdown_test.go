@@ -17,7 +17,7 @@ import (
 // It announces that it has started, holds, then records that it finished.
 type blockingReloader struct {
 	entered  chan struct{}
-	hold     time.Duration
+	release  chan struct{}
 	finished atomic.Bool
 	once     atomic.Bool
 }
@@ -34,10 +34,10 @@ func (b *blockingReloader) ApplyConfig(context.Context, *core.Config, *core.Conf
 	case b.entered <- struct{}{}:
 	default:
 	}
-	// Deliberately ignores ctx: the point is work that is ALREADY committed to
-	// finishing, exactly like a half-written config file. Cancellation cannot
-	// unmake it; only waiting can observe it.
-	time.Sleep(b.hold)
+	// Blocks until the test releases it, and deliberately ignores ctx: the point
+	// is work ALREADY committed to finishing, exactly like a half-written config
+	// file. Cancellation cannot unmake it; only waiting can observe it.
+	<-b.release
 	b.finished.Store(true)
 	return nil
 }
@@ -70,7 +70,7 @@ func TestStopBackgroundWork_DrainsTheConfigWatcher(t *testing.T) {
 
 	watcher := core.NewConfigWatcher(cfgPath, events.NewHub())
 	watcher.PollInterval(10 * time.Millisecond)
-	reloader := &blockingReloader{entered: make(chan struct{}, 1), hold: 500 * time.Millisecond}
+	reloader := &blockingReloader{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	watcher.Register("blocking", reloader)
 
 	runtimeCtx, runtimeCancel := context.WithCancel(context.Background())
@@ -89,12 +89,30 @@ func TestStopBackgroundWork_DrainsTheConfigWatcher(t *testing.T) {
 		t.Fatal("config watcher never started a reload; there is nothing to drain")
 	}
 
-	d.stopBackgroundWork()
+	drained := make(chan struct{})
+	go func() {
+		d.stopBackgroundWork()
+		close(drained)
+	}()
 
-	if !reloader.finished.Load() {
-		t.Error("stopBackgroundWork returned while a config reload was still in flight: " +
+	// The assertion is the WAIT. Cancelling the runtime context alone would let
+	// this return immediately, which is exactly the defect.
+	select {
+	case <-drained:
+		t.Fatal("stopBackgroundWork returned while a config reload was still in flight: " +
 			"cancelling the runtime context does not wait for the apply, so the daemon can " +
 			"exit part-way through the file-level revert and leave the operator's config " +
 			"half-written while reporting a clean shutdown")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	close(reloader.release)
+	select {
+	case <-drained:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stopBackgroundWork never returned after the reload completed")
+	}
+	if !reloader.finished.Load() {
+		t.Error("the drained reload did not complete")
 	}
 }
