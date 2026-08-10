@@ -48,12 +48,20 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
 	}
-	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.inferenceRouteIsLocal(ctx) {
+	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.executedRouteIsSlowLocal(dr) {
 		// Slow local route: a verifier re-run re-runs the model on a single-slot
 		// CPU-bound host, serializing behind one slot and compounding the F28 wedge.
 		// Deliver the shaped answer and record the finding as RCA evidence instead of
 		// re-running — all-in-on-shaping (the verifier concern is logged, not silently
 		// dropped, at line 50 below).
+		//
+		// Keyed on the EXECUTED route, never the configured primary. Asking
+		// inferenceRouteIsLocal(ctx) answers "is the configured primary local", which is a
+		// different question: the router routinely selects a cloud model while the primary
+		// stays local (turn 054fe3b7, 3/3 attempts on deepseek at 1673ms, 0 fallback events,
+		// primary bundled-llama.cpp/Qwen2.5-3B). That turn suppressed a CORRECT verifier
+		// finding (subgoal_coverage: "covers 1/2 requested parts") on a wedge rationale that
+		// could not apply, and delivered fabricated tool-call prose as the final answer.
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "slow local route: verifier re-run would re-run the model on a single-slot CPU-bound host (F28 wedge); delivered the shaped answer and recorded the finding",

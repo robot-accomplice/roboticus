@@ -390,3 +390,27 @@ func withGuardDecisionInputs(details map[string]any, session *Session, gc *Guard
 	}
 	return details
 }
+
+// executedRouteIsSlowLocal reports whether the model this turn ACTUALLY ran on is a slow local
+// route — the only basis on which a wedge-avoidance suppression may fire.
+//
+// WHY NOT inferenceRouteIsLocal. That answers "is the CONFIGURED primary local", which is a
+// different question and routinely a different answer: the router selects per turn, so a local
+// primary with a cloud-ranked chain executes on cloud while the config still says local. Turn
+// 054fe3b7 did exactly that (3/3 attempts deepseek, 1673ms, zero fallback events, primary
+// bundled-llama.cpp/Qwen2.5-3B) and had a correct verifier finding suppressed on a
+// single-slot-CPU-host rationale that could not apply to it.
+//
+// FAILS CLOSED. When the executed model is not yet recorded there is no basis to claim a slow
+// local route, so this returns false and the verifier retry proceeds. Suppression is the risky
+// direction — it delivers an answer the verifier rejected — so the unknown case must not take it.
+func (p *Pipeline) executedRouteIsSlowLocal(dr *TurnDiagnosticsRecorder) bool {
+	if dr == nil || p.llmSvc == nil {
+		return false
+	}
+	model := strings.TrimSpace(dr.SummarySnapshot().FinalModel)
+	if model == "" {
+		return false
+	}
+	return p.llmSvc.RouteIsLocal(model)
+}
