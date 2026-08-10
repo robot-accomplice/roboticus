@@ -35,7 +35,9 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 	// Fallback: if no structured tool calls found but content contains
 	// tool-call markers, parse them from text (Rust: parse_tool_calls).
 	if len(resp.ToolCalls) == 0 && containsTextToolCallMarker(resp.Content) {
-		resp.ToolCalls = ParseToolCallsFromText(resp.Content)
+		var shapes []string
+		resp.ToolCalls, shapes = ParseToolCallsFromTextWithShapes(resp.Content)
+		resp.ToolCallRecoveryShapes = shapes
 		if len(resp.ToolCalls) > 0 {
 			resp.Content = StripToolCallsFromText(resp.Content)
 			// RCA instrumentation (Rule 14): the text-fallback path is a lower-trust
@@ -47,6 +49,7 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 			}
 			log.Info().
 				Strs("recovered_tools", names).
+				Strs("recovery_shapes", shapes).
 				Int("count", len(resp.ToolCalls)).
 				Str("category", "tool_call_recovery").
 				Msg("recovered inline tool call(s) from assistant text (native channel empty)")

@@ -45,27 +45,51 @@ func containsTextToolCallMarker(content string) bool {
 // Called after the format-specific unmarshaller when ToolCalls is empty but
 // content contains tool call markers.
 func ParseToolCallsFromText(content string) []ToolCall {
+	calls, _ := ParseToolCallsFromTextWithShapes(content)
+	return calls
+}
+
+// ParseToolCallsFromTextWithShapes is ParseToolCallsFromText plus the NAME of each matcher that
+// produced calls.
+//
+// The shape is the part an operator decision turns on and the part nothing recorded. The system
+// prompt teaches exactly one of these shapes ({"tool_call": ...}) on every turn, in the cacheable
+// prefix, and the recovery log says only THAT a recovery happened, never WHICH matcher fired. So
+// "is that instruction load-bearing, or is every real recovery an XML or bare-tag shape the prompt
+// never mentions?" was unanswerable from recorded state - and a mechanism you cannot attribute is
+// one you cannot safely delete.
+func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 	var calls []ToolCall
-	calls = append(calls, parseDSMLToolCallsFromText(content)...)
+	var shapes []string
+	record := func(shape string, found []ToolCall) {
+		if len(found) == 0 {
+			return
+		}
+		calls = append(calls, found...)
+		shapes = append(shapes, shape)
+	}
+
+	record("dsml", parseDSMLToolCallsFromText(content))
 	// Provenance gate: recover the common inline XML/Anthropic formats only from
 	// content that is neither quoted (fenced/blockquoted) nor attributed (introduced
 	// by a quoting cue) — both are the model DISPLAYING tool syntax, not invoking it.
 	unquoted := redactAttributedCalls(redactQuotedRegions(content))
-	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke")...)
-	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall")...)
-	calls = append(calls, parseBareTagToolCalls(unquoted)...)
-	calls = append(calls, parseToolCallsArrayEnvelope(content)...)
-	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
-	calls = append(calls, parseMarkedJSONToolCalls(content, `"functionCall"`)...)
+	record("xml_invoke", parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke"))
+	record("xml_toolcall", parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall"))
+	record("bare_tag", parseBareTagToolCalls(unquoted))
+	record("tool_calls_array", parseToolCallsArrayEnvelope(content))
+	// The one shape the system prompt documents.
+	record("json_tool_call", parseMarkedJSONToolCalls(content, `"tool_call"`))
+	record("json_function_call", parseMarkedJSONToolCalls(content, `"functionCall"`))
 
 	// Fallback: single tool call from end of response (Rust: parse_tool_call).
 	if len(calls) == 0 {
 		if tc, ok := parseToolCallFromEnd(content); ok {
-			calls = append(calls, tc)
+			record("trailing_object", []ToolCall{tc})
 		}
 	}
 
-	return calls
+	return calls, shapes
 }
 
 type toolCallTextSpan struct {

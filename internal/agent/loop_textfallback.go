@@ -472,3 +472,25 @@ func balancedJSONObjectEnd(content string) (int, bool) {
 	}
 	return 0, false
 }
+
+// recordTextRecoveredToolCalls records that the model expressed a tool call as TEXT rather than
+// using the structured tool channel, and WHICH text shape matched.
+//
+// The recovery itself was already instrumented, but only to a log line, and the log never said
+// which shape fired. That gap is why "does the documented {"tool_call": ...} instruction in the
+// stable prefix earn its place, or is every real recovery an XML/bare-tag shape the prompt never
+// teaches?" could not be answered from recorded state: 12 recoveries sit in the production log
+// (27 Jun - 9 Jul 2026) with no shape attached. Recorded here because this is where an observer
+// exists; the fact rides on the Response from unmarshalResponse, which has no context of its own.
+func (l *Loop) recordTextRecoveredToolCalls(ctx context.Context, resp *llm.Response) {
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil && resp != nil && len(resp.ToolCallRecoveryShapes) > 0 {
+		obs.RecordEvent("tool_call_recovered_from_text", "warning",
+			"tool call(s) recovered from assistant text; the native tool channel was empty",
+			"The model expressed a tool call as text instead of using the structured tool channel. The framework recovered it so the turn could still act, and recorded which text shape it matched so the prompt guidance for that shape can be judged on evidence.",
+			map[string]any{
+				"shapes": resp.ToolCallRecoveryShapes,
+				"count":  len(resp.ToolCalls),
+			})
+	}
+
+}

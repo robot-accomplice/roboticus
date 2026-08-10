@@ -270,8 +270,19 @@ type Response struct {
 	Content          string     `json:"content"`
 	ReasoningContent string     `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason     string     `json:"finish_reason"`
-	Usage            Usage      `json:"usage"`
+	// ToolCallRecoveryShapes names the text matcher(s) that recovered ToolCalls from assistant
+	// TEXT when the native tool channel came back empty; empty when the model used the native
+	// channel properly.
+	//
+	// It rides on the Response because the recovery happens in unmarshalResponse, which has no
+	// context and so cannot reach the inference observer. The fact therefore travels to a layer
+	// that can record it, instead of being logged and lost: the recovery WAS instrumented, but only
+	// to a log line, so "does the documented {\"tool_call\"} format earn its place in the prompt?"
+	// could not be answered from recorded state at all. 12 recoveries sit in the production log
+	// with no shape attached, which is why this exists.
+	ToolCallRecoveryShapes []string `json:"tool_call_recovery_shapes,omitempty"`
+	FinishReason           string   `json:"finish_reason"`
+	Usage                  Usage    `json:"usage"`
 	// DecodeTokensPerSec is the model's real GENERATION rate, as reported by the runtime that
 	// produced the tokens. Zero when the provider does not report it.
 	//
