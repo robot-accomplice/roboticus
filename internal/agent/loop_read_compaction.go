@@ -118,7 +118,7 @@ func compactSupersededReadPages(session *Session, keepText bool) int {
 		if out[i].Role != "tool" || out[i].Name != readPageToolName {
 			continue
 		}
-		compacted, ok := stripReadPageElements(out[i].Content, keepText)
+		compacted, ok := stripReadPageElements(readPageStructuredPayload(out[i]), keepText)
 		if !ok {
 			continue
 		}
@@ -129,6 +129,25 @@ func compactSupersededReadPages(session *Session, keepText bool) int {
 		session.SetMessages(out)
 	}
 	return compactedCount
+}
+
+// readPageStructuredPayload returns the STRUCTURED read_page payload for a stored tool message.
+//
+// The content is not it. The live path (scrubBrowserDataAsPage, browser_native.go) runs the read
+// through browser.ShapeReadPageForModel and stores salience-SHAPED TEXT as the output, keeping the
+// redacted JSON in Metadata — its own comment says so: "Metadata keeps the full, valid, redacted
+// JSON for machine consumers." This compaction is a machine consumer, and it was reading the
+// rendered text instead, so its json.Unmarshal failed and it silently compacted nothing.
+//
+// Metadata is preferred and content is the fallback, which keeps payloads stored as raw JSON (the
+// non-shaping tools, and every existing test) working unchanged. Deliberately NOT a text parse of
+// the shaped form: recovering structure the framework already holds by re-parsing its own rendered
+// output is the anti-pattern that produced this bug.
+func readPageStructuredPayload(msg llm.Message) string {
+	if len(msg.Metadata) > 0 && json.Valid(msg.Metadata) {
+		return string(msg.Metadata)
+	}
+	return msg.Content
 }
 
 // stripReadPageElements rewrites one read_page payload without its element set, preserving url,
