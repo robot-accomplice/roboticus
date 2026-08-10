@@ -902,6 +902,28 @@
       }
     },
     {
+      "id": "access-decisions-one-owner-fail-closed",
+      "title": "One place decides access, given enough context, and it fails closed without it",
+      "summary": "Logic that decides whether something is permitted has exactly ONE public entry point. It may be decomposed internally into as many private functions as clarity wants, but callers have a single door. Callers pass the context needed to decide rather than re-implementing the decision, and when the context supplied is insufficient to decide, the answer is deny.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 15,
+      "source": "maintainer",
+      "rationale": "Every access defect this project has shipped has the same shape: the decision was expressed in more than one place, the copies disagreed, and the caller with the widest blast radius held the weakest copy. path_protection is keyed on argument names the write sinks do not exclusively use, so a write addressed by an alias skips the credential-file guard and writes no audit row (#451). Five allowed-path config keys exist and only one binds; security.filesystem.tool_allowed_paths is read solely by reporting, so granting a path there silently does nothing (#461). server.api_key was documented, validated and never handed to the middleware (#450). The remedy is not tidier duplication: it is one decision function, parameterised by context, that denies when it was not given enough to decide. Silent permit on missing context is how an incomplete call site becomes an open door. The constraint is on the SURFACE, not on internal structure: private helpers are encouraged, a second exported way in is not, because a second door is how the copies start disagreeing. This makes the rule mechanically checkable -- count the exported symbols that answer the question and assert there is one.",
+      "appliesTo": [
+        "filesystem sandbox",
+        "tool policy engine",
+        "authority resolution",
+        "config access keys",
+        "browser actuation",
+        "wallet and financial actions"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "authority-config-central-policy",
       "title": "Authority changes require central policy",
       "summary": "Agency, autonomy, scopes, action classes, cadence, concurrency, notification visibility, and cloud token budgets are authority-bearing settings and must pass through central confirmation, warning, audit, and policy enforcement.",

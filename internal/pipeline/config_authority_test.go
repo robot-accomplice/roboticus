@@ -95,7 +95,7 @@ func TestResolveSecurityClaim_DefaultPreservesBehavior(t *testing.T) {
 // honors config api_authority too.
 func TestResolveSecurityClaim_APIAuthorityFromConfig(t *testing.T) {
 	sec := core.DefaultClaimSecurityConfig()
-	sec.APIAuthority = core.AuthorityPeer // default is Operator
+	sec.APIAuthority = core.AuthorityPeer // matches the shipped default since v1.7.0
 	got := ResolveSecurityClaim(AuthorityAPIKey, nil, sec)
 	if got.Authority != core.AuthorityPeer {
 		t.Fatalf("config api_authority=Peer should govern API claim; got %v", got.Authority)

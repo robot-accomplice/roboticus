@@ -300,7 +300,17 @@ func defaultSecurityConfig() SecurityConfig {
 	return SecurityConfig{
 		AllowlistAuthority: "Peer",
 		TrustedAuthority:   "Operator",
-		APIAuthority:       "Operator",
+		// The HTTP API is the least-authenticated surface the product exposes: it cannot be
+		// authenticated at all today (#450), it admits any loopback caller, and it is reachable
+		// by anything on the network whenever server.bind is widened. Shipping it at Operator
+		// gave the weakest surface the strongest authority, so a package postinstall script or a
+		// compromised local process reached bash, config_set and wallet spend with no credential
+		// and no approval. Peer keeps read and reasoning work intact while dangerous tools
+		// require a surface that actually establishes who is asking -- the CLI, TUI and the
+		// dashboard's control channel all resolve through AuthorityControlSurface and are
+		// unaffected. An operator who wants the old behavior sets security.api_authority
+		// explicitly; the default no longer decides it for them.
+		APIAuthority: "Peer",
 		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,

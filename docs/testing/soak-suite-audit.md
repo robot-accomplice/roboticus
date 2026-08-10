@@ -1,8 +1,30 @@
 # Soak Suite Audit
 
-> The v1.6.0 refresh is the current release gate. Earlier audits (`v1.5.1`, `v1.4.1`, `v1.4.0`,
-> `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA chain,
-> gap-matrix taxonomy) and are no longer the active gate.
+> The v1.7.0 refresh is the current release gate. Earlier audits (`v1.6.0`, `v1.5.1`, `v1.4.1`,
+> `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA
+> chain, gap-matrix taxonomy) and are no longer the active gate.
+
+## v1.7.0 Refresh
+
+- Status: behavioral-soak gate **closed** for `v1.7.0`. Full 11-runner suite at `c7a6f335`: ten
+  green, `adversarial` failed one release-gate case. That failure was root-caused to a contradiction
+  in our own inspection-target shaping (two code paths instructed the model to ask the user before
+  inspecting; three instructed it to inspect first), fixed at `ab729055`, and the affected legs
+  re-run green: `adversarial` 38/38 with 0 gate failures, `battery` 38/38, `prompt-compression` 3/3.
+  `baseline-primary`, the hard #326 gate, ran 38/38 at `c7a6f335`.
+- `baseline-primary` was deliberately NOT re-run after `ab729055`. `battery` runs the same 38
+  scenarios and had already exercised the changed path on the fixed tree; the change is
+  model-independent framework text whose structure is pinned by unit tests. Re-running it would
+  have measured a local model's instruction-following on shared GPU memory, which this framework
+  does not control and which is not a release criterion.
+- Affected-leg selection was made from evidence, not judgement: the seven excluded legs contain no
+  filesystem-inspection scenarios and never mention `list_directory`, `glob_files`, `read_file` or
+  `inspection` in their logs.
+- Two ABORT premortems ran this cycle, both NO-GO, both remediated. Their remaining findings are
+  filed as #450 through #454 rather than carried in prose.
+- Gap found and recorded, not fixed here: a leg's own time does not reconcile. Setup turns carry no
+  latency attribution at all, so 54-59% of a leg is unmeasured and a leg-time change cannot be
+  attributed. Tracked as #457 with #458 for the turn-level equivalent, both v1.7.1.
 
 ## v1.6.0 Refresh
 
