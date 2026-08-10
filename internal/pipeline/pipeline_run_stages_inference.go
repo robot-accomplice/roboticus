@@ -78,6 +78,12 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// never leaks onto a later cloud turn in the same session.
 	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx, pc.session.SelectedToolDefs()))
 
+	// Whether skills can be dispatched at all on this surface, so the prompt advertises only what
+	// this surface can do. SkillFirstEnabled is the one fact; the prompt used to derive its own
+	// answer from the skill inventory and reach the opposite conclusion on every surface except
+	// PresetChannel. Set every turn, like the flag above, so a preset's answer never leaks across.
+	pc.session.SetSkillsDispatchable(pc.cfg.SkillFirstEnabled)
+
 	// Annotate context budget allocation so the dashboard shows where tokens go.
 	{
 		budget := pc.policy.ContextBudget

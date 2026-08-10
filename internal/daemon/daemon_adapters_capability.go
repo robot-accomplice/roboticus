@@ -256,3 +256,22 @@ func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) b
 	}
 	return false
 }
+
+// skillNamesForPrompt returns the skill names the prompt may advertise for THIS turn.
+//
+// It is the ONE rule deciding that, because the answer has two consumers - the "## Active Skills"
+// block and the capability snapshot's "Active skills (N)" line - populated at two sites, and a
+// rule copied to both is how they drift apart.
+//
+// The prompt used to list every skill in the inventory unconditionally. SkillFirstEnabled is true
+// for PresetChannel alone, so on the dashboard, API, CLI, TUI, voice, streaming and cron surfaces
+// no skill could ever be dispatched or its body injected: skill_steering_injected has ZERO rows in
+// recorded production history. Advertising 32 "active" skills a surface cannot apply makes the
+// agent wrong about its own capabilities, and it pays for the claim in the cacheable prefix on
+// every turn.
+func skillNamesForPrompt(sess *session.Session, names func() []string) []string {
+	if names == nil || sess == nil || !sess.SkillsDispatchable() {
+		return nil
+	}
+	return names()
+}

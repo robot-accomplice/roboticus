@@ -97,6 +97,7 @@ type Session struct {
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
 	slowLocalRoute     bool
+	skillsDispatchable bool
 	pendingAction      *PendingActionArtifact
 
 	// readOnlyToolSurface confines this turn to read-only tools. Set for
@@ -453,3 +454,18 @@ func (s *Session) DowngradeAuthority(ceiling core.AuthorityLevel) bool {
 	}
 	return true
 }
+
+// SetSkillsDispatchable records whether skill-first dispatch can run for this turn, so the prompt
+// advertises only what this surface can actually do.
+//
+// Pipeline-owned and carried on the session, the same shape as SetSlowLocalRoute and
+// SetSkillGuidance. It exists because the prompt and the pipeline disagreed: the prompt listed
+// every skill in the inventory under "## Active Skills" on every surface, while SkillFirstEnabled
+// is true for PresetChannel alone, so on the dashboard, API, CLI, TUI, voice, streaming and cron
+// surfaces nothing could ever dispatch a skill or inject its body. skill_steering_injected has
+// ZERO rows in recorded production history. An agent told it has 32 active skills it cannot apply
+// is wrong about itself, which is the one thing it must never be.
+func (s *Session) SetSkillsDispatchable(v bool) { s.skillsDispatchable = v }
+
+// SkillsDispatchable reports whether skill-first dispatch can run for this turn.
+func (s *Session) SkillsDispatchable() bool { return s.skillsDispatchable }

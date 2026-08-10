@@ -173,9 +173,7 @@ func sessionBoundaryKey(sess *session.Session) ([]byte, error) {
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
-	if a.skillNames != nil {
-		promptCfg.Skills = a.skillNames()
-	}
+	promptCfg.Skills = skillNamesForPrompt(sess, a.skillNames)
 	key, err := a.boundaryKeys.keyFor(sess)
 	if err != nil {
 		return "", 0, err

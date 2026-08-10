@@ -48,9 +48,7 @@ func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.
 		cfg.ToolNames = a.tools.Names()
 		cfg.ToolDescs = a.tools.NamesWithDescriptions()
 	}
-	if a.skillNames != nil {
-		cfg.Skills = a.skillNames()
-	}
+	cfg.Skills = skillNamesForPrompt(sess, a.skillNames)
 	return buildCapabilitySummary(ctx, a.store, cfg, nil, query)
 }
 
