@@ -107,7 +107,7 @@ type executorAdapter struct {
 // window must be sized from. It used to be a.llmSvc.Primary(), which names the CONFIGURED primary
 // and says nothing about routing: on turn 3c28a7a0 (2026-08-10) all 73 pipeline attempts went to
 // deepseek-v4-flash (65k window) with zero fallbacks, while the budget was built for the bundled
-// 3B's 16,384 — so a 10,704-token preamble that should have been 22% of the budget was 87% of it,
+// 3B's 16,384 - so a 10,704-token preamble that should have been 22% of the budget was 87% of it,
 // and the turn was left 1,584 tokens for evidence it needed 7,990 for.
 //
 // Falls back to the configured primary when routing has nothing to say, which is exactly the old

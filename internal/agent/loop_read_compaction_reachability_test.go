@@ -18,7 +18,7 @@ import (
 //
 // WHY IT COULD NOT RUN. The compaction hook lives in addToolResultAndRecord, behind
 // `toolName == readPageToolName && !isError`. Every caller of addToolResultAndRecord is a failure
-// path — out-of-surface, blocked-readonly, denied, invalid-arguments, unknown-tool — and passes
+// path - out-of-surface, blocked-readonly, denied, invalid-arguments, unknown-tool - and passes
 // isError=true. A SUCCESSFUL tool result is stored by recordToolSuccess (loop_act.go:146), which
 // had no hook at all. So the `!isError` branch sat inside a function that success never reaches:
 // reachable-looking code, unsatisfiable condition, silent for the life of the feature.
@@ -71,7 +71,7 @@ func shapedReadOutput(url string, elements int) string {
 // compactSupersededReadPages recovers url/title by json.Unmarshal-ing the message CONTENT into
 // {result:{value:{url,title,text,elements}}}. The live path never stores that. scrubBrowserDataAsPage
 // returns salience-SHAPED TEXT as the output and keeps the redacted JSON in METADATA, so the
-// unmarshal fails and stripReadPageElements returns ok=false — a silent skip. Even reachable, the
+// unmarshal fails and stripReadPageElements returns ok=false - a silent skip. Even reachable, the
 // compaction would still have compacted nothing.
 //
 // The fix must read the structured fact from the typed metadata the framework already carries,

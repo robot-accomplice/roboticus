@@ -118,8 +118,8 @@ func TestDraftGoals_UnevidencedNonAnswersAreRouted(t *testing.T) {
 // GOAL 4, the over-fire guard: a SUBSTANTIVE answer backed by real work is trusted, and is never
 // re-routed through the weak constrained decoder (the v1.3.9 regression).
 //
-// The guard is the judge being properly INFORMED — it is handed this turn's tool output, so it
-// affirms a report of that work — plus evidence standing in wherever no verdict exists. It is no
+// The guard is the judge being properly INFORMED - it is handed this turn's tool output, so it
+// affirms a report of that work - plus evidence standing in wherever no verdict exists. It is no
 // longer "evidence outranks the judge". That override was removed after turn 8a121094: because it
 // returned before the judge was reached, ANY turn that had run a tool became un-routable, which
 // is every turn the router exists to rescue. See draftSupportBasis.

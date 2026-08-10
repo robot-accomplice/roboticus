@@ -41,7 +41,7 @@ func fatToolDef(name string, tokens int) llm.ToolDef {
 // line 224 against sysTokCount + memTokCount, but the dynamic grounding tail is added to
 // sysTokCount afterwards (line 251) and the trailing overlay is resolved after that (line 254).
 // The tool budget therefore reserves budget/toolPreambleReserveDivisor for "the catalog PLUS a
-// minimum conversation/overlay floor" while being blind to two components that then spend it —
+// minimum conversation/overlay floor" while being blind to two components that then spend it -
 // and the overlay's own cap is budget/2 PER NOTE, twice the entire reserve it is supposed to fit
 // inside. Each cap is individually defensible; together they leave nothing.
 func TestPreambleCeiling_ConversationFloorSurvivesGroundingAndOverlay(t *testing.T) {

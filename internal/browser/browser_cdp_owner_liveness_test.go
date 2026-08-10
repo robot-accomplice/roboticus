@@ -35,7 +35,7 @@ func TestOwnerLivenessHelper(t *testing.T) {
 // process is genuinely executing.
 //
 // WHY THE HANDSHAKE IS LOAD-BEARING, and what it uncovered. These tests assert on a LIVE process
-// whose command line names a profile, so "the helper is running" is their entire premise — and
+// whose command line names a profile, so "the helper is running" is their entire premise - and
 // nothing verified it. It was false. The Chrome-shaped argument was passed without a "--"
 // terminator, so the test binary's flag parser rejected it and the child exited immediately; the
 // parent reaps only in t.Cleanup, so what every assertion then interrogated was a ZOMBIE that
@@ -44,7 +44,7 @@ func TestOwnerLivenessHelper(t *testing.T) {
 // That also explains the intermittency this was found through (one failure under `go test ./...`,
 // none running the package alone): whether a zombie's argv is still readable is a scheduling and
 // reaping question, not a property of the code under test. And it made the PID-reuse case pass for
-// entirely the wrong reason, since an unreadable argv also "does not name this profile" — that
+// entirely the wrong reason, since an unreadable argv also "does not name this profile" - that
 // test would have kept passing if the corroboration it guards were deleted outright.
 //
 // Waiting for the marker is a deterministic handshake rather than a timed guess: it adds no

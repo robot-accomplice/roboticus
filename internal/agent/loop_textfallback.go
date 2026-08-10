@@ -116,7 +116,7 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 //   - The over-fire protection is the judge answering WITH this turn's tool output in hand, not a
 //     turn classification and no longer an evidence fast path around the judge. That fast path
 //     returned "supported" on any turn that had run a tool, which disabled this router for the
-//     whole remainder of every executing turn — see draftSupportBasis for turn 8a121094. A judge
+//     whole remainder of every executing turn - see draftSupportBasis for turn 8a121094. A judge
 //     misfire still cannot re-open the v1.3.9 regression, because the router's own DIRECT_ANSWER
 //     decision keeps the model's draft when no tool is warranted.
 func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) bool {

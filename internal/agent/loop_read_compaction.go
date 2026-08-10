@@ -30,31 +30,11 @@ const largeContextWindowKeepsSupersededText = 100_000
 // the live element list, what it accumulated was stale narrative stacked in front of that list.
 const supersededReadNote = "[superseded: a newer browser_read_page replaced this page. Its element refs were invalidated and can no longer be actuated, and its text is no longer current. Read the page again if you need its content.]"
 
-// compactSupersededReadPages collapses every browser_read_page result EXCEPT the most recent one down
-// to a url+title breadcrumb, dropping both its dead refs and its stale text.
-//
-// WHY: a read_page result is dominated by its elements, not its text. Measured on example-target.test: the search
-// page is 16,862 bytes of which 14,296 (85%) is 127 element records, each carrying an absolute href;
-// the listing detail page is 16,523 bytes with 9,637 (58%) in elements. At ~4.2k tokens per read, a
-// dozen reads is ~50k tokens -- which is how a 12-turn run blew a 32k context and ended the functional-gate gate
-// mid-workflow with "context capacity exceeded".
-//
-// Dropping OLD elements cannot cost the agent anything: refs are per-page and a newer read re-stamps
-// every data-rbt-ref, so a previous page's refs are ALREADY unusable. Keeping them spends ~4k tokens
-// per stale read to carry vocabulary the agent is forbidden to use.
-//
-// The stale TEXT goes with them. It was previously kept, but it is a page the agent has already read
-// and can re-read, and on a prose-heavy read it is the bulk: dropping only the elements there could
-// even make the message LONGER (measured: 9,126 -> 9,289 chars, because the note outweighed the few
-// refs reclaimed). What the agent acts on is the live element list; carrying superseded narrative in
-// front of it is the cost with none of the use.
-//
-// The live read -- the only actionable one -- is left completely untouched, elements included.
 // reclaimSupersededReads is the ONE place a stored tool result triggers read_page compaction, and
 // it is called from every path that stores one.
 //
 // It is a method rather than an inline block because the inline block was unreachable. The hook
-// lived only in addToolResultAndRecord, behind `!isError` — and every caller of that function is a
+// lived only in addToolResultAndRecord, behind `!isError` - and every caller of that function is a
 // failure path (out-of-surface, blocked, denied, invalid-arguments, unknown-tool) passing
 // isError=true. Successful results are stored by recordToolSuccess, which had no hook. The result:
 // `superseded_read_pages_compacted` has ZERO rows in the production database across all recorded
@@ -94,6 +74,26 @@ func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, too
 	}
 }
 
+// compactSupersededReadPages collapses every browser_read_page result EXCEPT the most recent one down
+// to a url+title breadcrumb, dropping both its dead refs and its stale text.
+//
+// WHY: a read_page result is dominated by its elements, not its text. Measured on example-target.test: the search
+// page is 16,862 bytes of which 14,296 (85%) is 127 element records, each carrying an absolute href;
+// the listing detail page is 16,523 bytes with 9,637 (58%) in elements. At ~4.2k tokens per read, a
+// dozen reads is ~50k tokens -- which is how a 12-turn run blew a 32k context and ended the functional-gate gate
+// mid-workflow with "context capacity exceeded".
+//
+// Dropping OLD elements cannot cost the agent anything: refs are per-page and a newer read re-stamps
+// every data-rbt-ref, so a previous page's refs are ALREADY unusable. Keeping them spends ~4k tokens
+// per stale read to carry vocabulary the agent is forbidden to use.
+//
+// The stale TEXT goes with them. It was previously kept, but it is a page the agent has already read
+// and can re-read, and on a prose-heavy read it is the bulk: dropping only the elements there could
+// even make the message LONGER (measured: 9,126 -> 9,289 chars, because the note outweighed the few
+// refs reclaimed). What the agent acts on is the live element list; carrying superseded narrative in
+// front of it is the cost with none of the use.
+//
+// The live read -- the only actionable one -- is left completely untouched, elements included.
 // compactSupersededReadPages returns the number of superseded reads it compacted, so the caller can
 // record the context mutation (dropping page text the agent read is a mid-turn state change an RCA
 // must be able to see, not a silent SetMessages).
@@ -135,7 +135,7 @@ func compactSupersededReadPages(session *Session, keepText bool) int {
 //
 // The content is not it. The live path (scrubBrowserDataAsPage, browser_native.go) runs the read
 // through browser.ShapeReadPageForModel and stores salience-SHAPED TEXT as the output, keeping the
-// redacted JSON in Metadata — its own comment says so: "Metadata keeps the full, valid, redacted
+// redacted JSON in Metadata - its own comment says so: "Metadata keeps the full, valid, redacted
 // JSON for machine consumers." This compaction is a machine consumer, and it was reading the
 // rendered text instead, so its json.Unmarshal failed and it silently compacted nothing.
 //

@@ -48,7 +48,7 @@ type DraftAnswerJudge interface {
 //
 //  1. Judge available => ASK, and abide by the verdict. The judge receives this turn's successful
 //     tool outputs as evidence, so "the form is submitted, confirmation A-4471" is affirmed on its
-//     meaning, WITH the work in hand — the over-fire guard is the judge being properly informed,
+//     meaning, WITH the work in hand - the over-fire guard is the judge being properly informed,
 //     not a bypass around it.
 //  2. No verdict (judge undecided or none wired) => fall back to evidence. Work happened and
 //     nothing can say whether the draft reports it, so the draft is trusted rather than re-routed.

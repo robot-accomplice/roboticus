@@ -14,13 +14,13 @@ import (
 // st.remaining deducted st.toolTokCount for the same schemas again.
 //
 // Each subtraction was defensible alone. The pre-reserve exists because schemas ride on the
-// request's Tools field rather than in messages, so a message-token count is blind to them — an
+// request's Tools field rather than in messages, so a message-token count is blind to them - an
 // uncounted 16,700-token request was once rejected outright by the provider. The later deduction
 // exists because remaining governs how much history fits.
 //
 // WHY IT SURVIVED: the two disagree about WHEN tools exist. Hydration happens between them. On the
 // daemon path cb.toolDefs is still empty at the pre-reserve, so the reserve is 0 and the charge
-// lands exactly once — correct by accident. When tools are set before the build (streaming,
+// lands exactly once - correct by accident. When tools are set before the build (streaming,
 // benchmarks, every test that calls SetTools), both fire: measured at budget 12288 -> 8062 with
 // remaining going NEGATIVE at -1948, i.e. history selection running against a budget already
 // overspent before one message was considered.

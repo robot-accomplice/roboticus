@@ -122,7 +122,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay []string) *buildState {
 	// The input budget, whole. Tool schemas are NOT pre-deducted here: they are charged once, from
 	// st.toolTokCount, which is measured after hydration AND after eviction and therefore describes
-	// what actually ships. Pre-deducting as well charged them twice — see toolSchemaTokens.
+	// what actually ships. Pre-deducting as well charged them twice - see toolSchemaTokens.
 	st := &buildState{budget: cb.config.effectiveBudget()}
 
 	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
@@ -224,7 +224,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// request's separate Tools field and are serialized into the prompt by the provider, so they
 	// were invisible to the budget by construction. A MEMORY_RECALL turn against a 16,384-token
 	// sidecar budgeted 12,288 for messages, added the schema JSON on top, and the provider rejected
-	// the assembled 16,700-token request outright — no amount of trimming HISTORY could have
+	// the assembled 16,700-token request outright - no amount of trimming HISTORY could have
 	// prevented it, because history was never the part that overflowed. Everything that reaches the
 	// model must be counted by whatever decides how much fits, or the decision is about a different
 	// request than the one that is sent.
@@ -329,7 +329,7 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 
 	st.resolvedOverlay = make([]string, 0, len(overlayInputs))
 	overlayTokCount := 0
-	// TOTAL allowance, not per-note. The cap was budget/2 applied to each note independently —
+	// TOTAL allowance, not per-note. The cap was budget/2 applied to each note independently -
 	// twice the whole reserve the tool budget sets aside for catalog plus conversation, and
 	// unbounded across notes, so two briefs could claim the entire budget between them. The
 	// allowance is now what remains once the system prompt, memory and the conversation floor
