@@ -319,33 +319,7 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	// (denied, denied_sandbox, blocked_*, out_of_surface, invalid_arguments, ...); dropping it here
 	// is what forced the guard chain to recover a denial by matching phrases in the output.
 	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
-	// A read_page result is ~85% element records whose refs die at the next navigation. Reclaim the
-	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
-	// carrying vocabulary the agent is forbidden to use (the functional-gate gate died exactly there).
-	if toolName == readPageToolName && !isError {
-		// COMPACT-1: dead element refs are ALWAYS reclaimed (per-page, unusable after a newer read),
-		// but the superseded page TEXT is only dropped when the model's context window is small enough
-		// that accumulation risks overflow (the 32k-local-context failure this compaction was built
-		// for). On a large-context model, keep the text so a multi-page comparison task does not lose
-		// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
-		// conservative and drops the text.
-		windowTokens := l.modelContextWindow()
-		keepText := windowTokens >= largeContextWindowKeepsSupersededText
-		if n := compactSupersededReadPages(session, keepText); n > 0 {
-			// Dropping page text the agent read is a mid-turn context mutation an RCA must be able to
-			// see ("why did the multi-page comparison lose page 1?"), not a silent SetMessages.
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("superseded_read_pages_compacted", "info",
-					"older browser_read_page results compacted",
-					"A newer browser_read_page superseded earlier reads; the framework reclaimed their dead element refs, and (on a small context window) their page text, to avoid a context overflow that would end the workflow. The live read is untouched.",
-					map[string]any{
-						"compacted_reads":      n,
-						"page_text_dropped":    !keepText,
-						"model_context_window": windowTokens,
-					})
-			}
-		}
-	}
+	l.reclaimSupersededReads(ctx, session, toolName, isError)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),
 		ToolCallID: tc.ID,

@@ -396,6 +396,9 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	} else {
 		session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
 	}
+	// The SUCCESS path reclaims superseded reads too. It did not until 2026-08-10, which is why the
+	// compaction had never executed: its only hook was on the error path. See reclaimSupersededReads.
+	l.reclaimSupersededReads(ctx, session, execToolName, false)
 	if agenttools.RequiresReplayProtection(execToolName) {
 		successFingerprint := agenttools.ReplayFingerprintForResult(execToolName, execArgs, result.Metadata)
 		key := successFingerprint.Key

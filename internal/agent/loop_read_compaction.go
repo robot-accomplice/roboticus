@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 
@@ -49,6 +50,50 @@ const supersededReadNote = "[superseded: a newer browser_read_page replaced this
 // front of it is the cost with none of the use.
 //
 // The live read -- the only actionable one -- is left completely untouched, elements included.
+// reclaimSupersededReads is the ONE place a stored tool result triggers read_page compaction, and
+// it is called from every path that stores one.
+//
+// It is a method rather than an inline block because the inline block was unreachable. The hook
+// lived only in addToolResultAndRecord, behind `!isError` — and every caller of that function is a
+// failure path (out-of-surface, blocked, denied, invalid-arguments, unknown-tool) passing
+// isError=true. Successful results are stored by recordToolSuccess, which had no hook. The result:
+// `superseded_read_pages_compacted` has ZERO rows in the production database across all recorded
+// history, while a single turn (3c28a7a0, 2026-08-10) made 16 successful browser_read_page calls
+// and then died of context exhaustion. The compaction was not mistuned; it never ran.
+//
+// A read_page result is ~85% element records whose refs die at the next navigation. Reclaiming
+// them the moment a newer read supersedes them is what keeps a dozen reads from blowing the
+// model's context carrying vocabulary the agent is forbidden to use.
+func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, toolName string, isError bool) {
+	if toolName != readPageToolName || isError {
+		return
+	}
+	// COMPACT-1: dead element refs are ALWAYS reclaimed (per-page, unusable after a newer read),
+	// but the superseded page TEXT is only dropped when the model's context window is small enough
+	// that accumulation risks overflow (the 32k-local-context failure this compaction was built
+	// for). On a large-context model, keep the text so a multi-page comparison task does not lose
+	// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
+	// conservative and drops the text.
+	windowTokens := l.modelContextWindow()
+	keepText := windowTokens >= largeContextWindowKeepsSupersededText
+	n := compactSupersededReadPages(session, keepText)
+	if n == 0 {
+		return
+	}
+	// Dropping page text the agent read is a mid-turn context mutation an RCA must be able to
+	// see ("why did the multi-page comparison lose page 1?"), not a silent SetMessages.
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("superseded_read_pages_compacted", "info",
+			"older browser_read_page results compacted",
+			"A newer browser_read_page superseded earlier reads; the framework reclaimed their dead element refs, and (on a small context window) their page text, to avoid a context overflow that would end the workflow. The live read is untouched.",
+			map[string]any{
+				"compacted_reads":      n,
+				"page_text_dropped":    !keepText,
+				"model_context_window": windowTokens,
+			})
+	}
+}
+
 // compactSupersededReadPages returns the number of superseded reads it compacted, so the caller can
 // record the context mutation (dropping page text the agent read is a mid-turn state change an RCA
 // must be able to see, not a silent SetMessages).
