@@ -166,6 +166,15 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationDelegation) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredDelegationToolNames(a.tools.Names())...)
 	}
+	// A multi-step external workflow keeps a PERSISTENCE tool on the surface, the fourth instance
+	// of the same pattern as the three pins above and for the identical reason: the embedding ranker
+	// scores write_file as irrelevant to "find a job", so a 97-react-turn workflow ran with thirteen
+	// tools of which not one could persist anything (measured 2026-08-10). Without this the agent
+	// cannot bank progress even when instructed to, and the recording obligation correctly refuses
+	// to fire - guidance the surface cannot satisfy.
+	if a.tools != nil && workflowRecordingApplies(sess) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
+	}
 	// A scheduling-required turn keeps the cron tool on the surface — identical class to the
 	// delegation/artifact-write force-includes above (the embedding ranker prunes the cron
 	// tool for low relevance to the task content, so "schedule X" never receives it).

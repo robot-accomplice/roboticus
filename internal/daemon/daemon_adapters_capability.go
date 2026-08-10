@@ -180,6 +180,18 @@ func catalogToolNames(entries []agenttools.ToolCatalogEntry) []string {
 	return names
 }
 
+// workflowRecordingApplies reports whether THIS turn is a multi-step external workflow that must
+// be able to bank its progress as it goes.
+//
+// It is ONE fact with ONE owner, read by BOTH the tool-surface pin (resolvedSearchConfig) and the
+// recording obligation below. Two copies of this condition would be free to drift, and the whole of
+// 2026-08-10 was spent on defects of exactly that shape - including the first version of the
+// recording obligation, which was gated on a persistence tool that nothing ever put on the surface,
+// so the instruction was correct, inert, and silent.
+func workflowRecordingApplies(sess *session.Session) bool {
+	return hasRequiredOperation(sess, agenttools.OperationWebRead)
+}
+
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
 	if sess == nil {
 		return ""
@@ -227,7 +239,7 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 	// Gated on a persistence tool actually being SELECTED, and it names that tool. An obligation
 	// the surface cannot satisfy is the defect fixed hours earlier the same day, where the prompt
 	// advertised 32 skills on surfaces that could not dispatch one.
-	if requiresWebRead {
+	if workflowRecordingApplies(sess) {
 		recordTools := selectedOperationNames(defs, agenttools.OperationArtifactWrite)
 		recordTools = append(recordTools, selectedOperationNames(defs, agenttools.OperationDataWrite)...)
 		if len(recordTools) > 0 {
