@@ -26,8 +26,9 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 	verifyRetryDisposition := decideVerifierRetryAfterProgress(verifyResult, verifyCtx, executionProgressFromGuardContext(p.buildGuardContext(session)))
 	if !verifyResult.Passed && guardExhaustedBlocked {
 		verifyRetryDisposition = RetryDisposition{
-			Allow:  false,
-			Reason: "turn already reached a truthful hard-contract blocker after bounded guard retries",
+			Allow:        false,
+			Reason:       "turn already reached a truthful hard-contract blocker after bounded guard retries",
+			OperatorNote: "the turn stopped at a blocker it reported truthfully, so this concern was recorded rather than retried",
 		}
 	}
 	if !verifyResult.Passed && finalGuardResult.GroundingForgiven {
@@ -40,12 +41,17 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "grounding judge forgave the answer as honest grounded content; forgiveness is terminal over the verifier retry",
+			// The judge ADJUDICATED the doubt away rather than deferring on it, so the answer is
+			// delivered unmarked. Marking an answer a grounding check just accepted would contradict
+			// that check in front of the operator.
+			ConcernAdjudicated: true,
 		}
 	}
 	if !verifyResult.Passed && reflectPhaseSuppressesVerifierRetry(session.LastAssistantPhase(), verifyResult) {
 		verifyRetryDisposition = RetryDisposition{
-			Allow:  false,
-			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
+			Allow:        false,
+			Reason:       "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
+			OperatorNote: "the turn had already finished its work and written up the result, so this concern was recorded rather than retried",
 		}
 	}
 	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.executedRouteIsSlowLocal(dr) {
@@ -63,8 +69,9 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 		// finding (subgoal_coverage: "covers 1/2 requested parts") on a wedge rationale that
 		// could not apply, and delivered fabricated tool-call prose as the final answer.
 		verifyRetryDisposition = RetryDisposition{
-			Allow:  false,
-			Reason: "slow local route: verifier re-run would re-run the model on a single-slot CPU-bound host (F28 wedge); delivered the shaped answer and recorded the finding",
+			Allow:        false,
+			Reason:       "slow local route: verifier re-run would re-run the model on a single-slot CPU-bound host (F28 wedge); delivered the shaped answer and recorded the finding",
+			OperatorNote: "a retry would have re-run a slow local model and stalled the turn, so this concern was recorded rather than retried",
 		}
 	}
 	verifierRecoveredFromEvidence := false
@@ -99,10 +106,24 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 		recordRetryTokenCeilingBreach(dr, "verifier")
 		p.storeTurnDiagnostics(ctx, dr)
 		verifyRetryDisposition = RetryDisposition{
-			Allow:  false,
-			Reason: "per-turn retry token ceiling reached; preserved best-available answer instead of spending more on paid retries",
+			Allow:        false,
+			Reason:       "per-turn retry token ceiling reached; preserved best-available answer instead of spending more on paid retries",
+			OperatorNote: "this turn had spent its retry budget, so this concern was recorded rather than retried",
 		}
 	}
+	// ONE OWNER of the operator-visible marking. Every suppression above converges here, and this
+	// is the last point at which the delivered answer can still be changed, so the marking is
+	// applied once for all of them rather than at each source -- which is how four suppression
+	// paths came to record their findings correctly and show the operator nothing.
+	//
+	// Skipped when the doubt was ADJUDICATED rather than deferred (ConcernAdjudicated: a grounding
+	// check accepted the answer, or the finding was repaired from typed evidence). There is no
+	// residual doubt to disclose there, and marking a settled answer would train the operator to
+	// ignore the marker.
+	if !verifyResult.Passed && !verifyRetryDisposition.Allow && !verifierRecoveredFromEvidence {
+		result = markSuppressedVerifierConcern(result, verifyResult, verifyRetryDisposition)
+	}
+
 	if !verifyResult.Passed && verifyRetryDisposition.Allow {
 		return p.executeVerifierRetry(ctx, cfg, session, policy, result, msgID, turnID, turns, guardRetried, finalGuardResult, verifyCtx, verifyResult, verifySummary, verifyRetryDisposition, activeGuards, tr, dr)
 	} else if !verifyResult.Passed && dr != nil && !verifierRecoveredFromEvidence {
@@ -357,6 +378,8 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 	verifyRetryDisposition = RetryDisposition{
 		Allow:  false,
 		Reason: "verifier finding resolved deterministically from typed runtime evidence",
+		// Repaired, not deferred: there is no residual doubt to disclose.
+		ConcernAdjudicated: true,
 	}
 	if activeGuards != nil {
 		finalGuardResult = activeGuards.ApplyFullWithContext(result, guardCtx)

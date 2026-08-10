@@ -151,8 +151,9 @@ func decideVerifierRetryAfterProgress(result VerificationResult, ctx Verificatio
 	}
 
 	return RetryDisposition{
-		Allow:  false,
-		Reason: "turn already completed a tool-backed action and the remaining verifier findings are narrative-quality concerns",
+		Allow:        false,
+		Reason:       "turn already completed a tool-backed action and the remaining verifier findings are narrative-quality concerns",
+		OperatorNote: "the turn completed real tool-backed work and the remaining concern is about how the answer reads, so it was recorded rather than retried",
 	}
 }
 
