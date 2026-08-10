@@ -322,7 +322,7 @@ func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Sessio
 			continue
 		}
 		sess.SetInspectionTargetRoots([]string{root})
-		sess.SetInspectionTargetSummary(fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", root))
+		sess.SetInspectionTargetSummary(inspectionShapingContinuation(root))
 		return
 	}
 }

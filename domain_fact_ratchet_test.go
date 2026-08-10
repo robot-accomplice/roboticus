@@ -74,6 +74,22 @@ var domainFacts = []domainFact{
 		},
 		issue: "#451",
 	},
+	{
+		name:  "what to instruct when a filesystem inspection target is ambiguous",
+		owner: "internal/pipeline/inspection_shaping.go",
+		// Five call sites wrote this hint with their own wording and did not agree on the POLICY:
+		// two branches told the model to ask the user before inspecting anything, while the others
+		// told it to inspect first and never claim inability without a failed tool call. Both
+		// shipped, and whichever was assembled won the turn. ADV-SCHEDULER-IDENTIFIER-CROSS-TOPIC
+		// failed when the asking branch won: the agent asked where the vault was without looking,
+		// exactly as instructed, and the gate failed it for citing no tool.
+		//
+		// "claim inability" is the tell because it is the load-bearing clause of the policy: any
+		// restatement either carries it (and belongs with the owner) or omits it (and is the
+		// contradiction returning).
+		tells:    []string{"claim inability"},
+		baseline: nil,
+	},
 }
 
 // TestDomainFacts_HaveExactlyOneOwner fails when shipped code restates a fact outside its owner.

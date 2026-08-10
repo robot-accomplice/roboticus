@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -143,18 +142,18 @@ func ResolveInspectionTarget(content, workspace string, allowedPaths []string) I
 	case 0:
 		return InspectionTargetResolution{
 			ClarificationRequired: true,
-			PromptSummary:         "This turn is a filesystem inspection request, but the target path is still ambiguous. Ask one precise clarifying question requesting the exact path or folder name before answering.",
+			PromptSummary:         inspectionShapingUnresolved(),
 		}
 	case 1:
 		return InspectionTargetResolution{
 			ResolvedPaths: resolved,
-			PromptSummary: fmt.Sprintf("This turn is a filesystem inspection request. Resolved target path: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", resolved[0]),
+			PromptSummary: inspectionShapingResolved(resolved[0]),
 		}
 	default:
 		return InspectionTargetResolution{
 			ResolvedPaths:         resolved,
 			ClarificationRequired: true,
-			PromptSummary:         fmt.Sprintf("This turn is a filesystem inspection request. The target may refer to one of these paths: %s. Ask one precise clarifying question choosing among those paths before answering.", strings.Join(resolved, ", ")),
+			PromptSummary:         inspectionShapingCandidates(resolved),
 		}
 	}
 }

@@ -128,7 +128,7 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	pc.tr.Annotate("markdown_count", count)
 	pc.tr.EndSpan("ok")
 	pc.session.SetInspectionTargetRoots([]string{resolved})
-	pc.session.SetInspectionTargetSummary(fmt.Sprintf("This turn inspected filesystem root: %s. Follow-up filesystem questions should continue from this target unless the user names a different root.", resolved))
+	pc.session.SetInspectionTargetSummary(inspectionShapingInspected(resolved))
 	if pc.dr != nil {
 		pc.dr.RecordEvent("filesystem_count_direct", "ok",
 			"count-only filesystem request resolved by runtime",
