@@ -172,7 +172,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}
 	b.phaseChannels()
 	b.phaseEmbeddings()
-	b.phasePipeline()
+	if err := b.phasePipeline(); err != nil {
+		return nil, err
+	}
 	if err := b.phaseSupport(); err != nil {
 		return nil, err
 	}

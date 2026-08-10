@@ -143,7 +143,7 @@ func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *te
 			Content: "The dossier has been successfully created and written to your Obsidian vault.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})
@@ -179,7 +179,7 @@ func TestLoop_ThinkMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *test
 			Content: "I drafted the Acme interview prep note and saved it in your vault.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})
@@ -214,7 +214,7 @@ func TestLoop_ThinkMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T)
 			Content: "Error: Required live web evidence was not produced. Selected web-read tools were available, but no successful web-read tool call completed for this turn.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})
@@ -254,7 +254,7 @@ func TestLoop_ReflectMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.
 			Content: "I can't look up live weather conditions or flight statuses.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})

@@ -27,9 +27,9 @@ func (t *dangerousTestTool) Execute(_ context.Context, _ string, _ *agenttools.C
 // unconditionally, silently disabling the security gate for EVERY tool.
 func TestEnforceToolPolicy_NilEngineFailsClosedForDangerousTool(t *testing.T) {
 	reg := NewToolRegistry()
-	reg.Register(&dangerousTestTool{})                         // "drop_table", RiskDangerous
-	reg.Register(&testTool{})                                  // "echo", RiskSafe
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg}) // no Policy -> l.policy == nil
+	reg.Register(&dangerousTestTool{})                                                          // "drop_table", RiskDangerous
+	reg.Register(&testTool{})                                                                   // "echo", RiskSafe
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg}) // no Policy -> l.policy == nil
 	session := NewSession("sess-failclosed", "agent-1", "TestBot")
 	ctx := core.WithTurnID(context.Background(), "turn-failclosed")
 

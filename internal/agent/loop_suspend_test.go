@@ -40,7 +40,7 @@ func TestLoop_AsyncApproval_SuspendThenResumeExecutesOnce(t *testing.T) {
 	session.AddUserMessage("click the button")
 
 	newLoop := func(resp *llm.Response) *Loop {
-		return NewLoop(DefaultLoopConfig(), LoopDeps{
+		return NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 			LLM:       &mockCompleter{responses: []*llm.Response{resp}},
 			Tools:     reg,
 			Approvals: approvals,
@@ -123,7 +123,7 @@ func TestLoop_AsyncApproval_DeniedResumeNeverExecutes(t *testing.T) {
 	session.AddUserMessage("click the button")
 
 	newLoop := func(resp *llm.Response) *Loop {
-		return NewLoop(DefaultLoopConfig(), LoopDeps{
+		return NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 			LLM:       &mockCompleter{responses: []*llm.Response{resp}},
 			Tools:     reg,
 			Approvals: approvals,

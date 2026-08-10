@@ -179,7 +179,7 @@ func TestAnswerFidelitySoak_CompactionPreservesCorrectAnswer(t *testing.T) {
 // returned UNCHANGED, and when the terminal content is raw machine noise the
 // framework synthesizes readable tool evidence instead of shipping the noise.
 func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
 	corpus := fidelityCorpus()
 	checks, failures := 0, 0
 
@@ -189,7 +189,7 @@ func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
 			sess.AddUserMessage("Give me the final summary.")
 			sess.AddAssistantMessage(c.answer, nil)
 
-			got := loop.finalizeContent(sess)
+			got := loop.finalizeContent(context.Background(), sess)
 			checks++
 			if got != c.answer {
 				failures++
@@ -205,7 +205,7 @@ func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
 	sess.AddUserMessage("What is the capital of France?")
 	sess.AddToolResult("c1", "web_read", "The capital of France is Paris.", false)
 	sess.AddAssistantMessage(noise, nil)
-	got := loop.finalizeContent(sess)
+	got := loop.finalizeContent(context.Background(), sess)
 	checks++
 	if strings.Contains(got, "ref=e2") || strings.Contains(got, "Ran Playwright") {
 		failures++

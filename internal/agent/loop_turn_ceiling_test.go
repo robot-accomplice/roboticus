@@ -21,7 +21,7 @@ func ceilingLoop(t *testing.T, maxTurns, maxContinuations int, approvals *policy
 	cfg := DefaultLoopConfig()
 	cfg.MaxTurns = maxTurns
 	cfg.MaxTurnContinuations = maxContinuations
-	return NewLoop(cfg, LoopDeps{Approvals: approvals, Informer: informer})
+	return NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(), Approvals: approvals, Informer: informer})
 }
 
 func enabledApprovals() *policy.ApprovalManager {

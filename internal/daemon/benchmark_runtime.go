@@ -294,6 +294,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,
+			draftJudge:               newDraftAnswerJudge(p.llmSvc, cfg),
 			store:                    p.store,
 			tools:                    p.tools,
 			policy:                   p.policyEngine,

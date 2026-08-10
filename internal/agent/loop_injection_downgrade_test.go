@@ -23,7 +23,7 @@ import (
 func TestNormalizeAndScanToolResult_InjectionCapsTurnAuthority(t *testing.T) {
 	cfg := DefaultLoopConfig()
 	cfg.ThreatCautionCeiling = core.AuthorityExternal
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		Context:     NewContextBuilder(DefaultContextConfig()),
 		Normalizers: agenttools.NewNormalizationFactory(),
 		Injection:   NewInjectionDetector(),
@@ -75,7 +75,7 @@ func TestNormalizeAndScanToolResult_InjectionCapsTurnAuthority(t *testing.T) {
 func TestNormalizeAndScanToolResult_BenignOutputKeepsAuthority(t *testing.T) {
 	cfg := DefaultLoopConfig()
 	cfg.ThreatCautionCeiling = core.AuthorityExternal
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		Context:     NewContextBuilder(DefaultContextConfig()),
 		Normalizers: agenttools.NewNormalizationFactory(),
 		Injection:   NewInjectionDetector(),

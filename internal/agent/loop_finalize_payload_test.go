@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func TestFinalizeContent_NeverJoinsASerializedPayload(t *testing.T) {
 		"json array":            `[{"id":1,"name":"first"},{"id":2,"name":"second"}]`,
 	}
 	for name, payload := range payloads {
-		got := (&Loop{}).finalizeContent(sessionWithToolResults(readable, payload))
+		got := (&Loop{}).finalizeContent(context.Background(), sessionWithToolResults(readable, payload))
 		if strings.Contains(got, payload[:30]) {
 			t.Errorf("%s: a serialized payload was joined into the answer: %q", name, got)
 		}
@@ -47,7 +48,7 @@ func TestFinalizeContent_NeverJoinsASerializedPayload(t *testing.T) {
 // mentions a brace is still an answer, and must survive.
 func TestFinalizeContent_KeepsProseMentioningBraces(t *testing.T) {
 	prose := "The config uses {} to denote an empty object, and the parser accepts it without complaint."
-	got := (&Loop{}).finalizeContent(sessionWithToolResults(prose))
+	got := (&Loop{}).finalizeContent(context.Background(), sessionWithToolResults(prose))
 	if !strings.Contains(got, "empty object") {
 		t.Errorf("prose mentioning a brace must still surface as evidence; got %q", got)
 	}

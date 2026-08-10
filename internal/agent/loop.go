@@ -276,7 +276,7 @@ type Loop struct {
 
 	// Dependencies injected at construction.
 	llm            llm.Completer
-	draftJudge     DraftAnswerJudge
+	draftJudge     *memoizingJudge
 	tools          *ToolRegistry
 	recorder       ToolCallRecorder
 	policy         *policy.Engine
@@ -375,7 +375,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		failedCalls:     make(map[string]int),
 		successfulCalls: make(map[string]int),
 		llm:             deps.LLM,
-		draftJudge:      deps.DraftJudge,
+		draftJudge:      newMemoizingJudge(deps.DraftJudge),
 		tools:           deps.Tools,
 		recorder:        deps.Recorder,
 		policy:          deps.Policy,
@@ -439,6 +439,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	deadline := time.Now().Add(loopDuration)
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
+	l.draftJudge.forget() // per-turn: a verdict about a draft in an earlier turn says nothing about this one
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	// Resume entry (async approval only): when the resume driver has seeded a previously-
 	// yielded tool call onto the session, start in StateActing so we dispatch it directly from
@@ -458,7 +459,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		l.mu.Lock()
 		if l.state == StateDone {
 			l.mu.Unlock()
-			final := l.finalizeContent(session)
+			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
 			return final, nil
 		}
@@ -510,7 +511,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			if err != nil {
 				if errors.Is(err, ErrMaxTurns) {
 					l.terminate("max turns exceeded")
-					content := l.finalizeContent(session)
+					content := l.finalizeContent(ctx, session)
 					l.recordTerminalSelection(ctx, session, content, "max_turns.finalizeContent")
 					return content, err
 				}
@@ -521,7 +522,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StateIdle:
 			l.terminate("idle: no progress")
-			final := l.finalizeContent(session)
+			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "idle.finalizeContent")
 			return final, nil
 		}

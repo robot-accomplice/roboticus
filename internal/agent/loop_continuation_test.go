@@ -39,7 +39,7 @@ func TestLoop_ReflectPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -114,7 +114,7 @@ func TestLoop_ReflectPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -163,7 +163,7 @@ func TestLoop_ContinuationPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -233,7 +233,7 @@ func TestLoop_ContinuationPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -273,7 +273,7 @@ func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing
 			Content: "The architecture documentation outlines several principles. The code implementation should be checked against those principles.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})
@@ -337,7 +337,7 @@ func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 		}
 		reg := NewToolRegistry()
 		reg.Register(&testTool{})
-		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 			LLM:     mock,
 			Tools:   reg,
 			Context: contextBuilder,

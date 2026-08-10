@@ -41,7 +41,7 @@ func TestLoop_LittleLambBackstopForcesToolCall(t *testing.T) {
 			FinishReason: "stop",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing(),
 		LLM:        mock,
 		Context:    contextBuilder,
 		LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -96,7 +96,7 @@ func TestLoop_LittleLambBackstopFailOpen(t *testing.T) {
 			FinishReason: "stop",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:        mock,
 		Context:    contextBuilder,
 		LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -135,17 +135,21 @@ func (b *refStubBrowser) Execute(_ context.Context, _ *browser.BrowserAction) br
 func (b *refStubBrowser) CurrentRefs() []string { return b.refs }
 func (b *refStubBrowser) CurrentURL() string    { return "" }
 
-// TestLoop_MidWebNarrateStopForcesActuation pins the narrate-stop perseverance fix AND its bound:
-// mid-web-workflow (a live read set exists), a no-tool-call turn whose draft is PROMISSORY narration
-// of the next action ("Next, I will fill in the first name field") is the finalize-instead-of-act
-// failure the phrase-based draftWarrantsConstrainedRouter misses on a non-execution-classified turn;
-// the mid-web trigger makes it an execution context so narration is force-routed to the constrained
-// router. But a SUBSTANTIVE answer on the SAME turn (refs still live) must be trusted and kept -- the
-// mid-web signal is an execution-context qualifier on the promissory branch, NOT a blanket override.
-// Passing it as a blanket OR (the v1.6.0-HEAD bug) force-tooled correct final answers on every
-// post-read turn, reinstating the v1.3.9 over-fire regression. The substantive-draft case below FAILS
-// on that old code and passes only once the guard is restored.
-func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
+// TestLoop_NarrateStopForcesActuation pins the narrate-stop perseverance fix AND its bound. A
+// no-tool-call turn whose draft narrates the next action instead of taking it ("Next, I will fill in
+// the first name field") is the finalize-instead-of-act failure, and it must be force-routed to the
+// constrained router. A SUBSTANTIVE answer on the same turn must be trusted and kept -- blanket-
+// firing on every post-read turn (the v1.6.0-HEAD bug) reinstated the v1.3.9 over-fire regression.
+//
+// Rewritten from the mid-web variant. That version made a LIVE REF SET the thing that decided
+// whether narration counted as inadequate, because the phrase-matcher underneath could not tell
+// narration from conversation on its own and needed a turn classification to lean on. The judge
+// decides on meaning, so the ref set no longer participates in the decision, and the case that
+// asserted "no refs, therefore never fire" has inverted: it was never a property worth having, only
+// the shape of the matcher's blind spot. The over-fire guard is unchanged and still asserted -- it
+// is the JUDGE'S VERDICT and the evidence fast path that protect a good answer, not the turn's
+// classification.
+func TestLoop_NarrateStopForcesActuation(t *testing.T) {
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"content": `{"name":"browser_click","arguments":{"ref":"e12"}}`,
@@ -153,9 +157,10 @@ func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
-	run := func(draft string, refs []string) (Action, *recordingObserver) {
+	run := func(draft string, refs []string, judge DraftAnswerJudge) (Action, *recordingObserver) {
 		mock := &requestCapturingCompleter{responses: []*llm.Response{{Content: draft, FinishReason: "stop"}}}
 		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+			DraftJudge: judge,
 			LLM:        mock,
 			Context:    NewContextBuilder(DefaultContextConfig()),
 			LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -172,19 +177,20 @@ func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
 		return action, obs
 	}
 
-	// PROMISSORY narration ("Next, I will...") + live refs -> mid-web execution context -> forced.
+	// Narration the judge rules is not an answer -> forced to actuate.
 	promissory := "Next, I will fill in the first name field."
-	if action, obs := run(promissory, []string{"e12"}); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
-		t.Fatalf("mid-web promissory narration must force an actuation: action=%v events=%v", action, obs.events)
+	if action, obs := run(promissory, []string{"e12"}, answersNothing()); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Fatalf("narration mid-workflow must force an actuation: action=%v events=%v", action, obs.events)
 	}
-	// SUBSTANTIVE answer + live refs -> the guard must KEEP it (regression case; fails on the
-	// v1.6.0-HEAD blanket-OR that force-tooled every post-read turn).
+	// A substantive answer on the same turn -> KEPT. This is the v1.3.9 over-fire guard.
 	substantive := "The form shows the first name is already filled as Jon and the email field contains jon@example.com, so the application is complete."
-	if action, obs := run(substantive, []string{"e12"}); action == ActionAct {
+	if action, obs := run(substantive, []string{"e12"}, answersEverything()); action == ActionAct {
 		t.Fatalf("a substantive answer on a web turn must NOT be force-tooled (v1.3.9 over-fire guard); got ActionAct events=%v", obs.events)
 	}
-	// Promissory narration with NO live ref set and not a direct-execution turn -> not forced.
-	if action, _ := run(promissory, nil); action == ActionAct {
-		t.Fatalf("without a live ref set a promissory draft must not be force-tooled off a plain turn; got ActionAct")
+	// Same narration with NO live ref set is STILL not an answer, and is still forced. The old
+	// gate declined here, which is exactly how a false capability denial off a plain turn escaped
+	// the rescue it was supposed to get.
+	if action, _ := run(promissory, nil, answersNothing()); action != ActionAct {
+		t.Fatalf("a draft that answers nothing must be force-routed whether or not a ref set is live; got %v", action)
 	}
 }

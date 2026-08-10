@@ -78,7 +78,7 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			approvals := policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-			loop := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: approvals})
+			loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: approvals})
 			obs := &recordingObserver{}
 			ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-appr"), obs)
 			sess := NewSession("sess-appr", "agent-1", "TestBot")

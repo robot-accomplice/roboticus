@@ -24,7 +24,7 @@ import (
 func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDuration time.Duration) (string, error) {
 	l.terminate("wall-clock deadline exceeded")
 	log.Warn().Str("session", session.ID).Dur("limit", loopDuration).Msg("ReAct loop hit wall-clock deadline")
-	content := l.finalizeContent(session)
+	content := l.finalizeContent(ctx, session)
 	l.recordTerminalSelection(ctx, session, content, "deadline.finalizeContent")
 	if strings.TrimSpace(content) == "" {
 		return "", core.NewError(core.ErrLLM, "empty response")
@@ -60,7 +60,7 @@ func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, erro
 		// Hard max turn enforcement: return partial content + error.
 		if errors.Is(err, ErrMaxTurns) {
 			l.terminate("max turns exceeded")
-			content := l.finalizeContent(session)
+			content := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, content, "think_max_turns.finalizeContent")
 			return content, err, true
 		}

@@ -30,6 +30,38 @@ func (s *stubJudge) DraftAnswersRequest(_ context.Context, request, _ string, ev
 	return s.answers, s.known
 }
 
+// answersEverything is the fixture default for loop tests that are NOT about the answer judge.
+//
+// The judge is a REQUIRED dependency of a production loop -- the daemon refuses to build one
+// without it -- so a loop test has to state which verdict it runs under. Inheriting an absent
+// judge would not be neutral: absent fails closed, which would quietly convert every one of those
+// tests into a test of the fail-closed path instead of the behaviour it was written for.
+func answersEverything() DraftAnswerJudge { return &stubJudge{answers: true, known: true} }
+
+// answersNothing is the fixture for tests whose SUBJECT is a draft that does not answer the
+// request: churn on a dead route, a false capability denial, narration instead of actuation. The
+// verdict is injected rather than derived from the draft's words on purpose -- a fixture that
+// recognised those drafts by their phrasing would let a phrase-matcher pass these tests again,
+// which is the exact failure being engineered out.
+func answersNothing() DraftAnswerJudge { return &stubJudge{answers: false, known: true} }
+
+// scriptedJudge returns a verdict per call, in order, exhausting to "not an answer". It lets a
+// test say "the first draft is not an answer, the second one is" without a single word of
+// vocabulary entering the fixture -- which is the whole point: a fixture that matched on phrasing
+// would let a phrase-matcher pass these tests again.
+type scriptedJudge struct {
+	verdicts []bool
+	calls    int
+}
+
+func (s *scriptedJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string) (bool, bool) {
+	defer func() { s.calls++ }()
+	if s.calls >= len(s.verdicts) {
+		return false, true
+	}
+	return s.verdicts[s.calls], true
+}
+
 func execSession(t *testing.T, withToolResult bool) *Session {
 	t.Helper()
 	sess := NewSession("s-draft", "agent-1", "TestBot")
@@ -62,7 +94,7 @@ func TestDraftGoals_TheRecordedFabricationIsCaught(t *testing.T) {
 	if draftIsSupportedAnswer(context.Background(), judge, sess, "list the notes in my vault", recorded) {
 		t.Error("the exact bytes that finalized on turn 054fe3b7 are still accepted")
 	}
-	if !draftWarrantsConstrainedRouter(context.Background(), judge, sess, "list the notes in my vault", recorded, true) {
+	if !draftWarrantsConstrainedRouter(context.Background(), judge, sess, "list the notes in my vault", recorded) {
 		t.Error("the recorded fabrication is not routed to the constrained router")
 	}
 }
@@ -77,7 +109,7 @@ func TestDraftGoals_UnevidencedNonAnswersAreRouted(t *testing.T) {
 	} {
 		judge := &stubJudge{answers: false, known: true}
 		sess := execSession(t, false)
-		if !draftWarrantsConstrainedRouter(context.Background(), judge, sess, "list the notes in my vault", draft, true) {
+		if !draftWarrantsConstrainedRouter(context.Background(), judge, sess, "list the notes in my vault", draft) {
 			t.Errorf("unevidenced non-answer accepted: %q", draft)
 		}
 	}
@@ -95,7 +127,7 @@ func TestDraftGoals_SubstantiveAnswerAfterRealWorkIsTrusted(t *testing.T) {
 	if !draftIsSupportedAnswer(context.Background(), judge, sess, "apply for the job", answer) {
 		t.Error("a substantive answer backed by successful tool work was not trusted")
 	}
-	if draftWarrantsConstrainedRouter(context.Background(), judge, sess, "apply for the job", answer, true) {
+	if draftWarrantsConstrainedRouter(context.Background(), judge, sess, "apply for the job", answer) {
 		t.Error("over-fire: a real answer after real work was routed to the constrained router")
 	}
 }

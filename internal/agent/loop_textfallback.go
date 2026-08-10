@@ -97,45 +97,28 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 // model still force-tools a context-answerable turn (~50% DIRECT_ANSWER on a 3B in soak),
 // so the trigger is narrowed here rather than trusting the weak router to decline.
 //
-// It reuses the same placeholder/promissory predicates loop_think uses for nonTerminalFiller,
-// plus a focused inability check so LittleLamb keeps its core value (forcing the tool a
-// false-denial turn needed). A missed inability (false negative here) degrades to the model's
-// own draft being delivered; a substantive answer is trusted. This predicate is therefore the
-// place a false denial gets caught, not a first pass in front of a later net -- the
-// weak_model_floor guard that used to rewrite such a turn into an honest blocker was removed
-// after it was measured destroying correct answers.
+// It used to OR together three phrase-matchers: a placeholder list, a promissory-prefix list
+// ("let me check", "next, i will") and an inability list ("cannot access", "unable to fetch").
+// Each answered "does this text look like a non-answer" by enumerating strings, and an enumeration
+// only ever covers the phrasings its author thought of. Turn 054fe3b7 is the proof -- the model
+// emitted the placeholder the list already knew about, wrapped in one line of prose, and sailed
+// past all three, because the switch compared the WHOLE trimmed string.
 //
-// webActuationTurn extends the EXECUTION-CONTEXT qualifier for promissory drafts: a turn holding
-// live element refs (a page was read and not yet navigated away) is an execution context in which
-// "Next, I will fill in Full Name..." is narration to be replaced by the actual actuation, exactly
-// as it is on a direct-execution turn. It is a qualifier on the promissory branch, NOT a blanket
-// override: a SUBSTANTIVE answer on a web turn must still be kept. OR-ing it past the whole guard
-// (as loop_think did through v1.6.0 HEAD) force-routed every post-read no-tool turn -- including a
-// correct final answer -- through the weak constrained decoder, reinstating the v1.3.9 over-fire
-// regression this guard exists to prevent.
-func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string, webActuationTurn bool) bool {
+// The question is now put to the answer judge, which decides it on meaning. Two consequences worth
+// stating, because both were structural in the old version and are not needed any more:
+//
+//   - There is no execution-context qualifier. It existed to keep the PROMISSORY list from firing
+//     on conversational turns, where "let me check that for you" is a normal thing to say. A judge
+//     asked whether a draft answers THIS request does not need that protection, and hoisting the
+//     qualifier in front of the whole gate (as an earlier revision of this function did) silently
+//     narrowed the false-denial rescue to execution turns, which is the one case the list did NOT
+//     qualify.
+//   - The over-fire protection is the EVIDENCE fast path inside draftIsSupportedAnswer, not a turn
+//     classification: a substantive answer backed by real tool work is trusted even if the judge
+//     disagrees, so a judge misfire cannot re-open the v1.3.9 regression.
+func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) bool {
 	if strings.TrimSpace(content) == "" {
 		return true
-	}
-	// EVIDENCE, not vocabulary. This gate used to OR together three phrase-matchers -- a
-	// placeholder list, a promissory-prefix list ("let me check", "next, i will") and an
-	// inability-phrase list ("cannot access", "unable to fetch"). Every one of them answered
-	// "does this text look like a non-answer" by enumerating strings, and an enumeration only
-	// ever covers the phrasings its author thought of.
-	//
-	// Turn 054fe3b7 is the proof: the model emitted "Assistant content: [assistant message]
-
-	// Assistant requested tool browser_read_page with arguments {}." -- the placeholder the
-	// list already knew about, wrapped in one line of prose -- and sailed past all three, because
-	// the switch compares the WHOLE trimmed string. That answer described a tool call it never
-	// made and finalized as the turn's result.
-	//
-	// The structural question is the one that was always meant: on a turn whose job is to DO
-	// something, did any tool actually succeed? A draft with no tool evidence behind it warrants
-	// the constrained router regardless of how it is worded, and a substantive answer backed by
-	// real tool results does not, however it phrases itself.
-	if !(isDirectExecutionTurn(session) || webActuationTurn) {
-		return false
 	}
 	return !draftIsSupportedAnswer(ctx, judge, session, request, content)
 }

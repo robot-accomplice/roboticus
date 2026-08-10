@@ -57,7 +57,7 @@ func TestSanitizeOutputInjection(t *testing.T) {
 func TestScanAndDefendToolOutput_ErrorPathDefended(t *testing.T) {
 	cfg := DefaultLoopConfig()
 	cfg.ThreatCautionCeiling = core.AuthorityExternal
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		Context:   NewContextBuilder(DefaultContextConfig()),
 		Injection: NewInjectionDetector(),
 	})

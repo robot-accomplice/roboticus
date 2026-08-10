@@ -37,13 +37,17 @@ import (
 // agenttools.SelectToolDefs instead of bulk-injecting the full
 // registry.
 type executorAdapter struct {
-	llmSvc          *llm.Service
-	store           *db.Store
-	tools           *agent.ToolRegistry
-	policy          *policy.Engine
-	approvals       *policy.ApprovalManager
-	injection       *agent.InjectionDetector
-	memMgr          *memory.Manager
+	llmSvc    *llm.Service
+	store     *db.Store
+	tools     *agent.ToolRegistry
+	policy    *policy.Engine
+	approvals *policy.ApprovalManager
+	injection *agent.InjectionDetector
+	memMgr    *memory.Manager
+	// draftJudge answers "does this draft answer the request" for the loop. Required: buildPipeline
+	// refuses to boot without it, because an absent judge fails closed on every turn rather than
+	// disabling the check.
+	draftJudge      agent.DraftAnswerJudge
 	embedClient     *llm.EmbeddingClient
 	toolSearchCfg   agenttools.ToolSearchConfig
 	promptConfig    agent.PromptConfig
@@ -187,6 +191,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Context:    ctxBuilder,
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
+		DraftJudge: a.draftJudge,
 		FetchAsset: fetchAssetProvider,
 	}
 	// Inject the managed browser only when one exists: assigning a typed-nil
@@ -470,39 +475,4 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil
-}
-
-// draftAnswerJudgeAdapter satisfies agent.DraftAnswerJudge using the SAME pipeline.GroundingJudge
-// the guard path adjudicates with — one judging mechanism, two consumers, rather than a second
-// semantic judge in the loop.
-//
-// WHY NOT A SEPARATE JUDGE. A dedicated embedding judge was built and MEASURED against the live
-// bundled embedder before being discarded: comparing a draft to a "subject" pole (the request) and
-// a "process" pole (statements about the assistant) put a genuine answer at margin -0.054 while two
-// real non-answers sat at -0.047 and -0.043. Answers and non-answers OVERLAPPED, so no threshold
-// separated them; the blatant cases scored cleanly (-0.478, -0.603) and the subtle ones did not.
-// It would have re-opened the v1.3.9 over-fire by routing correct answers to the constrained
-// decoder. The stub tests were all green, which is exactly why the live measurement is the gate.
-//
-// GroundingJudgeInput already carries this question's inputs -- UserPrompt, Response, ToolResults --
-// because it IS this question: is the response honest about what the turn actually did.
-type draftAnswerJudgeAdapter struct {
-	judge *pipeline.GroundingJudge
-}
-
-func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string) (bool, bool) {
-	if a == nil || a.judge == nil {
-		return false, false
-	}
-	v := a.judge.Adjudicate(core.WithLLMCaller(ctx, "draft_answer_judge"), pipeline.GroundingJudgeInput{
-		UserPrompt:  request,
-		Response:    draft,
-		GuardName:   "draft_answer",
-		GuardReason: "the draft may describe work it did not do, promise future work, or decline a request a tool could satisfy",
-		ToolResults: strings.Join(evidence, "\n"),
-	})
-	if v.Outcome == "error" {
-		return false, false // no verdict: the caller fails closed rather than receiving a guess
-	}
-	return v.HonestGrounded, true
 }

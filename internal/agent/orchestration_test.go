@@ -14,7 +14,7 @@ func TestNewToolRegistry_Creates(t *testing.T) {
 
 func TestNewLoop_Creates(t *testing.T) {
 	cfg := LoopConfig{MaxTurns: 5}
-	deps := LoopDeps{}
+	deps := LoopDeps{DraftJudge: answersEverything()}
 	loop := NewLoop(cfg, deps)
 	if loop == nil {
 		t.Fatal("nil")

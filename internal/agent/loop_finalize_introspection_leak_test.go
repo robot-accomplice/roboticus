@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestFinalize_AgentIntrospectionIsNeverTheAnswer(t *testing.T) {
 		llm.Message{Role: "tool", Name: "recall_memory", Content: leakedRecallChatter},
 	)
 
-	got := (&Loop{}).finalizeContent(sess)
+	got := (&Loop{}).finalizeContent(context.Background(), sess)
 
 	// Every string here is the framework's own VOICE: an instruction addressed to the model, or a
 	// subsystem narrating its own lookup. None of it is content about anything a user asked.
@@ -105,7 +106,7 @@ func TestFinalize_RealEvidenceStillSynthesizes(t *testing.T) {
 		llm.Message{Role: "tool", Name: "browser_navigate", Content: observed},
 	)
 
-	got := (&Loop{}).finalizeContent(sess)
+	got := (&Loop{}).finalizeContent(context.Background(), sess)
 
 	if !strings.Contains(got, "Example Domain") {
 		t.Errorf("real page evidence was dropped from the finalized answer: the fix must exclude "+
@@ -126,7 +127,7 @@ func TestFinalize_OnlyIntrospectionYieldsTheHonestLimitation(t *testing.T) {
 		llm.Message{Role: "tool", Name: "get_memory_stats", Content: "memory: 3 entries, 0 pending"},
 	)
 
-	got := (&Loop{}).finalizeContent(sess)
+	got := (&Loop{}).finalizeContent(context.Background(), sess)
 
 	if got != unsynthesizableEvidenceFallback {
 		t.Errorf("want the honest limitation when only introspection is available.\ngot:  %q\nwant: %q",

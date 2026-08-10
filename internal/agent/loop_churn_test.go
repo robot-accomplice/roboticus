@@ -25,7 +25,7 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersNothing(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -116,7 +116,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	recorder := &recordingToolCallRecorder{}
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 2
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -207,7 +207,7 @@ func TestLoop_FocusedInspectionEvidenceDoesNotCountAsExploratoryChurn(t *testing
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -269,7 +269,7 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -327,7 +327,7 @@ func TestLoop_InspectionRootEvidenceCountsAsProgressEvenWithoutFocusedProfile(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -387,7 +387,7 @@ func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -448,7 +448,7 @@ func TestLoop_AdvancesOffChurningRouteToFallback(t *testing.T) {
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
+	deps := LoopDeps{DraftJudge: &scriptedJudge{verdicts: []bool{false, true}}, LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
 	loop := NewLoop(cfg, deps)
 	session := NewSession("sess-1", "agent-1", "TestBot")
 	session.AddUserMessage("what is the capital of France?")

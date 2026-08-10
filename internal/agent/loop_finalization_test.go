@@ -31,7 +31,7 @@ func TestLoop_DeterministicFileExistenceFinalizationSkipsReflection(t *testing.T
 		content: "# Soak Suite Audit\nfuture work should not leak into the answer",
 	}
 	reg.Register(readTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -80,7 +80,7 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 		}, "\n"),
 	}
 	reg.Register(listTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -131,7 +131,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 		output: "No memories found matching 'review memories and find a proactive action'. This topic may not have been stored in memory.",
 	}
 	reg.Register(search)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -188,7 +188,7 @@ func TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence(t
 		}, "\n"),
 	}
 	reg.Register(listTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -251,7 +251,7 @@ func TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence(t *testing
 		}, "\n"),
 	}
 	reg.Register(globTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -287,7 +287,7 @@ func TestLoop_DeterministicInspectionSelectionFollowupUsesOnlyObservedCandidate(
 			{Content: "model should not be called"},
 		},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),

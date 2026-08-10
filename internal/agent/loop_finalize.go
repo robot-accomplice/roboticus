@@ -10,21 +10,52 @@ import (
 	"roboticus/internal/llm"
 )
 
-func (l *Loop) finalizeContent(session *Session) string {
+func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	content := session.LastAssistantContent()
 	// A terminal answer that is empty OR raw machine noise (browser snapshots,
 	// transport status, accessibility-tree refs, a bare `From <url>: <thin>` echo)
 	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
 	// snapshot as a geopolitical sitrep. Prefer a synthesis from the readable tool
 	// evidence; if none is readable, report the limitation honestly.
-	if strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content) {
+	unreadable := strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content)
+
+	// EVERY terminal path funnels through here, and four of the five -- deadline, think max-turns,
+	// max-turns and idle -- return whatever the last assistant message happens to be, with no phase
+	// having ever asked whether it answers the request. Turn 054fe3b7 reached the operator through
+	// an exit of exactly that shape: readable prose, so the check above passes it, describing a tool
+	// call the model never made. So the question is asked HERE, once, on behalf of all of them.
+	//
+	// Unlike the same question in think, evidence is no excuse (see draftMayStandAsAnswer) and there
+	// is no retry left to take: the loop is already terminating.
+	unsupported := !unreadable && !l.answerMayStand(ctx, session, content)
+
+	if unreadable || unsupported {
 		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
 			!agenttools.ToolOutputLacksReadableContent(synth) {
+			if unsupported {
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_tool_evidence")
+			}
 			return synth
 		}
 		if toolResultCount(session) > 0 {
+			if unsupported {
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_honest_limitation")
+			}
 			return unsynthesizableEvidenceFallback
 		}
+	}
+	if unsupported {
+		// Nothing to replace it with. The draft SHIPS -- deliberately, and loudly.
+		//
+		// The alternative was measured and rejected: the weak_model_floor guard rewrote turns like
+		// this into an honest blocker and was removed after it was found destroying correct answers
+		// (see the note in draftWarrantsConstrainedRouter). With no tool evidence to synthesize
+		// from, substituting canned text would trade a possibly-good answer for a certainly-empty
+		// one on nothing more than a judge's say-so.
+		//
+		// Shipping it is therefore right, and hiding the doubt is not: this is recorded, and the
+		// operator-visible marking at finalization is what keeps it from being a silent pass.
+		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "shipped_unsupported_no_evidence")
 	}
 	return content
 }

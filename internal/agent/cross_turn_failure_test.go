@@ -57,7 +57,7 @@ func TestLoop_SuppressesCrossTurnFailedWebSource(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(fetch)
 
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
+	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),

@@ -154,16 +154,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// through the ref-constrained decode before anything else acts on it. Runs first so the no-tool
 	// backstop sees the already-grounded (or dropped) call.
 	l.enforceGroundedActuationRef(ctx, req, resp)
-	// Narrate-stop perseverance: mid-web-workflow (a live read set exists) a no-tool-call turn is often
-	// the model narrating its next action instead of emitting it ("Next, I will fill in Full Name...")
-	// and finalizing at the form. That is a SHAPING gap the phrase-based draftWarrantsConstrainedRouter
-	// misses on turns not classified as direct-execution, so pass the web-actuation context as an
-	// execution-context qualifier: narration (a promissory draft) is force-routed to the constrained
-	// router, while a SUBSTANTIVE answer on the same turn is still trusted and kept. Passing it as a
-	// blanket OR here (as this did through v1.6.0 HEAD) reinstated the v1.3.9 over-fire regression by
-	// force-tooling correct final answers on every post-read turn.
-	midWebActuationTurn := l.browser != nil && len(l.browser.CurrentRefs()) > 0
-	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(ctx, l.draftJudge, session, session.LastUserContent(), resp.Content, midWebActuationTurn))
+	// Narrate-stop perseverance: mid-web-workflow a no-tool-call turn is often the model narrating
+	// its next action instead of emitting it ("Next, I will fill in Full Name...") and finalizing at
+	// the form. This used to need a web-actuation flag threaded in here, because the phrase-based
+	// router only qualified promissory drafts on turns it could classify as direct execution. The
+	// answer judge asks whether the draft answers THIS request, which covers narration on any turn,
+	// so the flag has no work left to do and is gone rather than left inert.
+	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(ctx, l.judge(), session, lastUserContent(session), resp.Content))
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)
@@ -175,20 +172,25 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return action, nil
 	}
 
-	// nonTerminalFiller is a response that ADVANCED NOTHING: no tool call requested and no
-	// content produced. That is definitional, not a vocabulary judgement.
+	// placeholderOnly is the degenerate case: a response that produced literally nothing.
 	//
-	// It used to be a list of placeholder strings ("[assistant message]", "[agent]", ...), which
-	// is the same enumeration technique as the promissory-prefix matcher removed here earlier --
-	// and it failed the same way. Turn 054fe3b7 emitted the exact placeholder the list knew
-	// about, wrapped in one line of prose, and the whole-string switch missed it. An enumeration
-	// covers only the phrasings its author imagined; a model paraphrases for free.
+	// nonTerminalFiller is the one that matters -- a response that ADVANCED NOTHING. Emptiness is
+	// only its most obvious form. It used to be a list of placeholder strings ("[assistant
+	// message]", "[agent]", ...), the same enumeration technique as the promissory-prefix matcher
+	// removed alongside it, and it failed the same way: turn 054fe3b7 emitted the exact placeholder
+	// the list knew about, wrapped in one line of prose, and the whole-string switch missed it.
 	//
-	// A draft that IS worded like filler but carries content is now caught where it matters --
-	// draftWarrantsConstrainedRouter routes any execution-turn draft with no tool evidence to the
-	// constrained router, whatever it says.
+	// So the question is put to the answer judge instead: a draft that does not answer the request
+	// advanced nothing, whatever it says, and a route that keeps producing such drafts is churning.
+	// That churn is not hypothetical -- 054fe3b7 spent FOURTEEN inference attempts producing content
+	// every time, none of it an answer, and the no-progress detector saw progress throughout.
+	//
+	// An explicit CONTINUE_EXECUTION is excluded: the model asking for another execution pass has
+	// advanced the turn by saying so, and it is not offering that text as an answer.
+	continuesExecution, _ := detectContinueExecution(resp.Content)
 	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
-	nonTerminalFiller := placeholderOnly
+	nonTerminalFiller := len(resp.ToolCalls) == 0 && !continuesExecution &&
+		!l.answerMayStand(ctx, session, resp.Content)
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
@@ -209,21 +211,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 			Msg("suppressing non-terminal filler assistant content")
 	}
 
-	// Tool-call turns still need an assistant message in history for call
-	// correlation, but placeholder scaffolding must not leak into the session.
+	// Tool-call turns still need an assistant message in history for call correlation. Whatever
+	// the model narrated alongside the call is kept: the turn is not terminating here, so this
+	// content is not a candidate answer, and the one gate that matters runs where the answer is
+	// actually chosen (answerMayStand, below and in finalizeContent).
 	if len(resp.ToolCalls) > 0 {
-		content := resp.Content
-		if nonTerminalFiller {
-			content = ""
-		}
-		session.AddAssistantMessageWithReasoning(scrubControlSentinels(content), resp.ReasoningContent, resp.ToolCalls, "think")
+		session.AddAssistantMessageWithReasoning(scrubControlSentinels(resp.Content), resp.ReasoningContent, resp.ToolCalls, "think")
 		return ActionAct, nil
-	}
-
-	// Final placeholder-only content is malformed model output; retry instead of
-	// committing it to history or returning it to the user.
-	if nonTerminalFiller {
-		return ActionNoOp, nil
 	}
 
 	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
@@ -261,6 +255,23 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
 	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
 		return ActionReflect, nil
+	}
+
+	// LAST POINT AT WHICH THE LOOP CAN STILL ACT. This draft is about to become the turn's answer,
+	// so adjudicate it before committing it: is it a substantive answer to what was asked?
+	//
+	// A rejected draft returns ActionNoOp -- the loop's OWN existing bounded retry (noOpCount
+	// against IdleThreshold), the same bound the removed placeholder retry rode. No new budget is
+	// introduced, and the retry happens with tools still live, so the model can do the work rather
+	// than merely re-word the non-answer. Nothing is persisted, so a rejected draft cannot be read
+	// back as the turn's answer by a later terminal path.
+	//
+	// This also subsumes the empty-content retry that a placeholder list used to own: an empty
+	// draft is not an answer, and it reaches here only when there was no tool evidence to send to
+	// the reflect finalizer above.
+	if !l.answerMayStand(ctx, session, resp.Content) {
+		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "retried_with_tools_live")
+		return ActionNoOp, nil
 	}
 
 	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.

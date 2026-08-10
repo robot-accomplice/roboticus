@@ -354,7 +354,7 @@ func assertReflectContinueLeavesNoSentinelInSession(t *testing.T, sessionID, ref
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,

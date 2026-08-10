@@ -212,7 +212,7 @@ func warnUnattendedCameraCapture(cfg *core.Config) {
 }
 
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
-func (b *daemonBuilder) phasePipeline() {
+func (b *daemonBuilder) phasePipeline() error {
 	// Resolve the operator-configured tool-search knobs into the agent-
 	// local struct once, so the executor, streamer, and pruner adapters
 	// all see the same bindings. Zero-valued fields in core.ToolSearch
@@ -283,6 +283,13 @@ func (b *daemonBuilder) phasePipeline() {
 	boundaryKeyReg := newBoundaryKeyRegistry()
 	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
 
+	// The loop cannot verify its own answers without this, and an absent judge degrades every turn
+	// instead of degrading the check, so it is a boot precondition rather than an optional dep.
+	draftJudge := newDraftAnswerJudge(b.llmSvc, b.cfg)
+	if draftJudge == nil {
+		return errNoDraftAnswerJudge
+	}
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
@@ -293,6 +300,7 @@ func (b *daemonBuilder) phasePipeline() {
 		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
 			llmSvc:                   b.llmSvc,
+			draftJudge:               draftJudge,
 			store:                    b.store,
 			tools:                    b.tools,
 			policy:                   b.policyEngine,
@@ -373,6 +381,7 @@ func (b *daemonBuilder) phasePipeline() {
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
+	return nil
 }
 
 // ── Phase 11: Hippocampus + support services ────────────────────────────────

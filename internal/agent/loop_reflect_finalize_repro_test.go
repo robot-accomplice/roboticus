@@ -37,7 +37,7 @@ func TestLoop_ReflectSynthesisIsReturnedNotStaleFragment(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(fetch)
 
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
+	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -66,7 +66,7 @@ func TestLoop_ReflectSynthesisIsReturnedNotStaleFragment(t *testing.T) {
 // `Waited for 3`) verbatim as the turn's answer. The fallback must skip machine
 // noise and report the limitation honestly instead.
 func TestLoop_SynthesizeFromToolResults_RejectsRawBrowserNoise(t *testing.T) {
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
+	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{DraftJudge: answersEverything(),
 		Context: NewContextBuilder(DefaultContextConfig()),
 	})
 	session := NewSession("sess-geo-noise", "agent-1", "TestBot")
@@ -81,7 +81,7 @@ func TestLoop_SynthesizeFromToolResults_RejectsRawBrowserNoise(t *testing.T) {
 	// finalizeContent is the single terminal selector; it must reject the raw
 	// machine noise and report the limitation honestly. (synthesizeFromToolResults
 	// itself returns "" for all-noise evidence — the no-fabrication contract.)
-	out := loop.finalizeContent(session)
+	out := loop.finalizeContent(context.Background(), session)
 	for _, leak := range []string{"[ref=e", "Ran Playwright", "Waited for", "page.goto"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("finalize shipped raw browser/playwright noise (%q): %q", leak, out)

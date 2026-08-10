@@ -41,7 +41,7 @@ func TestLoop_ApprovalManagerGatedToolStillExecutes(t *testing.T) {
 		Enabled:    false, // enforcement OFF -> warn-and-proceed
 		GatedTools: []string{"bash"},
 	})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:       mock,
 		Tools:     reg,
 		Approvals: approvals,
@@ -88,21 +88,21 @@ func TestLoop_ApprovalManagerGatedToolStillExecutes(t *testing.T) {
 func TestLoop_ConsentConfirmedForCall(t *testing.T) {
 	const camera = "camera_capture"
 
-	disabled := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+	disabled := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled: false, GatedTools: []string{camera},
 	})})
 	if disabled.consentConfirmedForCall(camera) {
 		t.Error("approvals disabled: no human confirmed the call, so consent must NOT be reported confirmed")
 	}
 
-	enabled := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+	enabled := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled: true, GatedTools: []string{camera},
 	})})
 	if !enabled.consentConfirmedForCall(camera) {
 		t.Error("approvals enabled + gated: reaching execution means the operator approved this call, so consent is confirmed")
 	}
 
-	none := NewLoop(DefaultLoopConfig(), LoopDeps{})
+	none := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
 	if none.consentConfirmedForCall(camera) {
 		t.Error("no approvals engine: nothing confirmed the call")
 	}
@@ -138,7 +138,7 @@ func TestLoop_ApprovalManagerGatedToolBlocksUntilApproved(t *testing.T) {
 		GatedTools:     []string{"bash"},
 		TimeoutSeconds: 5, // fail fast if approval never arrives instead of the 300s default
 	})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:       mock,
 		Tools:     reg,
 		Approvals: approvals,
@@ -210,7 +210,7 @@ func TestLoop_ApprovalManagerGatedToolDeniedNeverExecutes(t *testing.T) {
 		GatedTools:     []string{"bash"},
 		TimeoutSeconds: 5,
 	})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:       mock,
 		Tools:     reg,
 		Approvals: approvals,
@@ -284,7 +284,7 @@ func TestLoop_ApprovalTimeoutNeverExecutes(t *testing.T) {
 		GatedTools:     []string{"bash"},
 		TimeoutSeconds: 1,
 	})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:       mock,
 		Tools:     reg,
 		Approvals: approvals,
