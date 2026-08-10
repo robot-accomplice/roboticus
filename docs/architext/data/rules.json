@@ -1097,6 +1097,78 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "compact-maximally-every-turn-never-pad-never-res",
+      "title": "Compact maximally every turn",
+      "summary": "Compact maximally every turn. Never pad, never restate settled context.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 342,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "bound-retry-loops-batch-repeated-work-rather-tha",
+      "title": "Bound retry loops",
+      "summary": "Bound retry loops. Batch repeated work rather than re-running it.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 352,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "flag-unusually-expensive-work-wide-fan-outs-repe",
+      "title": "Flag unusually expensive work (wide fan-outs, repea...",
+      "summary": "Flag unusually expensive work (wide fan-outs, repeat soaks) BEFORE incurring",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 362,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "when-context-degrades-or-the-session-has-drifted",
+      "title": "When context degrades or the session has drifted we...",
+      "summary": "When context degrades or the session has drifted well past a clean",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 372,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
     }
   ]
 }

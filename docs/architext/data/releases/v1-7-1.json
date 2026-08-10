@@ -1,0 +1,95 @@
+{
+  "id": "v1-7-1",
+  "version": "1.7.1",
+  "name": "Roboticus 1.7.1",
+  "status": "planned",
+  "posture": "PLANNED, 2026-08-10. Scope agreed by the operator at the close of the v1.7.0 work session: the four findings that surfaced while proving the v1.7.0 context/judge fixes against the live #330 gate, none of which were in v1.7.0 scope. Three of the four are consequences of one root the session established: until 2026-08-10 a long workflow banked nothing, so there was no durable per-item record to resume from, to deduplicate against, or to detect as absent.",
+  "targetDate": "",
+  "summary": "Durable workflow progress and the capabilities it unlocks. (1) Finish record-as-you-go: v1.7.0 shipped the shaping and the tool-surface pins, and a live gate run then produced a real status record -- but only near the END of the turn, so a cut still loses everything; the mechanism half remains. (2) Deduplicate applications against that record, an outward-facing correctness gap with no in-framework recovery. (3) Intercept the native file-chooser so an upload cannot stall unobserved. (4) Ratchet never-fired diagnostic events, the check that found two dead features in one afternoon.",
+  "targetWindow": "Patch release following 1.7.0. No firm date. Sequenced so the per-item record mechanism lands before dedup, which consumes it; the job-room bootstrap run follows this release, not 1.7.0.",
+  "lastUpdated": "2026-08-10T20:00:00.000Z",
+  "updateSource": "maintainer",
+  "workstreams": [
+    {
+      "id": "durable-workflow-progress",
+      "title": "Durable workflow progress and dedup"
+    },
+    {
+      "id": "web-actuation-completeness",
+      "title": "Web actuation completeness"
+    },
+    {
+      "id": "inert-feature-detection",
+      "title": "Inert-feature detection"
+    }
+  ],
+  "scope": {
+    "required": [],
+    "planned": [
+      {
+        "id": "workflow-per-item-record-mechanism",
+        "title": "Mechanism half of record-as-you-go: a durable per-item record independent of model choice",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "durable-workflow-progress",
+        "dependsOn": [],
+        "source": "ad-hoc",
+        "summary": "v1.7.0 landed the shaping (proof obligation) and the two capability fixes it depended on (pin write tools onto a web-workflow surface; make the focused web-read filter honour pins). Measured effect on the live gate: agent-written files went from ZERO across 97 react turns to three, including a genuine 3.6KB application status record naming the posting, the steps completed with DOM evidence, the exact unclicked submit control, and a precise blocker. The residual is that the record was written near the END of the turn, so the 'before moving on' half is unmet and a turn cut still discards everything. DESIGN TENSION to resolve first, do not skip: forcing a per-item tool call collides with forced-toolcall-degrades-answers (the v1.3.9 RCA), and deriving items from the model's prose is the reconstruction anti-pattern. The mechanism needs a notion of item the FRAMEWORK owns -- candidates are one record per completed actuation receipt, or one per settled subgoal, since verifier_retry_recovered_from_evidence already emits issue_codes ['subgoal_coverage']."
+      },
+      {
+        "id": "application-dedup-against-recorded-history",
+        "title": "Do not re-apply to a posting already applied to",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "durable-workflow-progress",
+        "dependsOn": [
+          "workflow-per-item-record-mechanism"
+        ],
+        "source": "ad-hoc",
+        "summary": "Operator finding, 2026-08-10: nothing checks prior applications before applying. The failure is OUTWARD-FACING and unrecoverable by us -- a duplicate application reaches a real employer under the operator's name. Blocked on the record: you cannot deduplicate against something you never wrote, which is why this could not have been built before now. Posting identity must be decided deliberately (a jobs.ch URL is not stable; prefer a recorded posting id, else employer+title+location), matching must be SEMANTIC rather than a title string compare, the check belongs BEFORE the application is started rather than before submit, and a near-duplicate should surface to the operator rather than be silently skipped."
+      },
+      {
+        "id": "file-chooser-interception",
+        "title": "Intercept the native file chooser so an upload never stalls unobserved",
+        "kind": "bugfix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "web-actuation-completeness",
+        "dependsOn": [],
+        "source": "ad-hoc",
+        "summary": "Observed live 2026-08-10: an upload path opened the NATIVE macOS file dialog, which is outside CDP entirely, so the turn received no outcome at all -- not a success, not an error. The operator completed it by hand and the agent, reasoning from that silence, retried. Narrower than first filed: the same run later attached the CV successfully via the input element (#resumeFile, confirmed in DOM), so browser_set_file_input works when it targets the input; the stall comes from the path that clicks the visible button and hands control to the OS. Fix with Page.setInterceptFileChooserDialog so the chooser is caught and files supplied without a dialog. Regardless of interception, a click that opens a chooser must yield an observable outcome, and an actuation whose result is unobserved must trigger a state RE-READ before any retry."
+      },
+      {
+        "id": "never-fired-event-ratchet",
+        "title": "Ratchet: diagnostic events emitted in code but never recorded in production",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "inert-feature-detection",
+        "dependsOn": [],
+        "source": "ad-hoc",
+        "summary": "One grep and one SELECT: 105 event types are emitted in source, 67 have ever been recorded, 49 never once. Run by hand on 2026-08-10 it immediately surfaced two real defects -- superseded_read_pages_compacted, dead twice over across ALL production history, and skills advertised on surfaces that cannot dispatch them. Must be a RATCHET with recorded exemptions, not a gate on zero rows: the noise ratio is roughly 4:1 (approval events correctly silent with approvals off, failure paths, unused features). Follows the three ratchets this repo already has (test-sleeps baseline, em-dash slop, mechanic gap registry) and satisfies mechanic-all-seeing: coverage or a recorded exemption, nothing silent between."
+      }
+    ]
+  },
+  "counts": {
+    "features": 0,
+    "bugFixes": 0,
+    "workstreams": 3,
+    "blockers": 0,
+    "complete": 0,
+    "inProgress": 0,
+    "planned": 4,
+    "stretch": 0
+  },
+  "file": "v1-7-1.json",
+  "blockers": [],
+  "bugFixes": [],
+  "features": []
+}
