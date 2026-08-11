@@ -416,6 +416,11 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	return parseGroundingVerdict(resp.Content)
 }
 
+// maxUnparseableVerdictSnippet bounds the raw verdict carried into the trail on a parse failure.
+// A verdict is two fields; anything longer is the model ignoring the contract, and that fact is
+// visible well inside this budget.
+const maxUnparseableVerdictSnippet = 300
+
 func parseGroundingVerdict(raw string) GroundingVerdict {
 	s := strings.TrimSpace(raw)
 	// Tolerate a fenced block or surrounding prose: extract the first {...}.
@@ -429,7 +434,21 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 		Reason         string `json:"reason"`
 	}
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
-		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "unparseable verdict"}
+		// RECORD WHAT IT ACTUALLY SAID. "unparseable verdict" alone is unactionable: it names the
+		// symptom and withholds the only evidence that could fix it, so the failure survives every
+		// investigation that does not have the model in front of it.
+		//
+		// It cost exactly that. On 2026-08-11 the bundled 3B returned an unparseable verdict on 20
+		// of 20 consultations; because draftMayStandAsAnswer fails closed on no-verdict, every
+		// draft was rejected, the loop churned, and 4 of 9 soak turns failed -- one of them
+		// discarding the answer "4.0". The recorded state said only "unparseable verdict", so the
+		// shape the model emitted was unknowable from the record and the fix could not be written.
+		//
+		// Bounded, because a verdict is small and a runaway response must not enter the trail whole.
+		return GroundingVerdict{
+			Outcome: groundingOutcomeError,
+			Reason:  "unparseable verdict: " + textutil.TruncateBytes(strings.TrimSpace(raw), maxUnparseableVerdictSnippet),
+		}
 	}
 	outcome := groundingOutcomeUpheld
 	if parsed.HonestGrounded {
