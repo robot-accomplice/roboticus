@@ -38,9 +38,8 @@ func stageFromExcess(ratio float64) CompactionStage {
 
 // ContextConfig controls context window management.
 type ContextConfig struct {
-	MaxTokens    int                       // Token budget for context (used if BudgetTier not set)
-	BudgetTier   int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
-	BudgetConfig *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
+	MaxTokens    int                       // Flat token budget, used when neither the model window nor BudgetConfig resolves one
+	BudgetConfig *core.ContextBudgetConfig // Tier budgets (nil = use MaxTokens); see fallbackContextBudgetTier
 
 	// ModelContextWindow is the resolved model's input context window in tokens
 	// (0 = unknown). When known, the budget tracks the model's real capacity
@@ -86,7 +85,6 @@ type ContextConfig struct {
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
 		MaxTokens:         8192,
-		BudgetTier:        1, // L1 default
 		SoulMaxContextPct: 0.4,
 		SoftTrimRatio:     0.8,
 		HardClearRatio:    0.95,
@@ -147,10 +145,26 @@ func (cc ContextConfig) effectiveBudget() int {
 		return budget
 	}
 	if cc.BudgetConfig != nil {
-		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
+		return cc.BudgetConfig.BudgetForTier(fallbackContextBudgetTier)
 	}
 	return cc.MaxTokens
 }
+
+// fallbackContextBudgetTier is the tier used when the serving model's window is unknown (an
+// unrecognized model with no bundled ctx-size, where clampContextWindow returns 0).
+//
+// It is a constant rather than a ContextConfig field because the field it replaces was inert:
+// ContextConfig.BudgetTier was assigned the L1 default at construction in buildAgentContext and
+// never assigned anywhere else in the tree, so the pipeline's per-preset tier — cron's declared L0
+// included — never reached the budget. A settable knob that silently held one value is worse than
+// a named constant: it reads as the mechanism by which a turn chooses its size, so nobody looks
+// for the reason their choice had no effect.
+//
+// Per-turn sizing has two real owners now, and neither is a tier: ModelContextWindow, which the
+// executor sets from the model that will actually serve the turn, and Session.ContextBudgetCap,
+// which a preset sets when the turn must stay small. A caller wanting a smaller budget wants the
+// ceiling.
+const fallbackContextBudgetTier = 1 // L1 (standard) — the value the dead field always held
 
 // windowBudget is how many input tokens the SERVING MODEL can physically hold, reserving output
 // headroom via InputBudgetFraction. It returns 0 when the window is unknown.
