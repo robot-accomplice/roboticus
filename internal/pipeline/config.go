@@ -89,6 +89,21 @@ type Config struct {
 	// BudgetTokens are per-tier token budgets from core config. If zero, defaults apply.
 	BudgetTokens [4]int // [L0, L1, L2, L3] — from ContextBudgetConfig
 
+	// BudgetTierIsCeiling reinterprets BudgetTier for this turn as a hard CEILING on the context
+	// budget rather than a target for it.
+	//
+	// The two readings are genuinely different and both are wanted. Normally the budget follows the
+	// serving model's context window, because pinning a 128k model to a fixed tier starves history,
+	// memory and evidence on every turn. That is right for a conversation, whose useful context
+	// grows, and wrong for a deterministic scheduled task, whose context should not: handing a cron
+	// run a 49k budget because the model happens to hold one only invites it to fill it, and a turn
+	// made entirely of tool steps will.
+	//
+	// Opt-in per preset, so raising it is a deliberate act by whoever declares the turn kind rather
+	// than a side effect of which model answered. The ceiling itself is still the operator's number
+	// (BudgetTokens / ContextBudgetConfig), not a constant introduced here.
+	BudgetTierIsCeiling bool
+
 	// Model routing overrides.
 	ModelOverride    string // Force a specific model, bypassing router
 	PreferLocalModel bool   // Prefer local models over cloud when quality is comparable
@@ -288,7 +303,8 @@ func PresetCron() Config {
 		InferenceMode:          InferenceStandard,
 		GuardSet:               GuardSetFull,
 		AuthorityMode:          AuthoritySelfGen,
-		BudgetTier:             0, // L0: minimal (cron tasks are self-contained)
+		BudgetTier:             0,    // L0: minimal (cron tasks are self-contained)
+		BudgetTierIsCeiling:    true, // ...and L0 is a LIMIT here, not a target: see BudgetTierIsCeiling
 		PostTurnIngest:         true,
 		NicknameRefinement:     false,
 		InjectDiagnostics:      false,

@@ -97,6 +97,7 @@ type Session struct {
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
 	slowLocalRoute     bool
+	contextBudgetCap   int
 	skillsDispatchable bool
 	pendingAction      *PendingActionArtifact
 
@@ -204,6 +205,23 @@ func (s *Session) SetSlowLocalRoute(slow bool) { s.slowLocalRoute = slow }
 
 // SlowLocalRoute reports whether this turn is on a slow local route.
 func (s *Session) SlowLocalRoute() bool { return s.slowLocalRoute }
+
+// SetContextBudgetCap records an explicit per-turn CEILING on the context budget, in tokens
+// (0 = uncapped). It travels the same road as SetSlowLocalRoute, which is the other per-turn
+// budget ceiling: the pipeline stamps it from the turn's preset and the context builder reads it
+// when it resolves the budget.
+//
+// It exists because a turn's declared tier could not express "this turn must stay small". The
+// budget tracks the serving model's window so a big model is not starved by a fixed tier, which is
+// right for a conversation and wrong for a scheduled task: a cron run is deterministic and
+// self-contained, and giving it a 49k budget because the model can hold one only invites it to
+// fill it. A cap is the opposite statement from a tier — a limit rather than a target — so it is a
+// separate fact rather than a reinterpretation of BudgetTier, which other readers still use as a
+// target.
+func (s *Session) SetContextBudgetCap(tokens int) { s.contextBudgetCap = tokens }
+
+// ContextBudgetCap returns this turn's explicit context-budget ceiling in tokens (0 = uncapped).
+func (s *Session) ContextBudgetCap() int { return s.contextBudgetCap }
 
 // ConsumeForceToolCall reports whether the next inference must force a tool call,
 // clearing the flag so it applies to a single inference only.

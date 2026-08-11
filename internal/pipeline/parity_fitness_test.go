@@ -111,8 +111,12 @@ func TestParity_PresetDifferencesAreExhaustive(t *testing.T) {
 		"PreferLocalModel":       {false, false, false, false},
 		"NoEscalate":             {false, false, false, false},
 		"CronDelegationWrap":     {false, false, false, true},
-		"BotCommandDispatch":     {false, false, true, false}, // Channel only (Rust parity)
-		"InjectDiagnostics":      {true, true, false, false},
+		// Cron only: a scheduled task's tier is a LIMIT on its context, where a conversation's
+		// tier is a target the model's window may exceed. Setting this on an interactive preset
+		// would quietly pin long chats to L1 and starve history/memory/evidence.
+		"BudgetTierIsCeiling": {false, false, false, true},
+		"BotCommandDispatch":  {false, false, true, false}, // Channel only (Rust parity)
+		"InjectDiagnostics":   {true, true, false, false},
 	}
 
 	rt := reflect.TypeOf(Config{})

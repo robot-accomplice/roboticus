@@ -136,6 +136,21 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		}
 	}
 
+	// The turn's own declared ceiling, stamped by the pipeline from its preset
+	// (Config.BudgetTierIsCeiling). It sits with the slow-route ceiling because it is the same kind
+	// of fact — a per-turn limit on a budget that otherwise follows the model — and separating the
+	// two would give "how big may this turn be" two owners again.
+	//
+	// A tier could not say this. The budget tracks the serving model's window precisely so a large
+	// model is not starved by a fixed tier, so a turn that must stay small had no way to say so:
+	// cron declared L0 and was handed the whole window anyway. This is the smaller-wins direction
+	// only; it can never raise a budget.
+	if session != nil {
+		if cap := session.ContextBudgetCap(); cap > 0 && cap < st.budget {
+			st.budget = cap
+		}
+	}
+
 	// Always include system prompt.
 	if cb.systemPrompt != "" {
 		st.sysTokCount = cb.estimateTokens(cb.systemPrompt)

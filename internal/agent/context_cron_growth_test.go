@@ -129,6 +129,46 @@ func TestEffectiveBudget_SoulExpansionNeverExceedsModelWindow(t *testing.T) {
 	}
 }
 
+// The budget follows the serving model's window so a large model is not starved by a fixed tier.
+// A turn whose preset declares its tier a CEILING opts out of that: it must stay small even when
+// the model could hold far more. Cron declares it; conversational presets deliberately do not, and
+// this pair is what keeps the two readings from collapsing back into one.
+func TestContextBudgetCap_CeilingBindsOnlyWhenTheTurnDeclaresIt(t *testing.T) {
+	newBuilder := func() (*ContextBuilder, ContextConfig) {
+		cfg := DefaultContextConfig()
+		cfg.ModelContextWindow = 131072 // a large model: window-derived budget is ~98k
+		cfg.BudgetConfig = &core.ContextBudgetConfig{L0: 8000, L1: 8000, L2: 16000, L3: 32000}
+		return NewContextBuilder(cfg), cfg
+	}
+
+	// Uncapped: the budget tracks the model, which is the behaviour that keeps a 128k model from
+	// being pinned to a tier and starving history, memory and evidence every turn.
+	cb, cfg := newBuilder()
+	uncapped := cb.injectPreamble(NewSession("s", "a", "T"), nil)
+	if want := cfg.windowBudget(); uncapped.budget != want {
+		t.Fatalf("without a declared ceiling the budget should follow the model window: got %d, want %d", uncapped.budget, want)
+	}
+
+	// Capped (what PresetCron stamps): the ceiling binds, and it is the operator's L0 number.
+	cb, _ = newBuilder()
+	sess := NewSession("s", "a", "T")
+	sess.SetContextBudgetCap(8000)
+	capped := cb.injectPreamble(sess, nil)
+	if capped.budget != 8000 {
+		t.Fatalf("a declared ceiling did not bind: budget %d, want 8000", capped.budget)
+	}
+
+	// A ceiling can only lower. A turn must never be able to talk its way into a budget larger
+	// than the model can hold by declaring a big one.
+	cb, cfg = newBuilder()
+	sess = NewSession("s", "a", "T")
+	sess.SetContextBudgetCap(500000)
+	raised := cb.injectPreamble(sess, nil)
+	if raised.budget > cfg.windowBudget() {
+		t.Fatalf("a declared ceiling RAISED the budget to %d above the model's %d", raised.budget, cfg.windowBudget())
+	}
+}
+
 func messagesContain(msgs []llm.Message, want string) bool {
 	for _, m := range msgs {
 		if strings.Contains(m.Content, want) {
