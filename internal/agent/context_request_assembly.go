@@ -115,9 +115,10 @@ func (cb *ContextBuilder) sumMessageTokens(msgs []llm.Message) int {
 // dropped to keep the request inside the model's window. It exists because the alternative to a
 // bounded request is not a richer one — it is a rejected one — and because evidence that
 // disappears without a word is indistinguishable, to the model, from a tool that returned
-// nothing. Declaring the elision keeps the bound honest: the model can re-run a tool instead of
-// concluding its output did not exist.
-const currentTurnEvidenceElision = "[Some earlier tool results from this turn were removed to stay within the context window. They ran and returned output. Re-run a tool if you need its result again; do not treat the absence as a finding.]"
+// nothing. Declaring the elision keeps the bound honest: the results were moved to the durable
+// tool_calls ledger, not lost, so the model is pointed at recall_memory rather than left to infer
+// that the calls produced nothing — or to run them again for their side effects.
+const currentTurnEvidenceElision = "[Some earlier tool results from this turn were removed to stay within the context window. Those tools RAN and returned output, and the output is still stored: call recall_memory with the tool_call_id shown on a step to retrieve it. Do not treat the absence as a finding, and do not re-run a tool merely to see its result again.]"
 
 // renderChunk materializes one conversation chunk at the given compaction stage and returns it
 // with its estimated token cost. The latest user chunk is rendered verbatim (never compacted) and
@@ -167,7 +168,7 @@ func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserCh
 // a turn needs about a step it has already taken — which tool, that it RAN, and how it came out —
 // so the step stays visibly complete. An omitted step is indistinguishable from a step never
 // taken, and a cron turn that cannot tell the difference will redo side-effecting work.
-func toolResultStub(name, status string, failed bool) string {
+func toolResultStub(name, callID, status string, failed bool) string {
 	if strings.TrimSpace(name) == "" {
 		name = "tool"
 	}
@@ -178,8 +179,17 @@ func toolResultStub(name, status string, failed bool) string {
 	if strings.TrimSpace(status) != "" {
 		outcome += " (" + status + ")"
 	}
+	// The retrieval handle is the point: the output was not lost, it was moved. It is already
+	// durable in the tool_calls ledger because instrumentation requires it, so the stub names the
+	// id that fetches it back. Without the handle the only way to see the result again is to run
+	// the tool again, and repeating a side-effecting call is a worse outcome than a long request.
+	recall := ""
+	if strings.TrimSpace(callID) != "" {
+		recall = " Call recall_memory with tool_call_id \"" + callID + "\" to retrieve the output."
+	}
 	return "[" + name + " ran earlier in this turn and " + outcome +
-		". Its output was removed to stay within the context window. The step is DONE — do not repeat it; re-run it only if you need the output itself.]"
+		". Its output was removed to stay within the context window; it is still stored." + recall +
+		" The step is DONE — do not repeat it.]"
 }
 
 // stubChunkToolResults replaces the bulk payload of a chunk's tool results with toolResultStub,
@@ -194,7 +204,7 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 	tokens := 0
 	for _, m := range msgs {
 		if m.Role == "tool" {
-			m.Content = toolResultStub(m.Name, m.ToolStatus, m.ToolFailed)
+			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed)
 			m.ContentParts = nil
 		}
 		out = append(out, m)

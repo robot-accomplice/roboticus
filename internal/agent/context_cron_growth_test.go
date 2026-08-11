@@ -95,8 +95,8 @@ func TestBuildRequest_CronShapedTurnStaysWithinBudget(t *testing.T) {
 // a turn needs to decide whether to retry, and collapsing both into "output removed" makes a
 // failed step look done.
 func TestToolResultStub_CarriesOutcome(t *testing.T) {
-	ok := toolResultStub("http_fetch", "", false)
-	failed := toolResultStub("http_fetch", "denied", true)
+	ok := toolResultStub("http_fetch", "call-7", "", false)
+	failed := toolResultStub("http_fetch", "call-7", "denied", true)
 
 	if !strings.Contains(ok, "completed successfully") {
 		t.Errorf("successful step stub does not say so: %q", ok)
