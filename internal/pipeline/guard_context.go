@@ -59,15 +59,6 @@ type GuardContext struct {
 	// AgentName is the configured agent display name.
 	AgentName string
 
-	// Autonomous marks a turn executed by the agency/cron path (not a user
-	// message). On autonomous tasks an honest capability denial ("I can't fully
-	// do this — the tool I'd need isn't available") must be allowed to complete
-	// with an honest result instead of being retried into exhaustion: the coarse
-	// capability-denial false-denial over-fires here (recorded: production wasted
-	// 11 retries on an agency memory-diagnose; revived cron briefings exhausted
-	// the guard). Other truth guards still apply on autonomous turns.
-	Autonomous bool
-
 	// ResolvedModel is the LLM model used for this inference.
 	ResolvedModel string
 
