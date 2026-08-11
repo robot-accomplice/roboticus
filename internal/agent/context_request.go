@@ -151,6 +151,13 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 				if needed > l3Max {
 					needed = l3Max
 				}
+				// ...and never above what the serving model can actually hold. L3 is a policy
+				// tier, not a capacity: clamping only to it lets a big soul raise the budget to
+				// 32000 on a 16384-token host, which does not buy history — it buys a rejected
+				// request. windowBudget is the single owner of the physical ceiling.
+				if window := cb.config.windowBudget(); window > 0 && needed > window {
+					needed = window
+				}
 				if needed > st.budget {
 					st.budget = needed
 				}
@@ -282,6 +289,11 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// history] reuse the KV cache; only the trailing grounding + current user re-prefill.
 	// (Recorded-state RCA: cache_n reuse stopped exactly at the static prefix with grounding here.)
 	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount
+
+	// Publish the budget this assembly actually used, now that every adjustment to it has been
+	// made. The turn's context_budget_resolved event reads it here rather than recomputing the
+	// nominal value, so recorded state shows the number that governed the request.
+	cb.operativeBudget.Store(int64(st.budget))
 
 	// Rule-14 prompt-cache fingerprint: at debug level, emit a (kind, chars, hash) line per
 	// system message so a "why did the KV prefix not cache" RCA can diff two consecutive

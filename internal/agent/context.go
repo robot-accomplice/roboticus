@@ -2,6 +2,7 @@ package agent
 
 import (
 	"strings"
+	"sync/atomic"
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
@@ -142,19 +143,32 @@ func residentMemoryCap(budget int) int {
 // genuinely small model must get a small budget so input cannot crowd out its
 // output headroom.
 func (cc ContextConfig) effectiveBudget() int {
-	if cc.ModelContextWindow > 0 {
-		frac := cc.InputBudgetFraction
-		if frac <= 0 || frac > 1 {
-			frac = defaultInputBudgetFraction
-		}
-		if budget := int(float64(cc.ModelContextWindow) * frac); budget > 0 {
-			return budget
-		}
+	if budget := cc.windowBudget(); budget > 0 {
+		return budget
 	}
 	if cc.BudgetConfig != nil {
 		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
 	}
 	return cc.MaxTokens
+}
+
+// windowBudget is how many input tokens the SERVING MODEL can physically hold, reserving output
+// headroom via InputBudgetFraction. It returns 0 when the window is unknown.
+//
+// It is the one owner of that fact. Every path that sizes or RESIZES the budget must clamp to it,
+// because a budget above it is not a generous budget — it is a request the provider rejects. The
+// soul-cap expansion used to clamp to the L3 tier instead, a policy number with no relationship to
+// the host: on a 16384-token model that permits a 32000-token budget, i.e. roughly double what the
+// model can accept.
+func (cc ContextConfig) windowBudget() int {
+	if cc.ModelContextWindow <= 0 {
+		return 0
+	}
+	frac := cc.InputBudgetFraction
+	if frac <= 0 || frac > 1 {
+		frac = defaultInputBudgetFraction
+	}
+	return int(float64(cc.ModelContextWindow) * frac)
 }
 
 // ContextBuilder constructs LLM requests from session state with progressive
@@ -163,9 +177,15 @@ type ContextBuilder struct {
 	config       ContextConfig
 	systemPrompt string
 	toolDefs     []llm.ToolDef
-	memory       string // current memory block
-	memoryIndex  string // lightweight memory index for recall_memory
-	toolCatalog  string // thin tool catalog injected so the model can call request_tools
+
+	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
+	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a
+	// build and read by the turn's diagnostics; see InputBudget for why the nominal budget was
+	// not good enough to record.
+	operativeBudget atomic.Int64
+	memory          string // current memory block
+	memoryIndex     string // lightweight memory index for recall_memory
+	toolCatalog     string // thin tool catalog injected so the model can call request_tools
 
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that
@@ -215,12 +235,23 @@ func (cb *ContextBuilder) SetTools(defs []llm.ToolDef) {
 	cb.toolDefs = defs
 }
 
-// InputBudget is the token budget this builder will assemble against, exposed so the turn can
-// RECORD it. See the context_budget_resolved event: the budget was previously observable only when
-// it was exceeded, which made a correct budget indistinguishable from an absent one.
+// InputBudget is the token budget the LAST assembled request was actually built against, exposed
+// so the turn can RECORD it. See the context_budget_resolved event: the budget was previously
+// observable only when it was exceeded, which made a correct budget indistinguishable from an
+// absent one.
+//
+// It reports the OPERATIVE budget, not the nominal one. It used to return effectiveBudget(), which
+// is only the starting value: injectPreamble then lowers it on a slow local route and raises it for
+// an oversized soul, so the event faithfully recorded a number no assembly had used. A turn that
+// shipped 20268 tokens into a 16384-token window recorded "input_budget: 12288" four times, and the
+// instrument's agreement with itself read as evidence that the budget was not the problem. Falls
+// back to the nominal budget before the first build, so a caller never reads a bare zero.
 func (cb *ContextBuilder) InputBudget() int {
 	if cb == nil {
 		return 0
+	}
+	if operative := cb.operativeBudget.Load(); operative > 0 {
+		return int(operative)
 	}
 	return cb.config.effectiveBudget()
 }
