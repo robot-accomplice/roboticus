@@ -470,6 +470,13 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		result = append(result, msg)
 	}
 
+	// Everything above this line bounded the request's SIZE. This asks what it is carrying: the
+	// user's own message, the agent's rules, intact tool-call pairing, tools to call with. Runs
+	// last, on the finished list, because every earlier stage can remove content and only the
+	// final list is what the model actually sees.
+	result, contractViolations := enforceContextContract(result, cb.toolDefs)
+	logContextContract(contractViolations)
+
 	return &llm.Request{
 		Messages:       result,
 		Tools:          cb.toolDefs,
