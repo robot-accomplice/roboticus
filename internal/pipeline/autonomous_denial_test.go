@@ -57,7 +57,7 @@ func TestHonestAutonomousDenial_ReportsTheStepsThatRan(t *testing.T) {
 // The one thing a substituted answer must never do.
 func TestHonestAutonomousDenial_NeverReadsAsSuccess(t *testing.T) {
 	for name, sess := range map[string]*Session{
-		"no tools": newDenialSession(nil),
+		"no tools":        newDenialSession(nil),
 		"one failed tool": failedToolSession(),
 	} {
 		denial := strings.ToLower(honestAutonomousDenial(sess))
