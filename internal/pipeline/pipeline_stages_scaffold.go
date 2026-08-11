@@ -130,6 +130,29 @@ func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Sessi
 		}
 	}
 	if strings.TrimSpace(result) == "" {
+		// An AUTONOMOUS turn has nobody to ask and nobody to read the error. Returning false here
+		// raises ErrGuardExhausted at the scheduler, which is the behaviour GuardContext.Autonomous
+		// was introduced to prevent and never did, because nothing read the field. A scheduled task
+		// that honestly could not do the work should complete ONCE with a truthful account of that,
+		// assembled from what actually ran. The event below still records the failure at error
+		// severity, so this substitutes an honest answer for an empty one — it does not turn a
+		// failed run green.
+		if session != nil && session.Autonomous() {
+			if denial := honestAutonomousDenial(session); denial != "" {
+				if dr != nil {
+					dr.RecordEvent("autonomous_turn_denied_honestly", "error",
+						"autonomous turn ended with no answer and reported the failure instead of exhausting the guard",
+						"The scheduled task could not produce a usable result, so the run completed with a factual account of what it attempted rather than being retried until the guard gave up.",
+						map[string]any{
+							"failure_class": "empty_standard_finalization",
+							"denial_len":    len(denial),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+				return denial, true
+			}
+		}
 		if dr != nil {
 			dr.RecordEvent("turn_failed", "error",
 				"standard inference produced empty assistant content",

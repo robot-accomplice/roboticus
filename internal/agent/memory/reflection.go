@@ -61,6 +61,19 @@ type EpisodeSummary struct {
 	// `db.IsCanonicalGraphRelation` is the single write gate.
 	Relations []EpisodeRelation
 
+	// ToolOutcomes preserves, per tool call, WHICH tool ran and how it went. Actions already
+	// records the tool names in order and ResultQuality already blends their success rate, but
+	// between them the pairing is lost: which of those tools was the one that failed, and how long
+	// each took.
+	//
+	// That pairing is the only input to the one fact about a tool that cannot be derived from the
+	// tool surface — how well it performs a given kind of task. A tool's name, description and
+	// schema are all declared and re-readable at any time; its efficacy is observable only by
+	// running it, so discarding the observation means the only way to recover it is to spend more
+	// turns rediscovering it. ToolEvent already carries exactly this at capture time and it was
+	// being flattened away on every turn.
+	ToolOutcomes []EpisodeToolOutcome
+
 	// OutcomePatterns preserves reusable procedural knowledge with explicit
 	// outcome polarity so later applied-learning retrieval can reuse what
 	// worked, avoid what failed, and recognize mixed-result patterns instead
@@ -76,6 +89,15 @@ type EpisodeRelation struct {
 	Subject  string
 	Relation string
 	Object   string
+}
+
+// EpisodeToolOutcome is one tool invocation's observed result within an episode: which tool,
+// whether it worked, and how long it took. Durations are milliseconds so the record survives the
+// JSON round-trip through episode_summary as a plain number.
+type EpisodeToolOutcome struct {
+	ToolName   string
+	Success    bool
+	DurationMs int64
 }
 
 // EpisodeOutcomePattern is a reusable procedural lesson observed in a turn.

@@ -78,6 +78,16 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// never leaks onto a later cloud turn in the same session.
 	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx, pc.session.SelectedToolDefs()))
 
+	// The turn's explicit context-budget ceiling, when its preset declares one (cron does; the
+	// conversational presets deliberately do not). Set every turn for the same reason as the flag
+	// above: a dedicated cron session is one-shot, but the executor's builder is reused, and a
+	// ceiling that only ever gets set and never cleared would leak onto the next turn.
+	budgetCap := 0
+	if pc.cfg.BudgetTierIsCeiling {
+		budgetCap = pc.cfg.ResolveBudget()
+	}
+	pc.session.SetContextBudgetCap(budgetCap)
+
 	// Whether skills can be dispatched at all on this surface, so the prompt advertises only what
 	// this surface can do. SkillFirstEnabled is the one fact; the prompt used to derive its own
 	// answer from the skill inventory and reach the opposite conclusion on every surface except

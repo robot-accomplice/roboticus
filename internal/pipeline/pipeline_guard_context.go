@@ -66,7 +66,6 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 	ctx := &GuardContext{
 		AgentName:               session.AgentName,
-		Autonomous:              session.Autonomous(),
 		DestinationRoot:         session.DestinationTargetRoot(),
 		InspectionRoots:         session.InspectionTargetRoots(),
 		MemoryContext:           session.MemoryContext(),

@@ -111,6 +111,108 @@ func (cb *ContextBuilder) sumMessageTokens(msgs []llm.Message) int {
 	return total
 }
 
+// currentTurnEvidenceElision announces that the OLDEST tool results of the current turn were
+// dropped to keep the request inside the model's window. It exists because the alternative to a
+// bounded request is not a richer one — it is a rejected one — and because evidence that
+// disappears without a word is indistinguishable, to the model, from a tool that returned
+// nothing. Declaring the elision keeps the bound honest: the results were moved to the durable
+// tool_calls ledger, not lost, so the model is pointed at recall_memory rather than left to infer
+// that the calls produced nothing — or to run them again for their side effects.
+const currentTurnEvidenceElision = "[Some earlier tool results from this turn were removed to stay within the context window. Those tools RAN and returned output, and the output is still stored: call recall_memory with the tool_call_id shown on a step to retrieve it. Do not treat the absence as a finding, and do not re-run a tool merely to see its result again.]"
+
+// renderChunk materializes one conversation chunk at the given compaction stage and returns it
+// with its estimated token cost. The latest user chunk is rendered verbatim (never compacted) and
+// tagged ContextKindCurrentUser. It is a named helper rather than an inline loop because the
+// latest user chunk's cost must be computed BEFORE the selection walk in order to reserve it, and
+// two independent renderings of the same chunk would be two answers to one question.
+func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserChunkIdx int, stage CompactionStage) ([]llm.Message, int) {
+	messages := make([]llm.Message, 0, len(chunk.Messages))
+	tokens := 0
+	for _, m := range chunk.Messages {
+		isLatestUser := idx == latestUserChunkIdx && m.Role == "user"
+		content := cb.compact(m, stage)
+		if isLatestUser {
+			content = m.Content
+		}
+		if strings.TrimSpace(content) == "" && len(m.ToolCalls) == 0 && m.ToolCallID == "" {
+			continue
+		}
+		contextKind := llm.ContextKindHistory
+		if isLatestUser {
+			contextKind = llm.ContextKindCurrentUser
+		}
+		messages = append(messages, llm.Message{
+			Role:             m.Role,
+			Content:          content,
+			ContentParts:     m.ContentParts,
+			ReasoningContent: m.ReasoningContent,
+			ToolCalls:        m.ToolCalls,
+			ToolCallID:       m.ToolCallID,
+			Name:             m.Name,
+			Metadata:         m.Metadata,
+			ContextKind:      contextKind,
+			// The executor's typed verdict travels with the message. It is dropped from the
+			// provider payload anyway (both fields are json:"-"), but the assembled list is
+			// read in-process — by the result stub below, which must say whether a step
+			// succeeded — and rebuilding a message without them silently answered "no
+			// failure" for every tool result on the request.
+			ToolFailed: m.ToolFailed,
+			ToolStatus: m.ToolStatus,
+		})
+		tokens += cb.estimateTokens(content)
+	}
+	return messages, tokens
+}
+
+// toolResultStub is the one-line stand-in for an elided tool result. It preserves the three facts
+// a turn needs about a step it has already taken — which tool, that it RAN, and how it came out —
+// so the step stays visibly complete. An omitted step is indistinguishable from a step never
+// taken, and a cron turn that cannot tell the difference will redo side-effecting work.
+func toolResultStub(name, callID, status string, failed bool) string {
+	if strings.TrimSpace(name) == "" {
+		name = "tool"
+	}
+	outcome := "completed successfully"
+	if failed {
+		outcome = "FAILED"
+	}
+	if strings.TrimSpace(status) != "" {
+		outcome += " (" + status + ")"
+	}
+	// The retrieval handle is the point: the output was not lost, it was moved. It is already
+	// durable in the tool_calls ledger because instrumentation requires it, so the stub names the
+	// id that fetches it back. Without the handle the only way to see the result again is to run
+	// the tool again, and repeating a side-effecting call is a worse outcome than a long request.
+	recall := ""
+	if strings.TrimSpace(callID) != "" {
+		recall = " Call recall_memory with tool_call_id \"" + callID + "\" to retrieve the output."
+	}
+	return "[" + name + " ran earlier in this turn and " + outcome +
+		". Its output was removed to stay within the context window; it is still stored." + recall +
+		" The step is DONE — do not repeat it.]"
+}
+
+// stubChunkToolResults replaces the bulk payload of a chunk's tool results with toolResultStub,
+// leaving the assistant's reasoning and the tool call itself untouched, and returns the rewritten
+// chunk with its recomputed cost.
+//
+// It is the degrade step between keeping a chunk whole and dropping it. Within a turn the result
+// payloads are the only term that grows without bound; the reasoning and the call record are
+// small and are exactly what tells the turn what it has already done.
+func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Message, int) {
+	out := make([]llm.Message, 0, len(msgs))
+	tokens := 0
+	for _, m := range msgs {
+		if m.Role == "tool" {
+			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed)
+			m.ContentParts = nil
+		}
+		out = append(out, m)
+		tokens += cb.estimateTokens(m.Content)
+	}
+	return out, tokens
+}
+
 // selectHistory loads current-topic messages newest-first within the remaining
 // budget at the given compaction stage and injects the anti-fade reminder.
 //
@@ -145,62 +247,107 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		}
 	}
 
+	// The latest user chunk ships unconditionally (the v1.0.6 invariant above), so its cost is
+	// reserved BEFORE anything else competes for the budget. Without the reservation the
+	// backward walk lets current-turn evidence — visited first — spend the whole budget and then
+	// the unconditional user chunk pushes the request over anyway.
+	evidenceBudget := st.remaining
+	if latestUserChunkIdx >= 0 {
+		_, reserved := cb.renderChunk(chunks[latestUserChunkIdx], latestUserChunkIdx, latestUserChunkIdx, stage)
+		// The elision marker is injected after selection, so its cost is reserved here too.
+		// Unreserved, it pushed the assembled request back over the budget the elision had just
+		// brought it under — a bound that pays for its own announcement out of nothing.
+		evidenceBudget -= reserved + cb.estimateTokens(currentTurnEvidenceElision)
+	}
+
+	// Position of the latest user chunk within selectedChunks (which accumulates newest-first
+	// and is reversed to chronological order below). The elision marker is inserted HERE so
+	// that, once reversed, it reads immediately after the user's message and immediately
+	// before the evidence that survived — where the dropped results actually were.
+	latestUserSelectedIdx := -1
+
+	// Whether the newest current-turn evidence chunk has been kept. It ships unconditionally;
+	// only what follows it (older evidence, walked later) competes for the budget.
+	keptNewestEvidence := false
+
+	elidedEvidenceChunks := 0
+	stubbedEvidenceChunks := 0
 	for i, chunk := range slices.Backward(chunks) {
-
-		chunkMessages := make([]llm.Message, 0, len(chunk.Messages))
-		chunkTokens := 0
-
-		for _, m := range chunk.Messages {
-			content := cb.compact(m, stage)
-			if i == latestUserChunkIdx && m.Role == "user" {
-				content = m.Content
-			}
-			if strings.TrimSpace(content) == "" && len(m.ToolCalls) == 0 && m.ToolCallID == "" {
-				continue
-			}
-			contextKind := llm.ContextKindHistory
-			if i == latestUserChunkIdx && m.Role == "user" {
-				contextKind = llm.ContextKindCurrentUser
-			}
-			chunkMessages = append(chunkMessages, llm.Message{
-				Role:             m.Role,
-				Content:          content,
-				ContentParts:     m.ContentParts,
-				ReasoningContent: m.ReasoningContent,
-				ToolCalls:        m.ToolCalls,
-				ToolCallID:       m.ToolCallID,
-				Name:             m.Name,
-				Metadata:         m.Metadata,
-				ContextKind:      contextKind,
-			})
-			chunkTokens += cb.estimateTokens(content)
-		}
+		chunkMessages, chunkTokens := cb.renderChunk(chunk, i, latestUserChunkIdx, stage)
 		if len(chunkMessages) == 0 {
 			continue
 		}
 
-		if i >= latestUserChunkIdx && latestUserChunkIdx >= 0 {
-			if usedTokens+chunkTokens > st.remaining {
-				log.Warn().
-					Int("budget", st.remaining).
-					Int("used", usedTokens).
-					Int("current_turn_tokens", chunkTokens).
-					Int("system_prompt_tokens", st.sysTokCount).
-					Int("memory_tokens", st.memTokCount).
-					Int("tool_def_tokens", st.toolTokCount).
-					Msg("context budget exhausted by system prompt + memory + tool defs; including latest user message and newer current-turn evidence anyway (dropping either produces false no-capability/no-evidence replies). Consider reducing system prompt, memory cap, or tool count.")
-			}
+		// The latest user message itself: inviolable, and already reserved for.
+		if i == latestUserChunkIdx {
+			latestUserSelectedIdx = len(selectedChunks)
 			selectedChunks = append(selectedChunks, chunkMessages)
 			usedTokens += chunkTokens
 			continue
 		}
 
-		if usedTokens+chunkTokens > st.remaining {
+		// Current-turn evidence — the tool calls and results produced AFTER the latest user
+		// message, walked newest-first.
+		//
+		// The NEWEST such chunk is inviolable, for the same reason the user's message is: it
+		// is what the turn is about to reason from, and dropping it is indistinguishable from
+		// a tool that returned nothing (the recorded case being a search that returned a
+		// provider challenge — elide it and the model answers the weather question from
+		// imagination).
+		//
+		// Everything OLDER in the turn is bounded. It used to be exempt too, and that made the
+		// budget unenforceable on any turn whose content is entirely current-turn: a cron run
+		// is exactly that shape — deterministic, no history, all tool usage — so its request
+		// grew with every accumulated tool result until the provider rejected it outright
+		// (recorded: 20268 tokens against a 16384-token window, with the budget reporting
+		// 12288 the whole time). Elided chunks are announced below rather than dropped
+		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
+		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
+			if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+				// Degrade before evicting. A cron turn must keep what it is meant to do,
+				// what it reasoned, what it invoked, and how each step came out; the only
+				// term that actually GROWS is the raw result payload. So drop that first
+				// and keep the assistant's reasoning and the tool-call record intact.
+				chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
+				if usedTokens+chunkTokens > evidenceBudget {
+					elidedEvidenceChunks++
+					continue
+				}
+				stubbedEvidenceChunks++
+			}
+			keptNewestEvidence = true
+			selectedChunks = append(selectedChunks, chunkMessages)
+			usedTokens += chunkTokens
+			continue
+		}
+
+		if usedTokens+chunkTokens > evidenceBudget {
 			continue
 		}
 
 		selectedChunks = append(selectedChunks, chunkMessages)
 		usedTokens += chunkTokens
+	}
+
+	if elidedEvidenceChunks > 0 && latestUserSelectedIdx >= 0 {
+		marker := []llm.Message{{
+			Role:        "system",
+			Content:     currentTurnEvidenceElision,
+			ContextKind: llm.ContextKindAmbient,
+		}}
+		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
+	}
+	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 {
+		log.Warn().
+			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
+			Int("elided_evidence_chunks", elidedEvidenceChunks).
+			Int("budget", st.remaining).
+			Int("evidence_budget", evidenceBudget).
+			Int("used", usedTokens).
+			Int("system_prompt_tokens", st.sysTokCount).
+			Int("memory_tokens", st.memTokCount).
+			Int("tool_def_tokens", st.toolTokCount).
+			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message and the newest evidence are never touched.")
 	}
 
 	// Reverse chunk order to chronological order while preserving message order
@@ -322,6 +469,13 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	if msg, ok := cb.responseSpaceShaping(result); ok {
 		result = append(result, msg)
 	}
+
+	// Everything above this line bounded the request's SIZE. This asks what it is carrying: the
+	// user's own message, the agent's rules, intact tool-call pairing, tools to call with. Runs
+	// last, on the finished list, because every earlier stage can remove content and only the
+	// final list is what the model actually sees.
+	result, contractViolations := enforceContextContract(result, cb.toolDefs)
+	logContextContract(contractViolations)
 
 	return &llm.Request{
 		Messages:       result,

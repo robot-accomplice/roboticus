@@ -136,6 +136,21 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		}
 	}
 
+	// The turn's own declared ceiling, stamped by the pipeline from its preset
+	// (Config.BudgetTierIsCeiling). It sits with the slow-route ceiling because it is the same kind
+	// of fact — a per-turn limit on a budget that otherwise follows the model — and separating the
+	// two would give "how big may this turn be" two owners again.
+	//
+	// A tier could not say this. The budget tracks the serving model's window precisely so a large
+	// model is not starved by a fixed tier, so a turn that must stay small had no way to say so:
+	// cron declared L0 and was handed the whole window anyway. This is the smaller-wins direction
+	// only; it can never raise a budget.
+	if session != nil {
+		if cap := session.ContextBudgetCap(); cap > 0 && cap < st.budget {
+			st.budget = cap
+		}
+	}
+
 	// Always include system prompt.
 	if cb.systemPrompt != "" {
 		st.sysTokCount = cb.estimateTokens(cb.systemPrompt)
@@ -150,6 +165,13 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 				l3Max := cb.config.BudgetConfig.L3
 				if needed > l3Max {
 					needed = l3Max
+				}
+				// ...and never above what the serving model can actually hold. L3 is a policy
+				// tier, not a capacity: clamping only to it lets a big soul raise the budget to
+				// 32000 on a 16384-token host, which does not buy history — it buys a rejected
+				// request. windowBudget is the single owner of the physical ceiling.
+				if window := cb.config.windowBudget(); window > 0 && needed > window {
+					needed = window
 				}
 				if needed > st.budget {
 					st.budget = needed
@@ -282,6 +304,11 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// history] reuse the KV cache; only the trailing grounding + current user re-prefill.
 	// (Recorded-state RCA: cache_n reuse stopped exactly at the static prefix with grounding here.)
 	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount
+
+	// Publish the budget this assembly actually used, now that every adjustment to it has been
+	// made. The turn's context_budget_resolved event reads it here rather than recomputing the
+	// nominal value, so recorded state shows the number that governed the request.
+	cb.operativeBudget.Store(int64(st.budget))
 
 	// Rule-14 prompt-cache fingerprint: at debug level, emit a (kind, chars, hash) line per
 	// system message so a "why did the KV prefix not cache" RCA can diff two consecutive

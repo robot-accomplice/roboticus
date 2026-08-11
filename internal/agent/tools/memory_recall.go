@@ -54,6 +54,10 @@ func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
 				"type": "string",
 				"description": "The id of a specific memory to fetch in full (from a memory index or a prior recall result)."
 			},
+			"tool_call_id": {
+				"type": "string",
+				"description": "The id of a tool call made EARLIER IN THIS TURN whose output was removed from the conversation to save space (you will see a note saying so in place of the result). Fetches that stored output back. Use this instead of running the tool again — re-running repeats any side effect it had."
+			},
 			"query": {
 				"type": "string",
 				"description": "Topic, keyword, or phrase to recall by when you don't have a specific id (e.g. 'seat preference', 'deployment window')."
@@ -77,13 +81,28 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 
 	var args struct {
-		MemoryID string   `json:"memory_id"`
-		Query    string   `json:"query"`
-		Queries  []string `json:"queries"`
-		Limit    int      `json:"limit"`
+		MemoryID   string   `json:"memory_id"`
+		ToolCallID string   `json:"tool_call_id"`
+		Query      string   `json:"query"`
+		Queries    []string `json:"queries"`
+		Limit      int      `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return &Result{Output: "invalid arguments: " + err.Error()}, nil
+	}
+
+	// 0. A tool result this turn already produced and had trimmed out of context. Checked first:
+	// it is the most specific ask, and answering it from the durable ledger is what makes the
+	// context bound lossless instead of merely small.
+	if strings.TrimSpace(args.ToolCallID) != "" {
+		if out, ok := t.recallToolOutput(ctx, args.ToolCallID, tctx); ok {
+			return out, nil
+		}
+		if strings.TrimSpace(args.MemoryID) == "" && strings.TrimSpace(args.Query) == "" && len(args.Queries) == 0 {
+			return &Result{Output: "No tool call with id '" + args.ToolCallID +
+				"' is on record for this session. Check the id against a tool result note in the conversation.",
+				Source: "builtin"}, nil
+		}
 	}
 
 	// 1. Precise id wins.
