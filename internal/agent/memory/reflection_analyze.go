@@ -49,6 +49,7 @@ func AnalyzeEpisode(input EpisodeInput) *EpisodeSummary {
 	summary.ReactTurns = input.ReactTurns
 	summary.EvidenceRefs = evidencePreviews(input.EvidenceItems, 3)
 	summary.FixPatterns = extractFixPatterns(input.ToolEvents)
+	summary.ToolOutcomes = toolOutcomes(input.ToolEvents)
 	summary.FailedHypotheses = extractFailedHypotheses(input.AssistantAnswer)
 	summary.ErrorsSeen = dedupeAndTrim(input.ErrorMessages, 3, 200)
 	summary.GuardViolations = dedupeAndTrim(input.GuardViolations, 3, 120)
@@ -481,4 +482,25 @@ func extractLearnings(events []ToolEvent) []string {
 	}
 
 	return learnings
+}
+
+// toolOutcomes carries each tool call's observed result onto the summary. It is a direct copy
+// rather than an aggregate on purpose: aggregating here is what lost the per-tool pairing that the
+// efficacy distillation needs (see EpisodeSummary.ToolOutcomes).
+func toolOutcomes(events []ToolEvent) []EpisodeToolOutcome {
+	if len(events) == 0 {
+		return nil
+	}
+	out := make([]EpisodeToolOutcome, 0, len(events))
+	for _, ev := range events {
+		if strings.TrimSpace(ev.ToolName) == "" {
+			continue
+		}
+		out = append(out, EpisodeToolOutcome{
+			ToolName:   ev.ToolName,
+			Success:    ev.Success,
+			DurationMs: ev.Duration.Milliseconds(),
+		})
+	}
+	return out
 }
