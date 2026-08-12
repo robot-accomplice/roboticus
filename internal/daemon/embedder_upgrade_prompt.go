@@ -6,6 +6,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/api"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
@@ -66,7 +67,7 @@ func embedderUpgradeOperatorText() string {
 	return "💡 Roboticus now has a built-in way to understand and search your saved memories " +
 		"and past conversations. It runs privately on your own computer, with nothing to " +
 		"download and no outside service. You're currently using the older external setup. " +
-		"To switch to the built-in one, run:  roboticus config set memory.embedding_engine bundled-llama.cpp  " +
+		"To switch to the built-in one, run:  roboticus config set memory.embedding_engine " + core.BundledRuntimeName + "  " +
 		"and then restart roboticus. To keep things exactly as they are, do nothing; this is a " +
 		"one-time note and won't appear again until your next update."
 }

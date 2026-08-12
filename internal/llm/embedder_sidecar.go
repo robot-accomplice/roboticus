@@ -63,7 +63,7 @@ const (
 	// nomic GGUF. Its value IS the canonical runtime name, bundled-llama.cpp
 	// (core.BundledRuntimeName) -- there is exactly one bundled sidecar provider and
 	// the bare token "bundled" is retired terminology (see legacyEngineBundledValue).
-	EngineBundled EngineKind = "bundled-llama.cpp"
+	EngineBundled EngineKind = EngineKind(core.BundledRuntimeName)
 	// EngineProvider: a config-resolved provider (a turnkey local option like Ollama
 	// or a cloud embedder) via the legacy local-first selection.
 	EngineProvider EngineKind = "provider"
