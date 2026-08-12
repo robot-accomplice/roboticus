@@ -7,8 +7,8 @@
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
-  "lastUpdated": "2026-08-12T09:00:00.000Z",
-  "updateSource": "2026-08-12 update: RCA of the ADV-MEM-CONFABULATION/context_pressure adversarial blocker, derived from the retained soak state.db (turn 16aa74c24c5c4deef41e44cd11fe4680: turn_diagnostic_events grounding_judge_consulted / draft_rejected_as_answer / loop_terminal_selection, and session_messages) rather than from any narration of the failure. Two framework defects recorded, both reproduced RED offline before the fix. Also records that the branch's content gates were red at 37599d3e, verified against a clean tree.",
+  "lastUpdated": "2026-08-12T23:00:00.000Z",
+  "updateSource": "2026-08-12 late update: the local-chat-host stage blocker resolved and PROVEN by four live local-sidecar soak runs on the same host, plus a full-gate regression that had been red on the branch since e943b994 and was found by bisect. Every claim here is derived from retained soak state (tmp-soak-suite/validate-92804462, validate-class, validate-route, validate-466: daemon.log, turn_diagnostics, turn_diagnostic_events, inference_costs, session_messages) rather than from narration. Two changes shipped in this window were MEASURED AND REVERTED (answer-judge rubric additions); that negative result is recorded under prompt-tuning-disproved-as-the-judge-lever so it is not retried. Deferrals carried to GitHub with justification: #464 (loop.go over the file cap; pre-existing, deferred to keep the answer-judge change surgical), #465 (model IDs hardcoded in Go across setup/init/config defaults and capability inference by name substring; a cross-cutting redesign, out of scope for a release fix), #466 (the tool selector choosing cron for a greeting, and three classifiers disagreeing on one turn; the answerability defect is fixed, the classifier disagreement is not, and it is not required for a greeting to be answerable).",
   "workstreams": [
     {
       "id": "dev-test-harness",
@@ -1072,7 +1072,7 @@
     "features": 41,
     "bugFixes": 48,
     "workstreams": 10,
-    "blockers": 6,
+    "blockers": 8,
     "complete": 82,
     "inProgress": 0,
     "planned": 7,
@@ -1121,6 +1121,20 @@
       "severity": "high",
       "status": "resolved",
       "detail": "OPERATOR SPECIFICATION, 2026-08-05. The exerciser currently attributes framework and environmental faults to the MODEL, silently, and then overwrites the model's stored baseline with the result.\n\nREQUIRED BEHAVIOUR:\n1. Instrumentation sufficient to DETECT that a failure is framework/environmental rather than model quality. The evidence for this class already exists per-row and is simply not acted on: a tool the event log records as status=success while the guard counts successful_tool_results=0; a guard rewriting the answer; a sandbox or policy denial; a workspace write failing validation in 0-1ms.\n2. On detection, PAUSE IMMEDIATELY. Do not finish the run and report a number.\n3. Alert the operator, and warn explicitly that benchmark results may be inaccurate.\n4. Prompt EXACTLY ONCE -- continue, or abandon benchmarking until the issue is resolved. Not once per row, not once per model: one prompt per detection episode.\n5. If they choose to continue, CONFIRM, in the shape of: 'Completing the benchmark will erase current values for this model, are you sure?'\n\nWHY THE SECOND CONFIRMATION IS LOAD-BEARING. A completed run REPLACES the model's stored scores. So continuing through a known-faulty run does not merely produce one bad number, it destroys the last good baseline and bakes the fault into `models recommend` and the router priors. The operator must be told that the cost of continuing is the loss of prior evidence, not just an unreliable new figure.\n\nEVIDENCE THIS IS NOT HYPOTHETICAL. Qwen2.5-Coder-7B CODING, same five prompts, three runs: 2026-07-29 = 0.76, 2026-08-04 = 0.21, 2026-08-05 = 0.061. The 2026-08-04 collapse was write_file failing validation and the model narrating the refusal. The 2026-08-05 collapse was the weak_model_floor guard replacing a coding answer with canned text after successful_tool_results was miscounted as 0. Neither run measured the model, both overwrote the prior baseline, and nothing paused or warned.\n\nRESOLVED 2026-08-05. All five requirements ship. One premise in the specification above was wrong and is corrected here.\n\nCORRECTION: the spec says the evidence for this class \"already exists per-row and is simply not acted on\". It existed in the LEDGER and was discarded before the benchmark could act on it. TurnToolEvidenceFromStore read status, output and duration_ms for every tool call, then kept output only from status=success rows and never read duration_ms at all, so a refused write_file reached the grader as silence. Two of the four named signals -- the refusal reason and the sub-millisecond duration of a write that never touched disk -- were dropped at that line.\n\nSCOPE CORRECTION: infrastructure failures were ALREADY excluded from baselines by db.ExerciseInfraFailureClasses, so a detector aimed at those would have rebuilt a solved thing. The real target is the fault that manifests as low QUALITY rather than as a recognised infra class, which is what both measured collapses were.\n\nAlso void: two of the four named signals no longer exist. The successful_tool_results miscount was the toolResultSignalsFailure defect, fixed at the root in 9bba5813. \"A guard rewriting the answer\" cannot happen at all now -- weak_model_floor was the only guard that rewrote content, and it was removed in e533dded.\n\n(1) DETECTION. Non-success tool calls are collected as llm.ToolFault and carried PromptDispatch -> PromptOutcome (a5a52377). FrameworkFaultReason attributes them from the recorded status, never the output text (28f01d5d), separating the framework's refusals (denied, denied_sandbox, blocked*, out_of_surface) from the MODEL's own mistakes (invalid_arguments, unknown_tool), which stay attributed to the model because excusing them would stop the benchmark measuring what it exists to measure. The sandbox refusal had to be typed at source first (8e1b30e1): it was an untyped fmt.Errorf collapsing into generic \"error\" alongside tools that genuinely broke.\n\n(2) PAUSE. ExerciseModels stops on the first faulted row, before the next one runs. Policy is ANY tainted row halts (operator, 2026-08-05).\n\n(3) ALERT. The row states its FrameworkFault as a grading reason and in the rationale column, and it defeats the top-grade rationale suppression -- suppressing it on a high score is how a framework fault would reach a stored baseline unremarked.\n\n(4) ASKED EXACTLY ONCE PER RUN. Enforced by the orchestrator, not by the prompt, and pinned by a test running two models x two iterations with every row faulted. A framework fault is a property of the environment; re-asking per row would train the operator to dismiss the prompt unread -- and the second question is the one protecting the baseline.\n\n(5) ERASE CONFIRMATION. Stage 2 names every model whose stored scores the run would replace. Answering yes to \"continue\" and no to \"erase\" abandons the run: consenting to continue is not consenting to lose the baseline. Both default to NO.\n\nSAFETY PROPERTY. Abandoning returns llm.ErrBenchmarkAbandoned and closes the baseline_run as 'canceled', never 'completed'. Only a completed run replaces stored scores, so an operator who stops on a fault finds the previous figures standing. The partial report is still returned: what was measured before the pause remains evidence.\n\nUNATTENDED IS UNCHANGED. The authorizer is per-run on the context, mirroring llm.WithSpendAuthorizer, and nil means unattended. A cron sweep or CI job completes exactly as before; its rows still carry FrameworkFault, so it is not silent about what happened, it simply cannot stop to ask. The CLI installs the prompt only when stdin is a terminal."
+    },
+    {
+      "id": "local-chat-host-stage-answered-nothing-and-scored-green",
+      "title": "The local-chat-host stage lost correct answers to a self-adjudicating judge, and scored the losses as passes",
+      "severity": "critical",
+      "status": "resolved",
+      "detail": "RESOLVED 2026-08-12, proven by live soak rather than by argument.\n\nTHREE DEFECTS, one symptom. (1) burst-3 returned a raw HTTP 500 because only one of the two HTTP chat entry points presented a TerminalFailure. (2) The answer judge, unpinned, adjudicated each draft using the SAME model that produced it and rejected correct answers -- \"Blue.\" for \"Name a color.\" ruled a \"bare restatement of the task\" -- and its verdict was binding at the finalizer, so the answer was destroyed and replaced with canned text. (3) The stage could not SEE any of it: it scored a turn as a passing local turn on the presence of a content field and the bundled provider, so the honest-limitation notices counted as passes. A gate that goes green on turns the model never answered is worse than a red one.\n\nMEASURED, same harness, same host, four runs: failed turns 1 -> 0; framework-authored turns 5 -> 1 after the judge route fix, and the remaining one was a separate defect (a greeting obliged to prove cron use) fixed under conversational-turn-not-obliged-to-prove-an-operation.\n\nWHAT WAS DISPROVED ALONG THE WAY, recorded so it is not retried: tuning the judge's rubric. Two additions were shipped and measured and neither helped; one made verdict parsing worse. The judge's ROUTE was the lever, not its prompt."
+    },
+    {
+      "id": "release-branch-was-red-on-the-full-test-gate",
+      "title": "go test ./... was red on the release branch from e943b994, undetected because only touched packages were run",
+      "severity": "critical",
+      "status": "resolved",
+      "detail": "RESOLVED 2026-08-12 under bundled-runtime-name-derived-not-mirrored.\n\nThe branch was RED on its own stated exit gate (`just lint && go test -timeout 20m ./...`) and every \"green\" reported on it since e943b994 was green against a SUBSET. Bisected: green at 4aaf17e9, red from e943b994, on internal/bundledsidecar (the bundled-runtime-name contract test) and cmd/gen-config-doc (a stale generated reference, which cascades into the embedded knowledge pack the agent answers from).\n\nTHE PROCESS DEFECT MATTERS MORE THAN THE TWO FAILURES. .swarm/config.yaml already records two prior occasions where a hand-picked subset of the gate was mistaken for the gate, and its exits.gate line was rewritten twice because of them. This is the third. The rule it implies: on this branch, run the FULL gate before believing any green, because touched-package verification cannot see a contract owned by a package the change did not touch."
     }
   ],
   "bugFixes": [
@@ -1769,6 +1783,87 @@
         "answer-judged-not-phrase-matched"
       ],
       "summary": "Under rule failing-loudly-requires-operator-visibility, all four verifier suppression paths failed silently: the hard-contract blocker, grounding forgiveness, the reflect-phase boundary and the slow-local route. Turn 054fe3b7 is what recording alone is worth -- the finding was caught and the suppression recorded correctly, and the operator was still shown a normal reply. Recorded state is PULL: it settles the question afterwards, for someone who already suspects something. Every suppression now converges on one owner at the last point the delivered answer can change, and the operator-facing text is DECLARED on RetryDisposition rather than derived from the RCA-facing reason string, so a new suppression path cannot be added without stating what the operator will be told. Suppressions that ADJUDICATE the doubt away (grounding forgiveness, evidence recovery) deliver unmarked and say so explicitly, because a marker on a settled answer is one the operator learns to skip. The answer itself is preserved verbatim: the weak_model_floor guard that rewrote such turns into an honest blocker was removed after being measured destroying correct answers."
+    },
+    {
+      "id": "one-failure-contract-for-both-chat-entry-points",
+      "title": "A guard-exhausted turn is answered, not returned as a raw HTTP 500",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "The local-chat-host soak's burst-3 turn returned HTTP 500 with the raw framework string \"guard retries exhausted: standard inference rejected empty assistant content\", while sibling turns of the IDENTICAL condition returned a graceful answer. Finalization was never inconsistent; failure PRESENTATION was. Two HTTP chat entry points serve one pipeline, and only AgentMessage presented a TerminalFailure. PostMessage -- what POST /api/sessions/{id}/messages serves, and what the soak drives -- discarded the honest sentence the pipeline had already synthesized and reported err.Error() with a blanket 500. Both now share one seam so they cannot drift apart, which also fixes PostMessage returning 500 for errors that were never server faults (a missing session was a 500, not a 404). Second defect fixed with it: the failure response reported a bare FinalModel where success reports provider/model, and the soak decides \"served locally\" by matching the provider in that field -- so a graceful LOCAL failure would have been counted as a cloud/Ollama leak and accused the wrong subsystem. Reproduced from recorded state (daemon.log, state.db turn_diagnostics), and validated live: burst failures 1 -> 0."
+    },
+    {
+      "id": "framework-authored-turn-is-marked-not-inferred",
+      "title": "A turn the framework answered says so, so a gate stops grading it as the model's",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "grading-integrity",
+      "dependsOn": [],
+      "summary": "The local-chat-host stage could go GREEN on turns that answered nothing: it scored a turn as a passing local turn if the body carried a content field and the bundled provider, and an honest-limitation notice satisfies both. In the recorded run 4 of 9 turns were framework notices and every one counted as a pass. The marker for this already existed and was half-wired -- #437 added content_origin=framework_failure_notice and the behavior soak already refuses to grade turns carrying it, but it was set ONLY on the HTTP terminal-failure path, while the loop's own honest-limitation fallbacks finalize NORMALLY and so reached every consumer indistinguishable from a model answer. The existing vocabulary is now set wherever the framework authors a turn's text (loop fallbacks, autonomous denial), carried on Outcome, emitted on both chat surfaces' SUCCESS path, and read by the local-sidecar soak, which fails on any framework-authored turn. A model answer is not marked, including a judge-rejected draft that ships anyway, because those are the model's own words. Also removes the prose matcher from the live exercise path: it reconstructed this fact by grepping English and had rotted, since neither phrasing it looked for is emitted anywhere in the product."
+    },
+    {
+      "id": "self-adjudicating-judge-does-not-destroy-the-answer",
+      "title": "A judge that marks its own work does not get to destroy the turn's only answer",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [
+        "framework-authored-turn-is-marked-not-inferred"
+      ],
+      "summary": "agent.grounding_judge_model is optional; unpinned, the answer judge takes the router's default -- the same route that produced the draft -- so the model marks its own work, and that verdict was BINDING at the finalizer. One instrument both wrote an answer and destroyed it: 4-5 of 9 soak turns reached the operator as \"I wasn't able to produce an answer\" with a correct answer discarded behind each. Measured verdicts from that route: \"Blue.\" rejected for \"Name a color.\" as a \"bare restatement of the task\", and \"The sum of 2+2 is 4.\" as \"describes calculation instead of just providing the sum\". A rejected draft is now retained as a candidate ONLY when the judge was not independently routed, and finalizeContent ships it under its existing policy -- no tool evidence, nothing else to say. An independently routed judge keeps full authority, so the rule narrows to exactly the case where the verdict is not evidence. ACCEPTED COST, stated: on a self-adjudicating route a placeholder can reach the user, because no predicate separates a placeholder from a real answer; the alternative measured worse, and the tool-evidence bound is unchanged so the 054fe3b7 fabrication class stays closed. Validated live: framework notices 5 -> 1, answered turns 4 -> 8."
+    },
+    {
+      "id": "prompt-tuning-disproved-as-the-judge-lever",
+      "title": "The answer-judge rubric is not the lever, and the measurement is recorded so it is not retried",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [
+        "self-adjudicating-judge-does-not-destroy-the-answer"
+      ],
+      "summary": "Two rubric additions were shipped, measured against the live local stack, and REVERTED. Telling the judge \"length is not a criterion\" did not stop it rejecting terse answers; it went on to reject \"The sum of 2+2 is 4.\" as \"describes calculation instead of just providing the sum\". Asking the same call to also classify its NO made a 3B put the class token in the boolean slot (1 unparseable verdict where there had been 0) and it classed 10 of 11 rejections as scaffolding, including \"Blue.\" for \"Name a color.\". The rejection-class machinery was removed with the rubric that was its only source, since a mechanism behind an empty seam is worse than no mechanism. The rubric now carries a note recording that this was MEASURED rather than assumed, so the next maintainer does not re-add a sentence to compensate for the instrument."
+    },
+    {
+      "id": "judge-records-the-model-that-served-it",
+      "title": "The answer judge records the model that actually served it, not its routing policy",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "An unpinned judge recorded \"router-default\", which names the routing policy and hides the instrument. That is a blind spot in the one diagnostic written to prevent it: the sibling assertion in the package already states that \"a 3B's judgement and a cloud model's are not the same instrument\", and it held only for a PINNED judge, while the unpinned case is exactly the one a reader cannot resolve from config. It cost a real investigation -- on the 2026-08-12 RCA the judge's model had to be recovered by cross-referencing inference_costs, and was ASSERTED from the turn's final_model before it was checked. The record now carries what served the call, which is what made the self-adjudication defect visible in recorded state rather than derivable only by an RCA that already suspected it."
+    },
+    {
+      "id": "bundled-runtime-name-derived-not-mirrored",
+      "title": "The bundled runtime name is derived from its one declaration, and the docs it feeds are regenerated",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "`go test ./...` was RED on the release branch and nobody knew. Green at 4aaf17e9, red from e943b994 (bisected), on internal/bundledsidecar and cmd/gen-config-doc. That commit established the rule that bundled-llama.cpp is the only bundled runtime name and then wrote the name as a LITERAL in three places instead of deriving it from core.BundledRuntimeName -- so it failed the contract test for the very rule it introduced -- and rewrote the embedding_engine doc comment without regenerating docs/CONFIG.md, which cascades into the embedded product-knowledge pack the agent answers from. It went unnoticed because the commit was verified on TOUCHED packages rather than the packages owning the contract it changed: the THIRD time a hand-picked subset has been mistaken for the gate, which is the exact failure the exits.gate line was rewritten to prevent. All three literals now derive; both generated artifacts regenerated."
+    },
+    {
+      "id": "conversational-turn-not-obliged-to-prove-an-operation",
+      "title": "A conversational turn is not obliged to prove an operation it was never asked for",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "post-freeze-remediation",
+      "dependsOn": [],
+      "summary": "\"Greet me briefly.\" produced no answer. Semantic tool selection put the cron tool on the surface for a greeting, which set ToolProfileFocusedScheduling, which added OperationScheduling as a proof obligation, and the reflect phase then refused to let the turn finish: \"this turn requires scheduling proof and still lacks it\". No greeting can discharge that, so the model kept greeting, the loop churn-terminated on same_route_no_progress, and the operator received the honest-limitation fallback. The turn's OWN synthesis contradicted the obligation at the moment it was imposed (intent \"conversational\", planned_action \"execute_directly\", retrieval_needed false), and a third classifier disagreed again downstream (routing recorded intent_class TOOL_USE), so one greeting carried three incompatible readings. The profile is derived from which tools were SELECTED, and selection is semantic retrieval -- a tool lands on the surface because it scored near the prompt, which is not evidence the user asked for that operation -- so the synthesis now outranks the profile. Narrow by construction: it keys on a POSITIVE conversational classification so an unclassified turn keeps its obligation, and a delegating planned_action overrides the label so a delegation turn cannot lose its obligation to a mislabel."
     }
   ],
   "features": [
