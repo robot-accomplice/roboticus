@@ -66,11 +66,7 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 
 		outcome, err := pipeline.RunPipeline(runCtx, p, pipeline.PresetAPI(), input)
 		if err != nil {
-			if resp, ok := terminalFailureAgentResponse(err); ok {
-				writeJSON(w, http.StatusOK, resp)
-				return
-			}
-			writeError(w, core.HTTPStatusForError(err), err.Error())
+			writePipelineTurnFailure(w, err)
 			return
 		}
 
@@ -113,6 +109,26 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 	}
 }
 
+// writePipelineTurnFailure renders a failed pipeline turn for the HTTP chat surfaces.
+//
+// A TerminalFailure is a turn the system could not ANSWER, not a server fault. The pipeline has
+// already synthesized the honest explanation the caller is owed and hung it on the error, so it is
+// delivered as the turn's answer, marked framework-authored so a consumer can tell it from a model
+// answer. Anything else is a genuine fault and keeps its mapped status.
+//
+// Shared by BOTH chat entry points deliberately. While only AgentMessage presented terminal
+// failures, POST /api/sessions/{id}/messages answered the very same guard-exhausted turn with a
+// raw 500 -- recorded in the local-chat-host soak (burst-3, 2026-08-12), where sibling turns of
+// the identical condition returned a graceful answer. Two entry points to one pipeline owe the
+// caller one failure contract; keep it in one place so they cannot drift apart again.
+func writePipelineTurnFailure(w http.ResponseWriter, err error) {
+	if resp, ok := terminalFailureAgentResponse(err); ok {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	writeError(w, core.HTTPStatusForError(err), err.Error())
+}
+
 func terminalFailureAgentResponse(err error) (agentMessageResponse, bool) {
 	var terminal *pipeline.TerminalFailure
 	if !errors.As(err, &terminal) {
@@ -126,7 +142,7 @@ func terminalFailureAgentResponse(err error) (agentMessageResponse, bool) {
 		SessionID:     terminal.Summary.SessionID,
 		TurnID:        terminal.Summary.TurnID,
 		Content:       content,
-		Model:         terminal.Summary.FinalModel,
+		Model:         terminal.FinalRoute(),
 		ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice,
 	}, true
 }

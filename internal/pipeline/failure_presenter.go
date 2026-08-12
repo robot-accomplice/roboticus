@@ -50,6 +50,23 @@ func (e *TerminalFailure) Unwrap() error {
 	return e.Err
 }
 
+// FinalRoute names the route that served the failed turn the SAME way a successful turn names it
+// (provider/model), reusing the diagnostics' own naming so the two cannot drift apart.
+//
+// A caller that reported the bare model here made a failed LOCAL turn look like it had left the
+// local route: the local-sidecar soak decides "served locally" by matching the provider in that
+// field, so a bare model reads as a cloud/Ollama leak and accuses the wrong subsystem. Empty when
+// no route is recorded, so an unknown route stays unknown rather than becoming prose.
+func (e *TerminalFailure) FinalRoute() string {
+	if e == nil {
+		return ""
+	}
+	if strings.TrimSpace(e.Summary.FinalProvider) == "" && strings.TrimSpace(e.Summary.FinalModel) == "" {
+		return ""
+	}
+	return diagnosticFinalRoute(e.Summary, nil)
+}
+
 // ContentOriginFrameworkFailureNotice marks a turn whose assistant content was
 // written by this presenter rather than produced by the model. It travels with the
 // turn so a consumer can tell the two apart WITHOUT pattern-matching the prose.
