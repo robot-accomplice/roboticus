@@ -31,6 +31,7 @@ type Session struct {
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
 	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
+	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string

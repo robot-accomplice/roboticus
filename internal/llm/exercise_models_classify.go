@@ -243,6 +243,17 @@ func runnerFailure(snapshot *modelstate.Snapshot) bool {
 
 // ExerciseContentIsFrameworkWithheld reports persisted exercise content that is
 // a known framework-authored withheld-response template rather than model output.
+//
+// LEGACY ROWS ONLY. Its sole caller is NormalizeExerciseResultClass, which runs when a persisted
+// row carries no result_class at all -- rows written before the class was recorded, alongside
+// classifyLegacyExerciseError and legacyBlankZeroFailure. It must NOT be used on the live path:
+// framework-authored answers now carry Outcome.ResponseRejected and ContentOrigin, so reconstructing
+// that fact by matching English is both the banned reconstruction and worse than the flag.
+//
+// It is retained rather than deleted because it is the only thing that can classify a historical
+// row, and it is deliberately frozen: the phrasings below are the ones those OLD rows contain.
+// Neither is emitted by the product today, so adding a new phrasing here would be reconstructing a
+// fact the flag already carries -- a live-path matcher wearing a legacy label.
 func ExerciseContentIsFrameworkWithheld(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {

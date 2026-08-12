@@ -121,6 +121,11 @@ esac
 # startup re-binds are allowed; anything past this is the local stack collapsing.
 MAX_EMBEDDER_BINDS="${SOAK_LOCAL_MAX_EMBEDDER_BINDS:-3}"
 MAX_EMBEDDER_FALLBACKS="${SOAK_LOCAL_MAX_EMBEDDER_FALLBACKS:-3}"
+# Framework-authored turns tolerated. ZERO by default, and that is not a strict setting: every
+# prompt this stage sends is trivial ("Say hello.", "Name a color."), so a turn that answers with an
+# honest-limitation notice is the local stack failing to answer a question it plainly can, not a
+# model reaching its limit. Overridable because the ceiling is a policy, not a fact.
+MAX_FRAMEWORK_NOTICES="${SOAK_LOCAL_MAX_FRAMEWORK_NOTICES:-0}"
 
 echo "Local-sidecar soak: sustained=${SUSTAINED} burst=${BURST}, port ${PORT}"
 
@@ -313,17 +318,31 @@ echo "  - burst complete"
 echo ""
 echo "5) Verdict"
 TOTAL=$(( SUSTAINED + BURST ))
-ok=0; bad=0; nonlocal=0; seen=0
+ok=0; bad=0; nonlocal=0; seen=0; notice=0
 for f in "$RESP_DIR"/*.json; do
   [ -e "$f" ] || continue
   seen=$((seen+1))
   body="$(cat "$f" 2>/dev/null)"
   if printf '%s' "$body" | grep -q '"error"'; then bad=$((bad+1))
   elif printf '%s' "$body" | grep -q '"content"'; then
-    if printf '%s' "$body" | grep -q 'bundled-llama.cpp'; then ok=$((ok+1)); else nonlocal=$((nonlocal+1)); fi
+    if printf '%s' "$body" | grep -q 'bundled-llama.cpp'; then
+      # A turn the FRAMEWORK answered is served-locally but is NOT an answer, and counting it as one
+      # is how this stage could go green on turns the model never answered: in the 2026-08-12 run 4
+      # of 9 turns were honest-limitation notices ("I wasn't able to produce an answer") and every
+      # one scored as a pass, because the check only asked for a `content` field and the provider.
+      #
+      # Read the FIELD, never the prose: content_origin is set by the framework wherever it authors
+      # a turn's text (#437). Matching the sentence would be the reconstruction this project bans,
+      # and would silently stop working the day the wording changed.
+      if printf '%s' "$body" | grep -q '"content_origin":"framework_failure_notice"'; then
+        notice=$((notice+1))
+      else
+        ok=$((ok+1))
+      fi
+    else nonlocal=$((nonlocal+1)); fi
   else bad=$((bad+1)); fi
 done
-echo "  - turns: seen=$seen/$TOTAL  ok(bundled-llama.cpp)=$ok  failed=$bad  non-local-route=$nonlocal"
+echo "  - turns: seen=$seen/$TOTAL  answered(bundled-llama.cpp)=$ok  framework-notice=$notice  failed=$bad  non-local-route=$nonlocal"
 
 binds="$(strip_ansi <"$LOG" | grep -cE "bundled embedder sidecar validated")"
 fallbacks="$(strip_ansi <"$LOG" | grep -cE "local embedder unreachable|bundled embedder sidecar unavailable")"
@@ -333,7 +352,8 @@ verdict_ok=1
 [ "$seen" -eq "$TOTAL" ] || { echo "  FAIL: $seen/$TOTAL turn responses captured"; verdict_ok=0; }
 [ "$bad" -eq 0 ] || { echo "  FAIL: $bad turn(s) failed"; verdict_ok=0; }
 [ "$nonlocal" -eq 0 ] || { echo "  FAIL: $nonlocal turn(s) did not route through the bundled chat host (cloud/Ollama leak)"; verdict_ok=0; }
-[ "$ok" -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-llama.cpp"; verdict_ok=0; }
+[ "$notice" -le "$MAX_FRAMEWORK_NOTICES" ] || { echo "  FAIL: $notice turn(s) were answered by the FRAMEWORK, not the model (max $MAX_FRAMEWORK_NOTICES) — served locally, but no answer produced"; verdict_ok=0; }
+[ $(( ok + notice )) -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-llama.cpp"; verdict_ok=0; }
 [ "$binds" -le "$MAX_EMBEDDER_BINDS" ] || { echo "  FAIL: embedder sidecar re-bound $binds times — crash-loop / collapse under pressure"; verdict_ok=0; }
 [ "$fallbacks" -le "$MAX_EMBEDDER_FALLBACKS" ] || { echo "  FAIL: embedder fell back $fallbacks times — semantic tier not held under load"; verdict_ok=0; }
 

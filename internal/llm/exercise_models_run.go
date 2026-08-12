@@ -191,7 +191,11 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		mr.Fail++
 		outcome.Err = err
 		outcome.OutcomeClass = classifyExerciseFailure(err, dispatch.LatencyMs, promptTimeout, outcome.ModelStateStart, outcome.ModelStateEnd)
-	case dispatch.ResponseRejected || ExerciseContentIsFrameworkWithheld(dispatch.ResponseText):
+	// ResponseRejected alone: it now covers every framework-authored answer, including the loop's
+	// honest-limitation fallbacks, which is what the prose matcher here was standing in for. That
+	// matcher reconstructed a fact the framework already knew by grepping English, and it had rotted
+	// besides -- the two phrasings it looked for are emitted nowhere in the product.
+	case dispatch.ResponseRejected:
 		mr.Fail++
 		outcome.Content = dispatch.ResponseText
 		outcome.OutcomeClass = ExerciseOutcomeResponseRejected

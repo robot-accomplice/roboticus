@@ -176,13 +176,27 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	}
 
 	return &Outcome{
-		SessionID:        session.ID,
-		MessageID:        msgID,
-		TurnID:           turnID,
-		Content:          result,
-		Model:            actualModel,
-		ReactTurns:       turns,
-		ResponseRejected: responseRejected,
+		SessionID:  session.ID,
+		MessageID:  msgID,
+		TurnID:     turnID,
+		Content:    result,
+		Model:      actualModel,
+		ReactTurns: turns,
+		// A turn the FRAMEWORK answered is framework-authored whichever layer wrote the text: the
+		// guard-exhaustion path already reported it, and the loop's honest-limitation fallbacks
+		// finalize NORMALLY, so they arrived here looking exactly like a model answer. Both now
+		// carry the same two markers, so no consumer has to know which layer spoke.
+		ResponseRejected: responseRejected || session.AnswerFrameworkAuthored(),
+		ContentOrigin:    contentOriginFor(responseRejected || session.AnswerFrameworkAuthored()),
 		inferenceParams:  params,
 	}, nil
+}
+
+// contentOriginFor states the marker for a turn whose text the framework wrote, and nothing for a
+// model answer. One function so the empty case cannot drift into a second spelling.
+func contentOriginFor(frameworkAuthored bool) string {
+	if frameworkAuthored {
+		return ContentOriginFrameworkFailureNotice
+	}
+	return ""
 }

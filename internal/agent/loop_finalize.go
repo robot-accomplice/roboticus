@@ -42,6 +42,7 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	if strings.TrimSpace(content) == "" && strings.TrimSpace(session.LastAssistantContent()) != "" &&
 		toolResultCount(session) == 0 {
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), "withheld_stale_prior_turn_content")
+		session.MarkAnswerFrameworkAuthored()
 		return noAnswerProducedFallback
 	}
 	// A terminal answer that is empty OR raw machine noise (browser snapshots,
@@ -73,6 +74,7 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 			if unsupported {
 				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_honest_limitation")
 			}
+			session.MarkAnswerFrameworkAuthored()
 			return unsynthesizableEvidenceFallback
 		}
 	}

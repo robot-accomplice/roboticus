@@ -150,6 +150,10 @@ func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Sessi
 					)
 					p.storeTurnDiagnostics(ctx, dr)
 				}
+				// The framework composed this account of the run, not the model, so it carries the
+				// same marker as every other framework-authored answer: a scheduled task's honest
+				// denial must not be graded as model output either.
+				session.MarkAnswerFrameworkAuthored()
 				return denial, true
 			}
 		}

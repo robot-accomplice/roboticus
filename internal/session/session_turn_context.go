@@ -269,3 +269,21 @@ func (s *Session) SetDestinationTargetRoot(root string) { s.destinationRoot = ro
 // DestinationTargetRoot returns the resolved writable root for the current
 // turn's filesystem authoring, if any.
 func (s *Session) DestinationTargetRoot() string { return s.destinationRoot }
+
+// MarkAnswerFrameworkAuthored records that THIS turn's answer was written by the framework -- an
+// honest-limitation notice or a synthesis -- rather than produced by the model.
+//
+// WHY IT IS A FLAG AND NOT A PHRASE. The framework's notices are written into the same content field
+// a model answer occupies, and nothing distinguished them, so a gate could score "I wasn't able to
+// produce an answer" as a model answer: 4 of 9 turns in the 2026-08-12 local-chat-host soak, every
+// one counted as a passing local turn. The only other way to recover the fact is to match the prose,
+// which is the reconstruction this project bans -- and which had already rotted, since the matcher
+// in internal/llm greps for wording production no longer emits.
+//
+// Per-turn, like the rest of this file: it describes the answer being finalized, not the session.
+func (s *Session) MarkAnswerFrameworkAuthored() { s.answerFrameworkAuthored = true }
+
+// AnswerFrameworkAuthored reports whether the framework, not the model, wrote this turn's answer.
+// Consumers use it to refuse to GRADE the turn as model output; it is not a failure signal, and a
+// turn can be marked and still be the right thing to have said.
+func (s *Session) AnswerFrameworkAuthored() bool { return s.answerFrameworkAuthored }

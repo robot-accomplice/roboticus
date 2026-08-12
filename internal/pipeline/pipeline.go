@@ -41,6 +41,13 @@ type Outcome struct {
 	// the model's evaluable answer. Benchmark exercise scoring must not treat
 	// these rows as model-quality evidence.
 	ResponseRejected bool `json:"response_rejected,omitempty"`
+	// ContentOrigin is empty for a model answer and ContentOriginFrameworkFailureNotice when the
+	// FRAMEWORK wrote this turn's text (an honest-limitation notice, a synthesis). It is the same
+	// marker the HTTP terminal-failure path already sets, carried here so it covers the turns that
+	// finalize NORMALLY with framework prose -- the loop's own fallbacks, which reached gates
+	// indistinguishable from model answers and were graded as such (#437; 4 of 9 turns in the
+	// 2026-08-12 local-chat-host soak).
+	ContentOrigin string `json:"content_origin,omitempty"`
 
 	// Parked is true when the turn yielded at a gated tool call awaiting async approval
 	// (yield-resume). It is NOT a failure and NOT an answer: Content is empty, so no reply

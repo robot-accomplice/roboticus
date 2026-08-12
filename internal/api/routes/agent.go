@@ -104,6 +104,10 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			ModelShiftWarning:  outcome.ModelShiftWarning,
 			ModelShiftDegraded: outcome.ModelShiftDegraded,
 			AssistantMessageID: outcome.MessageID,
+			// Carried on the SUCCESS path too: a turn the framework answered finalizes normally, so
+			// without this the marker existed only on the terminal-failure path and a consumer could
+			// not tell an honest-limitation notice from a model answer here.
+			ContentOrigin: outcome.ContentOrigin,
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}

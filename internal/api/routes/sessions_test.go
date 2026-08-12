@@ -245,3 +245,50 @@ func TestPostMessage_NonTerminalErrorKeepsItsMappedStatus(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
 }
+
+// The framework-authored marker must reach the WIRE on the success path, because that is where a
+// gate reads it. The local-sidecar soak decides "did the model answer this turn" from the response
+// body; before this it could only see `content` and the provider, so an honest-limitation notice
+// ("I wasn't able to produce an answer") counted as a passing local turn -- 4 of 9 turns in the
+// 2026-08-12 run. The marker exists (#437) but was set only on the terminal-FAILURE path, and these
+// turns finalize normally.
+func TestPostMessage_CarriesTheFrameworkAuthoredMarkerOnTheWire(t *testing.T) {
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID:     "s-notice",
+		MessageID:     "m-notice",
+		Content:       "I wasn't able to produce an answer for that on this attempt. Please ask again, or rephrase it.",
+		Model:         "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+		ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice,
+	}}
+
+	handler := PostMessage(runner, "Duncan")
+	req := httptest.NewRequest("POST", "/api/sessions/s-notice/messages", strings.NewReader(`{"content":"Greet me briefly."}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	// Asserted on the raw body, not a decoded struct: the soak greps the bytes, so the JSON key is
+	// the contract, and a rename that kept the Go field would silently blind the gate again.
+	if !strings.Contains(rec.Body.String(), `"content_origin":"framework_failure_notice"`) {
+		t.Fatalf("response does not carry the framework-authored marker: %s", rec.Body.String())
+	}
+}
+
+// And a model answer carries no marker, so the field means something.
+func TestPostMessage_ModelAnsweredTurnCarriesNoMarker(t *testing.T) {
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-real", MessageID: "m-real", Content: "Blue.",
+		Model: "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+	}}
+
+	handler := PostMessage(runner, "Duncan")
+	req := httptest.NewRequest("POST", "/api/sessions/s-real/messages", strings.NewReader(`{"content":"Name a color."}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if strings.Contains(rec.Body.String(), "content_origin") {
+		t.Fatalf("a model answer carries a framework marker: %s", rec.Body.String())
+	}
+}
