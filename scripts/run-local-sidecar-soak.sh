@@ -158,6 +158,23 @@ cleanup() {
   if mkdir -p "$ARTIFACT_DIR/responses" 2>/dev/null; then
     cp "$LOG" "$ARTIFACT_DIR/daemon.log" 2>/dev/null || true
     cp "$RESP_DIR"/*.json "$ARTIFACT_DIR/responses/" 2>/dev/null || true
+    # state.db is the RCA record: turn_diagnostic_events carries the judge verdicts, the
+    # draft rejections and the terminal selection, and those events are what made the
+    # v1.7.0 local-chat-host blocker diagnosable at all. Unlike the log and the responses
+    # it lived ONLY at the fixed instance path, where the next run overwrites it, so the
+    # evidence was always one re-run away from being gone. On 2026-08-12 it was lost that
+    # way for real, by a cleanup between runs.
+    #
+    # .backup rather than cp: it checkpoints the WAL, which a plain file copy leaves
+    # behind, and a copy missing the WAL can be missing exactly the last turns that
+    # failed.
+    if command -v sqlite3 >/dev/null 2>&1; then
+      sqlite3 "$INST/state.db" ".backup '$ARTIFACT_DIR/state.db'" 2>/dev/null \
+        || cp "$INST/state.db" "$ARTIFACT_DIR/state.db" 2>/dev/null || true
+    else
+      cp "$INST/state.db" "$ARTIFACT_DIR/state.db" 2>/dev/null || true
+      cp "$INST/state.db-wal" "$ARTIFACT_DIR/state.db-wal" 2>/dev/null || true
+    fi
   fi
   rm -f "$LOG"; rm -rf "$RESP_DIR"
 }
