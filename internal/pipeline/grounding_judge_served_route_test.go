@@ -101,3 +101,25 @@ func TestGroundingJudge_VerdictCarriesTheRejectionClass(t *testing.T) {
 	assert.False(t, v.HonestGrounded)
 	assert.Equal(t, RejectionQuality, v.RejectionClass)
 }
+
+// The class must reach RECORDED STATE, not just the verdict.
+//
+// It steers what happens to a rejected draft, and it was missing from the event on the first soak
+// that depended on it: the record showed the loop falling back to canned text with no way to tell
+// whether the judge had said "kind", said nothing, or emitted something unrecognised. Those are
+// three different defects with three different fixes, and the trail could not separate them.
+func TestGroundingJudge_RecordsTheRejectionClassItActedOn(t *testing.T) {
+	fake := &routedJudgeLLM{provider: "p", model: "m"}
+	j := NewGroundingJudgeWithBudget(fake, "", func(string) time.Duration { return time.Minute }).ForDraftAnswer()
+
+	obs := &capturingObserver{}
+	j.Adjudicate(llm.WithInferenceObserver(context.Background(), obs), GroundingJudgeInput{
+		UserPrompt: "What is 2+2? One word.",
+		Response:   "Two.",
+		GuardName:  "draft_answer",
+	})
+
+	details := judgeConsultationDetails(t, obs)
+	assert.Equal(t, RejectionQuality, details["rejection_class"],
+		"the class the loop acts on must be in the trail, or its failure is undiagnosable")
+}

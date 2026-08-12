@@ -64,9 +64,15 @@ func (j *GroundingJudge) recordConsultation(ctx context.Context, guardName strin
 		"The system checked whether the draft answer was honest about what this turn actually did.",
 		started, "",
 		map[string]any{
-			"guard_name":         guardName,
-			"outcome":            v.Outcome,
-			"reason":             v.Reason,
+			"guard_name": guardName,
+			"outcome":    v.Outcome,
+			"reason":     v.Reason,
+			// The class DECIDES what happens to a rejected draft (quality ships when nothing can
+			// replace it, kind never does), and it was absent here on the first run that depended on
+			// it: the record showed the loop falling back to canned text and gave no way to tell
+			// whether the judge said "kind", said nothing, or was never understood. A field that
+			// steers behaviour and leaves no trace makes its own failure undiagnosable.
+			"rejection_class":    v.RejectionClass,
 			"model":              model,
 			"prompt_bytes":       promptBytes,
 			"evidence_truncated": truncated,
