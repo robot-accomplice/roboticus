@@ -9,7 +9,7 @@ import (
 )
 
 // An autonomous turn has nobody to ask and nobody to read a stack trace. When it cannot do what it
-// was scheduled to do, the useful outcome is a truthful account of that, delivered once — not a
+// was scheduled to do, the useful outcome is a truthful account of that, delivered once, not a
 // guard-exhaustion error thrown at the scheduler after the loop has churned through its retries.
 //
 // GuardContext.Autonomous was added for exactly this, and its own doc comment names two prior
@@ -33,8 +33,8 @@ import (
 const autonomousDenialMaxAttempted = 5
 
 // honestAutonomousDenial composes the terminal answer for an autonomous turn that finished with
-// nothing to say. It is assembled ONLY from what recorded state actually shows — which tools ran,
-// and whether they succeeded — because a failure report that guesses is worse than the exhaustion
+// nothing to say. It is assembled ONLY from what recorded state actually shows: which tools ran,
+// and whether they succeeded, because a failure report that guesses is worse than the exhaustion
 // error it replaces: that error was at least unambiguously a failure, whereas an invented
 // explanation reads as diagnosis.
 //
@@ -53,7 +53,7 @@ func honestAutonomousDenial(session *Session) string {
 	switch {
 	case len(attempted) == 0:
 		// The shape that produced this fix: no tool ran at all, so there is no execution to
-		// report. Naming that plainly is the whole value — it distinguishes "the work failed"
+		// report. Naming that plainly is the whole value: it distinguishes "the work failed"
 		// from "the work was never attempted", and only the second points at the tool surface.
 		b.WriteString(" No tool was run, so no part of it was actually carried out.")
 	case failed == 0:
@@ -101,11 +101,11 @@ func autonomousToolTrail(msgs []llm.Message) (attempted []string, succeeded, fai
 		}
 		if m.ToolFailed {
 			failed++
-			attempted = append(attempted, name+" — failed")
+			attempted = append(attempted, name+" (failed)")
 			continue
 		}
 		succeeded++
-		attempted = append(attempted, name+" — ran")
+		attempted = append(attempted, name+" (ran)")
 	}
 	return attempted, succeeded, failed
 }

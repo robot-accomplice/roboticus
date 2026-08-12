@@ -51,7 +51,7 @@ type EpisodeSummary struct {
 	AssumptionsRecorded int           // assumptions written into executive state
 
 	// Relations captures canonical (subject, relation, object) triples
-	// extracted from the episode's text — assistant answer, learnings, and
+	// extracted from the episode's text: assistant answer, learnings, and
 	// evidence-ref content. These are the candidates M8 tallies across
 	// successful, high-quality episodes for promotion into knowledge_facts.
 	//
@@ -67,7 +67,7 @@ type EpisodeSummary struct {
 	// each took.
 	//
 	// That pairing is the only input to the one fact about a tool that cannot be derived from the
-	// tool surface — how well it performs a given kind of task. A tool's name, description and
+	// tool surface: how well it performs a given kind of task. A tool's name, description and
 	// schema are all declared and re-readable at any time; its efficacy is observable only by
 	// running it, so discarding the observation means the only way to recover it is to spend more
 	// turns rediscovering it. ToolEvent already carries exactly this at capture time and it was
@@ -111,7 +111,7 @@ type EpisodeOutcomePattern struct {
 }
 
 // Reflect produces a structured episode summary from turn data.
-// Uses heuristic extraction — no LLM call needed.
+// Uses heuristic extraction, no LLM call needed.
 func Reflect(userContent string, toolEvents []ToolEvent, turnDuration time.Duration) *EpisodeSummary {
 	if userContent == "" && len(toolEvents) == 0 {
 		return nil
@@ -142,7 +142,7 @@ func Reflect(userContent string, toolEvents []ToolEvent, turnDuration time.Durat
 
 	switch {
 	case len(toolEvents) == 0:
-		summary.Outcome = "conversation" // no tools used — pure dialogue
+		summary.Outcome = "conversation" // no tools used, pure dialogue
 	case failureCount == 0:
 		summary.Outcome = "success"
 	case successCount == 0:

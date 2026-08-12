@@ -16,12 +16,12 @@ type Session struct {
 	AgentID        string
 	AgentName      string
 	Authority      core.AuthorityLevel
-	SecurityClaim  *core.SecurityClaim // Full claim for audit — set by pipeline stage 8.
+	SecurityClaim  *core.SecurityClaim // Full claim for audit, set by pipeline stage 8.
 	Workspace      string
 	AllowedPaths   []string
 	Channel        string
 	ReplyRecipient string
-	ScopeKey       string // "platform:chatid" — used for cross-channel consent
+	ScopeKey       string // "platform:chatid", used for cross-channel consent
 
 	messages                []llm.Message
 	pendingCalls            []llm.ToolCall
@@ -90,7 +90,7 @@ type Session struct {
 	// nil means "no pipeline stage ran" (typical for non-pipeline
 	// callers such as isolated executor-adapter tests). An empty
 	// non-nil slice means "pipeline ran but produced no tools," which
-	// the consumer MAY treat as authoritative or MAY fall back — the
+	// the consumer MAY treat as authoritative or MAY fall back: the
 	// authoritative behavior is owned by the consumer.
 	selectedToolDefs   []llm.ToolDef
 	lastAssistantPhase string
@@ -148,7 +148,7 @@ type Session struct {
 	// tools the model deliberately called but the embedding-pruned selected
 	// surface dropped (blocked tool_not_selected in the agent loop). It is the
 	// cross-layer signal that the per-turn selected surface was INSUFFICIENT for a
-	// tool the model genuinely wanted — distinct from an unknown/spurious call,
+	// tool the model genuinely wanted, distinct from an unknown/spurious call,
 	// which is never recorded here. The pipeline's guard-retry loop reads it to
 	// drive the design's Expanded() envelope-widening retry on a light+expandable
 	// envelope, so the next attempt runs on the wider surface instead of leaving
@@ -215,7 +215,7 @@ func (s *Session) SlowLocalRoute() bool { return s.slowLocalRoute }
 // budget tracks the serving model's window so a big model is not starved by a fixed tier, which is
 // right for a conversation and wrong for a scheduled task: a cron run is deterministic and
 // self-contained, and giving it a 49k budget because the model can hold one only invites it to
-// fill it. A cap is the opposite statement from a tier — a limit rather than a target — so it is a
+// fill it. A cap is the opposite statement from a tier (a limit rather than a target) so it is a
 // separate fact rather than a reinterpretation of BudgetTier, which other readers still use as a
 // target.
 func (s *Session) SetContextBudgetCap(tokens int) { s.contextBudgetCap = tokens }
@@ -322,7 +322,7 @@ func (s *Session) BoundaryKey() []byte { return s.boundaryKey }
 // session. Per-SESSION rotation is the defense-in-depth second layer behind the
 // deterministic forged-boundary I/O strip: a [BOUNDARY] sig leaked in one session cannot
 // be replayed in another (each session holds a distinct key), shrinking the reuse window
-// from the whole process lifetime to a single session — while the key stays byte-stable
+// from the whole process lifetime to a single session, while the key stays byte-stable
 // WITHIN the session, so the signed system-prompt prefix's KV-cache is preserved (no
 // per-turn prompt recompute, which per-turn rotation would force on the local host).
 func (s *Session) SetBoundaryKey(key []byte) { s.boundaryKey = key }
@@ -377,7 +377,7 @@ func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
 // tool_not_selected). Deduplicates so repeated calls of the same tool record one
 // entry. The agent loop is the only writer; the pipeline reads it to decide
 // whether to widen the envelope and retry. Unknown/spurious tool names must NOT
-// be passed here — they keep the plain block.
+// be passed here: they keep the plain block.
 func (s *Session) NoteOffSurfaceRealToolBlocked(name string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -420,7 +420,7 @@ func (s *Session) SetSelectedToolDefs(defs []llm.ToolDef) { s.selectedToolDefs =
 
 // SelectedToolDefs returns the pipeline-selected tool set for this turn,
 // or nil if no pruning stage ran. Returns the underlying slice by
-// reference — callers must not mutate. Consumers that need to append
+// reference: callers must not mutate. Consumers that need to append
 // should copy first.
 func (s *Session) SelectedToolDefs() []llm.ToolDef { return s.selectedToolDefs }
 
@@ -439,7 +439,7 @@ func (s *Session) Autonomous() bool { return s.autonomous }
 
 // SetHippocampusSummary records the ambient database/table summary
 // produced by the pipeline's hippocampus stage. Empty string is valid
-// and is the signal "skip injection" — consumers must not append an
+// and is the signal "skip injection": consumers must not append an
 // empty summary message.
 func (s *Session) SetHippocampusSummary(summary string) { s.hippocampusSummary = summary }
 

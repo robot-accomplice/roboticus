@@ -135,7 +135,7 @@ func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Sessi
 		// was introduced to prevent and never did, because nothing read the field. A scheduled task
 		// that honestly could not do the work should complete ONCE with a truthful account of that,
 		// assembled from what actually ran. The event below still records the failure at error
-		// severity, so this substitutes an honest answer for an empty one — it does not turn a
+		// severity, so this substitutes an honest answer for an empty one: it does not turn a
 		// failed run green.
 		if session != nil && session.Autonomous() {
 			if denial := honestAutonomousDenial(session); denial != "" {

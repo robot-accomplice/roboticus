@@ -43,10 +43,10 @@ func TestHonestAutonomousDenial_ReportsTheStepsThatRan(t *testing.T) {
 	sess.AddToolResult("c2", "write_memory", "error: denied", true)
 
 	denial := honestAutonomousDenial(sess)
-	if !strings.Contains(denial, "http_fetch — ran") {
+	if !strings.Contains(denial, "http_fetch (ran)") {
 		t.Errorf("a tool call that succeeded is missing from the trail: %q", denial)
 	}
-	if !strings.Contains(denial, "write_memory — failed") {
+	if !strings.Contains(denial, "write_memory (failed)") {
 		t.Errorf("a tool call that failed is missing or mislabelled: %q", denial)
 	}
 	if !strings.Contains(denial, "2 tool call(s), 1 failed") {

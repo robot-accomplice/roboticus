@@ -56,7 +56,7 @@ func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
 			},
 			"tool_call_id": {
 				"type": "string",
-				"description": "The id of a tool call made EARLIER IN THIS TURN whose output was removed from the conversation to save space (you will see a note saying so in place of the result). Fetches that stored output back. Use this instead of running the tool again — re-running repeats any side effect it had."
+				"description": "The id of a tool call made EARLIER IN THIS TURN whose output was removed from the conversation to save space (you will see a note saying so in place of the result). Fetches that stored output back. Use this instead of running the tool again: re-running repeats any side effect it had."
 			},
 			"query": {
 				"type": "string",
@@ -206,7 +206,7 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 		return nil, false
 	}
 
-	// Reinforce confidence — active recall prevents decay.
+	// Reinforce confidence: active recall prevents decay.
 	// Beyond-parity: uses +0.1 (capped at 1.0) instead of resetting to 1.0.
 	if _, err := t.store.ExecContext(ctx,
 		`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1), last_verified = datetime('now')

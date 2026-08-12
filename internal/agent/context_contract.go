@@ -12,14 +12,14 @@ import (
 
 // Everything upstream of this file polices the SIZE of the context: a token budget, a conversation
 // floor, a tool-preamble cap, an evidence bound. None of it asks what the request is CARRYING. A
-// request can sit comfortably inside its budget and still be unusable — missing the user's message,
+// request can sit comfortably inside its budget and still be unusable: missing the user's message,
 // missing the tools it is told to call with, or holding a tool result whose call was trimmed away.
 // Those are content faults, and every one of them has shipped: the v1.0.6 turn that lost the user's
 // prompt and answered "the user has not provided instructions", and the current-turn evidence
 // exemption that was added to prevent a repeat and instead removed the budget's only teeth.
 //
 // The size rules and the content rules fail differently. An oversized request is rejected loudly by
-// the provider. A request missing a required class is ACCEPTED, answered, and wrong — so it needs
+// the provider. A request missing a required class is ACCEPTED, answered, and wrong, so it needs
 // its own check, stated as a contract rather than left implied across four selection functions.
 //
 // This check is diagnostic and self-repairing only where a fault is provider-fatal. It does not
@@ -54,7 +54,7 @@ type contextContractViolation struct {
 
 // enforceContextContract checks the assembled messages against the content contract, repairs
 // orphaned tool-call pairings (provider-fatal, and never the right thing to ship), and returns
-// the messages to send together with every violation found — including the repaired one, so a
+// the messages to send together with every violation found, including the repaired one, so a
 // repair is visible in recorded state rather than silently absorbed.
 func enforceContextContract(messages []llm.Message, tools []llm.ToolDef) ([]llm.Message, []contextContractViolation) {
 	var violations []contextContractViolation

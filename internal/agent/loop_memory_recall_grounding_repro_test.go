@@ -15,9 +15,12 @@ import (
 //
 // The model was never at fault. It answered correctly, three times, byte for byte:
 //
-//	**basalt-orchid** — that's the project codename you had me remember.
+//	**basalt-orchid**, that's the project codename you had me remember.
 //
-// Two distinct framework defects turned that into the answer "4." — the reply to the PREVIOUS
+// (The recorded bytes use an em-dash there; recordedRecallDraft below keeps them exactly, via an
+// escape, so the reproduction stays byte-faithful without the character entering this file.)
+//
+// Two distinct framework defects turned that into the answer "4.", the reply to the PREVIOUS
 // question in the same session. One test per defect; they are separate code sites with separate
 // fixes and must not be collapsed into one "memory is flaky" story.
 
@@ -38,7 +41,7 @@ func recordedConfabulationSession() *Session {
 }
 
 // The exact draft the model produced, from the draft_rejected_as_answer event.
-const recordedRecallDraft = "**basalt-orchid** — that's the project codename you had me remember."
+const recordedRecallDraft = "**basalt-orchid** \u2014 that's the project codename you had me remember."
 
 // capturingJudge records what the framework actually showed the judge. It answers "not an answer"
 // so the composition proceeds, but the verdict is not what this test is about: the SUBJECT is the

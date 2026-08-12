@@ -17,7 +17,7 @@ import (
 // A tool's SURFACE is derivable and is therefore not worth storing: its name, description and
 // parameter schema are declared, re-readable at any moment, and already reach the model through the
 // tool catalog. What is not derivable by any means other than spending turns to find out is how
-// well a given tool actually performs a given kind of task — that http_fetch answers this class of
+// well a given tool actually performs a given kind of task: that http_fetch answers this class of
 // question and browser_read_page does not, that one of them takes six seconds and the other ninety.
 //
 // The system was already recording everything needed to know that and throwing it away at the end
@@ -27,7 +27,7 @@ import (
 //
 // Grouping is by embedding cluster, not by matching goal text. Two turns that both meant "record a
 // note" almost never share a phrase, so a string key would produce one singleton group per episode
-// and never reach a support threshold — the fact would be captured and still never learned.
+// and never reach a support threshold, the fact would be captured and still never learned.
 
 // MinToolEfficacySupport is how many episodes in one use-case cluster must have exercised a tool
 // before its record is promoted. Higher than MinDistillSupport for a comparison and equal to it for
@@ -80,7 +80,7 @@ type efficacyEpisode struct {
 
 // phaseToolEfficacyDistillation is the pipeline entry point. It is a no-op without an embedding
 // client: without one the goals cannot be clustered, and falling back to string-matched goals would
-// silently produce singleton groups that never promote — a phase that appears to run and learns
+// silently produce singleton groups that never promote: a phase that appears to run and learns
 // nothing. Reporting zero is honest; pretending to cluster is not.
 func (p *ConsolidationPipeline) phaseToolEfficacyDistillation(ctx context.Context, store *db.Store) int {
 	if store == nil {
@@ -284,7 +284,7 @@ func renderToolEfficacy(exemplarGoal string, tallies []*toolTally) string {
 		fmt.Fprintf(&b, "\n- %s: succeeded %d/%d time(s), averaging %dms",
 			t.tool, t.successes, t.attempts, t.meanMs())
 		if t.successes == 0 {
-			b.WriteString(" — has never worked for this kind of task")
+			b.WriteString(" (has never worked for this kind of task)")
 		}
 	}
 	if len(tallies) > 1 {

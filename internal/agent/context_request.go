@@ -13,7 +13,7 @@ import (
 )
 
 // buildState threads the evolving request assembly across the phases of
-// buildRequestFromMessages. It is internal accounting only — the field set
+// buildRequestFromMessages. It is internal accounting only: the field set
 // mirrors the local variables the monolithic builder previously carried.
 type buildState struct {
 	result          []llm.Message
@@ -42,7 +42,7 @@ const mcpBrowserSnapshotFloor = 1500
 // isBrowserPageSnapshot reports whether a tool result is a browser page dump that a later read
 // supersedes: the native browser_read_page, or a large MCP browser tool result (the Playwright
 // fallback path returns a full snapshot per action). Keeping only the latest such result is the
-// dominant context-growth control for multi-step web navigation on EITHER path — the native path was
+// dominant context-growth control for multi-step web navigation on EITHER path: the native path was
 // covered before, but an agent that fell back to the MCP browser tools accumulated snapshots
 // uncollapsed and overflowed the context window.
 func isBrowserPageSnapshot(m llm.Message) bool {
@@ -62,7 +62,7 @@ func isBrowserPageSnapshot(m llm.Message) bool {
 // most recent is collapsed to browserReadSupersededStub. Only the latest read reflects the current
 // page; earlier ones are dead weight (their refs/snapshot are invalidated by any later action). The
 // assistant's tool calls between reads still record what was done. Does not mutate the session
-// history — it copies before editing.
+// history: it copies before editing.
 func dropSupersededBrowserReads(messages []llm.Message) []llm.Message {
 	last := -1
 	for i := range messages {
@@ -128,7 +128,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
 	// ceiling so deep history is trimmed (uncached prefill dominates local latency). Only
 	// bites when the resolved budget is above the ceiling (high-tier turns with long
-	// history); the system prompt (soul cap below) and memory are protected — history,
+	// history); the system prompt (soul cap below) and memory are protected, history,
 	// selected last, absorbs the cut. Off on cloud routes and when nothing exceeds it.
 	if session != nil && session.SlowLocalRoute() && cb.config.BudgetConfig != nil {
 		if ceiling := cb.config.BudgetConfig.EffectiveSlowRouteBudget(); ceiling > 0 && ceiling < st.budget {
@@ -138,7 +138,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 
 	// The turn's own declared ceiling, stamped by the pipeline from its preset
 	// (Config.BudgetTierIsCeiling). It sits with the slow-route ceiling because it is the same kind
-	// of fact — a per-turn limit on a budget that otherwise follows the model — and separating the
+	// of fact (a per-turn limit on a budget that otherwise follows the model) and separating the
 	// two would give "how big may this turn be" two owners again.
 	//
 	// A tier could not say this. The budget tracks the serving model's window precisely so a large
@@ -168,7 +168,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 				}
 				// ...and never above what the serving model can actually hold. L3 is a policy
 				// tier, not a capacity: clamping only to it lets a big soul raise the budget to
-				// 32000 on a 16384-token host, which does not buy history — it buys a rejected
+				// 32000 on a 16384-token host, which does not buy history: it buys a rejected
 				// request. windowBudget is the single owner of the physical ceiling.
 				if window := cb.config.windowBudget(); window > 0 && needed > window {
 					needed = window
@@ -183,21 +183,21 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	}
 
 	// Inject memory (capped at 25% of budget, matching Rust: l0 / 4).
-	// Memory is always present — buildAgentContext guarantees at least an
+	// Memory is always present: buildAgentContext guarantees at least an
 	// orientation block even when retrieval returns empty.
 	//
 	// v1.0.6 SYS-01-003 remediation: over-budget memory is now compacted
 	// through memory.CompactText (Rust-parity port of compact_text in
 	// the Rust implementation), which drops lowest-priority
 	// bullets first and preserves section headers. Pre-v1.0.6 this path
-	// did `cb.memory[:maxChars] + "...[truncated]"` — a char-count cut
+	// did `cb.memory[:maxChars] + "...[truncated]"`, a char-count cut
 	// that silently discarded whatever happened to sit at the tail and
 	// could split multi-byte characters mid-rune.
 	//
 	// If CompactText returns an empty string for a non-empty input (the
 	// budget was too small for even one bullet + header), we skip
 	// injection entirely rather than emit an empty memory message. An
-	// empty system message is worse than no message — it tells the
+	// empty system message is worse than no message: it tells the
 	// model "memory is intentionally blank."
 	memCap := residentMemoryCap(st.budget)
 	if cb.memory != "" {
@@ -296,7 +296,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	}
 
 	// Per-turn dynamic grounding tail: token-accounted HERE (so the budget is unchanged) but
-	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest — NOT in
+	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest, NOT in
 	// this leading preamble. Its per-inference change (the local-time tick) must land after the
 	// cacheable, growing history, or it caps the llama.cpp KV prefix at the static preamble and
 	// forces the ENTIRE history to re-prefill on every ReAct inference (~200 tok/s on the local
@@ -345,7 +345,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 // token count exceeds half the resolved budget is compacted through
 // memory.CompactText (preserves bullets and section headers) so an extreme brief
 // cannot crowd out the entire conversation. Empty / whitespace-only entries are
-// dropped silently — upstream callers occasionally pass an empty instruction
+// dropped silently: upstream callers occasionally pass an empty instruction
 // string when the artifact has no finalization text.
 func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSystemOverlay []string, st *buildState) int {
 	overlayInputs := make([]string, 0, len(trailingSystemOverlay)+1)

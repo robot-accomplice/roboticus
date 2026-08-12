@@ -59,7 +59,7 @@ type ContextConfig struct {
 	// PromptCompression controls the Rust-parity ratio-based prompt
 	// compression pass (SYS-01-005). When true, BuildRequest runs
 	// CompressContextMessages on the assembled []llm.Message before
-	// returning the request — preserves the last user message and
+	// returning the request, preserves the last user message and
 	// compresses every other message over ~200 chars through
 	// llm.SmartCompress at CompressionTargetRatio.
 	//
@@ -155,8 +155,8 @@ func (cc ContextConfig) effectiveBudget() int {
 //
 // It is a constant rather than a ContextConfig field because the field it replaces was inert:
 // ContextConfig.BudgetTier was assigned the L1 default at construction in buildAgentContext and
-// never assigned anywhere else in the tree, so the pipeline's per-preset tier — cron's declared L0
-// included — never reached the budget. A settable knob that silently held one value is worse than
+// never assigned anywhere else in the tree, so the pipeline's per-preset tier, cron's declared L0
+// included, never reached the budget. A settable knob that silently held one value is worse than
 // a named constant: it reads as the mechanism by which a turn chooses its size, so nobody looks
 // for the reason their choice had no effect.
 //
@@ -164,13 +164,13 @@ func (cc ContextConfig) effectiveBudget() int {
 // executor sets from the model that will actually serve the turn, and Session.ContextBudgetCap,
 // which a preset sets when the turn must stay small. A caller wanting a smaller budget wants the
 // ceiling.
-const fallbackContextBudgetTier = 1 // L1 (standard) — the value the dead field always held
+const fallbackContextBudgetTier = 1 // L1 (standard), the value the dead field always held
 
 // windowBudget is how many input tokens the SERVING MODEL can physically hold, reserving output
 // headroom via InputBudgetFraction. It returns 0 when the window is unknown.
 //
 // It is the one owner of that fact. Every path that sizes or RESIZES the budget must clamp to it,
-// because a budget above it is not a generous budget — it is a request the provider rejects. The
+// because a budget above it is not a generous budget: it is a request the provider rejects. The
 // soul-cap expansion used to clamp to the L3 tier instead, a policy number with no relationship to
 // the host: on a 16384-token model that permits a 32000-token budget, i.e. roughly double what the
 // model can accept.
@@ -204,8 +204,8 @@ type ContextBuilder struct {
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that
 	// BuildSystemPromptParts splits off from the stable system prefix. It is injected as its
-	// OWN system message positioned AFTER the tool catalog — past the byte-stable static
-	// framework — so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
+	// OWN system message positioned AFTER the tool catalog, past the byte-stable static
+	// framework, so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
 	// bust the llama.cpp prefix cache. Concatenating it into the system prompt (the pre-fix
 	// behavior) kept the cache capped at the Local-time offset inside msg[0]; splitting it into
 	// a distinct message is what lets the whole static prefix cache cross-turn (Duncan+Neufreund
@@ -299,7 +299,7 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
 
 // SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
-// message after the tool catalog (see the field doc). Empty leaves it off — a turn whose
+// message after the tool catalog (see the field doc). Empty leaves it off: a turn whose
 // prompt has no dynamic tail keeps the same message shape as before.
 func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroundingTail = tail }
 
@@ -317,7 +317,7 @@ func (cb *ContextBuilder) ModelContextWindow() int { return cb.config.ModelConte
 // checkpoint restore note, runtime diagnostics) that does not belong inside
 // the main system prompt but should reach the model on every turn.
 //
-// Empty notes are silently ignored — upstream stages emit "" when the
+// Empty notes are silently ignored: upstream stages emit "" when the
 // source is empty, and threading those through to the request would
 // produce dead system messages the model reads as "intentionally
 // blank."
@@ -355,7 +355,7 @@ func (cb *ContextBuilder) BuildRequest(session *Session) *llm.Request {
 // (preserves bullets and section headers) before injection, so an extreme
 // brief cannot crowd out the entire conversation.
 //
-// Empty / whitespace-only overlay entries are silently skipped — upstream
+// Empty / whitespace-only overlay entries are silently skipped: upstream
 // callers occasionally pass an empty instruction string when the artifact
 // has no finalization text, and threading those through would produce
 // "intentionally blank" system messages.

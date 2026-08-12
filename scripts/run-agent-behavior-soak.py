@@ -2,7 +2,7 @@
 """
 Goboticus Agent Behavior Soak Test
 ===================================
-Live API behavior assertions — sends real prompts to a running Goboticus
+Live API behavior assertions: sends real prompts to a running Goboticus
 server and validates responses against quality gates.
 
 Adapted from roboticus/scripts/run-agent-behavior-soak.py.
@@ -194,7 +194,7 @@ if should_apply_cli_overrides(sys.argv):
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 
-# Soak tests are long-running by design — timeouts must be extraordinarily high.
+# Soak tests are long-running by design, so timeouts must be extraordinarily high.
 # The HTTP timeout is the hard maximum wall-clock time for a single API call.
 # The latency threshold is the default max acceptable time per scenario.
 # Individual scenarios can override latency via Scenario.max_latency_s. That
@@ -225,8 +225,8 @@ SOAK_FAILURE_DIR = Path(
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 # SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
 # exercise a specific authority level (External | Peer | SelfGenerated | Operator). Real
-# users span the ladder — an operator on the dashboard, a peer on Signal, an anonymous
-# external caller — and the CORRECT behavior (e.g. delegate vs. honestly refuse) is
+# users span the ladder (an operator on the dashboard, a peer on Signal, an anonymous
+# external caller) and the CORRECT behavior (e.g. delegate vs. honestly refuse) is
 # authority-dependent. Unset = use whatever the cloned/fresh config carries.
 API_AUTHORITY = os.environ.get("SOAK_API_AUTHORITY", "").strip()
 ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
@@ -310,7 +310,7 @@ LOCAL_MODEL_PROCESS_MARKERS = (
 # ceiling. The soak clones the user's roboticus.toml verbatim, which
 # in realistic installs carries autonomy_max_turn_duration_seconds =
 # 90 (Rust-parity default). That ceiling is too tight for cold-cache
-# local models — each inference call on e.g. qwen2.5:32b can burn
+# local models: each inference call on e.g. qwen2.5:32b can burn
 # 60-80s, so a 3-step tool chain blows through 90s long before the
 # final answer. Operators can re-run the soak with a looser ceiling
 # by exporting SOAK_AUTONOMY_MAX_LOOP_SECS=600 (or whatever value
@@ -838,7 +838,7 @@ def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s:
     """Fail loud if the config selects the bundled embedder but the sidecar did
     not actually bind. Without this gate, a sidecar that never provisioned or
     failed validation silently degrades to the config-resolved embedder
-    (Ollama/n-gram) and the soak passes as if it had validated the sidecar — the
+    (Ollama/n-gram) and the soak passes as if it had validated the sidecar, the
     exact false-green this re-run exists to prevent (Rule 13: fail loud). The
     sidecar binds asynchronously after server health (provision GGUF, spawn
     llama-server, load model, validate vectors), so poll the server log."""
@@ -1092,7 +1092,7 @@ def copy_embedder_sidecar(source_root: Path, isolated_root: Path) -> None:
     db-path directory. Without copying these, an isolated server with
     embedding_engine='bundled' finds no llama-server, logs "staying on the
     config-resolved embedder", and silently validates Ollama/n-gram instead of
-    the bundled sidecar — a false green. symlinks=True preserves a dev symlink to
+    the bundled sidecar, a false green. symlinks=True preserves a dev symlink to
     a system llama-server (whose libs resolve via its own rpath) while copying a
     real bundled binary + sibling libs verbatim in production. The large GGUF is
     symlinked (SHA-verified by ProvisionGGUF on the server side) to avoid a
@@ -1252,7 +1252,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     # behavioral scenarios that legitimately need to read user dirs
     # (filesystem_count_only counts markdown files in
     # SOAK_CODE_ROOT, etc.) succeed under the cloned policy.
-    # The user's LIVE config is untouched — this patch only applies
+    # The user's LIVE config is untouched: this patch only applies
     # to the isolated copy. Without this, the soak's policy gate
     # denies the bash invocation and the agent has no way to
     # produce the expected count-style answer.
@@ -1330,7 +1330,7 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
 def model_route_is_local(model: str, config_text: str, isolated_root: Path) -> bool:
     provider = model.split("/", 1)[0].strip().lower()
     # The bundled chat host and bundled embedder both run under the "bundled-llama.cpp"
-    # provider — the in-process llama.cpp sidecars on loopback, the most local route there
+    # provider: the in-process llama.cpp sidecars on loopback, the most local route there
     # is. They are not providers.toml entries, so classify them here so a local-primary
     # behavior soak (e.g. the LittleLamb default-on obligation runner) can clone/pin a
     # bundled primary without tripping the anti-cloud-drift guard.
@@ -1364,7 +1364,7 @@ def provider_declares_local(provider: str, config_text: str, isolated_root: Path
 
 def extend_allowed_paths_for_soak(text: str) -> str:
     """Append the soak's required test paths to allowed_paths and
-    tool_allowed_paths in the isolated config. Idempotent — paths
+    tool_allowed_paths in the isolated config. Idempotent: paths
     already present are not duplicated.
 
     The soak scenarios assume the agent can read user-owned dirs

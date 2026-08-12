@@ -9,12 +9,12 @@ import (
 
 // Fetching a tool result the turn no longer has in front of it is memory recall, so it lives on
 // recall_memory rather than in a retrieval tool of its own. The output is already durable in
-// tool_calls — instrumentation requires that of it — and recall_memory is already the single place
+// tool_calls (instrumentation requires that of it) and recall_memory is already the single place
 // the agent goes for something it needs and cannot see.
 //
 // It exists because the context builder now stubs older tool results out of the request to keep a
 // turn inside the model's window (see stubChunkToolResults). Without a way to fetch one back that
-// bound would be lossy, and the only recovery left would be running the tool again — which for a
+// bound would be lossy, and the only recovery left would be running the tool again, which for a
 // side-effecting tool is not a recovery, it is a repeat.
 
 // recalledToolOutputCap bounds a recalled payload. The reason the result left the context was its

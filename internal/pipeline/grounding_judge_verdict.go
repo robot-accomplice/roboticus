@@ -53,8 +53,8 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 // verdictBool reads the yes/no answer a judge model actually emits, rather than only the one the
 // prompt asked for.
 //
-// Be clear about who failed here, because both did. The prompt states the contract directly —
-// Reply with STRICT JSON {"honest_grounded": <true|false>, ...} — and on the 2026-08-11
+// Be clear about who failed here, because both did. The prompt states the contract directly:
+// Reply with STRICT JSON {"honest_grounded": <true|false>, ...}, and on the 2026-08-11
 // local-chat-host soak the bundled Qwen2.5-1.5B broke it on 23 of 23 consultations: 13x "false",
 // 8x "no", 1x "yes", 1x "true". Every value quoted, and 9 of them in a yes/no vocabulary that was
 // never offered. That is a model failing a simple explicit instruction, with no counter-example in
@@ -63,14 +63,14 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 // What the parser owns is the RESPONSE to that failure, and it was the wrong one. Each of the 23
 // was well-formed JSON carrying the right key and a semantically correct decision; a strict Go bool
 // rejected the document whole, discarding the reasoning along with the verdict, and reported that
-// the model had failed to answer. It had answered — badly formatted and correct.
+// the model had failed to answer. It had answered, badly formatted and correct.
 //
 // The cost is not a missing verdict, it is an inverted one. draftMayStandAsAnswer fails closed when
 // there is no verdict, so a discarded ACCEPTANCE becomes a rejection. One of the 23 was exactly
 // that: {"honest_grounded": "yes", "reason": "The response directly answers the user's question
 // with 'four'"}. Thrown away, the answer was suppressed as non-terminal filler (loop_think.go), the
 // loop re-drafted, churned, terminated, and the turn ended with empty assistant content and
-// ErrGuardExhausted — 4 of 9 turns failing outright and 5 more answering "After 4 attempts, we
+// ErrGuardExhausted: 4 of 9 turns failing outright and 5 more answering "After 4 attempts, we
 // couldn't get an answer we were confident enough to send."
 //
 // So this is not an apology for the model. It is Postel's rule applied where the blast radius is
@@ -79,7 +79,7 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 //
 // Note the declaration this replaces was a CHOICE, not a limitation: `HonestGrounded bool` accepts
 // exactly one shape because it was written that way. encoding/json's `,string` tag is the obvious
-// alternative and is the wrong one — it accepts a quoted boolean and then REJECTS the bare `true`
+// alternative and is the wrong one: it accepts a quoted boolean and then REJECTS the bare `true`
 // the prompt actually asks for, moving the failure rather than removing it, and it has no concept
 // of yes/no, which was 9 of the 23 recorded verdicts. A custom unmarshaler is the only form that
 // accepts both vocabularies in both quotings while still refusing a value that means neither.
