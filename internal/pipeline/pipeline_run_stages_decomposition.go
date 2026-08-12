@@ -264,7 +264,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		pc.synthesis.PlannedAction,
 		verificationSubgoalsHint,
 	)
-	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
+	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurn(pc.policy, pc.synthesis))
 	// Proactive tool grounding (embedding turn classifier). When no structured
 	// action evidence already forces a tool call and the turn's truthful
 	// answer/action needs one (current/mutable/external state — scheduled jobs,

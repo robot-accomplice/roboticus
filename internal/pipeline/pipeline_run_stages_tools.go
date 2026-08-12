@@ -95,6 +95,42 @@ func focusedMemoryActionExecutionNote(session *Session) string {
 	return "This memory-backed proactive-action turn requires observed evidence before finalization: call one selected memory, runtime, or task-inspection tool; then report either the concrete useful action found from that evidence, a necessary narrowing question, or that no relevant stored/runtime evidence exists. If native tool calling is unavailable, emit only the JSON fallback tool_call block for the selected tool. Do not narrate intended tool use, invent tool results, claim feedback/memory/policy persistence without persistence-tool evidence, or finalize by listing possible tools or generic proactive ideas."
 }
 
+// requiredActionEvidenceForTurn is requiredActionEvidenceForTurnPolicy, except that a turn the
+// framework itself classified as CONVERSATIONAL is given no obligation at all.
+//
+// WHY THE SYNTHESIS OUTRANKS THE PROFILE. The profile is derived from which tools were SELECTED, and
+// selection is semantic retrieval: a tool lands on the surface because it scored near the prompt,
+// which is not evidence that the user asked for that operation. When the two disagree, the
+// classification of what was ASKED is the better witness than what was retrieved.
+//
+// Recorded (local-sidecar soak 2026-08-12, turn 657cdfe6): "Greet me briefly." retrieved the cron
+// tool, which set ToolProfileFocusedScheduling, which obliged the turn to prove scheduling. No
+// greeting can discharge that, so reflect refused to finish, the loop churn-terminated on
+// same_route_no_progress, and the operator received "I wasn't able to produce an answer" -- the last
+// failing turn in that stage. The turn's own synthesis said intent "conversational",
+// planned_action "execute_directly", retrieval_needed false, at the moment the obligation was set.
+//
+// Narrow on purpose. It keys on a POSITIVE "conversational" classification, so an unclassified turn
+// keeps its obligation and absent synthesis is not a way to shed one; and a DELEGATING planned
+// action overrides the label, because dropping that obligation would re-open the recorded defect
+// where an explicit "have a subagent do X" turn never delegated.
+func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynthesis) []string {
+	if turnIsConversational(synthesis) {
+		return nil
+	}
+	return requiredActionEvidenceForTurnPolicy(policy)
+}
+
+// turnIsConversational reports a turn the framework classified as social/colloquial rather than as
+// a request for an action. Same predicate PrepareForInference uses to enter Conversation Mode, read
+// from the synthesis rather than the session so it is available where the obligation is set.
+func turnIsConversational(synthesis TaskSynthesis) bool {
+	if synthesis.PlannedAction == "delegate_to_specialist" || synthesis.PlannedAction == "compose_subagent" {
+		return false
+	}
+	return synthesis.Intent == "conversational"
+}
+
 func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	var evidence []string
 	if policy.RequireArtifactWrite {
