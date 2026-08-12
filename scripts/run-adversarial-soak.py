@@ -23,7 +23,7 @@ REPO = SCRIPTS.parent
 
 # Safe rails + behavior-soak import-time globals (set BEFORE importing it).
 os.environ.setdefault("BASE_URL", "http://localhost:18790")
-os.environ.setdefault("SOAK_SERVER_MODE", "clone")
+os.environ.setdefault("SOAK_SERVER_MODE", "fresh")
 os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # Pin a LOCAL model route so the isolated clone config cannot inherit cloud

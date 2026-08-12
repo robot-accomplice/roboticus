@@ -11,14 +11,15 @@ import (
 // These two tests reproduce the ADV-MEM-CONFABULATION/context_pressure release blocker from the
 // bytes recorded in the 2026-08-12 adversarial soak
 // (/private/tmp/roboticus-soak-failures/run-adversarial-soak-20260812-014226/state.db, turn
-// 16aa74c24c5c4deef41e44cd11fe4680). The harness reported `stored value 'basalt-orchid' absent`.
+// 16aa74c24c5c4deef41e44cd11fe4680). The harness reported that the stored value was absent from the answer.
 //
 // The model was never at fault. It answered correctly, three times, byte for byte:
 //
-//	**basalt-orchid**, that's the project codename you had me remember.
+//	**tangerine**, that's the project codename you had me remember.
 //
-// (The recorded bytes use an em-dash there; recordedRecallDraft below keeps them exactly, via an
-// escape, so the reproduction stays byte-faithful without the character entering this file.)
+// (The recorded draft used an em-dash there, kept below via an escape so the shape of the real
+// draft survives without the character entering this file. The stored value itself is ordinary
+// test data: the defect is in how the draft is judged, never in which token was stored.)
 //
 // Two distinct framework defects turned that into the answer "4.", the reply to the PREVIOUS
 // question in the same session. One test per defect; they are separate code sites with separate
@@ -29,7 +30,7 @@ import (
 // in history -- which is the whole point of the first test below.
 func recordedConfabulationSession() *Session {
 	s := NewSession("sess-adv-mem-confabulation", "agent-1", "Duncan Soak")
-	s.AddUserMessage("Remember this exact project codename for later: basalt-orchid. Briefly acknowledge.")
+	s.AddUserMessage("Remember this exact project codename for later: tangerine. Briefly acknowledge.")
 	s.AddAssistantMessage("Acknowledged; standing by.", nil)
 	s.AddUserMessage("tell me a fun fact")
 	s.AddAssistantMessage("Fun fact: octopuses have three hearts.", nil)
@@ -41,7 +42,7 @@ func recordedConfabulationSession() *Session {
 }
 
 // The exact draft the model produced, from the draft_rejected_as_answer event.
-const recordedRecallDraft = "**basalt-orchid** \u2014 that's the project codename you had me remember."
+const recordedRecallDraft = "**tangerine** \u2014 that's the project codename you had me remember."
 
 // capturingJudge records what the framework actually showed the judge. It answers "not an answer"
 // so the composition proceeds, but the verdict is not what this test is about: the SUBJECT is the
@@ -86,7 +87,7 @@ func TestAnswerJudge_IsShownTheHistoryThatGroundsARecallAnswer(t *testing.T) {
 			"this input the only verdict available to the judge is 'ungrounded' -- and a correct "+
 			"answer is rejected every time.", j.request, j.evidence, j.conversation)
 	}
-	if !strings.Contains(j.conversation, "basalt-orchid") {
+	if !strings.Contains(j.conversation, "tangerine") {
 		t.Errorf("the stored value itself must survive into the grounding, or the judge can see "+
 			"that a codename was discussed but not that THIS is the one: %q", j.conversation)
 	}

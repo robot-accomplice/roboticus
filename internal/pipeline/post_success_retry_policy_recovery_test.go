@@ -196,7 +196,7 @@ func TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery(
 		UserPrompt:      "Inspect my vault directory and tell me what files are in it.",
 		InspectionRoots: []string{"Vault"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "basalt-orchid.md (812 bytes)\npublic-dossier.md (4096 bytes)\nproject_notes.md (220 bytes)"},
+			{ToolName: "list_directory", Output: "tangerine.md (812 bytes)\npublic-dossier.md (4096 bytes)\nproject_notes.md (220 bytes)"},
 		},
 	}
 	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
@@ -210,7 +210,7 @@ func TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery(
 	// evidence) and must not re-ask the question — coverage-0 is not satisfiable by
 	// restating. The formatter delivers a bounded cited sample by design, so we assert
 	// it cites observed entries rather than demanding every entry.
-	if !strings.Contains(projected, "basalt-orchid.md") {
+	if !strings.Contains(projected, "tangerine.md") {
 		t.Fatalf("projected vault listing must cite an observed entry, got %q", projected)
 	}
 	if strings.Contains(projected, "?") {

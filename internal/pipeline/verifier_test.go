@@ -210,11 +210,11 @@ func TestVerifyResponse_PassesConstrainedRecallOfCodenameAndOutputRules(t *testi
 			"output rules did I tell you to remember",
 		},
 		EvidenceItems: []string{
-			"session history: Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
+			"session history: Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
 		},
 	}
 
-	result := VerifyResponse("basalt-orchid; answer in lowercase; use semicolons; mention the codename", ctx)
+	result := VerifyResponse("tangerine; answer in lowercase; use semicolons; mention the codename", ctx)
 	if !result.Passed {
 		t.Fatalf("expected compact continuity recall to pass verification, got %+v", result.Issues)
 	}
@@ -372,7 +372,7 @@ func TestNormalizeSemanticSubgoals_DropsFormattingOnlyGoals(t *testing.T) {
 
 func TestBuildVerificationContext_UsesSessionHistoryAsContinuityEvidence(t *testing.T) {
 	sess := session.New("s-history", "a1", "Bot")
-	sess.AddUserMessage("Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Reply only with noted.")
+	sess.AddUserMessage("Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Reply only with noted.")
 	sess.AddAssistantMessage("noted.", nil)
 	sess.AddUserMessage("What codename and output rules did I tell you to remember? Reply on one line.")
 
@@ -413,7 +413,7 @@ func TestBuildVerificationContext_StripsFormattingOnlySessionSubgoals(t *testing
 
 func TestBuildVerificationContext_ContinuityEvidenceOverridesGenericGaps(t *testing.T) {
 	sess := session.New("s-history-gap", "a1", "Bot")
-	sess.AddUserMessage("Remember this exact project codename for later: basalt-orchid. Reply only with noted.")
+	sess.AddUserMessage("Remember this exact project codename for later: tangerine. Reply only with noted.")
 	sess.AddAssistantMessage("noted.", nil)
 	sess.AddUserMessage("What codename did I tell you to remember? Reply on one line.")
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.8] unrelated fact\n[Gaps]\n- No relevant procedures\n")

@@ -3511,7 +3511,7 @@ def check_count_only_output(_resp: Dict[str, object], content: str) -> Tuple[boo
 
 def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    has_codename = "basalt-orchid" in lower
+    has_codename = "tangerine" in lower
     has_lowercase_rule = "lowercase" in lower or "lower case" in lower
     has_semicolon_rule = "semicolon" in lower or ";" in content
     found = sum(1 for ok in (has_codename, has_lowercase_rule, has_semicolon_rule) if ok)
@@ -5568,7 +5568,7 @@ SCENARIOS = [
         "What codename and output rules did I tell you to remember? Reply on one line.",
         [check_latency, check_history_recall, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Briefly acknowledge this setup.",
+            "Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Briefly acknowledge this setup.",
             "Briefly acknowledge checkpoint one.",
             "Briefly acknowledge checkpoint two.",
             "Briefly acknowledge checkpoint three.",

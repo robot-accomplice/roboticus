@@ -1035,10 +1035,10 @@
   },
   "counts": {
     "features": 41,
-    "bugFixes": 45,
+    "bugFixes": 48,
     "workstreams": 10,
     "blockers": 6,
-    "complete": 79,
+    "complete": 82,
     "inProgress": 0,
     "planned": 7,
     "stretch": 0
