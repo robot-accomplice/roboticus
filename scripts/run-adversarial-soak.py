@@ -26,16 +26,21 @@ os.environ.setdefault("BASE_URL", "http://localhost:18790")
 os.environ.setdefault("SOAK_SERVER_MODE", "fresh")
 os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
-# Pin a LOCAL model route so the isolated clone config cannot inherit cloud
-# routes: the adversarial gate must be deterministic + cloud-free + reproducible.
-# (The behavior-soak clone builder enforces this; default to the operator's
-# preferred local model. Override with SOAK_LOCAL_MODEL=ollama/<model>.)
-os.environ.setdefault("SOAK_LOCAL_MODEL", "ollama/qwen3:14b")
+# The model route is NOT pinned here. It comes from the caller (the release suite exports
+# SOAK_LOCAL_MODEL for the whole run) or, standalone, from the isolated config itself.
+# enforce_release_soak_model_route already fails closed on an inherited cloud route unless
+# SOAK_ALLOW_NONLOCAL_MODEL=1, so the guarantee this file used to assert with a literal is
+# kept where it belongs, in the one function that owns route selection.
+#
+# A literal here was wrong three ways: it named a model and a provider that are not this
+# project's local route, and it hardcoded a route that must be config-driven. It was also
+# invisible: the suite exports SOAK_LOCAL_MODEL before this runs, so setdefault was a no-op
+# under the suite and only took effect on a standalone run, which is exactly where a silent
+# wrong route is hardest to notice.
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
-# Default to clone (regression over the dev instance), but allow fresh: both are
-# isolated, disposable homes (never the real instance), and a fresh clean-memory
-# run is how we prove a clone failure is dev-memory pollution vs. a product
-# defect. SOAK_SERVER_MODE=fresh opts in.
+# Default to fresh: a clean disposable home per run, so a recall assertion measures THIS run's
+# seed rather than residue from every previous one. clone stays available for the diagnostic it
+# exists for, proving whether a failure is dev-memory pollution or a product defect.
 assert os.environ["SOAK_SERVER_MODE"] in ("clone", "fresh"), \
     f"adversarial runner requires clone or fresh (isolated) mode; refusing SOAK_SERVER_MODE={os.environ['SOAK_SERVER_MODE']!r}"
 
