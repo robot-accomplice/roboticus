@@ -4056,6 +4056,277 @@
         "internal/api/routes/runtime_workspace_test.go exercises all four routes.",
         "internal/api/route_parity_test.go and server_endpoints_test.go pin the route set."
       ]
+    },
+    {
+      "id": "macos-speech-transcriber",
+      "type": "module",
+      "name": "macOS Speech transcriber",
+      "summary": "The Go side of the macOS STT backend (internal/voice/macos_speech.go). Normalizes channel audio through the shared whisper rule, invokes the helper, bounds the call with its own deadline, refuses any result that does not confirm on-device recognition, and attributes the transcript to Apple's recognizer and locale.",
+      "responsibilities": [
+        "Normalize ogg/opus and other channel audio to 16 kHz mono wav before the helper reads it, refusing unsupported containers up front.",
+        "Bound each transcription with a deadline the helper does not carry, terminating a stalled recognition rather than hanging the caller.",
+        "Refuse a helper result that does not confirm on_device as a classified error, never accepting it as a transcript.",
+        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Roboticus model id."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "STT backend interface",
+        "roboticus-speech transcribe CLI"
+      ],
+      "dependencies": [
+        "macos-speech-helper-spawn",
+        "roboticus-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "telemetry"
+      ],
+      "security": [
+        "Audio is recognized strictly on-device; a result not confirming on_device is refused rather than allowed to reach Apple's server recognition."
+      ],
+      "observability": [
+        "STT latency, the macos_speech backend label, recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded)."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice macOS Speech transcriber tests: honest attribution, on-device refusal, not-authorized classification, garbage-output classification, and deadline enforcement against a fake helper"
+      ]
+    },
+    {
+      "id": "macos-speech-helper-spawn",
+      "type": "module",
+      "name": "Speech helper TCC-disclaiming spawn",
+      "summary": "Spawns roboticus-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded signed usage description rather than to whatever launched the daemon. Darwin implementation plus a non-Darwin stub.",
+      "responsibilities": [
+        "Disclaim responsibility for the child process so the helper, not the launching daemon, is the TCC principal for the Speech Recognition prompt.",
+        "Provide a non-Darwin build stub so the package compiles on every platform while the capability stays macOS-only."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech_spawn_darwin.go",
+        "internal/voice/macos_speech_spawn_other.go"
+      ],
+      "runtime": "Go with cgo on darwin",
+      "interfaces": [
+        "internal spawn helper"
+      ],
+      "dependencies": [
+        "roboticus-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "media-capture"
+      ],
+      "security": [
+        "The helper is spawned as its own TCC responsibility so its embedded Speech usage description applies; the operator's one-time grant remains a system permission this backend cannot self-grant."
+      ],
+      "observability": [
+        "Spawn failures surface as typed transcriber errors."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Exercised through the internal/voice transcriber tests against a fake helper; the disclaim path itself is darwin-only and not headlessly testable"
+      ]
+    },
+    {
+      "id": "macos-speech-status-probe",
+      "type": "module",
+      "name": "Speech readiness and status probe",
+      "summary": "Asks the helper's no-prompt status mode whether the recognizer is authorized and an on-device locale model is present, and feeds that into readiness. Readiness resolves the helper through the SAME resolver the runtime uses, so a second copy of 'where does the helper live' cannot disagree.",
+      "responsibilities": [
+        "Probe real capability without triggering the TCC prompt, reporting authorization state and on-device model availability.",
+        "Report a readiness problem when the recognizer is unauthorized or no on-device locale model is present, rather than merely whether the binary exists.",
+        "Resolve the helper through the same resolver the transcriber uses so readiness cannot diverge from runtime behaviour."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech_status.go",
+        "internal/voice/readiness.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
+      ],
+      "dependencies": [
+        "roboticus-speech-swift-helper",
+        "speech-helper-packaging"
+      ],
+      "dataHandled": [
+        "telemetry"
+      ],
+      "security": [
+        "The status mode is explicitly no-prompt, so a readiness check never triggers a privacy prompt behind the operator's back."
+      ],
+      "observability": [
+        "Readiness problems for unauthorized and on-device-unavailable states, and probe errors surfaced rather than swallowed."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice readiness tests: unauthorized and on-device-unavailable status reported, healthy state clean, probe error surfaced (fake status probe)"
+      ]
+    },
+    {
+      "id": "roboticus-speech-swift-helper",
+      "type": "module",
+      "name": "roboticus-speech Swift helper",
+      "summary": "The first-party Swift CLI over Apple's SFSpeechRecognizer, built for arm64 and x86_64 by a dedicated macos-latest CI job because Speech.framework is macOS-only and cannot be cross-built. Carries the embedded, signed Speech usage description that the TCC prompt attributes to.",
+      "responsibilities": [
+        "Run on-device recognition through SFSpeechRecognizer and report whether the result was produced on-device.",
+        "Expose a transcribe mode and a no-prompt status mode as separate CLI verbs.",
+        "Carry the embedded NSSpeechRecognitionUsageDescription that macOS shows the operator."
+      ],
+      "owner": "sidecars/speech",
+      "sourcePaths": [
+        "sidecars/speech/main.swift",
+        "sidecars/speech/build.sh"
+      ],
+      "runtime": "Swift, macOS only",
+      "interfaces": [
+        "roboticus-speech transcribe CLI",
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "media-capture"
+      ],
+      "security": [
+        "Recognition is requested on-device; the helper reports the on-device flag the Go side refuses to proceed without."
+      ],
+      "observability": [
+        "Exit status and structured result carry the on-device confirmation, recognizer and locale."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
+      ]
+    },
+    {
+      "id": "speech-helper-packaging",
+      "type": "module",
+      "name": "Speech helper packaging and provisioning",
+      "summary": "Declares the helper's on-disk layout in the lowest package so the installer and the resolver agree, and provisions it turnkey: CI ships a per-arch tarball, the updater fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under the config dir, where the resolver looks before PATH.",
+      "responsibilities": [
+        "Declare the helper's on-disk layout in internal/core so cmd/updatecmd and internal/voice cannot disagree about where it lives.",
+        "Fetch, SHA256-verify, ad-hoc sign and install the per-arch helper tarball.",
+        "Build and publish roboticus-speech for arm64 and x86_64 from a dedicated macos-latest CI job."
+      ],
+      "owner": "internal/core",
+      "sourcePaths": [
+        "internal/core/speech_helper_packaging.go",
+        "cmd/updatecmd/update_runtime.go",
+        ".github/workflows/release.yml"
+      ],
+      "runtime": "Go plus CI workflow",
+      "interfaces": [
+        "bundled-sidecar contract (OS-helper entry)"
+      ],
+      "dependencies": [
+        "roboticus-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "telemetry"
+      ],
+      "security": [
+        "The downloaded helper is SHA256-verified before it is signed and installed."
+      ],
+      "observability": [
+        "Install and verification failures surface through the updater."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/bundledsidecar contract: the macos-speech OS-helper entry satisfies the nine requirements (one exemption, mutation-proven on-device and attribution witnesses)"
+      ]
+    },
+    {
+      "id": "speech-capability-finding",
+      "type": "module",
+      "name": "Speech capability finding and permission notice",
+      "summary": "The operator-facing half: the mechanic turns an unauthorized recognizer or a missing on-device model into an actionable finding (a TCC permission question, not a missing-install one), and the daemon warns once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt.",
+      "responsibilities": [
+        "Raise a grant-permission finding when the recognizer is unauthorized, distinct from a missing-install finding.",
+        "Raise an on-device finding when no on-device locale model is present, and decline entirely when macos_speech is not the selected backend.",
+        "Warn the operator once, before first use, that a one-time Speech Recognition prompt will appear when macos_speech is selected and the recognizer is not_determined."
+      ],
+      "owner": "internal/mechanic",
+      "sourcePaths": [
+        "internal/mechanic/capability_speech.go",
+        "internal/daemon/macos_speech_permission_prompt.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "mechanic capability domain",
+        "event bus operator notice"
+      ],
+      "dependencies": [
+        "macos-speech-status-probe"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "The finding proposes an operator action; the permission itself is a system grant the framework cannot apply for the operator."
+      ],
+      "observability": [
+        "Mechanic capability findings plus a one-time config.macos_speech_permission operator notice on the event bus."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
+        "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned"
+      ]
     }
   ]
 }

@@ -877,6 +877,27 @@
           ]
         }
       ]
+    },
+    {
+      "id": "c4-code-macos-speech-backend",
+      "name": "macOS on-device Speech Backend Code Scope",
+      "type": "c4-code",
+      "summary": "Drills into the macOS on-device Speech backend at code level: the Go transcriber and its TCC-disclaiming spawn, the no-prompt status probe behind readiness, the Swift helper over SFSpeechRecognizer, the packaging that puts the helper where the resolver looks, and the operator-facing capability finding and one-time permission notice.",
+      "lanes": [
+        {
+          "id": "macos-speech-code",
+          "name": "macOS Speech Backend",
+          "nodeIds": [
+            "macos-speech-transcriber",
+            "macos-speech-helper-spawn",
+            "macos-speech-status-probe",
+            "roboticus-speech-swift-helper",
+            "speech-helper-packaging",
+            "speech-capability-finding"
+          ]
+        }
+      ],
+      "scopeNodeId": "macos-speech-backend"
     }
   ]
 }
