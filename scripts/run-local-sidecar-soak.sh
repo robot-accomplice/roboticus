@@ -30,6 +30,19 @@ set -uo pipefail
 
 SUSTAINED="${SOAK_LOCAL_SUSTAINED:-6}"   # sequential turns on one session (consistency over volume)
 BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its OWN session (parallel pressure)
+# TURN_MAX is the PER-ITEM budget: the client's patience for ONE turn's own service, matching the
+# daemon's per-turn deadline. It applies directly to sequential turns, which never queue. The bundled
+# chat host is single-slot (SidecarChatSlots=1), so concurrent burst turns SERIALIZE, and the flat
+# per-item timeout applied to a queued item wrongly counted the wait for items ahead of it -- the
+# false failure this stage hit. A black-box curl client cannot see when its turn reaches the head of
+# the queue, so it cannot time an item in isolation; the per-item timeout that actually governs each
+# call is the daemon's, and it is already service-isolated (the model-call deadline is armed in
+# completePrepared, AFTER acquireProviderSlot, so queue wait is never charged to it). The client's
+# only correct move is to OUTWAIT a serialized queue and receive that server-governed result: the
+# tightest correct ceiling is TURN_MAX x queue-depth. Surfacing the current item's live state to the
+# user (so slowness is legible, not a blind wait) is the long-run fix -- see GitHub #463 (v1.8.0).
+TURN_MAX="${SOAK_LOCAL_TURN_MAX:-300}"
+BURST_CEILING=$(( TURN_MAX * BURST ))   # client hang-guard: outwait the serialized queue, not a per-item budget
 PORT="${SOAK_LOCAL_PORT:-18796}"
 # The chat weights under test are resolved below from the canonical seed baseline, NOT
 # pinned here: a literal in this file is exactly how the 1.5B floor -- proven unfit as a
@@ -180,7 +193,7 @@ bind = "localhost"
 primary = "bundled-llama.cpp/$CHAT_GGUF_FILE"
 
 [memory]
-embedding_engine = "bundled"
+embedding_engine = "bundled-llama.cpp"
 
 [models.local_chat_host]
 enable = true
@@ -262,7 +275,8 @@ do_turn() { # session tag prompt_index
   local sid="$1" tag="$2" pi="$3"
   local idx=$(( pi % ${#PROMPTS[@]} ))
   local p="${PROMPTS[idx]}"
-  curl -fsS --max-time 300 -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
+  local to="${4:-$TURN_MAX}"   # client patience: TURN_MAX for a lone turn, BURST_CEILING for a queued one
+  curl -fsS --max-time "$to" -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
     -H 'Content-Type: application/json' -d "{\"content\":\"$p\"}" > "$RESP_DIR/$tag.json" 2>/dev/null \
     || echo '{"error":"request failed"}' > "$RESP_DIR/$tag.json"
 }
@@ -272,18 +286,21 @@ echo ""
 echo "4a) Sustained: $SUSTAINED sequential turns (one session)"
 S0="$(new_session)"; [ -n "$S0" ] || fail "could not create a session"
 for i in $(seq 1 "$SUSTAINED"); do
-  do_turn "$S0" "sustained-$i" "$i"
+  do_turn "$S0" "sustained-$i" "$i" "$TURN_MAX"   # lone turn: the per-item budget is the whole patience
   kill -0 "$SERVE_PID" 2>/dev/null || fail "daemon died during sustained load (collapsed)"
   echo "  - sustained $i/$SUSTAINED"
 done
 
 # ── 4b) BURST: concurrent turns across SEPARATE sessions ─────────
 echo ""
-echo "4b) Burst: $BURST concurrent turns (separate sessions)"
+echo "4b) Burst: $BURST concurrent turns (separate sessions), client hang-guard ${BURST_CEILING}s"
 burst_pids=()
 for j in $(seq 1 "$BURST"); do
   sj="$(new_session)"; [ -n "$sj" ] || fail "could not create a burst session"
-  do_turn "$sj" "burst-$j" "$j" &
+  # BURST_CEILING, not TURN_MAX: these serialize on the single slot, so the client must outwait the
+  # whole queue to receive the server's per-item-governed result rather than abandon a turn that is
+  # merely waiting its turn. The per-item timeout is still the daemon's service-isolated one.
+  do_turn "$sj" "burst-$j" "$j" "$BURST_CEILING" &
   burst_pids+=("$!")
 done
 # Wait ONLY the burst turns — a bare `wait` would also wait on the serve daemon
