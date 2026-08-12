@@ -39,13 +39,42 @@ type DraftAnswerJudge interface {
 	// DraftAnswersRequest reports whether draft substantively answers request. The second
 	// return reports whether a judgement could be made at all; false means "no basis", and
 	// the caller decides the safe direction rather than being handed a fabricated verdict.
+	// The third names WHY a draft is not an answer; see DraftRejection.
 	//
 	// conversation carries the turns leading up to this one. It is a SECOND grounding channel
 	// alongside evidence, and it is not optional: a draft that recalls something the user said
 	// earlier is grounded by the conversation and by nothing else, so a judge holding only
 	// evidence has no way to reach any verdict but "ungrounded". See conversationGrounding.
-	DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (answers bool, known bool)
+	DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (answers bool, known bool, rejection DraftRejection)
 }
+
+// DraftRejection names WHY a draft is not an answer.
+//
+// WHY THE VERDICT CANNOT BE A BARE BOOL. The rubric's NO clause already enumerates two groups that
+// need OPPOSITE handling at a terminal exit, and collapsing them to one bit threw that away:
+//
+//   - scaffolding, a placeholder, promissory text, a bare tool request -- not an answer by KIND.
+//     Shipping it is the 054fe3b7 class; it must never reach the operator.
+//   - real prose addressing the request, judged inadequate -- not an answer by QUALITY. Here the
+//     judge is the least reliable, and discarding costs a CORRECT answer: on 2026-08-12 a correct
+//     greeting and a correct "Two." (to a prompt that demanded one word) were both rejected, and
+//     the operator received "I wasn't able to produce an answer" in their place.
+//
+// With the class in hand, a terminal path discards the first and ships the second rather than
+// substituting canned text -- without any phrase matching, which is what the judge replaced.
+type DraftRejection string
+
+const (
+	// DraftRejectionUnknown is the fail-closed default: no class stated. Treated as KIND, so a judge
+	// that stops emitting a class (older model, truncated verdict) cannot silently start shipping
+	// every draft it rejects.
+	DraftRejectionUnknown DraftRejection = ""
+	// DraftRejectionKind marks a draft that is not an answer by kind. Never shippable.
+	DraftRejectionKind DraftRejection = "kind"
+	// DraftRejectionQuality marks real prose addressing the request that the judge found inadequate.
+	// Shippable at a terminal exit when there is nothing to replace it with.
+	DraftRejectionQuality DraftRejection = "quality"
+)
 
 // draftIsSupportedAnswer decides whether a draft may stand as the turn's answer.
 //
@@ -108,7 +137,7 @@ func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Ses
 		}
 		return false, draftBasisNoJudge
 	}
-	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
+	answers, known, _ := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
 	if !known {
 		if toolResultCount(session) > 0 {
 			return true, draftBasisEvidenceUndecided
@@ -133,14 +162,25 @@ func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Ses
 // successful tool calls behind a draft that described a tool call it never made, and reached the
 // operator through a terminal path.
 func draftMayStandAsAnswer(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) bool {
+	stands, _ := draftVerdict(ctx, judge, session, request, draft)
+	return stands
+}
+
+// draftVerdict is draftMayStandAsAnswer plus the rejection class, for the caller that must decide
+// what to DO with a rejected draft rather than merely whether to keep it. A no-verdict is reported
+// as DraftRejectionUnknown, which fails closed everywhere it is read.
+func draftVerdict(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) (bool, DraftRejection) {
 	if strings.TrimSpace(draft) == "" || judge == nil {
-		return false
+		return false, DraftRejectionUnknown
 	}
-	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
+	answers, known, rejection := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
 	if !known {
-		return false
+		return false, DraftRejectionUnknown
 	}
-	return answers
+	if answers {
+		return true, DraftRejectionUnknown
+	}
+	return false, rejection
 }
 
 // answerMayStand is the ONE owner of "may this content be returned as this turn's answer".
@@ -160,6 +200,12 @@ func draftMayStandAsAnswer(ctx context.Context, judge DraftAnswerJudge, session 
 // freely.
 func (l *Loop) answerMayStand(ctx context.Context, session *Session, content string) bool {
 	return draftMayStandAsAnswer(ctx, l.judge(), session, lastUserContent(session), content)
+}
+
+// answerVerdict is answerMayStand plus the rejection class, for think, which must decide whether a
+// rejected draft is worth keeping as a candidate answer for the turn.
+func (l *Loop) answerVerdict(ctx context.Context, session *Session, content string) (bool, DraftRejection) {
+	return draftVerdict(ctx, l.judge(), session, lastUserContent(session), content)
 }
 
 // judge returns the loop's judge as an interface value, and returns a TRUE nil when none is wired.
@@ -198,28 +244,45 @@ func newMemoizingJudge(inner DraftAnswerJudge) *memoizingJudge {
 type memoizingJudge struct {
 	inner DraftAnswerJudge
 
-	mu      sync.Mutex
-	draft   string
-	decided bool
-	answers bool
-	known   bool
+	mu        sync.Mutex
+	draft     string
+	decided   bool
+	answers   bool
+	known     bool
+	rejection DraftRejection
 }
 
-func (m *memoizingJudge) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool) {
+func (m *memoizingJudge) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool, DraftRejection) {
+	key := memoKey(draft)
 	m.mu.Lock()
-	if m.decided && m.draft == draft {
-		answers, known := m.answers, m.known
+	if m.decided && m.draft == key {
+		answers, known, rejection := m.answers, m.known, m.rejection
 		m.mu.Unlock()
-		return answers, known
+		return answers, known, rejection
 	}
 	m.mu.Unlock()
 
-	answers, known := m.inner.DraftAnswersRequest(ctx, request, draft, evidence, conversation)
+	answers, known, rejection := m.inner.DraftAnswersRequest(ctx, request, draft, evidence, conversation)
 
 	m.mu.Lock()
-	m.draft, m.decided, m.answers, m.known = draft, true, answers, known
+	m.draft, m.decided, m.answers, m.known, m.rejection = key, true, answers, known, rejection
 	m.mu.Unlock()
-	return answers, known
+	return answers, known, rejection
+}
+
+// memoKey normalizes the draft the memo is keyed on, so one turn cannot hold two verdicts about the
+// same content.
+//
+// Keying on the raw bytes meant a re-wording defeated the memo, and the judge was asked again and
+// answered differently: on 2026-08-12 turn 218738ab rejected "Two." for "no explanation or context"
+// (against a prompt that said "One word.") and accepted the same answer moments later in the SAME
+// turn. Two verdicts for one question is precisely what memoizing exists to prevent, and it makes
+// the loop's behaviour unreproducible from recorded state.
+//
+// Whitespace only, deliberately: this is a determinism key, not a semantic comparison. Collapsing
+// meaning here would be a phrase-matcher by another name.
+func memoKey(draft string) string {
+	return strings.Join(strings.Fields(draft), " ")
 }
 
 // forget drops the remembered verdict. Run calls it per turn: a verdict reached about a draft in an
@@ -263,6 +326,36 @@ func (l *Loop) recordDraftRejectedAsAnswer(ctx context.Context, session *Session
 			"no_op_count":    noOps,
 			"idle_threshold": l.config.IdleThreshold,
 		})
+}
+
+// rememberRejectedDraft keeps this turn's last QUALITY-rejected draft in memory so a terminal path
+// still has a candidate answer to decide about. A kind rejection (scaffolding, placeholder,
+// promissory text) is not retained at all, and never displaces one already in hand.
+//
+// think discarding a rejected draft is right WHILE the loop can still act: it returns ActionNoOp and
+// retries with tools live, and committing the draft would let a later terminal path read it back as
+// the turn's answer. But "discarded" was total, so a turn whose EVERY draft was rejected reached
+// finalizeContent holding nothing, and finalizeContent's own policy for exactly that case could not
+// run. See finalizeContent for the decision this feeds.
+//
+// In memory for the turn only, never persisted and never added to the session: a rejected draft
+// still must not be readable back as a committed assistant message. The Loop is constructed per
+// RunLoop call (daemon_adapters_execution.go), so this is per-turn state, not shared across the
+// concurrent sessions of a burst.
+func (l *Loop) rememberRejectedDraft(draft string, rejection DraftRejection) {
+	if rejection != DraftRejectionQuality || strings.TrimSpace(draft) == "" {
+		return
+	}
+	l.mu.Lock()
+	l.rejectedDraft = draft
+	l.mu.Unlock()
+}
+
+// lastRejectedDraft returns this turn's last quality-rejected draft, or "" when none was retained.
+func (l *Loop) lastRejectedDraft() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rejectedDraft
 }
 
 // maxConversationGroundingBytes bounds how much conversation one adjudication reads.

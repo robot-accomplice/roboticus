@@ -273,6 +273,7 @@ type Loop struct {
 	doneReason                string
 	promptInventoryRecorded   bool   // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
 	dynamicTailHash           string // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
+	rejectedDraft             string // this turn's last QUALITY-rejected draft, kept so a terminal path can still decide (see rememberRejectedDraft)
 
 	// Dependencies injected at construction.
 	llm            llm.Completer

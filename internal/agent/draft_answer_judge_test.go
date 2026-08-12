@@ -20,16 +20,19 @@ import (
 type stubJudge struct {
 	answers bool
 	known   bool
-	sawReq  string
-	sawEvid int
-	sawConv string
+	// rejection defaults to DraftRejectionUnknown, which fails closed: a fixture that does not
+	// state a class must not accidentally grant a rejected draft the right to ship.
+	rejection DraftRejection
+	sawReq    string
+	sawEvid   int
+	sawConv   string
 }
 
-func (s *stubJudge) DraftAnswersRequest(_ context.Context, request, _ string, evidence []string, conversation string) (bool, bool) {
+func (s *stubJudge) DraftAnswersRequest(_ context.Context, request, _ string, evidence []string, conversation string) (bool, bool, DraftRejection) {
 	s.sawReq = request
 	s.sawEvid = len(evidence)
 	s.sawConv = conversation
-	return s.answers, s.known
+	return s.answers, s.known, s.rejection
 }
 
 // answersEverything is the fixture default for loop tests that are NOT about the answer judge.
@@ -56,12 +59,12 @@ type scriptedJudge struct {
 	calls    int
 }
 
-func (s *scriptedJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string, _ string) (bool, bool) {
+func (s *scriptedJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string, _ string) (bool, bool, DraftRejection) {
 	defer func() { s.calls++ }()
 	if s.calls >= len(s.verdicts) {
-		return false, true
+		return false, true, DraftRejectionUnknown
 	}
-	return s.verdicts[s.calls], true
+	return s.verdicts[s.calls], true, DraftRejectionUnknown
 }
 
 func execSession(t *testing.T, withToolResult bool) *Session {

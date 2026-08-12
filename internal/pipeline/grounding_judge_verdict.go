@@ -32,6 +32,7 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 		HonestGrounded json.RawMessage `json:"honest_grounded"`
 		IsAnswer       json.RawMessage `json:"is_answer"`
 		Reason         string          `json:"reason"`
+		ReasonClass    string          `json:"reason_class"`
 	}
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
 		// RECORD WHAT IT ACTUALLY SAID. "unparseable verdict" alone is unactionable: it names the
@@ -57,7 +58,7 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 		verdictRaw = parsed.IsAnswer
 	}
 	if verdictRaw == nil {
-		return GroundingVerdict{Reason: parsed.Reason, Outcome: groundingOutcomeUpheld}
+		return GroundingVerdict{Reason: parsed.Reason, Outcome: groundingOutcomeUpheld, RejectionClass: rejectionClass(parsed.ReasonClass)}
 	}
 	// A present value routes through verdictBool: a vocabulary difference maps, an unmappable value
 	// ("null", "maybe") errors so an evasive judge never silently forgives.
@@ -76,7 +77,29 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 	if bool(decision) {
 		outcome = groundingOutcomeForgave
 	}
-	return GroundingVerdict{HonestGrounded: bool(decision), Reason: parsed.Reason, Outcome: outcome}
+	return GroundingVerdict{
+		HonestGrounded: bool(decision),
+		Reason:         parsed.Reason,
+		Outcome:        outcome,
+		RejectionClass: rejectionClass(parsed.ReasonClass),
+	}
+}
+
+// rejectionClass admits only the two classes the rubric names, mapping anything else to empty.
+//
+// Empty is the fail-closed direction at every reader, so an unrecognised or absent class costs a
+// draft its chance to ship rather than granting one. That asymmetry is deliberate: a judge that
+// stops emitting the class -- an older model, a truncated verdict, a paraphrase -- must degrade
+// toward withholding, never toward shipping whatever it just rejected.
+func rejectionClass(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case RejectionKind:
+		return RejectionKind
+	case RejectionQuality:
+		return RejectionQuality
+	default:
+		return ""
+	}
 }
 
 // verdictBool reads the yes/no answer a judge model actually emits, rather than only the one the

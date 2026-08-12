@@ -17,6 +17,28 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	// "4." from the preceding "what is 2+2?". A stale echo is worse than an honest limitation --
 	// it is indistinguishable from a real answer.
 	content := session.AssistantContentForCurrentTurn()
+	// A draft the judge rejected on QUALITY is still THIS turn's own text, and when nothing was
+	// committed and no tool ran it is the only candidate answer that exists. The standing policy for
+	// an unsupported draft with no evidence to replace it is below: SHIP it, because substituting
+	// canned text trades a possibly-good answer for a certainly-empty one on a judge's say-so. That
+	// policy was unreachable from here -- think discards a rejected draft, so a turn whose every
+	// draft was rejected arrived with nothing and fell through to the canned line (recorded
+	// 2026-08-12: a correct greeting, and a correct "Two." to a prompt that demanded one word, both
+	// replaced by "I wasn't able to produce an answer"). The judge does not have to be WRONG for
+	// this to bite; it only has to be wrong once.
+	//
+	// Scaffolding never arrives here: rememberRejectedDraft retains QUALITY rejections only, and an
+	// unclassified verdict fails closed to the honest limitation below.
+	//
+	// Ordered before the stale-echo check on purpose: this turn's rejected draft outranks the
+	// previous turn's answer, and it is also the only candidate on a FIRST turn, where the check
+	// below does not fire and the turn would otherwise finalize empty.
+	if strings.TrimSpace(content) == "" && toolResultCount(session) == 0 {
+		if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
+			l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, "shipped_unsupported_no_evidence")
+			return draft
+		}
+	}
 	if strings.TrimSpace(content) == "" && strings.TrimSpace(session.LastAssistantContent()) != "" &&
 		toolResultCount(session) == 0 {
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), "withheld_stale_prior_turn_content")
