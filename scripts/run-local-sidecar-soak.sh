@@ -31,10 +31,9 @@ set -uo pipefail
 SUSTAINED="${SOAK_LOCAL_SUSTAINED:-6}"   # sequential turns on one session (consistency over volume)
 BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its OWN session (parallel pressure)
 PORT="${SOAK_LOCAL_PORT:-18796}"
-# The chat weights under test. Declared ONCE so the pinned GGUF and the primary route
-# derived from it cannot drift apart, and so every line this soak prints names the
-# actual model rather than a placeholder.
-CHAT_GGUF_FILE="Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+# The chat weights under test are resolved below from the canonical seed baseline, NOT
+# pinned here: a literal in this file is exactly how the 1.5B floor -- proven unfit as a
+# self-judging primary -- stayed the model under test. See "resolve chat model" after REPO_ROOT.
 # Isolate the soak's bundled sidecars from a co-located PRODUCTION instance: derive
 # unique embedder/chat ports from the soak server port so they never collide with prod's
 # default :11435/:11436 (which would block prod's bundled embedder). Exported so the
@@ -48,13 +47,67 @@ INST_ROOT="${SOAK_LOCAL_INSTANCE:-/tmp/roboticus-local-sidecar-soak}"
 INST="$INST_ROOT/.roboticus"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Helpers are defined BEFORE the model-resolution block below, which calls fail() on every
+# error path. Under `set -uo pipefail` with no `set -e`, calling a not-yet-defined function
+# is "command not found" (exit 127) and the script CONTINUES -- so a fail() defined later
+# would make the floor guard and every resolution check an inert no-op, letting the unfit
+# model run and a broken config be written. Definition order is load-bearing here.
+strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
+
+# ── resolve chat model: config-driven from the canonical seed baseline ────────────
+# The model under test comes from a baseline TOML, NOT a literal in this script -- a
+# literal is exactly how the 1.5B floor stayed the model under test. The whole GGUF spec
+# (repo/revision/file/sha256/size) is sourced so the download pin stays consistent with
+# the file. The default is the stack-soak baseline (a prod-primary-class 3B, fast enough
+# that the burst is not throttled by inference speed); baseline.toml's 30B is the
+# answer-quality gate's model and would serialize the burst past the client timeout.
+# Override for a different REAL baseline; never to smuggle the floor model back in (guard below).
+BASELINE="${SOAK_LOCAL_BASELINE:-$REPO_ROOT/testdata/soak/baseline-local-chat-host.toml}"
+[ -f "$BASELINE" ] || fail "baseline config not found at $BASELINE (set SOAK_LOCAL_BASELINE)"
+# The extractor is written to a temp file rather than a here-doc INSIDE $(...): bash scans a
+# command-substitution body for quotes and parens, and Python quote/paren literals desync that
+# scan and break parsing of unrelated `case` statements later in the file. A plain `cat >file`
+# here-doc is parsed opaquely, so the Python content cannot corrupt the shell parse.
+GGUF_EXTRACTOR="$(mktemp "${TMPDIR:-/tmp}/soak-gguf-extract-XXXXXX.py")"
+cat > "$GGUF_EXTRACTOR" <<'PY'
+import sys, tomllib, shlex
+g = tomllib.load(open(sys.argv[1], "rb")).get("models", {}).get("local_chat_host", {}).get("gguf", {})
+missing = [k for k in ("repo", "revision", "file", "sha256", "size") if not g.get(k)]
+if missing:
+    sys.stderr.write("baseline %s [models.local_chat_host.gguf] missing: %s\n" % (sys.argv[1], ",".join(missing)))
+    sys.exit(3)
+# Validate shapes so a typo'd baseline is a loud error, not a corrupt instance TOML: size must be
+# an integer (it is written unquoted), and no string value may carry a quote or newline that would
+# break the double-quoted TOML the soak writes.
+if not isinstance(g["size"], int):
+    sys.stderr.write("baseline %s: local_chat_host.gguf.size must be an integer, got %r\n" % (sys.argv[1], g["size"]))
+    sys.exit(4)
+for k in ("repo", "revision", "file", "sha256"):
+    v = str(g[k])
+    if chr(34) in v or chr(10) in v:
+        sys.stderr.write("baseline %s: local_chat_host.gguf.%s contains a quote or newline: %r\n" % (sys.argv[1], k, v))
+        sys.exit(5)
+for k in ("repo", "revision", "file", "sha256", "size"):
+    print("CHAT_GGUF_%s=%s" % (k.upper(), shlex.quote(str(g[k]))))
+PY
+MODEL_ENV="$(python3 "$GGUF_EXTRACTOR" "$BASELINE")"; extract_rc=$?
+rm -f "$GGUF_EXTRACTOR"
+[ "$extract_rc" -eq 0 ] || fail "could not read a valid bundled-chat model from $BASELINE (needs python3 + a well-formed [models.local_chat_host.gguf] block)"
+eval "$MODEL_ENV"   # sets CHAT_GGUF_{REPO,REVISION,FILE,SHA256,SIZE} from the baseline
+[ -n "${CHAT_GGUF_FILE:-}" ] || fail "baseline $BASELINE yielded no bundled-chat model file"
+# FLOOR GUARD, for the last time: the 1.5B rejects correct answers incoherently when it
+# judges itself ("Orange is not a one-word answer"), so a green here would attest a model
+# we would never ship. Refuse it outright rather than let a literal edit reintroduce it.
+UNFIT_MODEL="${SOAK_LOCAL_UNFIT_MODEL:-Qwen2.5-1.5B}"
+case "$CHAT_GGUF_FILE" in
+  *"$UNFIT_MODEL"*) fail "resolved chat model '$CHAT_GGUF_FILE' is the proven-unfit floor '$UNFIT_MODEL'; this soak validates a model we would actually use (baseline: $BASELINE)" ;;
+esac
+
 # Crash-loop tolerance: a healthy run binds each sidecar ~once. A few transient
 # startup re-binds are allowed; anything past this is the local stack collapsing.
 MAX_EMBEDDER_BINDS="${SOAK_LOCAL_MAX_EMBEDDER_BINDS:-3}"
 MAX_EMBEDDER_FALLBACKS="${SOAK_LOCAL_MAX_EMBEDDER_FALLBACKS:-3}"
-
-strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
-fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
 
 echo "Local-sidecar soak: sustained=${SUSTAINED} burst=${BURST}, port ${PORT}"
 
@@ -133,11 +186,11 @@ embedding_engine = "bundled"
 enable = true
 
 [models.local_chat_host.gguf]
-repo = "bartowski/Qwen2.5-1.5B-Instruct-GGUF"
-revision = "9eadc66189c7641e1ddd226b8267a9119b2ce2d4"
+repo = "$CHAT_GGUF_REPO"
+revision = "$CHAT_GGUF_REVISION"
 file = "$CHAT_GGUF_FILE"
-sha256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
-size = 986048768
+sha256 = "$CHAT_GGUF_SHA256"
+size = $CHAT_GGUF_SIZE
 TOML
 echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp/$CHAT_GGUF_FILE)"
 

@@ -1,0 +1,35 @@
+# Baseline for the LOCAL-CHAT-HOST stack soak (run-local-sidecar-soak.sh).
+#
+# WHY A SEPARATE BASELINE FROM baseline.toml. The seed baseline pins the 30B
+# (Qwen3-30B-A3B) because its job is the answer-QUALITY gate: the largest bundled
+# model, reproducible by digest. This stage's job is different -- it proves the local
+# STACK holds under sustained + concurrent-burst pressure -- so it wants a model that
+# is (a) one we would actually ship as a local primary and (b) fast enough that turn
+# latency does not throttle the pressure the stage exists to apply. A 30B on a single
+# Metal slot serializes the burst past any client timeout, which fails the stage on
+# model speed rather than on stack integrity.
+#
+# So this pins Qwen2.5-3B: prod-primary-class (prod runs a 3B local primary), a
+# competent self-adjudicator, and the floor operator directive "at least a 3b, a model
+# we would actually use". The 1.5B floor is proven unfit here -- as a self-judging
+# primary it rejects correct answers incoherently ("Orange is not a one-word answer"),
+# churns the loop, and times out the burst -- and run-local-sidecar-soak.sh refuses it
+# outright regardless of what this file says.
+#
+# The soak reads ONLY [models.local_chat_host.gguf] from this file (the digest-pinned
+# weights), then writes its own isolated instance config around them.
+
+[models]
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+fallbacks = []
+
+[models.local_chat_host]
+enable = true
+
+[models.local_chat_host.gguf]
+# Pinned by digest (from the in-code chat catalog) so every run serves the same weights.
+repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
+revision = "f302c64a2269a69fb27b2f9473b362f5bb8e78d8"
+file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+sha256 = "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94"
+size = 1929903264
