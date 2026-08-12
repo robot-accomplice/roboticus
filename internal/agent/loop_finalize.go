@@ -11,7 +11,17 @@ import (
 )
 
 func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
-	content := session.LastAssistantContent()
+	// THIS TURN's answer, never an earlier one. LastAssistantContent() is turn-agnostic, so when
+	// every draft this turn was rejected and none committed, it returned the PREVIOUS turn's reply
+	// and that shipped as the answer: recorded 2026-08-12, a request for a stored codename answered
+	// "4." from the preceding "what is 2+2?". A stale echo is worse than an honest limitation --
+	// it is indistinguishable from a real answer.
+	content := session.AssistantContentForCurrentTurn()
+	if strings.TrimSpace(content) == "" && strings.TrimSpace(session.LastAssistantContent()) != "" &&
+		toolResultCount(session) == 0 {
+		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), "withheld_stale_prior_turn_content")
+		return noAnswerProducedFallback
+	}
 	// A terminal answer that is empty OR raw machine noise (browser snapshots,
 	// transport status, accessibility-tree refs, a bare `From <url>: <thin>` echo)
 	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
@@ -104,7 +114,12 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		}
 	}
 	if len(toolMsgs) == 0 {
-		return session.LastAssistantContent()
+		// Nothing was executed, so there is nothing to synthesize FROM. Returning the last
+		// assistant message here made finalizeContent's "replace the unsupported draft" arm hand
+		// back the very draft it had just rejected, and record the disposition
+		// "replaced_by_tool_evidence" while tool_results was 0 -- the fail-closed contract defeated,
+		// and the RCA trail asserting a replacement that never happened (2026-08-12 soak).
+		return ""
 	}
 	for i, j := 0, len(toolMsgs)-1; i < j; i, j = i+1, j-1 {
 		toolMsgs[i], toolMsgs[j] = toolMsgs[j], toolMsgs[i]
@@ -185,6 +200,11 @@ func isSerializedToolPayload(s string) bool {
 // honest-refusal acceptance recognizes it as a grounded non-answer rather than a
 // fabrication.
 const unsynthesizableEvidenceFallback = "I reached the sources but couldn't extract readable content from them, so I can't give a grounded answer here. Try rephrasing, or point me at a specific source."
+
+// noAnswerProducedFallback is what a turn says when it committed no answer of its own and ran no
+// tools to synthesize one from. The alternative is the recorded defect: silently returning the
+// PREVIOUS turn's reply, which the operator cannot tell from a real answer.
+const noAnswerProducedFallback = "I wasn't able to produce an answer for that on this attempt. Please ask again, or rephrase it."
 
 func synthesizeArtifactWriteBlock(toolMsgs []llm.Message) string {
 	if len(toolMsgs) == 0 {

@@ -139,6 +139,39 @@ func (s *Session) LastAssistantContent() string {
 // recorded by the caller.
 func (s *Session) LastAssistantPhase() string { return s.lastAssistantPhase }
 
+// AssistantContentForCurrentTurn returns the most recent assistant message answering the LATEST
+// user message, and "" when nothing has answered it yet.
+//
+// It exists because LastAssistantContent() is turn-agnostic, and a terminal path that asks "what
+// is this turn's answer?" was getting the PREVIOUS turn's. Recorded on the 2026-08-12 adversarial
+// soak (turn 16aa74c24c5c4deef41e44cd11fe4680): every draft the model produced was rejected and so
+// never committed, the terminal path reached back past the turn boundary, and the user who asked
+// "what was that codename I told you to remember?" was answered "4." -- the reply to the preceding
+// "what is 2+2?".
+//
+// The boundary is the last USER message rather than a mark set when the loop starts, because one
+// user turn may run the loop more than once -- a guard retry, a delegation, a verifier re-run all
+// re-enter on the same session. Those are continuations of the same turn, and an answer already
+// committed for it is still this turn's answer.
+//
+// With no user message at all (isolated loop tests, executor adapters) the whole session counts as
+// the current turn, which is the pre-existing turn-agnostic behaviour.
+func (s *Session) AssistantContentForCurrentTurn() string {
+	start := 0
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		if s.messages[i].Role == "user" {
+			start = i
+			break
+		}
+	}
+	for i := len(s.messages) - 1; i >= start; i-- {
+		if s.messages[i].Role == "assistant" {
+			return s.messages[i].Content
+		}
+	}
+	return ""
+}
+
 // TurnCount returns the number of user messages (conversation turns).
 func (s *Session) TurnCount() int {
 	count := 0

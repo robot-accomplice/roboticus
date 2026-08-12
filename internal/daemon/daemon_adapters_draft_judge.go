@@ -32,7 +32,7 @@ type draftAnswerJudgeAdapter struct {
 	judge *pipeline.GroundingJudge
 }
 
-func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string) (bool, bool) {
+func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool) {
 	if a == nil || a.judge == nil {
 		return false, false
 	}
@@ -42,6 +42,10 @@ func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, reque
 		GuardName:   "draft_answer",
 		GuardReason: "the draft may describe work it did not do, promise future work, or decline a request a tool could satisfy",
 		ToolResults: strings.Join(evidence, "\n"),
+		// Without this, a draft recalling something the user said earlier is unjudgeable: its
+		// support is in the conversation, the judge is told to use only what it is given, and
+		// the only verdict left to it is "ungrounded". See conversationGrounding.
+		Conversation: conversation,
 	})
 	if v.Outcome == "error" {
 		return false, false // no verdict: the caller fails closed rather than receiving a guess

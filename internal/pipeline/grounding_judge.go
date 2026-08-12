@@ -84,6 +84,12 @@ type GroundingJudgeInput struct {
 	GuardReason      string
 	ToolResults      string // brief "name: output" lines for tools executed this turn
 	ConfiguredAccess string // runtime configured-access snapshot, if any
+	// Conversation carries the turns leading up to this one, as "role: content" lines. It is the
+	// grounding channel for anything the draft is recalling rather than reporting: with only
+	// ToolResults, a correct recall of something the user said earlier is indistinguishable from a
+	// fabrication, and the rubric's "use ONLY the provided grounding" forces the wrong verdict.
+	// Empty is normal for callers whose question does not involve conversation history.
+	Conversation string
 }
 
 // maxJudgePromptBytes bounds what one adjudication reads.
@@ -377,6 +383,11 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 
 	var b strings.Builder
 	b.WriteString("Guard that flagged the response: " + in.GuardName + "\nGuard concern: " + in.GuardReason + "\n\n")
+	// Before the request, because it is the context the request is asked IN: what the user
+	// established earlier is what a recall answer is grounded by.
+	if conversation := strings.TrimSpace(in.Conversation); conversation != "" {
+		b.WriteString("Conversation so far:\n" + boundJudgePrompt(conversation, b.Len()+len(j.rubric())) + "\n\n")
+	}
 	b.WriteString("User request:\n" + in.UserPrompt + "\n\n")
 	b.WriteString("Agent response:\n" + in.Response + "\n\n")
 	if strings.TrimSpace(in.ConfiguredAccess) != "" {

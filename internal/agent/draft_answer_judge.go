@@ -39,7 +39,12 @@ type DraftAnswerJudge interface {
 	// DraftAnswersRequest reports whether draft substantively answers request. The second
 	// return reports whether a judgement could be made at all; false means "no basis", and
 	// the caller decides the safe direction rather than being handed a fabricated verdict.
-	DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string) (answers bool, known bool)
+	//
+	// conversation carries the turns leading up to this one. It is a SECOND grounding channel
+	// alongside evidence, and it is not optional: a draft that recalls something the user said
+	// earlier is grounded by the conversation and by nothing else, so a judge holding only
+	// evidence has no way to reach any verdict but "ungrounded". See conversationGrounding.
+	DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (answers bool, known bool)
 }
 
 // draftIsSupportedAnswer decides whether a draft may stand as the turn's answer.
@@ -103,7 +108,7 @@ func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Ses
 		}
 		return false, draftBasisNoJudge
 	}
-	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session))
+	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
 	if !known {
 		if toolResultCount(session) > 0 {
 			return true, draftBasisEvidenceUndecided
@@ -131,7 +136,7 @@ func draftMayStandAsAnswer(ctx context.Context, judge DraftAnswerJudge, session 
 	if strings.TrimSpace(draft) == "" || judge == nil {
 		return false
 	}
-	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session))
+	answers, known := judge.DraftAnswersRequest(ctx, request, draft, successfulToolOutputs(session), conversationGrounding(session))
 	if !known {
 		return false
 	}
@@ -200,7 +205,7 @@ type memoizingJudge struct {
 	known   bool
 }
 
-func (m *memoizingJudge) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string) (bool, bool) {
+func (m *memoizingJudge) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool) {
 	m.mu.Lock()
 	if m.decided && m.draft == draft {
 		answers, known := m.answers, m.known
@@ -209,7 +214,7 @@ func (m *memoizingJudge) DraftAnswersRequest(ctx context.Context, request, draft
 	}
 	m.mu.Unlock()
 
-	answers, known := m.inner.DraftAnswersRequest(ctx, request, draft, evidence)
+	answers, known := m.inner.DraftAnswersRequest(ctx, request, draft, evidence, conversation)
 
 	m.mu.Lock()
 	m.draft, m.decided, m.answers, m.known = draft, true, answers, known
@@ -258,6 +263,54 @@ func (l *Loop) recordDraftRejectedAsAnswer(ctx context.Context, session *Session
 			"no_op_count":    noOps,
 			"idle_threshold": l.config.IdleThreshold,
 		})
+}
+
+// maxConversationGroundingBytes bounds how much conversation one adjudication reads.
+//
+// A bound on COST, like maxJudgePromptBytes at the judge itself: the question is whether the draft
+// is supported by something the conversation established, which needs the recent exchange, not an
+// unbounded transcript. The judge bounds the assembled prompt again as a backstop.
+const maxConversationGroundingBytes = 4096
+
+// conversationGrounding renders the turns leading up to this one, MOST RECENT FIRST-KEPT, as the
+// second grounding channel the judge needs.
+//
+// WHY THIS EXISTS. The judge is told "Use ONLY the provided grounding", and was handed the request,
+// the draft, and this turn's tool output. A recall answer calls no tool, so its evidence is empty
+// and its support sits entirely in the conversation -- which the judge could not see. On the
+// 2026-08-12 adversarial soak the model answered with the stored codename, correctly and in full,
+// and the judge ruled it "asserts a particular remembered codename
+// without any supporting evidence that it was actually provided earlier". The judge was right about
+// what it held. It was never shown the turn where the user said the codename.
+//
+// The tail is kept rather than the head because support for a recall is usually recent, and because
+// dropping the oldest turns is the truncation a reader would make.
+func conversationGrounding(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	var kept []string
+	used := 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		if strings.TrimSpace(m.Content) == "" {
+			continue
+		}
+		line := m.Role + ": " + m.Content
+		if used+len(line) > maxConversationGroundingBytes {
+			break
+		}
+		used += len(line)
+		kept = append(kept, line)
+	}
+	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
+		kept[i], kept[j] = kept[j], kept[i]
+	}
+	return strings.Join(kept, "\n")
 }
 
 // successfulToolOutputs returns this turn's successful tool outputs, the evidence a draft may

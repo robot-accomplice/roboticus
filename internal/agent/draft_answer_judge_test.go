@@ -22,11 +22,13 @@ type stubJudge struct {
 	known   bool
 	sawReq  string
 	sawEvid int
+	sawConv string
 }
 
-func (s *stubJudge) DraftAnswersRequest(_ context.Context, request, _ string, evidence []string) (bool, bool) {
+func (s *stubJudge) DraftAnswersRequest(_ context.Context, request, _ string, evidence []string, conversation string) (bool, bool) {
 	s.sawReq = request
 	s.sawEvid = len(evidence)
+	s.sawConv = conversation
 	return s.answers, s.known
 }
 
@@ -54,7 +56,7 @@ type scriptedJudge struct {
 	calls    int
 }
 
-func (s *scriptedJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string) (bool, bool) {
+func (s *scriptedJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string, _ string) (bool, bool) {
 	defer func() { s.calls++ }()
 	if s.calls >= len(s.verdicts) {
 		return false, true
