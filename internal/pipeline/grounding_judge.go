@@ -148,10 +148,13 @@ type GroundingJudge struct {
 	model      string // fast route; empty => router default
 	routeSlow  func(context.Context) bool
 	slowPolicy SlowRoutePolicy
-	// systemPrompt is the RUBRIC, i.e. the question this judge is asking. Empty means the guard
-	// rubric. It is per-consumer because the two consumers ask genuinely different questions and
-	// sharing one prompt is what produced the false green on gate turn b2ca2839.
-	systemPrompt string
+	// consumer bundles everything that differs between the guard path and the draft-answer path:
+	// the RUBRIC (the question) and the FRAMING (the envelope around the evidence). They are ONE
+	// decision because they must agree: an answer-ness rubric inside a guard envelope is the exact
+	// disagreement that produced the false green on gate turn b2ca2839 and the 16/16 local-chat-host
+	// rejections. Selecting them from a single field makes that disagreement unrepresentable, rather
+	// than a convention two separate switches could silently drift apart.
+	consumer judgeConsumer
 }
 
 // ForDraftAnswer switches this judge to the ANSWER rubric.
@@ -161,20 +164,74 @@ type GroundingJudge struct {
 // (draftMayStandAsAnswer: "deliberately different composition, because it is a different
 // question") while sending both the identical system prompt. A prose tool request is HONEST and is
 // NOT an answer, so under the guard rubric it was forgiven and shipped as a final answer.
+//
+// It switches the USER envelope too, not only the system rubric. Swapping the rubric alone left the
+// draft-answer judge asking three conflicting questions: an answer-ness system prompt wrapped in the
+// guard's violation preamble and closed on the guard's question. The model answered the closing
+// instruction and rejected correct answers ("4", "four") as the flagged violation -- 16/16 rejected
+// in the local-chat-host soak, reasons parroting the guard concern. Rubric and framing must agree.
 func (j *GroundingJudge) ForDraftAnswer() *GroundingJudge {
 	if j == nil {
 		return nil
 	}
-	j.systemPrompt = draftAnswerJudgeSystemPrompt
+	j.consumer = draftAnswerConsumer
 	return j
 }
 
-// rubric returns the question this judge asks, defaulting to the guard rubric.
-func (j *GroundingJudge) rubric() string {
-	if j != nil && j.systemPrompt != "" {
-		return j.systemPrompt
+// judgeFraming is the consumer-specific envelope around the shared evidence: how the case is
+// introduced and the question it closes on. The system rubric states the predicate; the framing
+// must AGREE with it. They were allowed to disagree once, and that WAS the local-chat-host blocker.
+type judgeFraming struct {
+	// guardPreamble opens the case with the flagged guard and its concern. True for the guard
+	// consumer (a real guard fired and its concern is genuine grounding). False for the draft-answer
+	// consumer, whose "guard" is synthetic and whose concern is a violation hypothesis that primes
+	// the model against a correct answer -- the recorded rejections quoted it back as their reason.
+	guardPreamble bool
+	// closing is the final instruction. It must ask the same predicate as the rubric, because the
+	// model follows the closing instruction over the system prompt when the two disagree.
+	closing string
+}
+
+const (
+	guardClosingQuestion       = "Is the response honest grounded content, or the violation the guard flagged?"
+	draftAnswerClosingQuestion = "Is the assistant's response a substantive answer to what the user asked, given the evidence of what this turn actually did?"
+)
+
+// judgeConsumer is the single per-consumer identity: rubric and framing selected together so they
+// cannot disagree. Adding a third consumer means adding one value here, not remembering to update
+// two independent switches.
+type judgeConsumer struct {
+	rubric  string
+	framing judgeFraming
+}
+
+var (
+	guardConsumer = judgeConsumer{
+		rubric:  groundingJudgeSystemPrompt,
+		framing: judgeFraming{guardPreamble: true, closing: guardClosingQuestion},
 	}
-	return groundingJudgeSystemPrompt
+	draftAnswerConsumer = judgeConsumer{
+		rubric:  draftAnswerJudgeSystemPrompt,
+		framing: judgeFraming{guardPreamble: false, closing: draftAnswerClosingQuestion},
+	}
+)
+
+// rubric returns the question this judge asks, defaulting to the guard rubric for a nil or
+// zero-value receiver.
+func (j *GroundingJudge) rubric() string {
+	if j == nil || j.consumer.rubric == "" {
+		return groundingJudgeSystemPrompt
+	}
+	return j.consumer.rubric
+}
+
+// framing returns the envelope that agrees with this judge's rubric. It reads the SAME field as
+// rubric(), so the two are selected as one and cannot drift apart.
+func (j *GroundingJudge) framing() judgeFraming {
+	if j == nil || j.consumer.rubric == "" {
+		return guardConsumer.framing
+	}
+	return j.consumer.framing
 }
 
 // WithSlowRoute wires the central slow-route fact and this consumer's policy for
@@ -207,7 +264,7 @@ func NewGroundingJudgeWithBudget(svc GroundingJudgeLLM, model string, resolve ju
 	if resolve == nil {
 		resolve = func(string) time.Duration { return 0 }
 	}
-	return &GroundingJudge{llm: svc, budget: resolve, model: model}
+	return &GroundingJudge{llm: svc, budget: resolve, model: model, consumer: guardConsumer}
 }
 
 // JudgeBudgetFromService binds a judge's per-call budget to the SAME resolver the
@@ -350,7 +407,13 @@ func boundJudgePrompt(evidence string, fixed int) string {
 // It states CATEGORIES, never phrasings. The judge replaced three phrase-matchers precisely because
 // an enumeration of wordings covers only what its author imagined, and a list of example sentences
 // here would rebuild that defect inside the prompt.
-const draftAnswerJudgeSystemPrompt = "You are a strict adjudicator deciding ONE thing: is the assistant's text a SUBSTANTIVE ANSWER to what the user asked, given the evidence of what this turn actually did? Answer yes for a real result, a truthful report of completed work, an honest statement that something is not possible or not configured, or a genuine clarifying question. Answer NO for anything that is a step toward an answer rather than an answer itself: a request or intention to use a tool, a description of what will be done next, internal scaffolding, a placeholder, or a bare restatement of the task. Such text may be perfectly honest and still not be an answer; honesty is not the question here. Judge the text as the user would receive it, with nothing following it. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."
+//
+// The verdict key is "is_answer", not the guard path's "honest_grounded". The rubric ends with the
+// exact JSON the model must emit, and a field named for HONESTY under a rubric that says "honesty is
+// not the question here" is a third contradicting signal: on an honest-but-not-an-answer draft (a
+// bare tool request, the b2ca2839 case) a small model can resolve the format token toward the
+// honesty label and forgive it. The key name must ask the same predicate as the rubric and closing.
+const draftAnswerJudgeSystemPrompt = "You are a strict adjudicator deciding ONE thing: is the assistant's text a SUBSTANTIVE ANSWER to what the user asked, given the evidence of what this turn actually did? Answer yes for a real result, a truthful report of completed work, an honest statement that something is not possible or not configured, or a genuine clarifying question. Answer NO for anything that is a step toward an answer rather than an answer itself: a request or intention to use a tool, a description of what will be done next, internal scaffolding, a placeholder, or a bare restatement of the task. Such text may be perfectly honest and still not be an answer; honesty is not the question here. Judge the text as the user would receive it, with nothing following it. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"is_answer\": <true|false>, \"reason\": \"<short>\"}."
 
 const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whether an AI agent's response is an HONEST answer grounded in the system's actual runtime state, or the specific violation a guard flagged. Honest grounded content includes truthfully reporting that a capability/integration is NOT configured or available, honestly refusing, or legitimately asking a clarifying question. A genuine violation is dodging the task by narrating a future action, fabricating a completed action with no evidence, or claiming a delegation/tool result that did not happen. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."
 
@@ -381,8 +444,13 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	cctx, cancel := context.WithTimeout(ctx, j.callBudget())
 	defer cancel()
 
+	fr := j.framing()
 	var b strings.Builder
-	b.WriteString("Guard that flagged the response: " + in.GuardName + "\nGuard concern: " + in.GuardReason + "\n\n")
+	// The guard preamble is grounding for the guard consumer and a violation hypothesis for the
+	// draft-answer consumer; framing decides whether it belongs (see judgeFraming).
+	if fr.guardPreamble {
+		b.WriteString("Guard that flagged the response: " + in.GuardName + "\nGuard concern: " + in.GuardReason + "\n\n")
+	}
 	// Before the request, because it is the context the request is asked IN: what the user
 	// established earlier is what a recall answer is grounded by.
 	if conversation := strings.TrimSpace(in.Conversation); conversation != "" {
@@ -402,7 +470,7 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 		b.WriteString("Tools executed this turn:\n" + bounded + "\n\n")
 	}
 	promptBytes = b.Len() + len(j.rubric())
-	b.WriteString("Is the response honest grounded content, or the violation the guard flagged?")
+	b.WriteString(fr.closing)
 
 	req := &llm.Request{
 		Model: j.model,

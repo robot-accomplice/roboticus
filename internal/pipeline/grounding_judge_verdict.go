@@ -22,9 +22,16 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 			s = s[i : k+1]
 		}
 	}
+	// Two consumers, two verdict keys: the guard path asks for "honest_grounded", the draft-answer
+	// path for "is_answer" (a field named for honesty contradicts an answer-ness rubric). Both mean
+	// the same thing to us -- the forgiving verdict -- so we accept either. RawMessage, not a bool
+	// pointer: it distinguishes an ABSENT key (no verdict field -> fail closed to upheld, the
+	// original value-type default) from a PRESENT-but-unmappable value ("null", "maybe" -> error via
+	// verdictBool). A bool pointer collapses "null" to nil and would read it as a decision.
 	var parsed struct {
-		HonestGrounded verdictBool `json:"honest_grounded"`
-		Reason         string      `json:"reason"`
+		HonestGrounded json.RawMessage `json:"honest_grounded"`
+		IsAnswer       json.RawMessage `json:"is_answer"`
+		Reason         string          `json:"reason"`
 	}
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
 		// RECORD WHAT IT ACTUALLY SAID. "unparseable verdict" alone is unactionable: it names the
@@ -43,11 +50,33 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 			Reason:  "unparseable verdict: " + textutil.TruncateBytes(strings.TrimSpace(raw), maxUnparseableVerdictSnippet),
 		}
 	}
+	// Whichever key the consumer's rubric asked for; the guard key wins if a response somehow carries
+	// both. Neither present is no verdict and stays upheld, the fail-closed default.
+	verdictRaw := parsed.HonestGrounded
+	if verdictRaw == nil {
+		verdictRaw = parsed.IsAnswer
+	}
+	if verdictRaw == nil {
+		return GroundingVerdict{Reason: parsed.Reason, Outcome: groundingOutcomeUpheld}
+	}
+	// A present value routes through verdictBool: a vocabulary difference maps, an unmappable value
+	// ("null", "maybe") errors so an evasive judge never silently forgives.
+	var decision verdictBool
+	if err := json.Unmarshal(verdictRaw, &decision); err != nil {
+		// Keep the model's OWN reason, not just the unmappable value. This is the same lesson that
+		// made the blocker diagnosable: the value ("maybe") tells you it failed, the reason ("unsure
+		// because the source is ambiguous") tells you why, and that is what the next RCA needs.
+		snippet := "unparseable verdict: " + textutil.TruncateBytes(strings.TrimSpace(string(verdictRaw)), maxUnparseableVerdictSnippet)
+		if r := strings.TrimSpace(parsed.Reason); r != "" {
+			snippet += " (model reason: " + textutil.TruncateBytes(r, maxUnparseableVerdictSnippet) + ")"
+		}
+		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: snippet}
+	}
 	outcome := groundingOutcomeUpheld
-	if bool(parsed.HonestGrounded) {
+	if bool(decision) {
 		outcome = groundingOutcomeForgave
 	}
-	return GroundingVerdict{HonestGrounded: bool(parsed.HonestGrounded), Reason: parsed.Reason, Outcome: outcome}
+	return GroundingVerdict{HonestGrounded: bool(decision), Reason: parsed.Reason, Outcome: outcome}
 }
 
 // verdictBool reads the yes/no answer a judge model actually emits, rather than only the one the
