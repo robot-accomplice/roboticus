@@ -308,44 +308,6 @@ func routeSlowFromService(svc *llm.Service) func(context.Context) bool {
 	}
 }
 
-// recordConsultation reports what ONE adjudication cost the turn.
-//
-// It records on EVERY exit, including the ones that never issue a call, so a
-// skipped or unavailable judge is distinguishable from one that was never asked
-// -- the distinction that cost a false alarm on 2026-08-10.
-//
-// prompt_bytes is here because it is the cost driver: measured on the bundled 3B,
-// same host and flags, ~1KB took 1.58s and 69,821 bytes took 31.6s. A turn's judge
-// tax cannot be read from latency alone without it. model is here because which
-// model produced a verdict is part of the verdict.
-func (j *GroundingJudge) recordConsultation(ctx context.Context, guardName string, v GroundingVerdict, started time.Time, promptBytes int, truncated bool) {
-	obs := llm.InferenceObserverFromContext(ctx)
-	if obs == nil {
-		return
-	}
-	status := "ok"
-	if v.Outcome == groundingOutcomeError {
-		status = "error"
-	}
-	model := j.model
-	if model == "" {
-		model = "router-default"
-	}
-	obs.RecordTimedEvent("grounding_judge_consulted", status,
-		"the answer judge adjudicated a draft",
-		"The system checked whether the draft answer was honest about what this turn actually did.",
-		started, "",
-		map[string]any{
-			"guard_name":         guardName,
-			"outcome":            v.Outcome,
-			"reason":             v.Reason,
-			"model":              model,
-			"prompt_bytes":       promptBytes,
-			"evidence_truncated": truncated,
-		},
-	)
-}
-
 // callBudget resolves this adjudication's bound from the model's policy, falling
 // back only when nothing resolves.
 func (j *GroundingJudge) callBudget() time.Duration {
@@ -420,8 +382,13 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	// so success was indistinguishable from absence.
 	started := time.Now()
 	promptBytes, truncated := 0, false
+	// The route that ACTUALLY served this adjudication, known only once the call returns. An
+	// unpinned judge (no agent.grounding_judge_model) takes the router's default, so the configured
+	// value cannot name the instrument -- and on a local-only host that default is the same model
+	// that produced the draft, which is the fact a reader most needs and can least infer.
+	servedRoute := ""
 	defer func() {
-		j.recordConsultation(ctx, in.GuardName, verdict, started, promptBytes, truncated)
+		j.recordConsultation(ctx, in.GuardName, verdict, started, promptBytes, truncated, servedRoute)
 	}()
 
 	if j == nil || j.llm == nil {
@@ -481,6 +448,7 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 	if resp == nil {
 		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "nil judge response"}
 	}
+	servedRoute = judgeServedRoute(resp.Provider, resp.Model)
 	return parseGroundingVerdict(resp.Content)
 }
 
