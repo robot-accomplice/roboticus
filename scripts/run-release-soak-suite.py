@@ -247,21 +247,47 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Release behavioral-soak orchestration harness")
     p.add_argument("--dry-run", action="store_true", help="print the serialized plan; run nothing")
     p.add_argument("--only", default="", help="run a single runner by name (see --dry-run)")
+    p.add_argument("--skip", default="", help="comma-separated runner names to omit; the omission is "
+                                              "RECORDED and the run is reported as INCOMPLETE, never green")
     p.add_argument("--instance", default=os.environ.get("ROBOTICUS_SOAK_INSTANCE", ""),
                    help="dev/test instance dir for child runners (never production)")
     p.add_argument("--report-dir", default="", help="where to write logs + unified scorecard")
     return p.parse_args(argv)
 
 
-def selected_runners(only: str) -> List[SoakRunner]:
-    if not only:
-        return SUITE
-    wanted = [n.strip() for n in only.split(",") if n.strip()]
-    chosen = [r for r in SUITE if r.name in wanted]
-    if not chosen:
-        names = ", ".join(r.name for r in SUITE)
-        raise SystemExit(f"unknown runner(s) {only!r}; known runners: {names}")
+def selected_runners(only: str, skip: str = "") -> List[SoakRunner]:
+    """Resolve the runners to execute.
+
+    --skip exists so that omitting a stage is a RECORDED act. The alternative in use was
+    naming ten runners to --only, which produces a scorecard indistinguishable from a
+    complete suite: the same "all N runners passed" line, with the eleventh simply absent.
+    A stage that did not run is not a stage that passed, and the report has to say so.
+    """
+    chosen = SUITE
+    if only:
+        wanted = [n.strip() for n in only.split(",") if n.strip()]
+        chosen = [r for r in SUITE if r.name in wanted]
+        if not chosen:
+            names = ", ".join(r.name for r in SUITE)
+            raise SystemExit(f"unknown runner(s) {only!r}; known runners: {names}")
+    if skip:
+        unwanted = [n.strip() for n in skip.split(",") if n.strip()]
+        known = {r.name for r in SUITE}
+        unknown = [n for n in unwanted if n not in known]
+        if unknown:
+            names = ", ".join(r.name for r in SUITE)
+            raise SystemExit(f"unknown runner(s) to skip {unknown!r}; known runners: {names}")
+        chosen = [r for r in chosen if r.name not in unwanted]
+        if not chosen:
+            raise SystemExit(f"--skip {skip!r} removed every runner; nothing to run")
     return chosen
+
+
+def skipped_runner_names(runners: List[SoakRunner]) -> List[str]:
+    """Which suite stages are NOT in this run. Derived from the suite, so a stage added
+    later and then skipped is still reported rather than silently missing."""
+    running = {r.name for r in runners}
+    return [r.name for r in SUITE if r.name not in running]
 
 
 def run_one(runner: SoakRunner, env: Dict[str, str], log_path: str) -> Dict[str, object]:
@@ -297,6 +323,10 @@ def print_plan(runners: List[SoakRunner], instance: str) -> None:
         route = ",".join(f"{k}={v}" for k, v in r.env.items()) or "(runner default)"
         print(f"  [{i}/{len(runners)}] {r.name:<18} {r.title}")
         print(f"        route: {route}")
+    omitted = skipped_runner_names(runners)
+    if omitted:
+        print(f"  OMITTED ({len(omitted)}): {', '.join(omitted)}")
+        print("  this run is INCOMPLETE and is not a release gate; the omitted stages stay owed")
     print("  gate: every runner must pass (gate-on-resolution; no severity-tier excuse)")
 
 
@@ -414,7 +444,8 @@ def preflight_memory_gate(free_pct: Optional[float], swapout_rate: Optional[floa
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
-    runners = selected_runners(args.only)
+    runners = selected_runners(args.only, args.skip)
+    skipped = skipped_runner_names(runners)
 
     if args.dry_run:
         print_plan(runners, args.instance)
@@ -498,6 +529,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "passed": not failures,
         "failures": failures,
         "report_dir": report_dir,
+        # complete==False means stages were omitted. A consumer that reads only "passed"
+        # would otherwise treat a partial run as a release gate.
+        "complete": not skipped,
+        "skipped": skipped,
         "model_identity": model_identity,
         "seed_baseline_model_identity": seed_identity,
     }
@@ -516,6 +551,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("before the suite can go green. The tier never excuses a failure.")
         print(f"scorecard: {scorecard_path}")
         return 1
+    if skipped:
+        print(f"\nSUITE INCOMPLETE -- {len(results)} runners passed, {len(skipped)} NOT RUN: "
+              f"{', '.join(skipped)}")
+        print("A stage that did not run is not a stage that passed. This run is NOT a release")
+        print(f"gate; the omitted stages are still owed. scorecard: {scorecard_path}")
+        return 0
     print(f"\nSUITE GREEN -- all {len(results)} runners passed. scorecard: {scorecard_path}")
     return 0
 
