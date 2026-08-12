@@ -39,13 +39,19 @@ func TestShouldPromptEmbedderUpgrade(t *testing.T) {
 // concrete switch command plus the do-nothing option.
 func TestEmbedderUpgradeOperatorText(t *testing.T) {
 	text := embedderUpgradeOperatorText()
+	// The jargon check is on the explanatory PROSE, not the verbatim command the user must
+	// type: the canonical config value is bundled-llama.cpp and there is no jargon-free
+	// substitute for a literal value the operator copies into `config set`. Retiring the bare
+	// "bundled" (rule bundled-llama-cpp-is-the-only-bundled-runtime-name) is why the value,
+	// and thus the token "llama", is unavoidable here.
 	lower := strings.ToLower(text)
+	prose := strings.ReplaceAll(lower, "bundled-llama.cpp", "")
 	for _, jargon := range []string{"sidecar", "vector", "gguf", "llama", "nomic"} {
-		if strings.Contains(lower, jargon) {
-			t.Errorf("operator copy leaks jargon %q: %q", jargon, text)
+		if strings.Contains(prose, jargon) {
+			t.Errorf("operator prose leaks jargon %q: %q", jargon, text)
 		}
 	}
-	if !strings.Contains(text, "roboticus config set memory.embedding_engine bundled") {
+	if !strings.Contains(text, "roboticus config set memory.embedding_engine bundled-llama.cpp") {
 		t.Error("operator copy must include the exact switch command")
 	}
 	if !strings.Contains(lower, "do nothing") {

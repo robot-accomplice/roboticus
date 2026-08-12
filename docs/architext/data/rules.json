@@ -1,6 +1,26 @@
 {
   "rules": [
     {
+      "id": "bundled-llama-cpp-is-the-only-bundled-runtime-name",
+      "title": "The bundled runtime is bundled-llama.cpp, never the bare token \"bundled\"",
+      "summary": "There is exactly ONE bundled sidecar provider and its canonical identifier is \"bundled-llama.cpp\" (core.BundledRuntimeName). The bare token \"bundled\" as a runtime / engine / provider VALUE is retired terminology: never write embedding_engine=\"bundled\", never define an engine constant to the literal \"bundled\"; the runtime accepts a legacy \"bundled\" on read and the prompt-first mechanic config repair offers to rewrite it to \"bundled-llama.cpp\". The descriptive adjective is untouched (\"bundled providers\", \"bundled embedder sidecar\", MergeBundledProviders, bundled_providers.toml) - only the standalone identifier value is outlawed. Every other provider (ollama, sglang, vllm, docker-model-runner, openai) is a SUPPORTED turnkey option, never a default, and must never be auto-selected merely for being present in the effective config; absent an explicit selection the default is bundled-llama.cpp.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 48,
+      "source": "maintainer",
+      "rationale": "Requested by the operator across multiple sessions and repeatedly dropped because it was never recorded as a rule - so every session re-derived \"bundled\" as acceptable. The split was load-bearing, not cosmetic: EngineBundled was the literal \"bundled\" while the runtime/provider name is \"bundled-llama.cpp\", so SelectEmbeddingProvider (which checks for the provider name) never matched the engine value and fell through to auto-selecting the injected ollama turnkey provider - making a config that names no ollama probe http://localhost:11434 every ~60s (reproduced offline 2026-08-12 from the local-chat-host soak config; refuted the dev-config hypothesis - roboticus init and setup write the same ollama-selecting config). Unifying the identifier fixes the terminology and the resolver at once.",
+      "appliesTo": [
+        "embedding engine resolution",
+        "provider selection and defaults",
+        "config values and migration",
+        "runtime naming / terminology"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
       "id": "one-fact-one-owner-no-second-source-of-truth",
       "title": "One fact, one owner",
       "summary": "A fact the system acts on must have exactly ONE authority that computes it, and every consumer must read that authority. A second place that derives, caches, reserves, pre-computes or re-parses the same fact is a defect even while both copies agree.",

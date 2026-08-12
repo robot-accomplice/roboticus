@@ -269,6 +269,9 @@ func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...stri
 	out := make([]Action, 0, len(repairs))
 	for _, r := range repairs {
 		summary := fmt.Sprintf("%s: %s -> %s", r.Field, quote(r.Current), quote(r.Proposed))
+		if reason := strings.TrimSpace(r.Reason); reason != "" {
+			summary += " (" + reason + ")"
+		}
 		reversal := "decline the proposal; nothing is written until confirmed"
 		if applied {
 			bak := ""

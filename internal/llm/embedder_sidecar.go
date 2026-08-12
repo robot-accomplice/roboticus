@@ -60,11 +60,18 @@ type EngineKind string
 
 const (
 	// EngineBundled: the roboticus-managed llama-server sidecar over the pinned
-	// nomic GGUF.
-	EngineBundled EngineKind = "bundled"
-	// EngineProvider: a config-resolved provider (local Ollama or a cloud
-	// embedder) via the legacy local-first selection.
+	// nomic GGUF. Its value IS the canonical runtime name, bundled-llama.cpp
+	// (core.BundledRuntimeName) -- there is exactly one bundled sidecar provider and
+	// the bare token "bundled" is retired terminology (see legacyEngineBundledValue).
+	EngineBundled EngineKind = "bundled-llama.cpp"
+	// EngineProvider: a config-resolved provider (a turnkey local option like Ollama
+	// or a cloud embedder) via the legacy local-first selection.
 	EngineProvider EngineKind = "provider"
+	// legacyEngineBundledValue is the retired bare token some installs still carry in
+	// memory.embedding_engine. It is accepted on read; the prompt-first mechanic config
+	// repair (core.proposedConfigRepairsFor) offers to rewrite a config still carrying it
+	// to the canonical name. New writes use the canonical name only.
+	legacyEngineBundledValue EngineKind = "bundled"
 )
 
 // EffectiveEmbeddingEngine resolves which embedder backend cfg selects, applying
@@ -81,7 +88,7 @@ func EffectiveEmbeddingEngine(cfg *core.Config) EngineKind {
 		return EngineBundled
 	}
 	if e := EngineKind(strings.TrimSpace(cfg.Memory.EmbeddingEngine)); e != "" {
-		if e == EngineBundled {
+		if e == EngineBundled || e == legacyEngineBundledValue {
 			return EngineBundled
 		}
 		return EngineProvider

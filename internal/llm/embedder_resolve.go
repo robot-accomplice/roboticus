@@ -67,6 +67,17 @@ func SelectEmbeddingProvider(cfg *core.Config) string {
 		// require the exact reserved name to activate.
 		return BundledEmbedderProviderName
 	}
+	// No explicit embedding_provider. The bundled runtime (bundled-llama.cpp) is the
+	// default whenever the resolved engine is bundled -- which includes the standing
+	// default (nothing configured). A turnkey provider (ollama, sglang, ...) is a
+	// SUPPORTED option, never a default: it is auto-selected ONLY when the engine
+	// explicitly resolves to a provider. Selecting a turnkey provider merely because
+	// MergeBundledProviders injected it is the defect that made an engine=bundled config
+	// -- naming no ollama -- probe http://localhost:11434 on boot and on every sidecar
+	// unavailability rebind. See rule bundled-llama-cpp-is-the-only-bundled-runtime-name.
+	if EffectiveEmbeddingEngine(cfg) == EngineBundled {
+		return BundledEmbedderProviderName
+	}
 	names := make([]string, 0, len(cfg.Providers))
 	for name := range cfg.Providers {
 		names = append(names, name)

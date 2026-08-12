@@ -18,15 +18,22 @@ func clientForConfig(cfg *core.Config) *EmbeddingClient {
 // semantic guards are live — the failure mode this whole surface exists to
 // prevent.
 func TestResolveEmbeddingTier_MatchesConstructedClient(t *testing.T) {
+	// Scoped to non-bundled resolution: for the bundled default, ResolveEmbeddingTier reports
+	// the CONFIGURED intent (semantic) while a non-probing client construction is n-gram until
+	// the sidecar validates -- a deliberate tier-vs-probe distinction, not this test's subject.
 	cases := map[string]*core.Config{
-		"nil config":   nil,
-		"no providers": {},
-		"provider with path is semantic": {
+		"nil config": nil,
+		"provider-engine, no providers falls back": {
+			Memory: core.MemoryConfig{EmbeddingEngine: string(EngineProvider)},
+		},
+		"explicit provider with path is semantic": {
+			Memory: core.MemoryConfig{EmbeddingProvider: "ollama"},
 			Providers: map[string]core.ProviderConfig{
 				"ollama": {URL: "http://localhost:11434", EmbeddingPath: "/api/embeddings", EmbeddingModel: "nomic-embed-text"},
 			},
 		},
-		"provider with model but no path falls back": {
+		"explicit provider with model but no path falls back": {
+			Memory: core.MemoryConfig{EmbeddingProvider: "halfconfigured"},
 			Providers: map[string]core.ProviderConfig{
 				"halfconfigured": {EmbeddingModel: "nomic-embed-text"},
 			},
@@ -81,12 +88,12 @@ func TestSelectEmbeddingProvider_UnresolvedNameMapsToBundled(t *testing.T) {
 	}
 }
 
-// The local embedder must win over a cloud one when neither is explicitly
-// selected. This is the core defect fix: the bundled config carries cloud
-// (google) and local (ollama) embedders, and the alphabetical scan used to
-// pick google — shipping memory text to a cloud API (or failing without a key)
-// when an offline, key-free embedder was already present.
-func TestSelectEmbeddingProvider_LocalFirst(t *testing.T) {
+// Absent an explicit embedding_provider, bundled-llama.cpp is the default and NO turnkey
+// provider is auto-selected — not a cloud one (no memory-text leak / key requirement) and
+// not a local one. This SUPERSEDES the old local-first auto-select: the offline, key-free
+// bundled embedder as the standing default is the stronger form of the same no-cloud-leak
+// guarantee. See rule bundled-llama-cpp-is-the-only-bundled-runtime-name.
+func TestSelectEmbeddingProvider_TurnkeyProvidersAreNeverAutoSelected(t *testing.T) {
 	cfg := &core.Config{
 		Providers: map[string]core.ProviderConfig{
 			"google": {EmbeddingPath: "/v1beta/x", EmbeddingModel: "text-embedding-004"},
@@ -94,27 +101,40 @@ func TestSelectEmbeddingProvider_LocalFirst(t *testing.T) {
 			"openai": {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "text-embedding-3-small"},
 		},
 	}
-	if got := SelectEmbeddingProvider(cfg); got != "ollama" {
-		t.Fatalf("local-first selection failed: got %q, want ollama", got)
+	if got := SelectEmbeddingProvider(cfg); got != BundledEmbedderProviderName {
+		t.Fatalf("no explicit provider must resolve to %q, not an auto-selected turnkey provider: got %q", BundledEmbedderProviderName, got)
 	}
 
-	// With no local embedder, fall back to the cloud provider (sorted first).
+	// Cloud-only, still no explicit selection: bundled, never the cloud provider — the
+	// no-memory-to-cloud guarantee, now via the default rather than a local-first scan.
 	cloudOnly := &core.Config{
 		Providers: map[string]core.ProviderConfig{
 			"google": {EmbeddingPath: "/v1beta/x", EmbeddingModel: "text-embedding-004"},
 			"openai": {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "text-embedding-3-small"},
 		},
 	}
-	if got := SelectEmbeddingProvider(cloudOnly); got != "google" {
-		t.Fatalf("cloud fallback selection failed: got %q, want google", got)
+	if got := SelectEmbeddingProvider(cloudOnly); got != BundledEmbedderProviderName {
+		t.Fatalf("cloud-only + no explicit provider must resolve to bundled, never leak to cloud: got %q", got)
+	}
+
+	// An EXPLICIT choice is honored — supported, just never a default.
+	explicit := &core.Config{
+		Memory:    core.MemoryConfig{EmbeddingProvider: "openai"},
+		Providers: cloudOnly.Providers,
+	}
+	if got := SelectEmbeddingProvider(explicit); got != "openai" {
+		t.Fatalf("explicit embedding_provider must be honored: got %q, want openai", got)
 	}
 }
 
-// Auto-detection must be deterministic: when several providers qualify, the
-// first by sorted name is chosen on every call, regardless of map iteration
-// order. Non-determinism here was a real bug (commit 2cefebf7).
-func TestSelectEmbeddingProvider_DeterministicAutoDetect(t *testing.T) {
+// On the explicit provider-engine path (embedding_engine names a provider, not the bundled
+// default), selection among the configured providers must be deterministic: first by sorted
+// name on every call, regardless of map iteration order. Non-determinism here was a real bug
+// (commit 2cefebf7). Note this path is only reached by explicit opt-out from bundled -- the
+// default never auto-selects (see TestSelectEmbeddingProvider_TurnkeyProvidersAreNeverAutoSelected).
+func TestSelectEmbeddingProvider_DeterministicOnProviderEngine(t *testing.T) {
 	cfg := &core.Config{
+		Memory: core.MemoryConfig{EmbeddingEngine: string(EngineProvider)}, // explicit provider engine, no named provider
 		Providers: map[string]core.ProviderConfig{
 			"zeta":  {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "z"},
 			"alpha": {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "a"},
@@ -132,6 +152,7 @@ func TestSelectEmbeddingProvider_DeterministicAutoDetect(t *testing.T) {
 // tier carries no provider or model so surfaces can't imply configured strength.
 func TestResolveEmbeddingTier_CarriesModelAndProvider(t *testing.T) {
 	cfg := &core.Config{
+		Memory: core.MemoryConfig{EmbeddingProvider: "ollama"}, // explicit selection; auto-select retired
 		Providers: map[string]core.ProviderConfig{
 			"ollama": {EmbeddingPath: "/api/embeddings", EmbeddingModel: "nomic-embed-text"},
 		},
@@ -144,7 +165,9 @@ func TestResolveEmbeddingTier_CarriesModelAndProvider(t *testing.T) {
 		t.Fatalf("provider/model = %q/%q, want ollama/nomic-embed-text", tier.Provider, tier.Model)
 	}
 
-	fallback := ResolveEmbeddingTier(&core.Config{})
+	// Genuine fallback: opted out of bundled (provider engine) with no provider named. An empty
+	// config is NOT fallback anymore -- it resolves to the bundled default.
+	fallback := ResolveEmbeddingTier(&core.Config{Memory: core.MemoryConfig{EmbeddingEngine: string(EngineProvider)}})
 	if fallback.Mode != EmbedModeFallback || fallback.Provider != "" || fallback.Model != "" {
 		t.Fatalf("fallback tier leaked provider/model: %+v", fallback)
 	}

@@ -250,12 +250,12 @@ type MemoryConfig struct {
 	EmbeddingProvider string `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
 	// EmbeddingModel is embedding model.
 	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
-	// EmbeddingEngine selects the embedder backend. "bundled" runs the
-	// roboticus-managed llama-server sidecar over the pinned nomic GGUF; "" keeps
-	// the legacy config-resolved behavior (local-first provider selection / n-gram
-	// floor). Workstream 3b makes "bundled" the standing default with an upgrade
-	// migration; until the sidecar binary ships it stays opt-in so existing
-	// installs are unaffected.
+	// EmbeddingEngine selects the embedder backend. "bundled-llama.cpp" (the canonical
+	// runtime name; the bare token "bundled" is retired and accepted only as a legacy
+	// alias on read) runs the roboticus-managed llama-server sidecar over the pinned
+	// nomic GGUF. Any other value selects a config-resolved provider. Empty is the
+	// standing default and resolves to the bundled sidecar; a turnkey provider is never
+	// auto-selected without an explicit memory.embedding_provider.
 	EmbeddingEngine string `json:"embedding_engine,omitempty" toml:"embedding_engine" mapstructure:"embedding_engine"`
 	// ExpectedEmbedderRuntime is the legacy Ollama runtime-version pin. It is
 	// DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns

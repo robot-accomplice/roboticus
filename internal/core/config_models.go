@@ -40,7 +40,7 @@ const DefaultBenchmarkWorkspaceRetentionRuns = 5
 
 // LocalChatHostConfig configures the bundled llama.cpp chat sidecar — a
 // self-contained local chat-generation route that needs no Ollama. It is the
-// chat-generation counterpart to memory.embedding_engine="bundled".
+// chat-generation counterpart to memory.embedding_engine="bundled-llama.cpp".
 //
 // DISABLED BY DEFAULT: Enable is false and GGUF is empty in fresh installs, so
 // existing installs are unaffected. The host activates only when Enable is true

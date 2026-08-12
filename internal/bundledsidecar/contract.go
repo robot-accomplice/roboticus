@@ -152,7 +152,7 @@ var Bundled = []Sidecar{
 			CoherenceValidated: {
 				Kind: Exemption,
 				Reason: "the embedder has no operator-supplied artifact fields to be incoherent about: its GGUF is " +
-					"the compile-time pin llm.BundledNomicGGUF, and memory.embedding_engine=bundled selects that pin " +
+					"the compile-time pin llm.BundledNomicGGUF, and memory.embedding_engine=bundled-llama.cpp selects that pin " +
 					"unconditionally, so there is no enabled-but-unconfigured state for a validator to reject. WHAT CAN " +
 					"DRIFT: the day the embedder gains a config-supplied spec the way the chat host has one, an enabled " +
 					"embedder with a half-pinned model becomes reachable with nothing rejecting it at validate time, and " +

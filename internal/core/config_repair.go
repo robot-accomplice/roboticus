@@ -17,7 +17,11 @@ import (
 // "no data". currentBundledChatProvider is BundledChatRoutePrefix, not a second copy of it:
 // the name has exactly one declaration (BundledRuntimeName) and everything else derives.
 const (
-	legacyBundledChatProvider  = "bundled-chat/"
+	legacyBundledChatProvider = "bundled-chat/"
+	// legacyBundledEngineValue is the retired bare token for memory.embedding_engine.
+	// The canonical value is core.BundledRuntimeName ("bundled-llama.cpp"); the runtime
+	// accepts the legacy token on read, and the mechanic offers to rewrite it (below).
+	legacyBundledEngineValue   = "bundled"
 	currentBundledChatProvider = BundledChatRoutePrefix
 	// legacyBundledLocalModel is the RETIRED opaque model placeholder that used to stand
 	// in for the bundled chat host's model in models.primary. It named no real GGUF, so
@@ -92,6 +96,9 @@ type ConfigRepair struct {
 	Current string `json:"current"`
 	// Proposed is the healed value the normalize primitive yields.
 	Proposed string `json:"proposed"`
+	// Reason is an optional human-facing note (e.g. a deprecation statement) surfaced
+	// with the proposal so the operator understands WHY the rewrite is offered.
+	Reason string `json:"reason,omitempty"`
 }
 
 // configRepairBackupMaxCount and configRepairBackupMaxAgeDays bound the .bak
@@ -225,6 +232,19 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 		})
 	}
 
+	// Retired embedding-engine token: the bare "bundled" is accepted on read but the
+	// canonical runtime name is bundled-llama.cpp -- there is exactly one bundled sidecar
+	// provider and the bare token is deprecated. Offer the prompt-first rewrite so a config
+	// stops carrying it. See rule bundled-llama-cpp-is-the-only-bundled-runtime-name.
+	if strings.TrimSpace(cfg.Memory.EmbeddingEngine) == legacyBundledEngineValue {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "memory.embedding_engine",
+			Current:  cfg.Memory.EmbeddingEngine,
+			Proposed: BundledRuntimeName,
+			Reason:   "\"bundled\" is deprecated terminology; the bundled runtime is named " + BundledRuntimeName,
+		})
+	}
+
 	return repairs
 }
 
@@ -296,6 +316,8 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 			case "tool_search.top_k":
 				// Integer scalar: write the bare number, not a quoted string.
 				lines, err = setScalarValue(lines, "tool_search", "top_k", r.Proposed)
+			case "memory.embedding_engine":
+				lines, err = setScalarValue(lines, "memory", "embedding_engine", quoteTOML(r.Proposed))
 			default:
 				return nil, fmt.Errorf("config_repair: no surgical edit for field %q", r.Field)
 			}
