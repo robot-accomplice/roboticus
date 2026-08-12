@@ -299,8 +299,11 @@ func (b *daemonBuilder) phasePipeline() error {
 		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
 		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
-			llmSvc:                   b.llmSvc,
-			draftJudge:               draftJudge,
+			llmSvc:     b.llmSvc,
+			draftJudge: draftJudge,
+			// Read from the SAME config field newDraftAnswerJudge routes on, so the loop's belief
+			// about the judge's independence cannot drift from where the judge actually runs.
+			judgeIndependentlyRouted: strings.TrimSpace(b.cfg.Agent.GroundingJudgeModel) != "",
 			store:                    b.store,
 			tools:                    b.tools,
 			policy:                   b.policyEngine,

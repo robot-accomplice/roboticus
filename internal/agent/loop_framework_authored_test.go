@@ -60,10 +60,10 @@ func TestFinalizeContent_DoesNotMarkAModelAuthoredAnswer(t *testing.T) {
 		}
 	})
 
-	t.Run("quality-rejected draft that shipped", func(t *testing.T) {
+	t.Run("rejected draft that shipped", func(t *testing.T) {
 		s := sessionWithRejectedTurn()
 		l := &Loop{}
-		l.rememberRejectedDraft("Hello there! How can I assist you today?", DraftRejectionQuality)
+		l.rememberRejectedDraft("Hello there! How can I assist you today?")
 
 		if got := l.finalizeContent(context.Background(), s); got != "Hello there! How can I assist you today?" {
 			t.Fatalf("precondition: want the shipped draft, got %q", got)

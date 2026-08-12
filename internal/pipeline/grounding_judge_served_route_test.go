@@ -19,7 +19,7 @@ func (r *routedJudgeLLM) Complete(_ context.Context, _ *llm.Request) (*llm.Respo
 	return &llm.Response{
 		Provider: r.provider,
 		Model:    r.model,
-		Content:  `{"is_answer": false, "reason_class": "quality", "reason": "too terse"}`,
+		Content:  `{"is_answer": false, "reason": "too terse"}`,
 	}, nil
 }
 
@@ -84,42 +84,4 @@ func TestGroundingJudge_UnreachableJudgeReportsConfiguredIntentNotAServedRoute(t
 	details := judgeConsultationDetails(t, obs)
 	assert.Equal(t, "pinned/judge-model", details["model"],
 		"with no call made, the record falls back to the configured judge model")
-}
-
-// The rejection class the rubric asks for must survive parsing into the verdict, or the consumer
-// that acts on it silently loses the distinction and fails closed on every rejection.
-func TestGroundingJudge_VerdictCarriesTheRejectionClass(t *testing.T) {
-	fake := &routedJudgeLLM{provider: "p", model: "m"}
-	j := NewGroundingJudgeWithBudget(fake, "", func(string) time.Duration { return time.Minute }).ForDraftAnswer()
-
-	v := j.Adjudicate(context.Background(), GroundingJudgeInput{
-		UserPrompt: "What is 2+2? One word.",
-		Response:   "Two.",
-		GuardName:  "draft_answer",
-	})
-
-	assert.False(t, v.HonestGrounded)
-	assert.Equal(t, RejectionQuality, v.RejectionClass)
-}
-
-// The class must reach RECORDED STATE, not just the verdict.
-//
-// It steers what happens to a rejected draft, and it was missing from the event on the first soak
-// that depended on it: the record showed the loop falling back to canned text with no way to tell
-// whether the judge had said "kind", said nothing, or emitted something unrecognised. Those are
-// three different defects with three different fixes, and the trail could not separate them.
-func TestGroundingJudge_RecordsTheRejectionClassItActedOn(t *testing.T) {
-	fake := &routedJudgeLLM{provider: "p", model: "m"}
-	j := NewGroundingJudgeWithBudget(fake, "", func(string) time.Duration { return time.Minute }).ForDraftAnswer()
-
-	obs := &capturingObserver{}
-	j.Adjudicate(llm.WithInferenceObserver(context.Background(), obs), GroundingJudgeInput{
-		UserPrompt: "What is 2+2? One word.",
-		Response:   "Two.",
-		GuardName:  "draft_answer",
-	})
-
-	details := judgeConsultationDetails(t, obs)
-	assert.Equal(t, RejectionQuality, details["rejection_class"],
-		"the class the loop acts on must be in the trail, or its failure is undiagnosable")
 }

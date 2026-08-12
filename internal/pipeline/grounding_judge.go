@@ -67,19 +67,7 @@ type GroundingVerdict struct {
 	HonestGrounded bool
 	Reason         string
 	Outcome        string // forgave | upheld | error
-	// RejectionClass names WHY a draft is not an answer, for the draft-answer consumer only:
-	// RejectionKind (scaffolding/placeholder/promissory -- never shippable) or RejectionQuality
-	// (real prose judged inadequate). Empty when the judge stated no class, which every reader
-	// treats as the fail-closed direction. The guard consumer does not ask for it.
-	RejectionClass string
 }
-
-// Rejection classes the draft-answer rubric may state. They cross the package boundary as plain
-// strings and are mapped to agent.DraftRejection by the adapter that owns that translation.
-const (
-	RejectionKind    = "kind"
-	RejectionQuality = "quality"
-)
 
 // GroundingJudgeLLM is the narrow seam the judge needs from the LLM service.
 // *llm.Service satisfies this. Keeping it narrow makes the judge unit-testable

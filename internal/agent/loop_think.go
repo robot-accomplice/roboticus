@@ -288,14 +288,14 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// This also subsumes the empty-content retry that a placeholder list used to own: an empty
 	// draft is not an answer, and it reaches here only when there was no tool evidence to send to
 	// the reflect finalizer above.
-	if stands, rejection := l.answerVerdict(ctx, session, resp.Content); !stands {
+	if !l.answerMayStand(ctx, session, resp.Content) {
 		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "retried_with_tools_live")
-		// Discarded from the CONVERSATION, but a QUALITY rejection is kept in hand for the turn: if
-		// every draft is rejected and the loop terminates with nothing committed and no tool
-		// evidence, this is the only candidate answer that ever existed, and finalizeContent decides
-		// its fate. Scaffolding (a KIND rejection) is not retained, so a placeholder can never
-		// surface this way. Nothing is persisted either way.
-		l.rememberRejectedDraft(resp.Content, rejection)
+		// Discarded from the CONVERSATION, but kept in hand for the turn when the judge was not
+		// independently routed: if every draft is rejected and the loop terminates with nothing
+		// committed and no tool evidence, this is the only candidate answer that ever existed, and a
+		// verdict from the same model that wrote it is not grounds to destroy it. finalizeContent
+		// decides its fate. Nothing is persisted either way.
+		l.rememberRejectedDraft(resp.Content)
 		return ActionNoOp, nil
 	}
 

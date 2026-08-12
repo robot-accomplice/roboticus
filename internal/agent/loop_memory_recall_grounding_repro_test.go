@@ -54,9 +54,9 @@ type capturingJudge struct {
 	conversation string
 }
 
-func (c *capturingJudge) DraftAnswersRequest(_ context.Context, request, draft string, evidence []string, conversation string) (bool, bool, DraftRejection) {
+func (c *capturingJudge) DraftAnswersRequest(_ context.Context, request, draft string, evidence []string, conversation string) (bool, bool) {
 	c.request, c.draft, c.evidence, c.conversation = request, draft, evidence, conversation
-	return false, true, DraftRejectionUnknown
+	return false, true
 }
 
 // DEFECT A: the answer judge is asked to rule on grounding without being given the grounding.

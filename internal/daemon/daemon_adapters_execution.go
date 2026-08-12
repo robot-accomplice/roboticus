@@ -47,15 +47,19 @@ type executorAdapter struct {
 	// draftJudge answers "does this draft answer the request" for the loop. Required: buildPipeline
 	// refuses to boot without it, because an absent judge fails closed on every turn rather than
 	// disabling the check.
-	draftJudge      agent.DraftAnswerJudge
-	embedClient     *llm.EmbeddingClient
-	toolSearchCfg   agenttools.ToolSearchConfig
-	promptConfig    agent.PromptConfig
-	budgetCfg       *core.ContextBudgetConfig
-	cacheCfg        *core.CacheConfig
-	useDigest       bool
-	maxTurnDuration time.Duration
-	maxReactTurns   int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
+	draftJudge agent.DraftAnswerJudge
+	// judgeIndependentlyRouted is true only when agent.grounding_judge_model is PINNED. Unpinned,
+	// the judge takes the router's default -- the same route that produced the draft -- so it marks
+	// its own work and the loop must not let that verdict destroy the turn's only answer.
+	judgeIndependentlyRouted bool
+	embedClient              *llm.EmbeddingClient
+	toolSearchCfg            agenttools.ToolSearchConfig
+	promptConfig             agent.PromptConfig
+	budgetCfg                *core.ContextBudgetConfig
+	cacheCfg                 *core.CacheConfig
+	useDigest                bool
+	maxTurnDuration          time.Duration
+	maxReactTurns            int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
 	// maxTurnContinuations bounds operator-granted extensions past the turn ceiling
 	// (agent.autonomy_max_turn_continuations; 0 = auto).
 	maxTurnContinuations int
@@ -192,6 +196,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
+	loopCfg.JudgeIndependentlyRouted = a.judgeIndependentlyRouted
 	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
 	loopCfg.BrowserActuation = a.browserActuation
 	deps := agent.LoopDeps{

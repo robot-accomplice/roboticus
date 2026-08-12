@@ -171,6 +171,16 @@ type LoopConfig struct {
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
+	// JudgeIndependentlyRouted states whether the answer judge runs on a route of its OWN
+	// (agent.grounding_judge_model is pinned). When it is false the judge takes the router's
+	// default -- the same route that produced the draft -- so the model marks its own work and its
+	// rejection is not an independent check. See rememberRejectedDraft.
+	//
+	// The zero value is the SAFE direction for answer fidelity here: an unstated route is assumed
+	// non-independent, so a rejected draft is retained as a candidate rather than destroyed on an
+	// unverified verdict. It does not weaken any other gate; the draft still only ships when there
+	// is nothing whatever to replace it with.
+	JudgeIndependentlyRouted bool
 	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
 	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
 	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the

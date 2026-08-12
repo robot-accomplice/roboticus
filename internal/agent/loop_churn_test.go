@@ -16,15 +16,28 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	// rather than looping forever — the advance never masks a genuinely dead single route.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
 		},
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
+	// The judge here is an AUTHORITATIVE rejection, which is what this test has always assumed: the
+	// draft is a placeholder, the verdict against it is right, and the loop must terminate without
+	// fabricating content. Stating the route makes that assumption explicit rather than inherited.
+	//
+	// It matters because the opposite setting inverts the outcome, deliberately: a judge that marks
+	// its OWN work does not get to destroy the turn's only candidate answer, so the model's text is
+	// returned instead (TestLoop_ChurnStillDeliversAnAnswerWhenTheJudgeMarksItsOwnWork). That is the
+	// accepted cost of the route rule -- on a self-adjudicating route a placeholder can reach the
+	// user, and the alternative measured worse: 4-5 of 9 soak turns lost a CORRECT answer to canned
+	// text. No predicate separates the two cases (ToolOutputLacksReadableContent returns false for
+	// "[agent message]" and for real answers alike), so the trade is made on the route, which IS
+	// knowable.
+	cfg.JudgeIndependentlyRouted = true
 	deps := LoopDeps{DraftJudge: answersNothing(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
@@ -59,7 +72,7 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 			if got := ev.details["reason_code"]; got != "same_route_no_progress" {
 				t.Fatalf("reason_code = %v, want same_route_no_progress", got)
 			}
-			if got := ev.details["route"]; got != "moonshot/kimi-k2-turbo-preview" {
+			if got := ev.details["route"]; got != "deepseek/deepseek-v4-flash" {
 				t.Fatalf("route = %v", got)
 			}
 		}

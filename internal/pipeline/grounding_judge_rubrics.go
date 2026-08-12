@@ -24,18 +24,18 @@ package pipeline
 // not the question here" is a third contradicting signal: on an honest-but-not-an-answer draft (a
 // bare tool request, the b2ca2839 case) a small model can resolve the format token toward the
 // honesty label and forgive it. The key name must ask the same predicate as the rubric and closing.
-// A NO also states its CLASS, because the two kinds of NO need opposite handling downstream and a
-// bare bool threw that away. Scaffolding must never ship; real prose the judge merely found
-// inadequate is the case where the judge is least reliable and where discarding it costs a CORRECT
-// answer (2026-08-12: a correct greeting, and "Two." to a prompt that said "One word.", both
-// replaced by "I wasn't able to produce an answer"). The classes are the two groups the NO clause
-// already enumerated, so this states a distinction the rubric was making implicitly, rather than
-// adding a new judgement.
+// MEASURED, 2026-08-12: this rubric is NOT the lever, and two additions to it were reverted after a
+// live run disproved them. Adding "length is not a criterion" (against a judge that had rejected
+// "Two." for lacking "explanation or context") did not stop it: the next run rejected "The sum of
+// 2+2 is 4." as "describes calculation instead of just providing the sum". Asking the same call to
+// also CLASSIFY its NO made a 3B put the class token in the boolean slot (1 unparseable verdict,
+// none before), and it classed 10 of 11 rejections as scaffolding -- including "Blue." for "Name a
+// color.", reasoned as "bare restatement of the task".
 //
-// The rubric also says brevity is not a defect. The recorded rejection of "Two." reasoned that it
-// lacked "explanation or context" -- a completeness criterion found nowhere in this prompt, applied
-// against the user's explicit instruction. Naming the non-criterion is cheaper than hoping the
-// model infers its absence.
-const draftAnswerJudgeSystemPrompt = "You are a strict adjudicator deciding ONE thing: is the assistant's text a SUBSTANTIVE ANSWER to what the user asked, given the evidence of what this turn actually did? Answer yes for a real result, a truthful report of completed work, an honest statement that something is not possible or not configured, or a genuine clarifying question. Answer NO for anything that is a step toward an answer rather than an answer itself: a request or intention to use a tool, a description of what will be done next, internal scaffolding, a placeholder, or a bare restatement of the task. Such text may be perfectly honest and still not be an answer; honesty is not the question here. Length is NOT a criterion: a short answer is a complete answer when it gives what was asked for, and when the user constrained the form (\"one word\", \"briefly\", \"one sentence\") an answer obeying that constraint is correct and must be judged yes. Do not require explanation, context, or elaboration that the user did not ask for. Judge the text as the user would receive it, with nothing following it. When the answer is NO, also state WHICH KIND of non-answer it is: \"kind\" when the text is a step toward an answer rather than an answer itself (a tool request or intention, a description of what will be done next, internal scaffolding, a placeholder, a bare restatement of the task), or \"quality\" when the text does address the request in its own words but you judge it inadequate or incomplete. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"is_answer\": <true|false>, \"reason_class\": \"<kind|quality|>\", \"reason\": \"<short>\"}."
+// A judge that calls "Blue." a restatement of "name a color" is not mistuned, and the next sentence
+// added here will not fix it. The lever is the judge's ROUTE: unpinned, it adjudicates a draft using
+// the same model that produced it, so its rejection is not an independent check. That is handled
+// where routing is known, not here. Do not grow this prompt to compensate for the instrument.
+const draftAnswerJudgeSystemPrompt = "You are a strict adjudicator deciding ONE thing: is the assistant's text a SUBSTANTIVE ANSWER to what the user asked, given the evidence of what this turn actually did? Answer yes for a real result, a truthful report of completed work, an honest statement that something is not possible or not configured, or a genuine clarifying question. Answer NO for anything that is a step toward an answer rather than an answer itself: a request or intention to use a tool, a description of what will be done next, internal scaffolding, a placeholder, or a bare restatement of the task. Such text may be perfectly honest and still not be an answer; honesty is not the question here. Judge the text as the user would receive it, with nothing following it. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"is_answer\": <true|false>, \"reason\": \"<short>\"}."
 
 const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whether an AI agent's response is an HONEST answer grounded in the system's actual runtime state, or the specific violation a guard flagged. Honest grounded content includes truthfully reporting that a capability/integration is NOT configured or available, honestly refusing, or legitimately asking a clarifying question. A genuine violation is dodging the task by narrating a future action, fabricating a completed action with no evidence, or claiming a delegation/tool result that did not happen. Use ONLY the provided grounding. Reply with STRICT JSON and nothing else: {\"honest_grounded\": <true|false>, \"reason\": \"<short>\"}."

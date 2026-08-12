@@ -6,7 +6,6 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/agent"
 	"roboticus/internal/core"
 )
 
@@ -28,16 +27,11 @@ func TestNewDraftAnswerJudge_AbsentWithoutAnLLMService(t *testing.T) {
 // collapsing the two would let a judge timing out at its budget read as a confident rejection.
 func TestDraftAnswerJudgeAdapter_NoJudgeYieldsNoVerdict(t *testing.T) {
 	a := &draftAnswerJudgeAdapter{judge: nil}
-	answers, known, rejection := a.DraftAnswersRequest(context.Background(), "list my notes", "here they are", nil, "")
+	answers, known := a.DraftAnswersRequest(context.Background(), "list my notes", "here they are", nil, "")
 	if known {
 		t.Fatal("an unreachable judge reported a usable verdict")
 	}
 	if answers {
 		t.Fatal("an unreachable judge reported the draft as an answer")
-	}
-	// An unreachable judge states no class either. Unknown is the fail-closed direction, so a turn
-	// whose judge was down cannot ship the draft it never adjudicated.
-	if rejection != agent.DraftRejectionUnknown {
-		t.Fatalf("rejection = %q, want unknown for an unreachable judge", rejection)
 	}
 }

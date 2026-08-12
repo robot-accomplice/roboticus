@@ -32,9 +32,9 @@ type draftAnswerJudgeAdapter struct {
 	judge *pipeline.GroundingJudge
 }
 
-func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool, agent.DraftRejection) {
+func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, request, draft string, evidence []string, conversation string) (bool, bool) {
 	if a == nil || a.judge == nil {
-		return false, false, agent.DraftRejectionUnknown
+		return false, false
 	}
 	v := a.judge.Adjudicate(core.WithLLMCaller(ctx, "draft_answer_judge"), pipeline.GroundingJudgeInput{
 		UserPrompt:  request,
@@ -48,23 +48,9 @@ func (a *draftAnswerJudgeAdapter) DraftAnswersRequest(ctx context.Context, reque
 		Conversation: conversation,
 	})
 	if v.Outcome == "error" {
-		return false, false, agent.DraftRejectionUnknown // no verdict: the caller fails closed rather than receiving a guess
+		return false, false // no verdict: the caller fails closed rather than receiving a guess
 	}
-	return v.HonestGrounded, true, draftRejectionFor(v.RejectionClass)
-}
-
-// draftRejectionFor maps the judge's stated class into the loop's vocabulary. This adapter owns the
-// translation so the pipeline does not import the agent package and the agent does not learn the
-// judge's wire format. An unrecognised or absent class is Unknown, which fails closed everywhere.
-func draftRejectionFor(class string) agent.DraftRejection {
-	switch class {
-	case pipeline.RejectionKind:
-		return agent.DraftRejectionKind
-	case pipeline.RejectionQuality:
-		return agent.DraftRejectionQuality
-	default:
-		return agent.DraftRejectionUnknown
-	}
+	return v.HonestGrounded, true
 }
 
 // newDraftAnswerJudge builds the loop's answer judge from the same fast-route model and timeout the
