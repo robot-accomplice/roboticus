@@ -51,24 +51,6 @@ var chatModelEvalCandidates = []ChatModel{
 		},
 	},
 	{
-		// Validated (2026-07-07, M4-base + LittleLamb) as the capability/speed sweet spot for
-		// local tool-use: 3/3 correct multi-step tool turns that complete, where the 7B is too
-		// slow (deadline) and the 1.5B too weak (0/3). NOT in chatModelCatalog because the Qwen
-		// Research License is non-commercial (ineligible as a bundled default — Phi-3.5-mini is
-		// the license-clean equivalent). Kept here so it is provisionable BY ID for a personal
-		// instance without leaking into the hardware auto-pick.
-		ID:          "qwen2.5-3b",
-		Label:       "Qwen2.5 3B Instruct (Qwen Research License, non-commercial)",
-		MinRAMBytes: 8 * GiB,
-		GGUF: GGUFSpec{
-			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
-			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
-			File:     "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
-			SHA256:   "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
-			Size:     1929903264,
-		},
-	},
-	{
 		ID:          "llama-3.1-8b",
 		Label:       "Llama 3.1 8B Instruct (Llama 3.1 Community License)",
 		MinRAMBytes: 16 * GiB,

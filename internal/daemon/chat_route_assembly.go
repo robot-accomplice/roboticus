@@ -47,7 +47,7 @@ func assembleChatProviders(cfg *core.Config, reachable func() bool) ([]llm.Provi
 		return providers, fallbacks
 	}
 	providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-	// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
+	// Name the last-resort route by the real floor model (core.BundledChatFloorGGUFFile),
 	// not an opaque placeholder, so /status and /model report the actual model (#28).
 	fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
 	return providers, fallbacks

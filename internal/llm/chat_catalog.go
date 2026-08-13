@@ -72,19 +72,37 @@ type ChatModel struct {
 // relies on that ordering.
 var chatModelCatalog = []ChatModel{
 	{
-		ID:          "qwen2.5-1.5b",
-		Label:       "Qwen2.5 1.5B Instruct (Apache-2.0)",
+		// THE FLOOR IS A 3B, and 3B is the absolute floor for every activity on this hardware and
+		// likely any other (operator, 2026-08-13). The 1.5B held this slot and was measured unfit
+		// in five independent places recorded in this repo: 0/3 on multi-step tool turns (the
+		// evaluation directly below this catalog's sibling list), 23 of 23 broken verdict contracts
+		// as an answer judge (grounding_judge_verdict.go), "roboricus" when asked its own name
+		// (chat_sidecar.go), and as a self-judging primary it rejects correct answers incoherently
+		// and churns the loop (testdata/soak/baseline-local-chat-host.toml).
+		//
+		// That mattered because the floor is not a theoretical entry. It is what the provisioner
+		// installs as the bootstrap, what SelectChatModel falls back to (the floor always "fits"),
+		// and what config repair HEALS a stale bundled pin onto via BundledChatCanonicalPrimary --
+		// so a real install could be actively moved onto a model measured 0/3.
+		//
+		// The 3B was already validated (2026-07-07, M4-base + LittleLamb) as the capability/speed
+		// sweet spot for local tool-use at 3/3, and was kept out of this catalog ONLY because its
+		// licence is non-commercial. Model licence is irrelevant to model choice here by standing
+		// operator direction, and Release Truth already records that same argument as VOID where it
+		// appeared in a blocker. So the exclusion never had a live rationale.
+		ID:          "qwen2.5-3b",
+		Label:       "Qwen2.5 3B Instruct",
 		MinRAMBytes: 4 * GiB,
 		GGUF: GGUFSpec{
-			Repo:     "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
-			Revision: "9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
+			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
+			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
 			// The floor's filename is declared in core, not here: core cannot import llm, and
 			// config repair heals stale bundled routing pins onto a route naming THIS file. One
-			// declaration means swapping the packaged floor cannot leave config repair healing
-			// installs onto a GGUF that no longer ships.
+			// declaration means changing the floor cannot leave config repair healing installs
+			// onto a GGUF the catalog no longer references.
 			File:   core.BundledChatFloorGGUFFile,
-			SHA256: "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
-			Size:   986048768,
+			SHA256: "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+			Size:   1929903264,
 		},
 	},
 	{

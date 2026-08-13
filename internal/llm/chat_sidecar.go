@@ -152,8 +152,8 @@ func SidecarChatProvider(port int) *Provider {
 		Format:   FormatOpenAI,
 		ChatPath: sidecarChatCompletionsPath,
 		IsLocal:  true,
-		// The bundled floor model is small (e.g. Qwen2.5-1.5B) and cannot reliably
-		// honor tool_choice=required: it returns prose instead of a forced tool call,
+		// A small local model cannot reliably honor tool_choice=required: it returns
+		// prose instead of a forced tool call,
 		// which the framework otherwise treats as a provider failure (500, dropped
 		// turn). Like Ollama-format local models, it rejects required tool choice so
 		// the framework degrades to auto rather than failing the turn.

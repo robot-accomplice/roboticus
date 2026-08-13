@@ -35,7 +35,7 @@ const BundledChatRoutePrefix = BundledRuntimeName + "/"
 // the filename a second time in core and claimed a drift test held the two equal; the claimed test
 // compared llm against itself, so the copy was unguarded and swapping the floor would have healed
 // installs onto a route naming a GGUF that no longer ships.
-const BundledChatFloorGGUFFile = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+const BundledChatFloorGGUFFile = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
 
 // BundledChatCanonicalPrimary is the canonical bundled chat route: the bundled provider naming the
 // packaged floor's REAL filename, never an opaque placeholder. config_repair heals a retired

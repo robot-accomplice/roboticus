@@ -63,7 +63,7 @@ func TestCatalogInstall_RequiresRepo(t *testing.T) {
 }
 
 func TestCatalogInstall_NeedsStore(t *testing.T) {
-	cmd := ControlCommand{Command: controlCatalogInstall, Patch: map[string]any{"repo": "bartowski/Qwen2.5-1.5B-Instruct-GGUF", "request_id": "c3"}}
+	cmd := ControlCommand{Command: controlCatalogInstall, Patch: map[string]any{"repo": "bartowski/Qwen2.5-3B-Instruct-GGUF", "request_id": "c3"}}
 	msg := handleCatalogInstallControl(context.Background(), WSHandlerDeps{}, cmd)
 	if msg.Type != "models.catalog.install.error" {
 		t.Fatalf("nil store should fail closed, got type %q", msg.Type)
