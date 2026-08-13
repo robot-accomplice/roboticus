@@ -315,6 +315,22 @@ func (l *Loop) rememberRejectedDraft(draft string) {
 	l.mu.Unlock()
 }
 
+// selfAdjudicatedRetryUsed reports whether this turn has already spent its one recovery pass on a
+// self-adjudicating judge's rejection, marking it spent on the first call.
+//
+// One pass, because the two outcomes are asymmetric and both are measured. A first retry genuinely
+// recovers: when the draft really is scaffolding, the second pass returns a real answer. Further
+// retries are the same model re-judging its own re-worded output, and on the 2026-08-13 release soak
+// that produced 61 forced retries, 38 same_route_no_progress terminations across 76 turns, and a
+// judge consuming 26% of all model time -- with the answer no better for it.
+func (l *Loop) selfAdjudicatedRetryUsed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	used := l.selfAdjudicatedRetries > 0
+	l.selfAdjudicatedRetries++
+	return used
+}
+
 // lastRejectedDraft returns this turn's last retained rejected draft, or "" when none was retained.
 func (l *Loop) lastRejectedDraft() string {
 	l.mu.Lock()

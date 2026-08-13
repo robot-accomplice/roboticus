@@ -3,134 +3,13 @@ package agent
 
 import (
 	"context"
-	"os"
+	"strings"
+
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
-
-// promptFullTextEnvVar gates the OPTIONAL full-text capture of the assembled
-// system prompt in the per-turn diagnostic trail. Off by default: the section
-// inventory + length + hash settle duplication/bloat/drift questions from
-// recorded state without persisting the full prompt every turn (diagnostic-store
-// bloat) or its per-turn [BOUNDARY:<hex>] nonces. When set to "1", the
-// boundary-STRIPPED full text is attached so a deeper RCA can read the exact
-// assembled prompt; the strip guarantees no nonce reaches diagnostics.
-const promptFullTextEnvVar = "ROBOTICUS_DIAG_PROMPT_FULLTEXT"
-
-// recordPromptInventory captures the assembled, model-facing system prompt as a
-// bounded RCA artifact (ordered section inventory with per-section occurrence
-// counts + char lengths, total length, SHA-256 content hash) into the per-turn
-// diagnostic trail, exactly once per turn. Rule 14: this is what lets a
-// prompt-assembly claim — "## Tool Use is duplicated", section drift, bloat — be
-// settled from RECORDED STATE instead of source-archaeology. The system prompt
-// is stable across a turn's ReAct iterations, so the one-shot guard avoids
-// re-recording an identical inventory on every think pass.
-func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
-	if req == nil {
-		return
-	}
-	obs := llm.InferenceObserverFromContext(ctx)
-	if obs == nil {
-		return
-	}
-
-	// The resolved window and the budget derived from it, recorded ONCE per turn.
-	//
-	// Nothing recorded these, and their absence cost two wrong diagnoses in one session: the only
-	// trace of the budget was the "context budget exhausted" warning, which fires ONLY when the
-	// budget is blown. So a correct budget looked identical to no budget at all, and the window had
-	// to be back-solved from the warning's other fields. A number the system routinely gets wrong
-	// must be observable when it is RIGHT, not merely when it fails.
-	if obs != nil {
-		obs.RecordEvent("context_budget_resolved", "info",
-			"context window resolved and input budget derived",
-			"Recorded the model context window this turn was budgeted against and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
-			map[string]any{
-				"model_context_window": l.modelContextWindow(),
-				"input_budget":         l.context.InputBudget(),
-			})
-	}
-
-	// Stable prefix: byte-stable within a session, so record its inventory once.
-	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {
-		l.mu.Lock()
-		already := l.promptInventoryRecorded
-		l.promptInventoryRecorded = true
-		l.mu.Unlock()
-		if !already {
-			l.emitPromptBand(obs, "system_prompt_assembled",
-				"captured the assembled system-prompt section inventory + content hash",
-				"Recorded the model-facing STABLE system-prompt prefix's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
-				systemPrompt)
-		}
-	}
-
-	// Dynamic grounding tail (## Active Skill Guidance, proof obligations, capability snapshot, runtime
-	// metadata) is injected as its OWN system message AFTER the tool catalog and VARIES per turn. A
-	// one-shot guard would capture only the first turn's tail and miss the very section an RCA needs to
-	// confirm from recorded state whether the matched skill body actually reached the model on a given
-	// turn. So re-record it whenever its content hash changes.
-	if tail, ok := assembledDynamicTail(req.Messages); ok {
-		inv := BuildPromptInventory(tail)
-		l.mu.Lock()
-		changed := inv.SHA256 != l.dynamicTailHash
-		l.dynamicTailHash = inv.SHA256
-		l.mu.Unlock()
-		if changed {
-			l.emitPromptBand(obs, "dynamic_grounding_assembled",
-				"captured the assembled dynamic grounding-tail inventory + content hash",
-				"Recorded the per-turn DYNAMIC system tail (skill guidance, proof obligations, capability snapshot, runtime metadata) section list, total size, and a content fingerprint so an RCA can confirm from recorded state whether the matched skill body reached the model this turn.",
-				tail)
-		}
-	}
-}
-
-// emitPromptBand records one model-facing prompt band (the stable prefix or the dynamic grounding tail)
-// as a diagnostics event: its section inventory, total size, and content hash, plus the sanitized full
-// text when the ROBOTICUS_DIAG_PROMPT_FULLTEXT gate is set. Dedup is the CALLER's concern (the stable
-// prefix records once; the dynamic tail records whenever its hash changes), so this helper only builds
-// and emits.
-func (l *Loop) emitPromptBand(obs llm.InferenceObserver, event, summary, detail, text string) {
-	details := PromptInventoryDetails(BuildPromptInventory(text))
-	if os.Getenv(promptFullTextEnvVar) == "1" {
-		// Boundary-stripped so the captured text never carries the per-turn
-		// [BOUNDARY:<hex>] nonces into the diagnostics store.
-		details["full_text"] = StripBoundaryMarkers(text)
-	}
-	obs.RecordEvent(event, "ok", summary, detail, details)
-}
-
-// assembledSystemPrompt returns the model-facing system prompt from the request
-// messages. The prompt is identified by ContextKind == llm.ContextKindSystem,
-// not bare role "system" — memory, memory-index, ambient notes, and tool
-// catalogs also ride as role "system" messages, so role alone would capture the
-// wrong (or concatenated) text. The base system prompt is injected first
-// (context.go injectPreamble), so the first ContextKindSystem message is it.
-func assembledSystemPrompt(messages []llm.Message) (string, bool) {
-	for _, m := range messages {
-		if m.ContextKind == llm.ContextKindSystem {
-			return m.Content, true
-		}
-	}
-	return "", false
-}
-
-// assembledDynamicTail returns the model-facing DYNAMIC grounding tail: the separate system message
-// (ContextKind == llm.ContextKindDynamicGrounding) the daemon injects AFTER the tool catalog so the
-// stable prefix stays byte-stable for the KV cache. It carries the per-turn "## Active Skill Guidance"
-// (matched instruction-skill body), proof obligations, capability snapshot, and runtime metadata, none
-// of which the stable-prefix capture sees.
-func assembledDynamicTail(messages []llm.Message) (string, bool) {
-	for _, m := range messages {
-		if m.ContextKind == llm.ContextKindDynamicGrounding {
-			return m.Content, true
-		}
-	}
-	return "", false
-}
 
 func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	l.mu.Lock()
@@ -289,12 +168,39 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// draft is not an answer, and it reaches here only when there was no tool evidence to send to
 	// the reflect finalizer above.
 	if !l.answerMayStand(ctx, session, resp.Content) {
+		// A SELF-ADJUDICATING judge's rejection does not drive the retry either. The same rule
+		// already governs destruction at the terminal path -- a verdict from the model that wrote
+		// the draft is not independent, so it does not get to throw the answer away -- and
+		// re-running that same model on its own say-so is that error spending TIME instead of
+		// answers. It is re-work with no new information: the retry exists so a better-informed
+		// pass can do the work, and nothing here is better informed.
+		//
+		// MEASURED (2026-08-13 release soak, baseline-primary, 76 turns): the judge upheld 152 of
+		// 191 verdicts (80% rejected), 61 rejections forced a retry with tools live, 38 of 39 loop
+		// terminations were same_route_no_progress, and the judge alone took 3853s of 14829s of
+		// model time. Half the turns churned to termination instead of answering. Rescuing the
+		// draft at the terminal path (rememberRejectedDraft) saved the ANSWER; the loop still paid
+		// every retry to reach it, and that cost was the longest stage in the suite.
+		//
+		// The draft still stands as the turn's answer rather than being committed here, so the
+		// rejection is not simply ignored: finalizeContent applies its existing policy, which keeps
+		// readable tool evidence ahead of it and reports the honest limitation when nothing can
+		// replace it.
+		// ONE retry, not none. The retry is not pure waste: when the first draft really is
+		// scaffolding, the second pass produces a real answer, and that recovery is pinned by
+		// TestLoop_RetriesDraftTheJudgeRejectsAsAnswer and the turn-budget test. What the measured
+		// data condemns is the SECOND and later retries, where the same model re-judges its own
+		// re-worded output and the loop churns to same_route_no_progress. So a self-adjudicating
+		// judge gets exactly one recovery pass, then stands down.
+		if !l.config.JudgeIndependentlyRouted && l.selfAdjudicatedRetryUsed() {
+			l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "self_adjudicated_retry_exhausted")
+			l.rememberRejectedDraft(resp.Content)
+			return ActionFinish, nil
+		}
 		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "retried_with_tools_live")
-		// Discarded from the CONVERSATION, but kept in hand for the turn when the judge was not
-		// independently routed: if every draft is rejected and the loop terminates with nothing
-		// committed and no tool evidence, this is the only candidate answer that ever existed, and a
-		// verdict from the same model that wrote it is not grounds to destroy it. finalizeContent
-		// decides its fate. Nothing is persisted either way.
+		// An INDEPENDENT judge keeps its retry authority: the verdict is a real second opinion, so
+		// the loop re-runs with tools live and tries to do better. Nothing is persisted, so a
+		// rejected draft cannot be read back as the turn's answer by a later terminal path.
 		l.rememberRejectedDraft(resp.Content)
 		return ActionNoOp, nil
 	}

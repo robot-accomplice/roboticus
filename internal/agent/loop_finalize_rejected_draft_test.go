@@ -221,3 +221,101 @@ func TestRememberRejectedDraft_KeepsTheLatestCandidate(t *testing.T) {
 		t.Fatalf("lastRejectedDraft = %q, want the most recent attempt", got)
 	}
 }
+
+// countingRejectJudge rejects every draft and counts how often it was asked.
+type countingRejectJudge struct{ calls int }
+
+func (c *countingRejectJudge) DraftAnswersRequest(_ context.Context, _, _ string, _ []string, _ string) (bool, bool) {
+	c.calls++
+	return false, true
+}
+
+// A SELF-ADJUDICATING judge's rejection must not drive the retry loop either.
+//
+// The same rule already governs destruction: a verdict from the model that wrote the draft is not
+// independent, so it does not get to throw the answer away. Re-running that model on its own say-so
+// is the same error spending time instead of answers -- it is re-work with no new information.
+//
+// MEASURED on the 2026-08-13 release soak (baseline-primary, 76 turns, live state.db): the judge
+// upheld 152 of 191 verdicts (80% rejected), 61 rejections forced a retry with tools live, 38 of 39
+// loop terminations were same_route_no_progress, and the judge alone consumed 3853s of 14829s of
+// model time (26%). Half the turns churned to termination rather than answering. The draft-rescue
+// fix meant the ANSWER survived; the loop still paid every retry to get there, and that cost is
+// what made the stage the longest in the suite.
+func TestThink_SelfAdjudicatedRejectionDoesNotChurnTheLoop(t *testing.T) {
+	judge := &countingRejectJudge{}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+		},
+	}
+	cfg := DefaultLoopConfig()
+	// JudgeIndependentlyRouted false: the judge marks its own work, as it does unpinned.
+	loop := NewLoop(cfg, LoopDeps{
+		DraftJudge: judge,
+		LLM:        mock,
+		Tools:      NewToolRegistry(),
+		Context:    NewContextBuilder(DefaultContextConfig()),
+	})
+	session := NewSession("sess-selfjudge-nochurn", "agent-1", "TestBot")
+	session.AddUserMessage("Name a color.")
+
+	result, err := loop.Run(llm.WithInferenceObserver(context.Background(), &recordingObserver{}), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != "Blue." {
+		t.Fatalf("Run = %q, want the model's answer", result)
+	}
+	// ONE recovery pass, then stand down. The bound is what matters, not an exact count: the loop
+	// must not keep re-running the model against its own repeated verdict until the churn detector
+	// kills the turn.
+	if mock.callIdx > 3 {
+		t.Fatalf("model generated %d times on a self-adjudicated rejection; the retry is bounded to one recovery pass", mock.callIdx)
+	}
+	// And it must FINISH rather than churn out. same_route_no_progress was 38 of 39 terminations
+	// across 76 turns on the measured run; that is the outcome this bound removes.
+	if strings.Contains(loop.DoneReason(), "churn") {
+		t.Fatalf("turn churn-terminated instead of finishing: %q", loop.DoneReason())
+	}
+	// The judge is asked once for one draft (memoized), not once per retry.
+	if judge.calls > 1 {
+		t.Fatalf("judge consulted %d times for one draft; it took 26%% of model time on the measured run", judge.calls)
+	}
+}
+
+// An INDEPENDENTLY ROUTED judge keeps its retry authority: its rejection is a real second opinion,
+// so the loop should still re-run with tools live and try to do better.
+func TestThink_IndependentRejectionStillDrivesTheRetry(t *testing.T) {
+	judge := &countingRejectJudge{}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+			{Model: "m", Provider: "p", Content: "Blue."},
+		},
+	}
+	cfg := DefaultLoopConfig()
+	cfg.JudgeIndependentlyRouted = true
+	loop := NewLoop(cfg, LoopDeps{
+		DraftJudge: judge,
+		LLM:        mock,
+		Tools:      NewToolRegistry(),
+		Context:    NewContextBuilder(DefaultContextConfig()),
+	})
+	session := NewSession("sess-independent-retry", "agent-1", "TestBot")
+	session.AddUserMessage("Name a color.")
+
+	if _, err := loop.Run(llm.WithInferenceObserver(context.Background(), &recordingObserver{}), session); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mock.callIdx < 2 {
+		t.Fatalf("model generated %d times; an independent rejection must still drive the retry", mock.callIdx)
+	}
+}
