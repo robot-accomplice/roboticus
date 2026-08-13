@@ -57,7 +57,31 @@ path = "~/.roboticus-soak/state.db"
 # route still override this (SOAK_LOCAL_MODEL / per-runner pin). What changed is that the default
 # names something this project owns, and its absence is now a fast, specific failure rather than
 # a phantom one.
-primary = "bundled-llama.cpp/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf"
+#
+# WHY A 3B AND NOT THE LARGEST CATALOG MODEL (2026-08-13, operator decision).
+# The only question a soak has to answer is whether the FRAMEWORK is properly stressed, and the
+# correction machinery -- judge, guards, verifier, churn detection, answer-fidelity -- only runs when
+# there is something to correct. A large model returns clean answers and leaves all of it idle, so
+# pinning the biggest model bought wall-clock instead of coverage: the 30B ran 6.5h of an ~8h suite
+# and surfaced none of the 2026-08-12 local-primary defects, every one of which reproduced on this
+# 3B in ~7 minutes (judge destroying correct answers, churn to no-answer, forced-obligation
+# deadlock).
+#
+# It is also the rule: gating on a large model's answer quality gates a MODEL property, and model
+# capability is never gate criteria -- gate what we control.
+#
+# THE BAND HAS A FLOOR TOO. Weaker is not simply better. The 1.5B is below the band and the
+# local-chat-host runner refuses it outright: as a self-judging primary it rejects correct answers
+# incoherently, so EVERY turn fails and preservation becomes indistinguishable from destruction. The
+# fixture wants the weakest model that still reliably produces correct answers, because the test is
+# whether the framework KEEPS them. The 3B is in that band by measurement: it produced correct
+# answers ("Blue.", "The answer is two.") that the framework then destroyed, which is exactly what
+# made the defect attributable.
+#
+# Nothing here is a claim about what anyone runs. This project ships NO weights -- a catalog, digest
+# pins and a provisioner -- and both config and model selection are mutable. This is a test fixture
+# chosen to stress the framework, nothing more.
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
 fallbacks = []
 
 [models.local_chat_host]
@@ -69,11 +93,11 @@ enable = true
 [models.local_chat_host.gguf]
 # Pinned by digest so every seed run serves the SAME weights. Without a pin the host falls back
 # to a packaged floor model and reports success while serving something else entirely.
-repo = "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF"
-revision = "eea7b2be5805a5f151f8847ede8e5f9a9284bf77"
-file = "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf"
-sha256 = "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0"
-size = 18556686752
+repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
+revision = "f302c64a2269a69fb27b2f9473b362f5bb8e78d8"
+file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+sha256 = "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94"
+size = 1929903264
 
 [models.routing]
 mode = "primary"

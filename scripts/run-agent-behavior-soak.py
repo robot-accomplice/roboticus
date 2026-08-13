@@ -358,9 +358,11 @@ SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
 # SOAK_BASELINE=live restores the old behaviour for a run that deliberately wants to reproduce
 # the operator's live instance (diagnosing a fault that only appears there).
 SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
-# The canonical seed baseline. SOAK_BASELINE_SEED can point an EXPERIMENT at a variant (e.g. the 3B
-# prod ships, rather than the 8B this file pins) without editing the file the release gate measures --
-# editing that file to run an experiment is the hazard this override exists to remove.
+# The canonical seed baseline. SOAK_BASELINE_SEED can point an EXPERIMENT at a variant (e.g. a
+# larger model, to answer a question about model capability) without editing the file the release
+# gate measures -- editing that file to run an experiment is the hazard this override exists to
+# remove. Changing the gate's OWN pin is a deliberate, reviewed edit to baseline.toml, which is what
+# happened on 2026-08-13 when it moved from the 30B to a 3B: see the rationale recorded there.
 #
 # It is deliberately NOT set by the suite: test_soak_baseline_primary_gate.py asserts that, so the
 # hard #326 gate always measures the canonical baseline and an override cannot silently retarget it.
