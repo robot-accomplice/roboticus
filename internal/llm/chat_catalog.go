@@ -78,7 +78,7 @@ var chatModelCatalog = []ChatModel{
 		// evaluation directly below this catalog's sibling list), 23 of 23 broken verdict contracts
 		// as an answer judge (grounding_judge_verdict.go), "roboricus" when asked its own name
 		// (chat_sidecar.go), and as a self-judging primary it rejects correct answers incoherently
-		// and churns the loop (testdata/soak/baseline-local-chat-host.toml).
+		// and churns the loop (recorded in testdata/soak/baseline.toml).
 		//
 		// That mattered because the floor is not a theoretical entry. It is what the provisioner
 		// installs as the bootstrap, what SelectChatModel falls back to (the floor always "fits"),

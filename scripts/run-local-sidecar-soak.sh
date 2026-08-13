@@ -72,13 +72,11 @@ fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
 # The model under test comes from a baseline TOML, NOT a literal in this script -- a
 # literal is exactly how the 1.5B floor stayed the model under test. The whole GGUF spec
 # (repo/revision/file/sha256/size) is sourced so the download pin stays consistent with
-# the file. The default is the stack-soak baseline, which pins a 3B -- fast enough that the
-# burst is not throttled by inference speed. NOTE (2026-08-13): baseline.toml now pins the SAME
-# 3B, having moved off the 30B, so these two baselines currently name identical weights and the
-# separate file is redundant on that axis; it is kept because it is the one this stage reads and
-# collapsing them is a change worth making deliberately, not as a side effect of a repin.
+# the file. There is ONE soak baseline: this stage had its own only because baseline.toml pinned the
+# 30B, and once both named the same 3B the second file was redundant -- which is how two "canonical"
+# baselines drift apart. Collapsed 2026-08-13.
 # Override for a different REAL baseline; never to smuggle an unfit model back in (guard below).
-BASELINE="${SOAK_LOCAL_BASELINE:-$REPO_ROOT/testdata/soak/baseline-local-chat-host.toml}"
+BASELINE="${SOAK_LOCAL_BASELINE:-$REPO_ROOT/testdata/soak/baseline.toml}"
 [ -f "$BASELINE" ] || fail "baseline config not found at $BASELINE (set SOAK_LOCAL_BASELINE)"
 # The extractor is written to a temp file rather than a here-doc INSIDE $(...): bash scans a
 # command-substitution body for quotes and parens, and Python quote/paren literals desync that

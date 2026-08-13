@@ -78,9 +78,21 @@ path = "~/.roboticus-soak/state.db"
 # answers ("Blue.", "The answer is two.") that the framework then destroyed, which is exactly what
 # made the defect attributable.
 #
-# Nothing here is a claim about what anyone runs. This project ships NO weights -- a catalog, digest
-# pins and a provisioner -- and both config and model selection are mutable. This is a test fixture
-# chosen to stress the framework, nothing more.
+# A SECOND REASON, from the local-chat-host stage that used to keep its own baseline file for it:
+# that stage applies CONCURRENT BURST pressure, and a large model on a single Metal slot serializes
+# the burst past any client timeout -- failing the stage on model speed rather than on stack
+# integrity, which is not what it exists to measure. A 3B is fast enough that latency does not
+# throttle the pressure being applied.
+#
+# THIS FILE IS NOW THE ONLY SOAK BASELINE. baseline-local-chat-host.toml existed solely because this
+# file pinned the 30B; once both named the same weights it was redundant, and a redundant fixture is
+# how two "canonical" baselines drift apart. run-local-sidecar-soak.sh reads only
+# [models.local_chat_host.gguf] from here and writes its own isolated instance config around it, so
+# the extra keys below are inert for that stage.
+#
+# Nothing here is a claim about what anyone runs. This project distributes NO weights -- a catalog,
+# digest pins and a provisioner -- and both config and model selection are mutable. This is a test
+# fixture chosen to stress the framework, nothing more.
 primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
 fallbacks = []
 
