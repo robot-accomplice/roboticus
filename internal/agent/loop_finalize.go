@@ -71,6 +71,26 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 			return synth
 		}
 		if toolResultCount(session) > 0 {
+			// Reaching here means synthesis produced NOTHING USABLE: the branch above already
+			// declined, and it ships whenever there is readable evidence. So this turn is in the
+			// same state as one that ran no tools at all -- there is nothing to replace the draft
+			// with -- and a retained candidate outranks canned text for the same reason it does
+			// below.
+			//
+			// The count was a PROXY for "something exists to replace the draft with", and it was
+			// wrong: on the 2026-08-12 release soak, burst-1 answered "What is 2+2? One word." with
+			// "The answer is two.", the self-adjudicating judge rejected it, ONE unreadable tool
+			// result was enough to take this branch, and the operator received "I reached the
+			// sources but couldn't extract readable content from them" -- a notice that is not just
+			// a non-answer but FALSE about the turn, which did no sourcing at all. That single turn
+			// failed the release gate.
+			//
+			// The fabrication guard is unaffected: it lives in the branch above, where readable
+			// evidence wins outright (turn 054fe3b7 had sixteen readable tool results).
+			if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, "shipped_unsupported_no_evidence")
+				return draft
+			}
 			if unsupported {
 				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_honest_limitation")
 			}

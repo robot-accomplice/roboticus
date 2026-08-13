@@ -77,12 +77,15 @@ func TestFinalizeContent_StillWithholdsPriorTurnContentWhenNoDraftExists(t *test
 	}
 }
 
-// A turn that DID run tools keeps the honest limitation rather than shipping a rejected draft. This
-// is the 054fe3b7 class: a draft describing work it did not do, behind real tool activity. The
-// tool-evidence axis is what bounds this rule, and it is unchanged by the route.
-func TestFinalizeContent_RejectedDraftDoesNotShipWhenToolEvidenceExists(t *testing.T) {
+// THE FABRICATION GUARD, at its real boundary: READABLE tool evidence.
+//
+// This is the 054fe3b7 class -- a draft describing work it did not do, behind real tool activity.
+// The turn had SIXTEEN successful tool calls whose output was readable prose, and the protection is
+// that finalizeContent synthesizes from that evidence and ships the synthesis, so the draft never
+// gets the chance. That branch runs FIRST and is untouched by the rules below.
+func TestFinalizeContent_RejectedDraftDoesNotShipBehindReadableToolEvidence(t *testing.T) {
 	s := sessionWithRejectedTurn()
-	s.AddToolResult("call-0", "browser_read_page", "   ", false)
+	s.AddToolResult("call-0", "browser_read_page", "Jordan Blake Kessler, Chief Technology Officer, Springfield.", false)
 
 	l := &Loop{}
 	l.rememberRejectedDraft("I have read the page and submitted the form, confirmation A-4471.")
@@ -90,7 +93,55 @@ func TestFinalizeContent_RejectedDraftDoesNotShipWhenToolEvidenceExists(t *testi
 	got := l.finalizeContent(context.Background(), s)
 
 	if strings.Contains(got, "A-4471") {
-		t.Fatalf("a rejected draft shipped behind tool evidence; that is the fabrication class: %q", got)
+		t.Fatalf("a rejected draft shipped in place of readable evidence; that is the fabrication class: %q", got)
+	}
+	if !strings.Contains(got, "Chief Technology Officer") {
+		t.Fatalf("the readable tool evidence must be what ships, got %q", got)
+	}
+}
+
+// Tool evidence that yields NOTHING USABLE is not a reason to destroy the turn's only answer.
+//
+// WHY (recorded, release soak suite 2026-08-12, burst-1 of the local-chat-host stage). The prompt was
+// "What is 2+2? One word." The model drafted "The answer is two." -- correct -- the self-adjudicating
+// judge rejected it, and because ONE tool result existed the turn shipped
+// unsynthesizableEvidenceFallback instead: "I reached the sources but couldn't extract readable
+// content from them". That notice is not merely a non-answer, it is FALSE about the turn -- nothing
+// was sourcing anything, it was arithmetic -- and it cost the release gate.
+//
+// The bound was a PROXY. toolResultCount>0 stood in for "there is something to replace the draft
+// with", but the branch above already computes the real condition and has already declined: if
+// synthesis produced anything readable it returned it. Reaching here means no usable replacement
+// exists, which is the same state as having no tools at all.
+func TestFinalizeContent_ShipsRejectedDraftWhenToolEvidenceIsUnusable(t *testing.T) {
+	const answer = "The answer is two."
+	s := sessionWithRejectedTurn()
+	s.AddToolResult("call-0", "browser_read_page", "   ", false)
+
+	l := &Loop{}
+	l.rememberRejectedDraft(answer)
+
+	got := l.finalizeContent(context.Background(), s)
+
+	if strings.Contains(got, "couldn't extract readable content") {
+		t.Fatalf("a correct answer was replaced by a notice that is false about this turn: %q", got)
+	}
+	if got != answer {
+		t.Fatalf("finalizeContent = %q, want the model's own answer %q", got, answer)
+	}
+}
+
+// With nothing retained -- an independently routed judge, or no draft at all -- unusable tool
+// evidence still reports the honest limitation. The rule adds a candidate; it does not remove the
+// fallback.
+func TestFinalizeContent_UnusableToolEvidenceStillReportsHonestlyWithNoCandidate(t *testing.T) {
+	s := sessionWithRejectedTurn()
+	s.AddToolResult("call-0", "browser_read_page", "   ", false)
+
+	got := (&Loop{config: LoopConfig{JudgeIndependentlyRouted: true}}).finalizeContent(context.Background(), s)
+
+	if !strings.Contains(got, "couldn't extract readable content") {
+		t.Fatalf("want the honest limitation when nothing can replace the draft, got %q", got)
 	}
 }
 
