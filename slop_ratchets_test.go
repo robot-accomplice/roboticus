@@ -36,12 +36,42 @@ const (
 	maxEmDashesOther = 1103
 )
 
-// maxOversizedFiles is the count of non-test Go files over the ~500-line cap that architecture_rules
-// §6.1 sets. Splitting them is real refactoring work with real regression risk, so the cap is held
-// where it is rather than waived: no NEW file may cross it, and each release should take a few down.
-const maxOversizedFiles = 13
+// oversizedGoFiles are the non-test Go files over the ~500-line cap that architecture_rules §6.1
+// sets, each frozen at the length it had when it was listed. Splitting them is real refactoring
+// work with real regression risk, so the cap is held where it is rather than waived: no NEW file
+// may cross it, no listed file may GROW, and each release should take a few down.
+//
+// PER FILE, not a count, because a count could not see the thing it exists to prevent. As a bare
+// total this ratchet sat at 13 while internal/agent/loop.go grew from 549 to 561 lines in a change
+// that split loop_think.go and config_repair.go for this very cap: the file the author forgot was
+// invisible to the gate, because the total had not moved. A ceiling per file makes any growth of
+// any listed file fail, which is what the convention actually says.
+var oversizedGoFiles = map[string]int{
+	"internal/db/schema_ddl.go":                  1071, // one contiguous DDL corpus; splitting it splits the schema
+	"internal/core/config_subsystems.go":         698,
+	"internal/llm/tool_parsing.go":               652,
+	"internal/daemon/daemon_heartbeats.go":       637,
+	"internal/daemon/daemon_build.go":            600,
+	"internal/agent/tools/memory_recall.go":      580,
+	"cmd/configcmd/setup.go":                     537,
+	"internal/core/config_defaults.go":           525,
+	"internal/channel/delivery.go":               520,
+	"internal/agent/memory/scratchpad.go":        519,
+	"internal/browser/browser.go":                518,
+	"internal/mechanic/plugins_skills_domain.go": 511,
+}
 
 const goFileLineCap = 500
+
+// countLines counts a file's lines the way `wc -l` and every editor do: a trailing newline ENDS the
+// last line, it does not begin an empty one. The frozen ceilings above are the numbers a reader gets
+// from wc, so the measurement has to agree with them.
+func countLines(src string) int {
+	if src == "" {
+		return 0
+	}
+	return len(strings.Split(strings.TrimSuffix(src, "\n"), "\n"))
+}
 
 // emDash is written as an ESCAPE, not as the character.
 //
@@ -114,10 +144,10 @@ func TestSlopRatchet_EmDashCountDoesNotGrow(t *testing.T) {
 	}
 }
 
-func TestSlopRatchet_OversizedFileCountDoesNotGrow(t *testing.T) {
+func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 	t.Parallel()
 
-	var oversized []string
+	measured := map[string]int{}
 	for _, path := range trackedFiles(t) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			continue
@@ -130,15 +160,32 @@ func TestSlopRatchet_OversizedFileCountDoesNotGrow(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		if n := len(strings.Split(string(src), "\n")); n > goFileLineCap {
-			oversized = append(oversized, rel+"  ("+itoa(n)+" lines)")
+		lines := countLines(string(src))
+		if lines <= goFileLineCap {
+			continue
+		}
+		measured[rel] = lines
+		ceiling, listed := oversizedGoFiles[rel]
+		if !listed {
+			t.Errorf("%s is %d lines, over the %d-line cap, and is not one of the files this ratchet froze.\n\n"+
+				"architecture_rules §6.1 caps a file at one dominant responsibility, and the line count is\n"+
+				"the proxy. Split it by responsibility into a companion file in the same package; adding it\n"+
+				"to the frozen list instead is how a ratchet becomes a comment.", rel, lines, goFileLineCap)
+			continue
+		}
+		if lines > ceiling {
+			t.Errorf("%s is %d lines, over its frozen ceiling of %d.\n\n"+
+				"A file already past the cap may not grow. Split it, or move the addition into a companion\n"+
+				"file in the same package.", rel, lines, ceiling)
 		}
 	}
-	if len(oversized) > maxOversizedFiles {
-		t.Errorf("non-test Go files over the %d-line cap: %d, ratchet allows %d:\n  %s\n\n"+
-			"architecture_rules §6.1 caps a file at one dominant responsibility, and the line count is\n"+
-			"the proxy. A NEW file over the cap is not allowed; the existing ones come down a few per\n"+
-			"release.", goFileLineCap, len(oversized), maxOversizedFiles, strings.Join(oversized, "\n  "))
+	// A file that came down under the cap must leave the list, or it may silently grow back to its
+	// old ceiling and this ratchet would call that fine.
+	for rel, ceiling := range oversizedGoFiles {
+		if _, stillOver := measured[rel]; !stillOver {
+			t.Errorf("%s is no longer over the %d-line cap: remove its %d-line entry from oversizedGoFiles.",
+				rel, goFileLineCap, ceiling)
+		}
 	}
 }
 
