@@ -34,12 +34,43 @@ it cannot raise, by construction rather than convention.
   before inspecting anything while three told it to inspect first and never claim inability
   without a failed tool call. One owner now; ambiguity instructs a search.
 - Recursive globs no longer descend into machine-generated trees.
+- A turn that had already produced a correct answer could ship a non-answer instead. When the answer
+  judge runs on the same model that wrote the draft, its verdict is not independent evidence, and
+  three paths acted on it as though it were: an unusable tool result blocked the retained draft, the
+  churn exit discarded the draft before anything could commit it, and the retry loop re-judged the
+  model's own re-wording until the turn ran out of room. A self-adjudicating judge now gets one
+  recovery pass, and the turn's candidate answer is retained where the verdict is computed, upstream
+  of every exit. A judge routed to a different model keeps full authority to reject and to retry.
+- Raw tool-failure text could be delivered as the answer. Synthesis joined failed calls into prose
+  ("no files matched ... Error: invalid glob pattern") on the path that outranks the model's own
+  draft, because the filters judged how the output read and an error string reads as text. Synthesis
+  now reads the executor's own failure verdict instead.
+- The "couldn't extract readable content" notice claimed the agent had reached sources, on turns
+  that touched no source at all. It now states only what that path establishes: tools ran and
+  returned nothing usable.
+
+### Changed
+- The chat-model catalog floor is a 3B. The 1.5B it replaces was measured unfit for this product's
+  work in five independent places, and was reachable three ways: config repair healed a stale
+  bundled-local pin onto it, the provisioner installed it as the bootstrap, and it was the
+  always-fits fallback on a machine nothing larger fits. This project distributes no weights, only a
+  catalog, digest pins and a provisioner; configuration and model selection remain yours to set, and
+  an explicit pin is unaffected.
 
 ### Known gaps
 - `server.api_key` is accepted and NOT enforced; the daemon warns at boot. Enforcing it today would
   lock the operator out of the dashboard, so the complete change ships in v1.7.1 (#450).
 - Turn diagnostics do not reconcile, so unrecorded work is indistinguishable from framework time
   (#458, v1.7.1).
+- `internal/agent/loop.go` is over the file-size cap; pre-existing, and the ratchet stops it
+  spreading (#464).
+- Model IDs are Go literals and model capability is inferred from name substrings, so a model outside
+  the known list silently receives a wrong context budget and tier (#465).
+- Semantic tool selection can put the cron tool on the surface for a greeting, which three
+  classifiers then disagree about. The answerability defect that caused is fixed; the disagreement
+  is not (#466).
+- The release soak suite cannot resume, and its scorecard records no git commit, so a gate artifact
+  cannot name the code it gated (#467).
 
 ## [1.6.0] - 2026-07-21
 
