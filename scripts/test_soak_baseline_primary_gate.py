@@ -88,11 +88,16 @@ check("the gate's recorded route names the seed baseline's primary",
 check("the gate's recorded route is not the unattributed default",
       route != "instance-default")
 
-# And the DeepSeek battery must still be reported as DeepSeek: this change must not smear the
+# And the cloud battery must still be reported as its OWN route: this change must not smear the
 # seed attribution onto rows that never touched the baseline.
+#
+# Asserted against mod.CLOUD_MODEL, not a provider literal. The route is a credit/availability
+# decision (deepseek and moonshot/kimi both serve it) and this check is about ATTRIBUTION, not about
+# which provider is configured today -- pinning the literal made a provider switch look like an
+# attribution regression, which is the same stale-literal defect the suite itself was carrying.
 battery = [r for r in mod.SUITE if r.name == "battery"][0]
-check("the battery still reports its own DeepSeek route",
-      mod.runner_model_route(battery) == "deepseek/deepseek-v4-flash")
+check("the battery still reports its own explicit cloud route",
+      mod.runner_model_route(battery) == mod.CLOUD_MODEL and "/" in mod.CLOUD_MODEL)
 
 # The scorecard must not put a single model at the top of a suite that measures two. Before the
 # gate stage existed the header was true; adding a stage that runs a different primary made it a

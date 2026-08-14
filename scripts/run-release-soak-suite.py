@@ -5,7 +5,7 @@ One command that runs the FULL release behavioral soak suite the way
 docs/testing/release-procedure.md prescribes: serialize every runner (one at a
 time -- the host cannot run them concurrently without contention skewing
 latency/timeout results), route the behavior runners onto the cloud strong model
-(DeepSeek) per the release-evidence rule, GATE ON RESOLUTION (every runner must
+(a cloud strong model) per the release-evidence rule, GATE ON RESOLUTION (every runner must
 pass; a severity tier is never a license to ship a failure), and emit one unified
 scorecard plus per-runner logs.
 
@@ -40,7 +40,7 @@ from typing import Dict, List, Optional
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 
-# DeepSeek cloud strong-model route: the canonical release behavioral evidence
+# Cloud strong-model route: the canonical release behavioral evidence
 # (release-procedure.md, corrected 2026-06-16). Applied to the live behavior
 # runners; the embedder/fuzz runners manage their own model/env.
 # Match the PRODUCTION primary (~/.roboticus: deepseek/deepseek-v4-flash). The
@@ -49,18 +49,28 @@ SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 # v1.3.0 web/multi-step scenarios, exceeding the 30s per_provider_timeout and
 # producing canned provider-fallback failures. Flash is the production model and
 # fits the deadline.
-DEEPSEEK_ENV = {
+# The cloud strong-model route for the stages whose subject is FRAMEWORK behaviour rather than the
+# local stack. Which provider serves it is a credit/availability decision, not a property of what
+# these stages measure, so it is config-driven (SOAK_CLOUD_MODEL) instead of a literal -- a literal
+# here is how the suite would keep naming a provider it no longer routes to.
+#
+# Default moonshot/kimi-k2.5, chosen on measurement 2026-08-14: kimi-k2.5 ran this suite's cheapest
+# stage clean (3/3 both lanes), kimi-k2-turbo-preview was faster but failed a scenario, and kimi-k3
+# is heavily rate limited, slow, and burns tokens quickly (operator). deepseek/deepseek-v4-flash
+# remains a valid value and is what earlier runs used; its balance was measured at 4.65 USD.
+CLOUD_MODEL = os.environ.get("SOAK_CLOUD_MODEL", "").strip() or "moonshot/kimi-k2.5"
+CLOUD_ENV = {
     "SOAK_ALLOW_NONLOCAL_MODEL": "1",
-    "SOAK_LOCAL_MODEL": "deepseek/deepseek-v4-flash",
+    "SOAK_LOCAL_MODEL": CLOUD_MODEL,
 }
 
 # The seed baseline's OWN configured primary, with no model override at all. This is the
 # HARD v1.7.0 release gate (operator decision 2026-07-23): #326 closes only when BOTH the
-# DeepSeek battery AND a run of the canonical seed baseline under its own primary are green.
+# cloud battery AND a run of the canonical seed baseline under its own primary are green.
 #
 # WHY THE BATTERY CANNOT SUPPLY IT: run-agent-behavior-soak.py applies SOAK_LOCAL_MODEL
 # whenever it is set, REGARDLESS of SOAK_BASELINE. So the battery -- which always carries
-# DEEPSEEK_ENV -- proves the seed CONFIG, paths and credentials are the base, and never
+# CLOUD_ENV -- proves the seed CONFIG, paths and credentials are the base, and never
 # that testdata/soak/baseline.toml's primary ran a single turn.
 #
 # WHY THE KEYS ARE SET TO EMPTY RATHER THAN OMITTED: each runner's env is layered over
@@ -106,12 +116,12 @@ SUITE: List[SoakRunner] = [
     ),
     SoakRunner(
         name="battery",
-        title="Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
+        title="Primary live behavior battery (cloud strong model) -- precondition-10 scorecard artifact",
         argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
-        env=DEEPSEEK_ENV,
+        env=CLOUD_ENV,
     ),
     SoakRunner(
-        # HARD v1.7.0 gate. Deliberately NOT DEEPSEEK_ENV: this is the only stage that
+        # HARD v1.7.0 gate. Deliberately NOT CLOUD_ENV: this is the only stage that
         # measures the shipping local primary the seed baseline declares, so an override
         # here would make the gate unfalsifiable.
         name="baseline-primary",
@@ -121,21 +131,21 @@ SUITE: List[SoakRunner] = [
     ),
     SoakRunner(
         name="adversarial",
-        title="Adversarial regression over tier:live registry cases (DeepSeek)",
+        title="Adversarial regression over tier:live registry cases (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-adversarial-soak.py")],
-        env=DEEPSEEK_ENV,
+        env=CLOUD_ENV,
     ),
     SoakRunner(
         name="memory-grounding",
-        title="Memory grounding / recall behavior (DeepSeek)",
+        title="Memory grounding / recall behavior (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-memory-grounding-soak.py")],
-        env=DEEPSEEK_ENV,
+        env=CLOUD_ENV,
     ),
     SoakRunner(
         name="prompt-compression",
-        title="Prompt-compression behavior under load (DeepSeek)",
+        title="Prompt-compression behavior under load (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-prompt-compression-soak.py")],
-        env=DEEPSEEK_ENV,
+        env=CLOUD_ENV,
     ),
     SoakRunner(
         name="soak-fuzz",
@@ -151,12 +161,12 @@ SUITE: List[SoakRunner] = [
     ),
     SoakRunner(
         name="answer-fidelity-live",
-        title="Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; DeepSeek)",
+        title="Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-answer-fidelity-live-soak.py")],
-        env=DEEPSEEK_ENV,
+        env=CLOUD_ENV,
     ),
     SoakRunner(
-        # LOCAL-primary (bundled chat host), NOT DeepSeek: LittleLamb is the tool-decision
+        # LOCAL-primary (bundled chat host), NOT the cloud route: LittleLamb is the tool-decision
         # path only on a local primary, so this runner forces the local route itself.
         # Discharges the LittleLamb default-on GO-WITH-CONDITIONS obligation: v1.3.9
         # repeat-back correct-answer survival + published DIRECT_ANSWER:forced ratio + router latency.
