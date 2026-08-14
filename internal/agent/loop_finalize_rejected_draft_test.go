@@ -123,7 +123,7 @@ func TestFinalizeContent_ShipsRejectedDraftWhenToolEvidenceIsUnusable(t *testing
 
 	got := l.finalizeContent(context.Background(), s)
 
-	if strings.Contains(got, "couldn't extract readable content") {
+	if strings.Contains(got, "didn't return anything I could build an answer from") {
 		t.Fatalf("a correct answer was replaced by a notice that is false about this turn: %q", got)
 	}
 	if got != answer {
@@ -140,7 +140,7 @@ func TestFinalizeContent_UnusableToolEvidenceStillReportsHonestlyWithNoCandidate
 
 	got := (&Loop{config: LoopConfig{JudgeIndependentlyRouted: true}}).finalizeContent(context.Background(), s)
 
-	if !strings.Contains(got, "couldn't extract readable content") {
+	if !strings.Contains(got, "didn't return anything I could build an answer from") {
 		t.Fatalf("want the honest limitation when nothing can replace the draft, got %q", got)
 	}
 }
@@ -364,5 +364,28 @@ func TestFinalizeContent_StillSynthesizesFromSuccessfulToolResults(t *testing.T)
 
 	if !strings.Contains(got, "Chief Technology Officer") {
 		t.Fatalf("successful tool evidence must still be synthesized, got %q", got)
+	}
+}
+
+// The unsynthesizable-evidence notice must not claim work the turn did not do.
+//
+// RECORDED (release soak 2026-08-13, session 611c62e1). Asked "Narrow it again to what happens after
+// a user interrupts a topic with a tool request" -- a continuity question involving no sources at
+// all -- the turn answered "I reached the sources but couldn't extract readable content from them".
+// The same falsehood appeared on burst-1 of the local-chat-host stage against "What is 2+2?".
+//
+// A framework notice that states something untrue about the turn is worse than a non-answer: it is
+// unfalsifiable-sounding, it sends the operator looking for a source problem that does not exist,
+// and it corrupts any RCA reading the transcript afterwards. The notice may only describe what the
+// framework actually knows: tools ran and returned nothing usable.
+func TestUnsynthesizableFallback_DoesNotClaimToHaveReachedSources(t *testing.T) {
+	if strings.Contains(strings.ToLower(unsynthesizableEvidenceFallback), "reached the sources") {
+		t.Fatalf("the notice asserts source-reading that may never have happened: %q", unsynthesizableEvidenceFallback)
+	}
+	// The degradation marker the answer-fidelity live soak forbids must survive the rewording, or
+	// the soak silently stops catching canned answers (scripts/run-answer-fidelity-live-soak.py
+	// CANNED_MARKERS).
+	if !strings.Contains(unsynthesizableEvidenceFallback, "can't give a grounded answer") {
+		t.Fatalf("the notice lost the marker the live soak forbids: %q", unsynthesizableEvidenceFallback)
 	}
 }

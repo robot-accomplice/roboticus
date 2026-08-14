@@ -262,7 +262,18 @@ func isSerializedToolPayload(s string) bool {
 // transport status) that cannot be synthesized. It is phrased so downstream
 // honest-refusal acceptance recognizes it as a grounded non-answer rather than a
 // fabrication.
-const unsynthesizableEvidenceFallback = "I reached the sources but couldn't extract readable content from them, so I can't give a grounded answer here. Try rephrasing, or point me at a specific source."
+//
+// IT MAY ONLY SAY WHAT THE FRAMEWORK KNOWS. It previously opened "I reached the sources", which
+// asserts an activity this path cannot vouch for: it fires for ANY unsynthesizable tool output, and
+// twice in the 2026-08-13 release soak it answered turns that touched no source at all -- "What is
+// 2+2? One word." and a continuity question about topic interruption. A notice that states something
+// untrue about the turn is worse than a non-answer: it sends the operator hunting a source problem
+// that never existed, and it corrupts every RCA that later reads the transcript.
+//
+// "can't give a grounded answer" is load-bearing beyond the prose: it is the degradation marker
+// scripts/run-answer-fidelity-live-soak.py forbids in a final answer (CANNED_MARKERS), so removing
+// it would silently blind that gate. Pinned by TestUnsynthesizableFallback_DoesNotClaimToHaveReachedSources.
+const unsynthesizableEvidenceFallback = "The tools I ran didn't return anything I could build an answer from, so I can't give a grounded answer here. Try rephrasing, or tell me exactly where to look."
 
 // noAnswerProducedFallback is what a turn says when it committed no answer of its own and ran no
 // tools to synthesize one from. The alternative is the recorded defect: silently returning the
