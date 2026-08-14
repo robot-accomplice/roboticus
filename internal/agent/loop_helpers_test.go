@@ -67,7 +67,13 @@ func (m *requestCapturingCompleter) Stream(_ context.Context, _ *llm.Request) (<
 type observerEvent struct {
 	eventType string
 	status    string
-	details   map[string]any
+	// summary/detail are the human-readable account of the event. They are CAPTURED, not dropped:
+	// discarding them here is why an event whose prose said a draft "was not committed" could be
+	// recorded verbatim on three paths that shipped that draft as the turn's answer, with nothing
+	// in the suite able to see the contradiction.
+	summary string
+	detail  string
+	details map[string]any
 	// timed/started record WHICH recorder path produced the event. They matter because the two
 	// paths give duration_ms different provenance: a timed event carries the measured elapsed of
 	// the work it reports, while a bare milestone's duration is synthesized as the gap since the
@@ -82,14 +88,17 @@ type recordingObserver struct {
 	summary map[string]any
 }
 
-func (r *recordingObserver) RecordEvent(eventType, status, _, _ string, details map[string]any) string {
-	r.events = append(r.events, observerEvent{eventType: eventType, status: status, details: details})
+func (r *recordingObserver) RecordEvent(eventType, status, summary, detail string, details map[string]any) string {
+	r.events = append(r.events, observerEvent{
+		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
+	})
 	return ""
 }
 
-func (r *recordingObserver) RecordTimedEvent(eventType, status, _, _ string, started time.Time, _ string, details map[string]any) string {
+func (r *recordingObserver) RecordTimedEvent(eventType, status, summary, detail string, started time.Time, _ string, details map[string]any) string {
 	r.events = append(r.events, observerEvent{
-		eventType: eventType, status: status, details: details, timed: true, started: started,
+		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
+		timed: true, started: started,
 	})
 	return ""
 }

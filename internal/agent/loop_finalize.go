@@ -35,13 +35,13 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	// below does not fire and the turn would otherwise finalize empty.
 	if strings.TrimSpace(content) == "" && toolResultCount(session) == 0 {
 		if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
-			l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, "shipped_unsupported_no_evidence")
+			l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, dispositionShippedUnsupportedNoEvidence)
 			return draft
 		}
 	}
 	if strings.TrimSpace(content) == "" && strings.TrimSpace(session.LastAssistantContent()) != "" &&
 		toolResultCount(session) == 0 {
-		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), "withheld_stale_prior_turn_content")
+		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), dispositionWithheldStalePriorTurnContent)
 		session.MarkAnswerFrameworkAuthored()
 		return noAnswerProducedFallback
 	}
@@ -66,7 +66,7 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
 			!agenttools.ToolOutputLacksReadableContent(synth) {
 			if unsupported {
-				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_tool_evidence")
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByToolEvidence)
 			}
 			return synth
 		}
@@ -88,11 +88,11 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 			// The fabrication guard is unaffected: it lives in the branch above, where readable
 			// evidence wins outright (turn 054fe3b7 had sixteen readable tool results).
 			if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
-				l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, "shipped_unsupported_no_evidence")
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, dispositionShippedUnsupportedNoEvidence)
 				return draft
 			}
 			if unsupported {
-				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "replaced_by_honest_limitation")
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByHonestLimitation)
 			}
 			session.MarkAnswerFrameworkAuthored()
 			return unsynthesizableEvidenceFallback
@@ -109,7 +109,7 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 		//
 		// Shipping it is therefore right, and hiding the doubt is not: this is recorded, and the
 		// operator-visible marking at finalization is what keeps it from being a silent pass.
-		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, "shipped_unsupported_no_evidence")
+		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionShippedUnsupportedNoEvidence)
 	}
 	return content
 }

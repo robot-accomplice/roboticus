@@ -207,11 +207,11 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		// re-worded output and the loop churns to same_route_no_progress. So a self-adjudicating
 		// judge gets exactly one recovery pass, then stands down.
 		if !l.config.JudgeIndependentlyRouted && l.selfAdjudicatedRetryUsed() {
-			l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "self_adjudicated_retry_exhausted")
+			l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, dispositionSelfAdjudicatedRetryExhausted)
 			l.rememberRejectedDraft(resp.Content)
 			return ActionFinish, nil
 		}
-		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, "retried_with_tools_live")
+		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, dispositionRetriedWithToolsLive)
 		// An INDEPENDENT judge keeps its retry authority: the verdict is a real second opinion, so
 		// the loop re-runs with tools live and tries to do better. Nothing is persisted, so a
 		// rejected draft cannot be read back as the turn's answer by a later terminal path.

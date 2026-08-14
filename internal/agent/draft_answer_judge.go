@@ -257,8 +257,10 @@ func (m *memoizingJudge) forget() {
 //
 // disposition records what was DONE about the rejection, which is the part an RCA needs and cannot
 // infer: retried, replaced by tool evidence, replaced by the honest limitation, or shipped anyway
-// because there was nothing to replace it with.
-func (l *Loop) recordDraftRejectedAsAnswer(ctx context.Context, session *Session, turn int, draft, disposition string) {
+// because there was nothing to replace it with. The event's PROSE is derived from it
+// (draft_rejection_disposition.go) so the sentence a reader sees and the field beside it cannot
+// describe two different outcomes.
+func (l *Loop) recordDraftRejectedAsAnswer(ctx context.Context, session *Session, turn int, draft string, disposition draftDisposition) {
 	obs := llm.InferenceObserverFromContext(ctx)
 	if obs == nil {
 		return
@@ -266,12 +268,13 @@ func (l *Loop) recordDraftRejectedAsAnswer(ctx context.Context, session *Session
 	l.mu.Lock()
 	noOps := l.noOpCount
 	l.mu.Unlock()
+	narrative := narrativeFor(disposition)
 	obs.RecordEvent("draft_rejected_as_answer", "warning",
-		"draft was not a substantive answer and was not committed",
-		"The answer judge was asked whether this draft answers the request. It did not, so the draft was discarded and the loop retried with tools still live rather than shipping it.",
+		narrative.summary,
+		narrative.detail,
 		map[string]any{
 			"turn":           turn,
-			"disposition":    disposition,
+			"disposition":    string(disposition),
 			"judge_wired":    l.draftJudge != nil,
 			"draft_len":      len(draft),
 			"draft":          loopContentSnippet(draft, 500),
