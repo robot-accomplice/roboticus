@@ -48,8 +48,20 @@ it cannot raise, by construction rather than convention.
 - The "couldn't extract readable content" notice claimed the agent had reached sources, on turns
   that touched no source at all. It now states only what that path establishes: tools ran and
   returned nothing usable.
+- The diagnostic recorded when a draft answer is rejected said the draft "was not committed" and was
+  "discarded", including on the paths that ship that same draft as the turn's answer. Anyone
+  reconstructing a turn from the recorded trail was told the opposite of what happened. What was
+  done with the draft is now a closed set of outcomes, each with its own account, so the sentence
+  and the field beside it cannot disagree.
+- The catalog floor claimed a 4GB minimum for weights that need 8GB, a number inherited from the
+  smaller model it replaced. Every other tier in the catalog reserves about three times a model's
+  resident footprint; this one reserved 1.78 times, which on a 4GB machine is no headroom at all.
+  A test now holds every tier to the reserve the catalog was built on.
 
 ### Changed
+- The file-size ratchet freezes a ceiling per file instead of counting the files over the cap. As a
+  count it allowed `internal/agent/loop.go` to grow from 549 to 561 lines unnoticed, in a change
+  that split two sibling files for that same cap. That file is now 477 lines, and #464 is closed.
 - The chat-model catalog floor is a 3B. The 1.5B it replaces was measured unfit for this product's
   work in five independent places, and was reachable three ways: config repair healed a stale
   bundled-local pin onto it, the provisioner installed it as the bootstrap, and it was the
@@ -62,8 +74,6 @@ it cannot raise, by construction rather than convention.
   lock the operator out of the dashboard, so the complete change ships in v1.7.1 (#450).
 - Turn diagnostics do not reconcile, so unrecorded work is indistinguishable from framework time
   (#458, v1.7.1).
-- `internal/agent/loop.go` is over the file-size cap; pre-existing, and the ratchet stops it
-  spreading (#464).
 - Model IDs are Go literals and model capability is inferred from name substrings, so a model outside
   the known list silently receives a wrong context budget and tier (#465).
 - Semantic tool selection can put the cron tool on the surface for a greeting, which three
