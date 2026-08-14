@@ -29,7 +29,9 @@ from typing import Dict, List, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASE_SOAK = REPO_ROOT / "scripts" / "run-agent-behavior-soak.py"
-DEFAULT_REPORT = "/tmp/roboticus-prompt-compression-soak-report.json"
+# Test output lives in ~/roboticus-tests, never /tmp: the OS reclaims /tmp and took a release-gate
+# failure's retained evidence with it on 2026-08-14.
+DEFAULT_REPORT = os.path.expanduser("~/roboticus-tests/roboticus-prompt-compression-soak-report.json")
 DEFAULT_BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "clone").strip().lower()
 DEFAULT_COMPRESSION_SCENARIOS = ",".join(

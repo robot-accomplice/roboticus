@@ -56,7 +56,7 @@ os.environ.setdefault("SOAK_CLEAR_MEMORY", "1")     # measure recall of fresh se
 # instead of blind (Rule 14). Beside the report when set, else a stable /tmp path.
 os.environ.setdefault(
     "SOAK_DB_SNAPSHOT_PATH",
-    os.environ.get("MEM_SOAK_REPORT_PATH", "/tmp/roboticus-memgrounding-latest.json") + ".state.db",
+    os.environ.get("MEM_SOAK_REPORT_PATH", os.path.expanduser("~/roboticus-tests/roboticus-memgrounding-latest.json")) + ".state.db",
 )
 
 _HARNESS_PATH = Path(__file__).resolve().parent / "run-agent-behavior-soak.py"
@@ -466,7 +466,7 @@ def run() -> int:
         "recall_results": recall,
     }
 
-    default_path = f"/tmp/roboticus-memgrounding-{ARM}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    default_path = os.path.expanduser(f"~/roboticus-tests/roboticus-memgrounding-{ARM}-{time.strftime('%Y%m%d-%H%M%S')}.json")
     report_path = Path(os.environ.get("MEM_SOAK_REPORT_PATH", default_path)).expanduser()
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 

@@ -213,14 +213,28 @@ SCENARIO_RETRY_ATTEMPTS = max(1, int(os.environ.get("SOAK_SCENARIO_RETRY_ATTEMPT
 SESSION_ISOLATION = os.environ.get("SOAK_SESSION_ISOLATION", "1") != "0"
 AGENT_ID = os.environ.get("SOAK_AGENT_ID", "duncan")
 REPORT_PATH = os.environ.get(
-    "SOAK_REPORT_PATH", "/tmp/goboticus-agent-behavior-soak-report.json"
+    "SOAK_REPORT_PATH",
+    str(Path("~/roboticus-tests/goboticus-agent-behavior-soak-report.json").expanduser()),
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
 # SOAK_FAILURE_DIR is where cleanup_managed_server auto-retains a failing runner's state.db
 # snapshot (one timestamped subdir per failure), so a release-gate failure is always RCA-able
 # from the ORIGINAL recorded state instead of a drifting reproduction. Config-driven default.
+#
+# NOT UNDER /tmp. It defaulted to /private/tmp/roboticus-soak-failures, which the OS reclaims: on
+# 2026-08-14 a battery stage failed its release gate, correctly retained its state.db and server log
+# and SAID SO in the log -- and roughly three hours later the entire tree was gone, taking an earlier
+# run's evidence with it. The RCA then had to proceed on the scorecard alone, which is exactly the
+# "drifting reproduction" this retention exists to prevent. Evidence for an ABSOLUTE gate must not
+# live somewhere with a cleanup policy of its own.
+#
+# ~/roboticus-tests is durable, needs no repo checkout (standalone runners and CI both work), and
+# stays outside the repo so a retained state.db is never committed by accident. Deliberately NOT a
+# dotfile: this is evidence a human is expected to open and read after a gate failure, and hiding it
+# is how it goes unlooked-at. It is the one place test output belongs, so a later runner that needs
+# to park artifacts has an obvious home rather than inventing another /tmp path.
 SOAK_FAILURE_DIR = Path(
-    os.environ.get("SOAK_FAILURE_DIR", "/private/tmp/roboticus-soak-failures")
+    os.environ.get("SOAK_FAILURE_DIR", "~/roboticus-tests")
 ).expanduser()
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 # SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
