@@ -209,7 +209,7 @@ def run_lane(
 
     if timed_out:
         return 124, {
-            "runtime": "goboticus",
+            "runtime": "roboticus",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -225,7 +225,7 @@ def run_lane(
 
     if not report_path.exists():
         return return_code, {
-            "runtime": "goboticus",
+            "runtime": "roboticus",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -358,7 +358,7 @@ def main() -> int:
     regressions, improvements, unchanged_failures = summarize_diffs(baseline_report, compressed_report)
 
     combined = {
-        "runtime": "goboticus",
+        "runtime": "roboticus",
         "kind": "prompt-compression-comparison",
         "server_mode": SERVER_MODE,
         "prompt_compression_ratio": RATIO or None,

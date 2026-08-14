@@ -88,5 +88,8 @@ CREATE INDEX IF NOT EXISTS idx_inference_costs_turn ON inference_costs(turn_id);
 CREATE INDEX IF NOT EXISTS idx_memory_index_confidence ON memory_index(confidence DESC);
 
 -- === Fix default divergence: relationship_memory.interaction_count ===
--- Roboticus DEFAULT 1, goboticus was DEFAULT 0. Backfill existing 0 values.
+-- The Rust implementation used DEFAULT 1; this Go implementation (then named goboticus, the
+-- name it shipped under before becoming roboticus) used DEFAULT 0. Backfill existing 0 values.
+-- The old name is kept HERE deliberately: this line records which codebase had which default
+-- at the time, and renaming it would make the sentence describe one implementation twice.
 UPDATE relationship_memory SET interaction_count = 1 WHERE interaction_count = 0;

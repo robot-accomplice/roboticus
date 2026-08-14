@@ -214,7 +214,7 @@ SESSION_ISOLATION = os.environ.get("SOAK_SESSION_ISOLATION", "1") != "0"
 AGENT_ID = os.environ.get("SOAK_AGENT_ID", "duncan")
 REPORT_PATH = os.environ.get(
     "SOAK_REPORT_PATH",
-    str(Path("~/roboticus-tests/goboticus-agent-behavior-soak-report.json").expanduser()),
+    str(Path("~/roboticus-tests/roboticus-agent-behavior-soak-report.json").expanduser()),
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
 # SOAK_FAILURE_DIR is where cleanup_managed_server auto-retains a failing runner's state.db
@@ -6822,7 +6822,7 @@ def run() -> int:
         }
     scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
-        "runtime": "goboticus",
+        "runtime": "roboticus",
         "base_url": BASE_URL,
         "server_mode": SERVER_MODE,
         "git_commit": git_commit(),
