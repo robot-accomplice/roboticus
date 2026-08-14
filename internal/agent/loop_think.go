@@ -89,6 +89,20 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
 	nonTerminalFiller := len(resp.ToolCalls) == 0 && !continuesExecution &&
 		!l.answerMayStand(ctx, session, resp.Content)
+	// RETAIN HERE, where the verdict is COMPUTED, because the exits below are several and a draft
+	// discarded at any of them is gone. Retention was first added at the draft-adjudication block
+	// far below, and the anchor turn of the 2026-08-13 release soak (session 611c62e1, turn
+	// 0e61bcd5) never reached it: the churn check immediately below fired first, returned
+	// ActionFinish without committing the content, and finalizeContent -- holding nothing -- shipped
+	// "I wasn't able to produce an answer". That turn was the one establishing the thread's anchor,
+	// so continuity_topic_anchor then scored 0.0 grading the model's recall of something the
+	// framework had prevented it from ever committing.
+	//
+	// rememberRejectedDraft is itself a no-op when the judge is independently routed, so this
+	// records a candidate only in the case where the verdict is not evidence.
+	if nonTerminalFiller {
+		l.rememberRejectedDraft(resp.Content)
+	}
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.

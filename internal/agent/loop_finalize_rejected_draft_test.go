@@ -389,3 +389,49 @@ func TestUnsynthesizableFallback_DoesNotClaimToHaveReachedSources(t *testing.T) 
 		t.Fatalf("the notice lost the marker the live soak forbids: %q", unsynthesizableEvidenceFallback)
 	}
 }
+
+// The churn-termination exit must not discard the turn's only candidate answer either.
+//
+// RECORDED (release soak 2026-08-13, session 611c62e1, turn 0e61bcd5). The scenario turn "For this
+// thread, call that narrowed concern continuity-under-interruption" is the ANCHOR: everything after
+// it grades whether the anchor is preserved. It ended loop_terminated=same_route_no_progress ->
+// withheld_stale_prior_turn_content -> "I wasn't able to produce an answer for that on this
+// attempt." So the anchor was never established, and continuity_topic_anchor scored 0.0 measuring
+// the model's recall of something the FRAMEWORK prevented it from committing.
+//
+// The retention added for the draft-adjudication exit did not cover this one: the churn check runs
+// BEFORE that block, and a forced continuation can leave via another exit again. So the draft is
+// retained where the verdict is COMPUTED, upstream of every exit, rather than at each of them.
+func TestLoop_ChurnTerminationKeepsTheDraftAsACandidate(t *testing.T) {
+	const answer = "Continuity-under-interruption it is."
+	mock := &mockCompleter{responses: []*llm.Response{
+		{Model: "m", Provider: "p", Content: answer},
+		{Model: "m", Provider: "p", Content: answer},
+		{Model: "m", Provider: "p", Content: answer},
+		{Model: "m", Provider: "p", Content: answer},
+		{Model: "m", Provider: "p", Content: answer},
+	}}
+	cfg := DefaultLoopConfig()
+	cfg.MaxSameRouteNoProgress = 1 // terminate on churn at the first repeat, before any other exit
+	loop := NewLoop(cfg, LoopDeps{
+		DraftJudge: answersNothing(), // self-adjudicating: JudgeIndependentlyRouted stays false
+		LLM:        mock,
+		Tools:      NewToolRegistry(),
+		Context:    NewContextBuilder(DefaultContextConfig()),
+	})
+	s := NewSession("sess-anchor", "agent-1", "TestBot")
+	s.AddUserMessage("Name a color.")
+	s.AddAssistantMessage("Blue.", nil)
+	s.AddUserMessage("For this thread, call that narrowed concern continuity-under-interruption.")
+
+	got, err := loop.Run(llm.WithInferenceObserver(context.Background(), &recordingObserver{}), s)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(got, "wasn't able to produce an answer") {
+		t.Fatalf("the anchor turn shipped canned text; everything grading this thread now measures an anchor that was never set: %q", got)
+	}
+	if !strings.Contains(got, "Continuity-under-interruption") {
+		t.Fatalf("Run = %q, want the model's own anchor text", got)
+	}
+}
