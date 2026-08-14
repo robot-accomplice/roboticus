@@ -319,3 +319,50 @@ func TestThink_IndependentRejectionStillDrivesTheRetry(t *testing.T) {
 		t.Fatalf("model generated %d times; an independent rejection must still drive the retry", mock.callIdx)
 	}
 }
+
+// A FAILED tool result is not evidence, and must never be synthesized into the turn's answer.
+//
+// RECORDED (release soak 2026-08-13, baseline-primary, session 611c62e1). Asked "what default
+// quality threshold should count as pass for benchmark rows?", the turn answered:
+//
+//	no files matched
+//	no files matched
+//	Error: error: invalid glob pattern: pattern is required
+//
+// Raw tool-failure output delivered as prose, to a question about thresholds. synthesizeFromToolResults
+// joined the failed calls' output and ToolOutputLacksReadableContent passed it, because an error
+// string reads as text. That is the readable-evidence branch -- the one that outranks the model's own
+// draft -- shipping machine noise as the answer.
+//
+// The fix reads the executor's OWN verdict (llm.Message.ToolFailed), whose doc says it exists "so
+// downstream consumers read the call outcome instead of re-deriving it from the output text".
+// Matching "Error:" in the output would be that re-derivation, and would break the day a tool
+// rephrased its failure.
+func TestFinalizeContent_NeverSynthesizesAnAnswerFromFailedToolResults(t *testing.T) {
+	s := NewSession("sess-failed-tools", "agent-1", "TestBot")
+	s.AddUserMessage("What default quality threshold should count as pass for benchmark rows?")
+	s.AddToolResult("call-0", "glob_files", "no files matched", true)
+	s.AddToolResult("call-1", "glob_files", "error: invalid glob pattern: pattern is required", true)
+
+	got := (&Loop{}).finalizeContent(context.Background(), s)
+
+	for _, leaked := range []string{"no files matched", "invalid glob pattern"} {
+		if strings.Contains(got, leaked) {
+			t.Fatalf("failed tool output shipped as the turn's answer (%q): %q", leaked, got)
+		}
+	}
+}
+
+// A SUCCESSFUL tool result is still synthesized: the rule keys on the executor's verdict, not on
+// how the output happens to read, so genuine evidence is unaffected.
+func TestFinalizeContent_StillSynthesizesFromSuccessfulToolResults(t *testing.T) {
+	s := NewSession("sess-ok-tools", "agent-1", "TestBot")
+	s.AddUserMessage("Who is the CTO?")
+	s.AddToolResult("call-0", "browser_read_page", "Jordan Blake Kessler, Chief Technology Officer, Springfield.", false)
+
+	got := (&Loop{}).finalizeContent(context.Background(), s)
+
+	if !strings.Contains(got, "Chief Technology Officer") {
+		t.Fatalf("successful tool evidence must still be synthesized, got %q", got)
+	}
+}

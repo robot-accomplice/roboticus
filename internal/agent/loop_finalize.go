@@ -173,6 +173,25 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	}
 	toolResults := make([]string, 0, len(toolMsgs))
 	for _, msg := range toolMsgs {
+		// A FAILED call is not evidence. Synthesis reports what the tools OBSERVED, and a call that
+		// errored observed nothing -- so joining its output builds an answer out of machine noise,
+		// on the branch that OUTRANKS the model's own draft.
+		//
+		// RECORDED (release soak 2026-08-13, session 611c62e1): "what default quality threshold
+		// should count as pass for benchmark rows?" was answered "no files matched / no files
+		// matched / Error: error: invalid glob pattern: pattern is required". Every filter below
+		// passed it, because they judge APPEARANCE and an error string reads as text.
+		//
+		// Read AFTER synthesizeArtifactWriteBlock, never before: that path turns a failed WRITE into
+		// an honest operator-facing blocker and legitimately needs the failures, which is what an
+		// earlier version of this filter broke.
+		//
+		// ToolFailed is the executor's own verdict, and its doc states why it exists: "so downstream
+		// consumers read the call outcome instead of re-deriving it from the output text". Matching
+		// "Error:" here would BE that re-derivation, and would break the day a tool rephrased itself.
+		if msg.ToolFailed {
+			continue
+		}
 		summary := msg.Content
 		// The agent describing its own machinery is not an answer to the user's question. A
 		// capability-inventory result ("Not in the catalog: X. Check the tool catalog for exact
