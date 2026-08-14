@@ -67,7 +67,6 @@ func TestSelectChatModel(t *testing.T) {
 	}{
 		{"detection failed (0) -> floor", 0, floor.GGUF.SHA256},
 		{"below floor threshold -> floor", 2 * GiB, floor.GGUF.SHA256},
-		{"exactly floor threshold -> floor", floor.MinRAMBytes, floor.GGUF.SHA256},
 		{"huge RAM -> top", 256 * GiB, top.GGUF.SHA256},
 	}
 	for _, tc := range cases {
@@ -76,6 +75,19 @@ func TestSelectChatModel(t *testing.T) {
 				t.Fatalf("SelectChatModel(%d) = %s, want %s", tc.ramBytes, got, tc.wantSHA)
 			}
 		})
+	}
+
+	// AT EXACTLY THE FLOOR'S TIER the pick is not necessarily the floor itself, and must not be
+	// asserted to be: the tier list is non-decreasing, so another entry may share the floor's tier
+	// (the 3B floor and phi-3.5-mini both declare 8GiB), and where two entries fit, the larger is
+	// the right answer. The properties that must hold are the two the tier system exists for.
+	atFloorTier := SelectChatModel(floor.MinRAMBytes)
+	if atFloorTier.MinRAMBytes > floor.MinRAMBytes {
+		t.Fatalf("SelectChatModel(%d) chose %q needing %d RAM (over budget at the floor's own tier)",
+			floor.MinRAMBytes, atFloorTier.Label, atFloorTier.MinRAMBytes)
+	}
+	if atFloorTier.GGUF.Size < floor.GGUF.Size {
+		t.Fatalf("SelectChatModel(%d) chose %q, smaller than the floor it already fits", floor.MinRAMBytes, atFloorTier.Label)
 	}
 
 	// Never suggest a model whose tier the machine cannot meet: the chosen tier's

@@ -90,9 +90,19 @@ var chatModelCatalog = []ChatModel{
 		// licence is non-commercial. Model licence is irrelevant to model choice here by standing
 		// operator direction, and Release Truth already records that same argument as VOID where it
 		// appeared in a blocker. So the exclusion never had a live rationale.
+		//
+		// THE TIER TRAVELS WITH THE WEIGHTS, not with the catalog slot. 4GiB was the retired
+		// 1.5B's tier and the promotion inherited it, which left the same GGUF -- same repo,
+		// revision, sha256 and size -- claiming 4GiB here and 8GiB where it sat as an eval
+		// candidate. 8GiB is the honest number and the one already recorded for these weights:
+		// it puts the entry at 3.6x its ~2.4GB resident footprint, inside the 2.9-3.1x band every
+		// other dense tier sits in, where 4GiB was 1.78x and left a 4GiB shared host a 2.4GiB
+		// budget for a 2.25GiB resident model. Sharing phi-3.5-mini's 8GiB tier is fine: the
+		// catalog is non-decreasing, not strictly ascending, and the floor is always eligible
+		// regardless of tier, so nothing about the fallback or the bootstrap changes.
 		ID:          "qwen2.5-3b",
 		Label:       "Qwen2.5 3B Instruct",
-		MinRAMBytes: 4 * GiB,
+		MinRAMBytes: 8 * GiB,
 		GGUF: GGUFSpec{
 			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
 			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
