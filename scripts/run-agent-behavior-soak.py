@@ -482,6 +482,11 @@ class LogMonitorPattern:
     pattern: re.Pattern[str]
 
 
+# How many individual log findings the report retains. The COUNTS are always complete and
+# uncapped; this bounds only the per-finding detail list, which exists for triage. Findings are
+# selected severity-first so a release-gate finding is never displaced by routine noise.
+LOG_FINDING_RECORD_CAP = 25
+
 LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
         "database_live_snapshot_transient",
@@ -1781,15 +1786,14 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                 severity = "stress_only"
                 counts_by_category[category] = counts_by_category.get(category, 0) + 1
                 counts_by_severity[severity] = counts_by_severity.get(severity, 0) + 1
-                if len(findings) < 25:
-                    findings.append(
-                        {
-                            "line": line_no,
-                            "category": category,
-                            "severity": severity,
-                            "message": text[:1000],
-                        }
-                    )
+                findings.append(
+                    {
+                        "line": line_no,
+                        "category": category,
+                        "severity": severity,
+                        "message": text[:1000],
+                    }
+                )
                 continue
             for entry in LOG_MONITOR_PATTERNS:
                 if not entry.pattern.search(text):
@@ -1797,24 +1801,36 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                 matched = True
                 counts_by_category[entry.category] = counts_by_category.get(entry.category, 0) + 1
                 counts_by_severity[entry.severity] = counts_by_severity.get(entry.severity, 0) + 1
-                if len(findings) < 25:
-                    findings.append(
-                        {
-                            "line": line_no,
-                            "category": entry.category,
-                            "severity": entry.severity,
-                            "message": text[:1000],
-                        }
-                    )
+                findings.append(
+                    {
+                        "line": line_no,
+                        "category": entry.category,
+                        "severity": entry.severity,
+                        "message": text[:1000],
+                    }
+                )
                 break
             if not matched and re.search(r'(?i)(\b(WRN|ERR|FTL)\b|"level"\s*:\s*"(warn|error|fatal)")', text):
                 generic_warn_error += 1
 
     total_findings = sum(counts_by_category.values())
+    # Retain the findings that MATTER, not the first 25 encountered. The cap used to be applied
+    # while scanning, in log order, so a run whose log opened with routine stress_only noise
+    # filled the record before the release_gate findings appeared -- and those are the only ones
+    # that fail the stage. Observed 2026-08-17: the battery stage failed on 2 release_gate
+    # findings and the persisted report contained NEITHER, so the failure could not be
+    # root-caused from the retained evidence at all. Severity order first, log order within it.
+    _severity_rank = {"release_gate": 0, "attribution_only": 1, "stress_only": 2}
+    findings.sort(key=lambda f: (_severity_rank.get(str(f.get("severity")), 9), f.get("line") or 0))
+    findings_truncated = max(0, len(findings) - LOG_FINDING_RECORD_CAP)
+    findings = findings[:LOG_FINDING_RECORD_CAP]
     return {
         "available": True,
         "path": str(log_path),
         "total_findings": total_findings,
+        # Silent truncation reads as "this is everything". It is not, and the count says so.
+        "findings_recorded": len(findings),
+        "findings_truncated": findings_truncated,
         "release_gate_findings": counts_by_severity.get("release_gate", 0),
         "stress_only_findings": counts_by_severity.get("stress_only", 0),
         "attribution_only_findings": counts_by_severity.get("attribution_only", 0),
