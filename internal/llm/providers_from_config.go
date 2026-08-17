@@ -3,6 +3,8 @@ package llm
 import (
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/core"
 )
 
@@ -30,6 +32,21 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 	for _, d := range cfg.DisabledBundledProviders {
 		disabled[strings.ToLower(strings.TrimSpace(d))] = true
 	}
+	// Rates come from the pricing catalog and NOWHERE else. Reading them from each provider's
+	// config block is what made the daily spend ceiling inert on every real instance: a
+	// serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which
+	// shadowed the shipped rates, so live installs priced all inference at zero and the ceiling
+	// could never fire. One owner means there is no second place to set it and be silently wrong.
+	//
+	// A malformed instance pricing file leaves the table EMPTY rather than falling back to the
+	// seed: every metered provider then reads as unmeasurable and unattended runs refuse it,
+	// which is loud and safe. Quietly serving stale seed rates under an operator who believes
+	// their edit took effect is neither.
+	pricing, perr := core.LoadPricing(core.ConfigDir())
+	if perr != nil {
+		log.Error().Err(perr).Msg(
+			"provider pricing failed to load; every metered provider is now UNMEASURABLE and unattended runs will refuse it until this is fixed")
+	}
 	for name, pc := range cfg.Providers {
 		if disabled[strings.ToLower(name)] {
 			continue
@@ -45,8 +62,9 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 			EmbeddingModel:   pc.EmbeddingModel,
 			IsLocal:          pc.IsLocal,
 			X402Enabled:      pc.X402Enabled,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
+			CostPerInputTok:  pricedInput(pricing, name),
+			CostPerOutputTok: pricedOutput(pricing, name),
+			UnmeteredReason:  pc.UnmeteredReason,
 			AuthHeader:       pc.AuthHeader,
 			ExtraHeaders:     pc.ExtraHeaders,
 			TPMLimit:         pc.TPMLimit,
@@ -88,4 +106,17 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		fallbacks = append(fallbacks, SidecarChatRoutingSpecForSpec(BundledChatFloorSpec(cfg)))
 	}
 	return providers, fallbacks
+}
+
+// pricedInput / pricedOutput read a provider's rate from the catalog. A provider with no entry
+// yields 0, which SpendMeasurable reads as unmeasurable (not free) because the provider is not
+// local and carries no unmetered_reason -- so the zero cannot be mistaken for a real price.
+func pricedInput(p core.Pricing, provider string) float64 {
+	in, _, _ := p.For(provider)
+	return in
+}
+
+func pricedOutput(p core.Pricing, provider string) float64 {
+	_, out, _ := p.For(provider)
+	return out
 }

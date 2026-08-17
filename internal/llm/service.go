@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,7 +132,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 				Provider:             p.Name,
 				Tier:                 resolveRouteTargetTier(target, policy),
 				IsLocal:              p.IsLocal,
-				Cost:                 p.CostPerOutputTok,
+				Cost:                 routeTargetCost(p),
 				State:                policy.State,
 				PrimaryReasonCode:    policy.PrimaryReasonCode,
 				ReasonCodes:          append([]string(nil), policy.ReasonCodes...),
@@ -202,6 +203,24 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	return svc, nil
+}
+
+// unmeasurableRouteCost is the cost-aware ranking value for a provider whose spend cannot be
+// measured. It is deliberately the largest representable cost rather than zero: cost-aware
+// selection picks the SMALLEST Cost, so an unpriced paid provider left at 0.0 does not merely
+// escape the spend ceiling, it OUTRANKS every correctly-priced provider and attracts the traffic
+// whose cost is invisible. Ranking it last means an unmeasurable route is a deliberate last
+// resort, never the default the router drifts toward.
+const unmeasurableRouteCost = math.MaxFloat64
+
+// routeTargetCost is the cost the router ranks this provider by. See unmeasurableRouteCost.
+// Measurability is asked of Provider.SpendMeasurable rather than re-derived here, so the router
+// and the spend ceiling can never disagree about which providers are accountable.
+func routeTargetCost(p *Provider) float64 {
+	if p.SpendMeasurable() {
+		return p.CostPerOutputTok
+	}
+	return unmeasurableRouteCost
 }
 
 func orderedRoutingSpecs(primary string, fallbacks []string) map[string][]string {

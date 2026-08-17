@@ -27,21 +27,24 @@ type Provider struct {
 	// BalancePath is the provider-relative endpoint reporting remaining credit, empty when the
 	// provider offers none. Consulted on provider FAILURE so a cloud fault can be attributed to
 	// funding rather than guessed at (#439).
-	BalancePath      string            `json:"balance_path,omitempty"`
-	EmbeddingPath    string            `json:"embedding_path,omitempty"`
-	EmbeddingModel   string            `json:"embedding_model,omitempty"`
-	IsLocal          bool              `json:"is_local,omitempty"`
-	CostPerInputTok  float64           `json:"cost_per_input_token,omitempty"`
-	CostPerOutputTok float64           `json:"cost_per_output_token,omitempty"`
-	AuthHeader       string            `json:"auth_header,omitempty"`
-	AuthMode         string            `json:"auth_mode,omitempty"`       // "bearer" (default), "query", "oauth"
-	APIKeyRef        string            `json:"api_key_ref,omitempty"`     // reference to keystore secret name
-	OAuthClientID    string            `json:"oauth_client_id,omitempty"` // for OAuth-based providers
-	ExtraHeaders     map[string]string `json:"extra_headers,omitempty"`
-	TPMLimit         uint64            `json:"tpm_limit,omitempty"`
-	RPMLimit         uint64            `json:"rpm_limit,omitempty"`
-	TimeoutSecs      int               `json:"timeout_seconds,omitempty"`
-	Behavior         ProviderBehavior  `json:"behavior,omitempty"`
+	BalancePath      string  `json:"balance_path,omitempty"`
+	EmbeddingPath    string  `json:"embedding_path,omitempty"`
+	EmbeddingModel   string  `json:"embedding_model,omitempty"`
+	IsLocal          bool    `json:"is_local,omitempty"`
+	CostPerInputTok  float64 `json:"cost_per_input_token,omitempty"`
+	CostPerOutputTok float64 `json:"cost_per_output_token,omitempty"`
+	// UnmeteredReason records why a non-local provider has no per-token rate. See
+	// core.ProviderConfig.UnmeteredReason and SpendMeasurable below.
+	UnmeteredReason string            `json:"unmetered_reason,omitempty"`
+	AuthHeader      string            `json:"auth_header,omitempty"`
+	AuthMode        string            `json:"auth_mode,omitempty"`       // "bearer" (default), "query", "oauth"
+	APIKeyRef       string            `json:"api_key_ref,omitempty"`     // reference to keystore secret name
+	OAuthClientID   string            `json:"oauth_client_id,omitempty"` // for OAuth-based providers
+	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
+	TPMLimit        uint64            `json:"tpm_limit,omitempty"`
+	RPMLimit        uint64            `json:"rpm_limit,omitempty"`
+	TimeoutSecs     int               `json:"timeout_seconds,omitempty"`
+	Behavior        ProviderBehavior  `json:"behavior,omitempty"`
 	// MaxConcurrency bounds in-flight requests to this provider. 0 means unbounded
 	// (every cloud/remote provider). It is set for the bundled local chat host,
 	// whose llama-server has a fixed number of parallel slots: capping client-side
@@ -313,6 +316,30 @@ type Usage struct {
 // Cost returns the estimated cost based on provider pricing.
 func (u Usage) Cost(p *Provider) float64 {
 	return float64(u.InputTokens)*p.CostPerInputTok + float64(u.OutputTokens)*p.CostPerOutputTok
+}
+
+// SpendMeasurable reports whether a call to this provider produces a cost figure that MEANS
+// something. It is the guard against the one arithmetic that silently disables the daily
+// inference ceiling: Cost above is the only term ever written to inference_costs.cost, there is
+// no provider-reported cost anywhere, so a paid provider with no configured rate makes every
+// call record 0.00 and `spent < budget` true forever.
+//
+// The distinction this draws is between a zero that is TRUE and a zero that is MISSING:
+//
+//   - a local provider bills nothing, so 0.00 is the correct cost;
+//   - a provider with a real rate is priced, so the arithmetic works;
+//   - a provider whose billing is not per-token at all (a flat subscription capped by plan) is
+//     declared with UnmeteredReason, which records that the zero was a decision and where the
+//     real bound lives;
+//   - anything else is a paid provider we cannot account for, and is NOT measurable.
+//
+// Callers must not read a false result as "free". It means "spend here is invisible to the
+// ceiling", which is why the unattended path refuses rather than proceeds.
+func (p *Provider) SpendMeasurable() bool {
+	if p == nil {
+		return false
+	}
+	return p.IsLocal || p.CostPerInputTok > 0 || p.CostPerOutputTok > 0 || p.UnmeteredReason != ""
 }
 
 // StreamChunk is a single piece of a streaming response.

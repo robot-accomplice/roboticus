@@ -328,10 +328,22 @@ type ProviderConfig struct {
 	// that genuinely charges per call via x402, or a routine "out of credits" 402 is
 	// misread as a crypto payment request and an on-chain wallet payment is attempted.
 	X402Enabled bool `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
-	// CostPerInputToken is input-token cost (cost-aware routing).
-	CostPerInputToken float64 `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
-	// CostPerOutputToken is output-token cost.
-	CostPerOutputToken float64 `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
+	// UnmeteredReason records WHY a non-local provider carries no per-token rate, for the case
+	// where per-token cost is not how the provider bills at all (a flat subscription capped by
+	// plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero
+	// rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a
+	// free local one, every call records cost 0.00, and the daily ceiling it should count against
+	// never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so
+	// it is treated as unmeasurable and fails closed, rather than being waved through at zero.
+	//
+	// Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see
+	// core.LoadPricing and pricing.toml), because a rate on the provider block could not survive:
+	// a serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which
+	// shadowed the shipped rates so completely that live instances priced ALL inference at zero
+	// and the daily spend ceiling could never fire. Keeping those keys here as a
+	// settable-but-unread surface would be worse than removing them: an operator would set a
+	// price and be silently wrong.
+	UnmeteredReason string `json:"unmetered_reason,omitempty" toml:"unmetered_reason" mapstructure:"unmetered_reason"`
 	// AuthHeader is auth header name override.
 	AuthHeader string `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
 	// ExtraHeaders are additional HTTP headers sent on every request to this provider.

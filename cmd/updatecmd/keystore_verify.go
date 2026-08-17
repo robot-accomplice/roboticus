@@ -89,8 +89,6 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 		EmbeddingPath:    pc.EmbeddingPath,
 		EmbeddingModel:   pc.EmbeddingModel,
 		IsLocal:          pc.IsLocal,
-		CostPerInputTok:  pc.CostPerInputToken,
-		CostPerOutputTok: pc.CostPerOutputToken,
 		AuthHeader:       pc.AuthHeader,
 		AuthMode:         pc.AuthMode,
 		APIKeyRef:        pc.APIKeyRef,

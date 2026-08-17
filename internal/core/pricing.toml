@@ -1,0 +1,101 @@
+# Provider inference pricing -- the rates the daily spend ceiling and cost-aware routing are
+# computed from.
+#
+# WHY THIS FILE EXISTS SEPARATELY FROM bundled_providers.toml. Providers change prices on their
+# own schedule, and a price that can only be corrected by editing Go source and cutting a release
+# is a price that will be wrong. This file is the refresh path: copy it to <instance>/pricing.toml,
+# edit the numbers, restart. No rebuild, no code change, no release.
+#
+# The instance copy REPLACES this seed per provider it names. Providers it does not name keep the
+# values below.
+#
+# WHY NOT IN THE PROVIDER CONFIG. Rates used to live in each [providers.*] block. They were unusable
+# there: a serialized roboticus.toml writes every provider with cost_per_input_token = 0.0, which
+# shadowed the shipped rates, so on a real instance EVERY provider priced at zero and the ceiling
+# could never fire. Pricing is owned here and only here, so there is no second place to set it and
+# be silently wrong.
+#
+# UNITS: USD per single token. Vendors quote per 1M tokens, so divide by 1,000,000
+# ($1.32 per 1M -> 0.00000132). Getting this wrong by 10^6 is the easy mistake; the loader rejects
+# implausible magnitudes rather than trusting them.
+#
+# CONSERVATIVE BY POLICY: where a provider prices per model, the rate here is the DEAREST commonly
+# routed model, not an average. For a spend ceiling, over-pricing is safe (the cap binds early)
+# while under-pricing silently rebuilds the fail-open this file was created to close.
+#
+# A provider with NO entry here and no unmetered_reason is UNMEASURABLE: unattended runs refuse it
+# rather than spend money the books would record as $0.00. Adding one is a data edit, not a code
+# change -- which is the entire point.
+
+[providers.openai]
+source = "https://openai.com/api/pricing/"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.00003
+cost_per_output_token = 0.00006
+
+[providers.anthropic]
+source = "https://www.anthropic.com/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.000015
+cost_per_output_token = 0.000075
+
+[providers.google]
+source = "https://ai.google.dev/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.0000025
+cost_per_output_token = 0.00001
+
+[providers.moonshot]
+source = "https://platform.moonshot.ai/docs/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.000001
+cost_per_output_token = 0.000002
+
+# deepseek-v4-pro at PEAK, cache-miss -- the dearest rate on the page. The flash model this
+# project routes to is cheaper ($0.44/$1.32 peak), so the ceiling binds early rather than late.
+[providers.deepseek]
+source = "https://api-docs.deepseek.com/quick_start/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.00000132
+cost_per_output_token = 0.00000396
+
+# Qwen3.6-27B, the dearest production model listed.
+[providers.groq]
+source = "https://console.groq.com/docs/models"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.0000006
+cost_per_output_token = 0.000003
+
+[providers.mistral]
+source = "https://mistral.ai/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.0000005
+cost_per_output_token = 0.0000015
+
+# Kimi K3, the dearest model on Together's serverless tier.
+[providers.together]
+source = "https://www.together.ai/pricing"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.000003
+cost_per_output_token = 0.000015
+
+# grok-4.6 at the >=200k long-context rate, which bills ALL tokens in the request at the higher
+# rate -- so the dear case is the one a long agent turn actually hits.
+[providers.xai]
+source = "https://docs.x.ai/docs/models"
+retrieved = "2026-08-17"
+cost_per_input_token = 0.000004
+cost_per_output_token = 0.000012
+
+# DELIBERATELY ABSENT, each for a stated reason. These fail closed on unattended runs until a rate
+# is added here; that is the intended behaviour, not an oversight:
+#
+#   openrouter -- prices per underlying model, so no single provider-level rate is correct.
+#   fireworks  -- no authoritative vendor rate table found at seed time (the public pricing page
+#                 defers to docs); third-party aggregator figures were not treated as good enough
+#                 to charge a money guard against.
+#   cerebras   -- same: the public page quotes subscription tiers, not per-token rates.
+#   venice     -- no reachable public per-token rate table at seed time.
+#
+# kimi is NOT listed here: it bills a flat subscription by plan tier, declared via
+# unmetered_reason in bundled_providers.toml, so it has no per-token rate to record.

@@ -125,6 +125,43 @@ func (s *Service) noteSpend(cost float64) {
 	s.spend.total += cost
 }
 
+// refuseUnmeasurableSpend stops an UNATTENDED run from spending on a provider whose cost cannot
+// be counted against the configured ceiling.
+//
+// dailySpend already refuses to turn "I cannot tell what has been spent" into "nothing has been
+// spent" when the store read fails. A provider with no configured rate is the same failure
+// arriving by the other road: the read succeeds, the sum is honest, and it is 0.00 because the
+// only term feeding it (Usage.Cost) multiplies tokens by a rate nobody set. The ceiling then
+// never fires, and the money is spent anyway -- the exact fail-open shape this file exists to
+// prevent.
+//
+// It binds only when a ceiling is actually configured: with no budget there is nothing to
+// enforce and no reason to refuse a route. And it binds only on the unattended path, matching
+// SpendAuthorizer's existing meaning -- an operator who is present can see the spend and decide
+// for themselves, while an API session, cron trigger or benchmark has nobody to ask and must not
+// quietly run up a bill the books will record as zero.
+//
+// The remedy is in the message on purpose: the fix is a rate in the provider config, or an
+// explicit UnmeteredReason when per-token billing genuinely does not apply.
+func (s *Service) refuseUnmeasurableSpend(ctx context.Context, p *Provider, pm providerModel) error {
+	if s.dailyInferenceBudget <= 0 || p.SpendMeasurable() {
+		return nil
+	}
+	if auth := spendAuthorizerFromContext(ctx); auth != nil || s.spendAuth != nil {
+		return nil // attended: the operator can see what this costs and decide
+	}
+	log.Warn().
+		Str("provider", pm.provider).
+		Str("model", pm.model).
+		Float64("daily_budget", s.dailyInferenceBudget).
+		Msg("refusing unattended inference: provider has no configured per-token rate, so its spend cannot be counted against the daily ceiling")
+	return core.NewError(core.ErrLLM, fmt.Sprintf(
+		"provider %q has no configured per-token rate, so spend against the $%.2f daily ceiling cannot be measured; "+
+			"unattended runs refuse it rather than spend unaccounted. Set cost_per_input_token/cost_per_output_token "+
+			"for this provider, or unmetered_reason if it does not bill per token",
+		pm.provider, s.dailyInferenceBudget))
+}
+
 // checkInferenceBudget enforces the daily spend ceiling for one inference, returning a non-nil
 // error when the turn must not proceed.
 //

@@ -316,14 +316,13 @@ func parseProvidersTOMLLegacy(data string) map[string]ProviderConfig {
 			if _, err := fmt.Sscanf(val, "%d", &cfg.EmbeddingDimensions); err != nil {
 				log.Warn().Err(err).Str("key", "embedding_dimensions").Str("val", val).Msg("config: invalid integer")
 			}
-		case "cost_per_input_token":
-			if _, err := fmt.Sscanf(val, "%f", &cfg.CostPerInputToken); err != nil {
-				log.Warn().Err(err).Str("key", "cost_per_input_token").Str("val", val).Msg("config: invalid float")
-			}
-		case "cost_per_output_token":
-			if _, err := fmt.Sscanf(val, "%f", &cfg.CostPerOutputToken); err != nil {
-				log.Warn().Err(err).Str("key", "cost_per_output_token").Str("val", val).Msg("config: invalid float")
-			}
+		case "cost_per_input_token", "cost_per_output_token":
+			// Retired in favour of the pricing catalog. Existing configs carry these keys (every
+			// serialized instance does, at 0.0), so they are accepted and ignored rather than
+			// treated as unknown -- but they no longer set anything. See pricing.toml.
+			log.Debug().Str("key", key).Msg("config: per-token rates now come from pricing.toml; this key is ignored")
+		case "unmetered_reason":
+			cfg.UnmeteredReason = val
 		}
 	}
 	if current != "" {

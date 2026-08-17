@@ -86,13 +86,25 @@ func scanAvailableModels(cfg core.Config) (available []modelEntry, providerNames
 		return nil, nil
 	}
 	providerNames = make([]string, 0, len(providers))
+	pricing, err := core.LoadPricing(core.ConfigDir())
+	if err != nil {
+		// Suggestion ranking is advisory, so a bad pricing file must not stop the scan -- but it
+		// must not silently rank every paid provider as free either. Unpriced providers simply
+		// carry no cost signal below.
+		fmt.Fprintf(os.Stderr, "warning: provider pricing unavailable, cost ranking omitted: %v\n", err)
+	}
 	for provName, provURL := range providers {
 		providerNames = append(providerNames, provName)
 		isLocal := false
 		costRate := 0.0
 		if provider, ok := cfg.Providers[provName]; ok {
 			isLocal = provider.IsLocal
-			costRate = provider.CostPerOutputToken
+		}
+		// Rate from the pricing catalog, never from the provider block: the block is the surface
+		// that shadowed every shipped rate to zero on live instances, which would rank every
+		// paid provider as free here too.
+		if _, out, ok := pricing.For(provName); ok {
+			costRate = out
 		}
 		for _, m := range probeProvider(provName, provURL) {
 			fullName := provName + "/" + m

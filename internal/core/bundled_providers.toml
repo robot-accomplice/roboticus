@@ -148,6 +148,11 @@ chat_path = "/v1/messages"
 auth_header = "x-api-key"
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
+# Kimi bills a FLAT SUBSCRIPTION by plan tier, not per token, so the zero rates above are
+# correct rather than missing: there is no per-token price to record. Spend is bounded by the
+# plan itself. Without this declaration the provider is indistinguishable from one nobody
+# priced, and the daily inference ceiling would silently treat real spend as 0.00.
+unmetered_reason = "flat subscription billed by plan tier, not per token; spend is capped by the plan"
 
 [providers.deepseek]
 url = "https://api.deepseek.com"
