@@ -10,7 +10,7 @@
 
 set -eu
 
-REPO="robot-accomplice/roboticus"
+REPO="Outrider-Labs/roboticus"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="roboticus"
 PINNED_VERSION=""

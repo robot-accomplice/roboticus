@@ -18,8 +18,8 @@
 > **One binary. One database. One agent that remembers, reasons, and acts.**
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
+[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/Outrider-Labs/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/Outrider-Labs/roboticus/actions)
 [![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)
@@ -561,7 +561,7 @@ Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 t
 
 ## Rust Parity
 
-Roboticus is a Go implementation of the [Rust reference](https://github.com/robot-accomplice/roboticus-rust). Parity is tracked exhaustively:
+Roboticus is a Go implementation of the [Rust reference](https://github.com/Outrider-Labs/roboticus-rust). Parity is tracked exhaustively:
 
 - **101 behavioral gaps** identified through function-body-level profiling
 - **61 gaps closed** (all critical, most high-priority)
@@ -574,7 +574,8 @@ See `docs/round4-exhaustive/gaps/gap-register.md` for the complete audit.
 
 ## License
 
-See [LICENSE](LICENSE) for details.
+Proprietary and confidential. Copyright (c) 2025-2026 Outrider Labs. All rights
+reserved. See [LICENSE](LICENSE).
 
 ---
 

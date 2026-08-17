@@ -3,13 +3,13 @@
 //
 // Pre-v1.0.6 audit flagged: install.sh + install.ps1 targeted
 // "roboticus/roboticus" while the in-app updater in cmd/updatecmd
-// targeted "robot-accomplice/roboticus". That drift is exactly how
+// targeted "Outrider-Labs/roboticus". That drift is exactly how
 // installers, release assets, and self-update paths get out of sync —
 // a curl-piped install would write binaries from one repo while
 // `roboticus upgrade` pulled from a completely different repo with
 // potentially different release cadence or versioning.
 //
-// The fix reconciled all three surfaces to robot-accomplice/roboticus
+// The fix reconciled all three surfaces to Outrider-Labs/roboticus
 // (the repo that actually produces the release artifacts). This test
 // grep-scans all install/update source files and asserts a SINGLE
 // repo slug appears — if a future change reintroduces drift by either
@@ -27,7 +27,7 @@ import (
 	"testing"
 )
 
-var canonicalRepoSlug = "robot-accomplice/roboticus"
+var canonicalRepoSlug = "Outrider-Labs/roboticus"
 
 // repoRefRegex matches GitHub repo references that appear either:
 //

@@ -335,7 +335,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `source` | string | `"https://github.com/robot-accomplice/roboticus-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:375` |
+| `source` | string | `"https://github.com/Outrider-Labs/roboticus-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:375` |
 
 ## `[approvals]`: ApprovalsConfig (`config_types.go:78`)
 

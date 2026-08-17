@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Repo = "robot-accomplice/roboticus"
+$Repo = "Outrider-Labs/roboticus"
 $BinaryName = "roboticus.exe"
 
 # Track whether the operator pinned -InstallDir. Only when they did NOT do we

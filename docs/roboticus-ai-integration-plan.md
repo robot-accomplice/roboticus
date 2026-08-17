@@ -156,7 +156,7 @@ Required changes:
    of maintaining independent copies
 9. remove any site copy that still assumes `checksums.txt` when the source
    release contract is `SHA256SUMS.txt`
-10. stop advertising `go install github.com/robot-accomplice/roboticus@latest`
+10. stop advertising `go install github.com/Outrider-Labs/roboticus@latest`
     as a supported fallback until the module path contract matches that command
 
 ## Distribution Compatibility Decision

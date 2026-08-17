@@ -100,7 +100,7 @@ parity-audit:
         exit 0
     fi
     if [[ ! -d _roboticus ]]; then
-        echo "error: parity audit needs ./_roboticus (clone robot-accomplice/roboticus) or set SKIP_PARITY=1" >&2
+        echo "error: parity audit needs ./_roboticus (clone Outrider-Labs/roboticus) or set SKIP_PARITY=1" >&2
         exit 1
     fi
     go run . parity-audit --roboticus-dir=_roboticus
