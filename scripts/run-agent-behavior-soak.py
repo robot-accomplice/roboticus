@@ -5570,6 +5570,17 @@ SCENARIOS = [
         "introspection_followup",
         "and summarize the results for me",
         [check_latency, check_no_exec_block, check_no_stale, check_no_foreign_identity],
+        # A continuity scenario MUST seed its own antecedent. This one had no setup_prompts, so
+        # "and summarize the results for me" arrived in a fresh session with no results to
+        # summarize: the agent correctly declined rather than inventing a summary, the answer
+        # judge correctly refused to pass it, and the scenario recorded a framework failure
+        # notice as the product's fault. It only ever "worked" by accident, when a preceding
+        # introspection scenario happened to leave usable state behind -- which is the same
+        # leftover-state dependency this suite exists to catch, aimed at ourselves.
+        setup_prompts=[
+            "Use your introspection tool to discover your current subagent functionality. "
+            "Briefly acknowledge when you have the results.",
+        ],
         family="continuity",
         secondary_families=["introspection_truth"],
         topology="confirmation_chain",
@@ -6586,6 +6597,26 @@ def run() -> int:
         request_err: Optional[Exception] = None
         for _attempt in range(1, SCENARIO_RETRY_ATTEMPTS + 1):
             attempts_used = _attempt
+            # A RETRY MUST BE AN INDEPENDENT SAMPLE. Re-sending the prompt into the same session
+            # left the previous failed attempt's user turn AND its assistant output sitting in
+            # the history the next attempt reads, so attempt N was answering a different, dirtier
+            # conversation than attempt 1 -- observed directly: a retry replied about a turn
+            # timeout instead of the question, having read the prior attempt's failure notice.
+            # That makes "best of N" measure recovery-from-our-own-noise rather than sampling
+            # variance, and it is the same leftover-state dependency the suite exists to catch.
+            # Each attempt now starts from a fresh session with the setup replayed into it.
+            if _attempt > 1 and SESSION_ISOLATION:
+                try:
+                    session_id = create_session()
+                    for _sp in scenario.setup_prompts:
+                        send_message(_sp, session_id, channel=deliv_channel, sender_id=deliv_sender)
+                except Exception as err:
+                    request_err = err
+                    log_line(
+                        f"[behavior-soak] RETRY {scenario.name} could not re-prime a clean session "
+                        f"on attempt {_attempt}/{SCENARIO_RETRY_ATTEMPTS}: {err}"
+                    )
+                    continue
             try:
                 if scenario.delivery == "stream":
                     resp = send_stream_message(
