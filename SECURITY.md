@@ -22,7 +22,7 @@ Two ways to reach us, in order of preference:
 
 1. **GitHub private vulnerability reporting**, via the Security tab on this repository. This keeps
    the report, the discussion, and the eventual advisory in one place.
-2. **Email robot@accomplice.ch**, if you would rather not use GitHub or the report needs
+2. **Email jon@outrider.ae**, if you would rather not use GitHub or the report needs
    attachments that do not belong in an issue tracker.
 
 You will get an acknowledgement that a human has read the report. Roboticus is maintained by a

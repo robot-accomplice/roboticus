@@ -1104,6 +1104,17 @@
         "workstreamId": "post-freeze-remediation",
         "dependsOn": [],
         "summary": "finalizeStandardResponse ORs session.AnswerFrameworkAuthored() into Outcome.ResponseRejected and Outcome.ContentOrigin, which is the wire that stops a framework-written answer reaching a grading gate looking like model output (#437). Nothing exercised it: the Session-level tests stop at the mark and the Outcome-level tests build the Outcome by hand, so dropping either OR left the whole suite green. A pipeline test now drives a framework-authored turn through the real finalize and asserts both markers, with a model-answer control asserting neither, and reverting either OR turns it red."
+      },
+      {
+        "id": "relocation-outrider-labs-proprietary-relicense",
+        "title": "The project is relocated to Outrider-Labs, relicensed proprietary, and committed under the jon-outrider identity",
+        "kind": "task",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "post-freeze-remediation",
+        "dependsOn": [],
+        "summary": "The repository and its accompanying repositories moved to https://github.com/Outrider-Labs/roboticus as PRIVATE repositories, so Apache-2.0 was replaced with a proprietary all-rights-reserved notice (Outrider Labs, 2025-2026) and every robot-accomplice/ path became Outrider-Labs/ across code, docs, justfile, dashboard SPA, install.ps1 and the Architext data. The commit identity moved with it: a repo-local git override pinned robot-accomplice <robot@accomplice.ch> over an already-correct global jon-outrider <jon@outrider.ae>, and the override was REMOVED rather than re-set so one global value stays the single source; the same stale override was cleared in fifteen sibling repositories. TWO CATEGORIES WERE DELIBERATELY NOT RENAMED, because they are evidence rather than links: verbatim recorded commands in Release Truth (gh release view v1.1.2 -R robot-accomplice/roboticus, 2026-06-11) record what was EXECUTED on that date, and a live mail-smoke result records the address a test message actually reached; rewriting either would falsify the record, the same reason migration 029 keeps the goboticus spelling. Third-party model licences are untouched and are not our concern in any case: no weights are distributed here. The proprietary notice is structurally correct but HAS NOT BEEN REVIEWED BY COUNSEL and its wording is unsettled. THREE ITEMS REMAIN OPEN, deferred deliberately because distribution and economics are not yet decided and any mechanism chosen now would be rework: checkForUpdate calls the UNAUTHENTICATED GitHub releases API and DefaultAppsSourceURL fetches a public tarball, both of which return 404 against a private repository whatever org they name, so the update and apps-install paths do not function until a channel is chosen (the self-hosted UpdateRegistryURL -> roboticus.ai/registry/manifest.json, overridable via update.registry_url, already exists as the candidate); the gh CLI is authenticated to NO host, so every GitHub operation and the open issues filed under the old org are unreachable until an interactive gh auth login runs; and slop-ferret keeps a GitHub privacy noreply address keyed to account id 80694560, which cannot be translated without jon-outrider's numeric id."
       }
     ],
     "planned": [
