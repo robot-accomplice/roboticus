@@ -5,8 +5,8 @@
 // OS/editor cruft by signature. This file adds the deferred slice the charter
 // named: genuinely AMBIGUOUS files — abandoned test fixtures and orphaned vault
 // notes — that could be detritus OR the operator's working files. A deterministic
-// signature cannot tell those apart (that is exactly the basalt-orchid over-match
-// trap), so a NARROW, bounded grounding-judge call classifies them.
+// signature cannot tell those apart, and matching on names to try is precisely how an earlier
+// cleanup over-matched, so a NARROW, bounded grounding-judge call classifies them.
 //
 // SAFETY MODEL (defense in depth, every layer fails toward keeping the file):
 //  1. CANDIDACY is structural and conservative — never by name/codename. A file
@@ -49,7 +49,7 @@ const (
 	// in their content. Candidacy is by this CONTENT shape, never by file name —
 	// so a file named "fixture.txt" with ordinary content is NOT a candidate, and
 	// a file with any name carrying this marker IS. This keeps the test-fixture
-	// class structural (the basalt-orchid lesson: never match on names/codenames).
+	// class structural: never match on names or codenames, only on the marker.
 	fixtureStructuralMarker = "roboticus-test-fixture: do-not-ship"
 
 	// judgeStaleness is how old (by mtime) a file must be before it can become an
@@ -232,8 +232,8 @@ func (d workspaceDomain) gatherOrphanVaultCandidates() []ambiguousCandidate {
 			// The note links OUT to other notes: it participates in the link graph
 			// (e.g. an index / map-of-content / hub note). A truly orphaned note is
 			// ISOLATED — no inbound AND no outbound links — so a connected note is
-			// never a candidate. This keeps the gate conservative (the basalt-orchid
-			// lesson) and avoids flagging legitimate hub notes.
+			// never a candidate. This keeps the gate conservative and avoids flagging
+			// legitimate hub notes.
 			continue
 		}
 		if !isStale(n.modTime) {

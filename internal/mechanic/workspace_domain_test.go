@@ -27,7 +27,8 @@ func actionRelpaths(actions []Action) []string {
 
 // detritusNames are the unambiguous mechanical-detritus fixtures seeded into a
 // throwaway workspace. Each is a signature the workspace domain flags by SHAPE
-// (OS/editor cruft), never by name/age (the basalt-orchid lesson).
+// (OS/editor cruft), never by name/age: a cleanup that matched on NAMES once swept up an
+// operator persona file, so names and codenames are never the signal.
 var detritusNames = []string{
 	".DS_Store",
 	"Thumbs.db",
