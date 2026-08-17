@@ -203,7 +203,8 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			// not penalize a healthy provider's breaker (that sidelines a funded
 			// provider and cascades the same guaranteed-400 down the chain). Fail
 			// loud as a framework bug instead.
-			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built): provider is healthy; breaker NOT tripped, fix the request shape")
+			// Record WHAT we built, not just that it was wrong: see logFrameworkContractError.
+			logFrameworkContractError(err, pm.provider, pm.model, req.Messages)
 		case breakerSkipLoadTimeout:
 			// Slow/loading local model: failing this attempt is honest, but tripping
 			// the breaker would block the sole local route. The route self-recovers
