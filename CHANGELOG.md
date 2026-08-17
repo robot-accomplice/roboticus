@@ -6,6 +6,21 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.7.0] - 2026-08-10
 
+### Licence and project relocation
+
+**Roboticus is no longer distributed under Apache-2.0.** As of this release the licence is
+proprietary: copyright Outrider Labs, all rights reserved, with no right to use, copy, modify
+or distribute the software except under a separate written agreement. The project has moved to
+`https://github.com/Outrider-Labs/roboticus` and its repositories are private.
+
+If you obtained an earlier version under Apache-2.0, the terms that applied to that version are
+unchanged by this notice; it governs this release onward. Third-party dependencies and any model
+weights you obtain separately keep their own licences, which this change does not affect.
+
+The update and app-install paths call the unauthenticated GitHub API and therefore return 404
+against the now-private repositories. A distribution channel has not yet been settled, so those
+paths are non-functional in this release rather than silently repointed.
+
 Realtime conversation ingestion: the agent listens continuously, transcribes on-device by default,
 answers while you are still speaking, and sees through a camera on request. Every path is off by
 default, and the always-on microphone resolves to the least authority the system has with a ceiling

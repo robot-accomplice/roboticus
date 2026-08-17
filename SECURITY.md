@@ -55,7 +55,12 @@ hear about defects:
 - **Authority and consent**: anything that lets a lower-authority input reach a decision reserved
   for the operator, including prompt injection that survives into an autonomous action
 - **Financial paths**: the wallet, the treasury caps, and x402 payment authorization
-- **Sandboxing and tool execution**: filesystem scoping, command execution, and the WASM plugin host
+- **Sandboxing and tool execution**: filesystem scoping, command execution, and the confinement
+  applied to child processes. Note that OS-level process sandboxing is implemented on **Linux
+  only** (Landlock). On macOS and Windows the platform sandbox is a no-op: the daemon warns at
+  startup that child processes run unconfined, and filesystem scoping in the tool layer is what
+  constrains them there. Reports that depend on that distinction are still in scope, and we would
+  rather hear it stated than assumed
 - **Secret handling**: any path that writes a credential somewhere it should not be, or reports one
   back through a channel
 - **The local HTTP API**: authentication, authorization, and anything reachable off-loopback

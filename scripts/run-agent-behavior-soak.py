@@ -6961,11 +6961,27 @@ def run() -> int:
 
 
 if __name__ == "__main__":
+    # Evidence retention belongs HERE, not only on the graceful non-zero return inside run().
+    # set_failure_retain_reason has one call site, reached only via `if exit_code != 0`, so a run
+    # that RAISES unwinds straight past it: atexit then sees no reason, skips the state.db snapshot
+    # and server-log copy, and rmtree deletes the run directory. Both invariants added this release
+    # raise rather than return -- the proof-status check and _assert_gates -- so each destroyed the
+    # evidence for its own failure, which is the one failure you most need to diagnose.
+    #
+    # KeyboardInterrupt is included deliberately. Killing a long run to diagnose it is standing
+    # practice here, and it is exactly when the state.db is wanted; discarding evidence because the
+    # operator stopped the run inverts the whole point.
     try:
         raise SystemExit(run())
     except urllib.error.HTTPError as e:
+        set_failure_retain_reason(f"HTTP error: {e.code} {e.reason}")
         log_line(f"[behavior-soak] HTTP error: {e.code} {e.reason}", file=sys.stderr)
         raise
+    except KeyboardInterrupt:
+        set_failure_retain_reason("interrupted by operator (SIGINT)")
+        log_line("[behavior-soak] INTERRUPTED; retaining run state for diagnosis", file=sys.stderr)
+        raise
     except Exception as e:
+        set_failure_retain_reason(f"unhandled {type(e).__name__}: {e}")
         log_line(f"[behavior-soak] FAIL: {e}", file=sys.stderr)
         raise
