@@ -359,6 +359,11 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 	for _, chunk := range selectedChunks {
 		historyMessages = append(historyMessages, chunk...)
 	}
+	// The trimming above can drop a chunk holding a tool RESULT while keeping the message that
+	// called it, which makes the request invalid and gets it rejected outright. Enforced after the
+	// walk rather than inside it: this is the last point before the history is handed on, and the
+	// pair can come apart in more than one way. See dropOrphanedToolCalls.
+	historyMessages = dropOrphanedToolCalls(historyMessages)
 
 	// Inject anti-fade reminder if conversation is long.
 	if cb.config.AntiFadeAfter > 0 && countNonSystem(historyMessages) > cb.config.AntiFadeAfter {
