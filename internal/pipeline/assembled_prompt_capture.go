@@ -39,6 +39,20 @@ type capturedMessage struct {
 	Content     string `json:"content"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	TotalBytes  int    `json:"total_bytes"`
+	// ToolCallIDs are the ids this assistant message REQUESTED, and ToolCallID the id a tool
+	// message ANSWERS. Ids only -- never arguments or output, which the content clip above already
+	// bounds and which would put tool payloads into the trail.
+	//
+	// WHY (recorded, release soak 2026-08-15). A provider rejected an assembled request outright:
+	// "an assistant message with 'tool_calls' must be followed by tool messages responding to each
+	// 'tool_call_id'. The following tool_call_ids did not have response messages: request_tools:5".
+	// This capture is the one place recording what was actually assembled, and it stored role and
+	// content ONLY -- so the malformed pairing, the entire substance of the failure, was invisible
+	// in recorded state. The RCA could confirm THAT the request was malformed only because the
+	// provider named the id, and could not confirm WHICH assembly step broke it. A diagnostic that
+	// omits the field a failure is about shares that failure's blind spot.
+	ToolCallIDs []string `json:"tool_call_ids,omitempty"`
+	ToolCallID  string   `json:"tool_call_id,omitempty"`
 }
 
 // capturedPrompt is the bounded capture of the messages array actually assembled
@@ -68,6 +82,10 @@ func captureAssembledPrompt(msgs []llm.Message) string {
 		}
 		content := m.Content
 		total := len(content)
+		var callIDs []string
+		for _, tc := range m.ToolCalls {
+			callIDs = append(callIDs, tc.ID)
+		}
 		truncated := false
 		limit := maxCapturedMessageBytes
 		if limit > budget {
@@ -84,6 +102,8 @@ func captureAssembledPrompt(msgs []llm.Message) string {
 			Content:     content,
 			Truncated:   truncated,
 			TotalBytes:  total,
+			ToolCallIDs: callIDs,
+			ToolCallID:  m.ToolCallID,
 		})
 	}
 	if len(out.Messages) < len(msgs) {

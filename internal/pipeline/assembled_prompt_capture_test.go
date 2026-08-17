@@ -229,3 +229,46 @@ func TestPipelineRun_PersistsRequestMessagesJSONAlongsideCountAndTokens(t *testi
 		t.Fatalf("captured TotalMessages = %d, request_messages column = %d (inconsistent)", cap.TotalMessages, requestMessages)
 	}
 }
+
+// The capture must record the tool-call PAIRING, because that is what a malformed request is made
+// of and this capture is the only record of what was assembled.
+//
+// RECORDED (release soak 2026-08-15). A provider rejected an assembled request outright:
+// "an assistant message with 'tool_calls' must be followed by tool messages responding to each
+// 'tool_call_id'. The following tool_call_ids did not have response messages: request_tools:5".
+// The capture stored role and content only, so the malformed pairing -- the entire substance of the
+// failure -- was absent from recorded state. The RCA could establish THAT the request was malformed
+// only because the provider happened to name the id in its error, and could not establish WHICH
+// assembly step broke it. The next occurrence must be diagnosable from the trail alone.
+func TestCaptureAssembledPrompt_RecordsToolCallPairing(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "assistant", Content: "working", ToolCalls: []llm.ToolCall{{ID: "request_tools:5"}}},
+		{Role: "tool", ToolCallID: "request_tools:5", Content: "loaded"},
+	}
+
+	got := captureAssembledPrompt(msgs)
+
+	for _, want := range []string{`"tool_call_ids":["request_tools:5"]`, `"tool_call_id":"request_tools:5"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("capture cannot show the pairing (missing %s): %s", want, got)
+		}
+	}
+}
+
+// An ORPHANED call is exactly the shape the provider rejects, and it must be visible as such in the
+// trail: the call id present with no answering message carrying it.
+func TestCaptureAssembledPrompt_ShowsAnOrphanedToolCall(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "assistant", Content: "working", ToolCalls: []llm.ToolCall{{ID: "write_file:20"}}},
+		{Role: "user", Content: "next question"},
+	}
+
+	got := captureAssembledPrompt(msgs)
+
+	if !strings.Contains(got, `"tool_call_ids":["write_file:20"]`) {
+		t.Fatalf("the requesting call is not recorded: %s", got)
+	}
+	if strings.Contains(got, `"tool_call_id":"write_file:20"`) {
+		t.Fatalf("no message answered this call, so no tool_call_id should appear: %s", got)
+	}
+}
