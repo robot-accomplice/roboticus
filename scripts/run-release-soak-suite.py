@@ -33,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from typing import Dict, List, Optional
@@ -54,11 +55,23 @@ SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 # these stages measure, so it is config-driven (SOAK_CLOUD_MODEL) instead of a literal -- a literal
 # here is how the suite would keep naming a provider it no longer routes to.
 #
-# Default moonshot/kimi-k2.5, chosen on measurement 2026-08-14: kimi-k2.5 ran this suite's cheapest
-# stage clean (3/3 both lanes), kimi-k2-turbo-preview was faster but failed a scenario, and kimi-k3
-# is heavily rate limited, slow, and burns tokens quickly (operator). deepseek/deepseek-v4-flash
-# remains a valid value and is what earlier runs used; its balance was measured at 4.65 USD.
-CLOUD_MODEL = os.environ.get("SOAK_CLOUD_MODEL", "").strip() or "moonshot/kimi-k2.5"
+# Default deepseek/deepseek-v4-flash, on the standing rule that every soak takes the FASTEST
+# RELIABLY PERFORMING model in each lane. The model is not what these stages test: measured on the
+# 2026-08-18 battery, 97.6% of latency was MODEL time and 2.1% was framework, so the cloud model
+# choice sets the suite's wall-clock and almost nothing else.
+#
+# MEASURED, same 38/38 battery scenarios: deepseek-v4-flash 1224s vs moonshot/kimi-k2.5 3098s --
+# 2.5x. deepseek-v4-flash is also the route of the last recorded complete-suite run, so its
+# reliability at this workload is evidenced rather than assumed.
+#
+# Rejected, and why, so this is not re-litigated: kimi-k2-turbo-preview is faster still but FAILED
+# a scenario (2026-08-14) -- "reliably performing" is the binding half of the rule and speed never
+# buys past it; kimi-k3 is heavily rate limited, slow, and burns tokens (operator). kimi-k2.5 is
+# clean but 2.5x slower, and remains the fallback when deepseek credit is exhausted.
+#
+# FUNDING IS A PRECONDITION, not a tiebreak: a lane that runs dry mid-suite costs far more time
+# than the faster model saved. Check the balance before a long run, not after it fails.
+CLOUD_MODEL = os.environ.get("SOAK_CLOUD_MODEL", "").strip() or "deepseek/deepseek-v4-flash"
 CLOUD_ENV = {
     "SOAK_ALLOW_NONLOCAL_MODEL": "1",
     "SOAK_LOCAL_MODEL": CLOUD_MODEL,
@@ -85,6 +98,31 @@ SEED_BASELINE_ENV = {
 }
 
 
+# LANES. A stage's lane is the resource it CONTENDS FOR, and it is what decides which stages may
+# run at the same time.
+#
+# The suite used to serialize everything, which made its wall-clock the SUM of stages that mostly
+# do not compete. Measured on the 2026-08-18 battery: 97.6% of a cloud stage's latency is time spent
+# waiting on a remote model and only 2.1% is framework CPU. Meanwhile baseline-primary pins 7 of 10
+# local threads and was 80.6% of a recorded 5h24m suite. Running a network-bound stage after a
+# compute-bound one, rather than beside it, spends an hour of wall-clock buying nothing.
+#
+# LANE_LOCAL stages compete for CPU/GPU and MUST stay serialized with each other: the bundled chat
+# host, the embedder sidecar and the native fuzzer all want the same cores, and overlapping them
+# would measure contention rather than behaviour.
+#
+# LANE_CLOUD stages are network-bound. They serialize within their own lane -- one provider, one
+# rate limit, and a cheap way to keep provider-side pressure comparable to a serial run -- but run
+# CONCURRENTLY with the local lane.
+LANE_LOCAL = "local"
+LANE_CLOUD = "cloud"
+
+# One base port per concurrent lane. A stage's daemon binds this port and derives its sidecars from
+# it (+1000 embedder, +1001 chat host), so lanes must be spaced wider than that to stay disjoint.
+# The local lane keeps the historical default so previously recorded local timings stay comparable.
+LANE_BASE_PORTS = {LANE_LOCAL: 18790, LANE_CLOUD: 18890}
+
+
 @dataclasses.dataclass(frozen=True)
 class SoakRunner:
     name: str  # short stable handle (used by --only)
@@ -92,6 +130,7 @@ class SoakRunner:
     argv: List[str]  # command, relative paths resolved against scripts/
     env: Dict[str, str]  # extra env (routing) layered over the parent env
     gate_on_resolution: bool = True  # any failure fails the suite -- no tier excuse
+    lane: str = LANE_LOCAL  # which resource this stage contends for; see LANE_* above
 
 
 # The full release suite, in serialized execution order. Order matters: the
@@ -119,6 +158,7 @@ SUITE: List[SoakRunner] = [
         title="Primary live behavior battery (cloud strong model) -- precondition-10 scorecard artifact",
         argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
         env=CLOUD_ENV,
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         # HARD v1.7.0 gate. Deliberately NOT CLOUD_ENV: this is the only stage that
@@ -134,18 +174,21 @@ SUITE: List[SoakRunner] = [
         title="Adversarial regression over tier:live registry cases (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-adversarial-soak.py")],
         env=CLOUD_ENV,
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         name="memory-grounding",
         title="Memory grounding / recall behavior (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-memory-grounding-soak.py")],
         env=CLOUD_ENV,
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         name="prompt-compression",
         title="Prompt-compression behavior under load (cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-prompt-compression-soak.py")],
         env=CLOUD_ENV,
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         name="soak-fuzz",
@@ -158,12 +201,14 @@ SUITE: List[SoakRunner] = [
         title="Answer-fidelity inverse soak (correct-answer survival through persist/guard/finalize/compaction; deterministic, no model; SKIP=FAIL)",
         argv=["bash", os.path.join(SCRIPTS, "run-answer-fidelity-soak.sh")],
         env={},
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         name="answer-fidelity-live",
         title="Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; cloud strong model)",
         argv=["python3", os.path.join(SCRIPTS, "run-answer-fidelity-live-soak.py")],
         env=CLOUD_ENV,
+        lane=LANE_CLOUD,
     ),
     SoakRunner(
         # LOCAL-primary (bundled chat host), NOT the cloud route: LittleLamb is the tool-decision
@@ -255,7 +300,10 @@ def runner_model_route(r: "SoakRunner") -> str:
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Release behavioral-soak orchestration harness")
-    p.add_argument("--dry-run", action="store_true", help="print the serialized plan; run nothing")
+    p.add_argument("--dry-run", action="store_true", help="print the execution plan; run nothing")
+    p.add_argument("--serial", action="store_true",
+                   help="run EVERY stage in one lane (whole-suite serialization, the pre-lane "
+                        "behaviour). Use to establish whether a failure depends on concurrency.")
     p.add_argument("--only", default="", help="run a single runner by name (see --dry-run)")
     p.add_argument("--skip", default="", help="comma-separated runner names to omit; the omission is "
                                               "RECORDED and the run is reported as INCOMPLETE, never green")
@@ -326,8 +374,19 @@ def gate(results: List[Dict[str, object]]) -> List[str]:
             if r.get("gate_on_resolution") and not r.get("passed")]
 
 
-def print_plan(runners: List[SoakRunner], instance: str) -> None:
-    print("Release behavioral-soak suite -- serialized plan:")
+def print_plan(runners: List[SoakRunner], instance: str, serial: bool = False) -> None:
+    lanes: Dict[str, List[SoakRunner]] = {}
+    for r in runners:
+        lanes.setdefault(r.lane, []).append(r)
+    print("Release behavioral-soak suite -- execution plan:")
+    if serial:
+        # The plan must describe what will ACTUALLY run. Advertising lanes under --serial would
+        # misreport the execution model, and a plan that misdescribes the run is worse than none.
+        print("  --serial: every stage runs in ONE lane (whole-suite serialization)")
+    elif len(lanes) > 1:
+        print("  lanes run CONCURRENTLY; stages within a lane run serially:")
+        for lane, rs in lanes.items():
+            print(f"    {lane:<6} (port {LANE_BASE_PORTS.get(lane, '-')}): {', '.join(r.name for r in rs)}")
     print(f"  instance: {instance or '(child runner default; dev/test, never production)'}")
     for i, r in enumerate(runners, 1):
         route = ",".join(f"{k}={v}" for k, v in r.env.items()) or "(runner default)"
@@ -458,7 +517,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     skipped = skipped_runner_names(runners)
 
     if args.dry_run:
-        print_plan(runners, args.instance)
+        print_plan(runners, args.instance, args.serial)
         return 0
 
     # Pre-flight: never spend a cloud model call on a thrashing host. An
@@ -515,22 +574,61 @@ def main(argv: Optional[List[str]] = None) -> int:
               f" -- serves: {', '.join(seed_runners)}", flush=True)
     print("per-runner attribution is authoritative; see each row's model_route.", flush=True)
 
+    # LANES RUN CONCURRENTLY; each lane runs its own stages serially. See LANE_* above for why:
+    # a cloud stage spends 97.6% of its latency waiting on a remote model and 2.1% on framework
+    # CPU, so running it AFTER a compute-bound local stage rather than beside it spends wall-clock
+    # buying nothing. Within a lane, order and serialization are unchanged, so each stage still
+    # sees the resource profile it was calibrated against.
+    #
+    # --serial restores whole-suite serialization. Keep it: when a stage fails only under
+    # concurrency, running it serially is how that gets established rather than argued about.
+    ordering = {r.name: i for i, r in enumerate(runners, 1)}
+    lanes: Dict[str, List[SoakRunner]] = {}
+    for r in runners:
+        lanes.setdefault(LANE_LOCAL if args.serial else r.lane, []).append(r)
+
     results: List[Dict[str, object]] = []
-    for i, r in enumerate(runners, 1):
-        env = dict(base_env)
-        env.update(r.env)
-        # Point runners at a per-runner artifact dir inside the report so any
-        # diagnostics they preserve (daemon log, per-turn responses) survive for RCA.
-        env["SOAK_ARTIFACT_DIR"] = os.path.join(report_dir, f"{r.name}-artifacts")
-        log_path = os.path.join(report_dir, f"{r.name}.log")
-        print(f"[{i}/{len(runners)}] {r.name}: running (serialized) -> {log_path}", flush=True)
-        res = run_one(r, env, log_path)
-        # Stamp the route onto the runner's own row: a suite-level primary alone
-        # cannot distinguish a runner that overrode the route from one that did not.
-        res["model_route"] = runner_model_route(r)
-        status = "PASS" if res["passed"] else f"FAIL (exit {res['exit_code']})"
-        print(f"[{i}/{len(runners)}] {r.name}: {status} in {res['duration_s']}s", flush=True)
-        results.append(res)
+    results_lock = threading.Lock()
+
+    def run_lane(lane: str, lane_runners: List[SoakRunner]) -> None:
+        for r in lane_runners:
+            env = dict(base_env)
+            env.update(r.env)
+            # Point runners at a per-runner artifact dir inside the report so any
+            # diagnostics they preserve (daemon log, per-turn responses) survive for RCA.
+            env["SOAK_ARTIFACT_DIR"] = os.path.join(report_dir, f"{r.name}-artifacts")
+            # Concurrent lanes must not fight over a port. Every stage spawns its own isolated
+            # instance whose daemon binds BASE_URL's port and derives sidecar ports from it
+            # (+1000 embedder, +1001 chat host), so one base port per lane keeps the whole family
+            # disjoint. The local lane keeps the historical default, so its behaviour -- and any
+            # comparison against previously recorded local runs -- is untouched.
+            if lane != LANE_LOCAL:
+                env["BASE_URL"] = f"http://localhost:{LANE_BASE_PORTS[lane]}"
+            log_path = os.path.join(report_dir, f"{r.name}.log")
+            i = ordering[r.name]
+            print(f"[{i}/{len(runners)}] {r.name}: running (lane={lane}) -> {log_path}", flush=True)
+            res = run_one(r, env, log_path)
+            # Stamp the route onto the runner's own row: a suite-level primary alone
+            # cannot distinguish a runner that overrode the route from one that did not.
+            res["model_route"] = runner_model_route(r)
+            res["lane"] = lane
+            status = "PASS" if res["passed"] else f"FAIL (exit {res['exit_code']})"
+            print(f"[{i}/{len(runners)}] {r.name}: {status} in {res['duration_s']}s", flush=True)
+            with results_lock:
+                results.append(res)
+
+    threads = [threading.Thread(target=run_lane, args=(lane, rs), name=f"lane-{lane}", daemon=False)
+               for lane, rs in lanes.items()]
+    if len(threads) > 1:
+        print("lanes: " + ", ".join(f"{k}={len(v)}" for k, v in lanes.items())
+              + " -- lanes run CONCURRENTLY, stages within a lane run serially", flush=True)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    # Report in suite order regardless of which lane finished first, so the scorecard reads the
+    # same whether the run was concurrent or serial.
+    results.sort(key=lambda r: ordering[str(r["name"])])
 
     failures = gate(results)
     scorecard = {
