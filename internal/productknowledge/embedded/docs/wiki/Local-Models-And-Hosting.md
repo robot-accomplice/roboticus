@@ -160,6 +160,23 @@ full baselined landscape. Useful flags include `-n N` for repeated runs,
 missing rows, and `--flush` to clear prior observations first. Run exercises on
 your dev/test instance with the host quiesced, not against production state.
 
+
+### What Counts As A Pass
+
+An evaluable benchmark row is scored for quality between 0 and 1, and it counts
+as **passed when its quality is at or above the default pass floor of `0.50`**.
+Anything below that is recorded as a failure: the runtime default must not call
+sub-`0.50` output successful. The floor is currently fixed rather than
+configurable, so every model is judged against the same bar and scorecards stay
+comparable across runs and across machines.
+
+The floor applies to rows the harness could actually evaluate. A row that failed
+for a framework reason -- a refused tool, a malformed request, a provider fault --
+is attributed to the framework rather than scored against the model, so a broken
+harness cannot quietly depress a model's score. `roboticus models rescore`
+re-applies the current rubric and this same floor to already-persisted rows, which
+is how a scoring fix is applied to history without re-running every model.
+
 Related commands: `roboticus models list` (scorecards and routing strategy),
 `roboticus models diagnostics` (routing diagnostics), `roboticus models rescore`
 (rescore persisted rows with the current rubric), and `roboticus models reset`
