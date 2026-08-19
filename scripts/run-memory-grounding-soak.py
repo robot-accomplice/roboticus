@@ -31,7 +31,8 @@ Env (defaults chosen for the documented 2b soak; override as needed):
   SOAK_SERVER_MODE        clone|external (default: clone)
   SOAK_SOURCE_ROOT        hydrated non-prod home (default: ~/.roboticus-dev)
   SOAK_LOCAL_MODEL        default ollama/qwen3:14b (operator's chosen model)
-  MEM_SOAK_REPORT_PATH    JSON report path (default: /tmp/roboticus-memgrounding-<arm>-<ts>.json)
+  MEM_SOAK_REPORT_PATH    JSON report path
+                          (default: ~/roboticus-tests/roboticus-memgrounding-<arm>-<ts>.json)
   MEM_SOAK_PERSIST_WAIT_S max seconds to wait for async ingest (default: 120)
   MEM_SOAK_DB_PATH        cloned state.db path for persistence verify in EXTERNAL mode
 """

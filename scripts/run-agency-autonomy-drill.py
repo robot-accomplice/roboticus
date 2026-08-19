@@ -28,6 +28,14 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.request import urlopen
 
+def _soak_work_dir() -> Path:
+    """Scratch lives under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of its
+    own and has twice reclaimed a release-gate failure's evidence (2026-08-14, 2026-08-19)."""
+    d = Path(os.environ.get("SOAK_WORK_DIR", str(Path.home() / "roboticus-tests" / "work"))).expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 
 AUTHORITY_CONFIRMATION = "CONFIRM AGENCY AUTHORITY CHANGE"
 PRODUCTION_HOME = Path.home() / ".roboticus"
@@ -430,7 +438,7 @@ def main() -> None:
 
     repo_root = canonical(args.repo_root)
     target = ensure_non_production_target(args.target)
-    evidence_dir = Path(tempfile.mkdtemp(prefix="roboticus-agency-autonomy-drill-"))
+    evidence_dir = Path(tempfile.mkdtemp(prefix="roboticus-agency-autonomy-drill-", dir=_soak_work_dir()))
     zip_path = canonical(args.out) if args.out else repo_root / "roboticus-v1.1.0-agency-autonomy-evidence.zip"
     summary: Dict[str, Any] = {
         "target": str(target),

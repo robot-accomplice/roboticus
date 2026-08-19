@@ -172,7 +172,7 @@ def apply_cli_overrides(argv: List[str]) -> None:
     if args.report_path:
         os.environ["SOAK_REPORT_PATH"] = args.report_path
     elif args.label:
-        output_dir = Path(args.output_dir or tempfile.TemporaryFile(dir="/tmp/roboticus-dev", mode="w+")).expanduser()
+        output_dir = Path(args.output_dir or SOAK_FAILURE_DIR).expanduser()
         safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
         os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")
@@ -236,6 +236,21 @@ DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
 SOAK_FAILURE_DIR = Path(
     os.environ.get("SOAK_FAILURE_DIR", "~/roboticus-tests")
 ).expanduser()
+
+# EVERY working directory this soak creates lives under the same home-rooted base -- isolated
+# instance roots, pre-soak backups, extraction scratch. Nothing goes to /tmp or TMPDIR.
+#
+# The rule above was written for the FAILURE dir and stopped there, which left the instance roots
+# (the isolated .roboticus holding state.db AND the server log) on tempfile's default: TMPDIR, i.e.
+# /var/folders/... on macOS. That is a directory with a cleanup policy of its own, and it is where
+# the evidence actually lives while a run is in flight. On 2026-08-19 a baseline-primary failure
+# could not be root-caused because its instance root was gone: the boot log that would have said
+# why the database had no schema had never left TMPDIR. Retaining copies of two files after the
+# fact is not the same guarantee as never putting the originals somewhere disposable.
+SOAK_WORK_DIR = Path(
+    os.environ.get("SOAK_WORK_DIR", str(SOAK_FAILURE_DIR / "work"))
+).expanduser()
+SOAK_WORK_DIR.mkdir(parents=True, exist_ok=True)
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 # SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
 # exercise a specific authority level (External | Peer | SelfGenerated | Operator). Real
@@ -1633,7 +1648,7 @@ def seed_isolated_memory_fixtures(db_path: Path) -> None:
 
 
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
-    backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-"))
+    backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-", dir=SOAK_WORK_DIR))
     copy_if_exists(REAL_CONFIG, backup_dir / "roboticus.toml")
     before_hashes = {
         "config": sha256_file(REAL_CONFIG),
@@ -1759,8 +1774,23 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
         except Exception as e:
             log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
-    if not KEEP_ISOLATED_ROOT:
-        shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
+    # A FAILED RUN KEEPS ITS ENTIRE ISOLATED ROOT. Copying two files out and deleting the rest is a
+    # guess about which two files the next RCA will need, made before anyone knows what went wrong.
+    # It guessed wrong on 2026-08-19: state.db and the server log were the chosen pair, the teardown
+    # was cut short, and the investigation ended at "cannot name a cause" because the boot log was
+    # inside the directory that had just been removed. The root is small, it now lives under the
+    # home-rooted work dir rather than TMPDIR, and it is the only copy of what actually happened.
+    #
+    # A PASSING run is still cleaned up: green runs are not evidence, and keeping every one of them
+    # is how the work dir becomes the thing nobody can find anything in.
+    if retain_reason:
+        kept_root = managed.isolated_root.parent
+        msg = (f"[behavior-soak] RETAINED full isolated root for RCA -> {kept_root} "
+               f"(reason: {retain_reason})")
+        log_line(msg, file=sys.stderr)
+        print(msg, flush=True)
+    elif not KEEP_ISOLATED_ROOT:
+        shutil.rmtree(managed.isolated_root.parent, ignore_errors=True)
 
 
 def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
@@ -1914,9 +1944,9 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     backup_dir, before_hashes = backup_real_state()
 
     if SERVER_MODE == "clone":
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-copy-"))
+        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-copy-", dir=SOAK_WORK_DIR))
     else:
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-fresh-"))
+        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-fresh-", dir=SOAK_WORK_DIR))
     isolated_root = root_parent / ".roboticus"
     isolated_root.mkdir(parents=True, exist_ok=True)
     config_path = build_isolated_config(SERVER_MODE, SOURCE_ROOT, isolated_root, host, port)

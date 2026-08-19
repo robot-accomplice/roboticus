@@ -56,7 +56,11 @@ CHAT_PORT=$((PORT + 1001))
 export ROBOTICUS_EMBEDDER_PORT="$EMBED_PORT"
 export ROBOTICUS_CHAT_SIDECAR_PORT="$CHAT_PORT"
 SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.roboticus-dev}"   # supplies embedder binary + nomic gguf
-INST_ROOT="${SOAK_LOCAL_INSTANCE:-/tmp/roboticus-local-sidecar-soak}"
+# Working dirs live under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
+# its own and it took a release-gate failure's evidence on 2026-08-14 and again on 2026-08-19.
+SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/roboticus-tests/work}"
+mkdir -p "$SOAK_WORK_ROOT"
+INST_ROOT="${SOAK_LOCAL_INSTANCE:-$SOAK_WORK_ROOT/roboticus-local-sidecar-soak}"
 INST="$INST_ROOT/.roboticus"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -82,7 +86,7 @@ BASELINE="${SOAK_LOCAL_BASELINE:-$REPO_ROOT/testdata/soak/baseline.toml}"
 # command-substitution body for quotes and parens, and Python quote/paren literals desync that
 # scan and break parsing of unrelated `case` statements later in the file. A plain `cat >file`
 # here-doc is parsed opaquely, so the Python content cannot corrupt the shell parse.
-GGUF_EXTRACTOR="$(mktemp "${TMPDIR:-/tmp}/soak-gguf-extract-XXXXXX.py")"
+GGUF_EXTRACTOR="$(mktemp "$SOAK_WORK_ROOT/soak-gguf-extract-XXXXXX.py")"
 cat > "$GGUF_EXTRACTOR" <<'PY'
 import sys, tomllib, shlex
 g = tomllib.load(open(sys.argv[1], "rb")).get("models", {}).get("local_chat_host", {}).get("gguf", {})
@@ -170,7 +174,7 @@ fi
 # ── 1) Build from source ─────────────────────────────────────────
 echo ""
 echo "1) Build"
-BIN=/tmp/roboticus-local-soak-bin
+BIN="$SOAK_WORK_ROOT/roboticus-local-soak-bin"
 go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
 echo "  - built $BIN"
 

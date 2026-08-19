@@ -23,7 +23,11 @@ set -uo pipefail
 PORT="${EMBEDDER_SOAK_PORT:-18797}"
 SIDECAR_PORT=11435   # llm.DefaultSidecarPort — the soak tests probe this loopback sidecar
 SOURCE="${EMBEDDER_SOAK_SOURCE:-$HOME/.roboticus-dev}"   # supplies the embedder binary + nomic gguf
-INST_ROOT="${EMBEDDER_SOAK_INSTANCE:-/tmp/roboticus-embedder-soak}"
+# Working dirs live under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
+# its own and it took a release-gate failure's evidence on 2026-08-14 and again on 2026-08-19.
+SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/roboticus-tests/work}"
+mkdir -p "$SOAK_WORK_ROOT"
+INST_ROOT="${EMBEDDER_SOAK_INSTANCE:-$SOAK_WORK_ROOT/roboticus-embedder-soak}"
 INST="$INST_ROOT/.roboticus"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -52,7 +56,7 @@ echo "  - bundled embedder runtime present; sidecar port free"
 # ── 1) Build + isolated bundled-embedder instance ────────────────
 echo ""
 echo "1) Build + provision isolated bundled-embedder instance"
-BIN=/tmp/roboticus-embedder-soak-bin
+BIN="$SOAK_WORK_ROOT/roboticus-embedder-soak-bin"
 go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
 rm -rf "$INST_ROOT"; mkdir -p "$INST/workspace"
 cp -R "$SOURCE/embedder" "$INST/embedder" || fail "could not copy embedder runtime"

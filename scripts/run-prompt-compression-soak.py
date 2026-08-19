@@ -26,6 +26,14 @@ from queue import Empty, Queue
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+def _soak_work_dir() -> Path:
+    """Scratch lives under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of its
+    own and has twice reclaimed a release-gate failure's evidence (2026-08-14, 2026-08-19)."""
+    d = Path(os.environ.get("SOAK_WORK_DIR", str(Path.home() / "roboticus-tests" / "work"))).expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASE_SOAK = REPO_ROOT / "scripts" / "run-agent-behavior-soak.py"
@@ -324,7 +332,7 @@ def main() -> int:
         )
         return 2
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="roboticus-prompt-compression-soak-"))
+    tmpdir = Path(tempfile.mkdtemp(prefix="roboticus-prompt-compression-soak-", dir=_soak_work_dir()))
     baseline_report_path = tmpdir / "baseline-off.json"
     compressed_report_path = tmpdir / "compression-on.json"
     final_report_path = Path(os.environ.get("SOAK_REPORT_PATH", DEFAULT_REPORT))
