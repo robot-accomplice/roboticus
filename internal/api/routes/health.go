@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"runtime"
@@ -16,6 +17,10 @@ import (
 	"roboticus/internal/llm"
 	buildversion "roboticus/internal/version"
 )
+
+// healthStoreProbeTimeout bounds the store readiness probe inside /api/health. Short on purpose:
+// the endpoint must stay answerable even when the store is the thing that is wedged.
+const healthStoreProbeTimeout = 2 * time.Second
 
 // Health returns the health check endpoint handler.
 func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.HandlerFunc {
@@ -61,7 +66,23 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 		if len(cfg) > 0 {
 			effective = cfg[0]
 		}
-		serving := assessServing(snapshot, effective)
+		// Ask the STORE whether a turn could actually be recorded, not just the providers.
+		//
+		// A nil store is left unassessed on purpose. Production always wires one
+		// (server_routes.go passes state.Store), so nil means "not constructed" -- an unknown, not a
+		// proven failure -- and this file's own rule is that an unknown must not masquerade as a
+		// diagnosis in either direction. An OPEN store that cannot answer is different: that is
+		// proof, and it degrades the report.
+		//
+		// The probe is bounded: /api/health is polled, and a hung store must degrade the report
+		// rather than hang the endpoint whose whole job is to reveal the hang.
+		var storeErr error
+		if store != nil {
+			readyCtx, cancel := context.WithTimeout(r.Context(), healthStoreProbeTimeout)
+			storeErr = store.Ready(readyCtx)
+			cancel()
+		}
+		serving := assessServing(snapshot, effective, storeErr)
 
 		resp := map[string]any{
 			"status":                serving.Status,

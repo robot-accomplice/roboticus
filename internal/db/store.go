@@ -356,6 +356,34 @@ func (s *Store) Ping() error {
 	return s.pingPools()
 }
 
+// Ready reports whether the store can actually SERVE A TURN, which is a stronger claim than Ping.
+//
+// Ping proves the connection pools are alive. That is not the same property: a database file with
+// no schema at all pings perfectly, because the connections are healthy and there is simply nothing
+// in them. Observed 2026-08-19 on a release soak -- an instance whose state.db held ZERO tables
+// (bare "SQLite format 3", WAL with no CREATE TABLE) served /api/health 200 and answered session
+// creation with 201, then returned HTTP 500 for 31 consecutive turns. Every liveness signal the
+// daemon offered was green while it could not record a single turn.
+//
+// So readiness asks the schema itself. schema_version is the right probe: it is written by
+// initSchema and every migration, so a store that cannot answer this query has not been migrated,
+// and a turn dispatched into it will fail at the first write.
+func (s *Store) Ready(ctx context.Context) error {
+	if s == nil {
+		return core.NewError(core.ErrDatabase, "no store: the daemon has no database to record turns in")
+	}
+	if err := s.pingPools(); err != nil {
+		return core.WrapError(core.ErrDatabase, "database connection pools are not alive", err)
+	}
+	var version int
+	if err := s.readDB.QueryRowContext(ctx,
+		"SELECT COALESCE(MAX(version), 0) FROM schema_version").Scan(&version); err != nil {
+		return core.WrapError(core.ErrDatabase,
+			"database schema is not readable, so no turn can be recorded (migrations did not run, or the file is not the store)", err)
+	}
+	return nil
+}
+
 // TruncateAllData deletes all rows from every data table, preserving schema_version.
 func (s *Store) TruncateAllData() error {
 	tables := []string{

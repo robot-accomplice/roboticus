@@ -23,7 +23,7 @@ func TestHealth_ReportsDegradedWhenNoConfiguredRouteCanServe(t *testing.T) {
 		// Plenty of other providers sit at a closed breaker simply because nothing ever tried them.
 		{Name: "openai", State: llm.CircuitClosed, HealthState: "unknown"},
 		{Name: "groq", State: llm.CircuitClosed, HealthState: "unknown"},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 
 	if got.CanServeCompletions {
 		t.Error("the only configured route is open/unavailable; the daemon cannot serve")
@@ -45,7 +45,7 @@ func TestHealth_UnconfiguredProvidersDoNotDragTheVerdictDown(t *testing.T) {
 		{Name: "openai", State: llm.CircuitOpen, HealthState: "unavailable"}, // never configured
 		{Name: "venice", State: llm.CircuitOpen, HealthState: "unavailable"},
 		{Name: "xai", State: llm.CircuitOpen, HealthState: "unavailable"},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 
 	if !got.CanServeCompletions {
 		t.Errorf("providers the operator never configured must not make the daemon look down: %+v", got)
@@ -57,7 +57,7 @@ func TestHealth_AUsableFallbackKeepsItServing(t *testing.T) {
 	got := assessServing([]llm.ProviderStatus{
 		{Name: "deepseek", State: llm.CircuitOpen, HealthState: "unavailable"},
 		{Name: "anthropic", State: llm.CircuitClosed, HealthState: "unknown"},
-	}, cfgWith("deepseek/deepseek-v4-flash", "anthropic/claude-sonnet-4"))
+	}, cfgWith("deepseek/deepseek-v4-flash", "anthropic/claude-sonnet-4"), nil)
 
 	if !got.CanServeCompletions {
 		t.Error("a healthy configured fallback means the daemon can still serve")
@@ -70,7 +70,7 @@ func TestHealth_AUsableFallbackKeepsItServing(t *testing.T) {
 func TestHealth_RecoveringProviderIsNotReportedDown(t *testing.T) {
 	got := assessServing([]llm.ProviderStatus{
 		{Name: "deepseek", State: llm.CircuitHalfOpen, HealthState: "degraded"},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 
 	if !got.CanServeCompletions {
 		t.Error("a half-open (recovering, being probed) breaker must not read as an outage")
@@ -82,7 +82,7 @@ func TestHealth_RecoveringProviderIsNotReportedDown(t *testing.T) {
 func TestHealth_CreditExhaustionIsAnOutageWithATruthfulReason(t *testing.T) {
 	got := assessServing([]llm.ProviderStatus{
 		{Name: "deepseek", State: llm.CircuitClosed, HealthState: "unknown", CreditTripped: true},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 
 	if got.CanServeCompletions {
 		t.Error("a credit-exhausted sole route cannot serve")
@@ -93,7 +93,7 @@ func TestHealth_CreditExhaustionIsAnOutageWithATruthfulReason(t *testing.T) {
 	// ...but a credit probe in flight is a recovery attempt, not a settled outage.
 	probing := assessServing([]llm.ProviderStatus{
 		{Name: "deepseek", State: llm.CircuitClosed, CreditTripped: true, CreditProbing: true},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 	if !probing.CanServeCompletions {
 		t.Error("a credit top-up probe in flight must not be reported as a settled outage")
 	}
@@ -112,7 +112,7 @@ func TestHealth_NoAssessableRouteDoesNotInventAVerdict(t *testing.T) {
 		{"route names an unknown provider", []llm.ProviderStatus{{Name: "openai"}}, cfgWith("deepseek/x")},
 		{"bare model name, no provider", []llm.ProviderStatus{{Name: "openai"}}, cfgWith("some-model")},
 	} {
-		if got := assessServing(tc.st, tc.cfg); !got.CanServeCompletions || got.Status != healthOK {
+		if got := assessServing(tc.st, tc.cfg, nil); !got.CanServeCompletions || got.Status != healthOK {
 			t.Errorf("%s: must not invent a degraded verdict, got %+v", tc.name, got)
 		}
 	}
@@ -137,7 +137,7 @@ func contains(s, sub string) bool {
 func TestHealth_OpenBreakerAloneIsEnoughToBeUnusable(t *testing.T) {
 	got := assessServing([]llm.ProviderStatus{
 		{Name: "deepseek", State: llm.CircuitOpen, HealthState: "degraded"},
-	}, cfgWith("deepseek/deepseek-v4-flash"))
+	}, cfgWith("deepseek/deepseek-v4-flash"), nil)
 
 	if got.CanServeCompletions {
 		t.Error("an open breaker alone means the route cannot be dispatched to, regardless of health_state")

@@ -44,7 +44,26 @@ type servingAssessment struct {
 // that is always red gets muted, and then it is not a signal either.
 //
 // The routes the operator actually configured are the ones whose failure means the product is down.
-func assessServing(statuses []llm.ProviderStatus, cfg *core.Config) servingAssessment {
+func assessServing(statuses []llm.ProviderStatus, cfg *core.Config, storeErr error) servingAssessment {
+	// PERSISTENCE FIRST. A turn that cannot be recorded cannot be served, whatever the providers
+	// say -- so this dominates the provider verdict rather than being averaged with it.
+	//
+	// This surface exists because /api/health answered "ok" while its own providers array showed
+	// the responsible provider degraded, and a monitor saw green through a total outage. The
+	// identical blind spot sat one layer down and cost a release soak three hours on 2026-08-19: a
+	// daemon whose database held ZERO tables reported can_serve_completions=true and answered
+	// session creation with 201, then returned HTTP 500 for 31 consecutive turns. Serving health
+	// was derived from providers ALONE and never once asked whether the store could take a write.
+	//
+	// storeErr is passed in rather than probed here so this stays a pure function over its inputs:
+	// the caller owns the timeout and the store handle, and every branch is unit-testable offline.
+	if storeErr != nil {
+		return servingAssessment{
+			Status:              healthDegraded,
+			CanServeCompletions: false,
+			Reason:              "persistence unavailable: " + storeErr.Error(),
+		}
+	}
 	if cfg == nil || len(statuses) == 0 {
 		// Nothing to assess against. Report ok rather than inventing a verdict: an unknown state
 		// must not masquerade as a diagnosis, in either direction.
