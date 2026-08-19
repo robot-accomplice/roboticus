@@ -1724,16 +1724,15 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
         snapshot_targets.append(auto)
     if DB_SNAPSHOT_PATH:
         snapshot_targets.append(Path(DB_SNAPSHOT_PATH).expanduser())
-    for dst in snapshot_targets:
-        try:
-            copy_sqlite_snapshot(managed.db_path, dst)
-            if retain_reason and dst is snapshot_targets[0]:
-                msg = f"[behavior-soak] RETAINED failing state.db for RCA -> {dst} (reason: {retain_reason})"
-                log_line(msg, file=sys.stderr)
-                print(msg, flush=True)
-        except Exception as e:
-            log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
-    # Retain the server log ALONGSIDE the state.db, into the same failure dir, before the rmtree
+    # SERVER LOG FIRST, then the state.db. Ordering is load-bearing: teardown can be cut short --
+    # an operator SIGINTs a long run to fix something known-broken, which is standing practice here
+    # -- and whichever artifact is copied last is the one lost. Observed 2026-08-19: a SIGINT during
+    # teardown left a retention dir holding state.db alone, no WAL and no server log, and the RCA
+    # that needed it stalled at 'cannot name a cause'. The server log goes first because it answers
+    # the questions the DB cannot: why the process came up the way it did, what it said at boot,
+    # what happened at the transport boundary. A DB with no schema is a symptom; the log is the cause.
+    #
+    # Originally: retain the server log ALONGSIDE the state.db, into the same failure dir, before the rmtree
     # below deletes the isolated root. The state.db answers "what did the agent record"; the
     # server log answers "what happened at the transport and process boundary" -- a turn that
     # never reached the DB, a connection the server dropped, a 404 from a restarting route. The
@@ -1750,6 +1749,15 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
             print(msg, flush=True)
         except Exception as e:
             log_line(f"[behavior-soak] WARN could not retain server log to {server_log_dst}: {e}", file=sys.stderr)
+    for dst in snapshot_targets:
+        try:
+            copy_sqlite_snapshot(managed.db_path, dst)
+            if retain_reason and dst is snapshot_targets[0]:
+                msg = f"[behavior-soak] RETAINED failing state.db for RCA -> {dst} (reason: {retain_reason})"
+                log_line(msg, file=sys.stderr)
+                print(msg, flush=True)
+        except Exception as e:
+            log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
