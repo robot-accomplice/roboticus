@@ -3,14 +3,16 @@
 //
 // Pre-v1.0.6 audit flagged: install.sh + install.ps1 targeted
 // "roboticus/roboticus" while the in-app updater in cmd/updatecmd
-// targeted "Outrider-Labs/roboticus". That drift is exactly how
+// targeted "Outrider-Labs/kopos-engine". That drift is exactly how
 // installers, release assets, and self-update paths get out of sync —
 // a curl-piped install would write binaries from one repo while
 // `roboticus upgrade` pulled from a completely different repo with
 // potentially different release cadence or versioning.
 //
-// The fix reconciled all three surfaces to Outrider-Labs/roboticus
-// (the repo that actually produces the release artifacts). This test
+// The fix reconciled all three surfaces to Outrider-Labs/kopos-engine
+// (the repo that actually produces the release artifacts). The repo was
+// named Outrider-Labs/roboticus until 2026-08-20; the scan still matches
+// that name so a leftover reference fails rather than going unseen. This test
 // grep-scans all install/update source files and asserts a SINGLE
 // repo slug appears — if a future change reintroduces drift by either
 // (a) changing one surface without the others or (b) introducing a
@@ -27,7 +29,7 @@ import (
 	"testing"
 )
 
-var canonicalRepoSlug = "Outrider-Labs/roboticus"
+var canonicalRepoSlug = "Outrider-Labs/kopos-engine"
 
 // repoRefRegex matches GitHub repo references that appear either:
 //
@@ -38,7 +40,14 @@ var canonicalRepoSlug = "Outrider-Labs/roboticus"
 // Filesystem paths like /usr/local/bin/roboticus look superficially
 // similar to "bin/roboticus" but aren't in either category above and
 // are filtered out by the parser below (isRepoSlugContext).
-var repoRefRegex = regexp.MustCompile(`(?i)\b[a-z0-9][-a-z0-9]*/roboticus\b`)
+//
+// It deliberately matches the FORMER repo name (roboticus) as well as the current one
+// (kopos-engine). The repository was renamed to kopos-engine on 2026-08-20, and a reference left
+// on the old name is precisely the drift this test exists to catch: GitHub redirects a renamed
+// repo, so a stale slug keeps working and nothing surfaces until the redirect is removed or the
+// name is reused. Matching only the current name would make a stale reference INVISIBLE -- the
+// scan would find nothing and report the file clean -- which is the opposite of the guarantee.
+var repoRefRegex = regexp.MustCompile(`(?i)\b[a-z0-9][-a-z0-9]*/(kopos-engine|roboticus)\b`)
 
 // isRepoSlugContext returns true if the line containing the match is
 // clearly an install/update code path that resolves a GitHub repo — a

@@ -10,7 +10,7 @@
 
 set -eu
 
-REPO="Outrider-Labs/roboticus"
+REPO="Outrider-Labs/kopos-engine"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="roboticus"
 PINNED_VERSION=""

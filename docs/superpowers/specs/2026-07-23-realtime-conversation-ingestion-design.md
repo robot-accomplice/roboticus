@@ -2,7 +2,7 @@
 
 Date: 2026-07-23
 Status: approved for planning
-Issue: [#268](https://github.com/Outrider-Labs/roboticus/issues/268)
+Issue: [#268](https://github.com/Outrider-Labs/kopos-engine/issues/268)
 
 ## Goal
 

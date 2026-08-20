@@ -10,7 +10,7 @@ version; older minors are not patched in place.
 | Latest released minor | Yes |
 | Anything older | No, upgrade to the latest release |
 
-Check your version with `roboticus version`, and see [releases](https://github.com/Outrider-Labs/roboticus/releases)
+Check your version with `roboticus version`, and see [releases](https://github.com/Outrider-Labs/kopos-engine/releases)
 for what is current.
 
 ## Reporting a vulnerability

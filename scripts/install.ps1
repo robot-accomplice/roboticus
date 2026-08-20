@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Repo = "Outrider-Labs/roboticus"
+$Repo = "Outrider-Labs/kopos-engine"
 $BinaryName = "roboticus.exe"
 
 # Track whether the operator pinned -InstallDir. Only when they did NOT do we

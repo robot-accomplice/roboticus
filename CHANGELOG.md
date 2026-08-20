@@ -11,7 +11,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 **Roboticus is no longer distributed under Apache-2.0.** As of this release the licence is
 proprietary: copyright Outrider Labs, all rights reserved, with no right to use, copy, modify
 or distribute the software except under a separate written agreement. The project has moved to
-`https://github.com/Outrider-Labs/roboticus` and its repositories are private.
+`https://github.com/Outrider-Labs/kopos-engine` and its repositories are private.
 
 If you obtained an earlier version under Apache-2.0, the terms that applied to that version are
 unchanged by this notice; it governs this release onward. Third-party dependencies and any model

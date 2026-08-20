@@ -10,7 +10,7 @@
       "section": "Responsiveness & UX",
       "dateAdded": "2026-08-12T00:00:00.000Z",
       "evidence": [
-        "GitHub issue: https://github.com/Outrider-Labs/roboticus/issues/463 (milestone v1.8.0)",
+        "GitHub issue: https://github.com/Outrider-Labs/kopos-engine/issues/463 (milestone v1.8.0)",
         "internal/llm/chat_sidecar.go (SidecarChatSlots=1, deliberate single-slot bundled chat host); internal/llm/client.go (acquireProviderSlot counting semaphore, MaxConcurrency=1)",
         "internal/agent/loop.go (maxLoopDurationFallback=300s per-turn deadline; ctx.Done abandon path); internal/agent/loop_step.go finalizeOnDeadline; internal/pipeline/failure_presenter.go (honest too-slow message)",
         "internal/llm/inference_observer.go + internal/pipeline/turn_diagnostics.go (per-step user_summary, trail-only today); internal/pipeline/turn_diagnostics_lifecycle.go (liveness/stall threshold); internal/agent/loop_think.go (no-progress/churn detector)",
@@ -2561,7 +2561,7 @@
       "evidence": [
         "internal/agent/memory/retrieval_episodic.go:293 decay=0.5^(ageDays/EpisodicHalfLife); ageDays=julianday(now)-julianday(created_at) at sites :93,:121,:149,:179,:333",
         "No persistent operating-time clock: uptime is per-process only -- internal/api/routes/health.go, internal/statusview/state.go, internal/workspacestate/state.go all use time.Since(processStartTime)",
-        "GH issue: https://github.com/Outrider-Labs/roboticus/issues/446"
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/446"
       ]
     },
     {
@@ -2578,7 +2578,7 @@
         "Inert seam: internal/agent/loop_dispatch.go:258 buildRequestToolsHook(..., _ *llm.EmbeddingClient); caller internal/agent/loop_act.go:69 passes nil",
         "Existing semantic machinery: internal/agent/tools/registry.go (per-tool embeddings), internal/agent/tools/tool_search.go RankTools/cosineSimilarity",
         "v1.7.0 stopgap commit: 3822297b (token-overlap suggestions)",
-        "GH issue: https://github.com/Outrider-Labs/roboticus/issues/447"
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/447"
       ]
     },
     {
@@ -2594,7 +2594,7 @@
         "internal/daemon/daemon_adapters_execution.go executeToolChain -- direct tool.Execute, no policy.Engine.Evaluate",
         "internal/daemon/daemon_build.go -- Skills adapter (no policy) vs Executor adapter (policy+approvals) built on adjacent lines",
         "v1.7.0 mitigation commit 2a95642d (refuse steps above RiskSafe) + TestExecuteToolChain_RefusesToolsThatRequirePolicyReview",
-        "GH issue: https://github.com/Outrider-Labs/roboticus/issues/448"
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/448"
       ]
     }
   ]

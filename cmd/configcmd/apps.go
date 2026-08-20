@@ -24,7 +24,7 @@ var appsInstallCmd = &cobra.Command{
 	Short: "Install an app package as an isolated profile",
 	Long: `Install a roboticus app as an isolated profile with its own database,
 workspace/persona, skills, and subagents. Apps come from the roboticus-apps
-collection (https://github.com/Outrider-Labs/roboticus-apps).
+collection (https://github.com/Outrider-Labs/kopos-apps).
 
 Provide a local app directory path, or an app name resolved against --source
 (a local roboticus-apps checkout). Run the installed profile with:

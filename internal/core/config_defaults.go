@@ -288,7 +288,7 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 // DefaultAppsSourceURL is the default source archive for installable app packages
 // (the roboticus-apps collection). Operators can override Apps.Source with another
 // archive URL or a local checkout directory.
-const DefaultAppsSourceURL = "https://github.com/Outrider-Labs/roboticus-apps/archive/refs/heads/main.tar.gz"
+const DefaultAppsSourceURL = "https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"
 
 // defaultAppsConfig returns the default AppsConfig sub-struct.
 func defaultAppsConfig() AppsConfig {

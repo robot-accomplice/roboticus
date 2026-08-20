@@ -16,7 +16,7 @@ import (
 // DefaultRepo is the GitHub repository whose pack-v* releases carry the product-knowledge
 // pack. Pack releases are cut on their OWN cadence (tag pack-v<pack_version>), independent
 // of the code release, so the agent's knowledge can be refreshed without a binary upgrade.
-const DefaultRepo = "Outrider-Labs/roboticus"
+const DefaultRepo = "Outrider-Labs/kopos-engine"
 
 // Options configures a pack update.
 type Options struct {

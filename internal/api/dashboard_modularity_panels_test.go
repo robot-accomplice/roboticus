@@ -238,7 +238,7 @@ func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
 		`id="sidebar-help-overlay"`,
 		`id="sidebar-help-dialog"`,
 		`id="sidebar-help-wiki-link"`,
-		`https://github.com/Outrider-Labs/roboticus/wiki`,
+		`https://github.com/Outrider-Labs/kopos-engine/wiki`,
 		`openHelpModal`,
 		`closeHelpModal`,
 	} {

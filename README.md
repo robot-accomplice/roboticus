@@ -19,7 +19,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Outrider-Labs/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/Outrider-Labs/roboticus/actions)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/Outrider-Labs/kopos-engine/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/Outrider-Labs/kopos-engine/actions)
 [![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)

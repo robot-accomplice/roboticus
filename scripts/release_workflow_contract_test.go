@@ -25,8 +25,8 @@ func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
 		"name: Release Preflight",
 		"SITE_DISPATCH_PAT: ${{ secrets.SITE_DISPATCH_PAT }}",
 		"Missing SITE_DISPATCH_PAT",
-		"repos/Outrider-Labs/roboticus-site",
-		"--jq '.full_name' | grep -Fx 'Outrider-Labs/roboticus-site'",
+		"repos/Outrider-Labs/kopos-site",
+		"--jq '.full_name' | grep -Fx 'Outrider-Labs/kopos-site'",
 		"needs: [release_preflight]",
 	}
 	for _, marker := range required {

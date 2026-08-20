@@ -7,7 +7,7 @@
 # release outcome.
 #
 # Required release secrets:
-#   SITE_DISPATCH_PAT       PAT with access to Outrider-Labs/roboticus-site
+#   SITE_DISPATCH_PAT       PAT with access to Outrider-Labs/kopos-site
 #
 # Optional notification secrets; notifications are skipped if not configured:
 #   SMTP_SERVER
@@ -71,13 +71,13 @@ jobs:
           fi
 
           if [ -z "${SITE_DISPATCH_PAT:-}" ]; then
-            echo "::error title=Missing SITE_DISPATCH_PAT::Non-prerelease releases require SITE_DISPATCH_PAT in Outrider-Labs/roboticus before artifacts are built or published. Create a PAT with access to Outrider-Labs/roboticus-site and store it as this repository secret." >&2
+            echo "::error title=Missing SITE_DISPATCH_PAT::Non-prerelease releases require SITE_DISPATCH_PAT in Outrider-Labs/kopos-engine before artifacts are built or published. Create a PAT with access to Outrider-Labs/kopos-site and store it as this repository secret." >&2
             exit 1
           fi
 
           GH_TOKEN="${SITE_DISPATCH_PAT}" gh api \
-            repos/Outrider-Labs/roboticus-site \
-            --jq '.full_name' | grep -Fx 'Outrider-Labs/roboticus-site'
+            repos/Outrider-Labs/kopos-site \
+            --jq '.full_name' | grep -Fx 'Outrider-Labs/kopos-site'
 
       - name: Checkout for pack validation
         uses: actions/checkout@v5
@@ -879,7 +879,7 @@ jobs:
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
-            "repos/Outrider-Labs/roboticus-site/dispatches" \
+            "repos/Outrider-Labs/kopos-site/dispatches" \
             -f event_type=release-sync \
             -F client_payload[version]='${{ steps.site_meta.outputs.version }}' \
             -F client_payload[date]='${{ steps.site_meta.outputs.date }}'
