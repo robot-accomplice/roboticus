@@ -985,4 +985,4 @@ behavioral regression (ADR `embedding-task-prefix-foundation`). Mitigations:
 
 ---
 
-*Document generated 2026-04-12. Source: exhaustive analysis of roboticus-rust v0.11.4 codebase + Go port implementation. Embedder foundation (§9.4) added 2026-06-06.*
+*Document generated 2026-04-12. Source: exhaustive analysis of the Rust reference implementation v0.11.4 + Go port implementation. Embedder foundation (§9.4) added 2026-06-06.*

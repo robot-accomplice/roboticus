@@ -561,7 +561,7 @@ Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 t
 
 ## Rust Parity
 
-Roboticus is a Go implementation of the [Rust reference](https://github.com/Outrider-Labs/roboticus-rust). Parity is tracked exhaustively:
+Roboticus is a Go implementation of an earlier Rust reference implementation, which is no longer published. Parity against it was tracked exhaustively:
 
 - **101 behavioral gaps** identified through function-body-level profiling
 - **61 gaps closed** (all critical, most high-priority)
