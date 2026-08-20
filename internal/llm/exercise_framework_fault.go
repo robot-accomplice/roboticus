@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // FrameworkFaultReason names the framework's own refusals among a row's tool faults, or "" when

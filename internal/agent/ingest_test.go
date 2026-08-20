@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestFileTypeFromPath(t *testing.T) {

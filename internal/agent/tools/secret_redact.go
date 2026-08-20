@@ -6,7 +6,7 @@ package tools
 // loop_progress, loop_dispatch, and the daemon boot wiring) on the tools.* API unchanged. All share
 // the single registered-secret state in the redact package.
 import (
-	"roboticus/internal/redact"
+	"kopos/internal/redact"
 )
 
 // RegisterSecretValues installs the operator's literal secret values; see redact.RegisterSecretValues.

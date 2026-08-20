@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)

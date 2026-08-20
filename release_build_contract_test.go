@@ -14,12 +14,12 @@ func TestReleaseBuildPathsStampCanonicalVersionSymbols(t *testing.T) {
 		// and daemon.version are assigned FROM it at package init, so a -X on them
 		// alone is a no-op. Require the effective target so a build path cannot pass
 		// this contract yet still stamp "dev" (the justfile did exactly that).
-		"roboticus/internal/version.Version=",
-		"roboticus/cmd/internal/cmdutil.Version=",
-		"roboticus/internal/daemon.version=",
+		"kopos/internal/version.Version=",
+		"kopos/cmd/internal/cmdutil.Version=",
+		"kopos/internal/daemon.version=",
 	}
 	forbidden := []string{
-		"roboticus/cmd.version=",
+		"kopos/cmd.version=",
 	}
 
 	files := []string{

@@ -3,9 +3,9 @@ package wallet
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/walletstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/walletstate"
 
 	"github.com/spf13/cobra"
 )

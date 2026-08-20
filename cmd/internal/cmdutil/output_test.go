@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestOutputTableUsesSharedHumanTableGrammar(t *testing.T) {

@@ -4,10 +4,10 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/session"
 	"strings"
 	"testing"
 )

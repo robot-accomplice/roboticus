@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testing.T) {

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {

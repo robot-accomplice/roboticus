@@ -50,8 +50,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func stubLaunchctlNotLoaded(t *testing.T) {

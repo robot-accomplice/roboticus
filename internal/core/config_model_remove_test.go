@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestRemoveModelFromRouting_RemovesFallbackPreservesPrimary(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 // servicecontrol.go is the single home for the roboticus service/daemon control

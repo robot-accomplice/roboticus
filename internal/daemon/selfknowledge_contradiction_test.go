@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/selfknowledge"
+	"kopos/internal/llm"
+	"kopos/internal/selfknowledge"
 )
 
 // scriptedLLM answers each Complete call from a queue, recording the prompts it was given so a test

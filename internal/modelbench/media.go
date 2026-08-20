@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/camera"
-	"roboticus/internal/llm"
-	"roboticus/internal/video"
-	"roboticus/internal/voice"
+	"kopos/internal/camera"
+	"kopos/internal/llm"
+	"kopos/internal/video"
+	"kopos/internal/voice"
 )
 
 type MediaBenchmarkFamily string

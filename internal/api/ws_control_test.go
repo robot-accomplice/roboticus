@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestWebSocketControlAccessRequiresLoopbackWhenAPIKeyEmpty(t *testing.T) {

@@ -3,8 +3,8 @@ package listen
 import (
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/voice"
 )
 
 func TestConfigFromCore_CarriesTurnkeyDefaults(t *testing.T) {

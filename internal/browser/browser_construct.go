@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // NewBrowser creates a browser automation instance.

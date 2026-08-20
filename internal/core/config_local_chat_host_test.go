@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestSetLocalChatHostModel_PreservesOtherModelsConfig is the load-bearing test:

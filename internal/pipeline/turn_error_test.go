@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // failingExecutor fails INSIDE the ReAct loop, which is where the failures that matter happen: after

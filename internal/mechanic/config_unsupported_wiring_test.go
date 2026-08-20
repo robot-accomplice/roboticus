@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The config domain must SURFACE unsupported keys, and must not comment them without confirmation.

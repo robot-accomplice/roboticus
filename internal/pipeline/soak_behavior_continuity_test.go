@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/testutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/testutil"
 )
 
 // normal broad-to-narrow operator flow that exposed the recent regressions:

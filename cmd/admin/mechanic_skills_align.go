@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
 )
 
 // skillsAlignment describes how the configured skills directory relates to the

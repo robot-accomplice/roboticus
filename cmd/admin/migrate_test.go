@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {

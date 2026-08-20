@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mail"
+	"kopos/internal/core"
+	"kopos/internal/mail"
 )
 
 // TestLiveInboxRead is a MANUAL, gated verification against the real configured

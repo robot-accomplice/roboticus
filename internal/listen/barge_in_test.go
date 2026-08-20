@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 // bargeInDispatcher stands in for the real pipeline under the shared TurnCanceller. Each dispatched

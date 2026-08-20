@@ -4,14 +4,14 @@ package updatecmd
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 var keystoreVerifyProviderModel string

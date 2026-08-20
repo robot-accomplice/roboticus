@@ -6,11 +6,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // TierBudget defines token allocation percentages per tier.

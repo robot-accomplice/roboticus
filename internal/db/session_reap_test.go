@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // insReapSession/insReapTurn/insReapMessage mirror the fixtures in expired_sessions_test.go.

@@ -24,9 +24,9 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/mechanic"
 )
 
 // BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge

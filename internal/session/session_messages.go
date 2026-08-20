@@ -3,10 +3,10 @@ package session
 
 import (
 	"encoding/json"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/redact"
+	"kopos/internal/llm"
+	"kopos/internal/redact"
 )
 
 // AddAssistantMessage appends an assistant message with optional tool calls.

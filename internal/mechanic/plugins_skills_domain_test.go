@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // TestFindStaleSkills_90DayFloorAndNeverUsedLabel pins the skill-retirement

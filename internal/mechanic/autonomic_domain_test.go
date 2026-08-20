@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // seedResourceDiag inserts one turn_diagnostics row with the given diagnosis and a

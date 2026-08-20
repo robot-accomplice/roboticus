@@ -11,8 +11,8 @@ package daemon
 import (
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // assembleChatProviders maps config to the routing providers and fallback chain, deciding whether

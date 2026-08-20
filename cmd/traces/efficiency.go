@@ -18,7 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 )
 
 func newEfficiencyCmd() *cobra.Command {

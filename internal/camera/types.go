@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 const (

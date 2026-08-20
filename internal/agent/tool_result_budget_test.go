@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The measured defect: http_fetch returned 256 KiB of raw HTML -- ~64k tokens, twice a 32k local

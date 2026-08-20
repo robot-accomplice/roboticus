@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The scoring and chain policy used to be welded to a blocking fmt.Scanln inside

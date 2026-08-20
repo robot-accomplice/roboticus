@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 )
 
 // defaultDaemonBaseURL is the loopback gateway the daemon serves on when --url

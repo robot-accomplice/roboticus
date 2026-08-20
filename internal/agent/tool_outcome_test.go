@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // The recorded trail must not call a failure a success.

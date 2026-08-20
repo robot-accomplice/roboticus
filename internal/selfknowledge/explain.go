@@ -18,7 +18,7 @@ package selfknowledge
 import (
 	"context"
 	"fmt"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"sort"
 	"strings"
 )

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestLoop_ToolsStayLiveAfterObservation(t *testing.T) {

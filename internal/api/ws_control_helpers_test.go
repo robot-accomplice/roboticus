@@ -5,11 +5,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 type recordingRunner struct {

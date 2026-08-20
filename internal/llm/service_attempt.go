@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
 	"strings"
 	"time"
 

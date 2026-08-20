@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestProvidersFromConfig_ChatProviderHonorsEnvPort pins the fix for the chat-sidecar port

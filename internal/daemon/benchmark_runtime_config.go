@@ -1,12 +1,12 @@
 package daemon
 
 import (
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // This file holds the per-subsystem config builders for the benchmark/local

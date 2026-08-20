@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/engine/events"
+	"kopos/engine/events"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

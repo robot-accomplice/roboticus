@@ -6,13 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var migrateCmd = &cobra.Command{

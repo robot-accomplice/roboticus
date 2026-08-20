@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestRetention_PaidServiceRequestSurvivesTheOperationalSweep pins WHICH CLOCK owns the one

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestDigestGenerator_Empty(t *testing.T) {

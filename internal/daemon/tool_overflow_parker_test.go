@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // Parked overflow is a DURABLE, model-readable row retained for the archive window. tool_calls

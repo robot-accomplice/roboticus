@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to

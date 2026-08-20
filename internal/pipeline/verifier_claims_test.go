@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 func TestExtractClaims_SplitsSentencesAndClassifiesCertainty(t *testing.T) {

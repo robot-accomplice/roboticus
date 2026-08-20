@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // A turn the PLANNER marked as delegation must require delegation evidence — the signal the

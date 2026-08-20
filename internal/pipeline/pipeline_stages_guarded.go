@@ -5,7 +5,7 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"roboticus/internal/agent"
+	"kopos/internal/agent"
 	"time"
 )
 

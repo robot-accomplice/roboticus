@@ -6,7 +6,7 @@
 // turns whose provider failure needs explaining.
 package pipeline
 
-import "roboticus/internal/llm"
+import "kopos/internal/llm"
 
 // AttachRateLimitCollector binds the turn's provider rate-limit collector.
 func (r *TurnDiagnosticsRecorder) AttachRateLimitCollector(c *llm.RateLimitCollector) {

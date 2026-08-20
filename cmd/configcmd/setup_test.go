@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestBuildConfigTOML_Ollama(t *testing.T) {

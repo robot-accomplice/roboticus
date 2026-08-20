@@ -5,7 +5,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"strings"
 	"testing"
 )

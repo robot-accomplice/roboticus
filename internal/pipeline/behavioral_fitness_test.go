@@ -17,8 +17,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // ── Trace Extraction Helpers ──────────────────────────────────────────────

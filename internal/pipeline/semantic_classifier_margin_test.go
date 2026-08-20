@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestGuardSemanticScoresAreBaselineMargins is the regression guard for the

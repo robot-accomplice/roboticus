@@ -19,7 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/proc"
+	"kopos/internal/proc"
 )
 
 // OwnerLiveness is the answer to "does a live Chrome hold this profile directory?".

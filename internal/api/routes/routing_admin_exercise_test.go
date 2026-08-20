@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelsampler"
-	"roboticus/internal/modelstate"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelsampler"
+	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func stubResourceSamplerForTest(t *testing.T) {

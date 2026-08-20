@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/session"
+	"kopos/internal/agent/tools"
+	"kopos/internal/session"
 )
 
 // TestWorkflowRecording_PinsAPersistenceToolOntoTheSurface is why the shaping obligation was inert.

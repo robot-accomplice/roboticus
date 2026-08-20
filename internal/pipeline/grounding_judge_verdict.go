@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 )
 
 // A verdict is two fields; anything longer is the model ignoring the contract, and that fact is

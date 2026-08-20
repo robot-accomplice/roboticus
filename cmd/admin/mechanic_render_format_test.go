@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/mechanic"
 )
 
 // TestPrintMechanicProposal_WrapsLongDetailWithinColumn pins the operator-raised fix:

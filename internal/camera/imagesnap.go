@@ -13,7 +13,7 @@ import (
 
 	_ "image/jpeg"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const (

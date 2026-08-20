@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // Commands returns the `user` command group for registration in root.

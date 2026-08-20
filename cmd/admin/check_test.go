@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // TestCheckPrimaryProviderReachable pins the #1-second-instance fix: the mechanic

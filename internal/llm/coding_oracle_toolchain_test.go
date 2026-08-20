@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // TestRunCodingBenchmark_AbsentToolchainIsNotAModelFailure pins the distinction between "the model

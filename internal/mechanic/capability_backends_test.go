@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/mailruntime"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/mailruntime"
+	"kopos/internal/voice"
 )
 
 // A configured local speech backend that is not installed, and a mailbox whose credential is not

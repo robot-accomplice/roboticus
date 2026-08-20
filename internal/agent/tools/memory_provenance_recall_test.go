@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/agent/memory"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // THE HALF-WIRED FEATURE THIS COMPLETES.

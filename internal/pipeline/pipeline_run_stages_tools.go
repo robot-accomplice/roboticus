@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"context"
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 	"strings"
 
 	"github.com/rs/zerolog/log"

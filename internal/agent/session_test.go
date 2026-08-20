@@ -3,8 +3,8 @@ package agent
 import (
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestSession_Basic(t *testing.T) {

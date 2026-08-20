@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 func TestVerifyResponse_PassesWhenScheduledOutputSatisfiesScheduleGoal(t *testing.T) {

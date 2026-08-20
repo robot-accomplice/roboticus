@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mcp"
-	"roboticus/internal/oauth"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mcp"
+	"kopos/internal/oauth"
 )
 
 // DomainCapability detects a configured EXTERNAL capability that cannot currently work.

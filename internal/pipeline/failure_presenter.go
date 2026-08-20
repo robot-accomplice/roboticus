@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/voice"
 )
 
 // FailurePresentationInput carries the diagnostic facts available when a

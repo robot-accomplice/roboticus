@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/mediadevices"
-	"roboticus/internal/voice"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/mediadevices"
+	"kopos/internal/voice"
 )
 
 const (

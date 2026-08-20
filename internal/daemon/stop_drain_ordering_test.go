@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Stop() must DRAIN the background worker BEFORE cancelling the runtime context.

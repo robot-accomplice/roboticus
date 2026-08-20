@@ -9,8 +9,8 @@ package models
 import (
 	"strings"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 )
 
 func formatExerciseFailureDetail(o llm.PromptOutcome) string {

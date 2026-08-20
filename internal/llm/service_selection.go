@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 	"strings"
 )
 

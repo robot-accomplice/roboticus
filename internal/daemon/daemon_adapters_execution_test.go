@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The operator's turn-ceiling lever must actually reach the loop. A non-positive configured value

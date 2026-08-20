@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/mechanic"
+	"kopos/internal/mechanic"
 )
 
 // TestRenderMechanicApplyResult_SurfacesPerItemFailures pins the operator-facing

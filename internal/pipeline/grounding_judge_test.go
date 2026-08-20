@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestGuardIsForgivable(t *testing.T) {

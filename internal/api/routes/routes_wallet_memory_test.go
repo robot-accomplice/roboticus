@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 func TestGetWalletBalance(t *testing.T) {

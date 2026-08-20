@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TurnIngestor is the narrow port the loop depends on for post-turn memory

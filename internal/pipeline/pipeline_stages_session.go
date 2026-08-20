@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

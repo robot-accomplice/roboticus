@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type ProviderStatus struct {

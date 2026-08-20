@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // The interruption record is the forensic output of a cancelled turn. Its columns are asserted

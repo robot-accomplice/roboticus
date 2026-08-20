@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // responseSpaceShaping controls generation length by an in-prompt directive instead of a hard

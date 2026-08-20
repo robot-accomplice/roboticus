@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/engine/events"
-	"roboticus/internal/api"
-	"roboticus/internal/core"
+	"kopos/engine/events"
+	"kopos/internal/api"
+	"kopos/internal/core"
 )
 
 // newDaemonConfigWatcher wires the core config hot-reload watcher to the

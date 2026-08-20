@@ -51,7 +51,7 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // ContextEntry is one piece of retrieved context on its way into the

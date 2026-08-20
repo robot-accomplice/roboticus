@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/netguard"
-	"roboticus/internal/update"
+	"kopos/internal/netguard"
+	"kopos/internal/update"
 )
 
 // DefaultRepo is the GitHub repository whose pack-v* releases carry the product-knowledge

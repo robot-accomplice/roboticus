@@ -5,9 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"

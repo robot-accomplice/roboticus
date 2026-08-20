@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // repairRole is the role used for the verbatim self-repair message appended when

@@ -4,7 +4,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"strings"
 )
 

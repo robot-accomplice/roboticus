@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // ApprovalRow represents a row in the approval_requests table.

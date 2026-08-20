@@ -3,7 +3,7 @@ package mechanic
 import (
 	"context"
 
-	"roboticus/internal/browserruntime"
+	"kopos/internal/browserruntime"
 )
 
 // RunMechanic is the mechanic shell entry point: it runs the selected repair

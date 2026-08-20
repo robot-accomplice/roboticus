@@ -28,8 +28,8 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // DomainWiring is the stable domain name.

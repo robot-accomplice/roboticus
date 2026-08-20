@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	sessionpkg "roboticus/internal/session"
+	sessionpkg "kopos/internal/session"
 )
 
 // verifierArithmeticExpr matches a bare "N op M" integer-arithmetic core (spaces optional):

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // deterministicCertaintyClassifier builds a SemanticClassifier whose

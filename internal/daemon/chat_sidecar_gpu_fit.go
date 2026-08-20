@@ -2,8 +2,8 @@
 package daemon
 
 import (
-	"roboticus/internal/hardware"
-	"roboticus/internal/llm"
+	"kopos/internal/hardware"
+	"kopos/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

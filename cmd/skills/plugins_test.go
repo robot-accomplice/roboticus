@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/core"
-	"roboticus/internal/plugin"
-	"roboticus/internal/pluginstate"
+	"kopos/cmd/internal/testhelp"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/core"
+	"kopos/internal/plugin"
+	"kopos/internal/pluginstate"
 
 	"github.com/spf13/viper"
 )

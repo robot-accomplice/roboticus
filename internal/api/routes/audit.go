@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // GetPolicyAudit returns policy decisions for a given turn.

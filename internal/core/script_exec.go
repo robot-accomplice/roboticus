@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"strings"
 	"time"
 )

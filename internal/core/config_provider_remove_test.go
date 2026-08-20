@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestProviderRemove_StaysGoneAfterEffectiveReload reproduces the operator's recurring

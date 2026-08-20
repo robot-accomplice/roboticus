@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/audiocapture"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/voice"
+	"kopos/internal/audiocapture"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/voice"
 )
 
 // pcmBytes packs int16 samples as little-endian s16le, the on-the-wire capture

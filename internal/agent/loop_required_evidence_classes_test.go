@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // EVERY proof obligation the pipeline can set must be shaped for, not just the two that happened to

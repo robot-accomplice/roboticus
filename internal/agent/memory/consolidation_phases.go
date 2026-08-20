@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // phaseEmbeddingBackfill generates embeddings for memory entries that were stored

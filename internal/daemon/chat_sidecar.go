@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/proc"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
 )
 
 // chatSidecarValidateTimeout bounds a SINGLE generation validation attempt after

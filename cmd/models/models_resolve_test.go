@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"testing"
 )
 

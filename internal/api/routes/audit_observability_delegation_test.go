@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // ---------------------------------------------------------------------------

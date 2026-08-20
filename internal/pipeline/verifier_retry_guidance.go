@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 type verifierRetryPlan struct {

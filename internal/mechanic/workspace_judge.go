@@ -33,7 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"strings"
 	"time"
 )

@@ -8,11 +8,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/audiocapture"
-	"roboticus/internal/core"
-	"roboticus/internal/listen"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/voice"
+	"kopos/internal/audiocapture"
+	"kopos/internal/core"
+	"kopos/internal/listen"
+	"kopos/internal/pipeline"
+	"kopos/internal/voice"
 )
 
 // startListenSession starts the always-on listen loop when [listen] is enabled,

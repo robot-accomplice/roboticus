@@ -3,7 +3,7 @@ package mcp
 import (
 	"encoding/json"
 
-	"roboticus/internal/plugin"
+	"kopos/internal/plugin"
 )
 
 // MCPToolDef is an alias for ToolDescriptor used in MCP protocol contexts.

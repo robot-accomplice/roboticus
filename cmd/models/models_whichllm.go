@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/hostresources"
+	"kopos/internal/hostresources"
 )
 
 // whichllmArgs builds the uvx argument vector for a whichllm run budgeted to budgetGB, appending

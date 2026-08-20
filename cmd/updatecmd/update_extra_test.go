@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/update"
+	"kopos/internal/update"
 )
 
 func TestCheckForUpdate_NonOKStatus(t *testing.T) {

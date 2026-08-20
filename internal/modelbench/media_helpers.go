@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/camera"
-	"roboticus/internal/video"
-	"roboticus/internal/voice"
+	"kopos/internal/camera"
+	"kopos/internal/video"
+	"kopos/internal/voice"
 )
 
 func passMediaBenchmark(result MediaBenchmarkResult) MediaBenchmarkResult {

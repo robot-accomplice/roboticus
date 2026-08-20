@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // The local-model advisor is the GROUNDED concierge surface: rather than letting a

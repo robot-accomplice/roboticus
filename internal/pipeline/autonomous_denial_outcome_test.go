@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // An autonomous turn that ends with nothing to say completes ONCE with the framework's honest

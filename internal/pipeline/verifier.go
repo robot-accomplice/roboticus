@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	sessionpkg "roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	sessionpkg "kopos/internal/session"
 )
 
 // VerificationIssue captures one reason a response should be revised.

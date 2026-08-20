@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	sessionpkg "roboticus/internal/session"
-	"roboticus/testutil"
+	sessionpkg "kopos/internal/session"
+	"kopos/testutil"
 )
 
 // TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty proves the RCA #1

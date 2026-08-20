@@ -3,8 +3,8 @@ package agent
 import (
 	"net/http"
 	"path/filepath"
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 	"testing"
 
 	"github.com/spf13/viper"

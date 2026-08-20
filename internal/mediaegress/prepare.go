@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/voice"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/voice"
 )
 
 // SpeechResult is the transport-neutral response audio prepared by runtime

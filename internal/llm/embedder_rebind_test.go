@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // testEmbeddingClient builds a client with a caller-supplied http.Client and

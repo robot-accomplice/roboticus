@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // ConfigApplyRequest is the request body for applying a config section.

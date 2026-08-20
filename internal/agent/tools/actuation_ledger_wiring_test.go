@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/db"
+	"kopos/internal/browser"
+	"kopos/internal/db"
 )
 
 // ledgerTestStore opens a REAL store with REAL migrations (090 included). The ledger is the thing

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/proc"
+	"kopos/internal/proc"
 )
 
 // healthyNow is a probe that always passes — the child is ready as soon as it's

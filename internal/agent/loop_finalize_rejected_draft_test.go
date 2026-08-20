@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // sessionWithRejectedTurn rebuilds the terminal state recorded in the 2026-08-12 local-chat-host

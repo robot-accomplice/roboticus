@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // isShortFollowupForPreviousReply detects brief messages that reference the

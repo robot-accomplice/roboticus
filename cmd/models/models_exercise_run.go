@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"roboticus/internal/modelsampler"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
+	"kopos/internal/modelsampler"
 	"strings"
 )
 

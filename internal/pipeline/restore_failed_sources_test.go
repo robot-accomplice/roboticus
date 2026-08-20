@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // A web source that returned a permanent failure (e.g. HTTP 404, which the fetch

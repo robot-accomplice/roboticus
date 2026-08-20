@@ -3,7 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"strings"
 	"testing"
 

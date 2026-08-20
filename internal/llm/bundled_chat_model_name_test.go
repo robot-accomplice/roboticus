@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // #28: the bundled chat host must report the REAL model, not the hardcoded "bundled-local"

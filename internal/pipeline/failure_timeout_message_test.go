@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestPresentUserVisibleFailure_TimeoutIsActionableNotDeadEnd pins the turn-timeout UX

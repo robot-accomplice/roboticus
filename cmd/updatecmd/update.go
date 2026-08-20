@@ -6,15 +6,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/productknowledge"
+	"kopos/internal/core"
+	"kopos/internal/productknowledge"
 )
 
 var (

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestModelIdentityTruthGuard_Rewrite(t *testing.T) {

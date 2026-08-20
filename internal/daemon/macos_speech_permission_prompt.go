@@ -5,10 +5,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/api"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/voice"
+	"kopos/internal/api"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/voice"
 )
 
 // macOSSpeechPermissionPromptStateKey is the runtime_settings key recording that the pre-

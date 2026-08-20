@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // coldSkillTimestamp is a last_used_at value comfortably past the stale-skill

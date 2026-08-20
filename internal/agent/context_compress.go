@@ -34,8 +34,8 @@
 package agent
 
 import (
-	"roboticus/internal/compaction"
-	"roboticus/internal/llm"
+	"kopos/internal/compaction"
+	"kopos/internal/llm"
 )
 
 // minCompressibleContentLen is the per-message content length below

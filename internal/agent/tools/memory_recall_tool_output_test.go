@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // The context builder stubs an oversized tool result out of the request and tells the model to

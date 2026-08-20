@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // A channel turn with NO claim at all -- distinct from the unknown-sender case in config_test.go,

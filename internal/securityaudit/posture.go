@@ -21,7 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.

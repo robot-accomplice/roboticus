@@ -11,19 +11,19 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/browser"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/browser"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 )
 
 // executorAdapter wraps the full agent loop deps → pipeline.ToolExecutor.

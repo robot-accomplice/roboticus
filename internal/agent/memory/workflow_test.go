@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestRecordWorkflow_PersistsFullMetadata(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // InjectionDetector implements 4-layer prompt injection defense.

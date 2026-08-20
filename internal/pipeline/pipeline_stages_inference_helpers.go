@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

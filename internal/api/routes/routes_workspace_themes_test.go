@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestGetWorkspaceState(t *testing.T) {

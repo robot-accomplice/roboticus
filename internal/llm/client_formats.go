@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // serializerKind classifies which wire SERIALIZER marshalRequest uses for an

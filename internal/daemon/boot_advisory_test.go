@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/rs/zerolog"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // An advisory raised while boot logging is suppressed must still reach the structured trail.

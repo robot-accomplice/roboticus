@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // AnalysisResult is the post-hoc turn-analysis output: pipeline-aligned

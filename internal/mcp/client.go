@@ -8,7 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"roboticus/internal/proc"
+	"kopos/internal/proc"
 )
 
 // Transport abstracts the JSON-RPC communication layer for MCP.

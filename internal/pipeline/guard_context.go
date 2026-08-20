@@ -2,11 +2,11 @@ package pipeline
 
 import (
 	"encoding/json"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"strconv"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // GuardContext provides rich context for guards that need more than just the

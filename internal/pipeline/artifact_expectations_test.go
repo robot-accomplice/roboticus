@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestParseExpectedArtifactSpecs_InlineMultiArtifact(t *testing.T) {

@@ -15,8 +15,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
 )
 
 var providerBalanceTimeout time.Duration

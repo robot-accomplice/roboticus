@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // A reachable local embedder must be reported as semantic and run on the

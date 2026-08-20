@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // taskSource is the narrow, consumer-declared port the task provider depends on:

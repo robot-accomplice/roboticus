@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The failure this replaces, from the 2026-08-11 cloud battery: the "quiet ticker" cron was asked

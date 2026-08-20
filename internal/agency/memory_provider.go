@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // memorySource is the narrow, consumer-declared port the memory provider depends

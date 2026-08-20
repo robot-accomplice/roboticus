@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/agent"
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/textutil"
+	"kopos/internal/agent"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"

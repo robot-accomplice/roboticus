@@ -3,9 +3,9 @@ package pipeline
 import (
 	"strings"
 
-	"roboticus/internal/compaction"
-	"roboticus/internal/llm"
-	"roboticus/internal/textutil"
+	"kopos/internal/compaction"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 type compactionChunk struct {

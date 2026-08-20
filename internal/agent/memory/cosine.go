@@ -2,7 +2,7 @@ package memory
 
 import (
 	"math"
-	"roboticus/internal/vecmath"
+	"kopos/internal/vecmath"
 )
 
 // CosineSimilarity computes the cosine similarity between two vectors.

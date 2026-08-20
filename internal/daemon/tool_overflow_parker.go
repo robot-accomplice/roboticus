@@ -16,11 +16,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 type scratchpadOverflowParker struct {

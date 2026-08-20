@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mail"
+	"kopos/internal/core"
+	"kopos/internal/mail"
 )
 
 const (

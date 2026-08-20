@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // EmbeddingTier reports the embedding strength resolved for a config. Status,

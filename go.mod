@@ -1,4 +1,4 @@
-module roboticus
+module kopos
 
 go 1.26.5
 

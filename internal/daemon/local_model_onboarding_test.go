@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestLocalModelNudgeGuidance_PureDecision pins exactly when the nudge fires: only

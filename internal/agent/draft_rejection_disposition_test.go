@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Every disposition the loop can record must carry its own account of what happened. A member with

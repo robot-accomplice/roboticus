@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/mail"
+	"kopos/internal/mail"
 )
 
 type fakeInbox struct {

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // TestNormalizeAndScanToolResult_InjectionCapsTurnAuthority is the enforcement test for INJ-1:

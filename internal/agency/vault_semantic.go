@@ -2,7 +2,7 @@ package agency
 
 import (
 	"context"
-	"roboticus/internal/vecmath"
+	"kopos/internal/vecmath"
 	"strings"
 )
 

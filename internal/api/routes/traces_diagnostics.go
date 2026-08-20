@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
 )
 
 // turnDiagnosticsRow holds the raw scanned summary fields for a turn's RCA

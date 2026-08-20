@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/modelstate"
+	"kopos/internal/core"
+	"kopos/internal/modelstate"
 )
 
 func TestExerciseModels_EmptyResponsesCountAsZeroQualityEvidence(t *testing.T) {

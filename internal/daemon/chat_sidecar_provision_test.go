@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestWaitForChatSidecarServing_ReturnsImmediatelyWhenAlreadyServing proves the warm-boot path adds

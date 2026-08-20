@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestLoop_RequestToolsHook_HydratesSessionSelectedDefs(t *testing.T) {

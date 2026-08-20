@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // ScriptPlugin implements Plugin by executing external scripts.

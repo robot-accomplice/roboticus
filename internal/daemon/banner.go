@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	buildversion "roboticus/internal/version"
+	"kopos/internal/core"
+	buildversion "kopos/internal/version"
 )
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 func provenanceIndexStore(t *testing.T) (*db.Store, context.Context) {

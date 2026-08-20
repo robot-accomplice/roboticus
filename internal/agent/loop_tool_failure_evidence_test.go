@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // A FAILED tool call must record what it was asked to do and why it refused.

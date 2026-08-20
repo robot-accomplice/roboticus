@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // DraftAnswerJudge answers ONE question: is this draft a substantive answer to what was asked,

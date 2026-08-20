@@ -3,7 +3,7 @@ package compaction
 import (
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // span is one classified slice of a message's content.

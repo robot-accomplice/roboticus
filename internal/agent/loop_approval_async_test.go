@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // TestAsyncApprovalID_PerTurnUnique proves the ABORT AD-14 fix: identical (session, tool, args) in a

@@ -4,7 +4,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"roboticus/internal/security"
+	"kopos/internal/security"
 )
 
 // SandboxConfig maps the operator's sandbox configuration onto the security

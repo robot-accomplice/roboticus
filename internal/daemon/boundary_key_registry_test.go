@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // The per-session HMAC key must persist across the per-turn FRESH *session.Session (the

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	agent "roboticus/internal/agent"
-	"roboticus/internal/llm"
-	"roboticus/internal/plugin"
-	"roboticus/testutil"
+	agent "kopos/internal/agent"
+	"kopos/internal/llm"
+	"kopos/internal/plugin"
+	"kopos/testutil"
 )
 
 // =============================================================================

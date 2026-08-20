@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/appstate"
-	"roboticus/internal/core"
-	"roboticus/internal/plugin"
+	"kopos/internal/agent/skills"
+	"kopos/internal/appstate"
+	"kopos/internal/core"
+	"kopos/internal/plugin"
 )
 
 // ValidationIssue is one unsound capability definition surfaced by the mechanic.

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/session"
 )
 
 func TestVerifyResponse_FailsWhenSourceArtifactWasNotRead(t *testing.T) {

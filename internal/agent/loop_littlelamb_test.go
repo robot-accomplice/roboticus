@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/browser"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/browser"
+	"kopos/internal/llm"
 )
 
 // TestLoop_LittleLambBackstopForcesToolCall encodes the WHY (Rule 9): when the

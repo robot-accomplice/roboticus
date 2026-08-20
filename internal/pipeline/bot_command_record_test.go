@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/db"
-	"roboticus/internal/proc"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/proc"
+	"kopos/testutil"
 )
 
 // A bot command is an ANSWERED TURN and must leave the same record behind as any other.

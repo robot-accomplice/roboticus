@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 func synthesizeInspectionSelectionResult(prompt string, msgs []llm.Message) string {

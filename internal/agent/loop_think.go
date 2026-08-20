@@ -5,8 +5,8 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

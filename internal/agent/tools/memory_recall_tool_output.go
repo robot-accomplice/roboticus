@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 )
 
 // Fetching a tool result the turn no longer has in front of it is memory recall, so it lives on

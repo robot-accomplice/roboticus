@@ -6,13 +6,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"roboticus/internal/api/routes"
+	"kopos/internal/api/routes"
 	"strings"
 	"time"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // browserOriginLoopback reports whether an Origin header names one of the daemon's own loopback

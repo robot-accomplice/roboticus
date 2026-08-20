@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // This is the web_capability_truth failure from the 2026-08-02 baseline-primary soak, replayed.

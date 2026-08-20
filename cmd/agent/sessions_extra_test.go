@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 	"strings"
 	"testing"
 

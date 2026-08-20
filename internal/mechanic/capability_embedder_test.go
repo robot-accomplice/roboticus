@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // stubEmbedderTier replaces the buildEmbedder seam with one that returns a fixed tier, so the

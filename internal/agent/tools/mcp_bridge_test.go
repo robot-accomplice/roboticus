@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/mcp"
+	"kopos/internal/mcp"
 )
 
 // McpBridgeTool must satisfy Tool. This is a COMPILE-TIME assertion, which is what it always was --

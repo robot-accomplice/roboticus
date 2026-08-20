@@ -4,9 +4,9 @@ package agent
 import (
 	"context"
 	"maps"
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/llm"
-	"roboticus/internal/textutil"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 	"strings"
 	"unicode/utf8"
 

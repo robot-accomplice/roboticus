@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // taskBoardChangedEvent is the WS change-notification published when a

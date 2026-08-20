@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 type DiagnosticReport struct {

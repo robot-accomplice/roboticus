@@ -3,7 +3,7 @@ package agency
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestPolicyClassify_DisabledBlocksAgency(t *testing.T) {

@@ -2,10 +2,10 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestObserverDispatch_SendsToObservers verifies that post-turn ingest

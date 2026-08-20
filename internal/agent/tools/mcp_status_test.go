@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mcp"
+	"kopos/internal/core"
+	"kopos/internal/mcp"
 )
 
 type fakeStatusProvider struct{ statuses []mcp.ServerStatus }

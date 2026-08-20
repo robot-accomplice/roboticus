@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // Provider rate-limit capture (#439).

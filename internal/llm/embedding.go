@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"roboticus/internal/vecmath"
+	"kopos/internal/vecmath"
 	"strings"
 	"sync/atomic"
 	"time"

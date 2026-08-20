@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TestBuildVerificationContext_PrefersTypedEvidence is the v1.0.6 P2-C

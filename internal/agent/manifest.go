@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type AgentManifest struct {

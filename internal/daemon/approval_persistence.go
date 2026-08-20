@@ -5,7 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // approvalPersister adapts the db approvals repository to policy.ApprovalPersister so

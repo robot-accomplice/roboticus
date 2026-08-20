@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestShouldPromptEmbedderUpgrade encodes WHY the notice fires: never for operators

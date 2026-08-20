@@ -7,10 +7,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
 )
 
 // handleInboundOnboarding authorizes and performs a parsed /grant command in the

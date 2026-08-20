@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestPipeline_FilesystemCountDirect_MissingTargetDegradesNotFiveHundred is the RED

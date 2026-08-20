@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestLoop_MultiStepChain_ToolsLiveAfterObservation reproduces the multi-step tool-chaining RCA:

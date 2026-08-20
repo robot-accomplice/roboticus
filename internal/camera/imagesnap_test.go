@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestImageSnapProvider_Capture(t *testing.T) {

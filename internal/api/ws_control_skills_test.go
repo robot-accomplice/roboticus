@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/plugin"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/plugin"
+	"kopos/testutil"
 )
 
 func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {

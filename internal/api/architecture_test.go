@@ -81,8 +81,8 @@ func TestArchitecture_RoutesDontImportAgent(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "roboticus/internal/agent" ||
-				strings.HasPrefix(importPath, "roboticus/internal/agent/") {
+			if importPath == "kopos/internal/agent" ||
+				strings.HasPrefix(importPath, "kopos/internal/agent/") {
 				t.Errorf("%s imports %s — route handlers must use pipeline, not agent directly",
 					entry.Name(), importPath)
 			}
@@ -271,12 +271,12 @@ func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "roboticus/internal/pipeline" {
+			if importPath == "kopos/internal/pipeline" {
 				t.Errorf("%s imports pipeline — channel adapters must not depend on pipeline",
 					entry.Name())
 			}
-			if importPath == "roboticus/internal/agent" ||
-				strings.HasPrefix(importPath, "roboticus/internal/agent/") {
+			if importPath == "kopos/internal/agent" ||
+				strings.HasPrefix(importPath, "kopos/internal/agent/") {
 				t.Errorf("%s imports agent — channel adapters must not depend on agent",
 					entry.Name())
 			}

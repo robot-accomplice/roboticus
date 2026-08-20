@@ -27,12 +27,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/browserruntime"
-	"roboticus/internal/core"
-	"roboticus/internal/mailruntime"
-	"roboticus/internal/proc"
-	"roboticus/internal/voice"
+	"kopos/internal/browser"
+	"kopos/internal/browserruntime"
+	"kopos/internal/core"
+	"kopos/internal/mailruntime"
+	"kopos/internal/proc"
+	"kopos/internal/voice"
 )
 
 // checkLocalSpeechBackends reports a configured LOCAL speech backend that cannot run on this box.

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // RepairOptions configures a database-repair pass.

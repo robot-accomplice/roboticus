@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/policy"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // TestLoop_ApprovalManagerGatedToolStillExecutes verifies the enforcement-OFF

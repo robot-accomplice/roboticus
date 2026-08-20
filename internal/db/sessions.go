@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Session represents a conversation session.

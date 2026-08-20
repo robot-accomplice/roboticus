@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // TestSupersededReadCompaction_RunsOnTheSUCCESSPath is a reachability test, and it exists because

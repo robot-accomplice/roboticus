@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Summarizer produces a summary of a message sequence.

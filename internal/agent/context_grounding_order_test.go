@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The per-inference-varying dynamic grounding tail (local time, selected-tool count, proof

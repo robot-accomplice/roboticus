@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // OrphanedGGUFs must reclaim only weights NOT in active use, and MUST NEVER

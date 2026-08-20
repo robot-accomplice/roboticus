@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 type fakePipelineRunner struct {

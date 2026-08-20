@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // The loops domain answers the question wiring's ever/never check passes forever: this ran for

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *testing.T) {

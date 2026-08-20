@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // A turn the framework itself classified as CONVERSATIONAL must not be given an action-proof

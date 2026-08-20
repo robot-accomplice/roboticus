@@ -12,7 +12,7 @@ package mechanic
 import (
 	"context"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // recordedTurnCount reports how many turns this instance has recorded.

@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/proc"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
 )
 
 // pipelineContext carries mutable state threaded through pipeline stages.

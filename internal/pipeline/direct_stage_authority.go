@@ -3,8 +3,8 @@ package pipeline
 import (
 	"context"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // directStage pairs a short-circuit stage with the effect risk it actually performs.

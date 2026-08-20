@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // realBrowserReadPageOutput is a verbatim prefix of what browser_read_page actually returned on a

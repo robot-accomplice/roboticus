@@ -11,10 +11,10 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/skillstate"
-	"roboticus/internal/themestate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/skillstate"
+	"kopos/internal/themestate"
 )
 
 // InstallOptions configures a local-source app install.

@@ -2,7 +2,7 @@ package agent
 
 import (
 	"fmt"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 )
 
 // OutputFilter truncates verbose tool outputs to preserve token budget.

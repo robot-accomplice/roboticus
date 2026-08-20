@@ -40,7 +40,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestSSEReleaseChecklist_FullValidation exercises every requirement

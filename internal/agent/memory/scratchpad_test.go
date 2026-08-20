@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 func scratchpadManager(t *testing.T) (*Manager, context.Context) {

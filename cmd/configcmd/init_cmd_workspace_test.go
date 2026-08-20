@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"runtime"
 	"strings"
 	"testing"

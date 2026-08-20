@@ -11,9 +11,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // finalizeOnDeadline terminates the loop on the wall-clock deadline and returns

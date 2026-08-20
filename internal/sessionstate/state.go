@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 var ErrNotFound = errors.New("session not found")

@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 func TestFinancialActionTruthGuard_BlocksFabricatedTransfer(t *testing.T) {

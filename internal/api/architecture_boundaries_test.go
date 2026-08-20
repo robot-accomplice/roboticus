@@ -22,8 +22,8 @@ func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "roboticus/internal/api" ||
-				strings.HasPrefix(importPath, "roboticus/internal/api/") {
+			if importPath == "kopos/internal/api" ||
+				strings.HasPrefix(importPath, "kopos/internal/api/") {
 				t.Errorf("%s imports %s — pipeline must not depend on API", path, importPath)
 			}
 		}

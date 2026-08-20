@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // installDiagDumpSignal wires SIGUSR1 to a full goroutine dump (writeGoroutineDump)

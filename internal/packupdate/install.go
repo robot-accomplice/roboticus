@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"roboticus/internal/update"
+	"kopos/internal/update"
 )
 
 // ManifestRelPath is the manifest's path inside both the pack tarball and the installed

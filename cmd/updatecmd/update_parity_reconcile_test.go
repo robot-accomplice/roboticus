@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestReconcileUpdateState_RecoversExistingLocalInstall(t *testing.T) {

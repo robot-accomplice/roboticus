@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // affirmationExemplars define a generic "keep going / yes do it" confirmation —

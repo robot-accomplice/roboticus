@@ -7,11 +7,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/sessionstate"
-	"roboticus/internal/turnanalysis"
-	"roboticus/internal/turnstate"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/sessionstate"
+	"kopos/internal/turnanalysis"
+	"kopos/internal/turnstate"
 )
 
 // GetTurnContext returns context window analysis for a turn from context_snapshots.

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/browserruntime"
-	"roboticus/internal/core"
-	"roboticus/internal/proc"
+	"kopos/internal/browser"
+	"kopos/internal/browserruntime"
+	"kopos/internal/core"
+	"kopos/internal/proc"
 )
 
 // Recording the browser's PID at spawn turns "is a Chrome stranded?" from a port probe into a

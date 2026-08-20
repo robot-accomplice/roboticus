@@ -6,8 +6,8 @@ import (
 	"math/rand"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // seedSyntheticCorpus inserts n episodic memories with FTS entries and embeddings.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/voice"
 )
 
 // stubMacOSSpeechStatus replaces the buildMacOSSpeechStatus seam with a fixed status/error for one

@@ -11,11 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/catalogstate"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/plugin"
-	"roboticus/internal/skillstate"
+	"kopos/internal/catalogstate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/plugin"
+	"kopos/internal/skillstate"
 )
 
 // ListSessionTurns returns turns for a session.

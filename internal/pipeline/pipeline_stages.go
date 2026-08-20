@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // defaultTokenBudget is the target context window size in tokens for compaction.

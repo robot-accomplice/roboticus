@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/audiocapture"
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/voice"
+	"kopos/internal/audiocapture"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
+	"kopos/internal/voice"
 )
 
 // stubListenRunner is a pipeline.Runner that records the config each turn ran

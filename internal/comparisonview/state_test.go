@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestReadComparison_NilStore(t *testing.T) {

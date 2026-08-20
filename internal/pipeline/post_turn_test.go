@@ -3,15 +3,15 @@ package pipeline
 import (
 	"context"
 	"database/sql"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestChunkText_SmallInput(t *testing.T) {

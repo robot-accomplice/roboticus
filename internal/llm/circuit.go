@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // CircuitState represents the breaker state.

@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 const persistenceFlushTimeout = 5 * time.Second

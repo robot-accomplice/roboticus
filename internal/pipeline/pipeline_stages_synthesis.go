@@ -4,10 +4,10 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/textutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/textutil"
 	"strconv"
 	"strings"
 )

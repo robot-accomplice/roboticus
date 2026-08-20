@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 // PipelineExecutor is the canonical execution adapter for approved autonomous

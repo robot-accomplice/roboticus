@@ -23,8 +23,8 @@ import (
 	"fmt"
 	"strings"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/db"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
 )
 
 // GraphQueryTool wraps the persisted KnowledgeGraph API in an agent tool.

@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // TestDeriveIntentBaselinesFromScorecard verifies the re-derive seam (F1):

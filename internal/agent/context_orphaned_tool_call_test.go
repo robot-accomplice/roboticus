@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // An assistant message carrying a tool_call whose RESULT is not in the request is a request the

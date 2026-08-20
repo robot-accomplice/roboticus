@@ -9,8 +9,8 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/listen"
+	"kopos/internal/core"
+	"kopos/internal/listen"
 )
 
 // shutdownDrainMargin is the settling slack the shutdown drain allows on top of the listen barge-in

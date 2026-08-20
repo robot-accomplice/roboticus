@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 func TestPolicy_AllowsNormalCall(t *testing.T) {

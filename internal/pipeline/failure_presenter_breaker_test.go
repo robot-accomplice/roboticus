@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestPresentUserVisibleFailure_NamesBreakerOpenDistinctly pins breaker sub-defect

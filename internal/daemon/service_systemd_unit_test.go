@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"os/user"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"runtime"
 	"strings"
 	"testing"

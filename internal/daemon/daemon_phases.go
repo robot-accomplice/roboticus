@@ -8,16 +8,16 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/mail"
-	"roboticus/internal/mailruntime"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/mail"
+	"kopos/internal/mailruntime"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,

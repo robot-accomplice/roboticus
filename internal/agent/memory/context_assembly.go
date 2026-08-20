@@ -20,9 +20,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/session"
-	"roboticus/internal/textutil"
+	"kopos/internal/db"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // AssembledContext is the structured output of the context assembler.

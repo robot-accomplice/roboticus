@@ -5,10 +5,10 @@ package models
 import (
 	"fmt"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"strings"
 
 	"github.com/spf13/cobra"

@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/llm"
 )
 
 // SHAPE-1: enforceGroundedActuationRef must re-ground (or drop) ONLY the fabricated actuation call,

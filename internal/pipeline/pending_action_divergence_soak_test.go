@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestPendingActionTopicDivergenceSoak(t *testing.T) {

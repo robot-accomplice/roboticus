@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 func readContext(ctx context.Context, store *db.Store, rq *db.RouteQueries, turnID, fallbackModel string) map[string]any {

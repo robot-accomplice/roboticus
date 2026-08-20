@@ -7,7 +7,7 @@ package daemon
 import (
 	"strconv"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []string {

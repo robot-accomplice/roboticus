@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answers in available evidence.\n" +

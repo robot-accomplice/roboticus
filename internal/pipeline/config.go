@@ -1,6 +1,6 @@
 package pipeline
 
-import "roboticus/internal/core"
+import "kopos/internal/core"
 
 // InferenceMode controls whether the pipeline uses the ReAct loop or SSE streaming.
 type InferenceMode int

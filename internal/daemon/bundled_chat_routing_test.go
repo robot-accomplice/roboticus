@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The live-probe finding (F-PR-1): with the chat host DISABLED, the daemon registered its route

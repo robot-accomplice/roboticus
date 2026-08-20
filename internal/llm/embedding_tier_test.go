@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // clientForConfig builds an EmbeddingClient the way the daemon does from the

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/statsview"
-	buildversion "roboticus/internal/version"
-	"roboticus/internal/walletstate"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/statsview"
+	buildversion "kopos/internal/version"
+	"kopos/internal/walletstate"
 )
 
 type Snapshot struct {

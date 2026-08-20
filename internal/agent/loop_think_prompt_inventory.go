@@ -10,7 +10,7 @@ import (
 	"context"
 	"os"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // promptFullTextEnvVar gates the OPTIONAL full-text capture of the assembled

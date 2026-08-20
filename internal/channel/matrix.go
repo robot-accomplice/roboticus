@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // MatrixConfig holds Matrix homeserver connection settings.

@@ -5,8 +5,8 @@ import (
 	"math"
 	"net/http"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // routingProfile holds the six normalized weights for metascore routing,

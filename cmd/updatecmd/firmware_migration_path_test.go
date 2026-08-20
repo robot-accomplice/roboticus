@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir is the regression

@@ -6,9 +6,9 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"strings"
 	"testing"
 

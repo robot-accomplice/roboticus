@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The agent must be able to see whether a click will EXECUTE or be staged, before it plans around it.

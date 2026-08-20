@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath proves discovery finds the helper

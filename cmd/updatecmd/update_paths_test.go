@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // Update artifacts must land beside the EFFECTIVE config, not a hardcoded

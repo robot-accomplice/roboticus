@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 var ErrInvalidModelPatch = errors.New("invalid model patch")

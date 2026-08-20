@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // TestLoadSessionTurnsForAnalysis_BatchesWithoutLosingData pins the 2N+1 fix.

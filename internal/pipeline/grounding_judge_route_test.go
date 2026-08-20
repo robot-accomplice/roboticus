@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestGroundingJudgeRouteSlow pins the all-in-on-shaping skip: the grounding judge

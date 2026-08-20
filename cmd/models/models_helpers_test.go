@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"strings"
 	"testing"
 

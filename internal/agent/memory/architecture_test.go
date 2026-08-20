@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // Architecture fitness functions — these tests enforce structural invariants

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 var ErrNotFound = errors.New("cron job not found")

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestAuditPosture_SandboxAndRateLimit pins the two posture warnings #18 is about: with

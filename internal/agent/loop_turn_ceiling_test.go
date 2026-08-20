@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/core"
-	"roboticus/internal/session"
+	"kopos/internal/agent/policy"
+	"kopos/internal/core"
+	"kopos/internal/session"
 )
 
 type captureInformer struct{ messages []string }

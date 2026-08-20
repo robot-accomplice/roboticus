@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/db"
-	"roboticus/internal/schedule"
+	"kopos/internal/channel"
+	"kopos/internal/db"
+	"kopos/internal/schedule"
 )
 
 func cronDeliveryQueue(t *testing.T) (*channel.DeliveryQueue, *db.Store) {

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.

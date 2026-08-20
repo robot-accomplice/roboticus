@@ -20,7 +20,7 @@ package memory
 import (
 	"context"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // GraphFactRow is the persisted shape of a knowledge_facts row as consumed by

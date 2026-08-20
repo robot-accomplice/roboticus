@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/db"
-	"roboticus/internal/redact"
+	"kopos/internal/db"
+	"kopos/internal/redact"
 
 	"github.com/rs/zerolog/log"
 )

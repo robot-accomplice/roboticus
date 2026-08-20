@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // handleDBMaintenanceControl runs the consolidated database-maintenance pipeline

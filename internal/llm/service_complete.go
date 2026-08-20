@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"time"
 
 	"github.com/rs/zerolog/log"

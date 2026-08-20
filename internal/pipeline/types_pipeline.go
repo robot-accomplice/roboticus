@@ -1,9 +1,9 @@
 package pipeline
 
 import (
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // Session is an alias for the shared session type.

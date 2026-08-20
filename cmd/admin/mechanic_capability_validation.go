@@ -4,8 +4,8 @@ package admin
 import (
 	"fmt"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/mechanic"
 )
 
 // resolveCapabilityValidation walks every skill, plugin, and app definition,

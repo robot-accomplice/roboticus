@@ -3,7 +3,7 @@ package tools
 
 import (
 	"context"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"strings"
 	"testing"
 )

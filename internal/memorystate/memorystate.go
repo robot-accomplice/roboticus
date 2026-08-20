@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // ReadWorking returns working memory rows from the configured store projection.

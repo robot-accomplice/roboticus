@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/mediadevices"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/mediadevices"
 )
 
 func printMediaDevices(devices []mediadevices.Device) {

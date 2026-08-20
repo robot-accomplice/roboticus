@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/db"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // newGrowthTestPipeline builds a minimal Pipeline wired only with the store so

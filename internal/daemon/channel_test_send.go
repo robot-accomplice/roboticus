@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
+	"kopos/internal/channel"
+	"kopos/internal/core"
 )
 
 // testMessagePrefix is the body of the round-trip message the "Test" button sends.

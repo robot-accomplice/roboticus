@@ -3,7 +3,7 @@ package session
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Authority is resolved ONCE per turn, from the inbound message, before any tool runs.

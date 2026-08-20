@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/modelstate"
+	"kopos/internal/hostresources"
+	"kopos/internal/modelstate"
 	"strings"
 	"time"
 )

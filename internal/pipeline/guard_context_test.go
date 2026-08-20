@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"testing"
 )
 

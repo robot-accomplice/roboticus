@@ -3,9 +3,9 @@ package mechanic
 import (
 	"context"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // RiskTier classifies how a repair domain is allowed to act without operator

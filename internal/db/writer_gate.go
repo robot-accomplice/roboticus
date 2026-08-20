@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // maxBackgroundWriterYield bounds how long a background writer defers to in-flight

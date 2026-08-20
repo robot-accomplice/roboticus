@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"path/filepath"
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
 

@@ -3,7 +3,7 @@ package configcmd
 import (
 	"fmt"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var configCmd = &cobra.Command{

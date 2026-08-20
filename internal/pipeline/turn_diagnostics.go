@@ -2,11 +2,11 @@ package pipeline
 
 import (
 	"encoding/json"
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 	"sync"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 type TurnDiagnosticSummary struct {

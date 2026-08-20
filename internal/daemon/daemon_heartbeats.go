@@ -8,11 +8,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mechanic"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mechanic"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
 )
 
 // heartbeatStartupDelay lets the system settle after startup before the first

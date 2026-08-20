@@ -3,9 +3,9 @@ package models
 // Code organization: test file split by responsibility (~500-line cap).
 
 import (
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 	"testing"
 

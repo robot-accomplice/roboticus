@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/netguard"
+	"kopos/internal/netguard"
 )
 
 // v1.4.0 ADVERSARIAL SSRF suite against the MCP OAuth discovery client. Every discovery/

@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestLocalModelToolsClassification pins the confinement contract: the recommend

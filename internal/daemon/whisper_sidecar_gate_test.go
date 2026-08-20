@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestWhisperSidecar_VoiceDisabledStaysDown pins the gate the daemon and the mechanic

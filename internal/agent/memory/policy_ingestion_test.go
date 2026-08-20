@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestIngestPolicyDocument_RequiresCoreFields(t *testing.T) {

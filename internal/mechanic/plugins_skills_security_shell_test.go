@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate proves the runner's

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/textutil"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // forgivableGuards are the behavioral/grounding guards whose rejections the

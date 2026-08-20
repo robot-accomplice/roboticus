@@ -21,9 +21,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/textutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // FileType represents a supported ingestion file type.

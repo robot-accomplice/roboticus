@@ -6,10 +6,10 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // ---------------------------------------------------------------------------

@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mechanic"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mechanic"
+	"kopos/testutil"
 )
 
 // TestSplitProposals_GroupsByKeyAndSeparatesInformational pins how the walk carves

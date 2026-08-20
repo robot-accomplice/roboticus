@@ -5,12 +5,12 @@ package models
 import (
 	"fmt"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"roboticus/internal/modelstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
+	"kopos/internal/modelstate"
 )
 
 func formatModelStateSummary(snapshot *modelstate.Snapshot) string {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
 )
 
 const gib = 1 << 30

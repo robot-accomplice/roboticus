@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/update"
+	"kopos/internal/core"
+	"kopos/internal/update"
 )
 
 // NewGPUProvisionClient is the HTTP client for fetching GPU binaries: a bounded timeout and

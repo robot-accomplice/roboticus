@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // filterActiveComparisonRows keeps rows for models in the configured routing

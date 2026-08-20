@@ -16,8 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/db"
 )
 
 // defaultSessionLimit bounds how many recent turns `--session` walks when the

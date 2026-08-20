@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // nPredict caps the constrained completion's generated tokens. A single tool

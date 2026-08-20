@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestLoop_NormalizesMalformedStructuredToolArgumentsBeforeExecution(t *testing.T) {

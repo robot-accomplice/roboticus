@@ -10,9 +10,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/wallet"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/wallet"
 )
 
 // walletConfigured reports whether the opt-in wallet has actually been set up: a

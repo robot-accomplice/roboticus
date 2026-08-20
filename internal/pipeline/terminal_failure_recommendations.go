@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []TurnRecommendation {

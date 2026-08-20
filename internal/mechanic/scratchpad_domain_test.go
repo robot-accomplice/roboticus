@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 type padDistiller struct {

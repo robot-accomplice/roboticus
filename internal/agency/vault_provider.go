@@ -6,8 +6,8 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // VaultNote is the typed result the vault provider receives from its search port:

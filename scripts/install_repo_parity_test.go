@@ -2,7 +2,7 @@
 // install / update surface references the SAME GitHub repository.
 //
 // Pre-v1.0.6 audit flagged: install.sh + install.ps1 targeted
-// "roboticus/roboticus" while the in-app updater in cmd/updatecmd
+// "kopos/roboticus" while the in-app updater in cmd/updatecmd
 // targeted "Outrider-Labs/kopos-engine". That drift is exactly how
 // installers, release assets, and self-update paths get out of sync —
 // a curl-piped install would write binaries from one repo while
@@ -356,7 +356,7 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 }
 
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
-// a single slash. A path like "roboticus/internal/foo" (which the regex
+// a single slash. A path like "kopos/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.
 func looksLikeOrgSlug(s string) bool {
 	return strings.Count(s, "/") == 1

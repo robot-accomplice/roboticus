@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
+	"kopos/internal/channel"
+	"kopos/internal/core"
 )
 
 // The webhook must build its security claim through the SAME builder as every other inbound path.

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestFindOrCreateSession(t *testing.T) {

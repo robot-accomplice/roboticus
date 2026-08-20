@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // The TestBlockedOutcomeForGuardExhaustion_* and the artifact-proof-gap canned

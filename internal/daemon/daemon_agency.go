@@ -9,12 +9,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/agencyexec"
-	"roboticus/internal/api"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agency"
+	"kopos/internal/agencyexec"
+	"kopos/internal/api"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
 )
 
 func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {

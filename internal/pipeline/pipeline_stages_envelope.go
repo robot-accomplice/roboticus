@@ -4,8 +4,8 @@ package pipeline
 import (
 	"context"
 	"math"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"

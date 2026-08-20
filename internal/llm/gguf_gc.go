@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // GGUFFileInfo describes a provisioned model-weight file on disk.

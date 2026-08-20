@@ -3,8 +3,8 @@ package pipeline
 
 import (
 	"context"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 	"sort"
 	"strings"
 )

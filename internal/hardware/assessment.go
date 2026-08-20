@@ -4,9 +4,9 @@ import (
 	"context"
 	"runtime"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // GPUBackend names the chat-host GPU-offload backend a machine can use.

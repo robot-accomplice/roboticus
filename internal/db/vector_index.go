@@ -9,7 +9,7 @@
 
 package db
 
-import "roboticus/internal/vecmath"
+import "kopos/internal/vecmath"
 
 // VectorIndex abstracts over vector search implementations.
 // BruteForceIndex provides O(n) exact search; HNSWGraph provides O(log n)

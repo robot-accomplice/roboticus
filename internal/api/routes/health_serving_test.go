@@ -3,8 +3,8 @@ package routes
 import (
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func cfgWith(primary string, fallbacks ...string) *core.Config {

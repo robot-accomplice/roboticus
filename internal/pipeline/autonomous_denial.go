@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // An autonomous turn has nobody to ask and nobody to read a stack trace. When it cannot do what it

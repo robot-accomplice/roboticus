@@ -6,10 +6,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // PostTurnIngest runs background work after a turn completes.

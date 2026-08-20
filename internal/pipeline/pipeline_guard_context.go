@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 	"time"
 

@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // BackendProblem is one configured local backend that cannot run, in operator terms.

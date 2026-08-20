@@ -56,8 +56,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/testutil"
+	"kopos/internal/agent/tools"
+	"kopos/testutil"
 )
 
 // TestSandboxPropagation_LessRestrictive verifies that adding paths

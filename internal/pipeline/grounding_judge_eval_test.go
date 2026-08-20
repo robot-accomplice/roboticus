@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // judgeEvalCase is a labeled adjudication case for the reference dataset.

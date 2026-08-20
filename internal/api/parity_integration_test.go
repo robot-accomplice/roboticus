@@ -9,13 +9,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // parityExecutor returns canned content for parity tests.

@@ -5,7 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/operator"
+	"kopos/internal/operator"
 )
 
 // maybeNoticeOperatorIdentity emits a one-time startup nudge for EXISTING

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/redact"
+	"kopos/internal/browser"
+	"kopos/internal/redact"
 )
 
 // BrowserStatus returns backend-aware browser runtime status. It is always registered

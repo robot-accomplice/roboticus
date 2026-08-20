@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/browser"
+	"kopos/internal/browser"
 )
 
 // --- browser_click (execution-tier) ----------------------------------------------

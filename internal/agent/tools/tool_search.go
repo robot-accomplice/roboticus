@@ -50,7 +50,7 @@
 package tools
 
 import (
-	"roboticus/internal/vecmath"
+	"kopos/internal/vecmath"
 	"sort"
 )
 

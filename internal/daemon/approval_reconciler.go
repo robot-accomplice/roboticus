@@ -12,10 +12,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/db"
-	"roboticus/internal/listen"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agent/policy"
+	"kopos/internal/db"
+	"kopos/internal/listen"
+	"kopos/internal/pipeline"
 )
 
 // approvalReconcileInterval is how often the reconciler sweeps for approved-but-unresumed

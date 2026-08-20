@@ -27,7 +27,7 @@ package daemon
 import (
 	"sort"
 
-	"roboticus/internal/mechanic"
+	"kopos/internal/mechanic"
 )
 
 // Heartbeat hook names. Constants rather than string literals because they appear in three places --

@@ -14,12 +14,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/mediaegress"
-	"roboticus/internal/mediaingress"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/proc"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/mediaegress"
+	"kopos/internal/mediaingress"
+	"kopos/internal/pipeline"
+	"kopos/internal/proc"
 )
 
 type inboundMessageClaimer interface {

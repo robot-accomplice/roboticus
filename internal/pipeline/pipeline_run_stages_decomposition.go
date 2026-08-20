@@ -5,7 +5,7 @@ import (
 	"context"
 	"strings"
 
-	agentmemory "roboticus/internal/agent/memory"
+	agentmemory "kopos/internal/agent/memory"
 
 	"github.com/rs/zerolog/log"
 )

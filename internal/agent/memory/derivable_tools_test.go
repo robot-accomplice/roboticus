@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // TestInventoryProjectsIsDerivable pins the memory-grounding RCA: the

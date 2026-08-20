@@ -28,9 +28,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // DomainScratchpad is the stable domain name.

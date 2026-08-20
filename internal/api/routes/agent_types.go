@@ -1,6 +1,6 @@
 package routes
 
-import "roboticus/internal/llm"
+import "kopos/internal/llm"
 
 // agentMessageRequest is the JSON body for POST /api/agent/message.
 // Fields align with the Rust reference request schema.

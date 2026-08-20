@@ -3,14 +3,14 @@ package updatecmd
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/oauth"
+	"kopos/internal/core"
+	"kopos/internal/oauth"
 )
 
 var authCmd = &cobra.Command{

@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // modelsReseedBaselinesCmd reads the through-framework ExerciseScorecard and emits a

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestFormatBaselinesLiteral_DeterministicAndPasteable pins the reseed emitter: the

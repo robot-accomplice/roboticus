@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // --- MockCompleter ---

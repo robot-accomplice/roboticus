@@ -3,10 +3,10 @@ package agent
 import (
 	"net/http"
 	"path/filepath"
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/statusview"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/statusview"
 	"strings"
 	"testing"
 

@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"roboticus/internal/hostresources"
+	"kopos/internal/hostresources"
 )
 
 func TestServiceComplete_ObserverCapturesHostResourceSnapshots(t *testing.T) {

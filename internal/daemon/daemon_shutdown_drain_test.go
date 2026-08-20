@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/listen"
+	"kopos/internal/listen"
 )
 
 // Stop drains the worker WaitGroup with a bounded timeout and then UNCONDITIONALLY closes the store,

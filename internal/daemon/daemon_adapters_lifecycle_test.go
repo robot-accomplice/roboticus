@@ -3,7 +3,7 @@ package daemon
 
 import (
 	"context"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"testing"
 	"time"
 )

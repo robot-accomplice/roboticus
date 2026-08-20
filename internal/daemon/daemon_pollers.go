@@ -9,10 +9,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 
-	"roboticus/internal/channel"
+	"kopos/internal/channel"
 )
 
 // discoverTelegramChatIDs extracts known Telegram chat IDs from existing

@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/testhelp"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/db"
 
 	"github.com/spf13/viper"
 )

@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/packupdate"
+	"kopos/internal/core"
+	"kopos/internal/packupdate"
 )
 
 // Commands returns the `pack` command tree.

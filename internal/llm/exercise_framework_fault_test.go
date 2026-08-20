@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // TestFrameworkFaultReason_SeparatesTheFrameworkFromTheModel is the predicate the whole

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars turns. Calibrates the REQUIRES_TOOL

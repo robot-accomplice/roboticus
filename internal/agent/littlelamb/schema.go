@@ -17,7 +17,7 @@ package littlelamb
 import (
 	"encoding/json"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // DirectAnswerAction is the sentinel the constrained router may select INSTEAD of

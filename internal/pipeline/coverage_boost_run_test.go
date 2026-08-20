@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // ---------------------------------------------------------------------------

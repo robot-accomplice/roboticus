@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/core"
+	"kopos/internal/browser"
+	"kopos/internal/core"
 )
 
 // ConfigFromCore is the single translation seam from the operator-facing core.BrowserConfig to

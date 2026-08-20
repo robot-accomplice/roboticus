@@ -3,7 +3,7 @@ package pipeline
 import (
 	"context"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // cronStatus summarizes scheduler health for the /status surface. It reports

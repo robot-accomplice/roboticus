@@ -5,9 +5,9 @@ import (
 	"os"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestIntegration_RealEmbeddingProvider exercises the full memory pipeline with

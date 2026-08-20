@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mcp"
-	"roboticus/internal/oauth"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mcp"
+	"kopos/internal/oauth"
 )
 
 // fakeSecrets is a keystore stand-in. It exists so the "no keystore" case is testable as a distinct

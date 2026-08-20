@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/productknowledge"
-	"roboticus/internal/update"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/productknowledge"
+	"kopos/internal/update"
 	"strings"
 )
 

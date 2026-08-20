@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hardware"
+	"kopos/internal/core"
+	"kopos/internal/hardware"
 )
 
 // Why these tests matter: the chat sidecar's --ctx-size and --flash-attn are now

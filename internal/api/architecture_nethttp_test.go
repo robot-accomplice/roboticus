@@ -36,7 +36,7 @@ func coneContains(cone []string, dep string) bool {
 // internal/oauth, and internal/themestate respectively. This test fails RED if
 // any of them (or new code) reintroduces net/http into core.
 func TestArchitecture_CoreDoesNotDependOnNetHTTP(t *testing.T) {
-	cone := depCone(t, "roboticus/internal/core")
+	cone := depCone(t, "kopos/internal/core")
 	if coneContains(cone, "net/http") {
 		t.Errorf("internal/core depends on net/http — keep net/http-using code out of core "+
 			"(use internal/httpx / internal/oauth / internal/themestate). Cone size: %d", len(cone))
@@ -49,7 +49,7 @@ func TestArchitecture_CoreDoesNotDependOnNetHTTP(t *testing.T) {
 // finding's forcing function: a regression that re-links net/http into db (most
 // likely by reintroducing it into core) fails the build here.
 func TestArchitecture_DBNetHTTPConeIsEmpty(t *testing.T) {
-	cone := depCone(t, "roboticus/internal/db")
+	cone := depCone(t, "kopos/internal/db")
 	if coneContains(cone, "net/http") {
 		t.Errorf("internal/db transitively depends on net/http — the db dependency cone must be "+
 			"net/http-free. Cone size: %d", len(cone))

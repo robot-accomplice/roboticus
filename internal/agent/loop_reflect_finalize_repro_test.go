@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestLoop_ReflectSynthesisIsReturnedNotStaleFragment reproduces the

@@ -3,7 +3,7 @@ package configstate
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The embedding selection is the framework's foundational correctness knob, so

@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 func TestActionVerificationGuard_BlocksSuccessClaimAfterDeniedFinancialTool(t *testing.T) {

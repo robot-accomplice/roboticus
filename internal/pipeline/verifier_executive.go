@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 	"strings"
 )
 

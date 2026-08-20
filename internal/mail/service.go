@@ -5,7 +5,7 @@ import (
 	"fmt"
 	netmail "net/mail"
 	"net/smtp"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"strings"
 	"sync"
 	"time"

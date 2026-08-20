@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The judge is a boot PRECONDITION, not an optional dependency. An absent one does not switch the

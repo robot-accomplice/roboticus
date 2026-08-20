@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/selfknowledge"
+	"kopos/internal/selfknowledge"
 )
 
 // The structured report must carry the answer and the verdict in FULL.

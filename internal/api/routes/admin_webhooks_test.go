@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/pipeline"
 )
 
 type webhookStubRunner struct {

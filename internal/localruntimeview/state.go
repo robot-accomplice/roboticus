@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"runtime"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 const gib = 1024 * 1024 * 1024

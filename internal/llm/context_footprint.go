@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"strings"
 )
 

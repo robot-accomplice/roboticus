@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"roboticus/engine/events"
+	"kopos/engine/events"
 )
 
 // ConfigChangeSource labels the entry point that triggered a config mutation.

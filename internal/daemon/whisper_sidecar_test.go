@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/proc"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
+	"kopos/internal/voice"
 )
 
 // whisperHelperEnv names the env var that turns this test binary into a stand-in for

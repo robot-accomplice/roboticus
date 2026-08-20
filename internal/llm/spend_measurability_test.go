@@ -8,7 +8,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // RECORDED (ABORT premortem, v1.7.0 frozen HEAD ff0ad6e4). The daily inference ceiling ships ON

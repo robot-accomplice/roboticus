@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"roboticus/internal/redact"
+	"kopos/internal/redact"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/workspacestate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/workspacestate"
 )
 
 // GetWorkspaceState returns live runtime state for the workspace page.

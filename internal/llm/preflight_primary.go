@@ -7,7 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"time"
 )
 

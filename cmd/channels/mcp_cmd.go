@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/mcp"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/mcp"
 
 	"github.com/spf13/cobra"
 )

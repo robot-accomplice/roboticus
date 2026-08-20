@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // frameworkAuthoredExecutor stands in for the loop's honest-limitation fallbacks: the FRAMEWORK

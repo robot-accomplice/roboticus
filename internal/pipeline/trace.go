@@ -4,7 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"sync"
 	"time"
 )

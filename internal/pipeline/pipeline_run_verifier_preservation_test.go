@@ -6,8 +6,8 @@ import (
 	"database/sql"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/testutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/testutil"
 )
 
 // degradingRetryExecutor returns a longer first answer and a strictly shorter retry,

@@ -4,19 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // ErrMaxTurns is returned when the ReAct loop exceeds the configured turn limit.

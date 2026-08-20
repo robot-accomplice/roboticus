@@ -10,7 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // ServerConfig controls the HTTP server.

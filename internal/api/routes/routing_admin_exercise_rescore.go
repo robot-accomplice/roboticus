@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"roboticus/internal/db"
-	"roboticus/internal/modelbench"
+	"kopos/internal/db"
+	"kopos/internal/modelbench"
 )
 
 // RescoreExerciseResults recomputes persisted exercise quality/pass values

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/plugin"
+	"kopos/internal/plugin"
 )
 
 func TestExportToolsAsMCP_Empty(t *testing.T) {

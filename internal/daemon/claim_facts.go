@@ -4,7 +4,7 @@ package daemon
 import (
 	"context"
 
-	"roboticus/internal/api/routes"
+	"kopos/internal/api/routes"
 )
 
 // claimFacts answers the authority facts for one sender: allowlist membership, the trusted/operator

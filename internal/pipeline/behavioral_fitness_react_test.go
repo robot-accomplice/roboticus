@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestFitness_ReactTraceRoundTrip(t *testing.T) {

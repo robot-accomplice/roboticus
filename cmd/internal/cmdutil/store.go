@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // openResolved opens the state database from an already-loaded config — the

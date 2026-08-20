@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
+	"kopos/internal/agent"
+	"kopos/internal/core"
 )
 
 // ceilingExecutor mimics the ReAct loop stopping at its turn ceiling: it returns the content the

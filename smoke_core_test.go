@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/pipeline"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline"
 )
 
 // TestSmoke_Discovery covers the public discovery + dashboard surfaces.

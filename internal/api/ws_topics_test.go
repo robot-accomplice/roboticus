@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agencystate"
-	"roboticus/internal/core"
-	"roboticus/internal/plugin"
-	"roboticus/internal/skillstate"
-	"roboticus/testutil"
+	"kopos/internal/agencystate"
+	"kopos/internal/core"
+	"kopos/internal/plugin"
+	"kopos/internal/skillstate"
+	"kopos/testutil"
 )
 
 type topicStubPlugin struct{}

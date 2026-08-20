@@ -5,7 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"strings"
 )
 

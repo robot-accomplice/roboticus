@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 var directArtifactUnderPathRE = regexp.MustCompile(`(?i)\bunder\s+((?:(?:[a-z]:)?[\\/]|/)[^\s,.;)]+)`)

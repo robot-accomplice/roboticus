@@ -3,8 +3,8 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestFindAgencyLocalRoute_BindsExplicitBundledRoute pins the agency-runs-local

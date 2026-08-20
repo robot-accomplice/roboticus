@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestBuildPromptInventory_DuplicateSectionSurfacesCount is the load-bearing

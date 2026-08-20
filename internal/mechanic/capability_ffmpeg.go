@@ -13,9 +13,9 @@ package mechanic
 import (
 	"fmt"
 
-	"roboticus/internal/camera"
-	"roboticus/internal/mediadevices"
-	"roboticus/internal/voice"
+	"kopos/internal/camera"
+	"kopos/internal/mediadevices"
+	"kopos/internal/voice"
 )
 
 // checkFFmpegCapture reports a missing ffmpeg when a capability that depends on it -- voice or

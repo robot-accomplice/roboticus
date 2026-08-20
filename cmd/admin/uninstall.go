@@ -3,13 +3,13 @@ package admin
 import (
 	"fmt"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 var uninstallCmd = &cobra.Command{

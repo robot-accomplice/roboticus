@@ -5,9 +5,9 @@ package models
 import (
 	"fmt"
 	"os"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"strconv"
 	"strings"
 	"time"

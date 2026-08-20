@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // With no channel allow-list, a test send must default to the AUTHORITATIVE OPERATOR

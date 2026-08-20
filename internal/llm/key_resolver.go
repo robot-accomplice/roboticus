@@ -34,7 +34,7 @@ package llm
 import (
 	"sync/atomic"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // KeyResolverFunc resolves an API key from the keystore by key name. Returning "" means "not found";

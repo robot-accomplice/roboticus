@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // When the forgive-only grounding judge accepts an answer as honest grounded content

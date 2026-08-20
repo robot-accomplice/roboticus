@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 const operatorConfigFixture = "[agent]\nname = \"hand-tuned\"\n\n[security]\nprotected_paths = [\"/etc\"]\n"

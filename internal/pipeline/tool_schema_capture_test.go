@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestCaptureToolSchemas_RecordsTheRealPayloadNotJustACount pins that a context overflow blamed on

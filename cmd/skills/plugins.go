@@ -14,10 +14,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/plugin"
-	"roboticus/internal/pluginstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/plugin"
+	"kopos/internal/pluginstate"
 )
 
 var pluginsCmd = &cobra.Command{

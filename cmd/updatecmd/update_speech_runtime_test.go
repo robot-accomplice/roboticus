@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The macOS Speech helper's asset name must match what the release.yml Mac runner publishes, or

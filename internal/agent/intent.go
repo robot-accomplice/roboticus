@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"roboticus/internal/agent/memory"
+	"kopos/internal/agent/memory"
 )
 
 // IntentResult represents a classified intent with confidence.

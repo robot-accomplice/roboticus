@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // withTracesStore seeds a temp turn_diagnostics store and points viper at it so

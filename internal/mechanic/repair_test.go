@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestRunDatabaseRepair_HealthyDB proves the shared repair routine executes the

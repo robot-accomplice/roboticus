@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // boundaryKeyRegistry keeps each session's per-session HMAC trust-boundary key alive ACROSS

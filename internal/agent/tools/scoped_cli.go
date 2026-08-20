@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // scopedCLIMaxOutputBytes caps captured stdout+stderr so a chatty build can't

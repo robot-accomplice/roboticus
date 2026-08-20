@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 // LearnedPattern captures a recurring behaviour pattern extracted from agent turns.

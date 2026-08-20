@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func TestListSessions(t *testing.T) {

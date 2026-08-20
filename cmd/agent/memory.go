@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/cmd/internal/cmdutil"
-	memorycore "roboticus/internal/agent/memory"
-	"roboticus/internal/memorystate"
+	"kopos/cmd/internal/cmdutil"
+	memorycore "kopos/internal/agent/memory"
+	"kopos/internal/memorystate"
 
 	"github.com/spf13/cobra"
 )

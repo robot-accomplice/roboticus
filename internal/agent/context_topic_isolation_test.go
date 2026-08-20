@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestBuildRequest_StaleOffTopicSummarizedNotRawReplayed reproduces the bleed.

@@ -6,11 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"roboticus/testutil"
+	"kopos/testutil"
 	"strconv"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestControlStop_BootsOutInstalledLaunchAgent pins the fix for the operator-

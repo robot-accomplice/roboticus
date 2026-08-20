@@ -1,6 +1,6 @@
 package voice
 
-import "roboticus/internal/core"
+import "kopos/internal/core"
 
 // WhisperSpec is core.WhisperSpec under this package's name. It is a type ALIAS,
 // not a defined type: voice.WhisperSpec and core.WhisperSpec are the same type, so

@@ -35,7 +35,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // RetrievalPathRetirementThreshold is the maximum fraction of measured

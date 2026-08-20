@@ -3,9 +3,9 @@ package daemon
 import (
 	"context"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hardware"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/hardware"
+	"kopos/internal/llm"
 )
 
 // chatSidecarTuning is the resolved, config-overridable llama-server invocation

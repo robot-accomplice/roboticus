@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/security"
+	"kopos/internal/agent/tools"
+	"kopos/internal/security"
 )
 
 // A financial-drain rule lived here and was removed in v1.7.0 (#441). It was never

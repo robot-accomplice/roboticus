@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func toolDefs(names ...string) []llm.ToolDef {

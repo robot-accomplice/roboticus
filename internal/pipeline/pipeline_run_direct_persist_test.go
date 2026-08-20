@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestPipeline_FilesystemCountDirectPersistsAssistantMessage is the RED

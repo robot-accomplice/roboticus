@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/textutil"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 var artifactPathMentionRE = regexp.MustCompile(`(?i)([\w./-]+\.[a-z0-9]{1,8})`)

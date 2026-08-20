@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // GuardExemplarSet defines a named category of exemplar phrases for semantic

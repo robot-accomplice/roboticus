@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestResolveSecurityClaim_ConfigAuthorityGovernsCeiling is the decisive

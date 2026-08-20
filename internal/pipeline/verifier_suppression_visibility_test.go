@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // A suppressed verifier finding must reach the OPERATOR, not just the diagnostics store.

@@ -3,8 +3,8 @@ package routes
 import (
 	"net/http"
 
-	"roboticus/internal/db"
-	"roboticus/internal/statsview"
+	"kopos/internal/db"
+	"kopos/internal/statsview"
 )
 
 // GenerateRecommendations returns a visible deep-analysis payload built from

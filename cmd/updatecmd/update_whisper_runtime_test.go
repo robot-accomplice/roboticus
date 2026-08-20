@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The whisper sidecar's asset name has the same job as the embedder's and one extra

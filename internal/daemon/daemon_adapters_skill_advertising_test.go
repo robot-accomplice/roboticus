@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TestSkillNamesForPrompt_AdvertisesOnlyWhatTheSurfaceCanDispatch is the coherence property.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
+	"kopos/internal/agent"
+	"kopos/internal/core"
 )
 
 // RetryPolicy controls guard-triggered re-inference behavior.

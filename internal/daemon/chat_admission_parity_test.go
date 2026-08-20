@@ -8,9 +8,9 @@ import (
 	"sort"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // allChannelsBuilder brings up phaseChannels with every scope-gated channel enabled, so the gate

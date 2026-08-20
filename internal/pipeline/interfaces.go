@@ -20,10 +20,10 @@ package pipeline
 import (
 	"context"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // InjectionChecker scores input text for prompt injection risk.

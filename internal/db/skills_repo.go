@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // SkillRow represents a row in the skills table.

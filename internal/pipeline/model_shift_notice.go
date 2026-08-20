@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 const modelShiftDegradationMargin = 0.05

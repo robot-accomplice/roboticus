@@ -25,8 +25,8 @@ import (
 	"fmt"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // localTraceSpan mirrors pipeline.TraceSpan's JSON shape for test fixtures.

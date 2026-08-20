@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/policy"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // A turn's diagnostic events answer one question after the fact: where did the time go? The

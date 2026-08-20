@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // --- Rule: Authority Level Gating ---

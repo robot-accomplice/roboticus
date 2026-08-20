@@ -2,11 +2,11 @@ package servecmd
 
 import (
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/daemon"
+	"kopos/internal/daemon"
 )
 
 var serveCmd = &cobra.Command{

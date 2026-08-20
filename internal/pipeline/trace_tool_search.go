@@ -26,7 +26,7 @@ package pipeline
 // the underlying Annotate is a no-op when no span is open.
 
 import (
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // AnnotateToolSearchTrace annotates the current span with tool-search stats.

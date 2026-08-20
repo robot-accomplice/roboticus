@@ -9,7 +9,7 @@ import (
 	"io"
 	"net/http"
 	neturl "net/url"
-	"roboticus/internal/textutil"
+	"kopos/internal/textutil"
 	"strings"
 	"sync"
 	"time"

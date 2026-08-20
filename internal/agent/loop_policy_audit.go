@@ -7,9 +7,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agent/policy"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // recordPolicyDecision writes the denial to the policy_decisions accountability trail.

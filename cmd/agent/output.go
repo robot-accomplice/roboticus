@@ -3,7 +3,7 @@ package agent
 import (
 	"fmt"
 
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 )
 
 const agentFieldLabelWidth = 24

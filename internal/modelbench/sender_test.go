@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/pipeline"
+	"kopos/internal/pipeline"
 )
 
 type captureRunner struct {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // preflightPrimaryModel checks, at startup, that the configured primary route is

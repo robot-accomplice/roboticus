@@ -4,7 +4,7 @@ package llm
 
 import (
 	"context"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"strings"
 	"time"
 

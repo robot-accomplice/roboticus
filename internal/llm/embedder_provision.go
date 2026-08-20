@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const (

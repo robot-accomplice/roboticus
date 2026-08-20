@@ -4,8 +4,8 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/textutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/textutil"
 )
 
 type webReadEvidence struct {

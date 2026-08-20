@@ -5,8 +5,8 @@ import (
 
 	"github.com/kardianos/service"
 
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/core"
+	"kopos/internal/agent/skills"
+	"kopos/internal/core"
 )
 
 func TestServiceConfig(t *testing.T) {

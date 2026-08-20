@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestEffectiveLLMRerankerModel_PinsPrimaryWhenUnset (RCA CC-4): an unconfigured LLM

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"roboticus/internal/productknowledge"
+	"kopos/internal/productknowledge"
 )
 
 type ProductKnowledgeTool struct {

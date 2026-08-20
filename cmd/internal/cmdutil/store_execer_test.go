@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // Documents the trap StoreExecer exists to close, and how far it is now closed.

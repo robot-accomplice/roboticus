@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // THE WINDOW THIS CLOSES. #344 gave outbound mail a PRIMARY KEY on its idempotency key, so the

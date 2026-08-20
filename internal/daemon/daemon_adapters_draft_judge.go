@@ -8,10 +8,10 @@ import (
 	"errors"
 	"strings"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // draftAnswerJudgeAdapter satisfies agent.DraftAnswerJudge using the SAME pipeline.GroundingJudge

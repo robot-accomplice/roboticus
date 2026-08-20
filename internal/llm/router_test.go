@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"testing"
 )
 

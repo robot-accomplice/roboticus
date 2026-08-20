@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"strings"
 )
 

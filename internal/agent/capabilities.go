@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Completer wraps an LLM service for the ReAct loop. It is re-exported

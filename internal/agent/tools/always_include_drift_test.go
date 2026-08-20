@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestToolSearchAlwaysIncludeReconciled prevents the v1.0.8 audit's

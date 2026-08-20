@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestRecordPlan_ReplacesPriorPlanForSameTask(t *testing.T) {

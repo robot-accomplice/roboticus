@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"roboticus/internal/api"
-	"roboticus/internal/core"
+	"kopos/internal/api"
+	"kopos/internal/core"
 )
 
 func TestNewDaemonConfigWatcher_NilWithoutConfigPath(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // An interruption record must be WHOLE: the columns Part 1 left defaulted are populated here from

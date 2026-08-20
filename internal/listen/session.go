@@ -9,13 +9,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/audiocapture"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/mediaingress"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/textutil"
-	"roboticus/internal/voice"
+	"kopos/internal/audiocapture"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/mediaingress"
+	"kopos/internal/pipeline"
+	"kopos/internal/textutil"
+	"kopos/internal/voice"
 )
 
 const (

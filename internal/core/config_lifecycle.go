@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/engine/events"
+	"kopos/engine/events"
 )
 
 // ComponentConfigReloader is the interface consumable config subsystems

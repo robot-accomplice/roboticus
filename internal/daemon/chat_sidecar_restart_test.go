@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // A disabled host: RestartChatSidecar must STOP the running sidecar (cancel + wait on its

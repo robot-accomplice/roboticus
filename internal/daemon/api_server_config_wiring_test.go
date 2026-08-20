@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"roboticus/internal/api"
-	"roboticus/internal/core"
+	"kopos/internal/api"
+	"kopos/internal/core"
 )
 
 // startAPIServer translates core.Config's [server] section into the API server's own config, by

@@ -3,8 +3,8 @@ package daemon
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // identityResolverForConfig returns the identity/credential resolver ONLY when the browser backend is

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // TestAssembleContext_EmptyCorpusRendersNoEvidence is the control: with a genuinely

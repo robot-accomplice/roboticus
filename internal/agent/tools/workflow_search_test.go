@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/testutil"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/testutil"
 )
 
 func seedWorkflow(t *testing.T, mm *agentmemory.Manager, w agentmemory.Workflow, successes []string, failures []string) {

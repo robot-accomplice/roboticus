@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // onboardingCommand is the in-chat verb that binds a new sender to an RBAC role.

@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mcp"
+	"kopos/internal/core"
+	"kopos/internal/mcp"
 )
 
 // mcpOAuthStartTimeout bounds how long the control waits for the authorization URL

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine builds a

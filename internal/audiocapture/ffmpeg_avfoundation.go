@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strconv"
 
-	"roboticus/internal/mediadevices"
+	"kopos/internal/mediadevices"
 )
 
 const (

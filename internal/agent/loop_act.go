@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/textutil"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 // act executes pending tool calls from the last LLM response.

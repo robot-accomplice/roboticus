@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/productknowledge"
+	"kopos/internal/productknowledge"
 )
 
 func TestManifestValidatesSourceBackedKnowledgeGate(t *testing.T) {

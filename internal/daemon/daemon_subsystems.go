@@ -10,14 +10,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/api"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mcp"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mcp"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
 )
 
 // run starts all subsystems. Called from Start() in a goroutine after the

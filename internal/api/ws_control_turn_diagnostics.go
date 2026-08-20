@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"roboticus/internal/api/routes"
+	"kopos/internal/api/routes"
 )
 
 // handleTurnDiagnosticsControl returns the canonical turn-diagnostics artifact (summary +

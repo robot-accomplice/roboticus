@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // EnvEmbedderPort / EnvChatSidecarPort override the bundled sidecar loopback ports

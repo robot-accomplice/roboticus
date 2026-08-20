@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // behaviorCheck verifies a behavioral property of a pipeline response.

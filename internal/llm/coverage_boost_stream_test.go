@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"strings"
 	"testing"
 )

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // freshRegistry returns an isolated registry so tests don't contend the process-global one.

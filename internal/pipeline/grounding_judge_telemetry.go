@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // judgeServedRoute names the route that served an adjudication the same way the rest of the system

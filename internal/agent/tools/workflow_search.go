@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/db"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
 )
 
 // WorkflowSearchTool wraps the FindWorkflows / GetWorkflow manager API as an

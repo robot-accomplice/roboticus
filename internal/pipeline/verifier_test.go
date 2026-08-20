@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TestIsVerbatimReproductionRequest guards the reproduction detector's precision:

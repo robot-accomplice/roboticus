@@ -21,8 +21,8 @@ import (
 	"fmt"
 	"time"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/textutil"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // buildEmbedder is the seam over llm.BuildEmbedder. The real function stands up an embedder and

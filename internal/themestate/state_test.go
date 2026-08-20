@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // starshipThemeJSON is tabletop-gm's app-bundled "Starship Bridge" theme. Its id

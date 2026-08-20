@@ -12,7 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/api"
+	"kopos/internal/api"
 )
 
 func TestCircuitStatusCmd_UsesDaemonControlWebSocket(t *testing.T) {

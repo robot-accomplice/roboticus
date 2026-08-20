@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // recordingAuthorizer counts how often it is asked and answers a fixed way.

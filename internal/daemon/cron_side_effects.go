@@ -35,10 +35,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
 )
 
 // sideEffectingToolNames returns the tools whose successful execution makes a turn unsafe to replay,

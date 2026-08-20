@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // A SUPERSEDED read must give up its PROSE as well as its dead refs. The LIVE read keeps everything.

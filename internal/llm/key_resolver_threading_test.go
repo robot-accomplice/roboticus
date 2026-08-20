@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // THE CAPABILITY THE PACKAGE-LEVEL VARIABLE MADE IMPOSSIBLE (#354): two services in one process,

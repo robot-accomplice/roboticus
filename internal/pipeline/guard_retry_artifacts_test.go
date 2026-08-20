@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 type retryAwareExecutor struct {

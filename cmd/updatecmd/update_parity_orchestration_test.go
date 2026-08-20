@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {

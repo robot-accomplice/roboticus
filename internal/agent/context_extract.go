@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // compact applies the compaction stage to a message.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {

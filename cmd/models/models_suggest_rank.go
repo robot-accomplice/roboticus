@@ -6,7 +6,7 @@ package models
 import (
 	"sort"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Composite-score weights for the cold-start recommender. Named because they are

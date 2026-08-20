@@ -3,7 +3,7 @@ package agent
 import (
 	"encoding/json"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // browserRefActuationTools are the browser tools whose `ref` parameter targets a concrete element the

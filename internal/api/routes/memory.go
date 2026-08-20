@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/db"
-	"roboticus/internal/memorystate"
-	"roboticus/internal/pipeline"
+	"kopos/internal/db"
+	"kopos/internal/memorystate"
+	"kopos/internal/pipeline"
 )
 
 // GetWorkingMemory returns all working memory entries.

@@ -2,10 +2,10 @@
 package pipeline
 
 import (
-	"roboticus/internal/db"
+	"kopos/internal/db"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestExecutionTruthGuard_RetriesMalformedArtifactWriteArguments(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // agentPermittedConfigSections is the OTHER half of the classification: sections a contained agent

@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/core"
+	"kopos/internal/agent/policy"
+	"kopos/internal/core"
 )
 
 // spendCeilingAuthorizer implements llm.SpendAuthorizer for one run. It is installed on the run's

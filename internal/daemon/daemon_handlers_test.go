@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 type daemonStubDeduper struct {

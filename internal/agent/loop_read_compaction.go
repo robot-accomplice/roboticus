@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // readPageToolName is the browser read whose results supersede one another.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestTaskDeferralGuard_GenericToolUseRequiresActionToolEvidence(t *testing.T) {

@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 // warnIfDaemonRunningOnInstance warns (does not block) when a roboticus daemon is live

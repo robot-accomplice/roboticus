@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestFormatDeniedToolResult_AuthorityCaution_Channel(t *testing.T) {

@@ -3,13 +3,13 @@ package admin
 import (
 	"fmt"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/securityaudit"
+	"kopos/internal/securityaudit"
 )
 
 var securityCmd = &cobra.Command{

@@ -3,7 +3,7 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func currentTurnToolResults(sess *Session) []ToolResultEntry {

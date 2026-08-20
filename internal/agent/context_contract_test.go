@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The size rules and the content rules fail differently, which is why the content rules need their

@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
 	"strings"
 	"time"
 

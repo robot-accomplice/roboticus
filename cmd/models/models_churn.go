@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/db"
 )
 
 // churnTurnRow is one turn's model-call accounting, read from turn_diagnostics.

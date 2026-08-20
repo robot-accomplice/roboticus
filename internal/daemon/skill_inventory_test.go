@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"testing"
 
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/agent/skills"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func setTestHome(t *testing.T, path string) {

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestEmbeddingResolution_BundledEngineNeverSelectsOllama locks the fix for the local-chat-host
