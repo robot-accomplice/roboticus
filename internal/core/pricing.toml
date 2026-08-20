@@ -10,7 +10,7 @@
 # values below.
 #
 # WHY NOT IN THE PROVIDER CONFIG. Rates used to live in each [providers.*] block. They were unusable
-# there: a serialized roboticus.toml writes every provider with cost_per_input_token = 0.0, which
+# there: a serialized kopos.toml writes every provider with cost_per_input_token = 0.0, which
 # shadowed the shipped rates, so on a real instance EVERY provider priced at zero and the ceiling
 # could never fire. Pricing is owned here and only here, so there is no second place to set it and
 # be silently wrong.

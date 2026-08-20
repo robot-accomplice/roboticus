@@ -24,7 +24,7 @@ import (
 // chatHostConfig builds a config whose loaded LocalChatHost resolves, via
 // EffectiveChatHost, to the given pinned spec. dbDir is used as InstanceDir so
 // BundledGGUFPath places the file inside the test's TempDir, never the operator's
-// ~/.roboticus (instance isolation).
+// ~/.kopos (instance isolation).
 func chatHostConfig(dbDir string, spec GGUFSpec) *core.Config {
 	cfg := &core.Config{}
 	cfg.Database.Path = filepath.Join(dbDir, "state.db")

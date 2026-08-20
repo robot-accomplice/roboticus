@@ -191,7 +191,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.FetchAssetTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
-	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
+	// database-repair routine as `kopos mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
 
@@ -449,9 +449,9 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
-		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
+		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
 			func() {
-				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
+				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards")
 			})
 	}
 	// Wire embedding client into the memory manager so that newly stored

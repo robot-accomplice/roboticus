@@ -21,7 +21,7 @@ func buildBrokenLinkInstance(t *testing.T) (*core.Config, string) {
 	inst := t.TempDir()
 	dbPath := filepath.Join(inst, "state.db")
 	writeAged(t, dbPath, "LIVE-DB", time.Now())
-	configPath := filepath.Join(inst, "roboticus.toml")
+	configPath := filepath.Join(inst, "kopos.toml")
 	writeAged(t, configPath, "LIVE-CONFIG", time.Now())
 
 	emb := filepath.Join(inst, "embedder")

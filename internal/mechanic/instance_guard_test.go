@@ -14,7 +14,7 @@ import (
 // A reclaim MUST NOT act on an instance the config did not name.
 //
 // Encodes WHY, and this is not hypothetical: a unit test passed an empty
-// &core.Config{}, core.InstanceDir fell back to the operator's live ~/.roboticus,
+// &core.Config{}, core.InstanceDir fell back to the operator's live ~/.kopos,
 // and under an empty config nothing counts as a referenced weight, so every GGUF
 // in the real production instance read as an orphan. The prompt auto-confirmed and
 // the reclaim removed 9 GB of model weights. The tier gate, the consent gate and
@@ -31,7 +31,7 @@ func TestDiskDomain_RefusesAnInstanceTheConfigDidNotName(t *testing.T) {
 	core.SetHomeDirOverride(decoyHome)
 	t.Cleanup(func() { core.SetHomeDirOverride("") })
 
-	emb := filepath.Join(decoyHome, ".roboticus", "embedder")
+	emb := filepath.Join(decoyHome, ".kopos", "embedder")
 	if err := os.MkdirAll(emb, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestOrphanEnumeration_RefusesAnInstanceTheConfigDidNotName(t *testing.T) {
 	core.SetHomeDirOverride(decoyHome)
 	t.Cleanup(func() { core.SetHomeDirOverride("") })
 
-	emb := filepath.Join(decoyHome, ".roboticus", "embedder")
+	emb := filepath.Join(decoyHome, ".kopos", "embedder")
 	if err := os.MkdirAll(emb, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestDiskDomain_NamedInstanceStillReclaims(t *testing.T) {
 
 	cfg := &core.Config{}
 	cfg.Database.Path = dbPath
-	d := newDiskDomain(cfg, filepath.Join(inst, "roboticus.toml"))
+	d := newDiskDomain(cfg, filepath.Join(inst, "kopos.toml"))
 
 	rep, err := d.Repair(context.Background(), false)
 	if err != nil {

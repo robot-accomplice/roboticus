@@ -38,13 +38,13 @@ import os, sys, json, pathlib, urllib.request, urllib.parse
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 
-# Safe rails set BEFORE importing bsoak. Clone ~/.roboticus-dev, whose primary is the
+# Safe rails set BEFORE importing bsoak. Clone ~/.kopos-dev, whose primary is the
 # bundled chat host, so the cloned instance is LOCAL-PRIMARY and LittleLamb is the real
 # tool-decision path (default-on when the chat host is enabled). Distinct port from prod
 # (:18789) and the other live runners (:18791 fidelity-live).
 os.environ.setdefault("BASE_URL", "http://localhost:18792")
 os.environ.setdefault("SOAK_SERVER_MODE", "clone")
-os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
+os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".kopos-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # FORCE the LOCAL primary the source config pins (not setdefault): the whole point is
 # to exercise LittleLamb on a single-slot local-primary host, so an inherited DeepSeek

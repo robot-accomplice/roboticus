@@ -1,6 +1,6 @@
 // Package securityaudit is the SINGLE source of security-posture truth (#18).
 //
-// Before this, `roboticus security audit` ran one set of posture checks inline in
+// Before this, `kopos security audit` ran one set of posture checks inline in
 // cmd/admin while the mechanic security domain ran a separate, narrower set in
 // internal/mechanic. They disagreed: the authoritative audit warned "Sandbox
 // disabled, Rate limiting disabled" while `mechanic security` printed
@@ -57,7 +57,7 @@ func CountIssues(findings []Finding) int {
 // AuditPosture runs the authoritative security-posture checks against the loaded
 // config. configPath is the persisted config file used only for the file-permission
 // check; pass "" to skip it (e.g. report-only callers without a path). The checks
-// and their severities are exactly those `roboticus security audit` historically
+// and their severities are exactly those `kopos security audit` historically
 // produced — moved here verbatim so both that command and the mechanic share them.
 func AuditPosture(cfg core.Config, configPath string) []Finding {
 	var findings []Finding

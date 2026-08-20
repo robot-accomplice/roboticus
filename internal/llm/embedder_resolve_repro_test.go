@@ -22,7 +22,7 @@ func TestEmbeddingResolution_BundledEngineNeverSelectsOllama(t *testing.T) {
 	load := func(t *testing.T, body string) core.Config {
 		t.Helper()
 		dir := t.TempDir()
-		p := filepath.Join(dir, "roboticus.toml")
+		p := filepath.Join(dir, "kopos.toml")
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

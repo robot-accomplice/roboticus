@@ -104,7 +104,7 @@ func OperationClassForName(name string) OperationClass {
 		return OperationCapabilityInventory
 	case "recall_memory", "get_memory_stats",
 		"query_knowledge_graph", "find_workflow",
-		"search_roboticus_product_knowledge":
+		"search_kopos_product_knowledge":
 		return OperationMemoryRead
 	case "compose-subagent", "orchestrate-subagents", "retry-task":
 		return OperationDelegation

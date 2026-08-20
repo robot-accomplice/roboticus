@@ -34,7 +34,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 	}
 	// Rates come from the pricing catalog and NOWHERE else. Reading them from each provider's
 	// config block is what made the daily spend ceiling inert on every real instance: a
-	// serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which
+	// serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which
 	// shadowed the shipped rates, so live installs priced all inference at zero and the ceiling
 	// could never fire. One owner means there is no second place to set it and be silently wrong.
 	//
@@ -91,7 +91,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		fallbacks = append(fallbacks, spec)
 	}
 	if _, enabled := EffectiveChatHost(cfg); enabled {
-		// Honor the configurable chat-sidecar port (ROBOTICUS_CHAT_SIDECAR_PORT) so the
+		// Honor the configurable chat-sidecar port (KOPOS_CHAT_SIDECAR_PORT) so the
 		// inference provider points at the SAME port the sidecar is spawned and validated on.
 		// The spawn (chat_sidecar.go) and probe already resolve via the env; this provider had
 		// hardcoded DefaultChatSidecarPort, so a co-located instance with a custom port (a

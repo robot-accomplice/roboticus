@@ -19,8 +19,8 @@ import (
 // cold-start priors). This is the missing turnkey seam for re-seeding measured
 // priors: DeriveIntentBaselinesFromScorecard was previously test-only, forcing
 // hand-transcription of measured numbers into internal/llm/exercise_baselines.go.
-// Workflow: `roboticus models exercise <models>` to populate the scorecard, then
-// `roboticus models reseed-baselines` and paste its output over the
+// Workflow: `kopos models exercise <models>` to populate the scorecard, then
+// `kopos models reseed-baselines` and paste its output over the
 // CommonIntentBaselines var. Measured-only, never guessed (the empty default is the
 // honest cold-start; this replaces it with evidence, not folklore).
 var modelsReseedBaselinesCmd = &cobra.Command{
@@ -69,7 +69,7 @@ var modelsReseedBaselinesCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "[reseed-baselines] dropped %d row(s) from excluded provider(s): %s\n", droppedProvider, strings.Join(excludeProviders, ", "))
 		}
 		if len(kept) == 0 {
-			return fmt.Errorf("no measured baselines: the ExerciseScorecard has no non-zero rows; run `roboticus models exercise <models>` first")
+			return fmt.Errorf("no measured baselines: the ExerciseScorecard has no non-zero rows; run `kopos models exercise <models>` first")
 		}
 		fmt.Print(formatBaselinesLiteral(kept))
 		return nil

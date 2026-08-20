@@ -51,12 +51,12 @@ The change takes effect on the next daemon start.`,
 		path, err := core.RemoveModelFromRouting(ctx, execer, model)
 		if err != nil {
 			if errors.Is(err, core.ErrNotFound) && store != nil && scorecardHasModel(cmd.Context(), store, model) {
-				return fmt.Errorf("%w: model %q is not in routing configuration (scorecard evidence exists); use `roboticus models reset %s` to clear exercise history", core.ErrNotFound, model, model)
+				return fmt.Errorf("%w: model %q is not in routing configuration (scorecard evidence exists); use `kopos models reset %s` to clear exercise history", core.ErrNotFound, model, model)
 			}
 			return err
 		}
 		fmt.Printf("Removed %q from routing configuration (%s).\n", model, path)
-		fmt.Println("Restart roboticus to pick up the updated model chain.")
+		fmt.Println("Restart kopos to pick up the updated model chain.")
 		return nil
 	},
 }

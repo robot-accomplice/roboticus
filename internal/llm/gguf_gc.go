@@ -143,7 +143,7 @@ func BrokenGGUFs(cfg *core.Config) ([]BrokenGGUF, error) {
 func ggufEntries(cfg *core.Config) (string, []os.DirEntry, error) {
 	// REFUSE to enumerate deletion candidates for an instance the config did not
 	// name. Both callers exist to produce a list of files to remove, and
-	// InstanceDir falls back to the operator's live ~/.roboticus when a config has
+	// InstanceDir falls back to the operator's live ~/.kopos when a config has
 	// no database path. That combination deleted 9 GB of production weights from a
 	// unit test that passed an empty &Config{}: under an empty config nothing is
 	// referenced, so every real weight read as an orphan. Returning nothing is the

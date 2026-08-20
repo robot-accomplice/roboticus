@@ -64,7 +64,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		}
 	}
 
-	configPath := filepath.Join(profileDir, "roboticus.toml")
+	configPath := filepath.Join(profileDir, "kopos.toml")
 	if err := writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir, manifest, opts.SourceDir); err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func installThemes(ctx context.Context, store *db.Store, themesSrc string) (int,
 	return count, nil
 }
 
-// writeProfileConfig builds the profile's roboticus.toml: the default config with
+// writeProfileConfig builds the profile's kopos.toml: the default config with
 // isolated paths + the app identity, deep-merged with the app's config-overrides.
 func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir string, manifest *Manifest, sourceDir string) error {
 	base := core.DefaultConfig()
@@ -176,7 +176,7 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 	if manifest.Profile.AgentID != "" {
 		base.Agent.ID = manifest.Profile.AgentID
 	}
-	base.Database.Path = filepath.Join(profileDir, "roboticus.db")
+	base.Database.Path = filepath.Join(profileDir, "kopos.db")
 	base.Agent.Workspace = workspaceDir
 	base.Skills.Directory = skillsDir
 	base.Plugins.Dir = pluginsDir

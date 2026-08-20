@@ -108,7 +108,7 @@ func (i *Index) Search(query string, limit int) []Result {
 }
 
 func (i *Index) SummaryFor(query string, limit int) string {
-	if !IsRoboticusProductQuestion(query) {
+	if !IsKoposProductQuestion(query) {
 		return ""
 	}
 	return i.SourceSummaryFor(query, limit)
@@ -127,7 +127,7 @@ func (i *Index) rawFor(sourceID string) string {
 func (i *Index) SourceSummaryFor(query string, limit int) string {
 	results := i.Search(query, limit)
 	if len(results) == 0 {
-		return "Source-backed Roboticus product knowledge: no matching source was found. This is a documentation coverage gap; do not infer product behavior from memory or generic capability claims."
+		return "Source-backed Kopos product knowledge: no matching source was found. This is a documentation coverage gap; do not infer product behavior from memory or generic capability claims."
 	}
 	// Return what the sources SAY. A bibliography was the whole answer here for the pack's entire
 	// life, and the agent has no way to open a path: the pack is embedded in the binary, so
@@ -135,7 +135,7 @@ func (i *Index) SourceSummaryFor(query string, limit int) string {
 	// reader cannot consult is indistinguishable from having none.
 	terms := queryTerms(query)
 	var b strings.Builder
-	b.WriteString("Source-backed Roboticus product knowledge:\n")
+	b.WriteString("Source-backed Kopos product knowledge:\n")
 	spent := 0
 	quoted := 0
 	for _, result := range results {
@@ -162,12 +162,18 @@ func (i *Index) SourceSummaryFor(query string, limit int) string {
 	return strings.TrimSpace(b.String())
 }
 
-func IsRoboticusProductQuestion(query string) bool {
+func IsKoposProductQuestion(query string) bool {
 	lower := strings.ToLower(strings.Join(strings.Fields(query), " "))
 	if lower == "" {
 		return false
 	}
-	if !strings.Contains(lower, "roboticus") {
+	// Product-knowledge search is GATED on the query naming the product, so this list decides
+	// whether the agent can answer questions about itself at all. It accepts the former name as
+	// well: renaming the product without widening this gate would silently stop "what is
+	// kopos's config directory" from resolving, and the agent would answer from assumption
+	// rather than from the pack -- the exact self-knowledge failure that cost a release-gate
+	// scenario on 2026-08-18.
+	if !strings.Contains(lower, "kopos") && !strings.Contains(lower, "roboticus") {
 		return false
 	}
 	return containsAnyTerm(lower, []string{
@@ -186,7 +192,7 @@ func scoreSource(source indexedSource, terms []string) int {
 	categoryText := strings.ToLower(strings.Join(source.source.Categories, " "))
 	for _, term := range terms {
 		switch {
-		case term == "roboticus" || term == "duncan":
+		case term == "kopos" || term == "roboticus" || term == "duncan":
 			continue
 		case strings.Contains(title, term):
 			score += 8

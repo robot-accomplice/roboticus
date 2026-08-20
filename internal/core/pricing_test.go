@@ -7,7 +7,7 @@ import (
 )
 
 // RECORDED (ABORT premortem, v1.7.0). Rates used to live in each [providers.*] block, and were
-// unusable there: a serialized roboticus.toml writes cost_per_input_token = 0.0 for every
+// unusable there: a serialized kopos.toml writes cost_per_input_token = 0.0 for every
 // provider, shadowing the shipped rates. Measured on the live instances at the time -- prod had
 // 19 of 19 providers at 0.0, including openai and anthropic, which the bundled config prices.
 // So the daily inference ceiling could never fire for ANY provider on ANY real install.

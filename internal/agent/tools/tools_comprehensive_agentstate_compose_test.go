@@ -4,8 +4,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"kopos/testutil"
+	"os"
 	"strings"
 	"testing"
 )

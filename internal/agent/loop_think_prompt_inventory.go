@@ -20,7 +20,7 @@ import (
 // bloat) or its per-turn [BOUNDARY:<hex>] nonces. When set to "1", the
 // boundary-STRIPPED full text is attached so a deeper RCA can read the exact
 // assembled prompt; the strip guarantees no nonce reaches diagnostics.
-const promptFullTextEnvVar = "ROBOTICUS_DIAG_PROMPT_FULLTEXT"
+const promptFullTextEnvVar = "KOPOS_DIAG_PROMPT_FULLTEXT"
 
 // recordPromptInventory captures the assembled, model-facing system prompt as a
 // bounded RCA artifact (ordered section inventory with per-section occurrence
@@ -92,7 +92,7 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 
 // emitPromptBand records one model-facing prompt band (the stable prefix or the dynamic grounding tail)
 // as a diagnostics event: its section inventory, total size, and content hash, plus the sanitized full
-// text when the ROBOTICUS_DIAG_PROMPT_FULLTEXT gate is set. Dedup is the CALLER's concern (the stable
+// text when the KOPOS_DIAG_PROMPT_FULLTEXT gate is set. Dedup is the CALLER's concern (the stable
 // prefix records once; the dynamic tail records whenever its hash changes), so this helper only builds
 // and emits.
 func (l *Loop) emitPromptBand(obs llm.InferenceObserver, event, summary, detail, text string) {

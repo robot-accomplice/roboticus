@@ -11,34 +11,34 @@ package voice
 // responsibility_spawnattrs_setdisclaim is a private libSystem symbol (declared in
 // the non-public <spawn_private.h>). Calling it with disclaim=1 makes the spawned
 // child disclaim its parent's responsibility, so macOS TCC treats the child as its
-// OWN principal. That matters here: the daemon spawning roboticus-speech may itself
+// OWN principal. That matters here: the daemon spawning kopos-speech may itself
 // have been launched by a terminal or launchd that carries no Speech usage string,
 // and TCC attributes the SFSpeechRecognizer request to the responsible ancestor. If
 // that ancestor lacks NSSpeechRecognitionUsageDescription, TCC SIGABRTs the process
 // making the request (TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION). Disclaiming makes the
 // helper responsible for itself, so its OWN embedded, ad-hoc-signed Info.plist usage
-// string applies regardless of how roboticus was started.
+// string applies regardless of how kopos was started.
 //
 // weak_import is load-bearing: package voice is imported unconditionally by the daemon,
 // so a plain extern makes this PRIVATE symbol a hard load-time dependency of the whole
-// roboticus binary. On any macOS where it is absent or renamed, dyld would fail the
+// kopos binary. On any macOS where it is absent or renamed, dyld would fail the
 // entire process at launch, a total daemon-down for users who never touch voice. Weak-
 // importing leaves the address nil instead of failing the load; the runtime probe below
 // checks for nil and the mac Speech path degrades to a classified error, never a crash.
 extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim) __attribute__((weak_import));
 
-// roboticus_disclaim_available reports whether the weak-imported private symbol resolved at load.
+// kopos_disclaim_available reports whether the weak-imported private symbol resolved at load.
 // When it did not (nil address), the disclaim spawn cannot run and the caller degrades the feature.
-static int roboticus_disclaim_available(void) {
+static int kopos_disclaim_available(void) {
     return responsibility_spawnattrs_setdisclaim != 0;
 }
 
-// roboticus_spawn_speech launches path with argv/envp, the disclaim attribute set, and
+// kopos_spawn_speech launches path with argv/envp, the disclaim attribute set, and
 // stdin/stdout/stderr redirected to /dev/null and the two capture files. It returns 0
 // on a successful spawn (child pid via out_pid) or the failing errno otherwise. The Go
-// caller has already confirmed roboticus_disclaim_available() before reaching here, so
+// caller has already confirmed kopos_disclaim_available() before reaching here, so
 // the symbol is non-nil.
-static int roboticus_spawn_speech(const char *path, char *const argv[], char *const envp[],
+static int kopos_spawn_speech(const char *path, char *const argv[], char *const envp[],
                                   const char *out_path, const char *err_path, pid_t *out_pid) {
     posix_spawnattr_t attr;
     posix_spawn_file_actions_t actions;
@@ -88,7 +88,7 @@ import (
 // is a var, not a direct cgo call, only so a test can force the miss path without the real symbol
 // being absent on the test host; production never reassigns it.
 var disclaimSpawnAvailable = func() bool {
-	return C.roboticus_disclaim_available() != 0
+	return C.kopos_disclaim_available() != 0
 }
 
 // runMacOSSpeechHelper launches the helper as its own TCC principal (via the disclaim
@@ -137,7 +137,7 @@ func runMacOSSpeechHelper(ctx context.Context, exe string, args []string, workDi
 	defer C.free(unsafe.Pointer(cerrPath))
 
 	var pid C.pid_t
-	rc := C.roboticus_spawn_speech(cpath, &cargv[0], &cenv[0], coutPath, cerrPath, &pid)
+	rc := C.kopos_spawn_speech(cpath, &cargv[0], &cenv[0], coutPath, cerrPath, &pid)
 	if rc != 0 {
 		return nil, nil, 0, classify(FailureBackendFailed, fmt.Errorf("spawn %s failed: %w", macOSSpeechBinary, syscall.Errno(rc)))
 	}

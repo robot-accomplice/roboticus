@@ -88,12 +88,12 @@ const AgencyVaultCandidateLimit = 20
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
-	dataDir := filepath.Join(home, ".roboticus")
+	dataDir := filepath.Join(home, ".kopos")
 
 	return Config{
 		Agent:         defaultAgentConfig(dataDir),
 		Server:        defaultServerConfig(dataDir),
-		Database:      DatabaseConfig{Path: filepath.Join(dataDir, "roboticus.db")},
+		Database:      DatabaseConfig{Path: filepath.Join(dataDir, "kopos.db")},
 		Models:        defaultModelsConfig(),
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
@@ -109,7 +109,7 @@ func DefaultConfig() Config {
 		// Same-origin only. "*" here, combined with APIKeyAuth treating any loopback RemoteAddr as
 		// authorized when no key is set, let any website the operator had open drive the daemon.
 		CORS:           CORSConfig{AllowedOrigins: []string{}, MaxAgeSeconds: 3600},
-		Themes:         ThemesConfig{CatalogURL: "https://roboticus.ai/registry/themes.json"},
+		Themes:         ThemesConfig{CatalogURL: "https://kopos.ai/registry/themes.json"},
 		Approvals:      ApprovalsConfig{TimeoutSeconds: 300},
 		Agency:         defaultAgencyConfig(),
 		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60, CooldownSeconds: 60, MaxCooldownSeconds: 900},
@@ -153,8 +153,8 @@ func DefaultConfig() Config {
 // defaultAgentConfig returns the default AgentConfig sub-struct.
 func defaultAgentConfig(dataDir string) AgentConfig {
 	return AgentConfig{
-		Name:                        "roboticus",
-		ID:                          "roboticus-default",
+		Name:                        "kopos",
+		ID:                          "kopos-default",
 		Workspace:                   filepath.Join(dataDir, "workspace"),
 		AutonomyMaxReactTurns:       0,  // 0 = auto -> DefaultMaxReactTurns
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)
@@ -281,12 +281,12 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 	return PluginsConfig{
 		Dir:               filepath.Join(dataDir, "plugins"),
 		StrictPermissions: true,
-		CatalogURL:        "https://roboticus.ai/registry/plugins.json",
+		CatalogURL:        "https://kopos.ai/registry/plugins.json",
 	}
 }
 
 // DefaultAppsSourceURL is the default source archive for installable app packages
-// (the roboticus-apps collection). Operators can override Apps.Source with another
+// (the kopos-apps collection). Operators can override Apps.Source with another
 // archive URL or a local checkout directory.
 const DefaultAppsSourceURL = "https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"
 

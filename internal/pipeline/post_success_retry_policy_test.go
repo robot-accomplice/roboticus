@@ -91,8 +91,8 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
+		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/operator/code/kopos/docs/testing"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "soak-test-design.md\nsoak-suite-audit.md\nrelease-procedure.md"},
 		},
@@ -110,7 +110,7 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing
 	for _, want := range []string{
 		"soak-test-design.md",
 		"soak-suite-audit.md",
-		"/Users/operator/code/roboticus/docs/testing",
+		"/Users/operator/code/kopos/docs/testing",
 	} {
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)

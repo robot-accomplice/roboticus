@@ -109,7 +109,7 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 
 func TestDispatchShortcut_DoesNotShortcutProductKnowledge(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{
+	result := DispatchShortcut(handlers, "How do I configure Kopos mail?", &ShortcutContext{
 		CapabilitySummary: "generic capability summary",
 	})
 	if result != nil {

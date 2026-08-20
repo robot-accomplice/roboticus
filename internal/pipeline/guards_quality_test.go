@@ -73,7 +73,7 @@ func TestOutputContractGuard_CountOnlyAllowsBareDigits(t *testing.T) {
 func TestOutputContractGuard_FutureCountContractDoesNotApplyToSetupAcknowledgement(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "For the rest of this session, 'target docs dir' means /Users/operator/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+		UserPrompt: "For the rest of this session, 'target docs dir' means /Users/operator/code/kopos/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
 	}
 	result := g.CheckWithContext("Acknowledged.", ctx)
 	if !result.Passed {

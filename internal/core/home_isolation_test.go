@@ -21,7 +21,7 @@ func setHome(t *testing.T, home string) {
 // Guards the fix for the 2026-07-16 config destruction: `go test ./internal/core/` on Windows
 // overwrote the operator's live config because the tests isolated with setHome(t, ...), which
 // homeDir ignores on Windows in favour of USERPROFILE. The isolation silently did nothing and the
-// config writers targeted the real ~/.roboticus.
+// config writers targeted the real ~/.kopos.
 //
 // This asserts the property that actually matters -- redirecting home redirects where config writes
 // LAND -- on whatever OS the suite runs on, so the Windows-only failure can no longer hide behind a

@@ -5,10 +5,10 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"kopos/cmd/internal/cmdutil"
 	"runtime"
 	"strings"
 
@@ -394,7 +394,7 @@ func repairToolchainHelpersWithDeps(
 		Name:             "gosh_scripting_engine",
 		Status:           "needs_manual_action",
 		Detail:           "gosh install completed but its location could not be resolved from `go env`",
-		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun roboticus mechanic --repair",
+		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun kopos mechanic --repair",
 	})
 	return actions
 }

@@ -264,7 +264,7 @@ func (a *A2AAdapter) domainSalt(peerPubKey *ecdh.PublicKey) []byte {
 }
 
 func deriveKey(secret, salt []byte, length int) ([]byte, error) {
-	info := []byte("roboticus-a2a-session")
+	info := []byte("kopos-a2a-session")
 	reader := hkdf.New(sha256.New, secret, salt, info)
 	key := make([]byte, length)
 	if _, err := io.ReadFull(reader, key); err != nil {

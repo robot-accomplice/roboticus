@@ -12,7 +12,7 @@ import (
 )
 
 // A benchmark turn must never resolve a model-invented write path against the
-// operator's live workspace: a run once wrote ~/.roboticus/workspace/Desktop/
+// operator's live workspace: a run once wrote ~/.kopos/workspace/Desktop/
 // RLDecode.go because a model guessed "Desktop", and whether that write landed
 // silently moved the score. establishBenchmarkWorkspace must hand back a directory
 // that is NOT the operator workspace and is not nested inside it.

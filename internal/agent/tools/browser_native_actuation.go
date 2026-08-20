@@ -206,7 +206,7 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		v, ok := tctx.Identity.Resolve(refValue)
 		if !ok || v == "" {
 			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
-			return &Result{Output: fmt.Sprintf("%s reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", refKind, refValue, refValue), Source: "builtin"}, nil
+			return &Result{Output: fmt.Sprintf("%s reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `kopos keystore set %s`.", refKind, refValue, refValue), Source: "builtin"}, nil
 		}
 		text = v
 	}

@@ -4,11 +4,11 @@ package models
 
 import (
 	"fmt"
-	"os"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -153,7 +153,7 @@ func suggestRationale(m modelEntry) string {
 		costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
 	}
 	if !m.quality.Known {
-		return fmt.Sprintf("%s; %s; quality No baseline; no evaluation data, run 'roboticus models exercise %s'",
+		return fmt.Sprintf("%s; %s; quality No baseline; no evaluation data, run 'kopos models exercise %s'",
 			locality, costLabel, m.name)
 	}
 	rationale := fmt.Sprintf("%s; %s; quality %.2f (%s)", locality, costLabel, m.quality.AvgQuality, llm.BaselinePriorLabel)
@@ -222,7 +222,7 @@ func reportChainConfigResult(err error, successDetail string) {
 		return
 	}
 	_ = printBenchmarkField(os.Stdout, "Config", successDetail)
-	_ = printBenchmarkField(os.Stdout, "Next step", "Restart roboticus to pick up the new model chain.")
+	_ = printBenchmarkField(os.Stdout, "Next step", "Restart kopos to pick up the new model chain.")
 }
 
 var modelsResetCmd = &cobra.Command{
@@ -261,9 +261,9 @@ current scoring regime. This exists so benchmark-rubric changes do not force
 blind reruns when raw prompt/response artifacts are already stored.
 
 Examples:
-  roboticus models rescore --dry-run
-  roboticus models rescore moonshot/kimi-k2.6
- roboticus models rescore --run-id <run_id>`,
+  kopos models rescore --dry-run
+  kopos models rescore moonshot/kimi-k2.6
+ kopos models rescore --run-id <run_id>`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		runID, _ := cmd.Flags().GetString("run-id")

@@ -60,7 +60,7 @@ func ReadCacheStats(ctx context.Context, store *db.Store) (map[string]any, error
 	// The semantic response cache was removed in v1.1.1 (answers are never
 	// replayed). The stats shape is kept for dashboard wire compatibility and
 	// truthfully reports zero; removing the panel + wire key is a frontend
-	// contract change deferred to the next minor (roboticus-site + web UI ship
+	// contract change deferred to the next minor (kopos-site + web UI ship
 	// together).
 	return map[string]any{"cached_entries": int64(0), "hit_rate": 0.0}, nil
 }

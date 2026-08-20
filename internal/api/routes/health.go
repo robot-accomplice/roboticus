@@ -40,7 +40,7 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 			}
 		}
 
-		agentName := "roboticus"
+		agentName := "kopos"
 		if len(cfg) > 0 && cfg[0] != nil && cfg[0].Agent.Name != "" {
 			agentName = cfg[0].Agent.Name
 		}
@@ -107,9 +107,9 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 func AgentCard() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		card := map[string]any{
-			"name":        "roboticus",
+			"name":        "kopos",
 			"description": "Autonomous AI agent runtime",
-			"url":         "https://github.com/roboticus",
+			"url":         "https://github.com/kopos",
 			"version":     buildversion.Version,
 			"capabilities": []string{
 				"chat",

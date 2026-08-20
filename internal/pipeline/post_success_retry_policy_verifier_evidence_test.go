@@ -107,7 +107,7 @@ func TestRecoveredOutcomeForVerifierFailure_ReplacesNonAnswerWithEvidence(t *tes
 func TestRecoveredOutcomeForVerifierFailure_ReplacesFalseCapabilityDenial(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Inspect the docs tree and tell me what architecture files you see.",
-		InspectionRoots: []string{"/Users/operator/code/roboticus"},
+		InspectionRoots: []string{"/Users/operator/code/kopos"},
 		ToolResults: []ToolResultEntry{{
 			ToolName: "list_directory",
 			Output:   "ARCHITECTURE.md\narchitecture_rules.md\ndocs",

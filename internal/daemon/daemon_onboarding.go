@@ -101,7 +101,7 @@ func installPresetPolicy(ctx context.Context, repo *db.RBACRepository, role, act
 	outcome, err := repo.InstallPresetPolicy(ctx, role, actor)
 	if err != nil {
 		log.Error().Err(err).Str("role", role).Msg("onboarding: preset tool policy install failed")
-		return " (warning: role granted, but its tool policy failed to install; set it with `roboticus user role-policy`)"
+		return " (warning: role granted, but its tool policy failed to install; set it with `kopos user role-policy`)"
 	}
 	switch outcome {
 	case db.PresetPolicyInstalled:
@@ -149,6 +149,6 @@ func (d *Daemon) handleInboundGroupAdmit(ctx context.Context, msg channel.Inboun
 	log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("admitted_by", msg.SenderID).
 		Msg("group admit: chat admitted in-chat")
 	return fmt.Sprintf("This group is now onboarded. I'll respond to messages that address me here. "+
-		"(List: `roboticus user admitted-chats %s`; revoke: `roboticus user revoke-chat %s %s`.)",
+		"(List: `kopos user admitted-chats %s`; revoke: `kopos user revoke-chat %s %s`.)",
 		msg.Platform, msg.Platform, msg.ChatID)
 }

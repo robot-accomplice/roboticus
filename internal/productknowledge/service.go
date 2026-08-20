@@ -96,7 +96,7 @@ func FindRoot(candidates []string) (string, error) {
 
 func CandidateRoots(installedRoot string) []string {
 	var roots []string
-	if envRoot := strings.TrimSpace(os.Getenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
+	if envRoot := strings.TrimSpace(os.Getenv("KOPOS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
 		roots = append(roots, envRoot)
 	}
 	if installedRoot != "" {

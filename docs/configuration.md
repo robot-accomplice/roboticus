@@ -1,13 +1,13 @@
 # Configuration Reference
 
-Roboticus loads configuration from `~/.roboticus/roboticus.toml` on startup. All settings can be overridden via environment variables with the `ROBOTICUS_` prefix (e.g., `ROBOTICUS_SERVER_PORT=8080`).
+Kopos loads configuration from `~/.kopos/kopos.toml` on startup. All settings can be overridden via environment variables with the `KOPOS_` prefix (e.g., `KOPOS_SERVER_PORT=8080`).
 
 ## Configuration File Location
 
 The config file is searched in order:
 1. `--config` CLI flag
-2. `~/.roboticus/roboticus.toml`
-3. `./roboticus.toml` (current directory)
+2. `~/.kopos/kopos.toml`
+3. `./kopos.toml` (current directory)
 
 If no file is found, sensible defaults are used.
 
@@ -17,9 +17,9 @@ If no file is found, sensible defaults are used.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `name` | string | `"roboticus"` | Agent display name. Used in prompts and responses. |
-| `id` | string | `"roboticus-default"` | Unique agent identifier. Auto-generated if empty. |
-| `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
+| `name` | string | `"kopos"` | Agent display name. Used in prompts and responses. |
+| `id` | string | `"kopos-default"` | Unique agent identifier. Auto-generated if empty. |
+| `workspace` | string | `~/.kopos/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `0` | Maximum ReAct loop iterations before forcing a response. `0` = auto (100). A ceiling below ~30 cuts a complex web workflow off mid-flow. |
 | `tool_result_context_bytes` | int | `0` | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never dropped. `0` = auto (16 KiB); negative disables. |
 | `autonomy_max_turn_continuations` | int | `0` | How many times the operator may extend one run past the turn ceiling. Hitting the ceiling asks the user whether to continue instead of abandoning the work. `0` = auto (3). |
@@ -27,8 +27,8 @@ If no file is found, sensible defaults are used.
 
 ```toml
 [agent]
-name = "roboticus"
-workspace = "~/.roboticus/workspace"
+name = "kopos"
+workspace = "~/.kopos/workspace"
 autonomy_max_react_turns = 0  # auto
 ```
 
@@ -67,7 +67,7 @@ allowed_action_classes = ["observe", "summarize", "diagnose"]
 notification_policy = "summary_only"
 ```
 
-`never_ask_not_recommended` is an explicit footgun mode. Roboticus should warn
+`never_ask_not_recommended` is an explicit footgun mode. Kopos should warn
 and require explicit confirmation before applying dangerous or not-recommended
 settings, but a confirmed operator choice is still allowed where hard safety
 policy does not block the action class.
@@ -80,7 +80,7 @@ policy does not block the action class.
 |-------|------|---------|-------------|
 | `port` | int | `18789` | HTTP server listen port. Must be 1-65535. |
 | `bind` | string | `"localhost"` | Bind address. Use `"0.0.0.0"` to expose to network. Must be a valid IP or `"localhost"`. |
-| `log_dir` | string | `~/.roboticus/logs` | Directory for log file output. |
+| `log_dir` | string | `~/.kopos/logs` | Directory for log file output. |
 | `cron_max_concurrency` | int | `8` | Maximum concurrent cron job executions. Must be 1-16. |
 
 ```toml
@@ -96,7 +96,7 @@ cron_max_concurrency = 4
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `path` | string | `~/.roboticus/roboticus.db` | Path to SQLite database file. Created automatically if it doesn't exist. |
+| `path` | string | `~/.kopos/kopos.db` | Path to SQLite database file. Created automatically if it doesn't exist. |
 
 The database uses WAL journal mode with foreign keys enabled and a 5-second busy timeout. Maximum 4 open connections. The daemon maintenance heartbeat owns periodic database integrity checks and verified SQLite-native backups when `[backups].enabled` is true.
 
@@ -140,9 +140,9 @@ per_provider_timeout_seconds = 30
 
 ### `[models.local_chat_host]` - Bundled Chat Host
 
-The optional roboticus-managed `llama-server` that serves generation locally from a
+The optional kopos-managed `llama-server` that serves generation locally from a
 SHA-pinned chat GGUF (registered as the `bundled-llama.cpp` provider; the retired `bundled-chat` prefix is migrated away by config repair).
-Off until enabled; `roboticus setup` writes it when you accept a local model. Tuning
+Off until enabled; `kopos setup` writes it when you accept a local model. Tuning
 fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
 
 | Field | Type | Default | Description |
@@ -163,7 +163,7 @@ repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
 file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
 ```
 
-**Catalog source.** `roboticus models catalog {search,files,install}` (and the
+**Catalog source.** `kopos models catalog {search,files,install}` (and the
 dashboard Models > Catalog tab) discover and install GGUF chat models from a
 selectable source. The default is HuggingFace; pass `--source huggingbay` (dashboard:
 the `source` control param) to browse and install from
@@ -176,7 +176,7 @@ source of the bytes is untrusted and the content hash is the control.
 
 ### `[voice]` whisper sidecar - Bundled Speech-To-Text Host
 
-The speech-to-text sibling of the bundled chat host: an optional roboticus-managed
+The speech-to-text sibling of the bundled chat host: an optional kopos-managed
 `whisper-server` that transcribes locally from a SHA-pinned ggml model, instead of
 running the operator's own `whisper-cli` once per clip. Off until enabled.
 
@@ -207,12 +207,12 @@ not installed, the model failed to provision, the endpoint is not serving, or th
 does not attest the pinned digest - transcription REFUSES rather than quietly switching to
 the exec-per-call `whisper.cpp` binary or to a cloud backend. That is deliberate: an
 operator who pinned a local model does not silently get a different one, or a remote one.
-`roboticus mechanic` reports an unusable sidecar and says that nothing takes over.
+`kopos mechanic` reports an unusable sidecar and says that nothing takes over.
 
 **Platform support.** whisper.cpp publishes prebuilt `whisper-server` binaries for
-Linux (x64, arm64) and Windows x64 only, so the release carries a `roboticus-whisper-*`
-asset for exactly those platforms; `roboticus upgrade` installs it beside the embedder
-runtime. On macOS there is no upstream binary to package, so `roboticus config validate`
+Linux (x64, arm64) and Windows x64 only, so the release carries a `kopos-whisper-*`
+asset for exactly those platforms; `kopos upgrade` installs it beside the embedder
+runtime. On macOS there is no upstream binary to package, so `kopos config validate`
 refuses `whisper_sidecar_enable` there unless you have built `whisper-server` yourself and
 installed it at `<instance dir>/whisper/bin/whisper-server` - the refusal exists so
 enabling the sidecar can never turn speech-to-text off by following this page.
@@ -229,9 +229,9 @@ or provider-specific parsing semantics that cannot yet be expressed
 declaratively.
 
 `providers_file` points to the refreshable provider pack. It defaults to
-`~/.roboticus/providers.toml`. At runtime, precedence is:
+`~/.kopos/providers.toml`. At runtime, precedence is:
 
-1. Provider entries in the operator's main `roboticus.toml`.
+1. Provider entries in the operator's main `kopos.toml`.
 2. Provider entries from `providers_file`.
 3. Embedded bundled provider defaults.
 
@@ -240,7 +240,7 @@ or override lower-precedence defaults.
 
 Provider secrets are user-scoped, not installation-scoped. Installing the
 binary with `sudo` does not mean the daemon or CLI should be run as root; the
-process that runs Roboticus reads that user's `~/.roboticus/keystore.enc`.
+process that runs Kopos reads that user's `~/.kopos/keystore.enc`.
 If the daemon is started as a different OS user than the CLI, those processes
 will read different keystores and provider keys will appear missing.
 
@@ -324,7 +324,7 @@ normal `venice/<model-id>` form. Venice's public documentation shows model
 examples such as `zai-org-glm-5.1`, `zai-org-glm-5`, and
 `venice-uncensored-1-2`, but model catalog drift should remain provider-pack
 or operator-config data rather than binary routing defaults. If the operator
-does not pin a Venice model, Roboticus should not invent one.
+does not pin a Venice model, Kopos should not invent one.
 
 Provider compatibility quirks are also provider metadata. If an ostensibly
 OpenAI-compatible provider consistently varies from the shared contract, such
@@ -337,12 +337,12 @@ Behavior-profile fields are provider wire-contract facts. For example,
 message normalizer that replayed assistant tool-call messages must include the
 provider reasoning side-channel. Exact messages keep the side-channel; older
 historical tool-call exchanges that lack it are downgraded into factual
-transcript text before dispatch so Roboticus does not send an invalid provider
+transcript text before dispatch so Kopos does not send an invalid provider
 request.
 
 `reject_required_tool_choice = true` tells the request marshaller that the
 provider rejects provider-native required tool-choice controls even if it uses an
-OpenAI-compatible chat shape. Roboticus still records structured required action
+OpenAI-compatible chat shape. Kopos still records structured required action
 evidence and still requires successful evidence or exhausted selected evidence
 paths before finalization; this flag only prevents sending an unsupported wire
 field.
@@ -360,7 +360,7 @@ flag would strip determinism from the models that support it.
 "kimi-k2.7-code" = 1.0
 ```
 
-Roboticus clamps a request's temperature to the declared value once, at the
+Kopos clamps a request's temperature to the declared value once, at the
 point every wire format passes through, so no serializer can bypass it. Keys are
 exact model ids and glob patterns are deliberately not supported: a pattern such
 as `kimi-*` would assert compatibility with models nobody has measured, and a
@@ -418,7 +418,7 @@ ghola_enabled = true
 ghola_path = "/Users/example/go/bin/ghola"
 ```
 
-If the path is missing or not executable, Roboticus omits the affected
+If the path is missing or not executable, Kopos omits the affected
 executable-backed tool from the agent's callable tool surface instead of
 letting the model select a tool that cannot run. Other configured tools, such
 as `web_search` or `http_fetch`, remain available.
@@ -441,7 +441,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `semantic_budget` | float | `20` | % allocated to semantic memory (structured knowledge). |
 | `procedural_budget` | float | `15` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
-| `embedding_engine` | string | `unset` (bundled) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_engine` | string | `unset` (bundled) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs kopos's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
 | `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
@@ -460,7 +460,7 @@ embedding_engine = "bundled"
 Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run
-`roboticus config set memory.embedding_engine bundled` and restart. Keeping the
+`kopos config set memory.embedding_engine bundled` and restart. Keeping the
 external setup requires no action - the notice does not repeat until the next update.
 
 ---
@@ -556,7 +556,7 @@ See the wiki page *Voice, Multimodal, And Camera* for the operator-level guide.
 
 Channel adapters use per-channel subsections such as `[channels.telegram]`,
 `[channels.email]`, and `[channels.signal]`. Secrets are stored in the
-Roboticus keystore, not as plaintext TOML values.
+Kopos keystore, not as plaintext TOML values.
 
 **`enabled` is the authority; a stored credential is not.** A channel starts only
 when its `enabled` flag is true. A token sitting in the keystore is a credential
@@ -591,24 +591,24 @@ and the channel stays down.
 Store SMTP/IMAP/POP3 password-compatible credentials with:
 
 ```sh
-roboticus keystore set email_password
+kopos keystore set email_password
 ```
 
 Validate live mail access against an isolated config with:
 
 ```sh
-roboticus channels mail-smoke --poll --protocol imap
-roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
-roboticus channels mail-smoke --poll --protocol pop3
-roboticus channels mail-smoke --send-to test-recipient@example.com
+kopos channels mail-smoke --poll --protocol imap
+kopos channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Kopos Test"
+kopos channels mail-smoke --poll --protocol pop3
+kopos channels mail-smoke --send-to test-recipient@example.com
 ```
 
-When using `roboticus config set`, array and table values may be supplied as
+When using `kopos config set`, array and table values may be supplied as
 TOML literals, for example:
 
 ```sh
-roboticus config set channels.email.allowed_senders '[]'
-roboticus config set channels.email.allowed_senders '["jon@example.com"]'
+kopos config set channels.email.allowed_senders '[]'
+kopos config set channels.email.allowed_senders '["jon@example.com"]'
 ```
 
 ---
@@ -657,9 +657,9 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `path` | string | `~/.roboticus/wallet.enc` | Path to the encrypted wallet file. |
+| `path` | string | `~/.kopos/wallet.enc` | Path to the encrypted wallet file. |
 
-The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environment variable. Plaintext wallet storage is rejected.
+The wallet requires a passphrase set via `KOPOS_WALLET_PASSPHRASE` environment variable. Plaintext wallet storage is rejected.
 
 ---
 
@@ -676,7 +676,7 @@ The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environme
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `dir` | string | `~/.roboticus/plugins` | Plugin discovery directory. |
+| `dir` | string | `~/.kopos/plugins` | Plugin discovery directory. |
 
 ---
 
@@ -735,7 +735,7 @@ managed browser profiles. Retention IS the reversibility - the newest N of each
 class (the recovery window) are always retained, so only redundant/regenerable
 copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
 It is propose-only: the maintenance heartbeat only surfaces the reclaimable
-amount, and deletion happens only on an explicit `roboticus mechanic --repair`
+amount, and deletion happens only on an explicit `kopos mechanic --repair`
 confirmation. Every count above resolves `0 → the code default`, so the policy is
 config-driven, never a hardcoded literal.
 
@@ -836,7 +836,7 @@ disk_orphan_profile_min_idle_hours = 24
 ## `[[mcp.servers]]` - MCP Server Entries
 
 Each `[[mcp.servers]]` entry registers a Model Context Protocol server whose tools the
-agent can use. Connect and authorize servers with `roboticus mcp auth <NAME>` /
+agent can use. Connect and authorize servers with `kopos mcp auth <NAME>` /
 `mcp list` / `mcp test <NAME>` (see the wiki: Skills, Plugins, And MCP).
 
 | Field | Type | Default | Meaning |
@@ -867,7 +867,7 @@ Beyond the sections detailed above, the `Config` struct (`internal/core/config*.
 defines further sections that follow the same validated pattern. They are not yet
 documented field-by-field here; the **Settings page** in the dashboard is the
 authoritative, always-current surface for every field (it is generated from the struct,
-so it cannot drift), and `roboticus config validate` checks any file against it. These
+so it cannot drift), and `kopos config validate` checks any file against it. These
 include:
 
 `[approvals]`, `[abuse]`, `[rate_limit]`, `[matrix]`,
@@ -882,7 +882,7 @@ include:
 ## Agent Self-Service Configuration (`set_config`)
 
 The agent can update its own configuration **at the operator's request**, using the
-`set_config` tool - the agent-side equivalent of `roboticus config set`. This exists so
+`set_config` tool - the agent-side equivalent of `kopos config set`. This exists so
 the operator can ask the assistant, in chat, to change a runtime setting (e.g. "raise the
 slow-route context budget", "switch the primary model", "lower the tool_search top_k")
 without opening a terminal. It is authority-gated and deliberately narrow.
@@ -904,7 +904,7 @@ every other config writer, so a concurrent dashboard/CLI change cannot be lost.
   disable a safety control.
 - **Keyed / map-typed sections** - e.g. `[providers.<name>]`. Setting one field through the
   tool would replace the whole map and drop the other entries; edit these via the dashboard
-  (which sends the full object) or `roboticus config`.
+  (which sends the full object) or `kopos config`.
 - **Fail-open security toggles** and **unknown sections**. An unknown or misspelled section
   reports an honest **"no change"** rather than a false success.
 

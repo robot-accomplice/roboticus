@@ -188,7 +188,7 @@ var modelsCatalogInstallCmd = &cobra.Command{
 			return fmt.Errorf("pin local chat host: %w", err)
 		}
 		_ = printBenchmarkField(os.Stdout, "Status", "downloaded, verified, and pinned as the local chat host")
-		fmt.Println("Restart roboticus to bring up the newly pinned model.")
+		fmt.Println("Restart kopos to bring up the newly pinned model.")
 		return nil
 	},
 }

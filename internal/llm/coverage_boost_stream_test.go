@@ -4,10 +4,10 @@ package llm
 import (
 	"context"
 	"fmt"
+	"kopos/internal/db"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"kopos/internal/db"
 	"strings"
 	"testing"
 )

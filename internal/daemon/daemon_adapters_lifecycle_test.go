@@ -120,7 +120,7 @@ func TestDaemon_NewWithCustomPort(t *testing.T) {
 
 func TestServiceConfig_Fields(t *testing.T) {
 	cfg := ServiceConfig()
-	if cfg.Name != "roboticus" {
+	if cfg.Name != "kopos" {
 		t.Errorf("name = %q", cfg.Name)
 	}
 	if cfg.DisplayName == "" {

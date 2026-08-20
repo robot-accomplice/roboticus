@@ -14,7 +14,7 @@ import (
 // done) and NOT relaunch — so toggling the host off takes effect live, no daemon restart.
 func TestRestartChatSidecar_DisabledStopsAndDoesNotRelaunch(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(cfgPath, []byte("[models.local_chat_host]\nenable = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestRestartChatSidecar_DisabledStopsAndDoesNotRelaunch(t *testing.T) {
 // (rather than spawning a doomed process), so the caller can report it.
 func TestRestartChatSidecar_EnabledWithoutBinaryErrors(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	// enable=true with no GGUF falls back to the bundled floor spec, so the host is
 	// "enabled"; the binary lives under the (nonexistent) instance dir, so Stat fails.
 	// Single-quoted TOML literal string: a Windows path (C:\Users\...) in a double-quoted

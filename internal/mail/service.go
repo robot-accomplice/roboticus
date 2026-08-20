@@ -3,9 +3,9 @@ package mail
 import (
 	"context"
 	"fmt"
+	"kopos/internal/textutil"
 	netmail "net/mail"
 	"net/smtp"
-	"kopos/internal/textutil"
 	"strings"
 	"sync"
 	"time"

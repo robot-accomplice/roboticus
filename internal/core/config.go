@@ -66,7 +66,7 @@ type Config struct {
 	Revenue       RevenueConfig       `json:"revenue" toml:"revenue" mapstructure:"revenue"`
 	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
 
-	// New roboticus-compatible sections.
+	// New kopos-compatible sections.
 	CircuitBreaker           CircuitBreakerConfig `json:"circuit_breaker" toml:"circuit_breaker" mapstructure:"circuit_breaker"`
 	SelfFunding              SelfFundingConfig    `json:"self_funding" toml:"self_funding" mapstructure:"self_funding"`
 	Yield                    YieldConfig          `json:"yield" toml:"yield" mapstructure:"yield"`
@@ -97,11 +97,11 @@ type Config struct {
 	DisabledBundledProviders []string             `json:"disabled_bundled_providers" toml:"disabled_bundled_providers" mapstructure:"disabled_bundled_providers"`
 }
 
-// ConfigDir returns the roboticus configuration directory.
+// ConfigDir returns the kopos configuration directory.
 // configFilePathOverride, when set, is the config file the process actually loaded
-// (--config / ROBOTICUS_CONFIG / --profile / search), recorded once at startup so every
+// (--config / KOPOS_CONFIG / --profile / search), recorded once at startup so every
 // config WRITE (ApplyConfigPatch and all callers built on ConfigFilePath) targets the
-// running instance's config instead of the hardcoded ~/.roboticus default. Normally set
+// running instance's config instead of the hardcoded ~/.kopos default. Normally set
 // once before the server serves and read by later request goroutines, but a background
 // worker (the dashboard OAuth flow) can read it concurrently with a test/next-process
 // override, so it is an atomic to keep that access data-race-free.
@@ -115,12 +115,12 @@ func SetConfigFilePathOverride(path string) {
 }
 
 // ConfigDir returns the configuration directory OF THE RUNNING INSTANCE: the directory of the
-// config file the process actually loaded (--config / ROBOTICUS_CONFIG / --profile), falling back
-// to ~/.roboticus when no override was recorded (the plain single-instance case).
+// config file the process actually loaded (--config / KOPOS_CONFIG / --profile), falling back
+// to ~/.kopos when no override was recorded (the plain single-instance case).
 //
-// WHY this must follow the loaded config rather than hardcode ~/.roboticus: this directory is the
+// WHY this must follow the loaded config rather than hardcode ~/.kopos: this directory is the
 // parent of operative, instance-OWNED state — keystore.enc (SECRETS), machine-id, wallet.json,
-// and the plugin/skill/profile/theme roots. Hardcoded, a `--config ~/.roboticus-dev` run wrote
+// and the plugin/skill/profile/theme roots. Hardcoded, a `--config ~/.kopos-dev` run wrote
 // its secrets and plugin state straight into the operator's PRODUCTION instance: an eval box
 // silently mutating prod. Deriving it from the loaded config makes every one of those callers
 // instance-aware at once, instead of asking each of them to remember.
@@ -128,23 +128,23 @@ func ConfigDir() string {
 	if p := configFilePathOverride.Load(); p != nil && *p != "" {
 		return filepath.Dir(*p)
 	}
-	return filepath.Join(homeDir(), ".roboticus")
+	return filepath.Join(homeDir(), ".kopos")
 }
 
 // ConfigFilePath returns the config file the running instance loaded, falling back to
-// the default ~/.roboticus/roboticus.toml when no override was recorded (the common
+// the default ~/.kopos/kopos.toml when no override was recorded (the common
 // single-instance case — unchanged behavior). This is the write target for config
 // patches, so honoring the loaded path keeps writes inside the running instance.
 func ConfigFilePath() string {
 	if p := configFilePathOverride.Load(); p != nil && *p != "" {
 		return *p
 	}
-	return filepath.Join(ConfigDir(), "roboticus.toml")
+	return filepath.Join(ConfigDir(), "kopos.toml")
 }
 
 // InstanceDir returns the runtime home implied by a loaded config. It is used
 // for derived artifacts that must follow an explicit --config test instance
-// instead of falling back to the operator's default ~/.roboticus directory.
+// instead of falling back to the operator's default ~/.kopos directory.
 func InstanceDir(cfg *Config) string {
 	dir, _ := InstanceDirExplicit(cfg)
 	return dir
@@ -153,7 +153,7 @@ func InstanceDir(cfg *Config) string {
 // InstanceDirExplicit returns the instance dir AND whether the config actually
 // NAMED it, rather than the caller landing on the process-wide fallback.
 //
-// The fallback fails OPEN to the operator's real ~/.roboticus, and that is how a
+// The fallback fails OPEN to the operator's real ~/.kopos, and that is how a
 // unit test deleted 9 GB of production model weights: it passed an empty
 // &Config{}, InstanceDir silently resolved to the live instance, and under an
 // empty config nothing is a "referenced" weight, so every GGUF there read as an
@@ -202,7 +202,7 @@ func expandTilde(path string) string {
 //
 // That is not hypothetical. `go test ./internal/core/` on a Windows box DESTROYED an operator's
 // live 21KB config on 2026-07-16: the tests isolated with t.Setenv("HOME", t.TempDir()), which is
-// inert here, so ConfigFilePath resolved to the real C:\Users\<user>\.roboticus\roboticus.toml
+// inert here, so ConfigFilePath resolved to the real C:\Users\<user>\.kopos\kopos.toml
 // and the config writers overwrote it with defaults. It passed CI, because a fresh Windows runner
 // has no config to destroy.
 //

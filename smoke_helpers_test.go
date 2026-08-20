@@ -46,7 +46,7 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 			"choices": []map[string]any{{
 				"message": map[string]any{
 					"role":    "assistant",
-					"content": "Hello from Roboticus!",
+					"content": "Hello from Kopos!",
 				},
 				"finish_reason": "stop",
 			}},
@@ -110,7 +110,7 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 type smokeExecutor struct{}
 
 func (s *smokeExecutor) RunLoop(_ context.Context, session *session.Session) (string, int, error) {
-	content := "Hello from Roboticus!"
+	content := "Hello from Kopos!"
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil
 }

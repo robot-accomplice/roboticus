@@ -81,7 +81,7 @@ type Config struct {
 	WhisperPath      string
 	WhisperModelPath string
 
-	// WhisperSidecarEnable selects the roboticus-managed whisper.cpp sidecar as THE
+	// WhisperSidecarEnable selects the kopos-managed whisper.cpp sidecar as THE
 	// transcriber: a daemon-owned long-running process instead of an exec-per-call
 	// whisper.cpp binary the operator installed. WhisperSidecarBaseURL is the
 	// daemon-owned endpoint it is reached at, and WhisperSidecarSpec is the pinned
@@ -119,7 +119,7 @@ func ConfigFromCore(cfg core.Config) Config {
 		// The base URL is derived from the shared port helper the daemon binds, so the
 		// two sides cannot disagree about where the sidecar lives. Knowing the address
 		// confers no trust on whoever answers there: this mapping runs in processes with
-		// no daemon at all (`roboticus media transcribe`), so the transcriber requires
+		// no daemon at all (`kopos media transcribe`), so the transcriber requires
 		// the endpoint to attest the pinned artifact before it sends any audio.
 		WhisperSidecarEnable:  cfg.Voice.WhisperSidecarEnable,
 		WhisperSidecarBaseURL: llm.WhisperSidecarBaseURL(),

@@ -95,7 +95,7 @@ type DirectivesIntegrations struct {
 func DefaultOsConfig() OsConfig {
 	return OsConfig{
 		Identity: OsIdentity{
-			Name:    "roboticus",
+			Name:    "kopos",
 			Version: "1.0",
 		},
 		Voice: OsVoice{

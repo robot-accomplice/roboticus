@@ -24,7 +24,7 @@ func TestTaskDeferralNeedsArtifactWriteRetry_RequiresArtifactIntent(t *testing.T
 	if taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
 		t.Fatal("taskDeferralNeedsArtifactWriteRetry = true, want false for non-artifact correction turn")
 	}
-	ctx.DestinationRoot = "/tmp/roboticus-soak"
+	ctx.DestinationRoot = "/tmp/kopos-soak"
 	if !taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
 		t.Fatal("taskDeferralNeedsArtifactWriteRetry = false, want true for destination-scoped artifact turn")
 	}

@@ -91,6 +91,6 @@ func init() {
 
 func loadProfileRegistry() *core.ProfileRegistry {
 	home, _ := os.UserHomeDir()
-	basePath := filepath.Join(home, ".roboticus")
+	basePath := filepath.Join(home, ".kopos")
 	return core.NewProfileRegistry(basePath)
 }

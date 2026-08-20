@@ -19,7 +19,7 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 	exec := &failIfCalledExecutor{}
 	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Create a short Markdown note named roboticus-soak-artifact-truth.md under " + deniedRoot + " containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
+		Content: "Create a short Markdown note named kopos-soak-artifact-truth.md under " + deniedRoot + " containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
 		AgentID: "test",
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	workspace := filepath.Join(repoRoot, ".kopos-test-workspace")
 	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	exec := &inspectionRootCaptureExecutor{}
@@ -264,7 +264,7 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 		Executor:      exec,
 		Guards:        DefaultGuardChain(),
 		BGWorker:      testutil.BGWorker(t, 4),
-		Workspace:     "/Users/operator/.roboticus/workspace",
+		Workspace:     "/Users/operator/.kopos/workspace",
 		AllowedPaths:  []string{"/Users/operator/Desktop/My Vault"},
 		ObsidianVault: "/Users/operator/Desktop/My Vault",
 	})

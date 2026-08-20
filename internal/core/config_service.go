@@ -56,7 +56,7 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 
 // ApplyConfigPatchAtPathWithOptions applies a structured config patch to the
 // selected runtime config file. This keeps first-party controls on the same
-// runtime instance they booted, instead of silently falling back to ~/.roboticus.
+// runtime instance they booted, instead of silently falling back to ~/.kopos.
 // The load->merge->write cycle is serialized against every other config writer
 // (see config_writer.go) so concurrent writers cannot lose each other's updates.
 func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path string, patch map[string]any, opts ConfigPatchOptions) (string, error) {

@@ -11,14 +11,14 @@ func TestModelIdentityTruthGuard_Rewrite(t *testing.T) {
 	g := &ModelIdentityTruthGuard{}
 	ctx := &GuardContext{
 		Intents:       []string{"model_identity"},
-		AgentName:     "Roboticus",
+		AgentName:     "Kopos",
 		ResolvedModel: "gpt-4",
 	}
 	result := g.CheckWithContext("I am a large language model.", ctx)
 	if result.Passed {
 		t.Error("should rewrite identity response")
 	}
-	if !strings.Contains(result.Content, "Roboticus") {
+	if !strings.Contains(result.Content, "Kopos") {
 		t.Errorf("rewritten content should contain agent name, got: %s", result.Content)
 	}
 	if !strings.Contains(result.Content, "gpt-4") {
@@ -170,7 +170,7 @@ func TestExecutionTruthGuard_AllowsPendingContinuationWithoutRestatingWebMarkers
 func TestExecutionTruthGuard_RejectsResolvedInspectionTaskWithoutInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation.",
+		UserPrompt: "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation.",
 		Intents:    []string{"task"},
 		SelectedToolNames: []string{
 			"list_directory",
@@ -200,7 +200,7 @@ func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspection
 			"glob_files",
 			"read_file",
 		},
-		InspectionRoots: []string{"/Users/operator/code/roboticus/docs"},
+		InspectionRoots: []string{"/Users/operator/code/kopos/docs"},
 	}
 	result := g.CheckWithContext("I can see docs/architecture/architecture.md and docs/architecture/architecture-overview.md.", ctx)
 	if result.Passed {
@@ -226,9 +226,9 @@ func TestExecutionTruthGuard_AllowsRecalledPriorObservationOnContinuationTurn(t 
 			"glob_files",
 			"read_file",
 		},
-		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
+		InspectionRoots: []string{"/Users/operator/code/kopos/docs/testing"},
 		PriorAssistantMessages: []string{
-			"I used list_directory on /Users/operator/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+			"I used list_directory on /Users/operator/code/kopos/docs/testing and observed abc-contract-soak.md among other files.",
 		},
 	}
 	result := g.CheckWithContext("Right — \"section.\" The release-procedure.md section is most relevant to release behavior, and one file I observed in docs/testing/ is abc-contract-soak.md.", ctx)

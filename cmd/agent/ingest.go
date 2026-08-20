@@ -2,9 +2,9 @@ package agent
 
 import (
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"os"
 	"path/filepath"
-	"kopos/cmd/internal/cmdutil"
 	"strings"
 
 	"github.com/spf13/cobra"

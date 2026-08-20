@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────
-# run-answer-fidelity-soak.sh — Answer-fidelity INVERSE soak for Roboticus
+# run-answer-fidelity-soak.sh — Answer-fidelity INVERSE soak for Kopos
 #
 # A normal behavioral soak varies the prompt and checks the answer, so it
 # measures the MODEL. This INVERTS it: it fixes a battery of known-correct

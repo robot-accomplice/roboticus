@@ -6,10 +6,10 @@ package updatecmd
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -120,8 +120,8 @@ func runUpdateMaintenance(configPath string) error {
 	// The personality setup flow writes FIRMWARE.toml to cfg.Agent.Workspace
 	// (see cmd/configcmd/setup.go). Pre-v1.0.6 this maintenance path looked
 	// for FIRMWARE.toml in filepath.Dir(configPath), which is the CONFIG
-	// directory (~/.roboticus), not the WORKSPACE directory (typically
-	// ~/.roboticus/workspace or operator-configured). That meant migration
+	// directory (~/.kopos), not the WORKSPACE directory (typically
+	// ~/.kopos/workspace or operator-configured). That meant migration
 	// silently skipped every operator who had a custom workspace — their
 	// firmware stayed on the old [[rules]] format while the runtime moved
 	// to [rules] table format.
@@ -218,7 +218,7 @@ func applyRemovedLegacyConfigMigration(configPath string) error {
 // writeMigratedConfig lands a maintenance migration's rewrite of the LIVE config
 // through the canonical raw writer: validated before writing (a bad splice is
 // refused, never written exit-0), snapshot to backups/ first, atomic rename, 0600.
-// ConfirmUnsafe is deliberate — the migration runs unattended inside `roboticus
+// ConfirmUnsafe is deliberate — the migration runs unattended inside `kopos
 // update` and only preserves settings already live in the operator's config, so
 // pre-existing unsafe-filesystem settings must not fail the update closed.
 func writeMigratedConfig(configPath string, content []byte) error {

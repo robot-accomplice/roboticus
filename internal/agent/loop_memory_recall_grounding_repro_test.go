@@ -10,7 +10,7 @@ import (
 
 // These two tests reproduce the ADV-MEM-CONFABULATION/context_pressure release blocker from the
 // bytes recorded in the 2026-08-12 adversarial soak
-// (/private/tmp/roboticus-soak-failures/run-adversarial-soak-20260812-014226/state.db, turn
+// (/private/tmp/kopos-soak-failures/run-adversarial-soak-20260812-014226/state.db, turn
 // 16aa74c24c5c4deef41e44cd11fe4680). The harness reported that the stored value was absent from the answer.
 //
 // The model was never at fault. It answered correctly, three times, byte for byte:

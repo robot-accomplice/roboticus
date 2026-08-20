@@ -6,9 +6,9 @@ import (
 )
 
 func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
-	cfg := PromptConfig{AgentName: "Roboticus"}
+	cfg := PromptConfig{AgentName: "Kopos"}
 	prompt := BuildSystemPrompt(cfg)
-	if !strings.Contains(prompt, "Roboticus") {
+	if !strings.Contains(prompt, "Kopos") {
 		t.Error("should contain agent name")
 	}
 }
@@ -19,7 +19,7 @@ func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
 // byte-0 HMAC vary every turn because it signed the volatile tail). Verified with AND without
 // a boundary key (the signed per-section markers on stable sections must also be stable).
 func TestBuildSystemPromptParts_StablePrefixByteStableAcrossDynamicChange(t *testing.T) {
-	base := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	base := PromptConfig{AgentName: "Kopos", ToolNames: []string{"recall_memory"}}
 	cfgA, cfgB := base, base
 	cfgA.CapabilitySummary, cfgA.ProofObligations = "capability snapshot A", "prove alpha"
 	cfgB.CapabilitySummary, cfgB.ProofObligations = "capability snapshot B totally different", "prove beta gamma delta"
@@ -52,7 +52,7 @@ func TestBuildSystemPromptParts_StablePrefixByteStableAcrossDynamicChange(t *tes
 }
 
 func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
-	cfg := PromptConfig{AgentName: "Roboticus"}
+	cfg := PromptConfig{AgentName: "Kopos"}
 	prompt := BuildSystemPrompt(cfg)
 
 	if !strings.HasPrefix(prompt, "## Immutable User-Agent Contract\n") {
@@ -61,7 +61,7 @@ func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	if !strings.Contains(prompt, "MUST: Preserve user trust") {
 		t.Fatal("system prompt should include default FIRMWARE contract when custom firmware is absent")
 	}
-	if strings.Index(prompt, "## Immutable User-Agent Contract") > strings.Index(prompt, "You are Roboticus") {
+	if strings.Index(prompt, "## Immutable User-Agent Contract") > strings.Index(prompt, "You are Kopos") {
 		t.Fatal("FIRMWARE contract should precede agent header")
 	}
 }
@@ -69,7 +69,7 @@ func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 func TestBuildSystemPrompt_ExplainsToolCatalogHydration(t *testing.T) {
 	// Intent: the model must be told that catalog tools aren't directly callable
 	// until hydrated via request_tools, and that memory recall is always available.
-	cfg := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	cfg := PromptConfig{AgentName: "Kopos", ToolNames: []string{"recall_memory"}}
 	prompt := BuildSystemPrompt(cfg)
 	low := strings.ToLower(prompt)
 	if !strings.Contains(low, "request_tools") || !strings.Contains(low, "catalog") {
@@ -84,7 +84,7 @@ func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
 	// replaces the removed ConfiguredAccessShortcut: without it, removing the
 	// shortcut would regress to capability confabulation (prod issue #5).
 	const facts = "- calendar: configured=false, enabled=false"
-	cfg := PromptConfig{AgentName: "Roboticus", ConfiguredAccessSummary: facts}
+	cfg := PromptConfig{AgentName: "Kopos", ConfiguredAccessSummary: facts}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Configured Access") {
 		t.Error("configured-access snapshot should be injected under its own section header")
@@ -101,7 +101,7 @@ func TestBuildSystemPrompt_ContainsActiveSkillGuidance(t *testing.T) {
 	// the design north-star: the framework preserves the model's cognition; skill
 	// guidance grounds the model, it never speaks for it. (ghola Iran regression.)
 	const guidance = "Use ghola to make HTTP requests from the command line."
-	cfg := PromptConfig{AgentName: "Roboticus", SkillGuidance: guidance}
+	cfg := PromptConfig{AgentName: "Kopos", SkillGuidance: guidance}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Active Skill Guidance") {
 		t.Error("active skill guidance should be injected under its own section header")
@@ -112,7 +112,7 @@ func TestBuildSystemPrompt_ContainsActiveSkillGuidance(t *testing.T) {
 }
 
 func TestBuildSystemPrompt_OmitsActiveSkillGuidanceWhenUnset(t *testing.T) {
-	cfg := PromptConfig{AgentName: "Roboticus"}
+	cfg := PromptConfig{AgentName: "Kopos"}
 	prompt := BuildSystemPrompt(cfg)
 	if strings.Contains(prompt, "## Active Skill Guidance") {
 		t.Error("active skill guidance section must be absent when no skill guidance is set")
@@ -124,14 +124,14 @@ func TestBuildSystemPrompt_OnboardingGuidance(t *testing.T) {
 	// proactively offer a hardware-suitable local model), under its own section, and
 	// is absent when unset.
 	const guidance = "Offer to switch to a more capable local model with set_local_model."
-	prompt := BuildSystemPrompt(PromptConfig{AgentName: "Roboticus", OnboardingGuidance: guidance})
+	prompt := BuildSystemPrompt(PromptConfig{AgentName: "Kopos", OnboardingGuidance: guidance})
 	if !strings.Contains(prompt, "## Onboarding") {
 		t.Error("onboarding guidance should be injected under its own section header")
 	}
 	if !strings.Contains(prompt, guidance) {
 		t.Error("model prompt must carry the onboarding nudge as steering")
 	}
-	if strings.Contains(BuildSystemPrompt(PromptConfig{AgentName: "Roboticus"}), "## Onboarding") {
+	if strings.Contains(BuildSystemPrompt(PromptConfig{AgentName: "Kopos"}), "## Onboarding") {
 		t.Error("onboarding section must be absent when unset")
 	}
 }
@@ -142,7 +142,7 @@ func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
 	// pivot. Without this hint the per-turn loop is the only line of defense and
 	// the model never learns the source is futile.
 	const hint = "Failed sources: https://www.meteoswiss.admin.ch/springfield.html"
-	cfg := PromptConfig{AgentName: "Roboticus", FailedSources: hint}
+	cfg := PromptConfig{AgentName: "Kopos", FailedSources: hint}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Previously Failed Sources") {
 		t.Error("previously-failed-sources hint should be injected under its own section header")

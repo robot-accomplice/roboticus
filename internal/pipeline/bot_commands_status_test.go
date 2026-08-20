@@ -98,7 +98,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 // mistaken for a path and stripped to its basename.
 func TestCleanExecModelName(t *testing.T) {
 	cases := map[string]string{
-		"/home/jon/.roboticus/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M",
+		"/home/jon/.kopos/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M",
 		"model.gguf":    "model",         // relative .gguf still cleaned
 		"deepseek-chat": "deepseek-chat", // plain id: passthrough
 		"bundled-local": "bundled-local", // plain id: passthrough

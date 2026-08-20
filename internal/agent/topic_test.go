@@ -115,8 +115,8 @@ func TestPartitionByTopic_KeepsToolExchangeAtomicWhenAssistantIsOffTopic(t *test
 func TestSummarizeTopicBlockIncludesOutcome(t *testing.T) {
 	summary := SummarizeTopicBlock(TopicBlock{
 		Tag:              "topic-8",
-		FirstUserContent: "Pause that topic and count markdown files recursively in /Users/operator/code/roboticus/docs.",
-		OutcomeContent:   "Count: 37 markdown files. Method: glob_files under /Users/operator/code/roboticus/docs.",
+		FirstUserContent: "Pause that topic and count markdown files recursively in /Users/operator/code/kopos/docs.",
+		OutcomeContent:   "Count: 37 markdown files. Method: glob_files under /Users/operator/code/kopos/docs.",
 		Messages: []llm.Message{
 			{Role: "user"},
 			{Role: "assistant"},

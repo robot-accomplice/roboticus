@@ -87,7 +87,7 @@ func probeMacOSSpeechReadiness(ctx context.Context, cfg Config) (MacOSSpeechStat
 	return runMacOSSpeechStatus(ctx, exe, cfg.STTLocale)
 }
 
-// runMacOSSpeechStatus invokes `roboticus-speech status --locale <locale>` (no audio) and parses
+// runMacOSSpeechStatus invokes `kopos-speech status --locale <locale>` (no audio) and parses
 // the no-prompt status JSON. An empty locale falls through to the helper's default. A non-zero exit
 // or unparseable output is a classified failure, never a fabricated "authorized" verdict.
 func runMacOSSpeechStatus(ctx context.Context, exe, locale string) (MacOSSpeechStatus, error) {

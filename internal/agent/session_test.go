@@ -8,7 +8,7 @@ import (
 )
 
 func TestSession_Basic(t *testing.T) {
-	s := NewSession("sess1", "agent1", "Roboticus")
+	s := NewSession("sess1", "agent1", "Kopos")
 	if s.ID != "sess1" {
 		t.Errorf("ID = %q", s.ID)
 	}

@@ -3,10 +3,10 @@ package updatecmd
 import (
 	"context"
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"net/http"
 	"os"
 	"path/filepath"
-	"kopos/cmd/internal/cmdutil"
 	"runtime"
 	"strings"
 	"time"
@@ -27,7 +27,7 @@ var (
 	// deadline exceeded while reading body" upgrade failures). Downloads also retry.
 	UpdateDownloadHTTPClient   = &http.Client{Timeout: 15 * time.Minute}
 	updateReleasesURL          = "https://github.com/Outrider-Labs/kopos-engine/releases"
-	UpdateRegistryURL          = "https://roboticus.ai/registry/manifest.json"
+	UpdateRegistryURL          = "https://kopos.ai/registry/manifest.json"
 	updateBinaryFunc           = performUpdate
 	updateMaintenance          = runUpdateMaintenance
 	updateDownloadRetryDelays  = []time.Duration{1 * time.Second, 3 * time.Second}
@@ -157,7 +157,7 @@ const (
 )
 
 func ResolveRegistryURL(configPath string) string {
-	if val := strings.TrimSpace(os.Getenv("ROBOTICUS_REGISTRY_URL")); val != "" {
+	if val := strings.TrimSpace(os.Getenv("KOPOS_REGISTRY_URL")); val != "" {
 		return val
 	}
 	raw, err := loadRawUpdateConfig(configPath)
@@ -172,7 +172,7 @@ func providersLocalPath(configPath string) string {
 	if err == nil && strings.TrimSpace(raw.ProvidersFile) != "" {
 		return strings.TrimSpace(raw.ProvidersFile)
 	}
-	return filepath.Join(roboticusHome(), "providers.toml")
+	return filepath.Join(koposHome(), "providers.toml")
 }
 
 func skillsLocalDir(configPath string) string {
@@ -180,16 +180,16 @@ func skillsLocalDir(configPath string) string {
 	if err == nil && strings.TrimSpace(raw.Skills.Directory) != "" {
 		return strings.TrimSpace(raw.Skills.Directory)
 	}
-	return filepath.Join(roboticusHome(), "skills")
+	return filepath.Join(koposHome(), "skills")
 }
 
 func productKnowledgeLocalRoot() string {
-	return filepath.Join(roboticusHome(), "product-knowledge")
+	return filepath.Join(koposHome(), "product-knowledge")
 }
 
 func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
-	cmdutil.PrintSection("Roboticus Upgrade")
-	cmdutil.PrintStep("roboticus %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
+	cmdutil.PrintSection("Kopos Upgrade")
+	cmdutil.PrintStep("kopos %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
 
 	rel, upToDate, err := resolveTargetRelease(ctx, currentVersion, pinnedVersion)
 	if err != nil {
@@ -361,7 +361,7 @@ var updateCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "Check for available updates",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Printf("roboticus %s (%s/%s)\n", cmdutil.Version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("kopos %s (%s/%s)\n", cmdutil.Version, runtime.GOOS, runtime.GOARCH)
 		rel, upToDate, err := checkForUpdate(cmd.Context(), cmdutil.Version)
 		if err != nil {
 			return fmt.Errorf("failed to check for updates: %w", err)
@@ -413,7 +413,7 @@ var updateBinaryCmd = &cobra.Command{
 
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
-	Short: "Upgrade the roboticus runtime",
+	Short: "Upgrade the kopos runtime",
 }
 
 var upgradeAllCmd = &cobra.Command{
@@ -427,7 +427,7 @@ var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print version information",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Printf("roboticus %s\n", cmdutil.Version)
+		fmt.Printf("kopos %s\n", cmdutil.Version)
 		fmt.Printf("go:        %s\n", runtime.Version())
 		fmt.Printf("os/arch:   %s/%s\n", runtime.GOOS, runtime.GOARCH)
 	},

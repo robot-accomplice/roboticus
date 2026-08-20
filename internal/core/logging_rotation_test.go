@@ -11,7 +11,7 @@ import (
 //
 // Encodes WHY: server.log_max_days was defined, defaulted to 7 and documented in
 // the config schema while being read by NOTHING, so the daemon appended to one
-// roboticus.log for 40 days. A search then returned five-week-old lines with
+// kopos.log for 40 days. A search then returned five-week-old lines with
 // nothing marking them stale, and that stale evidence cost a live diagnosis its
 // first wrong turn. Retention that exists only in config is worse than none,
 // because the operator believes it is running.
@@ -49,13 +49,13 @@ func TestPruneDaemonLogs_KeepsExactlyTheRetentionWindow(t *testing.T) {
 
 // Retention must never touch a file it did not create.
 //
-// Encodes WHY: the legacy undated roboticus.log holds real operator history. A
+// Encodes WHY: the legacy undated kopos.log holds real operator history. A
 // retention setting deleting a file outside its own naming scheme would destroy
 // data the operator never offered up, and would do it silently.
 func TestPruneDaemonLogs_LeavesForeignFilesAlone(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 7, 29, 10, 0, 0, 0, time.UTC)
-	keep := []string{"roboticus.log", "launchd.err.log", "notes.txt"}
+	keep := []string{"kopos.log", "launchd.err.log", "notes.txt"}
 	for _, name := range keep {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)

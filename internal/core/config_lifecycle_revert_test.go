@@ -30,7 +30,7 @@ import (
 // pass against the broken version.
 func TestConfigLifecycle_RejectedChangeRestoresTheRunningConfigOnDisk(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 
 	good := DefaultConfig()
 	good.NormalizePaths()
@@ -86,7 +86,7 @@ func TestConfigLifecycle_RejectedChangeRestoresTheRunningConfigOnDisk(t *testing
 // operator's file would be worse than leaving it alone.
 func TestConfigLifecycle_FirstApplyRejectionLeavesTheFileAlone(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 
 	cfg := DefaultConfig()
 	cfg.NormalizePaths()

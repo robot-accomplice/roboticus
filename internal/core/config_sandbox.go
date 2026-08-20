@@ -8,7 +8,7 @@ import (
 )
 
 // SandboxConfig maps the operator's sandbox configuration onto the security
-// package's SandboxConfig. The roboticus data dir (InstanceDir) is the writable
+// package's SandboxConfig. The kopos data dir (InstanceDir) is the writable
 // workspace root so confined children can still reach state.db, the agent
 // workspace, and provisioned artifacts (e.g. the bundled embedder GGUF), while
 // the operator's sandbox.allowed_paths supply any additional writable roots.

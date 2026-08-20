@@ -123,7 +123,7 @@ func TestEventBus_PublishF(t *testing.T) {
 	ch := bus.Subscribe()
 	defer bus.Unsubscribe(ch)
 
-	bus.PublishF("status", "agent %s is %s", "roboticus", "running")
+	bus.PublishF("status", "agent %s is %s", "kopos", "running")
 
 	select {
 	case msg := <-ch:

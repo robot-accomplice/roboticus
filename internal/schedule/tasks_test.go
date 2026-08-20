@@ -195,7 +195,7 @@ func TestMaintenanceLoopTask_Run_HygieneCompletionGate(t *testing.T) {
 // Prompt-first is mandatory: the heartbeat reports, it never auto-heals the TOML.
 func TestMaintenanceLoopTask_Run_ReportsConfigRepairsAvailableWithoutWriting(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := dir + "/roboticus.toml"
+	cfgPath := dir + "/kopos.toml"
 	original := "[security]\nthreat_caution_ceiling = \"medium\"\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)

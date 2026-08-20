@@ -169,13 +169,13 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 
 func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {
 	sess := NewSession("sess-arch-root", "test", "Test")
-	sess.SetInspectionTargetRoots([]string{"/Users/operator/code/roboticus/docs"})
+	sess.SetInspectionTargetRoots([]string{"/Users/operator/code/kopos/docs"})
 
-	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/operator/code/roboticus")
+	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/operator/code/kopos")
 	if !ok {
 		t.Fatal("expected direct architecture docs intent")
 	}
-	if intent.Root != "/Users/operator/code/roboticus/docs" || !intent.DocsOnly {
+	if intent.Root != "/Users/operator/code/kopos/docs" || !intent.DocsOnly {
 		t.Fatalf("intent = %+v", intent)
 	}
 }
@@ -474,7 +474,7 @@ func TestPipeline_DownloadsFolderDirectReportsSandboxBlocker(t *testing.T) {
 func deniedArtifactRootForTest(allowedRoot string) string {
 	volume := filepath.VolumeName(allowedRoot)
 	if volume != "" {
-		return filepath.Join(volume+string(filepath.Separator), "roboticus-soak-denied-vault")
+		return filepath.Join(volume+string(filepath.Separator), "kopos-soak-denied-vault")
 	}
-	return filepath.Join(filepath.Dir(allowedRoot), "roboticus-soak-denied-vault")
+	return filepath.Join(filepath.Dir(allowedRoot), "kopos-soak-denied-vault")
 }

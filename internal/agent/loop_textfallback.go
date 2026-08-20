@@ -3,10 +3,10 @@ package agent
 
 import (
 	"context"
-	"maps"
 	"kopos/internal/agent/littlelamb"
 	"kopos/internal/llm"
 	"kopos/internal/textutil"
+	"maps"
 	"strings"
 	"unicode/utf8"
 

@@ -86,7 +86,7 @@ func TestTurnTopicShiftCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -203,7 +203,7 @@ func TestTurnIntentCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -298,7 +298,7 @@ func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -350,7 +350,7 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 

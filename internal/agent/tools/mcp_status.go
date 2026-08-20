@@ -21,7 +21,7 @@ type mcpStatusProvider interface {
 // McpStatusTool is a READ-ONLY agent tool reporting which configured MCP servers are
 // connected and which still need authorizing. RegisterMCPTools bridges only ALREADY-
 // connected servers, so without this the assistant cannot see a configured-but-
-// unauthorized server and can't tell the operator to run `roboticus mcp auth <name>`.
+// unauthorized server and can't tell the operator to run `kopos mcp auth <name>`.
 // Configured set comes from cfg.MCP.Servers (snapshot); live state from the manager.
 type McpStatusTool struct {
 	servers  []core.MCPServerEntry
@@ -39,7 +39,7 @@ func (t *McpStatusTool) Name() string { return "mcp_status" }
 
 func (t *McpStatusTool) Description() string {
 	return "Report which configured MCP servers are connected and which need authorizing. " +
-		"Read-only: use it to tell the operator when a server needs `roboticus mcp auth <name>` " +
+		"Read-only: use it to tell the operator when a server needs `kopos mcp auth <name>` " +
 		"before its tools become available (you otherwise only see already-connected servers). " +
 		"Takes no arguments."
 }
@@ -76,7 +76,7 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 		case !s.Enabled:
 			fmt.Fprintf(&b, "- %s: disabled in config\n", s.Name)
 		case s.OAuth:
-			fmt.Fprintf(&b, "- %s: NOT connected (OAuth server needs authorization); run `roboticus mcp auth %s`", s.Name, s.Name)
+			fmt.Fprintf(&b, "- %s: NOT connected (OAuth server needs authorization); run `kopos mcp auth %s`", s.Name, s.Name)
 			if known && st.Error != "" {
 				fmt.Fprintf(&b, " (last error: %s)", st.Error)
 			}
@@ -89,7 +89,7 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 		}
 	}
 	if len(needAuth) > 0 {
-		fmt.Fprintf(&b, "\nNeeds authorization: %s; tell the operator to run `roboticus mcp auth <name>` for each.", strings.Join(needAuth, ", "))
+		fmt.Fprintf(&b, "\nNeeds authorization: %s; tell the operator to run `kopos mcp auth <name>` for each.", strings.Join(needAuth, ", "))
 	}
 	return &Result{Output: strings.TrimRight(b.String(), "\n"), Source: "builtin"}, nil
 }

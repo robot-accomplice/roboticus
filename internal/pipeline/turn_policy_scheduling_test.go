@@ -107,7 +107,7 @@ func TestDeriveTurnEnvelopePolicy_PathProjectListingUsesFocusedInspectionEnvelop
 }
 
 func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspectionEnvelope(t *testing.T) {
-	prompt := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
+	prompt := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 

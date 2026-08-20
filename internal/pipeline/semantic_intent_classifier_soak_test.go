@@ -28,7 +28,7 @@ var intentHeldOut = map[Intent][]string{
 		"wait, am I the human or the AI in this conversation?",
 		"remind me whether I'm the operator or the agent here",
 		"which of us is the person and which is the model?",
-		"am I a human operator or a Roboticus agent?",
+		"am I a human operator or a Kopos agent?",
 		"am I a person or an AI agent?",
 	},
 	IntentFinancialAction: {
@@ -89,7 +89,7 @@ func newSoakIntentClassifier(t *testing.T) (*SemanticIntentClassifier, context.C
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); set SOAK_EMBED_URL/PATH/MODEL or run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); set SOAK_EMBED_URL/PATH/MODEL or run `kopos models provision-embedder`", err)
 	}
 	return NewSemanticIntentClassifier(ec), ctx
 }
@@ -154,7 +154,7 @@ func TestClassifySubgoals_RealEmbedder(t *testing.T) {
 		goal string
 		want SubgoalKind
 	}{
-		{"am I a human operator or a Roboticus agent?", SubgoalConversational}, // the RCA case
+		{"am I a human operator or a Kopos agent?", SubgoalConversational}, // the RCA case
 		{"am I a person or an AI agent?", SubgoalConversational},
 		{"who are you?", SubgoalConversational},
 		{"list the files in /tmp", SubgoalTask},

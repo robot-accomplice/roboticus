@@ -14,7 +14,7 @@ func TestServiceConfig(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("should not be nil")
 	}
-	if cfg.Name != "roboticus" {
+	if cfg.Name != "kopos" {
 		t.Errorf("name = %s", cfg.Name)
 	}
 	if cfg.DisplayName == "" {

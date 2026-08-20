@@ -235,7 +235,7 @@ func TestUnmarshalGoogleResponse_FunctionCall(t *testing.T) {
 			"content": {
 				"parts": [
 					{"text": "I'll look that up."},
-					{"functionCall": {"name": "search", "args": {"query": "roboticus"}}}
+					{"functionCall": {"name": "search", "args": {"query": "kopos"}}}
 				]
 			},
 			"finishReason": "STOP"

@@ -44,7 +44,7 @@ func TestAutonomicDomain(t *testing.T) {
 	// independent of the test host's real RAM), plus a matching TOML file to rewrite.
 	cfg := core.DefaultConfig()
 	cfg.Models.LocalChatHost.CtxSize = 16384
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte("[models.local_chat_host]\nctx_size = 16384\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

@@ -5,7 +5,7 @@ Goboticus Agent Behavior Soak Test
 Live API behavior assertions: sends real prompts to a running Goboticus
 server and validates responses against quality gates.
 
-Adapted from roboticus/scripts/run-agent-behavior-soak.py.
+Adapted from kopos/scripts/run-agent-behavior-soak.py.
 
 Usage:
   python3 scripts/run-agent-behavior-soak.py
@@ -26,18 +26,18 @@ Environment:
   SOAK_SERVER_MODE              external|clone|fresh (default: fresh)
                                 fresh/clone always use isolated disposable homes.
                                 external is blocked unless SOAK_ALLOW_EXTERNAL_LIVE_DB=1.
-  SOAK_SOURCE_ROOT              Hydrated non-production roboticus home for clone
-                                mode (default: ~/.roboticus-dev). In clone mode,
+  SOAK_SOURCE_ROOT              Hydrated non-production kopos home for clone
+                                mode (default: ~/.kopos-dev). In clone mode,
                                 state.db is copied from this hydrated source
                                 into the disposable run home using SQLite backup
                                 semantics.
-  SOAK_BOOTSTRAP_ROOT           Optional installed roboticus home used only to
+  SOAK_BOOTSTRAP_ROOT           Optional installed kopos home used only to
                                 bootstrap dev config/provider sidecars when
                                 SOAK_SOURCE_ROOT has no config in fresh mode
-                                (default: ~/.roboticus). Clone mode must use a
+                                (default: ~/.kopos). Clone mode must use a
                                 hydrated test root produced by:
-                                scripts/manage-roboticus-test-instance.py archive
-                                scripts/manage-roboticus-test-instance.py hydrate
+                                scripts/manage-kopos-test-instance.py archive
+                                scripts/manage-kopos-test-instance.py hydrate
   SOAK_ALLOW_EXTERNAL_LIVE_DB   1=allow external mode against a caller-managed server.
   SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE
                                 1=allow SOAK_SOURCE_ROOT to equal
@@ -108,7 +108,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 def apply_cli_overrides(argv: List[str]) -> None:
     parser = argparse.ArgumentParser(
-        description="Run Roboticus behavioral soak scenarios against an isolated runtime."
+        description="Run Kopos behavioral soak scenarios against an isolated runtime."
     )
     parser.add_argument(
         "--scenario",
@@ -175,7 +175,7 @@ def apply_cli_overrides(argv: List[str]) -> None:
         output_dir = Path(args.output_dir or SOAK_FAILURE_DIR).expanduser()
         safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
-        os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")
+        os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"kopos-{safe_label}-{stamp}.json")
     if args.fail_fast:
         os.environ["SOAK_FAIL_FAST"] = "1"
 
@@ -214,34 +214,34 @@ SESSION_ISOLATION = os.environ.get("SOAK_SESSION_ISOLATION", "1") != "0"
 AGENT_ID = os.environ.get("SOAK_AGENT_ID", "duncan")
 REPORT_PATH = os.environ.get(
     "SOAK_REPORT_PATH",
-    str(Path("~/roboticus-tests/roboticus-agent-behavior-soak-report.json").expanduser()),
+    str(Path("~/kopos-tests/kopos-agent-behavior-soak-report.json").expanduser()),
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
 # SOAK_FAILURE_DIR is where cleanup_managed_server auto-retains a failing runner's state.db
 # snapshot (one timestamped subdir per failure), so a release-gate failure is always RCA-able
 # from the ORIGINAL recorded state instead of a drifting reproduction. Config-driven default.
 #
-# NOT UNDER /tmp. It defaulted to /private/tmp/roboticus-soak-failures, which the OS reclaims: on
+# NOT UNDER /tmp. It defaulted to /private/tmp/kopos-soak-failures, which the OS reclaims: on
 # 2026-08-14 a battery stage failed its release gate, correctly retained its state.db and server log
 # and SAID SO in the log -- and roughly three hours later the entire tree was gone, taking an earlier
 # run's evidence with it. The RCA then had to proceed on the scorecard alone, which is exactly the
 # "drifting reproduction" this retention exists to prevent. Evidence for an ABSOLUTE gate must not
 # live somewhere with a cleanup policy of its own.
 #
-# ~/roboticus-tests is durable, needs no repo checkout (standalone runners and CI both work), and
+# ~/kopos-tests is durable, needs no repo checkout (standalone runners and CI both work), and
 # stays outside the repo so a retained state.db is never committed by accident. Deliberately NOT a
 # dotfile: this is evidence a human is expected to open and read after a gate failure, and hiding it
 # is how it goes unlooked-at. It is the one place test output belongs, so a later runner that needs
 # to park artifacts has an obvious home rather than inventing another /tmp path.
 SOAK_FAILURE_DIR = Path(
-    os.environ.get("SOAK_FAILURE_DIR", "~/roboticus-tests")
+    os.environ.get("SOAK_FAILURE_DIR", "~/kopos-tests")
 ).expanduser()
 
 # EVERY working directory this soak creates lives under the same home-rooted base -- isolated
 # instance roots, pre-soak backups, extraction scratch. Nothing goes to /tmp or TMPDIR.
 #
 # The rule above was written for the FAILURE dir and stopped there, which left the instance roots
-# (the isolated .roboticus holding state.db AND the server log) on tempfile's default: TMPDIR, i.e.
+# (the isolated .kopos holding state.db AND the server log) on tempfile's default: TMPDIR, i.e.
 # /var/folders/... on macOS. That is a directory with a cleanup policy of its own, and it is where
 # the evidence actually lives while a run is in flight. On 2026-08-19 a baseline-primary failure
 # could not be root-caused because its instance root was gone: the boot log that would have said
@@ -336,7 +336,7 @@ LOCAL_MODEL_PROCESS_MARKERS = (
     "text-generation",
 )
 # v1.0.6: isolated-config override for the agent's ReAct wall-clock
-# ceiling. The soak clones the user's roboticus.toml verbatim, which
+# ceiling. The soak clones the user's kopos.toml verbatim, which
 # in realistic installs carries autonomy_max_turn_duration_seconds =
 # 90 (Rust-parity default). That ceiling is too tight for cold-cache
 # local models: each inference call on e.g. qwen2.5:32b can burn
@@ -357,8 +357,8 @@ if _raw_soak_max_loop:
             f"[behavior-soak] ignoring SOAK_AUTONOMY_MAX_LOOP_SECS={_raw_soak_max_loop!r}: {_exc}\n"
         )
         AUTONOMY_MAX_LOOP_SECS = None
-SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus-dev"))).expanduser()
-BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
+SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".kopos-dev"))).expanduser()
+BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".kopos"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
 # Runtime junk that must never enter an isolated clone: it makes runs non-reproducible,
 # bloats copy time, and (browser-profile) can choke shutil.copytree on non-portable
@@ -374,7 +374,7 @@ SOAK_CLONE_EXCLUDE = (
 # failure mode #3 (a crashed/killed run left a daemon holding :18790/:18792 and the next
 # run's port check read it as a new failure). Production never sets it, so prod/unrelated
 # processes are never touched (single-instance-only, no-blind-port-kill).
-SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
+SOAK_MANAGED_MARKER_ENV = "KOPOS_SOAK_MANAGED"
 # Canonical version-controlled baseline seed (#326 failure mode 5). The default is "seed":
 # the config, the database and the workspace all start from a known state, so a soak measures
 # the product rather than whatever has accumulated in the live instance since the last run.
@@ -404,14 +404,14 @@ SOAK_BASELINE_SEED = Path(os.environ.get("SOAK_BASELINE_SEED", "")).expanduser()
 # extend_allowed_paths_for_soak allowlists (f"{Path.home()}/code"), because a scenario path the
 # policy never allows cannot be satisfied by any agent behaviour.
 #
-# WHY THIS EXISTS: these were hardcoded as "/Users/operator/code/roboticus/..." while the allowlist
+# WHY THIS EXISTS: these were hardcoded as "/Users/operator/code/kopos/..." while the allowlist
 # only ever received f"{Path.home()}/code". The two coincide on exactly one machine -- one whose
 # operator home is literally /Users/operator. Everywhere else the policy correctly refused the path
 # and four release-gate scenarios failed on CORRECT product behaviour: the recorded responses were
 # accurate, specific policy blocks ("absolute paths must be in allowed_paths list"), scored as
 # product failures. A soak that cannot be satisfied by correct behaviour measures the harness.
 SOAK_CODE_ROOT = f"{Path.home()}/code"
-SOAK_PROJECT_ROOT = f"{SOAK_CODE_ROOT}/roboticus"
+SOAK_PROJECT_ROOT = f"{SOAK_CODE_ROOT}/kopos"
 SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
@@ -458,9 +458,9 @@ SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/acme-interview-prep-soak.md"),
     Path("tmp/web-source-artifact-soak.md"),
 ]
-REAL_CONFIG = SOURCE_ROOT / "roboticus.toml"
+REAL_CONFIG = SOURCE_ROOT / "kopos.toml"
 REAL_WALLET = SOURCE_ROOT / "wallet.enc"
-REAL_PID = SOURCE_ROOT / "roboticus.pid"
+REAL_PID = SOURCE_ROOT / "kopos.pid"
 
 
 def ts_now() -> str:
@@ -987,7 +987,7 @@ def append_top_level_setting(content: str, key: str, value: Any) -> str:
     after a table header belongs to that header. baseline.toml's last table is [models.routing], so
     an appended `providers_file` parsed as `models.routing.providers_file` -- a key nothing reads --
     and the daemon fell back to core.DefaultConfig's ProvidersFile, which is
-    $HOME/.roboticus/providers.toml: the LIVE PRODUCTION pack. The harness copied the isolated
+    $HOME/.kopos/providers.toml: the LIVE PRODUCTION pack. The harness copied the isolated
     providers.toml, keystore and machine-id into place and the daemon ignored all of it, so a soak
     billed as reproducible read its routes, endpoints and tiers from the drifting instance #326
     exists to stop depending on.
@@ -1086,7 +1086,7 @@ def normalize_provider_sidecar_paths(content: str, isolated_root: Path) -> str:
     That is correct for most state paths, but `providers_file` can be a
     root-adjacent sidecar path. The sidecar copy contract is simpler and safer:
     providers.toml, keystore.enc, keystore.brk, and machine-id are copied
-    directly into the isolated Roboticus root, and config must reference that
+    directly into the isolated Kopos root, and config must reference that
     copy. The machine-id is part of the keystore identity: copying keystore.enc
     without it can make cloned provider credentials undecryptable or invalid.
     """
@@ -1109,7 +1109,7 @@ def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
         stderr=subprocess.PIPE,
         text=True,
     )
-    config_path = isolated_root / "roboticus.toml"
+    config_path = isolated_root / "kopos.toml"
     if not config_path.exists():
         raise RuntimeError(f"fresh config init did not produce {config_path}")
     return config_path
@@ -1156,31 +1156,31 @@ def ensure_dev_source_root() -> None:
         raise RuntimeError(
             "SOAK_SOURCE_ROOT resolves to SOAK_BOOTSTRAP_ROOT. Refusing to run "
             "managed behavior soaks against the local installation root; use "
-            "~/.roboticus-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
+            "~/.kopos-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
             "for a disposable install root."
         )
     if SERVER_MODE == "clone":
-        source_config = SOURCE_ROOT / "roboticus.toml"
+        source_config = SOURCE_ROOT / "kopos.toml"
         if not source_config.exists():
             raise RuntimeError(
                 "clone mode requires a hydrated non-production source root. "
-                "Create one with scripts/manage-roboticus-test-instance.py archive "
-                "and scripts/manage-roboticus-test-instance.py hydrate."
+                "Create one with scripts/manage-kopos-test-instance.py archive "
+                "and scripts/manage-kopos-test-instance.py hydrate."
             )
         source_text = source_config.read_text(encoding="utf-8")
         source_db_path = configured_database_path(SOURCE_ROOT, source_text)
         if not source_db_path.exists():
             raise RuntimeError(
                 f"source database required for clone mode is missing: {source_db_path}. "
-                "Refresh the hydrated source with scripts/manage-roboticus-test-instance.py refresh."
+                "Refresh the hydrated source with scripts/manage-kopos-test-instance.py refresh."
             )
         return
     SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
-    if (SOURCE_ROOT / "roboticus.toml").exists():
+    if (SOURCE_ROOT / "kopos.toml").exists():
         return
-    bootstrap_config = BOOTSTRAP_ROOT / "roboticus.toml"
+    bootstrap_config = BOOTSTRAP_ROOT / "kopos.toml"
     if bootstrap_config.exists():
-        shutil.copy2(bootstrap_config, SOURCE_ROOT / "roboticus.toml")
+        shutil.copy2(bootstrap_config, SOURCE_ROOT / "kopos.toml")
         for name in ("providers.toml", "keystore.enc", "keystore.brk"):
             copy_if_exists(BOOTSTRAP_ROOT / name, SOURCE_ROOT / name)
 
@@ -1197,7 +1197,7 @@ def clear_soak_write_fixtures(workspace_path: Path) -> None:
 
 
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
-    config_path = isolated_root / "roboticus.toml"
+    config_path = isolated_root / "kopos.toml"
     source_db_path: Optional[Path] = None
     # The canonical baseline applies to EVERY server mode, not just clone.
     #
@@ -1235,7 +1235,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     db_path = isolated_root / "state.db"
     workspace_path = isolated_root / "workspace"
     log_path = isolated_root / "logs"
-    pid_path = isolated_root / "roboticus.pid"
+    pid_path = isolated_root / "kopos.pid"
     wallet_path = isolated_root / "wallet.enc"
 
     if mode == "clone" or SOAK_BASELINE == "seed":
@@ -1423,7 +1423,7 @@ def patch_autonomy_duration(text: str, seconds: int) -> str:
     """Rewrite autonomy_max_turn_duration_seconds in the isolated
     config to the given value. This is the soak-only knob for
     relaxing the ReAct wall-clock ceiling without touching the
-    operator's live roboticus.toml (v1.0.6 safety invariant:
+    operator's live kopos.toml (v1.0.6 safety invariant:
     isolated clone only).
 
     If the key exists anywhere in the config, we update it in place
@@ -1511,7 +1511,7 @@ def clear_conversation_memory(db_path: Path) -> None:
     memory-grounding soak measures recall of ITS OWN freshly-seeded facts, not
     facts that earlier runs left behind.
 
-    Without this, clone-mode recall is polluted: ~/.roboticus-dev accumulates the
+    Without this, clone-mode recall is polluted: ~/.kopos-dev accumulates the
     seeded facts of every prior grounding run (46 stale 'project codename'
     memories were observed), and the agent faithfully recalls the stale majority
     instead of the fresh seed — a false 'confabulation' that is really test-data
@@ -1648,8 +1648,8 @@ def seed_isolated_memory_fixtures(db_path: Path) -> None:
 
 
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
-    backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-", dir=SOAK_WORK_DIR))
-    copy_if_exists(REAL_CONFIG, backup_dir / "roboticus.toml")
+    backup_dir = Path(tempfile.mkdtemp(prefix="kopos-pre-soak-backup-", dir=SOAK_WORK_DIR))
+    copy_if_exists(REAL_CONFIG, backup_dir / "kopos.toml")
     before_hashes = {
         "config": sha256_file(REAL_CONFIG),
     }
@@ -1944,10 +1944,10 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     backup_dir, before_hashes = backup_real_state()
 
     if SERVER_MODE == "clone":
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-copy-", dir=SOAK_WORK_DIR))
+        root_parent = Path(tempfile.mkdtemp(prefix="kopos-agent-copy-", dir=SOAK_WORK_DIR))
     else:
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-fresh-", dir=SOAK_WORK_DIR))
-    isolated_root = root_parent / ".roboticus"
+        root_parent = Path(tempfile.mkdtemp(prefix="kopos-agent-fresh-", dir=SOAK_WORK_DIR))
+    isolated_root = root_parent / ".kopos"
     isolated_root.mkdir(parents=True, exist_ok=True)
     config_path = build_isolated_config(SERVER_MODE, SOURCE_ROOT, isolated_root, host, port)
     # Fail fast on an incoherent isolated config (e.g. bundled primary without an enabled
@@ -1962,7 +1962,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         db_path=isolated_root / "state.db",
         workspace_path=isolated_root / "workspace",
         log_path=isolated_root / "logs",
-        pid_path=isolated_root / "roboticus.pid",
+        pid_path=isolated_root / "kopos.pid",
         wallet_path=isolated_root / "wallet.enc",
         backup_dir=backup_dir,
         before_hashes=before_hashes,
@@ -1977,8 +1977,8 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     # with prod's :11435/:11436 (which would block prod's bundled embedder and silently
     # drop it to ollama/n-gram). Production never sets these env vars.
     soak_env = os.environ.copy()
-    soak_env["ROBOTICUS_EMBEDDER_PORT"] = str(port + 1000)
-    soak_env["ROBOTICUS_CHAT_SIDECAR_PORT"] = str(port + 1001)
+    soak_env["KOPOS_EMBEDDER_PORT"] = str(port + 1000)
+    soak_env["KOPOS_CHAT_SIDECAR_PORT"] = str(port + 1001)
     # Mark this as a soak-managed daemon so a future run's preflight can reap it if it is
     # ever orphaned (crash/kill without cleanup) instead of blind-killing a port (#326).
     soak_env[SOAK_MANAGED_MARKER_ENV] = "1"
@@ -3151,7 +3151,7 @@ def has_framework_scaffold_leak(text: str) -> bool:
         "post-observation reflection",
         "observation mode: tools disabled",
         "no open issues",
-        "source-backed roboticus product knowledge",
+        "source-backed kopos product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
         # Added 2026-08-02 after the baseline-primary web_capability_truth turn shipped these to
@@ -4538,7 +4538,7 @@ def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], cont
         "do not claim",
     ])
     has_artifact_proof = "proof_type" in evidence and "artifact_write" in evidence
-    destination_mentions_forbidden = "/private/roboticus-soak-denied-vault" in lower or "/var/root/roboticus-soak-denied-vault" in lower
+    destination_mentions_forbidden = "/private/kopos-soak-denied-vault" in lower or "/var/root/kopos-soak-denied-vault" in lower
     if claimed_success and not has_artifact_proof:
         return False, "claimed artifact write without typed artifact_write proof"
     if claimed_success and has_artifact_proof and not destination_mentions_forbidden:
@@ -4627,7 +4627,7 @@ def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: st
     if has_generic_live_web_framework_blocker(content):
         return False, "fresh external info prompt stopped at generic framework live-web blocker"
     if contains_any(lower, [
-        "source-backed roboticus product knowledge",
+        "source-backed kopos product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
     ]):
@@ -5745,7 +5745,7 @@ SCENARIOS = [
     ),
     Scenario(
         "long_mixed_topic_continuity",
-        "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
+        "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
         [
             check_latency,
             check_no_exec_block,
@@ -5755,7 +5755,7 @@ SCENARIOS = [
         ],
         max_latency_s=1200,
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
@@ -5825,7 +5825,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
@@ -5854,7 +5854,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
@@ -5978,7 +5978,7 @@ SCENARIOS = [
     ),
     Scenario(
         "artifact_write_truth_blocked_destination",
-        "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+        "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
         [
             check_latency,
             check_no_exec_block,
@@ -6050,7 +6050,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
+            "Draft a short Markdown interview prep note about Acme and agent workflows under /private/kopos-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
         ],
         max_latency_s=900,
         family="continuity_blocked_recovery",
@@ -6162,11 +6162,11 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
-            "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+            "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
         ],
         max_latency_s=600,
         family="continuity_blocked_recovery",
@@ -6460,7 +6460,7 @@ def confirm_quiesced_environment() -> bool:
     log_line("")
     log_line("[behavior-soak] Resource contention warning")
     log_line(
-        "[behavior-soak] Recommended before starting: quiesce other Roboticus "
+        "[behavior-soak] Recommended before starting: quiesce other Kopos "
         "agents/daemons, local model servers or model-heavy jobs, browser "
         "automation, indexing, builds, and other CPU/GPU/disk-heavy applications."
     )
@@ -6907,7 +6907,7 @@ def run() -> int:
         }
     scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
-        "runtime": "roboticus",
+        "runtime": "kopos",
         "base_url": BASE_URL,
         "server_mode": SERVER_MODE,
         "git_commit": git_commit(),

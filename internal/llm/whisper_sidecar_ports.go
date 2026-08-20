@@ -23,8 +23,8 @@ const (
 // test/soak daemon must not collide with a production daemon's sidecar ports.
 // Production never sets them.
 const (
-	EnvWhisperSidecarPort  = "ROBOTICUS_WHISPER_SIDECAR_PORT"
-	EnvWhisperUpstreamPort = "ROBOTICUS_WHISPER_UPSTREAM_PORT"
+	EnvWhisperSidecarPort  = "KOPOS_WHISPER_SIDECAR_PORT"
+	EnvWhisperUpstreamPort = "KOPOS_WHISPER_UPSTREAM_PORT"
 )
 
 // WhisperSidecarPort is the effective transcriber-facing port: the daemon binds

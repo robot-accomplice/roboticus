@@ -22,7 +22,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 			subject,
 			"no_model_configured",
 			0.94,
-			"Configure a primary model in Roboticus Settings, or run `roboticus config set models.primary <provider/model>`.",
+			"Configure a primary model in Kopos Settings, or run `kopos config set models.primary <provider/model>`.",
 			map[string]any{"action": "open_settings", "section": "models"},
 		)}
 	case errors.Is(err, core.ErrCreditExhausted):

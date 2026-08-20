@@ -8,16 +8,16 @@ import (
 // TestConfigDir_FollowsTheLoadedInstance_NotProd pins H8: an eval/dev instance must never write
 // its state into the operator's production directory.
 //
-// ConfigDir() was hardcoded to ~/.roboticus, and it is the parent of operative, instance-OWNED
+// ConfigDir() was hardcoded to ~/.kopos, and it is the parent of operative, instance-OWNED
 // state: keystore.enc (SECRETS), machine-id, wallet.json, and the plugin/skill/profile/theme
-// roots. So a `--config ~/.roboticus-dev` run -- the documented way to test without touching
-// prod -- silently wrote its secrets and plugin state into PROD. ~/.roboticus is the production
+// roots. So a `--config ~/.kopos-dev` run -- the documented way to test without touching
+// prod -- silently wrote its secrets and plugin state into PROD. ~/.kopos is the production
 // instance; an eval box mutating it is the failure this guards.
 func TestConfigDir_FollowsTheLoadedInstance_NotProd(t *testing.T) {
 	t.Cleanup(func() { SetConfigFilePathOverride("") })
 
-	devDir := filepath.Join(t.TempDir(), ".roboticus-dev")
-	SetConfigFilePathOverride(filepath.Join(devDir, "roboticus.toml"))
+	devDir := filepath.Join(t.TempDir(), ".kopos-dev")
+	SetConfigFilePathOverride(filepath.Join(devDir, "kopos.toml"))
 
 	if got := ConfigDir(); got != devDir {
 		t.Fatalf("ConfigDir() must follow the loaded config's instance: got %q, want %q", got, devDir)
@@ -34,13 +34,13 @@ func TestConfigDir_FollowsTheLoadedInstance_NotProd(t *testing.T) {
 }
 
 // TestConfigDir_DefaultsToProdWhenNoOverride pins the unchanged single-instance behaviour: with
-// no --config recorded, ConfigDir stays ~/.roboticus. The H8 fix must not relocate the ordinary
+// no --config recorded, ConfigDir stays ~/.kopos. The H8 fix must not relocate the ordinary
 // operator's directory.
 func TestConfigDir_DefaultsToProdWhenNoOverride(t *testing.T) {
 	t.Cleanup(func() { SetConfigFilePathOverride("") })
 	SetConfigFilePathOverride("")
 
-	want := filepath.Join(homeDir(), ".roboticus")
+	want := filepath.Join(homeDir(), ".kopos")
 	if got := ConfigDir(); got != want {
 		t.Fatalf("with no override ConfigDir() must stay the default instance: got %q, want %q", got, want)
 	}

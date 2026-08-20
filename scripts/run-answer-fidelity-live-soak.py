@@ -5,7 +5,7 @@ The companion to the deterministic in-process battery (internal/{agent,pipeline}
 answer_fidelity_soak_test.go). That battery locks each post-generation seam's
 preservation contract in isolation; THIS runner exercises the FULL integrated
 path (model -> loop -> guard -> finalize -> persist, with the v1.3.0 digest
-consumption live) against a CLONE of ~/.roboticus-dev, asserting that a correct
+consumption live) against a CLONE of ~/.kopos-dev, asserting that a correct
 model answer survives end to end.
 
 It is the "inverse" of a normal soak: each scenario is constructed so the correct
@@ -25,7 +25,7 @@ REPO = SCRIPTS.parent
 # Safe rails + behavior-soak import-time globals (set BEFORE importing it).
 os.environ.setdefault("BASE_URL", "http://localhost:18791")
 os.environ.setdefault("SOAK_SERVER_MODE", "clone")
-os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
+os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".kopos-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # Release soaks run on the cloud strong model (DeepSeek), not a forced-local
 # route; the suite passes DEEPSEEK_ENV. Default to it for standalone runs too.

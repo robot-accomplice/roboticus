@@ -11,15 +11,15 @@ import (
 )
 
 // TestIntegration_RealEmbeddingProvider exercises the full memory pipeline with
-// a real embedding provider. Skipped unless ROBOTICUS_TEST_EMBED_URL is set.
+// a real embedding provider. Skipped unless KOPOS_TEST_EMBED_URL is set.
 //
-// Example: ROBOTICUS_TEST_EMBED_URL=http://localhost:11434 go test ./internal/agent/memory/... -run TestIntegration_Real -v
+// Example: KOPOS_TEST_EMBED_URL=http://localhost:11434 go test ./internal/agent/memory/... -run TestIntegration_Real -v
 func TestIntegration_RealEmbeddingProvider(t *testing.T) {
-	embedURL := os.Getenv("ROBOTICUS_TEST_EMBED_URL")
+	embedURL := os.Getenv("KOPOS_TEST_EMBED_URL")
 	if embedURL == "" {
-		t.Skip("ROBOTICUS_TEST_EMBED_URL not set — skipping real embedding integration test")
+		t.Skip("KOPOS_TEST_EMBED_URL not set — skipping real embedding integration test")
 	}
-	embedModel := os.Getenv("ROBOTICUS_TEST_EMBED_MODEL")
+	embedModel := os.Getenv("KOPOS_TEST_EMBED_MODEL")
 	if embedModel == "" {
 		embedModel = "nomic-embed-text" // default Ollama embedding model
 	}

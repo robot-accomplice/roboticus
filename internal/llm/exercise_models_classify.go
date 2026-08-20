@@ -149,7 +149,7 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 }
 
 // ProviderContractErrorSignature reports provider-boundary request-shape
-// failures. These are Roboticus/provider-profile contract defects, not
+// failures. These are Kopos/provider-profile contract defects, not
 // availability or model-quality evidence.
 func ProviderContractErrorSignature(errorText string) bool {
 	msg := strings.ToLower(strings.TrimSpace(errorText))

@@ -61,7 +61,7 @@ func (s *Service) SeedStartup(ctx context.Context, store *db.Store) {
 		hasQ := s.quality != nil && s.quality.HasObservations(m)
 		hasL := s.latency != nil && s.latency.HasObservations(m)
 		if !hasQ && !hasL {
-			log.Info().Str("model", m).Msg("model has no performance data; run 'roboticus models exercise' to baseline it")
+			log.Info().Str("model", m).Msg("model has no performance data; run 'kopos models exercise' to baseline it")
 		}
 	}
 }

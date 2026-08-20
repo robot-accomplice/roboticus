@@ -214,7 +214,7 @@ func cellOr(s, fallback string) string {
 	return s
 }
 
-const docHeader = "# Roboticus Configuration Reference\n\n" +
+const docHeader = "# Kopos Configuration Reference\n\n" +
 	"GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` " +
 	"(`just gen-config-doc`). Do not edit by hand (edit the field doc-comments and regenerate). " +
 	"Enumeration is structural: every `core.Config` field appears here, including the element types " +

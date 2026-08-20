@@ -118,7 +118,7 @@ func TestTaskDeferralGuard_GenericToolUseRejectsFutureTenseFinalizationAfterActi
 		UserPrompt:        "Tell me about the tools you can use, pick one at random, and use it.",
 		SelectedToolNames: []string{"read_file", "glob_files"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "read_file", Output: "Target docs dir set to /Users/operator/code/roboticus/docs"},
+			{ToolName: "read_file", Output: "Target docs dir set to /Users/operator/code/kopos/docs"},
 		},
 	}
 	result := g.CheckWithContext("I used read_file and observed the target docs directory. I will finalize this task now.", ctx)
@@ -176,13 +176,13 @@ func TestTaskDeferralGuard_ResolvedFolderScanRequiresInspectionEvidence(t *testi
 func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		UserPrompt:        "Check whether /Users/operator/code/kopos/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
 		SelectedToolNames: []string{"read_file"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "read_file", Output: "# Soak Suite Audit"},
 		},
 	}
-	result := g.CheckWithContext("The file exists: `/Users/operator/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	result := g.CheckWithContext("The file exists: `/Users/operator/code/kopos/docs/testing/soak-suite-audit.md`.", ctx)
 	if !result.Passed {
 		t.Fatalf("file-existence read evidence should satisfy task deferral guard, got reason %q", result.Reason)
 	}
@@ -191,10 +191,10 @@ func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
 func TestTaskDeferralGuard_FileExistenceCheckIsNotDeferralWhenToolContextIsUnavailable(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Check whether /Users/operator/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		UserPrompt:        "Check whether /Users/operator/code/kopos/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
 		SelectedToolNames: []string{"read_file"},
 	}
-	result := g.CheckWithContext("The file exists: `/Users/operator/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	result := g.CheckWithContext("The file exists: `/Users/operator/code/kopos/docs/testing/soak-suite-audit.md`.", ctx)
 	if !result.Passed {
 		t.Fatalf("file-existence result is not a deferral even when proof is evaluated elsewhere, got reason %q", result.Reason)
 	}
@@ -215,7 +215,7 @@ func TestTaskDeferralGuard_DownloadsFolderAliasRequiresInspectionEvidence(t *tes
 func TestTaskDeferralGuard_RejectsPartialArchitectureReviewAsNextSteps(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
 		SelectedToolNames: []string{"list_directory", "glob_files", "read_file"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ncmd\ninternal\ndocs"},
@@ -237,21 +237,21 @@ Please confirm if you'd like me to proceed.`, ctx)
 func TestTaskDeferralGuard_RejectsArchitectureReviewWithoutCodeEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
 		SelectedToolNames: []string{"list_directory", "read_file"},
 		ToolResults: []ToolResultEntry{
 			{
 				ToolName:   "list_directory",
 				Output:     "ARCHITECTURE.md\ncmd\ninternal\ndocs",
-				Inspection: &agenttools.InspectionProof{ProofType: "inspection_result", Path: "/Users/operator/code/roboticus", Count: 20},
+				Inspection: &agenttools.InspectionProof{ProofType: "inspection_result", Path: "/Users/operator/code/kopos", Count: 20},
 			},
 			{
 				ToolName: "read_file",
-				Output:   "# Roboticus -- Architectural Principles\nConnector-Factory pattern...",
+				Output:   "# Kopos -- Architectural Principles\nConnector-Factory pattern...",
 				ReadProof: &agenttools.ArtifactReadProof{
 					ProofType:    "artifact_read",
 					ArtifactKind: "workspace_file",
-					Path:         "/Users/operator/code/roboticus/ARCHITECTURE.md",
+					Path:         "/Users/operator/code/kopos/ARCHITECTURE.md",
 					Bytes:        9956,
 				},
 			},
@@ -272,14 +272,14 @@ The next step would be to perform code inspections of relevant files and directo
 		t.Fatalf("expected retry for missing code-side comparison evidence, got %#v", result)
 	}
 
-	result = g.CheckWithContext(`The architectural principles for the Roboticus codebase outline several key guidelines that must be adhered to by contributors.
+	result = g.CheckWithContext(`The architectural principles for the Kopos codebase outline several key guidelines that must be adhered to by contributors.
 
 ### Comparison with Code Implementation
 
 - Separation of Concerns: Most connectors adhere to the outlined responsibilities, primarily parsing input and formatting output. Business logic remains isolated within factory functions, as evidenced in the internal/pipeline/pipeline.go file.
 - Error Handling: The use of core.GobError demonstrates a consistent approach to error management across the codebase.
 
-Overall, the Roboticus project follows a well-defined architectural structure that aligns with the documentation.`, ctx)
+Overall, the Kopos project follows a well-defined architectural structure that aligns with the documentation.`, ctx)
 	if result.Passed {
 		t.Fatal("architecture review should not pass by claiming code comparison without code-side read proof")
 	}
@@ -300,7 +300,7 @@ If you need a more detailed examination or specific code segments checked agains
 		t.Fatal("architecture review should not pass with generic code-review suggestions and only documentation read evidence")
 	}
 
-	result = g.CheckWithContext(`### Summary of the Alignment between Architecture Documentation and Code Implementation for the Roboticus Project
+	result = g.CheckWithContext(`### Summary of the Alignment between Architecture Documentation and Code Implementation for the Kopos Project
 
 #### Key Architectural Principles
 

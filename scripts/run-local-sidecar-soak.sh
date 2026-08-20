@@ -53,15 +53,15 @@ PORT="${SOAK_LOCAL_PORT:-18796}"
 # launched daemon's sidecars bind these instead of the defaults.
 EMBED_PORT=$((PORT + 1000))
 CHAT_PORT=$((PORT + 1001))
-export ROBOTICUS_EMBEDDER_PORT="$EMBED_PORT"
-export ROBOTICUS_CHAT_SIDECAR_PORT="$CHAT_PORT"
-SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.roboticus-dev}"   # supplies embedder binary + nomic gguf
-# Working dirs live under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
+export KOPOS_EMBEDDER_PORT="$EMBED_PORT"
+export KOPOS_CHAT_SIDECAR_PORT="$CHAT_PORT"
+SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.kopos-dev}"   # supplies embedder binary + nomic gguf
+# Working dirs live under ~/kopos-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
 # its own and it took a release-gate failure's evidence on 2026-08-14 and again on 2026-08-19.
-SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/roboticus-tests/work}"
+SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/kopos-tests/work}"
 mkdir -p "$SOAK_WORK_ROOT"
-INST_ROOT="${SOAK_LOCAL_INSTANCE:-$SOAK_WORK_ROOT/roboticus-local-sidecar-soak}"
-INST="$INST_ROOT/.roboticus"
+INST_ROOT="${SOAK_LOCAL_INSTANCE:-$SOAK_WORK_ROOT/kopos-local-sidecar-soak}"
+INST="$INST_ROOT/.kopos"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Helpers are defined BEFORE the model-resolution block below, which calls fail() on every
@@ -166,7 +166,7 @@ pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | 
 if [ -n "${pid:-}" ]; then
   cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
   case "$cmd" in
-    *roboticus-local-soak-bin*) echo "  - freeing own soak server port $PORT (leftover pid $pid)"; kill "$pid" 2>/dev/null; sleep 1 ;;
+    *kopos-local-soak-bin*) echo "  - freeing own soak server port $PORT (leftover pid $pid)"; kill "$pid" 2>/dev/null; sleep 1 ;;
     *) fail "soak server port $PORT is held by pid $pid (${cmd:-unknown}), not a soak leftover — stop it and re-run." ;;
   esac
 fi
@@ -174,7 +174,7 @@ fi
 # ── 1) Build from source ─────────────────────────────────────────
 echo ""
 echo "1) Build"
-BIN="$SOAK_WORK_ROOT/roboticus-local-soak-bin"
+BIN="$SOAK_WORK_ROOT/kopos-local-soak-bin"
 go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
 echo "  - built $BIN"
 
@@ -184,7 +184,7 @@ echo "2) Provision isolated local-only instance: $INST"
 [ -d "$SOURCE/embedder/bin" ] || fail "source embedder runtime not found at $SOURCE/embedder (set SOAK_LOCAL_SOURCE)"
 rm -rf "$INST_ROOT"; mkdir -p "$INST/workspace"
 cp -R "$SOURCE/embedder" "$INST/embedder" || fail "could not copy embedder runtime"
-cat > "$INST/roboticus.toml" <<TOML
+cat > "$INST/kopos.toml" <<TOML
 [agent]
 name = "LocalSidecarSoak"
 workspace = "$INST/workspace"
@@ -255,7 +255,7 @@ cleanup() {
   rm -f "$LOG"; rm -rf "$RESP_DIR"
 }
 trap cleanup EXIT
-"$BIN" serve --config "$INST/roboticus.toml" > "$LOG" 2>&1 &
+"$BIN" serve --config "$INST/kopos.toml" > "$LOG" 2>&1 &
 SERVE_PID=$!
 
 wait_for() { # pattern timeout_s

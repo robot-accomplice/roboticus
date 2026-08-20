@@ -51,7 +51,7 @@ type IntentBaseline struct {
 // deployment-specific local provider tags (e.g. ollama) are excluded. The metascore
 // router seeds from these and refines via live per-turn observations; `models
 // recommend` still surfaces measured ExerciseScorecard evidence. Regenerate after a
-// fresh exercise: `roboticus models reseed-baselines` (DeriveIntentBaselinesFromScorecard).
+// fresh exercise: `kopos models reseed-baselines` (DeriveIntentBaselinesFromScorecard).
 var CommonIntentBaselines = []IntentBaseline{
 	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CODING", Quality: 0.4100},
 	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CONVERSATION", Quality: 0.8980},
@@ -388,8 +388,8 @@ const ExerciseGradingRegime = "v1.6.0-coding-oracle+ledger-toolgrounding"
 // They therefore describe a grader this release removed, and are refused as priors until a fresh
 // measurement replaces them.
 //
-// TO REGENERATE: run `roboticus models exercise` on a funded host, then
-// `roboticus models reseed-baselines`, replace CommonIntentBaselines with its output, and set
+// TO REGENERATE: run `kopos models exercise` on a funded host, then
+// `kopos models reseed-baselines`, replace CommonIntentBaselines with its output, and set
 // this constant to ExerciseGradingRegime in the same commit. Updating the numbers without
 // updating this constant leaves them refused; updating this constant without re-measuring
 // re-introduces exactly the defect it exists to prevent.

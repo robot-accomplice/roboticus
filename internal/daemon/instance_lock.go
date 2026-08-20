@@ -67,7 +67,7 @@ func AcquireInstanceLock(pidFilePath string) error {
 	}
 	if err := lockFileExclusive(fh); err != nil {
 		_ = fh.Close()
-		return fmt.Errorf("another roboticus instance is already running against this data directory "+
+		return fmt.Errorf("another kopos instance is already running against this data directory "+
 			"(%s is locked). Only one instance may run per instance root: the wallet's spend "+
 			"serialization and the single-writer database assumption both depend on it. Stop the "+
 			"other instance first", path)

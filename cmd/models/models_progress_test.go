@@ -105,8 +105,8 @@ func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
 	quality := 0.84
-	passLatency := promptLatencyColumns{LLM: "1.2s", Roboticus: "0.0s", Total: "1.2s"}
-	failLatency := promptLatencyColumns{LLM: "30.0s", Roboticus: "0.0s", Total: "30.0s"}
+	passLatency := promptLatencyColumns{LLM: "1.2s", Kopos: "0.0s", Total: "1.2s"}
+	failLatency := promptLatencyColumns{LLM: "30.0s", Kopos: "0.0s", Total: "30.0s"}
 	pass := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, passLatency)
 	fail := formatPromptProgressPrefix(benchmarkStatusFail, "llm timeout", nil, failLatency)
 
@@ -242,7 +242,7 @@ func TestPrintPromptProgressHardWrapsLongResponseTokens(t *testing.T) {
 
 func TestFormatPromptLatencyBreaksOutFrameworkTime(t *testing.T) {
 	got := formatPromptLatency(llm.PromptOutcome{LatencyMs: 10900, ModelLatencyMs: 10800})
-	want := promptLatencyColumns{LLM: "10.8s", Roboticus: "0.1s", Total: "10.9s"}
+	want := promptLatencyColumns{LLM: "10.8s", Kopos: "0.1s", Total: "10.9s"}
 	if got != want {
 		t.Fatalf("latency columns = %#v, want %#v", got, want)
 	}
@@ -254,7 +254,7 @@ func TestRenderPromptProgressHeaderNamesLatencyAndRationaleColumns(t *testing.T)
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
 	out := captureStdout(t, func() { renderPromptProgressHeader(135) })
-	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RATIONALE"} {
+	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "KOPOS", "TOTAL", "RATIONALE"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("progress header missing %q:\n%s", want, out)
 		}
@@ -310,9 +310,9 @@ func TestExerciseTimingSectionsUseSharedSectionStyle(t *testing.T) {
 func TestFormatPromptProgressPrefix_WidthIsStableAcrossThroughput(t *testing.T) {
 	quality := 0.86
 	slowNoThroughput := formatPromptProgressPrefix(benchmarkStatusPass, "answered",
-		&quality, promptLatencyColumns{LLM: "92.0s", Roboticus: "0.1s", Total: "92.0s"})
+		&quality, promptLatencyColumns{LLM: "92.0s", Kopos: "0.1s", Total: "92.0s"})
 	fastWithThroughput := formatPromptProgressPrefix(benchmarkStatusPass, "answered",
-		&quality, promptLatencyColumns{LLM: "1.2s", Tokens: "1234", Roboticus: "0.1s", Total: "1.3s"})
+		&quality, promptLatencyColumns{LLM: "1.2s", Tokens: "1234", Kopos: "0.1s", Total: "1.3s"})
 
 	if got, want := visibleStringWidth(fastWithThroughput), visibleStringWidth(slowNoThroughput); got != want {
 		t.Fatalf("prefix width with throughput = %d, without = %d; a row reporting tok/s "+
@@ -326,9 +326,9 @@ func TestFormatPromptProgressPrefix_WidthIsStableAcrossThroughput(t *testing.T) 
 func TestFormatPromptProgressPrefix_OverlongCellsAreTruncated(t *testing.T) {
 	quality := 0.5
 	normal := formatPromptProgressPrefix(benchmarkStatusPass, "answered", &quality,
-		promptLatencyColumns{LLM: "1.2s", Tokens: "12", Roboticus: "0.1s", Total: "1.3s"})
+		promptLatencyColumns{LLM: "1.2s", Tokens: "12", Kopos: "0.1s", Total: "1.3s"})
 	absurd := formatPromptProgressPrefix(benchmarkStatusPass, "answered", &quality,
-		promptLatencyColumns{LLM: "123456.7s (999999 tok/s)", Tokens: "999999999", Roboticus: "0.1s", Total: "1.3s"})
+		promptLatencyColumns{LLM: "123456.7s (999999 tok/s)", Tokens: "999999999", Kopos: "0.1s", Total: "1.3s"})
 
 	if visibleStringWidth(absurd) != visibleStringWidth(normal) {
 		t.Fatalf("an oversized cell widened the row: %d vs %d\n  %q", visibleStringWidth(absurd), visibleStringWidth(normal), absurd)

@@ -1,5 +1,5 @@
 // Package update is the neutral home for update-related utilities that
-// need to be called from BOTH cmd/updatecmd (the user-facing `roboticus
+// need to be called from BOTH cmd/updatecmd (the user-facing `kopos
 // upgrade` command) and internal/daemon (boot-time sidecar sweep).
 // Putting the utility in cmd/updatecmd would require internal/daemon to
 // import cmd/*, which inverts the standard Go project layout (cmd/

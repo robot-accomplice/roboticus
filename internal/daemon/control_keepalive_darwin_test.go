@@ -3,10 +3,10 @@
 package daemon
 
 import (
+	"kopos/testutil"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"kopos/testutil"
 	"strconv"
 	"testing"
 
@@ -45,7 +45,7 @@ func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 	t.Cleanup(func() { runLaunchctl = orig })
 
 	cfg := &core.Config{}
-	cfg.Database.Path = filepath.Join(home, ".roboticus", "state.db")
+	cfg.Database.Path = filepath.Join(home, ".kopos", "state.db")
 
 	// Record a LIVE pid in the pid file — this is the case the old code got
 	// wrong: a running launchd daemon took the SIGTERM-by-PID path and never

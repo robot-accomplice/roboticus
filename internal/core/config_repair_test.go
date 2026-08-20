@@ -9,11 +9,11 @@ import (
 
 // writeTempConfig writes raw TOML to a throwaway config file under t.TempDir and
 // returns its path. Tests use this so the config-repairer only ever touches a
-// disposable file, never ~/.roboticus or ~/.roboticus-dev.
+// disposable file, never ~/.kopos or ~/.kopos-dev.
 func writeTempConfig(t *testing.T, toml string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
 	}

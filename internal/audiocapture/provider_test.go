@@ -103,7 +103,7 @@ func TestServiceDisabledErrors(t *testing.T) {
 }
 
 func TestServiceStreamsPCMFramesFromBackend(t *testing.T) {
-	fake := writeFakeFFmpeg(t, "printf 'ROBOTICUSPCM'\n")
+	fake := writeFakeFFmpeg(t, "printf 'KOPOSPCM'\n")
 	svc := NewService(Config{Enabled: true}, map[string]Provider{
 		ProviderFFmpegAVFoundation: &FFmpegAVFoundationProvider{ExecutablePath: fake},
 	})
@@ -120,8 +120,8 @@ func TestServiceStreamsPCMFramesFromBackend(t *testing.T) {
 		select {
 		case f, ok := <-ch:
 			if !ok {
-				if string(got) != "ROBOTICUSPCM" {
-					t.Fatalf("streamed PCM = %q, want %q", string(got), "ROBOTICUSPCM")
+				if string(got) != "KOPOSPCM" {
+					t.Fatalf("streamed PCM = %q, want %q", string(got), "KOPOSPCM")
 				}
 				return
 			}

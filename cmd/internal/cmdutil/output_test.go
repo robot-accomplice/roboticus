@@ -40,7 +40,7 @@ func TestConfirmDangerousActionRequiresTypedToken(t *testing.T) {
 	var out bytes.Buffer
 	confirmed, err := ConfirmDangerousAction(strings.NewReader("YES\n"), &out, PlainCLITheme(), DangerousConfirmation{
 		Action:       "Reset runtime data",
-		Target:       "/tmp/roboticus.db",
+		Target:       "/tmp/kopos.db",
 		Impact:       "Permanently deletes data.",
 		BypassFlag:   "--yes",
 		ConfirmToken: "YES",

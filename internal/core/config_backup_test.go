@@ -8,7 +8,7 @@ import (
 )
 
 // TestBackupConfigFile_RestrictsPermissions proves a config backup is never written
-// world-readable. roboticus.toml legitimately holds plaintext secrets (server.api_key,
+// world-readable. kopos.toml legitimately holds plaintext secrets (server.api_key,
 // the live admin-API bearer), and config-file-permission repair tightens the live file
 // to 0600. A 0644 backup in a 0755 dir would silently defeat that: any local user who
 // cannot read the tightened config could read the backup and recover the key. The
@@ -18,7 +18,7 @@ func TestBackupConfigFile_RestrictsPermissions(t *testing.T) {
 		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based); owner-only backup is a Unix multi-user-host concern")
 	}
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(cfgPath, []byte("[server]\napi_key = \"secret\"\n"), 0o644); err != nil {
 		t.Fatalf("seed config: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestBackupConfigFile_PreservesStricterSourceMode(t *testing.T) {
 		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based)")
 	}
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(cfgPath, []byte("x = 1\n"), 0o400); err != nil {
 		t.Fatalf("seed config: %v", err)
 	}

@@ -191,7 +191,7 @@ def host_is_quiesced():
     """A 4h soak must own the machine. Enumerate by exact process name, never a bare pattern:
     a `pkill -f` once matched the monitoring process too."""
     busy = []
-    for name in ("roboticus", "llama-server", "ollama", "mlx_lm.server", "vllm"):
+    for name in ("kopos", "llama-server", "ollama", "mlx_lm.server", "vllm"):
         r = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             busy.append(f"{name} (pids {r.stdout.split()})")
@@ -339,7 +339,7 @@ def check_release_notes_anchor(version=None):
     """The release notes' gate-status claims must still describe the tree being tagged.
 
     WHY THIS GATE EXISTS. docs/releases/<version>-release-notes.md is go:embed'd into the binary
-    and served to operators through search_roboticus_product_knowledge as source-backed fact, so a
+    and served to operators through search_kopos_product_knowledge as source-backed fact, so a
     stale claim there is not a documentation defect -- it is the agent giving a false answer about
     its own release. The v1.7.0 block twice drifted into exactly that: it claimed "Measured green
     at dd2d2f87" and "the soak suite is running and has not completed" while dozens of later

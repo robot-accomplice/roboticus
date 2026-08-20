@@ -19,7 +19,7 @@ func (c *Config) healAliases() {
 //
 // config_types.go declares DailyCap as a "Go alias mirroring `daily_transfer_limit`" and
 // TransferLimit as mirroring `hourly_transfer_limit`. The declaration was there; the
-// mirroring never was. `roboticus config init` writes ONLY the aliases, and the parser
+// mirroring never was. `kopos config init` writes ONLY the aliases, and the parser
 // overlays the file onto DefaultConfig(), so an operator who accepted the generated config
 // had the DEFAULTS enforced -- $500/hour and $2000/day -- while believing their $1/$5 caps
 // applied. That is 500x and 400x on irreversible, signed on-chain authorizations, and

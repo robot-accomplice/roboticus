@@ -3,11 +3,11 @@ package admin
 import (
 	"bytes"
 	"context"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"strings"
 	"testing"
 

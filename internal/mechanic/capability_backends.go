@@ -73,7 +73,7 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 // voice.BackendProblem.Detail, so it is not restated here.
 func speechBackendRemediation(p voice.BackendProblem) string {
 	if p.Backend == voice.BackendBundledWhisper {
-		return fmt.Sprintf("this sidecar is provisioned and supervised by the roboticus daemon, not installed by hand: "+
+		return fmt.Sprintf("this sidecar is provisioned and supervised by the kopos daemon, not installed by hand: "+
 			"start the daemon and let it finish provisioning and bind its endpoint, or set %s = false and configure a "+
 			"speech-to-text backend this box can run.", p.ConfigKey)
 	}
@@ -128,7 +128,7 @@ func (d capabilityDomain) checkMailCredentials(report *DomainReport, a *Capabili
 	}
 	report.Proposed = append(report.Proposed, Action{
 		Summary: fmt.Sprintf("the email channel is enabled but %s is not in the keystore (%q): the mailbox cannot authenticate", key, secret),
-		Remediation: fmt.Sprintf("store it with `roboticus keys set %s`. Until then the channel is registered and looks active, "+
+		Remediation: fmt.Sprintf("store it with `kopos keys set %s`. Until then the channel is registered and looks active, "+
 			"and every send or poll fails at the moment it is attempted.", secret),
 	})
 }

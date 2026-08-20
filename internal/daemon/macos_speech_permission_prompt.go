@@ -84,7 +84,7 @@ func (d *Daemon) maybeWarnMacOSSpeechPermission(ctx context.Context) {
 // that macOS will ask for permission on first use, why (voice notes are transcribed privately on
 // this computer), and what declining costs, so the prompt is expected rather than a surprise.
 func macOSSpeechPermissionOperatorText() string {
-	return "🎙️ Roboticus is set up to transcribe voice notes privately on this Mac, using Apple's on-device " +
+	return "🎙️ Kopos is set up to transcribe voice notes privately on this Mac, using Apple's on-device " +
 		"speech recognition. The first time it does, macOS will ask you once to allow Speech Recognition. " +
 		"That prompt is expected. If you allow it, voice transcription stays entirely on your computer with " +
 		"nothing sent to any outside service. If you decline, local voice transcription will be unavailable " +

@@ -7,12 +7,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
-	"os"
-	"path/filepath"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/update"
+	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 )
 
@@ -22,7 +22,7 @@ func binaryName() string {
 	if runtime.GOOS == "windows" {
 		suffix = ".exe"
 	}
-	return fmt.Sprintf("roboticus-%s-%s%s", runtime.GOOS, runtime.GOARCH, suffix)
+	return fmt.Sprintf("kopos-%s-%s%s", runtime.GOOS, runtime.GOARCH, suffix)
 }
 
 // findAssetURL locates the download URL for a named asset in a release.
@@ -156,7 +156,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	// everywhere, which is why the v1.0.6 architecture audit flagged Windows
 	// self-update as pre-release broken.
 	destDir := filepath.Dir(execPath)
-	stagePath := filepath.Join(destDir, ".roboticus-update-staging")
+	stagePath := filepath.Join(destDir, ".kopos-update-staging")
 	if err := copyFile(binaryPath, stagePath); err != nil {
 		return fmt.Errorf("failed to stage update: %w", err)
 	}
@@ -180,7 +180,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	// so the operator can reconcile (reinstall the service). Advisory only: the marker
 	// is never trusted to redirect anything, only to flag a mismatch.
 	if rec := core.RecordedInstallPath(); installPathDrifted(rec, execPath) {
-		cmdutil.PrintWarn("updated binary at %s differs from the installer-recorded path %s; if you run roboticus as a service, reinstall it so its registered path matches", execPath, rec)
+		cmdutil.PrintWarn("updated binary at %s differs from the installer-recorded path %s; if you run kopos as a service, reinstall it so its registered path matches", execPath, rec)
 	}
 
 	cmdutil.PrintOK("Updated to %s", rel.TagName)

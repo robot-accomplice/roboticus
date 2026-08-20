@@ -1,8 +1,8 @@
 package memory
 
 import (
-	"math"
 	"kopos/internal/vecmath"
+	"math"
 )
 
 // CosineSimilarity computes the cosine similarity between two vectors.

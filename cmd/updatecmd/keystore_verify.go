@@ -57,7 +57,7 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 		return providerVerificationResult{}, fmt.Errorf("provider %q is not configured", providerName)
 	}
 	if pc.IsLocal {
-		return providerVerificationResult{}, fmt.Errorf("provider %q is local; use `roboticus models exercise` for local model health", providerName)
+		return providerVerificationResult{}, fmt.Errorf("provider %q is local; use `kopos models exercise` for local model health", providerName)
 	}
 	lookups := core.ProviderKeyLookupNames(providerName, pc.APIKeyRef)
 	if !providerLookupConfigured(ks, lookups) {
@@ -82,20 +82,20 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 	defer llm.WithKeyResolver(func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) })()
 
 	client, err := llm.NewClient(&llm.Provider{
-		Name:             providerName,
-		URL:              pc.URL,
-		Format:           llm.APIFormat(pc.Format),
-		ChatPath:         pc.ChatPath,
-		EmbeddingPath:    pc.EmbeddingPath,
-		EmbeddingModel:   pc.EmbeddingModel,
-		IsLocal:          pc.IsLocal,
-		AuthHeader:       pc.AuthHeader,
-		AuthMode:         pc.AuthMode,
-		APIKeyRef:        pc.APIKeyRef,
-		ExtraHeaders:     pc.ExtraHeaders,
-		TPMLimit:         pc.TPMLimit,
-		RPMLimit:         pc.RPMLimit,
-		TimeoutSecs:      pc.TimeoutSecs,
+		Name:           providerName,
+		URL:            pc.URL,
+		Format:         llm.APIFormat(pc.Format),
+		ChatPath:       pc.ChatPath,
+		EmbeddingPath:  pc.EmbeddingPath,
+		EmbeddingModel: pc.EmbeddingModel,
+		IsLocal:        pc.IsLocal,
+		AuthHeader:     pc.AuthHeader,
+		AuthMode:       pc.AuthMode,
+		APIKeyRef:      pc.APIKeyRef,
+		ExtraHeaders:   pc.ExtraHeaders,
+		TPMLimit:       pc.TPMLimit,
+		RPMLimit:       pc.RPMLimit,
+		TimeoutSecs:    pc.TimeoutSecs,
 		Behavior: llm.ProviderBehavior{
 			RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
 			RejectImageContent:                  pc.Behavior.RejectsImageContent(),

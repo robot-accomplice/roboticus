@@ -43,7 +43,7 @@ func resolveCapabilityValidation(cfg core.Config, report map[string]any, jsonOut
 	if jsonOut || !isInteractiveStdin() {
 		report["capability_validation"] = map[string]any{"status": "needs_manual_action", "issues": issues}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "capability_validation", Status: "needs_manual_action", Detail: fmt.Sprintf("%d unsound definition(s); re-run `roboticus mechanic repair` interactively to quarantine or delete", len(issues))})
+			printMechanicAction(mechanicRepairAction{Name: "capability_validation", Status: "needs_manual_action", Detail: fmt.Sprintf("%d unsound definition(s); re-run `kopos mechanic repair` interactively to quarantine or delete", len(issues))})
 		}
 		return
 	}

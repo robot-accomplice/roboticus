@@ -104,7 +104,7 @@ func TestAdversary_BundledGGUFPath_NoContainmentEscape(t *testing.T) {
 
 	hostile := []string{
 		"../../../etc/passwd",
-		"../../roboticus.toml",
+		"../../kopos.toml",
 		"..",
 		"../../../../../../tmp/evil.gguf",
 		"/etc/cron.d/evil",

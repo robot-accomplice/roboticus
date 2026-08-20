@@ -153,7 +153,7 @@ func validateManifest(manifest Manifest, statSource func(string) error, statDeri
 	}
 
 	if !hasCLIHelpDerivation(manifest.Derivations) {
-		errs = append(errs, errors.New("manifest must derive CLI inventory from roboticus --help"))
+		errs = append(errs, errors.New("manifest must derive CLI inventory from kopos --help"))
 	}
 	return errors.Join(errs...)
 }
@@ -163,7 +163,7 @@ func hasCLIHelpDerivation(derivations []Derivation) bool {
 		if derivation.Kind != "cli_help" {
 			continue
 		}
-		if len(derivation.Command) == 2 && derivation.Command[0] == "roboticus" && derivation.Command[1] == "--help" {
+		if len(derivation.Command) == 2 && derivation.Command[0] == "kopos" && derivation.Command[1] == "--help" {
 			return true
 		}
 	}

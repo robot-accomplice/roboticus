@@ -38,7 +38,7 @@ func TestRunMacOSSpeechHelper_ClassifiesMissingDisclaimSymbol(t *testing.T) {
 // The healthy path. responsibility_spawnattrs_setdisclaim has shipped in libSystem since long
 // before Go's minimum supported macOS, so on any host that can run this darwin test the symbol is
 // genuinely present and the probe MUST report true. Asserting that (rather than skipping when it is
-// false) is what makes this test fail (not silently skip) if roboticus_disclaim_available or
+// false) is what makes this test fail (not silently skip) if kopos_disclaim_available or
 // disclaimSpawnAvailable is degraded to a constant false, which would otherwise ship the feature
 // permanently unavailable on every supported machine with green CI. It then proves the guard lets a
 // real spawn proceed past the check instead of short-circuiting to FailureUnavailable.

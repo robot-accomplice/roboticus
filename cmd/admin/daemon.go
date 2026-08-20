@@ -9,7 +9,7 @@ import (
 // differ.
 var daemonCmd = &cobra.Command{
 	Use:   "daemon",
-	Short: "Manage the roboticus daemon/service",
+	Short: "Manage the kopos daemon/service",
 }
 
 func init() {

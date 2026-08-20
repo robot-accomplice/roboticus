@@ -1,5 +1,5 @@
 // Package mechanic holds the shared database-repair core invoked by both the
-// `roboticus mechanic --repair` CLI surface and the agent-invocable self-repair
+// `kopos mechanic --repair` CLI surface and the agent-invocable self-repair
 // tool. It is the single home for the consolidated maintenance + hygiene +
 // dead-letter + integrity-recheck pass so neither surface duplicates the repair
 // logic (DRY). Install-layout and toolchain repairs remain CLI-only concerns and

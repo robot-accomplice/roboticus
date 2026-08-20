@@ -6,12 +6,12 @@ import "testing"
 
 // The generation gate tests whether output DERIVED FROM THE PROMPT, not whether a model can spell.
 //
-// THE DEFECT THIS PINS, from a real run. "roboticus" is a neologism no tokenizer holds as one
-// token. A 1.5B answered "roboricus", one substituted character, and the gate concluded the host
+// THE DEFECT THIS PINS, from a real run. "kopos" is a neologism no tokenizer holds as one
+// token. A 1.5B answered "kopoz", one substituted character, and the gate concluded the host
 // had "never passed generation validation" and fell back, taking a working model offline. Exact
 // matching measures spelling of an invented proper noun; the property the gate exists for is
 // liveness, distinguishing a serving host from a dead one, an embedding-only build, or the wrong
-// endpoint. "roboricus" answers that beyond doubt.
+// endpoint. "kopoz" answers that beyond doubt.
 //
 // It matters beyond one model: the smaller the model the likelier the typo, so an exact match
 // silently raises the floor on what can serve locally, which is the opposite of the direction this
@@ -22,11 +22,11 @@ func TestEvaluateSidecarGenerationProbe_AcceptsANearMissAndStillRejectsGarbage(t
 		content string
 		live    bool
 	}{
-		{"exact", "roboticus", true},
-		{"THE OBSERVED FAILURE: one substituted character", "roboricus", true},
-		{"a dropped character", "robotcus", true},
-		{"embedded in a sentence, as instructed-but-chatty models do", "Sure! roboticus", true},
-		{"case and punctuation are not the model's fault", "Roboticus.", true},
+		{"exact", "kopos", true},
+		{"THE OBSERVED FAILURE: one substituted character", "kopoz", true},
+		{"a dropped character", "kops", true},
+		{"embedded in a sentence, as instructed-but-chatty models do", "Sure! kopos", true},
+		{"case and punctuation are not the model's fault", "Kopos.", true},
 
 		{"a dead or wrong-endpoint host says something unrelated", "hello there", false},
 		{"an embedding-only build returns numbers", "0.0123 0.9981 0.4412", false},

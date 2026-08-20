@@ -9,7 +9,7 @@ import (
 )
 
 func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
-	// Use inline lease columns on cron_jobs (matches roboticus approach).
+	// Use inline lease columns on cron_jobs (matches kopos approach).
 	// Atomically claim the job if unleased or if the previous lease has expired.
 	res, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs

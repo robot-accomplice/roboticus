@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"math"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"math"
 	"strings"
 
 	"github.com/rs/zerolog/log"

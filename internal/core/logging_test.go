@@ -106,7 +106,7 @@ func TestConfigureFileLoggerWritesToFile(t *testing.T) {
 	if !strings.Contains(string(data), "measured LLM provider failed") {
 		t.Fatalf("operational log did not reach the file sink: %q", string(data))
 	}
-	// JSON format must be honored for the file (aggregator/jq + `roboticus logs`).
+	// JSON format must be honored for the file (aggregator/jq + `kopos logs`).
 	if err := json.Unmarshal(bytes.TrimSpace(data), new(map[string]any)); err != nil {
 		t.Fatalf("file sink did not honor json format: %v\nline: %s", err, string(data))
 	}
@@ -138,10 +138,10 @@ func TestConfigureFileLoggerFallsBackOnOpenError(t *testing.T) {
 
 // TestResolveDaemonLogFilePath verifies the daemon log path resolution: empty
 // falls back to the default logs dir, an explicit dir is honored, and the file
-// name matches what the `roboticus logs` consumer reads.
+// name matches what the `kopos logs` consumer reads.
 func TestResolveDaemonLogFilePath(t *testing.T) {
-	got := ResolveDaemonLogFilePath("/var/roboticus/logs")
-	want := filepath.Join("/var/roboticus/logs", DaemonLogFileName)
+	got := ResolveDaemonLogFilePath("/var/kopos/logs")
+	want := filepath.Join("/var/kopos/logs", DaemonLogFileName)
 	if got != want {
 		t.Errorf("explicit dir: got %q, want %q", got, want)
 	}
@@ -150,7 +150,7 @@ func TestResolveDaemonLogFilePath(t *testing.T) {
 	if filepath.Base(def) != DaemonLogFileName {
 		t.Errorf("empty dir: file name = %q, want %q", filepath.Base(def), DaemonLogFileName)
 	}
-	if !strings.HasSuffix(filepath.Dir(def), filepath.Join(".roboticus", "logs")) {
+	if !strings.HasSuffix(filepath.Dir(def), filepath.Join(".kopos", "logs")) {
 		t.Errorf("empty dir did not resolve to default logs dir: %q", def)
 	}
 }

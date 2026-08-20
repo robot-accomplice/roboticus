@@ -2,7 +2,7 @@
 //
 // Executes browser actions by spawning the agent-browser CLI with --json
 // mode and parsing structured output. Preserves policy controls and
-// provenance from the Roboticus side.
+// provenance from the Kopos side.
 //
 
 package browser

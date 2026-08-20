@@ -24,7 +24,7 @@ const mcpOAuthStartTimeout = 45 * time.Second
 var mcpAuthorizeWithAuthURL = mcp.AuthorizeMCPServerWithAuthURL
 
 // handleMCPOAuthStartControl is the dashboard "Connect (OAuth)" seam — the non-CLI
-// equivalent of `roboticus mcp auth <name>`. It starts the turnkey OAuth flow for a
+// equivalent of `kopos mcp auth <name>`. It starts the turnkey OAuth flow for a
 // configured MCP server (discover the authorization server + dynamically register a public
 // client), returns the authorization URL for the dashboard to open, and completes the
 // localhost callback, token storage, and config persistence in the background so the

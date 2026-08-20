@@ -81,7 +81,7 @@ func (p *ImageSnapProvider) Capture(ctx context.Context, req CaptureRequest) (*F
 			return nil, fmt.Errorf("imagesnap capture timed out or was cancelled; check camera permission and device availability: %w", ctx.Err())
 		}
 		if strings.Contains(strings.ToLower(text), imageSnapPermissionText) {
-			return nil, fmt.Errorf("imagesnap camera permission denied; macOS grants Camera permission to the launching application, so grant Camera access to the terminal, IDE, or agent app that started Roboticus and verify with %q -d %q <output.jpg>", p.executablePath, firstNonEmpty(req.DeviceID, "default"))
+			return nil, fmt.Errorf("imagesnap camera permission denied; macOS grants Camera permission to the launching application, so grant Camera access to the terminal, IDE, or agent app that started Kopos and verify with %q -d %q <output.jpg>", p.executablePath, firstNonEmpty(req.DeviceID, "default"))
 		}
 		return nil, fmt.Errorf("imagesnap capture failed: %w: %s", err, text)
 	}

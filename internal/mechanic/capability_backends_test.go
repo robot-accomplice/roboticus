@@ -209,7 +209,7 @@ func sidecarCfg(t *testing.T, instanceDir string) *core.Config {
 	return cfg
 }
 
-// listenPort is the port a test server bound, so ROBOTICUS_WHISPER_SIDECAR_PORT can point the
+// listenPort is the port a test server bound, so KOPOS_WHISPER_SIDECAR_PORT can point the
 // runtime's own base-URL helper at it. The override exists for exactly this reason (a co-located
 // daemon must not collide with production), so the test drives the real resolution path.
 func listenPort(t *testing.T, rawURL string) string {

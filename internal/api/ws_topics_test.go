@@ -102,7 +102,7 @@ func TestBuildTopicSnapshots_CoreOperatorTopicsUseSharedProducers(t *testing.T) 
 	cfg.MCP.Servers = []core.MCPServerEntry{{
 		Name:      "local-tools",
 		Transport: "stdio",
-		Command:   "roboticus-tools",
+		Command:   "kopos-tools",
 		Enabled:   true,
 	}}
 	if _, err := store.ExecContext(context.Background(),

@@ -1,13 +1,13 @@
 # Canonical soak baseline (#326 F-full).
 #
 # A minimal, coherent, LOCAL-FIRST config that soaks clone FROM instead of a drifting
-# live ~/.roboticus-dev, so a run is reproducible from a version-controlled starting
+# live ~/.kopos-dev, so a run is reproducible from a version-controlled starting
 # point. Everything not set here resolves to DefaultConfig at load; the soak harness
 # overwrites the paths (agent.workspace, database.path, server.*, daemon.pid_file) with
 # isolated ones and pins each runner's primary model, so this file is the stable BASE,
 # not the whole runtime.
 #
-# INVARIANT: this file MUST pass `roboticus config validate` (the same coherence
+# INVARIANT: this file MUST pass `kopos config validate` (the same coherence
 # validator that guards real users). A drift that breaks it is caught before any soak.
 #
 # THIS IS THE DEFAULT. SOAK_BASELINE defaults to "seed", so every soak clones from this file
@@ -26,10 +26,10 @@
 [agent]
 id = "duncan-soak-baseline"
 name = "Duncan Soak Baseline"
-workspace = "~/.roboticus-soak/workspace"
+workspace = "~/.kopos-soak/workspace"
 
 [database]
-path = "~/.roboticus-soak/state.db"
+path = "~/.kopos-soak/state.db"
 
 [models]
 # THIS REPOSITORY SHIPS THE llama.cpp SIDECAR AND ZERO MODEL WEIGHTS.

@@ -260,7 +260,7 @@ func coveredPostureChecks(repairable []SecurityFinding) map[string]struct{} {
 // postureFindings surfaces the shared authoritative posture WARNINGS (bind/network
 // exposure, config-file permissions, wallet encryption, missing provider keys) as
 // MANUAL findings with exact remediation steps, so `mechanic security` agrees with
-// `roboticus security audit` instead of printing "healthy" while posture is degraded
+// `kopos security audit` instead of printing "healthy" while posture is degraded
 // (#18). It calls the SAME securityaudit.AuditPosture both surfaces share. Checks the
 // mechanic now ACTS ON as apply-on-confirm enables (sandbox, rate-limiting, DKIM
 // require-valid) are dropped here via covered — they are surfaced as repairable
@@ -290,14 +290,14 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 // postureRemediation returns the EXACT operator command/steps for a posture warning
 // the mechanic genuinely cannot perform itself (it needs a secret the user must
 // supply, or a deployment-topology decision). Commands are real CLI surfaces
-// (`roboticus config set`, `roboticus keystore set`, `roboticus setup`) so the
+// (`kopos config set`, `kopos keystore set`, `kopos setup`) so the
 // operator can act with a copy-paste, never a bare "needs your action".
 func postureRemediation(check string) string {
 	switch check {
 	case "Provider API keys":
-		return "add a provider key: `roboticus setup` (guided), or `roboticus keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
+		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
-		return "bind to loopback: `roboticus config set server.bind localhost`; or, if remote exposure is intended, add an API key: `roboticus keystore set <name>_api_key <VALUE>`"
+		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
 	default:
@@ -313,7 +313,7 @@ func (d securityDomain) checkKeystore() []SecurityFinding {
 		return []SecurityFinding{{
 			Check:       "keystore_health",
 			Detail:      "keystore cannot be opened for this instance: " + err.Error(),
-			Remediation: "resolve the keystore for this instance (see the error above); the mechanic never rewrites keystore/key material. Re-run `roboticus security audit` after fixing.",
+			Remediation: "resolve the keystore for this instance (see the error above); the mechanic never rewrites keystore/key material. Re-run `kopos security audit` after fixing.",
 		}}
 	}
 	return nil

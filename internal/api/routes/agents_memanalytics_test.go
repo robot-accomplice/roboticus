@@ -220,8 +220,8 @@ func TestA2AHello(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := jsonBody(t, rec)
-	if body["name"] != "roboticus" {
-		t.Errorf("name = %v, want roboticus", body["name"])
+	if body["name"] != "kopos" {
+		t.Errorf("name = %v, want kopos", body["name"])
 	}
 	if body["protocol"] != "a2a/1.0" {
 		t.Errorf("protocol = %v, want a2a/1.0", body["protocol"])

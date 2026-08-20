@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"kopos/internal/redact"
+	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -95,7 +95,7 @@ func unsafeConfigConfirmed(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Roboticus-Confirm-Unsafe")))
+	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Kopos-Confirm-Unsafe")))
 	return v == "true" || v == "1" || v == "yes"
 }
 

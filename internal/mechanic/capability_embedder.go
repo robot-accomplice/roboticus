@@ -6,7 +6,7 @@
 // never provisioned it). When it does, memory recall and the pipeline's behavioral guards keep
 // running -- just at lexical-floor strength, missing every paraphrase -- while /status and the CLI
 // can still look fine. That is the invisible-until-it-costs-something failure this whole domain
-// exists to end, and the fix already exists as `roboticus models provision-embedder`, so a missing
+// exists to end, and the fix already exists as `kopos models provision-embedder`, so a missing
 // semantic tier must be an actionable finding rather than a silent degradation.
 //
 // The verdict comes from the LIVE tier, not the configured one. llm.BuildEmbedder resolves the
@@ -48,7 +48,7 @@ const embedderDetailMaxBytes = 200
 //
 // The live tier is the authority. Three outcomes:
 //   - fallback WITH a Detail -- a configured semantic embedder degraded (unreachable / not
-//     provisioned). This is the finding: propose `roboticus models provision-embedder`.
+//     provisioned). This is the finding: propose `kopos models provision-embedder`.
 //   - provider -- the semantic tier is actually being served. Nothing to do; even a box whose
 //     embeddings table still holds old floor rows is healthy the moment its live tier is semantic,
 //     so it is NOT flagged. EmbedderChecked records that it was looked at and found sound.
@@ -81,7 +81,7 @@ func (d capabilityDomain) checkEmbedderTier(ctx context.Context, report *DomainR
 
 	// Configured for semantic strength but actually SERVING the n-gram floor: the silent drop.
 	//
-	// This same fallback tier is what a standalone `roboticus mechanic check` sees when the daemon
+	// This same fallback tier is what a standalone `kopos mechanic check` sees when the daemon
 	// is simply DOWN: the bundled embedder sidecar is hosted BY the daemon, so with the daemon down
 	// resolveBundledSidecar gets connection-refused and reports this exact fallback-with-Detail. The
 	// embedder is not broken in that case, the daemon just is not running, and provision-embedder
@@ -96,7 +96,7 @@ func (d capabilityDomain) checkEmbedderTier(ctx context.Context, report *DomainR
 			"look fine. Why it fell back: %s", detail),
 		Remediation: "the bundled embedder sidecar is served by the daemon, so if the daemon is not running, start it " +
 			"first; if the daemon IS running and the embedder is still on the n-gram floor, run " +
-			"`roboticus models provision-embedder` to restore the bundled semantic (768-dim nomic) embedder. Until " +
+			"`kopos models provision-embedder` to restore the bundled semantic (768-dim nomic) embedder. Until " +
 			"resolved, recall and the guards run on the deterministic 128-dim n-gram floor, which misses paraphrases. " +
 			"The provision names no secret and touches no stored vectors.",
 	})

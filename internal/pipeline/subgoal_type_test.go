@@ -5,7 +5,7 @@ import "testing"
 // The typed-subgoal classifier decides kind from the embedding intent classifier's SEMANTIC
 // verdict, never from phrase/word matching. These tests pin the deterministic part we own — the
 // intent->kind mapping and the fail-open behavior. The embedding accuracy (does "am I a human
-// operator or a Roboticus agent" land in IntentModelIdentity) is covered by the classifier's own
+// operator or a Kopos agent" land in IntentModelIdentity) is covered by the classifier's own
 // calibration soak, not re-derived here with string matching.
 
 func TestSubgoalKindForIntent_ConfidentConversationalExcluded(t *testing.T) {

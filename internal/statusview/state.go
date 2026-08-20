@@ -59,7 +59,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 	}
 	// BuildEmbedder probes a local embedder's reachability so the CLI status is
 	// honest about a down Ollama instead of reporting a tier it can't deliver.
-	// The probe is bounded so `roboticus status` never hangs; the client is
+	// The probe is bounded so `kopos status` never hangs; the client is
 	// discarded — only the resolved tier is reported here.
 	_, embedTier := llm.BuildEmbedder(ctx, cfg, 2*time.Second)
 	snap := Snapshot{

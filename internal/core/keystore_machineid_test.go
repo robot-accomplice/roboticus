@@ -15,10 +15,10 @@ import (
 // that a string comes back.
 func TestMachinePassphrase_NonZeroAndPersistent(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ROBOTICUS_TEST_MACHINE_ID_DIR", dir)
+	t.Setenv("KOPOS_TEST_MACHINE_ID_DIR", dir)
 
 	first := MachinePassphrase()
-	const prefix = "roboticus-machine-key:"
+	const prefix = "kopos-machine-key:"
 	if !strings.HasPrefix(first, prefix) {
 		t.Fatalf("passphrase missing prefix: %q", first)
 	}

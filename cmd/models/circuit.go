@@ -57,7 +57,7 @@ var circuitOpenCmd = &cobra.Command{
 	Long: "Force-open (quarantine) a provider's circuit breaker so the router stops " +
 		"sending it traffic. Use this to surgically halt a runaway or flapping provider " +
 		"loop without killing the daemon. It stays quarantined until you run " +
-		"`roboticus circuit reset <provider>`.",
+		"`kopos circuit reset <provider>`.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := cmdutil.DaemonControlClient()
@@ -69,7 +69,7 @@ var circuitOpenCmd = &cobra.Command{
 			return err
 		}
 		cmdutil.OutputResult(result, func(any) {
-			fmt.Printf("quarantined provider %s (breaker forced open); restore with `roboticus circuit reset %s`\n", args[0], args[0])
+			fmt.Printf("quarantined provider %s (breaker forced open); restore with `kopos circuit reset %s`\n", args[0], args[0])
 		})
 		return nil
 	},
@@ -117,7 +117,7 @@ func printBreakerStatus(data any) {
 	cmdutil.OutputTable([]string{"provider", "health", "funding"}, rows)
 	if anyUnfunded {
 		fmt.Println("\nA provider is out of credits and has been paused; other models are handling requests. " +
-			"Top up its account and roboticus retries it within ~1h, or run `roboticus circuit reset <provider>` to restore it immediately.")
+			"Top up its account and kopos retries it within ~1h, or run `kopos circuit reset <provider>` to restore it immediately.")
 	}
 }
 

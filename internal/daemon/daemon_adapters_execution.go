@@ -237,7 +237,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 // ConstrainedCallerActive gates it), suppressed only by an explicit opt-out — it
 // routes through the bundled chat sidecar's /completion grammar endpoint, so it is
 // meaningless without that sidecar. The base URL is the same loopback host/port the
-// chat sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
+// chat sidecar provider uses (honoring the KOPOS_CHAT_SIDECAR_PORT override).
 func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	if cfg == nil {
 		return nil

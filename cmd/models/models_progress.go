@@ -4,10 +4,10 @@ package models
 
 import (
 	"fmt"
-	"os"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -164,7 +164,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 		benchmarkProgressTokensWidth,
 		"TOK/S",
 		benchmarkProgressRuntimeWidth,
-		"ROBOTICUS",
+		"KOPOS",
 		benchmarkProgressTotalWidth,
 		"TOTAL",
 		"RATIONALE",
@@ -220,7 +220,7 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		benchmarkProgressTokensWidth,
 		truncateBenchmarkField(latency.Tokens, benchmarkProgressTokensWidth),
 		benchmarkProgressRuntimeWidth,
-		latency.Roboticus,
+		latency.Kopos,
 		benchmarkProgressTotalWidth,
 		latency.Total,
 	)
@@ -400,10 +400,10 @@ func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
 }
 
 type promptLatencyColumns struct {
-	LLM       string
-	Tokens    string
-	Roboticus string
-	Total     string
+	LLM    string
+	Tokens string
+	Kopos  string
+	Total  string
 }
 
 func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
@@ -415,9 +415,9 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	if llmMs <= 0 && totalMs > 0 {
 		llmMs = totalMs
 	}
-	roboticusMs := totalMs - llmMs
-	if roboticusMs < 0 {
-		roboticusMs = 0
+	koposMs := totalMs - llmMs
+	if koposMs < 0 {
+		koposMs = 0
 	}
 	// Surface the measured effective throughput alongside the model-latency column, so an
 	// exercise run reports how FAST each model produces answers on this host (opt-in
@@ -429,10 +429,10 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	// most to report.
 	tokens := formatTokensPerSec(o.TokensPerSec)
 	return promptLatencyColumns{
-		LLM:       formatBenchmarkSeconds(llmMs),
-		Tokens:    tokens,
-		Roboticus: formatBenchmarkSeconds(roboticusMs),
-		Total:     formatBenchmarkSeconds(totalMs),
+		LLM:    formatBenchmarkSeconds(llmMs),
+		Tokens: tokens,
+		Kopos:  formatBenchmarkSeconds(koposMs),
+		Total:  formatBenchmarkSeconds(totalMs),
 	}
 }
 

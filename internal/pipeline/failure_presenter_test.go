@@ -288,8 +288,8 @@ func TestUserVisibleFailureMessage_NoModelConfiguredIncludesRecoveryPath(t *test
 	msg := UserVisibleFailureMessage(err)
 	for _, want := range []string{
 		"don't have a usable model configured",
-		"Roboticus Settings",
-		"`roboticus config set models.primary <provider/model>`",
+		"Kopos Settings",
+		"`kopos config set models.primary <provider/model>`",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("message = %q, want %q", msg, want)

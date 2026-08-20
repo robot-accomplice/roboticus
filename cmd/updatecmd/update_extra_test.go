@@ -156,7 +156,7 @@ func TestCompareVersions_Extended(t *testing.T) {
 
 func TestParseChecksumFile_EmptyLines(t *testing.T) {
 	dir := t.TempDir()
-	content := "\n\nabc123  roboticus-linux-amd64\n\n\ndef456  roboticus-darwin-arm64\n\n"
+	content := "\n\nabc123  kopos-linux-amd64\n\n\ndef456  kopos-darwin-arm64\n\n"
 	path := dir + "/SHA256SUMS.txt"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)

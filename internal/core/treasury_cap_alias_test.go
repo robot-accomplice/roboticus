@@ -8,7 +8,7 @@ import (
 
 // The caps an operator SETS must be the caps the daemon ENFORCES.
 //
-// `roboticus config init` writes exactly three treasury keys -- daily_cap, per_payment_cap,
+// `kopos config init` writes exactly three treasury keys -- daily_cap, per_payment_cap,
 // transfer_limit (cmd/configcmd/init_cmd.go). Only per_payment_cap was enforced. The x402
 // gate reads HourlyTransferLimit/DailyTransferLimit, and because the parser overlays the file
 // onto DefaultConfig(), the two keys the template never writes kept their defaults: $500/hour
@@ -23,7 +23,7 @@ import (
 // alias was declared; the mirroring was never implemented. Found by the v1.7.0 ABORT
 // premortem; previously recorded unremediated as G086.
 func TestTreasuryAliasCapsAreEnforced(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	// Exactly what `config init` writes, and nothing else.
 	content := "agent.id = \"t\"\nagent.name = \"t\"\n\n" +
 		"[treasury]\ndaily_cap = 5.0\nper_payment_cap = 1.0\ntransfer_limit = 1.0\n"
@@ -51,7 +51,7 @@ func TestTreasuryAliasCapsAreEnforced(t *testing.T) {
 // they disagree, the more restrictive wins: a spend cap is a ceiling, and resolving a
 // disagreement upward would let a stale alias raise a limit the operator lowered.
 func TestTreasuryAliasNeverLoosensACap(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	content := "agent.id = \"t\"\nagent.name = \"t\"\n\n[treasury]\n" +
 		"daily_cap = 900.0\ndaily_transfer_limit = 10.0\n" +
 		"transfer_limit = 900.0\nhourly_transfer_limit = 3.0\n"

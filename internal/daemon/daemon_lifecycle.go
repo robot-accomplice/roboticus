@@ -56,7 +56,7 @@ func (d *Daemon) Start(s service.Service) error {
 
 	bootReady(time.Since(d.startupStart))
 
-	// v1.0.6: write the PID file so `roboticus daemon stop` can find
+	// v1.0.6: write the PID file so `kopos daemon stop` can find
 	// us via SIGTERM without reaching for launchctl/systemctl. Failure
 	// to write is logged but does not block startup — the daemon can
 	// still serve requests, the operator just won't be able to use
@@ -76,7 +76,7 @@ func (d *Daemon) Start(s service.Service) error {
 		log.Warn().
 			Err(err).
 			Str("path", d.pidFilePath).
-			Msg("could not write pid file; `roboticus daemon stop` will fall back to OS service manager (which may not work for foreground/serve invocations)")
+			Msg("could not write pid file; `kopos daemon stop` will fall back to OS service manager (which may not work for foreground/serve invocations)")
 	} else {
 		log.Info().Str("path", d.pidFilePath).Int("pid", os.Getpid()).Msg("pid file written")
 	}
@@ -105,7 +105,7 @@ func (d *Daemon) Start(s service.Service) error {
 		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
 	}
 
-	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
+	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("kopos starting")
 	d.lifecycleMu.Lock()
 	d.wg.Add(1)
 	go func() {
@@ -122,7 +122,7 @@ func (d *Daemon) Stop(s service.Service) error {
 	// foreground operator who hit Ctrl-C sees we are shutting down instead of
 	// "^C" then silence while graceful drain runs (which only logs).
 	bootShutdown()
-	log.Info().Msg("roboticus stopping")
+	log.Info().Msg("kopos stopping")
 
 	// Mark shutdown BEFORE anything else so late wg.Add sites (the agency
 	// evaluation loop, restartable via WS control) refuse to register new
@@ -198,7 +198,7 @@ func (d *Daemon) Stop(s service.Service) error {
 
 	_ = d.store.Close()
 
-	// v1.0.6: remove PID file as the FINAL cleanup step so `roboticus
+	// v1.0.6: remove PID file as the FINAL cleanup step so `kopos
 	// daemon stop` (which polls liveness via the PID file) sees a
 	// clean state immediately after we exit. RemovePIDFile is
 	// idempotent — missing-file is not an error — so a kill -9 that

@@ -3,8 +3,6 @@ package daemon
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"kopos/internal/agent"
 	"kopos/internal/agent/skills"
 	agenttools "kopos/internal/agent/tools"
@@ -12,6 +10,8 @@ import (
 	"kopos/internal/pipeline"
 	"kopos/internal/session"
 	"kopos/testutil"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"

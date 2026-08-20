@@ -128,10 +128,10 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 		"piper_macos_aarch64.tar.gz",
 		"piper_windows_amd64.zip",
 		"en_US-lessac-low.onnx",
-		"roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
-		"roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
-		"roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
-		"roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
+		"kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
+		"kopos-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
+		"kopos-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
+		"kopos-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
@@ -142,7 +142,7 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 
 // TestReleaseWorkflowBundlesEmbedderRuntime pins the bundled embedder sidecar
 // artifact: the release must repackage llama.cpp's CPU llama-server per platform
-// into roboticus-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
+// into kopos-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
 // it. The llama.cpp build tag is pinned (a bump is a deliberate, tested change
 // because it can shift the bundled embedder's vector output).
 func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
@@ -163,7 +163,7 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
-		"roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
+		"kopos-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
 		"llama-server", // the embedding server binary the artifact must contain
 	}
 	for _, marker := range required {

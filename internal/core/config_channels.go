@@ -313,7 +313,7 @@ type VoiceRuntimeConfig struct {
 	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	// WhisperModelPath is whisper model file.
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
-	// WhisperSidecarEnable turns on the roboticus-managed whisper.cpp sidecar
+	// WhisperSidecarEnable turns on the kopos-managed whisper.cpp sidecar
 	// transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields
 	// below. This is a separate seam from WhisperPath/WhisperModelPath, which point at
 	// an operator-supplied binary and model instead. When on, the sidecar IS the

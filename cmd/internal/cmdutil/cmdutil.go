@@ -178,7 +178,7 @@ func EnsureParentDir(path string) error {
 }
 
 // Version mirrors the canonical runtime version. Release builds should stamp
-// roboticus/internal/version.Version; this symbol remains for compatibility
+// kopos/internal/version.Version; this symbol remains for compatibility
 // with older local build scripts and tests.
 var Version = buildversion.Version
 
@@ -196,29 +196,29 @@ func EffectiveConfigPath() string {
 	if cf := viper.GetString("config"); cf != "" {
 		return cf
 	}
-	if cf := os.Getenv("ROBOTICUS_CONFIG"); cf != "" {
+	if cf := os.Getenv("KOPOS_CONFIG"); cf != "" {
 		return cf
 	}
-	base := ".roboticus"
+	base := ".kopos"
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		base = filepath.Join(home, ".roboticus")
+		base = filepath.Join(home, ".kopos")
 	}
 	// A profile (installed via `apps install`) lives at its own config under
-	// <base>/profiles/<name>/roboticus.toml. Mirrors the --profile resolution in
+	// <base>/profiles/<name>/kopos.toml. Mirrors the --profile resolution in
 	// the root initConfig so derived paths (the hot-reload watcher, service-install
 	// args) match the config the daemon actually loads.
 	if p := profileFlag(); p != "" {
-		return filepath.Join(base, "profiles", p, "roboticus.toml")
+		return filepath.Join(base, "profiles", p, "kopos.toml")
 	}
-	return filepath.Join(base, "roboticus.toml")
+	return filepath.Join(base, "kopos.toml")
 }
 
-// profileFlag returns the selected profile name from --profile or ROBOTICUS_PROFILE.
+// profileFlag returns the selected profile name from --profile or KOPOS_PROFILE.
 func profileFlag() string {
 	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
 		return p
 	}
-	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
+	return strings.TrimSpace(os.Getenv("KOPOS_PROFILE"))
 }
 
 // EffectiveConfigPathAbs returns the config path absolutized against the
@@ -226,13 +226,13 @@ func profileFlag() string {
 // MUST be used when the resolved path will outlive the current shell
 // process — the canonical example is embedding `--config <path>` into
 // a service definition (systemd, launchd, Windows SCM). The service
-// manager's working directory when it later invokes roboticus is
+// manager's working directory when it later invokes kopos is
 // /, /var, or some other system-controlled location — a relative path
 // would resolve against that, NOT the operator's install-time CWD.
 //
 // v1.0.6 P2-H: audit flagged that daemon.Install embedded the raw
 // EffectiveConfigPath() into service args, so
-// `roboticus daemon install --config configs/prod.toml` would later
+// `kopos daemon install --config configs/prod.toml` would later
 // boot the service against whatever `configs/prod.toml` resolved to
 // from the service manager's working directory — typically nothing at
 // all. Absolutizing at install time freezes the intent.
@@ -269,7 +269,7 @@ func Context(cmd *cobra.Command) context.Context {
 
 // StdinIsInteractive reports whether stdin is a live terminal rather than a pipe or file.
 //
-// Interactive commands must not assume a human is present: `roboticus setup < answers.txt`, a CI
+// Interactive commands must not assume a human is present: `kopos setup < answers.txt`, a CI
 // step, or a provisioning script all reach the same RunE. A prompt in those contexts reads EOF and
 // silently takes the default, which is how a "confirm before overwriting" guard turns into no guard
 // at all. Callers that would prompt must instead refuse and name the explicit flag.

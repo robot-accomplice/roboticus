@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Adversarial regression soak (live tier): runs tier:"live" registry cases and
-their hand-authored variants against a CLONE of ~/.roboticus-dev on :18790,
+their hand-authored variants against a CLONE of ~/.kopos-dev on :18790,
 applying deterministic failure-signature checks. Reuses the behavior-soak
 managed-server + send_message. NEVER targets production (:18789).
 
@@ -24,7 +24,7 @@ REPO = SCRIPTS.parent
 # Safe rails + behavior-soak import-time globals (set BEFORE importing it).
 os.environ.setdefault("BASE_URL", "http://localhost:18790")
 os.environ.setdefault("SOAK_SERVER_MODE", "fresh")
-os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
+os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".kopos-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # The model route is NOT pinned here. It comes from the caller (the release suite exports
 # SOAK_LOCAL_MODEL for the whole run) or, standalone, from the isolated config itself.

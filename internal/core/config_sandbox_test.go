@@ -7,7 +7,7 @@ import (
 
 // TestSandboxConfigMapping pins the config -> security.SandboxConfig mapping.
 // The mapping is load-bearing for confinement correctness: the writable
-// workspace MUST be the roboticus data dir, otherwise a confined child cannot
+// workspace MUST be the kopos data dir, otherwise a confined child cannot
 // reach state.db, the agent workspace, or provisioned artifacts and the daemon
 // breaks under Landlock. allowed_paths and the limits must carry through
 // verbatim or the operator's policy is silently dropped.

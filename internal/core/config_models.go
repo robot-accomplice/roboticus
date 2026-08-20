@@ -338,7 +338,7 @@ type ProviderConfig struct {
 	//
 	// Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see
 	// core.LoadPricing and pricing.toml), because a rate on the provider block could not survive:
-	// a serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which
+	// a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which
 	// shadowed the shipped rates so completely that live instances priced ALL inference at zero
 	// and the daily spend ceiling could never fire. Keeping those keys here as a
 	// settable-but-unread surface would be worse than removing them: an operator would set a

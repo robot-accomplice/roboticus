@@ -58,7 +58,7 @@ func TestResolveCatalogEntryRejectsMetadataOnlyFallbacks(t *testing.T) {
 }
 
 func TestFetchPluginSourceResolvesGitHubStyleArchiveRoot(t *testing.T) {
-	archivePath := writePluginZip(t, "roboticus-plugins-main/plugins/codex-cli/manifest.toml")
+	archivePath := writePluginZip(t, "kopos-plugins-main/plugins/codex-cli/manifest.toml")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, archivePath)
 	}))

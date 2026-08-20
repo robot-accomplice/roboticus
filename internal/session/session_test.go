@@ -280,12 +280,12 @@ func TestSession_ExpectedArtifactPathsDefensiveCopy(t *testing.T) {
 
 func TestSession_ExpectedSourceURLsDefensiveCopy(t *testing.T) {
 	s := New("sess-expected-source-urls", "agent-1", "Duncan")
-	source := []string{"https://example.com", "https://example.com", "https://roboticus.ai", " "}
+	source := []string{"https://example.com", "https://example.com", "https://kopos.ai", " "}
 	s.SetExpectedSourceURLs(source)
 	source[0] = "https://mutated.invalid"
 
 	got := s.ExpectedSourceURLs()
-	if len(got) != 2 || got[0] != "https://example.com" || got[1] != "https://roboticus.ai" {
+	if len(got) != 2 || got[0] != "https://example.com" || got[1] != "https://kopos.ai" {
 		t.Fatalf("expected source URLs = %#v", got)
 	}
 	got[0] = "https://mutated.invalid"

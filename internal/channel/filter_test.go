@@ -3,11 +3,11 @@ package channel
 import "testing"
 
 func TestMentionFilter(t *testing.T) {
-	f := &MentionFilter{BotName: "Roboticus"}
-	if !f.ShouldProcess(&InboundMessage{Content: "hey @Roboticus help"}) {
+	f := &MentionFilter{BotName: "Kopos"}
+	if !f.ShouldProcess(&InboundMessage{Content: "hey @Kopos help"}) {
 		t.Error("should match mention")
 	}
-	if !f.ShouldProcess(&InboundMessage{Content: "roboticus please"}) {
+	if !f.ShouldProcess(&InboundMessage{Content: "kopos please"}) {
 		t.Error("should be case-insensitive")
 	}
 	if f.ShouldProcess(&InboundMessage{Content: "hello world"}) {
@@ -57,7 +57,7 @@ func TestFilterChain_AllMustPass(t *testing.T) {
 }
 
 func TestDefaultAddressabilityChain(t *testing.T) {
-	chain := DefaultAddressabilityChain("Roboticus")
+	chain := DefaultAddressabilityChain("Kopos")
 
 	// DM passes.
 	if !chain.ShouldProcess(&InboundMessage{Content: "hello"}) {
@@ -65,7 +65,7 @@ func TestDefaultAddressabilityChain(t *testing.T) {
 	}
 	// Group with mention passes.
 	msg := &InboundMessage{
-		Content:  "hey roboticus",
+		Content:  "hey kopos",
 		Metadata: map[string]any{"is_group": true},
 	}
 	if !chain.ShouldProcess(msg) {

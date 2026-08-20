@@ -37,7 +37,7 @@ func TestCircuitResetCmd_UsesDaemonControlWebSocket(t *testing.T) {
 	}
 }
 
-func TestCircuitCmds_DoNotUseRoboticusAPILoopback(t *testing.T) {
+func TestCircuitCmds_DoNotUseKoposAPILoopback(t *testing.T) {
 	raw, err := os.ReadFile("circuit.go")
 	if err != nil {
 		t.Fatalf("read circuit.go: %v", err)

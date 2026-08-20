@@ -8,7 +8,7 @@ import (
 )
 
 func TestConfigFromCoreEntry_AuthTokenPropagatesToHeadersAndEnv(t *testing.T) {
-	const envName = "ROBOTICUS_TEST_MCP_TOKEN"
+	const envName = "KOPOS_TEST_MCP_TOKEN"
 	t.Setenv(envName, "secret-token")
 
 	cfg := ConfigFromCoreEntry(core.MCPServerEntry{
@@ -57,7 +57,7 @@ func TestConfigsFromCoreEntries_ClonesInput(t *testing.T) {
 }
 
 func TestConfigFromCoreEntry_EmptyAuthTokenDoesNotInventHeaders(t *testing.T) {
-	const envName = "ROBOTICUS_TEST_MCP_EMPTY_TOKEN"
+	const envName = "KOPOS_TEST_MCP_EMPTY_TOKEN"
 	_ = os.Unsetenv(envName)
 
 	cfg := ConfigFromCoreEntry(core.MCPServerEntry{

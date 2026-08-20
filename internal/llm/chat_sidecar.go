@@ -12,7 +12,7 @@ import (
 )
 
 // The bundled CHAT sidecar extends the embedder sidecar from embeddings-only to
-// also serving generation: a roboticus-managed llama-server process serving the
+// also serving generation: a kopos-managed llama-server process serving the
 // pinned chat GGUF over a loopback OpenAI-compatible /v1/chat/completions API. It
 // is a local Provider like Ollama — the existing FormatOpenAI chat path already
 // speaks to it, so registering it needs only the provider description and the
@@ -220,10 +220,10 @@ func IsBundledChatRoute(routeSpec string) bool {
 // It is deterministic and trivially answerable, so a model actually serving
 // completions must echo the requested token; a process that is up but not truly
 // generating (wrong endpoint, embedding-only build, broken load) fails the gate.
-const sidecarGenerationProbe = "Reply with exactly the single word: roboticus"
+const sidecarGenerationProbe = "Reply with exactly the single word: kopos"
 
 // sidecarGenerationProbeToken is the token a correctly-serving model must emit.
-const sidecarGenerationProbeToken = "roboticus"
+const sidecarGenerationProbeToken = "kopos"
 
 // sidecarGenerationProbeMaxTokens bounds the probe completion. Large enough to
 // hold the trivial answer AND to let a hybrid "thinking" model emit some
@@ -285,7 +285,7 @@ const probeTokenMaxEdits = 2
 // contentEchoesProbeToken reports whether the probe response contains a word that is the probe
 // token or a near-miss of it.
 //
-// THE DEFECT THIS CLOSES: the check was an exact substring match, and "roboticus" is a neologism no
+// THE DEFECT THIS CLOSES: the check was an exact substring match, and "kopos" is a neologism no
 // tokenizer holds as one token. A 1.5B model answered "roboricus", one substituted character, and
 // the gate concluded the host had "never passed generation validation" and fell back, taking a
 // working model offline. Exact matching tests whether a model can SPELL an invented proper noun;

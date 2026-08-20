@@ -66,12 +66,12 @@ func ensureBenchmarkChatSidecar(ctx context.Context, cfg *core.Config) (stop fun
 		case !ok:
 			return noop, false, fmt.Errorf(
 				"a process is serving the chat sidecar port %d but will not say which model it has loaded; "+
-					"stop it (`roboticus daemon stop`) so this run can start a sidecar it can attribute", port)
+					"stop it (`kopos daemon stop`) so this run can start a sidecar it can attribute", port)
 		case !strings.EqualFold(strings.TrimSpace(served), want):
 			return noop, false, fmt.Errorf(
 				"the chat sidecar on port %d is serving %q, but this run is measuring %q; every row would be "+
 					"labelled with the model you asked for and answered by the one already loaded. "+
-					"Stop the daemon (`roboticus daemon stop`) or repin the host to the model you want to measure",
+					"Stop the daemon (`kopos daemon stop`) or repin the host to the model you want to measure",
 				port, served, want)
 		}
 		return noop, false, nil

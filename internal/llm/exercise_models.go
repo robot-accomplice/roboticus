@@ -1,5 +1,5 @@
 // exercise_models.go is the pipeline-mode exercise orchestrator — the
-// business logic behind `roboticus models exercise`. CLI commands and the
+// business logic behind `kopos models exercise`. CLI commands and the
 // `/api/models/exercise` route are thin connectors to this function so
 // baselines reflect the same runtime request path.
 //

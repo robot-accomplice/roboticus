@@ -46,7 +46,7 @@ const (
 )
 
 type MacOSSpeechConfig struct {
-	// ExecutablePath overrides discovery of the roboticus-speech helper. Empty means
+	// ExecutablePath overrides discovery of the kopos-speech helper. Empty means
 	// resolve it on PATH, mirroring how MacOSSayConfig resolves say.
 	ExecutablePath string
 	// Locale is the BCP-47 tag handed to the recognizer; empty means the default.
@@ -83,8 +83,8 @@ func NewMacOSSpeechTranscriber(cfg MacOSSpeechConfig) (*MacOSSpeechTranscriber, 
 
 // ResolveMacOSSpeechExecutable mirrors ResolveMacOSSayExecutable: an explicit path is
 // checked for existence, otherwise the helper is discovered. Discovery prefers the bundled
-// install location the upgrade writes to (<ConfigDir>/speech/bin/roboticus-speech) and falls
-// back to PATH, so a helper installed by `roboticus upgrade` is found without the operator
+// install location the upgrade writes to (<ConfigDir>/speech/bin/kopos-speech) and falls
+// back to PATH, so a helper installed by `kopos upgrade` is found without the operator
 // putting it on PATH, and an operator who did put it on PATH still works. A configured path
 // that does not exist is an actionable FailureUnavailable rather than a silent miss.
 func ResolveMacOSSpeechExecutable(configured string) (string, error) {
@@ -214,7 +214,7 @@ func macOSSpeechOnDeviceRefusal(res macOSSpeechResult) error {
 
 // macOSSpeechAttribution names what actually recognized the audio: Apple's on-device
 // recognizer for the recognized locale. It is the requirement-9 "output names engine
-// and model" rule told truthfully, so the model field never implies a Roboticus model.
+// and model" rule told truthfully, so the model field never implies a Kopos model.
 func macOSSpeechAttribution(res macOSSpeechResult, locale string) string {
 	recognizer := strings.TrimSpace(res.Recognizer)
 	if recognizer == "" {

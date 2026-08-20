@@ -21,8 +21,8 @@ import (
 // from Install). For Install itself, see ServiceInstallConfig.
 func ServiceConfig() *service.Config {
 	return &service.Config{
-		Name:        "roboticus",
-		DisplayName: "Roboticus Agent Runtime",
+		Name:        "kopos",
+		DisplayName: "Kopos Agent Runtime",
 		Description: "Autonomous AI agent runtime with multi-channel support.",
 	}
 }
@@ -50,7 +50,7 @@ func snapshotServiceConfig(cfg *service.Config) *serviceConfigSnapshot {
 
 // ServiceInstallConfig returns a service config that embeds the operator's
 // current invocation context — the exact config file path, any active
-// ROBOTICUS_* environment variables, and the operator's PATH at install
+// KOPOS_* environment variables, and the operator's PATH at install
 // time — so the installed service starts against the same agent runtime
 // the operator just validated at install time.
 //
@@ -58,7 +58,7 @@ func snapshotServiceConfig(cfg *service.Config) *serviceConfigSnapshot {
 // loaded cfg and registered the service with only Name/Display/Description
 // set. The service manager then started the binary with no arguments,
 // which on macOS/Linux/Windows resolves to the default config location —
-// NOT the --config the operator passed to `roboticus daemon install`. The
+// NOT the --config the operator passed to `kopos daemon install`. The
 // operator's install intent got silently dropped, so installed services
 // could pick up the wrong database, wrong agent identity, wrong workspace.
 //
@@ -68,7 +68,7 @@ func snapshotServiceConfig(cfg *service.Config) *serviceConfigSnapshot {
 // — but the install command always passes cmdutil.EffectiveConfigPath().
 //
 // Env: we snapshot three categories of environment at install time:
-//  1. All ROBOTICUS_* vars (feature flags, profile, config override).
+//  1. All KOPOS_* vars (feature flags, profile, config override).
 //  2. PATH — specifically called out because the v1.0.6 self-audit
 //     caught that systemd/launchd services inherit a minimal PATH
 //     (typically /usr/bin:/bin), NOT the operator's shell PATH. If the
@@ -112,9 +112,9 @@ func ServiceInstallConfig(_ *core.Config, configPath string) *service.Config {
 
 	envVars := map[string]string{}
 
-	// Category 1: ROBOTICUS_* overrides.
+	// Category 1: KOPOS_* overrides.
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "ROBOTICUS_") {
+		if !strings.HasPrefix(kv, "KOPOS_") {
 			continue
 		}
 		i := strings.IndexByte(kv, '=')
@@ -135,7 +135,7 @@ func ServiceInstallConfig(_ *core.Config, configPath string) *service.Config {
 	// RestartSec-corrected systemd unit. `service install` runs under sudo, where
 	// os.Getenv("HOME") is /root and no User= is set — applyServiceUserAndUnit
 	// resolves SUDO_USER so the unit runs as the invoking user against their
-	// ~/.roboticus instead of a root/empty-data split-brain.
+	// ~/.kopos instead of a root/empty-data split-brain.
 	applyServiceUserAndUnit(cfg, envVars)
 
 	if len(envVars) > 0 {
@@ -155,10 +155,10 @@ func ServiceInstallConfig(_ *core.Config, configPath string) *service.Config {
 // The pre-v1.0.6 path called daemon.New() (full 12-step boot) just to
 // hand the resulting *Daemon to service.New(). That had two ugly
 // consequences:
-//  1. Every `roboticus daemon stop` printed a 12-step startup
+//  1. Every `kopos daemon stop` printed a 12-step startup
 //     sequence to the user before issuing a stop, which is the
 //     opposite of operationally clear.
-//  2. Under sudo, the boot opened ~/.roboticus/state.db (and other
+//  2. Under sudo, the boot opened ~/.kopos/state.db (and other
 //     files) as root, leaving them root-owned and locking subsequent
 //     unprivileged invocations out.
 //
@@ -178,7 +178,7 @@ func (controlStub) Stop(s service.Service) error  { return nil }
 // no goroutines spawned. Used by Install / Uninstall / Control /
 // Status to issue OS-service commands without paying the full
 // daemon-boot cost (and without creating root-owned files in
-// ~/.roboticus when run under sudo).
+// ~/.kopos when run under sudo).
 //
 // Returns the service handle plus the *service.Config used to build
 // it so callers (specifically Control on macOS) can re-derive the
@@ -193,9 +193,9 @@ func NewServiceOnly(_ *core.Config) (service.Service, *service.Config, error) {
 	return svc, cfg, nil
 }
 
-// Install registers roboticus as an OS service with the invocation
-// context embedded (config path + ROBOTICUS_* env). The service manager
-// will start the binary as `roboticus serve --config <configPath>` with
+// Install registers kopos as an OS service with the invocation
+// context embedded (config path + KOPOS_* env). The service manager
+// will start the binary as `kopos serve --config <configPath>` with
 // the captured env so the installed runtime honors the operator's intent
 // instead of silently falling back to default config lookup.
 //
@@ -233,7 +233,7 @@ func validateServiceInstallInputs(configPath string) error {
 		}
 	}
 	if exe, err := os.Executable(); err == nil && isGoTestExecutable(exe) {
-		return fmt.Errorf("refusing to install Go test binary as roboticus service: %s", exe)
+		return fmt.Errorf("refusing to install Go test binary as kopos service: %s", exe)
 	}
 	return nil
 }
@@ -243,7 +243,7 @@ func isGoTestExecutable(path string) bool {
 	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
 }
 
-// Uninstall removes roboticus from the OS service manager.
+// Uninstall removes kopos from the OS service manager.
 func Uninstall(cfg *core.Config) error {
 	if runtime.GOOS == "darwin" {
 		return uninstallMacOSUserLaunchAgent(ServiceConfig().Name)
@@ -260,20 +260,20 @@ func Uninstall(cfg *core.Config) error {
 // Resolution order:
 //
 //  1. PID file path (DaemonConfig.PIDFile or default
-//     ~/.roboticus/roboticus.pid). If the file exists and points at
+//     ~/.kopos/kopos.pid). If the file exists and points at
 //     a live process, the action is satisfied via Unix signals — no
 //     sudo needed, no launchctl involved. This is the path that
-//     handles `roboticus serve` foreground invocations and
+//     handles `kopos serve` foreground invocations and
 //     user-mode daemons.
 //
 //  2. Fall back to the OS service manager (launchctl on macOS,
 //     systemctl on Linux, SCM on Windows). This is the path for
 //     installed system services where the daemon was bootstrapped
-//     by the OS, not by `roboticus serve`.
+//     by the OS, not by `kopos serve`.
 //
 // Idempotent semantics:
 //   - "stop" on an already-stopped daemon → returns nil with a
-//     friendly "not running" log. Operators running `roboticus
+//     friendly "not running" log. Operators running `kopos
 //     daemon stop` to verify clean state get exit code 0, not an
 //     error.
 //   - "start" on an already-running daemon → returns nil with a
@@ -292,7 +292,7 @@ func Control(cfg *core.Config, action string) error {
 	default:
 		// Unknown verbs go to the OS service manager unchanged so
 		// kardianos-supported actions (e.g. "pause" on Windows) keep
-		// working without a Roboticus-side switch entry.
+		// working without a Kopos-side switch entry.
 		svc, _, err := NewServiceOnly(cfg)
 		if err != nil {
 			return err
@@ -302,7 +302,7 @@ func Control(cfg *core.Config, action string) error {
 }
 
 // Status returns the current service status. Resolves the same way as
-// Control: PID file first (covers foreground `roboticus serve` and
+// Control: PID file first (covers foreground `kopos serve` and
 // user-mode daemons), OS service manager as fallback (covers system-
 // installed services).
 func Status(cfg *core.Config) (string, error) {

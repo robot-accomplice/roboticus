@@ -21,7 +21,7 @@ func FormatDeniedToolResult(toolName string, decision DecisionResult, auth core.
 	if rule == "" {
 		rule = "unknown"
 	}
-	fmt.Fprintf(&b, "Invoked policy: Roboticus tool policy engine (`internal/agent/policy.Engine`), rule %q", rule)
+	fmt.Fprintf(&b, "Invoked policy: Kopos tool policy engine (`internal/agent/policy.Engine`), rule %q", rule)
 	if p := toolPolicyRulePriority(rule); p > 0 {
 		fmt.Fprintf(&b, ", evaluation priority %d (first denying rule wins)", p)
 	}
@@ -34,7 +34,7 @@ func FormatDeniedToolResult(toolName string, decision DecisionResult, auth core.
 // FormatBlockedToolResult is the tool-result string when a tool is listed under
 // agent.approvals.blocked_tools (classification runs before the policy engine).
 func FormatBlockedToolResult(toolName string) string {
-	return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer: `agent.approvals.blocked_tools` in roboticus.toml (tool explicitly blocked from execution). Operators remove %q from that list (or update config via the admin API) to allow it.", toolName, toolName)
+	return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer: `agent.approvals.blocked_tools` in kopos.toml (tool explicitly blocked from execution). Operators remove %q from that list (or update config via the admin API) to allow it.", toolName, toolName)
 }
 
 func toolPolicyRulePriority(rule string) int {
@@ -65,7 +65,7 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	case "command_safety":
 		return "This tool is classified as forbidden for callers below operator authority. If that is intentional, use an operator or API-key session with operator-level trust, or remove the tool from the exposed roster for this channel."
 	case "path_protection":
-		return "Arguments touched a protected path pattern, traversal, or an absolute path outside the configured allowlist (when workspace-only mode is on). Operators can adjust `security.allowed_paths` / `security.filesystem` in roboticus.toml, or change the tool arguments to stay within allowed paths."
+		return "Arguments touched a protected path pattern, traversal, or an absolute path outside the configured allowlist (when workspace-only mode is on). Operators can adjust `security.allowed_paths` / `security.filesystem` in kopos.toml, or change the tool arguments to stay within allowed paths."
 	case "rate_limit":
 		return "This tool hit the configured per-minute rate limit. Wait briefly and retry, or raise the limit in policy engine config if appropriate."
 	case "financial":
@@ -75,7 +75,7 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	case "config_protection":
 		return "The call attempted to touch protected configuration. Use supported config APIs or adjust operator-only workflows."
 	default:
-		return fmt.Sprintf("Rule %q blocked this call. Check Roboticus policy configuration and logs for details.", decision.Rule)
+		return fmt.Sprintf("Rule %q blocked this call. Check Kopos policy configuration and logs for details.", decision.Rule)
 	}
 }
 
@@ -84,21 +84,21 @@ func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLeve
 	threatCapped := claim != nil && claim.ThreatDowngraded && auth == core.AuthorityExternal
 
 	var para []string
-	para = append(para, fmt.Sprintf("Trust level for this session is %q (tool: %q). This is a local Roboticus gate, not a claim that the remote website or URL is unreachable or blocked.", auth.String(), toolName))
+	para = append(para, fmt.Sprintf("Trust level for this session is %q (tool: %q). This is a local Kopos gate, not a claim that the remote website or URL is unreachable or blocked.", auth.String(), toolName))
 
 	switch {
 	case strings.Contains(reason, "caution tools require"):
 		if apiLike {
 			para = append(para, "HTTP API sessions normally authenticate at a higher tier; if you still see this, check server logs for a threat/injection flag that capped authority to external.")
 		} else {
-			para = append(para, "For chats coming through a channel adapter, raise trust by allowlisting the chat, guild, or sender for that platform under `channels.*` (for example allowed_chat_ids / allowed_guild_ids / allowed_numbers), and/or add the sender or chat id to `security.trusted_sender_ids`. The authority granted by allowlist vs trusted entries is controlled by `security.allowlist_authority` and `security.trusted_authority` in roboticus.toml.")
+			para = append(para, "For chats coming through a channel adapter, raise trust by allowlisting the chat, guild, or sender for that platform under `channels.*` (for example allowed_chat_ids / allowed_guild_ids / allowed_numbers), and/or add the sender or chat id to `security.trusted_sender_ids`. The authority granted by allowlist vs trusted entries is controlled by `security.allowlist_authority` and `security.trusted_authority` in kopos.toml.")
 		}
 	case strings.Contains(reason, "dangerous tools require"):
 		para = append(para, "Dangerous tools need at least self-generated authority (e.g. scheduled or system-originated tasks) or higher. Channel guests cannot invoke them; use a trusted operator path or API session configured for that tier.")
 	case strings.Contains(reason, "forbidden tools require"):
 		para = append(para, "Forbidden tools are limited to operator-level sessions. Use an operator-facing or API-key session with operator authority, or stop exposing this tool to lower-trust callers.")
 	default:
-		para = append(para, "Compare the session trust tier to the tool's risk class in the Roboticus docs or tool registry.")
+		para = append(para, "Compare the session trust tier to the tool's risk class in the Kopos docs or tool registry.")
 	}
 
 	if threatCapped {

@@ -3,9 +3,9 @@ package llm
 import (
 	"context"
 	"fmt"
+	"kopos/internal/vecmath"
 	"math"
 	"net/http"
-	"kopos/internal/vecmath"
 	"strings"
 	"sync/atomic"
 	"time"

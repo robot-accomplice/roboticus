@@ -5,9 +5,9 @@ package models
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"path/filepath"
 	"testing"
 )
 

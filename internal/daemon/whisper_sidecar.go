@@ -93,7 +93,7 @@ func (d *Daemon) startWhisperSidecar(ctx context.Context) {
 	// and the mechanic all report nothing, since every one of them returns early on
 	// voice.enabled = false.
 	if !d.cfg.Voice.Enabled {
-		log.Warn().Msg("whisper sidecar is enabled but [voice].enabled is false; the sidecar stays down (run `roboticus config validate`)")
+		log.Warn().Msg("whisper sidecar is enabled but [voice].enabled is false; the sidecar stays down (run `kopos config validate`)")
 		d.setWhisperSidecarStatus(whisperSidecarStateUnprovisioned)
 		return
 	}
@@ -102,7 +102,7 @@ func (d *Daemon) startWhisperSidecar(ctx context.Context) {
 		// Config validation rejects enable=true with an incomplete spec, so reaching here
 		// means a hand-edited or partially-migrated config got past it. Provisioning from
 		// a half-pinned spec would defeat the SHA256 control, so refuse.
-		log.Warn().Msg("whisper sidecar is enabled but its pinned spec is incomplete; the sidecar stays down (run `roboticus config validate`)")
+		log.Warn().Msg("whisper sidecar is enabled but its pinned spec is incomplete; the sidecar stays down (run `kopos config validate`)")
 		d.setWhisperSidecarStatus(whisperSidecarStateUnprovisioned)
 		return
 	}

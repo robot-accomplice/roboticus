@@ -388,8 +388,8 @@ func buildIdentify(token string, intents int) json.RawMessage {
 			"intents": intents,
 			"properties": map[string]string{
 				"os":      "linux",
-				"browser": "roboticus",
-				"device":  "roboticus",
+				"browser": "kopos",
+				"device":  "kopos",
 			},
 		},
 	}

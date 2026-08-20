@@ -1,4 +1,4 @@
-# Roboticus Configuration Reference
+# Kopos Configuration Reference
 
 GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` (`just gen-config-doc`). Do not edit by hand (edit the field doc-comments and regenerate). Enumeration is structural: every `core.Config` field appears here, including the element types of map, slice, and pointer-of-struct fields. (Once this doc is cut over to generated output, a byte-diff drift test fails the build on any un-regenerated change.)
 
@@ -10,8 +10,8 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `name` | string | `"roboticus"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:119` |
-| `id` | string | `"roboticus-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:121` |
+| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:119` |
+| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:121` |
 | `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:123` |
 | `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:127` |
 | `tool_result_context_bytes` | int | `0` | n/a | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent that does not know content was withheld cannot ask for it and re-runs the tool instead. 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely. | `config_types.go:133` |
@@ -54,7 +54,7 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/roboticus.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:215` |
+| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:215` |
 
 ## `[models]`: ModelsConfig (`config_models.go:4`)
 
@@ -138,7 +138,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:322` |
 | `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:324` |
 | `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:330` |
-| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:346` |
+| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:346` |
 | `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:348` |
 | `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:350` |
 | `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:352` |
@@ -169,7 +169,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_types.go:248` |
 | `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_types.go:250` |
 | `embedding_model` | string | `unset` | n/a | Embedding model. | `config_types.go:252` |
-| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the roboticus-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_types.go:259` |
+| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_types.go:259` |
 | `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_types.go:267` |
 | `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_types.go:268` |
 | `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_types.go:270` |
@@ -328,7 +328,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `allow` | []string | `[]` | n/a | Plugin allowlist. | `config_types.go:361` |
 | `deny` | []string | `[]` | n/a | Plugin denylist. | `config_types.go:363` |
 | `strict_permissions` | bool | `true` | n/a | Enforces strict plugin permissions. | `config_types.go:365` |
-| `catalog_url` | string | `"https://roboticus.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:367` |
+| `catalog_url` | string | `"https://kopos.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:367` |
 
 ## `[apps]`: AppsConfig (`config_types.go:373`)
 
@@ -457,7 +457,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `catalog_url` | string | `"https://roboticus.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:640` |
+| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:640` |
 
 ## `[dkim]`: DKIMConfig (`config_subsystems.go:644`)
 
@@ -576,7 +576,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 |---|---|---|---|---|---|
 | `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:349` |
 | `check_interval_hours` | int | `24` | n/a | How often an update check runs (with enabled). | `config_subsystems.go:351` |
-| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://roboticus.ai/registry"] | `config_subsystems.go:352` |
+| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:352` |
 
 ## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:304`)
 
@@ -654,7 +654,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:311` |
 | `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:313` |
 | `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:315` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the roboticus-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:325` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:325` |
 | `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:328` |
 | `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:332` |
 | `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:335` |

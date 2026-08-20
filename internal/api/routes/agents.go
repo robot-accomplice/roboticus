@@ -70,7 +70,7 @@ func StopAgent(store *db.Store) http.HandlerFunc {
 func A2AHello() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		card := map[string]any{
-			"name":        "roboticus",
+			"name":        "kopos",
 			"description": "Autonomous AI agent runtime",
 			"version":     "0.1.0",
 			"protocol":    "a2a/1.0",

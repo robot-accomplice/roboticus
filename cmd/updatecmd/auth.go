@@ -68,8 +68,8 @@ var authLoginCmd = &cobra.Command{
               for authorization and stores the resulting tokens.
 
 Examples:
-  roboticus auth login openai          # API key prompt
-  roboticus auth login anthropic --oauth  # OAuth PKCE flow`,
+  kopos auth login openai          # API key prompt
+  kopos auth login anthropic --oauth  # OAuth PKCE flow`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]

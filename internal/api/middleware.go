@@ -3,10 +3,10 @@ package api
 import (
 	"crypto/subtle"
 	"fmt"
+	"kopos/internal/api/routes"
 	"net"
 	"net/http"
 	"net/url"
-	"kopos/internal/api/routes"
 	"strings"
 	"time"
 
@@ -171,7 +171,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://roboticus.ai; connect-src 'self' ws: wss: https://roboticus.ai; frame-ancestors 'none'")
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://kopos.ai; connect-src 'self' ws: wss: https://kopos.ai; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

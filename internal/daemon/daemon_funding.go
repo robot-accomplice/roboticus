@@ -98,8 +98,8 @@ func fundingOperatorText(provider string, paused bool) string {
 	if paused {
 		return fmt.Sprintf(
 			"⚠️ %s is out of credits and has been paused. Your requests are still being handled by other models. "+
-				"Top up your %s account and roboticus will automatically retry it within about an hour, "+
-				"or run `roboticus circuit reset %s` to restore it immediately. "+
+				"Top up your %s account and kopos will automatically retry it within about an hour, "+
+				"or run `kopos circuit reset %s` to restore it immediately. "+
 				"This is a one-time alert. You will only hear about %s again when it is back.",
 			provider, provider, provider, provider)
 	}

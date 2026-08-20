@@ -5,9 +5,9 @@ package models
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"os"
 	"slices"
 	"strings"
 )

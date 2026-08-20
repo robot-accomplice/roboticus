@@ -161,7 +161,7 @@ func (d capabilityDomain) checkOAuthGrants(report *DomainReport, a *CapabilityAn
 			a.MissingGrants = append(a.MissingGrants, srv.Name)
 			report.Proposed = append(report.Proposed, Action{
 				Summary: fmt.Sprintf("MCP server %q is enabled with oauth=true but has no stored grant, so every one of its tools fails at call time", srv.Name),
-				Remediation: fmt.Sprintf("run `roboticus mcp authorize %s` to complete the OAuth flow, or set oauth=false if the server does not need it",
+				Remediation: fmt.Sprintf("run `kopos mcp authorize %s` to complete the OAuth flow, or set oauth=false if the server does not need it",
 					srv.Name),
 			})
 			continue
@@ -172,7 +172,7 @@ func (d capabilityDomain) checkOAuthGrants(report *DomainReport, a *CapabilityAn
 			// is more actionable than silently treating it as absent.
 			report.Proposed = append(report.Proposed, Action{
 				Summary:     fmt.Sprintf("MCP server %q has a stored OAuth grant that does not parse: %v", srv.Name, err),
-				Remediation: fmt.Sprintf("re-authorize with `roboticus mcp authorize %s`", srv.Name),
+				Remediation: fmt.Sprintf("re-authorize with `kopos mcp authorize %s`", srv.Name),
 			})
 			continue
 		}
@@ -181,7 +181,7 @@ func (d capabilityDomain) checkOAuthGrants(report *DomainReport, a *CapabilityAn
 			report.Proposed = append(report.Proposed, Action{
 				Summary: fmt.Sprintf("MCP server %q has an EXPIRED OAuth grant (expired %s); its tools are registered but every call will fail auth",
 					srv.Name, tok.ExpiresAt.UTC().Format("2006-01-02 15:04Z")),
-				Remediation: fmt.Sprintf("re-authorize with `roboticus mcp authorize %s`; a refresh token, if the server issued one, is used automatically on the next connect",
+				Remediation: fmt.Sprintf("re-authorize with `kopos mcp authorize %s`; a refresh token, if the server issued one, is used automatically on the next connect",
 					srv.Name),
 			})
 		}
@@ -225,7 +225,7 @@ func (d capabilityDomain) checkInertMCPServers(ctx context.Context, report *Doma
 		report.Proposed = append(report.Proposed, Action{
 			Summary: fmt.Sprintf("MCP server %q is enabled but not one of its tools has ever been called across %d recorded turns",
 				srv.Name, a.InstanceTurns),
-			Remediation: fmt.Sprintf("check the server is reachable (`roboticus mcp status`); if it is intentionally idle, disable it so the tool surface reflects reality. Evidence: zero tool_calls rows with tool_name LIKE '%s%%'.",
+			Remediation: fmt.Sprintf("check the server is reachable (`kopos mcp status`); if it is intentionally idle, disable it so the tool surface reflects reality. Evidence: zero tool_calls rows with tool_name LIKE '%s%%'.",
 				prefix),
 		})
 	}
@@ -276,7 +276,7 @@ func (d capabilityDomain) checkOrphanedAdmissions(ctx context.Context, report *D
 			// granted it.
 			Summary: fmt.Sprintf("%d live /admit grant(s) exist for channel %q, which is not configured or not enabled: re-enabling that channel would silently restore access",
 				o.count, o.channel),
-			Remediation: fmt.Sprintf("review with `roboticus admit list %s` and revoke what should not survive, or re-enable the channel deliberately", o.channel),
+			Remediation: fmt.Sprintf("review with `kopos admit list %s` and revoke what should not survive, or re-enable the channel deliberately", o.channel),
 		})
 	}
 }

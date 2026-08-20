@@ -271,7 +271,7 @@ func writeDefaultConfigForServiceTest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal default config: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(ConfigDir(), "roboticus.toml"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ConfigDir(), "kopos.toml"), data, 0o644); err != nil {
 		t.Fatalf("write default config: %v", err)
 	}
 }

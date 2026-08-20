@@ -24,7 +24,7 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 	Long: "Resolves the configured embedding provider (local-first) and probes its reachability. " +
 		"Exits 0 only when a real semantic embedder answers; otherwise exits non-zero with the reason, " +
 		"so a release is not cut with behavioral correction silently degraded to the n-gram floor. " +
-		"Run on a host with the local embedder provisioned (`roboticus models provision-embedder`); " +
+		"Run on a host with the local embedder provisioned (`kopos models provision-embedder`); " +
 		"CI does not run this gate because it has no local Ollama.",
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -57,6 +57,6 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 		if detail == "" {
 			detail = "no embedding provider configured"
 		}
-		return fmt.Errorf("release gate FAIL: no working semantic embedder (%s); run `roboticus models provision-embedder`", detail)
+		return fmt.Errorf("release gate FAIL: no working semantic embedder (%s); run `kopos models provision-embedder`", detail)
 	},
 }

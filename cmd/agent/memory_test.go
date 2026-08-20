@@ -1,10 +1,10 @@
 package agent
 
 import (
-	"net/http"
-	"path/filepath"
 	"kopos/cmd/internal/testhelp"
 	"kopos/internal/db"
+	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/spf13/viper"

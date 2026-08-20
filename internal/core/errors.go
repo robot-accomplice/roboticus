@@ -103,7 +103,7 @@ func HTTPStatusForError(err error) int {
 		"invalid request",
 		"returned 400",
 		"returned 422") {
-		return 502 // Bad Gateway: provider rejected Roboticus' request contract.
+		return 502 // Bad Gateway: provider rejected Kopos' request contract.
 	}
 	if errors.Is(err, ErrLLM) && containsAny(lowerErr,
 		"circuit breaker open",

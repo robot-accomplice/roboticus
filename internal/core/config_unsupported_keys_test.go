@@ -10,7 +10,7 @@ import (
 //
 // THE DEFECT THIS CLOSES (#324): toml.Unmarshal drops keys that match no struct field without a
 // word. So a typo, a key removed in an earlier version, or one renamed under a new name sits in the
-// operator's roboticus.toml looking configured and does nothing. That is the same class as #385 -- a
+// operator's kopos.toml looking configured and does nothing. That is the same class as #385 -- a
 // fully populated [browser] section with no `enabled` key registered ZERO browser tools and nothing
 // said so -- and it is worse here, because with #385 the section at least existed.
 //

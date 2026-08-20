@@ -63,7 +63,7 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
 	// NAME the instance. An empty Config leaves Database.Path unset, core.InstanceDir
-	// then falls back to the operator's live ~/.roboticus, and this test confirms
+	// then falls back to the operator's live ~/.kopos, and this test confirms
 	// every prompt, so the disk domain reclaimed real production model weights.
 	// The store below is already isolated; the INSTANCE has to be isolated too.
 	cfg := &core.Config{}

@@ -105,7 +105,7 @@ func TestSetupConfig_LocalChatHostEnabledRoundTrips(t *testing.T) {
 	// A representative selection (what SelectChatModel returns for a 16GB machine).
 	choice := llm.SelectChatModel(16 * llm.GiB).GGUF
 	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(&choice)
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSetupConfig_LocalChatHostDeclined(t *testing.T) {
 	if strings.Contains(content, "local_chat_host") {
 		t.Errorf("declined suggestion must not write a local_chat_host block:\n%s", content)
 	}
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

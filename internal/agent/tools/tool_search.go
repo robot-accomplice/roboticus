@@ -20,7 +20,7 @@
 // MCP tools receive a small latency penalty so local tools win ties
 // (matches Rust: remote calls add round-trip cost).
 //
-// Config surface (roboticus.toml — Go-native; see core.ToolSearchConfig):
+// Config surface (kopos.toml — Go-native; see core.ToolSearchConfig):
 //
 //   [tool_search]
 //   top_k = 15
@@ -59,7 +59,7 @@ import (
 type ToolSource int
 
 const (
-	// ToolSourceBuiltIn is a locally-implemented tool (roboticus
+	// ToolSourceBuiltIn is a locally-implemented tool (kopos
 	// process, no IPC, no remote call).
 	ToolSourceBuiltIn ToolSource = iota
 	// ToolSourcePlugin is a tool loaded from a script/plugin
@@ -139,7 +139,7 @@ type ToolCatalogEntry struct {
 }
 
 // DefaultToolSearchConfig returns the Go defaults for tool search.
-// Operators override via [tool_search] in roboticus.toml (see
+// Operators override via [tool_search] in kopos.toml (see
 // core.ToolSearchConfig). Ranking knobs match Rust's
 // `SearchConfig::default` values; AlwaysInclude is a Go-native
 // functional analogue of Rust's runtime

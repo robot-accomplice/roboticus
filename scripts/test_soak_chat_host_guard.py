@@ -40,7 +40,7 @@ def check(name, cond):
 
 
 def write_config(primary: str, gguf: str) -> pathlib.Path:
-    p = pathlib.Path(tempfile.mkdtemp()) / "roboticus.toml"
+    p = pathlib.Path(tempfile.mkdtemp()) / "kopos.toml"
     p.write_text(
         f"[models]\nprimary = '{primary}'\nfallbacks = []\n\n"
         f"[models.local_chat_host.gguf]\nfile = '{gguf}'\n",

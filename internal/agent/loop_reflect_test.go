@@ -134,7 +134,7 @@ func TestLoop_RetriesDraftTheJudgeRejectsAsAnswer(t *testing.T) {
 func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
 	session := NewSession("sess-artifact-blocker-synth", "agent-1", "TestBot")
-	session.AddUserMessage("write the dossier to /private/roboticus-soak-denied-vault")
+	session.AddUserMessage("write the dossier to /private/kopos-soak-denied-vault")
 	session.AddToolResult("call-1", "obsidian_write", "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list", true)
 
 	got := loop.synthesizeFromToolResults(session)

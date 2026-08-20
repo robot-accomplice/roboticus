@@ -17,7 +17,7 @@ import (
 // reloader applies agent.log_level alone, so section granularity would let it claim "agent" and
 // silently cover agent.workspace beside it. Leaf paths make an ownership claim checkable.
 //
-// Paths use the toml tag (the name the operator actually types in roboticus.toml), so a
+// Paths use the toml tag (the name the operator actually types in kopos.toml), so a
 // restart-required path can be pasted straight back into the config file.
 func changedLeafPaths(old, new *Config) []string {
 	if old == nil || new == nil {
@@ -67,7 +67,7 @@ func diffStructLeaves(o, n reflect.Value, prefix string) []string {
 	return out
 }
 
-// tomlFieldName resolves the name an operator writes in roboticus.toml, falling back to the
+// tomlFieldName resolves the name an operator writes in kopos.toml, falling back to the
 // lowercased Go field name when a struct predates the tag convention.
 func tomlFieldName(f reflect.StructField) string {
 	tag := f.Tag.Get("toml")

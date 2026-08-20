@@ -17,7 +17,7 @@ import (
 // deleting the wiring fails here even though the core unit tests stay green.
 func TestConfigDomain_ProposesUnsupportedKeysWithoutWriting(t *testing.T) {
 	const original = "[agent]\nname = \"duncan\"\nnmae = \"typo\"\n"
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte(original), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestConfigDomain_ProposesUnsupportedKeysWithoutWriting(t *testing.T) {
 
 // The confirmed apply comments the key and reports having done so.
 func TestConfigDomain_ConfirmedApplyCommentsTheKey(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"duncan\"\nnmae = \"typo\"\n"), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}

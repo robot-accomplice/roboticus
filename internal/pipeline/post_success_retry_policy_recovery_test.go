@@ -139,8 +139,8 @@ func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEv
 
 func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/operator/code/roboticus/docs/testing"},
+		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/operator/code/kopos/docs/testing"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
 		},
@@ -150,7 +150,7 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 	if !ok {
 		t.Fatal("expected inspection listing projection")
 	}
-	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/operator/code/roboticus/docs/testing"} {
+	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/operator/code/kopos/docs/testing"} {
 		if !strings.Contains(projected, want) {
 			t.Fatalf("projected outcome %q missing %q", projected, want)
 		}
@@ -480,7 +480,7 @@ func TestRecoveredOutcomeForVerifierFailure_PreservesModelSynthesisOverEmptyReca
 		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
 		ToolResults: []ToolResultEntry{{
 			ToolName: "recall_memory",
-			Output:   `recall_empty: no stored memory matched "continuity-under-interruption blocked write roboticus-soak-artifact-truth" (internal lookup only).`,
+			Output:   `recall_empty: no stored memory matched "continuity-under-interruption blocked write kopos-soak-artifact-truth" (internal lookup only).`,
 		}},
 	}
 	result := VerificationResult{

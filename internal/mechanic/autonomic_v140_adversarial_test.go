@@ -79,7 +79,7 @@ func TestAdversarial_ProposeOnlyACT_NeverWritesWithoutConfirmation(t *testing.T)
 			cfg := core.DefaultConfig()
 			cfg.Models.LocalChatHost.CtxSize = 16384
 			cfg.ToolSearch.TopK = 40
-			path := filepath.Join(t.TempDir(), "roboticus.toml")
+			path := filepath.Join(t.TempDir(), "kopos.toml")
 			if err := os.WriteFile(path, []byte(baseTOML), 0o600); err != nil {
 				t.Fatalf("write config: %v", err)
 			}
@@ -123,7 +123,7 @@ func TestAdversarial_ProposeOnlyACT_WritesOnlyWhenConfirmed(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Models.LocalChatHost.CtxSize = 16384
 	cfg.ToolSearch.TopK = 40
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	toml := "[models]\nprimary = \"bundled-llama.cpp/qwen\"\n\n[models.local_chat_host]\nenable = true\nctx_size = 16384\n\n[tool_search]\ntop_k = 40\n"
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)

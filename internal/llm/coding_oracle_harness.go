@@ -175,7 +175,7 @@ type artifactRunOutput struct {
 // it under the sandboxed command env. The driver isolates the model's function
 // behind base64 so arbitrary bytes (newlines, unicode) round-trip safely.
 func runArtifactOverInputs(fnName, fnSource string, inputs []string) artifactRunOutput {
-	dir, err := os.MkdirTemp("", "roboticus-coding-bench-*")
+	dir, err := os.MkdirTemp("", "kopos-coding-bench-*")
 	if err != nil {
 		return artifactRunOutput{}
 	}
@@ -358,7 +358,7 @@ func extractNamedGoStringFunction(src, name string) (string, bool) {
 // gofmtClean reports whether `gofmt -l` lists the artifact (a listed file is
 // NOT gofmt-clean). Decided by the gofmt tool, not a heuristic.
 func gofmtClean(src string) bool {
-	dir, err := os.MkdirTemp("", "roboticus-gofmt-*")
+	dir, err := os.MkdirTemp("", "kopos-gofmt-*")
 	if err != nil {
 		return false
 	}

@@ -101,7 +101,7 @@ func PostMessage(p pipeline.Runner, agentName ...string) http.HandlerFunc {
 			req.AgentID = "default"
 		}
 
-		name := "Roboticus"
+		name := "Kopos"
 		if len(agentName) > 0 && agentName[0] != "" {
 			name = agentName[0]
 		}

@@ -9,7 +9,7 @@ import (
 // unsupportedKeyMarker is appended to a commented-out line so the operator can tell WHY it was
 // commented and find every one of them with a single grep. Without it a commented key is
 // indistinguishable from one the operator disabled themselves.
-const unsupportedKeyMarker = "# [roboticus] commented out: this version has no such setting"
+const unsupportedKeyMarker = "# [kopos] commented out: this version has no such setting"
 
 // CommentOutUnsupportedKeys comments out the keys in a config file that the runtime cannot read.
 //

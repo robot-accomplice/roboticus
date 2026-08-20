@@ -83,7 +83,7 @@ func LoadConfigFromFile(path string) (Config, error) {
 // OpenAI-compat providers), and a reload that skips the merges would silently
 // strip them, regressing behavior the boot config had.
 //
-// Boot-time viper env/flag overlays (ROBOTICUS_*) are intentionally not
+// Boot-time viper env/flag overlays (KOPOS_*) are intentionally not
 // reproduced here: they are process-start inputs, and the file is the
 // canonical live source once the daemon is running.
 //

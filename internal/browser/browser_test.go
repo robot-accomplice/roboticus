@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const carbonylHelperEnv = "ROBOTICUS_CARBONYL_HELPER_PROCESS"
+const carbonylHelperEnv = "KOPOS_CARBONYL_HELPER_PROCESS"
 
 func TestCarbonylHelperProcess(t *testing.T) {
 	if os.Getenv(carbonylHelperEnv) != "1" {
@@ -140,10 +140,10 @@ func TestBrowser_CarbonylExecutableBackendReadsRenderedPage(t *testing.T) {
 }
 
 func TestBrowser_CarbonylInstalledExecutableProof(t *testing.T) {
-	if os.Getenv("ROBOTICUS_CARBONYL_EXECUTABLE_PROOF") != "1" {
-		t.Skip("set ROBOTICUS_CARBONYL_EXECUTABLE_PROOF=1 to run against an installed carbonyl executable")
+	if os.Getenv("KOPOS_CARBONYL_EXECUTABLE_PROOF") != "1" {
+		t.Skip("set KOPOS_CARBONYL_EXECUTABLE_PROOF=1 to run against an installed carbonyl executable")
 	}
-	path := os.Getenv("ROBOTICUS_CARBONYL_PATH")
+	path := os.Getenv("KOPOS_CARBONYL_PATH")
 	if path == "" {
 		path = "carbonyl"
 	}

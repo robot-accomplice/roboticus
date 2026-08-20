@@ -41,7 +41,7 @@ func TestBuildSchema_MarksEmbeddingFieldsCritical(t *testing.T) {
 // The top human authority was renamed Creator -> Operator. The schema now OFFERS
 // only the settable set: it must offer the canonical "Operator" and must NOT offer
 // the retired "Creator" alias (the dashboard should never present it post-rename).
-// Backward-compat for existing roboticus.toml files carrying "Creator" is preserved
+// Backward-compat for existing kopos.toml files carrying "Creator" is preserved
 // by the VALIDATOR accepting the alias, not by offering it — that contract is pinned
 // in TestAuthority_LegacyAliasAcceptedButNotOffered.
 func TestKnownEnums_AuthorityOffersOperatorNotCreatorAlias(t *testing.T) {

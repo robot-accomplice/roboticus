@@ -120,7 +120,7 @@ type Session struct {
 	// awareness of the database surface (agent-owned tables, knowledge
 	// sources, and system table count). Matches Rust's
 	// the Rust implementation
-	// which calls roboticus_db::hippocampus::compact_summary at the
+	// which calls kopos_db::hippocampus::compact_summary at the
 	// same position.
 	//
 	// Empty string means either (a) the pipeline stage didn't run, or

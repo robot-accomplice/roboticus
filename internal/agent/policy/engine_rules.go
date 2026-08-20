@@ -115,7 +115,7 @@ func (r *pathProtectionRule) Name() string  { return "path_protection" }
 func (r *pathProtectionRule) Priority() int { return 4 }
 
 var protectedPatterns = []string{
-	".env", ".ssh", "/etc/", "wallet.json", "roboticus.toml",
+	".env", ".ssh", "/etc/", "wallet.json", "kopos.toml",
 	"config-overrides.toml",
 }
 

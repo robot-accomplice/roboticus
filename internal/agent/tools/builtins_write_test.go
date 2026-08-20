@@ -81,7 +81,7 @@ func TestSourceReadArguments_NormalizeMissingWebSearchQueryFromExpectedSource(t 
 func TestSourceReadArguments_DoesNotOverrideExistingTarget(t *testing.T) {
 	tctx := &Context{ExpectedSourceURLs: []string{"https://example.com"}}
 
-	normalized, ok := tctx.NormalizeSourceReadArguments("http_fetch", `{"url":"https://roboticus.ai"}`)
+	normalized, ok := tctx.NormalizeSourceReadArguments("http_fetch", `{"url":"https://kopos.ai"}`)
 	if ok {
 		t.Fatalf("unexpected normalization: %q", normalized)
 	}

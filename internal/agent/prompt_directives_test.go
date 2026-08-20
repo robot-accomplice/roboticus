@@ -180,7 +180,7 @@ func TestBuildSystemPrompt_FocusedSourceCodeContract(t *testing.T) {
 	cfg := PromptConfig{
 		AgentName:        "Bot",
 		ToolProfile:      "focused_source_code",
-		InspectionTarget: "This turn requests source-backed code work in the current repository root /Users/operator/code/roboticus-v1.0.8-verifier.",
+		InspectionTarget: "This turn requests source-backed code work in the current repository root /Users/operator/code/kopos-v1.0.8-verifier.",
 	}
 	prompt := BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "## Source-Backed Code Contract") {

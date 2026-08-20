@@ -254,7 +254,7 @@ func TestConfigChangeStore_PersistsToDB(t *testing.T) {
 		Fields:          []string{"memory", "agent"},
 		Applied:         []string{"agent.log_level"},
 		RestartRequired: []string{"memory.working_budget"},
-		SourceFile:      "/home/.roboticus/roboticus.toml",
+		SourceFile:      "/home/.kopos/kopos.toml",
 	})
 
 	db.mu.Lock()

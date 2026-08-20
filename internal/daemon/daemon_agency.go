@@ -377,7 +377,7 @@ func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
 
 func (d *Daemon) agencyAgentName() string {
 	if d == nil || d.cfg == nil || strings.TrimSpace(d.cfg.Agent.Name) == "" {
-		return "Roboticus"
+		return "Kopos"
 	}
 	return strings.TrimSpace(d.cfg.Agent.Name)
 }

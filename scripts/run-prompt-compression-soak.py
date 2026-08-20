@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 def _soak_work_dir() -> Path:
-    """Scratch lives under ~/roboticus-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of its
+    """Scratch lives under ~/kopos-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of its
     own and has twice reclaimed a release-gate failure's evidence (2026-08-14, 2026-08-19)."""
-    d = Path(os.environ.get("SOAK_WORK_DIR", str(Path.home() / "roboticus-tests" / "work"))).expanduser()
+    d = Path(os.environ.get("SOAK_WORK_DIR", str(Path.home() / "kopos-tests" / "work"))).expanduser()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -37,9 +37,9 @@ def _soak_work_dir() -> Path:
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASE_SOAK = REPO_ROOT / "scripts" / "run-agent-behavior-soak.py"
-# Test output lives in ~/roboticus-tests, never /tmp: the OS reclaims /tmp and took a release-gate
+# Test output lives in ~/kopos-tests, never /tmp: the OS reclaims /tmp and took a release-gate
 # failure's retained evidence with it on 2026-08-14.
-DEFAULT_REPORT = os.path.expanduser("~/roboticus-tests/roboticus-prompt-compression-soak-report.json")
+DEFAULT_REPORT = os.path.expanduser("~/kopos-tests/kopos-prompt-compression-soak-report.json")
 DEFAULT_BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "clone").strip().lower()
 DEFAULT_COMPRESSION_SCENARIOS = ",".join(
@@ -217,7 +217,7 @@ def run_lane(
 
     if timed_out:
         return 124, {
-            "runtime": "roboticus",
+            "runtime": "kopos",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -233,7 +233,7 @@ def run_lane(
 
     if not report_path.exists():
         return return_code, {
-            "runtime": "roboticus",
+            "runtime": "kopos",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -332,7 +332,7 @@ def main() -> int:
         )
         return 2
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="roboticus-prompt-compression-soak-", dir=_soak_work_dir()))
+    tmpdir = Path(tempfile.mkdtemp(prefix="kopos-prompt-compression-soak-", dir=_soak_work_dir()))
     baseline_report_path = tmpdir / "baseline-off.json"
     compressed_report_path = tmpdir / "compression-on.json"
     final_report_path = Path(os.environ.get("SOAK_REPORT_PATH", DEFAULT_REPORT))
@@ -366,7 +366,7 @@ def main() -> int:
     regressions, improvements, unchanged_failures = summarize_diffs(baseline_report, compressed_report)
 
     combined = {
-        "runtime": "roboticus",
+        "runtime": "kopos",
         "kind": "prompt-compression-comparison",
         "server_mode": SERVER_MODE,
         "prompt_compression_ratio": RATIO or None,

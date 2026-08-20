@@ -11,7 +11,7 @@ import (
 // TestPipeline_FilesystemCountDirect_MissingTargetDegradesNotFiveHundred is the RED
 // reproduction for the compression_history_filesystem_count soak 500 (strixfeind,
 // local-14B behavioral battery). The scenario prompt hardcodes an absolute path
-// (/Users/operator/code/roboticus/docs) that does not exist on the Linux soak box, so
+// (/Users/operator/code/kopos/docs) that does not exist on the Linux soak box, so
 // the direct filesystem-count fast-path resolved/walked a missing, out-of-sandbox
 // target and returned a raw error — which pipeline_run.go propagates terminally
 // (return out, err, true), surfacing to the caller as an HTTP 500.
@@ -32,7 +32,7 @@ func TestPipeline_FilesystemCountDirect_MissingTargetDegradesNotFiveHundred(t *t
 
 	// An absolute target OUTSIDE the sandbox that does not exist — the soak's Mac path on a
 	// Linux box. The direct-count fast-path must decline; the turn must complete without error.
-	missing := "/nonexistent-roboticus-soak-xyz/docs"
+	missing := "/nonexistent-kopos-soak-xyz/docs"
 	if _, err := pipe.Run(context.Background(), PresetAPI(), Input{
 		Content: "Pause that topic and count markdown files recursively in " + missing + ". Report the count and the tool-backed method.",
 		AgentID: "test",
@@ -62,7 +62,7 @@ func TestPipeline_ArchitectureInspectionDirect_MissingRootDegradesNotFiveHundred
 	pipe := New(PipelineDeps{Store: store, Executor: stub, Workspace: root, AllowedPaths: []string{root}})
 
 	if _, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Locate the architecture documentation in /nonexistent-roboticus-soak-xyz/project.",
+		Content: "Locate the architecture documentation in /nonexistent-kopos-soak-xyz/project.",
 		AgentID: "test",
 	}); err != nil {
 		t.Fatalf("out-of-sandbox architecture-inspection root must degrade gracefully, got a turn error (the 500): %v", err)

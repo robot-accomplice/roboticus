@@ -137,7 +137,7 @@ func NormalizeThreatCautionCeiling(v string) (healed string, didHeal bool) {
 // A field whose value parses to a known authority is left unchanged. A non-empty
 // UNKNOWN value — notably the phantom "None" the old hand-typed UI schema offered
 // for these fields, which never mapped to a real AuthorityLevel — is healed to
-// the field's documented default so an existing roboticus.toml carrying it does
+// the field's documented default so an existing kopos.toml carrying it does
 // not newly fail Validate() and brick every save. The heal logs loudly
 // (Rule 13/14) what it changed.
 func (c *Config) healSecurityAuthorities() {

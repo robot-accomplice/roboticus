@@ -16,7 +16,7 @@ func platformTestPath(parts ...string) string {
 }
 
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveInspectionTarget(
 		"Please give me the briefest summary you can of the contents of the vault on my Desktop",
@@ -39,7 +39,7 @@ func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	codeRoot := platformTestPath("Users", "operator", "code")
 	resolution := ResolveInspectionTarget(
 		"what about a list of the projects in "+codeRoot+" ?",
@@ -59,7 +59,7 @@ func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	content := "are you sure about that? the vault in question is at " + strings.Replace(desktopVault, string(filepath.Separator)+"My Vault", " My Vault", 1)
 	if !looksLikeFocusedInspectionTurn(content) {
@@ -82,7 +82,7 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	resolution := ResolveInspectionTarget(
 		"what's in the vault?",
 		workspace,
@@ -101,7 +101,7 @@ func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.
 }
 
 func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	codeRoot := platformTestPath("Users", "operator", "code")
 	content := "Duncan, what are the ten most recently update projects in my code folder?"
 	if !looksLikeFocusedInspectionTurn(content) {
@@ -134,7 +134,7 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		platformTestPath("Users", "operator", ".roboticus", "workspace"),
+		platformTestPath("Users", "operator", ".kopos", "workspace"),
 		[]string{
 			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			platformTestPath("Users", "operator", "code"),
@@ -154,14 +154,14 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	want := filepath.Join(home, "code", "roboticus")
-	content := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation."
+	want := filepath.Join(home, "code", "kopos")
+	content := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation."
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("repo architecture review should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		platformTestPath("Users", "operator", ".roboticus", "workspace"),
+		platformTestPath("Users", "operator", ".kopos", "workspace"),
 		[]string{filepath.Join(home, "code")},
 	)
 	if resolution.ClarificationRequired {
@@ -176,9 +176,9 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 }
 
 func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	codeRoot := platformTestPath("Users", "operator", "code")
-	docsRoot := filepath.Join(codeRoot, "roboticus", "docs")
+	docsRoot := filepath.Join(codeRoot, "kopos", "docs")
 	content := "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method."
 	resolution := ResolveInspectionTarget(
 		content,
@@ -207,14 +207,14 @@ func TestReferencesPriorInspectionRoot_SameDocsTree(t *testing.T) {
 }
 
 func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthesis(t *testing.T) {
-	content := "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	content := "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
 	if looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("return-to-topic synthesis over prior tool-backed facts should not become a fresh inspection turn")
 	}
 }
 
 func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"write the report as a new document to my obsidian vault on my desktop",
@@ -238,7 +238,7 @@ func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
@@ -261,7 +261,7 @@ func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDesktopAlias(t *testing.T) {
-	workspace := platformTestPath("Users", "operator", ".roboticus", "workspace")
+	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at "+desktopVault,
@@ -284,7 +284,7 @@ func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDeskt
 
 func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 	codeRoot := platformTestPath("Users", "operator", "code")
-	currentRoot := filepath.Join(codeRoot, "roboticus-v1.0.8-verifier")
+	currentRoot := filepath.Join(codeRoot, "kopos-v1.0.8-verifier")
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
 	if !looksLikeSourceBackedCodeTask(content) {
 		t.Fatal("source-backed refactor prompt should be detected")

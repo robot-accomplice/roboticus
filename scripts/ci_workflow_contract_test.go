@@ -89,7 +89,7 @@ func TestCIWorkflowCrossCompilesAllSupportedReleasePlatforms(t *testing.T) {
 		"linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64",
 		`if [ "${goos}" = "windows" ]; then`,
 		`GOOS="${goos}" GOARCH="${goarch}" go build -trimpath`,
-		"build/ci/roboticus-${goos}-${goarch}${suffix}",
+		"build/ci/kopos-${goos}-${goarch}${suffix}",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {

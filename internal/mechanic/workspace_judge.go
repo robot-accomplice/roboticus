@@ -30,10 +30,10 @@ package mechanic
 
 import (
 	"context"
+	"kopos/internal/textutil"
 	"os"
 	"path/filepath"
 	"regexp"
-	"kopos/internal/textutil"
 	"strings"
 	"time"
 )
@@ -50,7 +50,7 @@ const (
 	// so a file named "fixture.txt" with ordinary content is NOT a candidate, and
 	// a file with any name carrying this marker IS. This keeps the test-fixture
 	// class structural: never match on names or codenames, only on the marker.
-	fixtureStructuralMarker = "roboticus-test-fixture: do-not-ship"
+	fixtureStructuralMarker = "kopos-test-fixture: do-not-ship"
 
 	// judgeStaleness is how old (by mtime) a file must be before it can become an
 	// ambiguous candidate. Recently-touched files are active work by definition and

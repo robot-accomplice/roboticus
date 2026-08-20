@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"kopos/internal/textutil"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"kopos/internal/textutil"
 	"strings"
 	"time"
 )

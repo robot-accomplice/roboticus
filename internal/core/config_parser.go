@@ -145,7 +145,7 @@ func (p *ConfigParser) ParseFile(path string) *ParseResult {
 		if os.IsNotExist(err) {
 			// Return a default config with an ErrNotFound so callers can decide
 			// whether to seed or fail. The default is normalized so a first-run
-			// caller gets usable defaults, not "~/.roboticus/..." literals.
+			// caller gets usable defaults, not "~/.kopos/..." literals.
 			cfg := DefaultConfig()
 			cfg.NormalizePaths()
 			result.Config = &cfg

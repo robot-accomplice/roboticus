@@ -2,8 +2,8 @@ package configcmd
 
 import (
 	"fmt"
-	"os"
 	"kopos/cmd/internal/cmdutil"
+	"os"
 	"strconv"
 	"strings"
 	"time"

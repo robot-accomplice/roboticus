@@ -20,11 +20,11 @@ allowlist_authority = "None"
 `
 
 // writeTempConfig writes raw TOML to a disposable file under t.TempDir so the
-// shell only ever touches a throwaway config, never ~/.roboticus[-dev].
+// shell only ever touches a throwaway config, never ~/.kopos[-dev].
 func writeTempConfig(t *testing.T, toml string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
 	}

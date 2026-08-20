@@ -122,7 +122,7 @@ func TestSkillsCatalogInstallCmd_LocalRegistry(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv("ROBOTICUS_REGISTRY_URL", server.URL+"/manifest.json")
+	t.Setenv("KOPOS_REGISTRY_URL", server.URL+"/manifest.json")
 
 	result, err := installLocalCatalogSkills(t.Context(), []string{"web-research"})
 	if err != nil {

@@ -10,9 +10,9 @@ import (
 	"kopos/internal/core"
 )
 
-// Reproduced from real recorded state (~/.roboticus-dev, 2026-07-22): TWO managed profiles
-// existed, ~/.roboticus-dev/browser-profile (131 MB, untouched for 10 days) beside the live
-// ~/.roboticus-dev/workspace/browser-profile (408 MB). The managed default MOVED into the
+// Reproduced from real recorded state (~/.kopos-dev, 2026-07-22): TWO managed profiles
+// existed, ~/.kopos-dev/browser-profile (131 MB, untouched for 10 days) beside the live
+// ~/.kopos-dev/workspace/browser-profile (408 MB). The managed default MOVED into the
 // workspace and left the old profile behind, and nothing has ever reclaimed one.
 
 func mkProfile(t *testing.T, parent string, idle time.Duration, chrome bool) string {
@@ -74,7 +74,7 @@ func TestGatherOrphanedBrowserProfiles_LiveIsWhateverTheResolverSays(t *testing.
 
 	cfg := core.Config{}
 	cfg.Agent.Workspace = workspace
-	live := browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "roboticus.toml"))
+	live := browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "kopos.toml"))
 
 	got, err := gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now())
 	if err != nil {
@@ -86,7 +86,7 @@ func TestGatherOrphanedBrowserProfiles_LiveIsWhateverTheResolverSays(t *testing.
 
 	// An operator-set profile_dir wins, which flips which of the two is the orphan.
 	cfg.Browser.ProfileDir = filepath.Join(instance, browserruntime.ManagedProfileDirName)
-	live = browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "roboticus.toml"))
+	live = browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "kopos.toml"))
 	got, err = gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now())
 	if err != nil {
 		t.Fatalf("gather: %v", err)

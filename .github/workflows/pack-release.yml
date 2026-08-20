@@ -3,7 +3,7 @@
 # The pack is versioned (docs/product-knowledge/manifest.json `pack_version`) and shipped
 # on its own cadence: push a tag `pack-v<pack_version>` (or run this workflow manually) and
 # it packages the pack, checksums it, and publishes a GitHub release carrying the tarball +
-# SHA256. `roboticus pack update` then fetches the newest `pack-v*` release and installs it,
+# SHA256. `kopos pack update` then fetches the newest `pack-v*` release and installs it,
 # so the running agent's knowledge is refreshed without a binary upgrade.
 name: Pack Release
 
@@ -51,7 +51,7 @@ jobs:
           OUT="product-knowledge-${PACK_VERSION}.tar.gz"
           bash scripts/package-product-knowledge.sh "$OUT"
           # Deterministic tarball -> a stable checksum. Emit the "<hex>  <name>" file the
-          # `roboticus pack update` client reads.
+          # `kopos pack update` client reads.
           sha256sum "$OUT" | awk -v n="$OUT" '{print $1"  "n}' > "$OUT.sha256"
           echo "tarball=$OUT" >> "$GITHUB_OUTPUT"
           echo "--- $OUT ---"; sha256sum "$OUT"
@@ -71,5 +71,5 @@ jobs:
           else
             gh release create "$TAG" "$TARBALL" "$TARBALL.sha256" \
               --title "Product Knowledge $TAG" \
-              --notes "Product-knowledge pack ${PACK_VERSION}. Install with \`roboticus pack update\`. Independent of the code release."
+              --notes "Product-knowledge pack ${PACK_VERSION}. Install with \`kopos pack update\`. Independent of the code release."
           fi

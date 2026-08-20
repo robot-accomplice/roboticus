@@ -35,9 +35,9 @@ func (w *Wallet) loadOrGenerate() error {
 	}
 
 	// Plaintext wallet keys are rejected for security.
-	// Set ROBOTICUS_WALLET_PASSPHRASE to encrypt the wallet.
+	// Set KOPOS_WALLET_PASSPHRASE to encrypt the wallet.
 	if w.cfg.Passphrase == "" {
-		return fmt.Errorf("wallet: passphrase required to load wallet (set ROBOTICUS_WALLET_PASSPHRASE)")
+		return fmt.Errorf("wallet: passphrase required to load wallet (set KOPOS_WALLET_PASSPHRASE)")
 	}
 	return fmt.Errorf("wallet: cannot decrypt key (wrong passphrase?)")
 }
@@ -57,7 +57,7 @@ func (w *Wallet) generateAndSave() error {
 			return fmt.Errorf("wallet encrypt: %w", err)
 		}
 	} else {
-		return fmt.Errorf("wallet: passphrase required to save wallet (set ROBOTICUS_WALLET_PASSPHRASE)")
+		return fmt.Errorf("wallet: passphrase required to save wallet (set KOPOS_WALLET_PASSPHRASE)")
 	}
 
 	if err := os.WriteFile(w.cfg.Path, data, 0600); err != nil {
@@ -177,9 +177,9 @@ func deriveKeyArgon2id(passphrase string, salt []byte) []byte {
 	return argon2.IDKey([]byte(passphrase), salt, 3, 65536, 1, 32)
 }
 
-// deriveKeyHKDF matches Rust's derive_key_legacy_hkdf: HKDF-SHA256 with info "roboticus-wallet-encryption".
+// deriveKeyHKDF matches Rust's derive_key_legacy_hkdf: HKDF-SHA256 with info "kopos-wallet-encryption".
 func deriveKeyHKDF(passphrase string, salt []byte) ([]byte, error) {
-	h := hkdf.New(sha256.New, []byte(passphrase), salt, []byte("roboticus-wallet-encryption"))
+	h := hkdf.New(sha256.New, []byte(passphrase), salt, []byte("kopos-wallet-encryption"))
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(h, key); err != nil {
 		return nil, fmt.Errorf("wallet: HKDF key derivation failed: %w", err)

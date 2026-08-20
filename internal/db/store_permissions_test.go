@@ -11,8 +11,8 @@
 //     history, working-memory contents that may include credentials or
 //     PII the agent has observed, and lives alongside wallet.enc and
 //     plugin keys.
-//   - The roboticus codebase pre-v1.0.6 never explicitly chmod'd the
-//     DB file. A cosmetic audit of ~/.roboticus showed the primary
+//   - The kopos codebase pre-v1.0.6 never explicitly chmod'd the
+//     DB file. A cosmetic audit of ~/.kopos showed the primary
 //     state.db at 0600 (presumably manually chmod'd at some point)
 //     but every other DB at 0644. Surfacing this as a default-shaped
 //     bug rather than relying on every operator to remember.

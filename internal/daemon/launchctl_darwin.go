@@ -102,7 +102,7 @@ func startMacOSUserLaunchAgent(serviceName string) error {
 		if os.IsNotExist(err) {
 			legacyPath := filepath.Join(macOSSystemLaunchDaemonDir, serviceName+".plist")
 			if _, legacyErr := os.Stat(legacyPath); legacyErr == nil {
-				return fmt.Errorf("user LaunchAgent plist not installed at %s; legacy system LaunchDaemon exists at %s. Run `roboticus daemon install` as your user to create the LaunchAgent, and use `sudo roboticus daemon uninstall` or `sudo launchctl bootout system/%s` only if you intend to remove the legacy system service", plistPath, legacyPath, serviceName)
+				return fmt.Errorf("user LaunchAgent plist not installed at %s; legacy system LaunchDaemon exists at %s. Run `kopos daemon install` as your user to create the LaunchAgent, and use `sudo kopos daemon uninstall` or `sudo launchctl bootout system/%s` only if you intend to remove the legacy system service", plistPath, legacyPath, serviceName)
 			}
 		}
 		return fmt.Errorf("LaunchAgent plist not installed at %s: %w", plistPath, err)
@@ -128,9 +128,9 @@ func launchctlAlreadyLoaded(err error) bool {
 func macOSUserLaunchLogPaths() (string, string) {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
-		return "/tmp/roboticus.out.log", "/tmp/roboticus.err.log"
+		return "/tmp/kopos.out.log", "/tmp/kopos.err.log"
 	}
-	logDir := filepath.Join(home, ".roboticus", "logs")
+	logDir := filepath.Join(home, ".kopos", "logs")
 	_ = os.MkdirAll(logDir, 0o700)
 	return filepath.Join(logDir, "launchd.out.log"), filepath.Join(logDir, "launchd.err.log")
 }

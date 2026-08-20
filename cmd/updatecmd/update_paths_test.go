@@ -11,8 +11,8 @@ import (
 )
 
 // Update artifacts must land beside the EFFECTIVE config, not a hardcoded
-// ~/.roboticus: running `roboticus update` against --config ~/.roboticus-dev
-// (or ROBOTICUS_CONFIG) must never read or write another instance's
+// ~/.kopos: running `kopos update` against --config ~/.kopos-dev
+// (or KOPOS_CONFIG) must never read or write another instance's
 // update_state.json, providers.toml, skills/ or product-knowledge/. Hardcoding
 // the default home is exactly the disease core.ConfigDir's doc comment records
 // as having once written dev secrets into prod.
@@ -24,11 +24,11 @@ func TestUpdateArtifactPathsHonorConfigOverride(t *testing.T) {
 	if err := os.MkdirAll(instance, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(instance, "roboticus.toml")
+	configPath := filepath.Join(instance, "kopos.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ROBOTICUS_CONFIG", configPath)
+	t.Setenv("KOPOS_CONFIG", configPath)
 
 	for name, got := range map[string]string{
 		"updateStatePath":           updateStatePath(),
@@ -49,8 +49,8 @@ func TestUpdateArtifactPathsHonorConfigOverride(t *testing.T) {
 // write was a raw non-atomic os.WriteFile with no snapshot).
 func TestSecurityConfigMigrationTakesBackup(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
-	if err := os.WriteFile(path, []byte("[agent]\nname = \"roboticus\"\n"), 0o600); err != nil {
+	path := filepath.Join(dir, "kopos.toml")
+	if err := os.WriteFile(path, []byte("[agent]\nname = \"kopos\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := applySecurityConfigMigration(path); err != nil {
@@ -69,7 +69,7 @@ func TestSecurityConfigMigrationTakesBackup(t *testing.T) {
 	}
 }
 
-// A migration runs unattended inside `roboticus update`: an operator config that
+// A migration runs unattended inside `kopos update`: an operator config that
 // already carries unsafe-filesystem settings (accepted when they were written)
 // must not make the migration fail closed — the migration itself changes nothing
 // unsafe, it only preserves what is already live. deny_on_empty_allowlist=false
@@ -77,7 +77,7 @@ func TestSecurityConfigMigrationTakesBackup(t *testing.T) {
 // routing: without it, the legacy-key removal below would refuse to write.
 func TestRemovedLegacyConfigMigrationToleratesExistingUnsafeSettings(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	before := "[security]\nallowed_models = [\"gpt-4\"]\ndeny_on_empty_allowlist = false\n"
 	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
@@ -94,20 +94,20 @@ func TestRemovedLegacyConfigMigrationToleratesExistingUnsafeSettings(t *testing.
 	}
 }
 
-// A RELATIVE --config / ROBOTICUS_CONFIG must still yield absolute artifact
+// A RELATIVE --config / KOPOS_CONFIG must still yield absolute artifact
 // paths anchored at the config's directory: EffectiveConfigPath returns the
-// path as typed, and filepath.Dir of "roboticus.toml" is "." — artifacts would
+// path as typed, and filepath.Dir of "kopos.toml" is "." — artifacts would
 // scatter into whatever CWD the update happens to run from.
 func TestUpdateArtifactPathsAbsoluteUnderRelativeConfigOverride(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
 	instance := t.TempDir()
-	if err := os.WriteFile(filepath.Join(instance, "roboticus.toml"), []byte(""), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instance, "kopos.toml"), []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(instance)
-	t.Setenv("ROBOTICUS_CONFIG", "roboticus.toml")
+	t.Setenv("KOPOS_CONFIG", "kopos.toml")
 
 	got := updateStatePath()
 	if !filepath.IsAbs(got) {
@@ -132,7 +132,7 @@ func TestUpdateArtifactPathsAbsoluteUnderRelativeConfigOverride(t *testing.T) {
 // second pass finds a settable value and changes nothing.
 func TestThreatCeilingHealMigrationRepairsBrickedValue(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	before := "[security]\ndeny_on_empty_allowlist = true\nthreat_caution_ceiling = \"external\"\n"
 	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
 		t.Fatal(err)

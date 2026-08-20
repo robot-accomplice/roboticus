@@ -4,13 +4,13 @@ package models
 
 import (
 	"fmt"
-	"os"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
 	"kopos/internal/modelstate"
+	"os"
 )
 
 func formatModelStateSummary(snapshot *modelstate.Snapshot) string {
@@ -139,7 +139,7 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 				rows = append(rows, []string{model})
 			}
 			cmdutil.OutputTable([]string{"Model"}, rows)
-			_ = printBenchmarkField(os.Stdout, "Suggested command", "roboticus models remove <model>")
+			_ = printBenchmarkField(os.Stdout, "Suggested command", "kopos models remove <model>")
 			fmt.Println()
 		}
 	}

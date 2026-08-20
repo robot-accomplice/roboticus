@@ -24,7 +24,7 @@ func stubResourceSamplerForTest(t *testing.T) {
 			CPUPercent:           55.5,
 			MemoryAvailableBytes: 9_000_000_000,
 			OllamaRSSBytes:       3_000_000_000,
-			RoboticusRSSBytes:    200_000_000,
+			KoposRSSBytes:        200_000_000,
 		}
 	})
 	t.Cleanup(restore)

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Roboticus Dashboard</title>
+  <title>Kopos Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <!-- Self-hosted favicon: the roboticus-site mascot mark, recolored from site
+  <!-- Self-hosted favicon: the kopos-site mascot mark, recolored from site
        green to the ai-purple accent (#c180ff) so a self-hosted instance is
        visually distinct from the public website. -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23060e20'/%3E%3Cg fill='%23c180ff' stroke='%23c180ff'%3E%3Ccircle cx='256' cy='80' r='30' stroke='none'/%3E%3Crect x='250' y='96' width='12' height='40' rx='6' stroke='none'/%3E%3Crect x='120' y='120' width='272' height='224' rx='46' fill='none' stroke-width='30'/%3E%3Crect x='178' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='282' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='196' y='286' width='120' height='20' rx='10' stroke='none'/%3E%3Crect x='150' y='372' width='212' height='40' rx='18' stroke='none'/%3E%3C/g%3E%3C/svg%3E">
@@ -1140,7 +1140,7 @@
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
-        <!-- Roboticus mascot mark (matches the favicon / roboticus-site logo), themed
+        <!-- Kopos mascot mark (matches the favicon / kopos-site logo), themed
              via --robot-color so it tracks the active accent. -->
         <svg class="robot-icon" viewBox="0 0 512 512" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="512" height="512" rx="112" fill="var(--surface-4, #142449)"/>
@@ -1155,7 +1155,7 @@
           </g>
         </svg>
         <div class="sidebar-brand">
-          <div class="sidebar-title glow-text">ROBOTICUS</div>
+          <div class="sidebar-title glow-text">KOPOS</div>
           <div class="sidebar-subtitle">AI MANAGEMENT</div>
         </div>
       </div>
@@ -1217,7 +1217,7 @@
       <h2 id="sidebar-help-title" class="hint-pref-title">Help &amp; hints</h2>
       <div class="hint-help-wiki-block">
         <p class="hint-help-wiki-desc">Guides and reference material are maintained in the project wiki.</p>
-        <a id="sidebar-help-wiki-link" href="https://github.com/Outrider-Labs/kopos-engine/wiki" target="_blank" rel="noopener noreferrer">Open Roboticus wiki →</a>
+        <a id="sidebar-help-wiki-link" href="https://github.com/Outrider-Labs/kopos-engine/wiki" target="_blank" rel="noopener noreferrer">Open Kopos wiki →</a>
       </div>
       <div class="hint-help-toggle-row">
         <span class="hint-help-toggle-label" id="modal-hints-label">Show contextual hints</span>
@@ -1317,7 +1317,7 @@
       + resultBadge
       + '</div>';
   }
-  // On-design subagent avatar (replaces the robot emoji): the Roboticus robot mark
+  // On-design subagent avatar (replaces the robot emoji): the Kopos robot mark
   // in the accent palette, sized in px. Status/identity is never an emoji (§08/§12).
   function robotAvatar(px) {
     var s = px || 20;
@@ -2368,7 +2368,7 @@
       ['Mem used', formatResourceBytes(snapshot.memory_used_bytes) + ' (' + formatResourcePercent(snapshot.memory_used_percent) + ')'],
       ['Swap used', formatResourceBytes(snapshot.swap_used_bytes) + ' (' + formatResourcePercent(snapshot.swap_used_percent) + ')'],
       ['Ollama RSS', formatResourceBytes(snapshot.ollama_rss_bytes)],
-      ['Roboticus RSS', formatResourceBytes(snapshot.roboticus_rss_bytes)]
+      ['Kopos RSS', formatResourceBytes(snapshot.kopos_rss_bytes)]
     ];
   }
   function renderHostResourceMiniGrid(snapshot) {
@@ -2416,7 +2416,7 @@
       + '<span class="badge muted" style="font-size:0.6rem">diagnostic trust</span>'
       + '</div>';
     if (!usable.length) {
-      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">roboticus models exercise</code> to capture resource evidence.</div></div>';
+      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">kopos models exercise</code> to capture resource evidence.</div></div>';
     }
     usable.forEach(function(run) {
       var models = Array.isArray(run.models) ? run.models : [];
@@ -3376,10 +3376,10 @@
     setTimeout(function() { el.remove(); }, duration);
   }
 
-  var INTERNAL_API_BLOCKED_MESSAGE = 'Roboticus dashboard API loopback is disabled. Use websocket topic/control seams instead.';
+  var INTERNAL_API_BLOCKED_MESSAGE = 'Kopos dashboard API loopback is disabled. Use websocket topic/control seams instead.';
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
 
-  function isRoboticusInternalAPIURL(input) {
+  function isKoposInternalAPIURL(input) {
     var raw = (typeof input === 'string') ? input : (input && input.url) || '';
     if (!raw) return false;
     try {
@@ -3392,7 +3392,7 @@
 
   if (nativeFetch) {
     window.fetch = function(input, init) {
-      if (isRoboticusInternalAPIURL(input)) {
+      if (isKoposInternalAPIURL(input)) {
         return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
       }
       return nativeFetch(input, init);
@@ -4532,7 +4532,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'roboticus models provision-embedder' });
+        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'kopos models provision-embedder' });
 
         return {
           cost: cardCost,
@@ -4557,7 +4557,7 @@
     _sessionsTab: 'list',
     _sessionMessages: [],
     _sessionDraftKey: function(sessionID) {
-      return 'roboticus.sessionDraft.' + String(sessionID || '');
+      return 'kopos.sessionDraft.' + String(sessionID || '');
     },
     _saveActiveSessionDraft: function(value) {
       if (!this._activeSession || !this._activeSession.id) return;
@@ -4759,7 +4759,7 @@
       var header = '<div style="font-size:0.78rem;color:var(--muted);margin:0.6rem 0 0.4rem">What the agent knows, grouped by topic (embedding similarity). Bar = relative cluster size.</div>';
       var body;
       if (!clusters.length) {
-        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>roboticus memory cluster</code>.</div>';
+        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>kopos memory cluster</code>.</div>';
       } else {
         var maxSize = clusters.reduce(function(m, c) { return Math.max(m, c.size || 0); }, 1);
         body = '<div style="display:flex;flex-direction:column;gap:8px;padding-top:0.3rem">'
@@ -5166,7 +5166,7 @@
             + '    <div><div class="card-title">plugins</div><div style="font-size:0.75rem;color:var(--muted)">0 plugins installed</div></div>'
             + '  </div>'
             + pluginCatalogNotice
-            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">roboticus plugins install &lt;name&gt;</code></div>'
+            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">kopos plugins install &lt;name&gt;</code></div>'
             + '</div>';
         }
 
@@ -7479,7 +7479,7 @@
     _mcpStartOAuth: function(name) {
       // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
       // + starts the flow and returns the authorize URL; it completes the localhost callback
-      // and stores the token in the background (equivalent to `roboticus mcp auth <name>`).
+      // and stores the token in the background (equivalent to `kopos mcp auth <name>`).
       // Targets the RUNNING config, so the server must already be saved+applied.
       toast('Starting OAuth for "' + name + '"...');
       App._wsControlRequest('mcp.oauth.start', { name: name }, 60000).then(function(r) {
@@ -8668,7 +8668,7 @@
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
           + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">Runs on the bundled sidecar</span>'
           + '<span class="badge success" style="font-size:0.6rem">no Ollama required</span></div>'
-          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Roboticus still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
+          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Kopos still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
@@ -9045,7 +9045,7 @@
       var proxy = this._availableModelsProxyRuntime || {};
       var alerts = [];
       if (proxy.mode === 'in_process') {
-        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Roboticus backend APIs.</div></div>');
+        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Kopos backend APIs.</div></div>');
       }
       if (proxy.legacy_loopback_support === 'removed_v0_8') {
         alerts.push('<div class="card" style="border-color:var(--warning);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--warning);font-weight:600">Legacy loopback provider URLs are unsupported</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">localhost:8788 provider URLs are not supported in v1.0.7+. Update providers.*.url to direct upstream provider base URLs.</div></div>');
@@ -9458,7 +9458,7 @@
         if (specialists.length === 0) {
           html += '<div class="card" style="text-align:center;padding:3rem"><div style="margin-bottom:0.5rem">' + robotAvatar(34) + '</div>';
           html += '<div style="color:var(--muted)">No taskable sub-agents configured</div>';
-          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">roboticus migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
+          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">kopos migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
           html += '</div>';
         }
 
@@ -10294,7 +10294,7 @@
             'stt_model': 'Speech-to-text model for voice input transcription.',
             'tts_model': 'Text-to-speech model for voice output synthesis.',
             'tts_voice': 'Voice preset for TTS output.',
-            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
+            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Kopos discovers whisper-cli or whisper on PATH.',
             'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
             'input_device_id': 'Preferred microphone/input device ID. Use the media device inventory before setting this.',
             'output_device_id': 'Preferred audio output route ID. Use the media device inventory before setting this.',
@@ -10405,7 +10405,7 @@
             'sandbox.enabled': 'Enable OS-level sandbox confinement for tool execution.',
             'self_funding.enabled': 'Enable self-funding via on-chain revenue.',
             'tier_adapt.enabled': 'Enable adaptive tier adjustment based on query complexity.',
-            'update.enabled': 'Check for roboticus updates on startup.',
+            'update.enabled': 'Check for kopos updates on startup.',
             'yield.enabled': 'Enable DeFi yield strategies for idle treasury funds.',
             'classifier.enabled': 'Enable intent classification for routing decisions.',
             'devices.pairing_enabled': 'Enable device pairing for cross-device session sync.',
@@ -10746,7 +10746,7 @@
           if (isImmutableSection) {
             var immSectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : prettyLabel(section));
             html += '<div class="settings-section"><div class="settings-section-title">' + esc(immSectionTitle) + ' <span class="badge muted" style="font-size:0.6rem">restart required</span></div>'
-              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;roboticus.toml&#96; and restart.</div>';
+              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;kopos.toml&#96; and restart.</div>';
             // Render as editable fields — changes save to TOML but require restart.
             Object.keys(sectionData).forEach(function(key) {
               var val = sectionData[key];
@@ -11494,8 +11494,8 @@
     {
       id: 'ai-purple',
       name: 'AI Purple (Default)',
-      description: 'The original Roboticus control-room palette with cool blues, violet accents, and a crisp operator feel.',
-      author: 'Roboticus',
+      description: 'The original Kopos control-room palette with cool blues, violet accents, and a crisp operator feel.',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#c180ff',
       variables: {
@@ -11512,7 +11512,7 @@
       id: 'crt-orange',
       name: 'CRT Orange',
       description: 'A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#ff8c00',
       variables: {
@@ -11529,7 +11529,7 @@
       id: 'crt-green',
       name: 'CRT Green',
       description: 'Classic monochrome terminal phosphor with green glow, dense contrast, and old-school ops-room restraint.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#00ff41',
       variables: {
@@ -11546,7 +11546,7 @@
       id: 'psychedelic-freakout',
       name: 'Psychedelic Freakout',
       description: 'A maximalist neon chaos mode with saturated gradients and unmistakably unserious operator vibes.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: 'linear-gradient(135deg,#ff00ff,#00ffcc,#ffff00)',
       variables: {
@@ -11806,11 +11806,11 @@
       }
     });
     // Re-apply active theme so updated textures take effect immediately.
-    var saved = localStorage.getItem('roboticus-theme');
+    var saved = localStorage.getItem('kopos-theme');
     if (saved && loadedThemes[saved]) applyTheme(saved);
   }
 
-  var savedTheme = localStorage.getItem('roboticus-theme');
+  var savedTheme = localStorage.getItem('kopos-theme');
   if (savedTheme && themeNames[savedTheme]) applyTheme(savedTheme);
 
   // External themes are loaded via the WebSocket themes topic; the dashboard
@@ -11825,7 +11825,7 @@
       var opt = e.target.closest('[data-theme-set]'); if (!opt) return;
       var theme = opt.getAttribute('data-theme-set');
       applyTheme(theme);
-      localStorage.setItem('roboticus-theme', theme);
+      localStorage.setItem('kopos-theme', theme);
       themeDropdown.classList.remove('open');
       if (App.page === 'overview') App.navigate('overview');
     });
@@ -12188,7 +12188,7 @@
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
           ensureAssistantPendingBubble();
-          var errorHtml = '<div class="message-role">roboticus <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
+          var errorHtml = '<div class="message-role">kopos <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
             + '<div><em style="color:var(--error)">' + esc(errMsg2) + '</em></div>';
           if (asstBubble) setHtml(asstBubble, errorHtml);
           toast(errMsg2);
@@ -13997,7 +13997,7 @@
       var sched = App._readSchedFromUI(); var cron = App._schedToCron(sched);
       var descEl = document.getElementById('cal-job-description'); var intent = (descEl && descEl.value || '').trim();
       var payloadObj = intent ? { action: 'agent_task', task: intent } : { action: 'log', message: ('scheduled job: ' + name) };
-      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'roboticus' };
+      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'kopos' };
       if (App._calModalMode === 'add') {
         App._wsControlRequest('cron.create', jobData).then(function() { toast('Added "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Add failed'); });
       } else {

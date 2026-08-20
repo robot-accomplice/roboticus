@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Create and refresh isolated Roboticus test homes.
+Create and refresh isolated Kopos test homes.
 
 The production root is read-only. This utility validates a source home,
 creates a reusable archive with SQLite-safe database snapshots, and hydrates
 non-production test homes from that archive. Tests must run against hydrated or
-fresh homes, never against ~/.roboticus directly.
+fresh homes, never against ~/.kopos directly.
 """
 from __future__ import annotations
 
@@ -27,9 +27,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 SUBCOMMANDS = ("health", "archive", "hydrate", "refresh", "fresh", "verify-provider")
 MANIFEST_NAME = "archive_manifest.json"
-DEFAULT_SOURCE = Path.home() / ".roboticus"
-DEFAULT_TARGET = Path.home() / ".roboticus-dev"
-DEFAULT_ARCHIVE_DIR = Path.home() / ".roboticus-test-archives"
+DEFAULT_SOURCE = Path.home() / ".kopos"
+DEFAULT_TARGET = Path.home() / ".kopos-dev"
+DEFAULT_ARCHIVE_DIR = Path.home() / ".kopos-test-archives"
 ACTIVE_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
@@ -94,7 +94,7 @@ def toml_section_string(content: str, section: str, key: str) -> Optional[str]:
 def configured_database_path(root: Path, config_text: str) -> Path:
     raw = toml_section_string(config_text, "database", "path")
     if not raw:
-        return canonical(root / "roboticus.db")
+        return canonical(root / "kopos.db")
     path = Path(os.path.expanduser(raw))
     if not path.is_absolute():
         path = root / path
@@ -239,7 +239,7 @@ def write_json(path: Path, data: Dict[str, Any]) -> None:
 
 def run_health(root: Path) -> Dict[str, Any]:
     root = canonical(root)
-    config_path = root / "roboticus.toml"
+    config_path = root / "kopos.toml"
     checks: Dict[str, Any] = {
         "root": str(root),
         "production_root_read_only": True,
@@ -308,11 +308,11 @@ def create_archive(source: Path, archive_path: Path) -> Dict[str, Any]:
     health = run_health(source)
     if not health.get("ok"):
         fail(f"source health failed; run health for details: {source}")
-    config_text = (source / "roboticus.toml").read_text(encoding="utf-8")
+    config_text = (source / "kopos.toml").read_text(encoding="utf-8")
     active_db = configured_database_path(source, config_text)
     database_files = [active_db]
     archive_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="roboticus-test-archive-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kopos-test-archive-") as tmp:
         tmp_root = Path(tmp) / "root"
         omitted_artifacts = copy_tree_without_live_sqlite(source, tmp_root, database_files)
         database_manifest = []
@@ -350,7 +350,7 @@ def hydrate_archive(archive_path: Path, target: Path) -> Dict[str, Any]:
     if target.exists():
         fail(f"target.exists() and will not be overwritten without refresh: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="roboticus-test-hydrate-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kopos-test-hydrate-") as tmp:
         staging = Path(tmp) / "root"
         staging.mkdir()
         with tarfile.open(archive_path, "r:gz") as archive:
@@ -443,7 +443,7 @@ primary = ''
 fallbacks = []
 stream_by_default = false
 """
-    (target / "roboticus.toml").write_text(config, encoding="utf-8")
+    (target / "kopos.toml").write_text(config, encoding="utf-8")
     (target / "providers.toml").write_text("", encoding="utf-8")
     sqlite3.connect(str(target / "state.db")).close()
     health = run_health(target)
@@ -453,23 +453,23 @@ stream_by_default = false
     }
 
 
-def verify_provider(target: Path, provider: str, model: str, timeout: str, roboticus_bin: str, repo_root: Optional[Path]) -> Dict[str, Any]:
+def verify_provider(target: Path, provider: str, model: str, timeout: str, kopos_bin: str, repo_root: Optional[Path]) -> Dict[str, Any]:
     target = canonical(target)
     health = run_health(target)
     if not health.get("ok"):
         fail(f"target health failed; refresh or hydrate before provider verification: {target}")
-    config_path = target / "roboticus.toml"
+    config_path = target / "kopos.toml"
     command: List[str]
     cwd: Optional[str] = None
     if repo_root is not None:
         repo = canonical(repo_root)
         go_bin = find_executable("go", (Path("/opt/homebrew/bin/go"), Path("/usr/local/bin/go")))
         if not go_bin:
-            fail("go executable not found; install Go or pass --roboticus-bin")
+            fail("go executable not found; install Go or pass --kopos-bin")
         command = [str(go_bin), "run", "."]
         cwd = str(repo)
     else:
-        command = [roboticus_bin]
+        command = [kopos_bin]
     command.extend([
         "--config",
         str(config_path),
@@ -513,7 +513,7 @@ def find_executable(name: str, fallbacks: Tuple[Path, ...]) -> Optional[Path]:
 
 def default_archive_path() -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
-    return DEFAULT_ARCHIVE_DIR / f"roboticus-production-snapshot-{stamp}.tar.gz"
+    return DEFAULT_ARCHIVE_DIR / f"kopos-production-snapshot-{stamp}.tar.gz"
 
 
 def print_result(result: Dict[str, Any], json_output: bool) -> None:
@@ -528,7 +528,7 @@ def print_result(result: Dict[str, Any], json_output: bool) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Manage isolated Roboticus test homes.")
+    parser = argparse.ArgumentParser(description="Manage isolated Kopos test homes.")
     parser.add_argument("command", choices=SUBCOMMANDS)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--target", type=Path, default=DEFAULT_TARGET)
@@ -536,7 +536,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--provider", default="")
     parser.add_argument("--model", default="")
     parser.add_argument("--timeout", default="30s")
-    parser.add_argument("--roboticus-bin", default="roboticus")
+    parser.add_argument("--kopos-bin", default="kopos")
     parser.add_argument("--repo-root", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
     return parser.parse_args()
@@ -571,7 +571,7 @@ def main() -> None:
         ensure_safe_target(args.source, args.target)
         if not args.provider:
             fail("--provider is required for verify-provider")
-        result = verify_provider(args.target, args.provider, args.model, args.timeout, args.roboticus_bin, args.repo_root)
+        result = verify_provider(args.target, args.provider, args.model, args.timeout, args.kopos_bin, args.repo_root)
         print_result(result, args.json)
         if not result.get("ok"):
             raise SystemExit(result.get("exit_code") or 1)

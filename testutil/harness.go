@@ -26,7 +26,7 @@ var testStoreTemplate = struct {
 func TempStore(t *testing.T) *db.Store {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "roboticus-test-store-*")
+	dir, err := os.MkdirTemp("", "kopos-test-store-*")
 	if err != nil {
 		t.Fatalf("failed to create test store dir: %v", err)
 	}
@@ -90,7 +90,7 @@ func copyTempStoreTemplate(dst string) error {
 
 func tempStoreTemplatePath() (string, error) {
 	testStoreTemplate.Do(func() {
-		dir, err := os.MkdirTemp("", "roboticus-test-store-template-*")
+		dir, err := os.MkdirTemp("", "kopos-test-store-template-*")
 		if err != nil {
 			testStoreTemplate.err = err
 			return
@@ -116,39 +116,39 @@ func tempStoreTemplatePath() (string, error) {
 	return testStoreTemplate.path, nil
 }
 
-// BackupAndRestoreRoboticus creates a backup of ~/.roboticus before a test
+// BackupAndRestoreKopos creates a backup of ~/.kopos before a test
 // and restores it when the test finishes. Use this for any test that might
 // modify the live database or config (e.g., production smoke tests).
-func BackupAndRestoreRoboticus(t *testing.T) {
+func BackupAndRestoreKopos(t *testing.T) {
 	t.Helper()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skipf("cannot determine home dir: %v", err)
 		return
 	}
-	roboticusDir := filepath.Join(home, ".roboticus")
-	if _, err := os.Stat(roboticusDir); os.IsNotExist(err) {
+	koposDir := filepath.Join(home, ".kopos")
+	if _, err := os.Stat(koposDir); os.IsNotExist(err) {
 		return // Nothing to back up.
 	}
 
 	backupDir := t.TempDir()
-	backupPath := filepath.Join(backupDir, "roboticus-backup")
+	backupPath := filepath.Join(backupDir, "kopos-backup")
 
-	// Copy the entire .roboticus directory.
-	if err := copyDir(roboticusDir, backupPath); err != nil {
-		t.Fatalf("backup ~/.roboticus: %v", err)
+	// Copy the entire .kopos directory.
+	if err := copyDir(koposDir, backupPath); err != nil {
+		t.Fatalf("backup ~/.kopos: %v", err)
 	}
-	t.Logf("backed up ~/.roboticus to %s", backupPath)
+	t.Logf("backed up ~/.kopos to %s", backupPath)
 
 	t.Cleanup(func() {
 		// Restore from backup.
-		if err := os.RemoveAll(roboticusDir); err != nil {
-			t.Logf("warning: remove ~/.roboticus failed: %v", err)
+		if err := os.RemoveAll(koposDir); err != nil {
+			t.Logf("warning: remove ~/.kopos failed: %v", err)
 		}
-		if err := copyDir(backupPath, roboticusDir); err != nil {
-			t.Logf("warning: restore ~/.roboticus failed: %v", err)
+		if err := copyDir(backupPath, koposDir); err != nil {
+			t.Logf("warning: restore ~/.kopos failed: %v", err)
 		} else {
-			t.Log("restored ~/.roboticus from backup")
+			t.Log("restored ~/.kopos from backup")
 		}
 	})
 }
@@ -215,7 +215,7 @@ func BGWorker(t *testing.T, concurrency int) *core.BackgroundWorker {
 // TempDir creates a temporary directory for test artifacts.
 func TempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "roboticus-test-*")
+	dir, err := os.MkdirTemp("", "kopos-test-*")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}

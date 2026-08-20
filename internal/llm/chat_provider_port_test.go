@@ -9,7 +9,7 @@ import (
 
 // TestProvidersFromConfig_ChatProviderHonorsEnvPort pins the fix for the chat-sidecar port
 // divergence: the bundled-llama.cpp PROVIDER (what inference dials) must use the SAME env-resolved
-// port the sidecar is spawned/validated on (ROBOTICUS_CHAT_SIDECAR_PORT). Before the fix it
+// port the sidecar is spawned/validated on (KOPOS_CHAT_SIDECAR_PORT). Before the fix it
 // hardcoded 11436, so a co-located instance with a custom port routed inference to the wrong
 // port -> connection refused (masked only when prod's default-port host happened to answer).
 func TestProvidersFromConfig_ChatProviderHonorsEnvPort(t *testing.T) {

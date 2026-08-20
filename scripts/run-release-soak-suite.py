@@ -15,7 +15,7 @@ answer-fidelity correct-answer-survival inverse-soak registers here as another
 SoakRunner once it lands (its `gate_on_resolution` flag is already honored).
 
 Safety: behavioral runners self-manage an isolated server (ManagedServer); this
-harness never targets production (~/.roboticus). Pass --instance to override the
+harness never targets production (~/.kopos). Pass --instance to override the
 dev/test instance the child runners use.
 
 Usage:
@@ -44,7 +44,7 @@ SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 # Cloud strong-model route: the canonical release behavioral evidence
 # (release-procedure.md, corrected 2026-06-16). Applied to the live behavior
 # runners; the embedder/fuzz runners manage their own model/env.
-# Match the PRODUCTION primary (~/.roboticus: deepseek/deepseek-v4-flash). The
+# Match the PRODUCTION primary (~/.kopos: deepseek/deepseek-v4-flash). The
 # soak previously hardcoded deepseek-v4-pro (the slow reasoning variant), which (a)
 # did not validate the model production actually serves and (b) took 29-33s on the
 # v1.3.0 web/multi-step scenarios, exceeding the 30s per_provider_timeout and
@@ -226,7 +226,7 @@ SUITE: List[SoakRunner] = [
 def resolve_instance_dir(instance: str) -> str:
     """The instance whose config the local-primary runners actually route through."""
     return os.path.expanduser(instance or os.environ.get(
-        "SOAK_SOURCE_ROOT", os.path.join(os.path.expanduser("~"), ".roboticus-dev")))
+        "SOAK_SOURCE_ROOT", os.path.join(os.path.expanduser("~"), ".kopos-dev")))
 
 
 def config_model_identity(cfg_path: str, instance_dir: str = "") -> Dict[str, str]:
@@ -257,7 +257,7 @@ def config_model_identity(cfg_path: str, instance_dir: str = "") -> Dict[str, st
 
 def instance_model_identity(instance_dir: str) -> Dict[str, str]:
     """The model identity of the live dev/test INSTANCE config."""
-    return config_model_identity(os.path.join(instance_dir, "roboticus.toml"), instance_dir)
+    return config_model_identity(os.path.join(instance_dir, "kopos.toml"), instance_dir)
 
 
 def seed_baseline_model_identity() -> Dict[str, str]:
@@ -307,7 +307,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--only", default="", help="run a single runner by name (see --dry-run)")
     p.add_argument("--skip", default="", help="comma-separated runner names to omit; the omission is "
                                               "RECORDED and the run is reported as INCOMPLETE, never green")
-    p.add_argument("--instance", default=os.environ.get("ROBOTICUS_SOAK_INSTANCE", ""),
+    p.add_argument("--instance", default=os.environ.get("KOPOS_SOAK_INSTANCE", ""),
                    help="dev/test instance dir for child runners (never production)")
     p.add_argument("--report-dir", default="", help="where to write logs + unified scorecard")
     return p.parse_args(argv)
@@ -556,7 +556,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # still return on first healthy, so there is no cost when the host is quiet.
     base_env.setdefault("SOAK_SERVER_START_TIMEOUT", "240")
     if args.instance:
-        base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
+        base_env["KOPOS_SOAK_INSTANCE"] = args.instance
 
     # TWO identities, because the suite no longer measures a single model. Most runners route
     # through the live dev/test INSTANCE config; the baseline-primary gate copies the canonical

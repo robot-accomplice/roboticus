@@ -39,7 +39,7 @@ def check(msg, cond):
 def _managed(tmp: pathlib.Path):
     # A minimal ManagedServer pointed at real files under tmp. The isolated root is kept (we set
     # KEEP_ISOLATED_ROOT) so the test asserts the RETENTION, not the teardown.
-    iso = tmp / "root_parent" / ".roboticus"
+    iso = tmp / "root_parent" / ".kopos"
     iso.mkdir(parents=True)
     db = iso / "state.db"
     # A real, valid SQLite file: copy_sqlite_snapshot verifies the source is a database, so a
@@ -54,7 +54,7 @@ def _managed(tmp: pathlib.Path):
         mode="fresh",
         source_root=tmp / "src",
         isolated_root=iso,
-        config_path=iso / "roboticus.toml",
+        config_path=iso / "kopos.toml",
         db_path=db,
         workspace_path=iso / "workspace",
         log_path=iso / "log",

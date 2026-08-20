@@ -1,4 +1,4 @@
-// preflight.go — `roboticus config preflight`: is the configured primary route actually usable
+// preflight.go — `kopos config preflight`: is the configured primary route actually usable
 // RIGHT NOW?
 //
 // The daemon already runs this check at boot and prints it advisorily: a real user with fallbacks

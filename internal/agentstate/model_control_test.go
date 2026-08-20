@@ -29,7 +29,7 @@ func primaryCfg(t *testing.T) (*core.Config, string) {
 	cfg.Agent.ID = "agent-duncan-id"
 	cfg.Models.Primary = "qwen2.5-14b"
 
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(path, []byte("agent.name = \"duncan\"\nagent.id = \"agent-duncan-id\"\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

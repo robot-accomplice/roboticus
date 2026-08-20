@@ -241,7 +241,7 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 			content: "I am a helpful AI assistant.",
 			ctx: &GuardContext{
 				Intents:       []string{"model_identity"},
-				AgentName:     "Roboticus",
+				AgentName:     "Kopos",
 				ResolvedModel: "gpt-4-turbo",
 			},
 		},

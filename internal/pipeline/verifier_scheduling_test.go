@@ -342,12 +342,12 @@ func TestVerifyResponse_AllowsCodeFolderInspectionListingWithInspectionEvidence(
 		Intent:           "task",
 		PlannedAction:    "execute_directly",
 		InspectionProofs: []agenttools.InspectionProof{agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10)},
-		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "claude/\nroboticus/\nroboticus-site/\n", Inspection: func() *agenttools.InspectionProof {
+		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "claude/\nkopos/\nkopos-site/\n", Inspection: func() *agenttools.InspectionProof {
 			p := agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 3)
 			return &p
 		}()}},
 	}
-	result := VerifyResponse("The ten most recently updated projects include `claude/`, `roboticus/`, and `roboticus-site/`.", ctx)
+	result := VerifyResponse("The ten most recently updated projects include `claude/`, `kopos/`, and `kopos-site/`.", ctx)
 	if result.HasIssue("artifact_set_overclaim") {
 		t.Fatalf("issues = %+v, did not expect artifact_set_overclaim", result.Issues)
 	}

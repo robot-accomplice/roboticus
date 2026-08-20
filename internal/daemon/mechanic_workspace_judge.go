@@ -30,7 +30,7 @@ import (
 )
 
 // BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge
-// for offline/CLI use (`roboticus mechanic repair`), backed by a MINIMAL LLM
+// for offline/CLI use (`kopos mechanic repair`), backed by a MINIMAL LLM
 // service constructed from config + keystore. It returns nil when no providers are
 // configured, the service cannot be built, or the judge's route is not local (the
 // judge is pinned local and never uses cloud — see below), so the workspace domain

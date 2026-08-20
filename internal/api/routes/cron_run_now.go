@@ -20,7 +20,7 @@ import (
 func RunCronJobNow(p pipeline.Runner, store *db.Store, agentName ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		cronAgentName := "Roboticus"
+		cronAgentName := "Kopos"
 		if len(agentName) > 0 && agentName[0] != "" {
 			cronAgentName = agentName[0]
 		}
@@ -60,7 +60,7 @@ func ExecuteCronJobNow(
 		ctx = context.Background()
 	}
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	if instanceID == "" {
 		instanceID = "manual-route"

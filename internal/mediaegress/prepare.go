@@ -60,7 +60,7 @@ func PrepareSpeechWithService(ctx context.Context, svc *voice.Service, sourceCha
 func cleanSpeechText(content string) string {
 	spoken := channel.FormatFor("voice").Format(content)
 	spoken = strings.TrimSpace(spoken)
-	for _, prefix := range []string{"assistant:", "Assistant:", "roboticus:", "Roboticus:"} {
+	for _, prefix := range []string{"assistant:", "Assistant:", "kopos:", "Kopos:"} {
 		if strings.HasPrefix(spoken, prefix) {
 			spoken = strings.TrimSpace(strings.TrimPrefix(spoken, prefix))
 		}

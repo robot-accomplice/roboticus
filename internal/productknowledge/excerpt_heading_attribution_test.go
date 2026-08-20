@@ -29,7 +29,7 @@ import (
 func TestExcerptFor_LabelsEachRowWithItsOwnSection(t *testing.T) {
 	raw := strings.Join([]string{
 		"## `[agent]`: AgentConfig (`config_types.go:117`)",
-		"| `name` | string | `roboticus` | n/a | Agent display name. | `config_types.go:120` |",
+		"| `name` | string | `kopos` | n/a | Agent display name. | `config_types.go:120` |",
 		"| `log_format` | string | `console` | n/a | Log output format. | `config_types.go:145` |",
 		"",
 		"## `[providers.<name>]`: ProviderConfig (`config_models.go:270`)",

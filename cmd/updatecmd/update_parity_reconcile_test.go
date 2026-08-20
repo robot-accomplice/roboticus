@@ -16,9 +16,9 @@ func TestReconcileUpdateState_RecoversExistingLocalInstall(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
-	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
-	skillsDir := filepath.Join(home, ".roboticus", "skills")
+	configPath := filepath.Join(home, ".kopos", "kopos.toml")
+	providersPath := filepath.Join(home, ".kopos", "providers.toml")
+	skillsDir := filepath.Join(home, ".kopos", "skills")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -73,9 +73,9 @@ func TestReconcileUpdateState_RepairsIncompleteExistingState(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
-	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
-	skillsDir := filepath.Join(home, ".roboticus", "skills")
+	configPath := filepath.Join(home, ".kopos", "kopos.toml")
+	providersPath := filepath.Join(home, ".kopos", "providers.toml")
+	skillsDir := filepath.Join(home, ".kopos", "skills")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestLoadUpdateState_UsesLegacyHyphenatedPath(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	if err := os.MkdirAll(filepath.Join(home, ".roboticus"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(home, ".kopos"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	legacyState := updateState{
@@ -152,8 +152,8 @@ func TestLoadUpdateState_UsesLegacyHyphenatedPath(t *testing.T) {
 }
 
 func TestApplySecurityConfigMigrationAddsSectionWhenMissing(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
-	if err := os.WriteFile(path, []byte("[agent]\nname = \"roboticus\"\n"), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "kopos.toml")
+	if err := os.WriteFile(path, []byte("[agent]\nname = \"kopos\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := applySecurityConfigMigration(path); err != nil {
@@ -171,7 +171,7 @@ func TestApplySecurityConfigMigrationAddsSectionWhenMissing(t *testing.T) {
 
 func TestBinaryNameCurrentPlatformFormat(t *testing.T) {
 	got := binaryName()
-	want := "roboticus-" + runtime.GOOS + "-" + runtime.GOARCH
+	want := "kopos-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}

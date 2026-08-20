@@ -14,7 +14,7 @@ import (
 //
 // The fixture mirrors that recorded response verbatim in structure (proof_type/
 // artifact_write/exact-content). It is a re-completed copy: the stored DB content for
-// the real row is TRUNCATED (roboticus clips tool-result content with "…(truncated)"),
+// the real row is TRUNCATED (kopos clips tool-result content with "…(truncated)"),
 // which is a SEPARATE defect that also breaks rescoring — the run-time grader saw the
 // full response, only the stored copy is clipped.
 func TestExtractPrimaryCodeArtifact_RecoversFileWrittenCode(t *testing.T) {

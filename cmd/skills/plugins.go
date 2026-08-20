@@ -74,7 +74,7 @@ Otherwise, SOURCE is treated as a catalog name.`,
 
 		// Detect archive install (.tar.gz, .zip, .ic.zip).
 		if strings.HasSuffix(source, ".tar.gz") || strings.HasSuffix(source, ".zip") || strings.HasSuffix(source, ".ic.zip") {
-			tmpDir, err := os.MkdirTemp("", "roboticus-plugin-*")
+			tmpDir, err := os.MkdirTemp("", "kopos-plugin-*")
 			if err != nil {
 				return err
 			}
@@ -191,12 +191,12 @@ var pluginsUninstallCmd = &cobra.Command{
 		yes, _ := cmd.Flags().GetBool("yes")
 
 		// Remove the plugin directory. Runtime disable requires the future
-		// non-REST plugin-control seam; do not call the Roboticus API here.
+		// non-REST plugin-control seam; do not call the Kopos API here.
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return fmt.Errorf("failed to determine home directory: %w", err)
 		}
-		pluginDir := filepath.Join(home, ".roboticus", "plugins", name)
+		pluginDir := filepath.Join(home, ".kopos", "plugins", name)
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)
 			return nil
@@ -222,7 +222,7 @@ var pluginsUninstallCmd = &cobra.Command{
 		}
 
 		// Check for companion skills that reference this plugin.
-		skillsDir := filepath.Join(home, ".roboticus", "skills")
+		skillsDir := filepath.Join(home, ".kopos", "skills")
 		entries, _ := os.ReadDir(skillsDir)
 		var companions []string
 		for _, e := range entries {

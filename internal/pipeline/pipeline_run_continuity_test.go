@@ -294,7 +294,7 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	workspace := filepath.Join(repoRoot, ".kopos-test-workspace")
 	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{

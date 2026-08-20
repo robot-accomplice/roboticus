@@ -17,8 +17,8 @@ import (
 // bundledSidecarRuntime naming with whisper and the embedder.
 func TestSpeechRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	name := bundledSidecarAssetName(speechSidecarRuntime.assetPrefix, "v1.7.0")
-	if !strings.HasPrefix(name, "roboticus-speech-1.7.0-") {
-		t.Fatalf("speech runtime asset name = %q, want versioned roboticus-speech artifact", name)
+	if !strings.HasPrefix(name, "kopos-speech-1.7.0-") {
+		t.Fatalf("speech runtime asset name = %q, want versioned kopos-speech artifact", name)
 	}
 	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
 		t.Fatalf("speech runtime asset name = %q, missing current platform %s/%s", name, runtime.GOOS, runtime.GOARCH)

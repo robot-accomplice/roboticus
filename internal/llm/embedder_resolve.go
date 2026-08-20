@@ -61,7 +61,7 @@ func SelectEmbeddingProvider(cfg *core.Config) string {
 		// bundled name itself, a stale/legacy name (e.g. 'llama-cpp' from before the
 		// bundled-embedder rename, the prod 2026-06-26 case), or a typo. Route to the
 		// packaged bundled embedder rather than stranding the correction layer on the
-		// n-gram floor: roboticus ships exactly one local llama.cpp embedder, the
+		// n-gram floor: kopos ships exactly one local llama.cpp embedder, the
 		// bundled sidecar; it provisions on demand and degrades to n-gram only if it
 		// genuinely cannot run. No-gated-empty-seam: the packaged embedder must not
 		// require the exact reserved name to activate.
@@ -248,7 +248,7 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 	}
 	if err := NewEmbeddingClient(p).Probe(probeCtx); err != nil {
 		log.Warn().Str("provider", tier.Provider).Str("model", tier.Model).Err(err).
-			Msg("local embedder unreachable; running on n-gram fallback (run `roboticus models provision-embedder`)")
+			Msg("local embedder unreachable; running on n-gram fallback (run `kopos models provision-embedder`)")
 		return nil, EmbeddingTier{
 			Mode:   EmbedModeFallback,
 			Detail: fmt.Sprintf("%s unreachable: %v", tier.Provider, err),
@@ -276,7 +276,7 @@ func resolveBundledSidecar(ctx context.Context, timeout time.Duration) (*Provide
 	}
 	if err := ValidateSidecarEmbeddings(probeCtx, NewEmbeddingClient(p)); err != nil {
 		log.Warn().Str("provider", p.Name).Int("port", port).Err(err).
-			Msg("bundled embedder selected but unavailable; running on n-gram fallback (start the daemon / run `roboticus models provision-embedder`)")
+			Msg("bundled embedder selected but unavailable; running on n-gram fallback (start the daemon / run `kopos models provision-embedder`)")
 		return nil, EmbeddingTier{
 			Mode:   EmbedModeFallback,
 			Detail: fmt.Sprintf("%s unavailable: %v", p.Name, err),
