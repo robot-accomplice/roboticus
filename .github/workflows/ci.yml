@@ -293,7 +293,14 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12.2
+          # Pinned, and the pin is coupled to go.mod: golangci-lint refuses to load its
+          # config when the Go version it was BUILT with is lower than the version the
+          # module targets. 2.12.2 is built with go1.26 and stopped loading the moment
+          # go.mod moved to 1.27.0. 2.13.1 is built with go1.27.0.
+          #
+          # So this line has to move whenever the toolchain does. It is not decoration
+          # and it is not independent of go.mod.
+          version: v2.13.1
 
   # --------------------------------------------------------------------------
   # Stage 2a: Unit Tests (matrix: linux + macOS + Windows)
