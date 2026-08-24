@@ -106,3 +106,6 @@ tmp-*
 
 # Swift speech sidecar build output (binary, not committed)
 sidecars/speech/build/
+
+.claude/
+CLAUDE.md

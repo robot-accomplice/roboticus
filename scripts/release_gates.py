@@ -116,14 +116,22 @@ GATES = [
     # ---- pre-soak: ordered, and two are the operator's ----------------------------------
     dict(id="premortem", phase="pre-soak", title="ABORT premortem (frozen branch)",
          cmd=None, ci=False, needs=["agent"],
-         runbook=".claude/workflows/abort-premortem.js",
+         runbook="operator-local: workflows/abort-premortem.js (untracked, see note)",
          note="NOT operator-only. It is an adversarial READ of the frozen tree: no host, no "
               "ports, no instance, no writes. It was marked OPERATOR-ONLY by copying that "
               "flag from slop-sweep, where it is real (`disable-model-invocation: true`), "
               "onto a gate where it is not -- so the runner refused a gate it had no reason "
               "to refuse.\n\n"
               "Five stations poll GO/NO-GO and their verdicts are recorded VERBATIM, never "
-              "averaged. Run it with the workflow in .claude/workflows/abort-premortem.js.\n\n"
+              "averaged.\n\n"
+              "THE RUNBOOK IS NOT IN THIS REPOSITORY. The agent-workflow scaffolding that "
+              "carried it was untracked on 2026-08-24, so a fresh clone has this gate's "
+              "DEFINITION (the five stations, the verdict rule, the concurrency rule below) "
+              "but not its automation. That is the accepted cost of keeping tool-specific "
+              "scaffolding out of the repository. The gate is still runnable by hand from "
+              "this description; what a clone loses is the ability to run it unattended. If "
+              "that becomes a problem, the answer is to move the runbook into scripts/ under "
+              "a tool-neutral name, not to re-commit the scaffolding directory.\n\n"
               "IT NEEDS NO HOST, so if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do "
               "not kill the soak to restore the ordering. The ordering is a cost optimisation, "
               "not an invariant, and killing a running soak spends exactly the cycle the rule "
