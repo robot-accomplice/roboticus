@@ -9,10 +9,10 @@ ffmpeg is currently an external prerequisite, which also fails the no-brew turnk
 
 ## Two facts that reshaped the design
 
-1. **Signing is a solved problem.** roboticus already ad-hoc-signs downloaded sidecar binaries on
+1. **Signing is a solved problem.** kopos already ad-hoc-signs downloaded sidecar binaries on
    macOS at runtime (`internal/daemon/sidecar_runtime_sign.go`, `ensureBundledRuntimeSigned`). That
    is how the embedder's downloaded `llama-server` + relocated `libggml*.dylib` run on a mac today
-   (`~/.roboticus/embedder/bin/`). **No Apple Developer certificate or notarization is needed** for
+   (`~/.kopos/embedder/bin/`). **No Apple Developer certificate or notarization is needed** for
    any downloaded or first-party bundled binary. My earlier "needs signing infra" framing was wrong.
 
 2. **whisper.cpp publishes pinnable per-platform binaries for Linux and Windows, but only an
@@ -71,7 +71,7 @@ transparency principle they are meant to honour.
 - **What is actually executing, named unambiguously:** Apple's `SFSpeechRecognizer`, on-device, for a
   specific locale model. Every `TranscriptionResult` names engine = macOS on-device Speech and the
   locale/model actually used - the requirement-9 "output names engine and model" rule, told
-  truthfully (the model is the OS's on-device model, not a Roboticus artifact).
+  truthfully (the model is the OS's on-device model, not a Kopos artifact).
 - **On-device enforcement is a transparency guarantee, not a nicety:** set
   `requiresOnDeviceRecognition = true` and REFUSE rather than let `SFSpeechRecognizer` silently fall
   back to Apple's server-based recognition. Silently sending a user's audio to Apple's cloud when the
@@ -98,7 +98,7 @@ verification gate, exactly like whisper's "run against a real binary" gate.
 ### Piece C - bundled ffmpeg
 Provision ffmpeg from pinnable static builds through the `audiocapture.Provider` seam. OPEN DESIGN
 POINTS for Piece C's own spec: the static-build sources and their sha256 pins per platform, the
-LGPL/GPL redistribution posture (roboticus is not sold, so GPL is not a licensing blocker, but the
+LGPL/GPL redistribution posture (kopos is not sold, so GPL is not a licensing blocker, but the
 source-offer obligation is real and must be recorded), and how a bundled ffmpeg composes with the
 `ResolveFFmpeg` resolver (bundled path preferred, PATH fallback, actionable mechanic finding when
 neither).

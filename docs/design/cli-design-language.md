@@ -1,8 +1,8 @@
-# Roboticus CLI Design Language
+# Kopos CLI Design Language
 
 ## Purpose
 
-Roboticus CLI output is a user interface, not incidental logging. Interactive
+Kopos CLI output is a user interface, not incidental logging. Interactive
 commands must be consistent, coherent, appealing, navigable, and intuitive
 without weakening scriptability or machine-readable output.
 
@@ -38,7 +38,7 @@ guessable commands, uniform syntax, smart defaults, and command evolution.
   use consistent words across the CLI, dashboard, docs, and release evidence.
 - Guessability is a design target: a user should often be able to infer the
   command from the operation they want to perform.
-- Roboticus should feel like Roboticus: the CLI may use a restrained robot /
+- Kopos should feel like Kopos: the CLI may use a restrained robot /
   runtime / control-room theme, but it must never become noisy, childish, or
   less scriptable.
 
@@ -126,8 +126,8 @@ Rules:
 - Reason labels are short operator labels, for example `slow`, `llm timeout`,
   and `quality fail`.
 - Latency should use value columns rather than prose when lateral space matters.
-  Prefer separate `LLM`, `ROBOTICUS`, and `TOTAL` columns over phrases like
-  `10.8s llm, 0.1s roboticus (10.9s total)` in dense progress tables.
+  Prefer separate `LLM`, `KOPOS`, and `TOTAL` columns over phrases like
+  `10.8s llm, 0.1s kopos (10.9s total)` in dense progress tables.
 - Long previews wrap under the preview column, not under the row prefix.
 - Row suffixes and annotations are part of the preview/detail field. They must
   be measured and wrapped with that field, never appended after wrapping.
@@ -152,7 +152,7 @@ Rules:
 - Never rely on color alone to convey status.
 - Respect `--color`, `NO_COLOR`, and non-TTY output.
 - Use a small semantic palette:
-  - accent color for Roboticus section identity and selected highlights
+  - accent color for Kopos section identity and selected highlights
   - muted color for labels, separators, and secondary metadata
   - severity colors for pass/fail/warning/error state
   - grade-spectrum colors for qualitative score bands
@@ -164,7 +164,7 @@ Rules:
   their parent grade band.
 - Avoid visual noise. If every line is decorated, no line is emphasized.
 
-## Roboticus Theme
+## Kopos Theme
 
 The visual theme is "competent robot control room": precise, calm, mechanical,
 and useful under pressure.
@@ -193,8 +193,8 @@ If the theme conflicts with clarity, clarity wins.
 
 - Prefer resource nouns with predictable verbs: `models exercise`,
   `agency status`, `mechanic repair`, `daemon start`.
-- Prefer the shape `roboticus [resource] [action] [target] [flags]` unless a
-  specific workflow is clearer with `roboticus [action] [resource]`.
+- Prefer the shape `kopos [resource] [action] [target] [flags]` unless a
+  specific workflow is clearer with `kopos [action] [resource]`.
 - Use established flag names where they exist, for example `--file`, `--output`,
   `--json`, `--quiet`, `--yes`, `--dry-run`, and `--force`.
 - Avoid surprising verbs or hidden mutations behind read-like commands.
@@ -233,7 +233,7 @@ why the commands belong together, not where the implementation happens to live.
 - `Help`: completion and help-only support commands.
 
 Mechanic is the canonical home for runtime diagnostics and repair actions.
-`roboticus mechanic check` validates health and `roboticus mechanic --repair`
+`kopos mechanic check` validates health and `kopos mechanic --repair`
 performs database maintenance (integrity check, FTS rebuild, stale-data prune,
 vacuum) — routed through the running daemon when one is up. The former `defrag`
 subcommand is retired: its DB maintenance is folded into `mechanic --repair`,
@@ -350,4 +350,4 @@ this document:
 - Is any text redundant because another column already conveys it?
 - Does non-TTY or machine-readable output remain stable?
 - Are command words, field labels, and status labels consistent with existing
-  Roboticus vocabulary?
+  Kopos vocabulary?

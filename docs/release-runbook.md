@@ -146,7 +146,9 @@ Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silentl
 
 NOT operator-only. It is an adversarial READ of the frozen tree: no host, no ports, no instance, no writes. It was marked OPERATOR-ONLY by copying that flag from slop-sweep, where it is real (`disable-model-invocation: true`), onto a gate where it is not -- so the runner refused a gate it had no reason to refuse.
 
-Five stations poll GO/NO-GO and their verdicts are recorded VERBATIM, never averaged. Run it with the workflow in .claude/workflows/abort-premortem.js.
+Five stations poll GO/NO-GO and their verdicts are recorded VERBATIM, never averaged.
+
+THE RUNBOOK IS NOT IN THIS REPOSITORY. The agent-workflow scaffolding that carried it was untracked on 2026-08-24, so a fresh clone has this gate's DEFINITION (the five stations, the verdict rule, the concurrency rule below) but not its automation. That is the accepted cost of keeping tool-specific scaffolding out of the repository. The gate is still runnable by hand from this description; what a clone loses is the ability to run it unattended. If that becomes a problem, the answer is to move the runbook into scripts/ under a tool-neutral name, not to re-commit the scaffolding directory.
 
 IT NEEDS NO HOST, so if a soak is ALREADY RUNNING, run this CONCURRENTLY -- do not kill the soak to restore the ordering. The ordering is a cost optimisation, not an invariant, and killing a running soak spends exactly the cycle the rule exists to protect. Done once, 2026-08-01: the kill also orphaned the daemon and its two llama-server sidecars, which respawned until the supervisor chain itself was killed.
 

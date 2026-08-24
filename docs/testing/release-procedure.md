@@ -4,7 +4,7 @@
 
 ---
 
-This is the canonical Roboticus release ceremony.
+This is the canonical Kopos release ceremony.
 
 Review this document every time a release is prepared. Do not improvise the
 sequence. Do not tag early. Do not create a GitHub release before `main` is
@@ -86,8 +86,8 @@ correct-answer-discard, and a UTF-8 truncation bug, all caught before a single s
 
 Preconditions 4, 6, and 10 above are satisfied by the **full** behavioral soak
 suite, not a single runner. Every release runs the complete set below to green on
-the dedicated dev/test instance (`~/.roboticus-dev`), **never** production
-(`~/.roboticus`). These are local-only gates (CI has no Ollama), so the suite
+the dedicated dev/test instance (`~/.kopos-dev`), **never** production
+(`~/.kopos`). These are local-only gates (CI has no Ollama), so the suite
 itself cannot run in CI and must be run by hand before the ceremony. The
 recorded EVIDENCE, however, is CI-enforced at tag time: `release_preflight`
 refuses to release unless the notes embed the real scorecard (precondition 10),

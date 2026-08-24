@@ -1,6 +1,6 @@
 # Memory Architecture Specification
 
-> Authoritative reference for the Roboticus memory system.
+> Authoritative reference for the Kopos memory system.
 > Updated for **v1.0.7** (explicit fusion stage, parity-led retrieval closures, typed verification evidence).
 > Derived from exhaustive analysis of the Rust reference implementation (v0.11.4)
 > and extended with the 13-layer agentic AI reference architecture.
@@ -656,12 +656,12 @@ back to the originating tool call.
 ### 6.3 CLI Commands
 
 ```bash
-roboticus memory working --session <id>
-roboticus memory episodic --limit 50
-roboticus memory semantic --session <category>
-roboticus memory search --query "example"
-roboticus memory consolidate
-roboticus memory reindex
+kopos memory working --session <id>
+kopos memory episodic --limit 50
+kopos memory semantic --session <category>
+kopos memory search --query "example"
+kopos memory consolidate
+kopos memory reindex
 ```
 
 ---

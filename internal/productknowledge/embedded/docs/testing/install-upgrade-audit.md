@@ -4,17 +4,17 @@
 
 ### Observed State
 
-- Installed binary path: `/Users/operator/.local/bin/roboticus`
-- Installed binary reported `roboticus dev`
-- Config path existed: `/Users/operator/.roboticus/roboticus.toml`
-- Provider config existed: `/Users/operator/.roboticus/providers.toml`
-- Skills directory existed: `/Users/operator/.roboticus/skills`
-- Updater state file existed: `/Users/operator/.roboticus/update_state.json`
+- Installed binary path: `/Users/operator/.local/bin/kopos`
+- Installed binary reported `kopos dev`
+- Config path existed: `/Users/operator/.kopos/kopos.toml`
+- Provider config existed: `/Users/operator/.kopos/providers.toml`
+- Skills directory existed: `/Users/operator/.kopos/skills`
+- Updater state file existed: `/Users/operator/.kopos/update_state.json`
 - Existing updater state was incomplete/stale for the current install and needed reconciliation, not bootstrap-from-zero treatment
 
 ### User-Visible Failure
 
-`roboticus upgrade all` completed the binary replacement step, then failed in the post-binary provider refresh step:
+`kopos upgrade all` completed the binary replacement step, then failed in the post-binary provider refresh step:
 
 - binary download succeeded
 - binary checksum verification succeeded
@@ -86,15 +86,15 @@ but v1.0.8 must keep the repair actions deterministic and bounded.
 ## Local Remediation Performed
 
 1. Verified local install state:
-   - binary at `/Users/operator/.local/bin/roboticus`
+   - binary at `/Users/operator/.local/bin/kopos`
    - config present
    - provider config present
    - updater state file present at `update_state.json`
    - stored updater metadata did not fully describe the current install
 2. Replaced the installed binary with the current source build:
-   - `go build -o /Users/operator/.local/bin/roboticus .`
+   - `go build -o /Users/operator/.local/bin/kopos .`
 3. Verified the installed binary still runs:
-   - `/Users/operator/.local/bin/roboticus version`
+   - `/Users/operator/.local/bin/kopos version`
 4. Added orchestration + reconciliation regression coverage so the default upgrade path cannot fail this way again.
 
 ## Regression Coverage Added
@@ -122,13 +122,13 @@ The install / upgrade procedure must be audited on these exact axes:
    - it must not block default binary upgrades
 
 4. **PATH visibility should be checked explicitly**
-   - the installed binary may exist at `~/.local/bin/roboticus`
+   - the installed binary may exist at `~/.local/bin/kopos`
    - non-login shells may not expose that path
    - install verification should check both binary existence and command discovery
 
 5. **Release-build version stamping must target the real runtime symbols**
-   - release-shaped builds must stamp the CLI version into `roboticus/cmd/internal/cmdutil.Version`
-   - startup banners must stamp the daemon version into `roboticus/internal/daemon.version`
+   - release-shaped builds must stamp the CLI version into `kopos/cmd/internal/cmdutil.Version`
+   - startup banners must stamp the daemon version into `kopos/internal/daemon.version`
    - CI, release packaging, and local release-helper build paths must all use the same symbols
    - a binary that still prints `dev` after a release-shaped build is a release blocker, not cosmetic drift
 
@@ -136,14 +136,14 @@ The install / upgrade procedure must be audited on these exact axes:
 
 Before calling install/upgrade healthy, verify:
 
-1. `roboticus version` works from the intended installed location
-2. `~/.roboticus/roboticus.toml` exists or the installer created it intentionally
-3. `~/.roboticus/providers.toml` preservation works across upgrade
+1. `kopos version` works from the intended installed location
+2. `~/.kopos/kopos.toml` exists or the installer created it intentionally
+3. `~/.kopos/providers.toml` preservation works across upgrade
 4. missing, legacy-named, or incomplete updater state does not cause a destructive or failing default upgrade
 5. default `upgrade all` tolerates stale provider/skills registry content with warnings only
 6. explicit `--refresh-config` still fails on checksum mismatch
 7. release publication validates GitHub release assets and registry manifest coherence independently
-8. release-shaped binaries report the expected non-`dev` version from both `roboticus version` and startup surfaces
+8. release-shaped binaries report the expected non-`dev` version from both `kopos version` and startup surfaces
 9. stale Windows `.old*` sidecars are removed or reported as manual action
    with affected paths and concrete remediation
 10. `mechanic --repair` and `upgrade all` agree on updater-state reconciliation

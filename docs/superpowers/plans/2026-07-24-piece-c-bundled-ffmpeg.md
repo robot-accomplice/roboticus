@@ -17,7 +17,7 @@
 - No `time.Sleep` in tests. No em-dashes in Go comments. No TODO/FIXME/HACK/XXX/STUB (nor prose "stub"). Non-test Go files under 500 lines. Every exported symbol referenced. Truncate with `textutil.TruncateBytes`.
 - **Pinned by bytes, from a digest-STABLE source.** Do NOT pin a rolling tag (BtbN's `master-latest` reuses asset names across rebuilds, so its digest drifts). Pin a VERSIONED release (a dated BtbN `autobuild-YYYY-MM-DD` or an `nX.Y` release) whose assets have stable sha256. Every pin is FATAL-if-missing, mirroring `llama_asset_sha256` / `whisper_asset_sha256` in release.yml (~430-580). A stale or absent pin fails the build rather than shipping an unverified binary.
 - **The bundled binary is preferred but not mandatory.** ResolveFFmpeg's precedence: configured path (operator override) -> bundled runtime binary -> PATH -> the actionable "install ffmpeg" mechanic finding. A box with a system ffmpeg the operator configured must still use it; bundling does not seize control.
-- **Licensing is recorded, not hidden.** GPL static builds carry a source-offer obligation (roboticus is not sold, so GPL is not a blocker, but the obligation is real). Record the license and the source-offer posture in an Architext note/decision and in the release collateral; do not ship a GPL binary with no license record.
+- **Licensing is recorded, not hidden.** GPL static builds carry a source-offer obligation (kopos is not sold, so GPL is not a blocker, but the obligation is real). Record the license and the source-offer posture in an Architext note/decision and in the release collateral; do not ship a GPL binary with no license record.
 
 ---
 
@@ -28,9 +28,9 @@
 | `internal/mediadevices/ffmpeg_resolve.go` (modify) | Add the bundled-runtime lookup to `ResolveFFmpeg`'s precedence |
 | `internal/mediadevices/ffmpeg_resolve_test.go` (modify) | Precedence: configured > bundled > PATH > actionable error |
 | `internal/mediadevices/ffmpeg_runtime_paths.go` (create) | Where the bundled ffmpeg binary lives (mirrors whisper/embedder path helpers) |
-| `.github/workflows/release.yml` (modify) | Download+pin the ffmpeg static builds per platform, package as `roboticus-ffmpeg-<os>-<arch>` |
+| `.github/workflows/release.yml` (modify) | Download+pin the ffmpeg static builds per platform, package as `kopos-ffmpeg-<os>-<arch>` |
 | `cmd/updatecmd/update_runtime.go` (modify) | Install the ffmpeg runtime via the `bundledSidecarRuntime` pattern |
-| `internal/mechanic/capability_ffmpeg.go` (modify) | The finding now says "run roboticus upgrade to fetch the bundled ffmpeg" when the bundled one is absent, before the brew/PATH instruction |
+| `internal/mechanic/capability_ffmpeg.go` (modify) | The finding now says "run kopos upgrade to fetch the bundled ffmpeg" when the bundled one is absent, before the brew/PATH instruction |
 | `docs/architext/data/*` (modify) | Node for the bundled ffmpeg + a decision/note recording the GPL source-offer posture |
 | `docs/wiki/Voice-Multimodal-And-Camera.md`, `docs/configuration.md` (modify) | Document that ffmpeg is bundled and the license posture |
 
@@ -55,8 +55,8 @@
 **Files:** modify `.github/workflows/release.yml`, `cmd/updatecmd/update_runtime.go`
 
 - [ ] **Step 1: pick the pinnable source and pin it.** For linux/amd64, linux/arm64, windows/amd64 use a VERSIONED BtbN release (dated autobuild or nX.Y); for darwin/amd64 and darwin/arm64 use a pinnable static mac ffmpeg (evermeet.cx or OSXExperts static, or - since a macOS CI runner already exists for the Speech helper - a from-source build there IF a pinnable static is genuinely unavailable). State the source and the exact sha256 pins. FATAL-if-missing per the existing pattern.
-- [ ] **Step 2: package** each as `roboticus-ffmpeg-<os>-<arch>`, extracting just the `ffmpeg` binary (and `ffprobe` if a caller needs it - check; if not, ffmpeg alone) into the runtime bin dir, mirroring the whisper packaging block (release.yml ~527-620). macOS is INCLUDED here (unlike whisper) because a static mac ffmpeg exists.
-- [ ] **Step 3: install** via the `bundledSidecarRuntime` pattern in `update_runtime.go` (`assetPrefix: "roboticus-ffmpeg"`, its own subdir, `serverName: ffmpeg`). Ad-hoc signing covers the mac binary. Verify `go build ./...`, `GOOS=windows go build ./...`, and that `BundledFFmpegPath` matches where the installer places it.
+- [ ] **Step 2: package** each as `kopos-ffmpeg-<os>-<arch>`, extracting just the `ffmpeg` binary (and `ffprobe` if a caller needs it - check; if not, ffmpeg alone) into the runtime bin dir, mirroring the whisper packaging block (release.yml ~527-620). macOS is INCLUDED here (unlike whisper) because a static mac ffmpeg exists.
+- [ ] **Step 3: install** via the `bundledSidecarRuntime` pattern in `update_runtime.go` (`assetPrefix: "kopos-ffmpeg"`, its own subdir, `serverName: ffmpeg`). Ad-hoc signing covers the mac binary. Verify `go build ./...`, `GOOS=windows go build ./...`, and that `BundledFFmpegPath` matches where the installer places it.
 - [ ] **Step 4: commit** with Architext (a new runtime asset + provisioning flow) `feat(release): build and ship bundled ffmpeg`.
 
 ---
@@ -65,8 +65,8 @@
 
 **Files:** modify `internal/mechanic/capability_ffmpeg.go`; `docs/architext/data/*`; `docs/wiki/Voice-Multimodal-And-Camera.md`; `docs/configuration.md`
 
-- [ ] **Step 1: failing test** that the ffmpeg capability finding, when neither a configured nor a bundled nor a PATH ffmpeg resolves, tells the operator to `roboticus upgrade` (fetch the bundled runtime) FIRST, then the brew/manual fallback - because bundling is now the turnkey path. Run RED, implement, green.
-- [ ] **Step 2: record the license posture.** Add an Architext decision/note: the bundled ffmpeg is a GPL static build; roboticus is not sold, so GPL is not a licensing blocker, but the source-offer obligation is real - record where the corresponding source is offered (the upstream release URL + version pinned). Run `architext validate .`.
+- [ ] **Step 1: failing test** that the ffmpeg capability finding, when neither a configured nor a bundled nor a PATH ffmpeg resolves, tells the operator to `kopos upgrade` (fetch the bundled runtime) FIRST, then the brew/manual fallback - because bundling is now the turnkey path. Run RED, implement, green.
+- [ ] **Step 2: record the license posture.** Add an Architext decision/note: the bundled ffmpeg is a GPL static build; kopos is not sold, so GPL is not a licensing blocker, but the source-offer obligation is real - record where the corresponding source is offered (the upstream release URL + version pinned). Run `architext validate .`.
 - [ ] **Step 3: collateral.** Fold the bundled ffmpeg into `docs/wiki/Voice-Multimodal-And-Camera.md` and `docs/configuration.md` (and regenerate any embedded twins): it is bundled, the operator can override with a configured path, and the license posture. 
 - [ ] **Step 4: commit** `feat(mechanic,docs): a missing ffmpeg points at the bundled runtime; the GPL posture is recorded`.
 
@@ -82,4 +82,4 @@
 
 ## Self-Review
 
-Covers the spec's Piece C. Bundling is additive - it plugs into Part 3's single resolver and the `audiocapture.Provider` seam rather than re-coupling (the Part 3 coherence point). The precedence (configured > bundled > PATH > actionable) means an operator's own ffmpeg still wins, so bundling does not seize control. The digest-stable-source constraint prevents the rolling-tag trap. The GPL source-offer obligation is recorded, not hidden (the one real licensing dimension). macOS IS bundled here (a static mac ffmpeg exists), unlike whisper (no mac binary), and the mac binary is ad-hoc-signed by the existing machinery. Type consistency: `BundledFFmpegPath` (Task 1) is where Task 2's installer places the binary and what Task 3's finding points at; the release asset name `roboticus-ffmpeg-<os>-<arch>` is consistent across the packaging (Task 2 step 2) and the installer (Task 2 step 3).
+Covers the spec's Piece C. Bundling is additive - it plugs into Part 3's single resolver and the `audiocapture.Provider` seam rather than re-coupling (the Part 3 coherence point). The precedence (configured > bundled > PATH > actionable) means an operator's own ffmpeg still wins, so bundling does not seize control. The digest-stable-source constraint prevents the rolling-tag trap. The GPL source-offer obligation is recorded, not hidden (the one real licensing dimension). macOS IS bundled here (a static mac ffmpeg exists), unlike whisper (no mac binary), and the mac binary is ad-hoc-signed by the existing machinery. Type consistency: `BundledFFmpegPath` (Task 1) is where Task 2's installer places the binary and what Task 3's finding points at; the release asset name `kopos-ffmpeg-<os>-<arch>` is consistent across the packaging (Task 2 step 2) and the installer (Task 2 step 3).

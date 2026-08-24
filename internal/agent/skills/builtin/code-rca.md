@@ -2,7 +2,7 @@
 name: code-rca
 description: Diagnose a software or system failure — a crash, wrong output, data loss, a stalled or looping run, a flaky or non-idempotent test, a regression, or a tool that misbehaved — from recorded state, and produce a fix brief. Enforces a hard gate whereby a cause must be REPRODUCED from recorded state and carry a falsifiable claim before it may be stated. Use whenever the task is to figure out WHY a program, tool, or run broke or misbehaved, or to verify or refute a proposed diagnosis or fix.
 version: 1.0.0
-author: roboticus
+author: kopos
 triggers:
   - why did
   - why is it failing

@@ -1,4 +1,4 @@
-# Roboticus — local tasks aligned with `.github/workflows/ci.yml`
+# Kopos — local tasks aligned with `.github/workflows/ci.yml`
 #
 # CI uses golangci-lint v2.11.4 (see workflow). Install: https://golangci-lint.run/welcome/install/
 # Parity audit is a local/release helper, not part of CI.
@@ -99,11 +99,11 @@ parity-audit:
         echo "Skipping parity audit (SKIP_PARITY is set)"
         exit 0
     fi
-    if [[ ! -d _roboticus ]]; then
-        echo "error: parity audit needs ./_roboticus (clone Outrider-Labs/kopos-engine) or set SKIP_PARITY=1" >&2
+    if [[ ! -d _kopos ]]; then
+        echo "error: parity audit needs ./_kopos (clone Outrider-Labs/kopos-engine) or set SKIP_PARITY=1" >&2
         exit 1
     fi
-    go run . parity-audit --roboticus-dir=_roboticus
+    go run . parity-audit --kopos-dir=_kopos
 
 # Soak + longer fuzz window; matches `soak-fuzz` job env in ci.yml
 soak-fuzz:
@@ -149,11 +149,11 @@ build-ci:
     export CGO_ENABLED=0 GOOS=linux GOARCH=amd64
     go build -trimpath \
         -ldflags="-s -w -X kopos/internal/version.Version=ci-${commit_sha:0:8} -X kopos/cmd/internal/cmdutil.Version=ci-${commit_sha:0:8} -X kopos/internal/daemon.version=ci-${commit_sha:0:8}" \
-        -o roboticus .
+        -o kopos .
     if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]; then
-        ./roboticus version
+        ./kopos version
     else
-        file roboticus
+        file kopos
     fi
 
 security:
@@ -162,7 +162,7 @@ security:
 # --- Common development shortcuts ---
 
 run-source log_level="INFO":
-    ROBOTICUS_LOG_LEVEL={{log_level}} go run . serve
+    KOPOS_LOG_LEVEL={{log_level}} go run . serve
 
 build:
     go build ./...
@@ -189,4 +189,4 @@ gen-config-doc:
 check: build vet test
 
 clean:
-    rm -f coverage.out coverage.html roboticus parity-report.md
+    rm -f coverage.out coverage.html kopos parity-report.md

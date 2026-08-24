@@ -2,7 +2,7 @@
 name: pdf-to-markdown
 description: How to read a PDF by converting it to markdown first, because read_file returns binary for PDFs. Covers the extraction command, why it must not install packages onto the host, and how to tell a scanned image-only PDF apart from a failure worth retrying.
 version: 1.0.0
-author: roboticus
+author: kopos
 triggers:
   - pdf
   - .pdf

@@ -154,10 +154,10 @@ regression:
 Create an isolated baseline worktree so the release branch is not detached:
 
 ```bash
-git worktree add /tmp/roboticus-abc-baseline 3f61c13c
-cd /tmp/roboticus-abc-baseline
+git worktree add /tmp/kopos-abc-baseline 3f61c13c
+cd /tmp/kopos-abc-baseline
 SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
-  SOAK_REPORT_PATH=/tmp/roboticus-abc-baseline.json \
+  SOAK_REPORT_PATH=/tmp/kopos-abc-baseline.json \
   SOAK_SCENARIOS=acknowledgement_sla,introspection_discovery,tool_random_use,model_identity,delegation,filesystem_access_denial,current_events,quote_safety \
   python3 scripts/run-agent-behavior-soak.py
 ```
@@ -165,9 +165,9 @@ SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLA
 Run the after lane from the active release branch:
 
 ```bash
-cd /Users/operator/code/roboticus
+cd /Users/operator/code/kopos
 SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
-  SOAK_REPORT_PATH=/tmp/roboticus-abc-after.json \
+  SOAK_REPORT_PATH=/tmp/kopos-abc-after.json \
   SOAK_SCENARIOS=acknowledgement_sla,introspection_discovery,tool_random_use,model_identity,delegation,filesystem_access_denial,current_events,quote_safety \
   python3 scripts/run-agent-behavior-soak.py
 ```
@@ -177,9 +177,9 @@ report by default: `<report>.state.db`. Generate the ABC evidence comparison:
 
 ```bash
 python3 scripts/abc_contract_soak_report.py \
-  --baseline-report /tmp/roboticus-abc-baseline.json \
-  --after-report /tmp/roboticus-abc-after.json \
-  --output /tmp/roboticus-abc-contract-comparison.json
+  --baseline-report /tmp/kopos-abc-baseline.json \
+  --after-report /tmp/kopos-abc-after.json \
+  --output /tmp/kopos-abc-contract-comparison.json
 ```
 
 The behavior reports alone are insufficient. The release evidence is the pair

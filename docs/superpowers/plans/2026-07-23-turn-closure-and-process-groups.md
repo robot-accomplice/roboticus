@@ -179,7 +179,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/proc"
+	"kopos/internal/proc"
 )
 
 const grandchildHelperEnv = "GO_PROC_GRANDCHILD_HELPER"
@@ -588,8 +588,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/proc"
+	"kopos/internal/db"
+	"kopos/internal/proc"
 )
 
 // finalizeTurn drives a turn to a terminal state. It runs on EVERY exit from Run: success, error,

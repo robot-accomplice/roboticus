@@ -1,16 +1,16 @@
 # Interfaces And Observability
 
-Roboticus has several first-party surfaces: CLI, TUI, Web UI, daemon/service
+Kopos has several first-party surfaces: CLI, TUI, Web UI, daemon/service
 mode, Telegram, mail, voice, and browser-mediated channels. These surfaces
 should share runtime execution paths instead of owning parallel business logic.
 
 ## Interface Boundary
 
 First-party UI surfaces should use direct internal seams or runtime
-websocket/control channels as appropriate. They should not call Roboticus
+websocket/control channels as appropriate. They should not call Kopos
 same-origin REST APIs for internal product control.
 
-Roboticus REST APIs are external integration surfaces. They are not the normal
+Kopos REST APIs are external integration surfaces. They are not the normal
 implementation path for the Web UI, TUI, or CLI.
 
 Connectors transport input and output. They do not own model routing, memory
@@ -47,7 +47,7 @@ reconnect or unavailable state, and clear operator-visible errors.
 Observability should make failures actionable. Useful traces and logs include:
 
 - model route and provider
-- model latency, Roboticus/framework latency, and total latency
+- model latency, Kopos/framework latency, and total latency
 - retries and abandoned attempts
 - tool selection and tool-call evidence
 - guard failures
@@ -61,12 +61,12 @@ or blocked by auth should not be labeled healthy.
 
 ## Per-Turn Traces
 
-Roboticus records bounded per-turn diagnostic captures. To read the assembled
+Kopos records bounded per-turn diagnostic captures. To read the assembled
 prompt a turn actually saw:
 
 ```bash
-roboticus traces prompt <turn_id>
-roboticus traces prompt --session <id> --limit 5
+kopos traces prompt <turn_id>
+kopos traces prompt --session <id> --limit 5
 ```
 
 `traces prompt` renders the captured assembled prompt for a turn (each message's
@@ -78,7 +78,7 @@ what makes a history-bleed diagnosable from recorded state rather than guesswork
 
 ## Wallet And Safety
 
-Wallet and finance-adjacent controls must be explicit about what Roboticus can
+Wallet and finance-adjacent controls must be explicit about what Kopos can
 observe, what it can propose, and what it can execute. Dangerous or
 not-recommended actions require confirmation and audit evidence. User-chosen
 footguns are allowed only after clear warning and explicit confirmation.

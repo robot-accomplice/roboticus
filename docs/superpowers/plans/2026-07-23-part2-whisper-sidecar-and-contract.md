@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** Make whisper a real bundled sidecar Roboticus ships, provisions and manages, and pull it plus the two existing llama.cpp hosts under one enforced contract.
+**Goal:** Make whisper a real bundled sidecar Kopos ships, provisions and manages, and pull it plus the two existing llama.cpp hosts under one enforced contract.
 
 **Architecture:** whisper is currently an external dependency: `voice.ResolveWhisperCPPExecutable` does `exec.LookPath("whisper-cli","whisper")` and every call spawns a fresh process, reloading a 150-500MB model. This part adds `bundled-whisper.cpp`: a pinned artifact provisioned like the chat GGUF, a `whisper-server` process the daemon owns behind a stable loopback port, an endpoint-probing readiness check, coherence validation, and mechanic coverage. A `TestBundledSidecarContract` enumerates all bundled sidecars and asserts nine requirements; the chat and embedder hosts come under it too. whisper NEVER enters the model/provider namespace: it stays a `voice.Transcriber`.
 

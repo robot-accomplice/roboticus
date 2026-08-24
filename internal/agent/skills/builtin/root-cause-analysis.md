@@ -2,7 +2,7 @@
 name: root-cause-analysis
 description: Structured, evidence-gated root cause analysis for any recurring or significant problem — an incident, a process or quality failure, a metric gone wrong, or a bug that keeps coming back despite previous fixes. Guides a 7-step process (define, gather recorded evidence, identify causal factors, determine the cause, attempt to falsify it, corrective actions, monitor) and applies the right technique (fishbone, Pareto, or evidence-gated 5 Whys), producing a complete RCA report. Use whenever someone asks why something keeps happening, wants a postmortem or corrective-action plan, or describes a problem that has recurred.
 version: 1.0.0
-author: roboticus
+author: kopos
 triggers:
   - why does this keep happening
   - keeps happening

@@ -1,6 +1,6 @@
 # Operator Identity And Authority
 
-Roboticus treats messages differently depending on who sent them. Authority is a
+Kopos treats messages differently depending on who sent them. Authority is a
 finite trust level resolved for every message, not a vague sense of who is
 trusted. The operator is the owner of the agent: the identity allowed to drive
 operator-level tool use.
@@ -27,7 +27,7 @@ limits, confirmation rules, and audit recording still apply on top of authority.
 
 ## Claiming Your Channel
 
-Roboticus recognizes its operator by configured sender/chat IDs
+Kopos recognizes its operator by configured sender/chat IDs
 (`security.operator_sender_ids`). When a message's sender or chat ID matches,
 the agent grants operator authority to that channel, so your own channel is
 treated as the owner without hand-wiring `trusted_sender_ids`. This is the fix
@@ -37,8 +37,8 @@ would otherwise resolve to peer) drive operator-level tool use.
 Claim your channel from the host:
 
 ```bash
-roboticus operator claim          # auto-detect your channel identities
-roboticus operator claim --id <sender-or-chat-id>   # claim a specific id
+kopos operator claim          # auto-detect your channel identities
+kopos operator claim --id <sender-or-chat-id>   # claim a specific id
 ```
 
 `claim` detects your channel identities from session history and records them in
@@ -83,7 +83,7 @@ way.
 
 A preset is a turnkey role: a code-defined authority level plus a starting tool
 policy, so you can confer a ready-made role instead of hand-listing tools.
-`/grant <preset> <target>` (or, from the host, `roboticus user grant-preset
+`/grant <preset> <target>` (or, from the host, `kopos user grant-preset
 <channel> <sender_id> <preset>`) binds the identity, assigns the preset as its
 role, and installs the preset's starting tool policy - without clobbering a
 policy you have already customized.
@@ -105,9 +105,9 @@ given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE - a
 policy can only forbid tools, never grant one the role's authority would deny.
 
 ```bash
-roboticus user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
-roboticus user role-policy <role> --allow <t1,t2>  # allow ONLY these
-roboticus user role-policy <role> --clear          # authority gating only
+kopos user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
+kopos user role-policy <role> --allow <t1,t2>  # allow ONLY these
+kopos user role-policy <role> --clear          # authority gating only
 ```
 
 `--deny` and `--allow` are mutually exclusive, and an empty allow-list denies
@@ -127,8 +127,8 @@ the admission is audited.
 Manage admissions from the host:
 
 ```bash
-roboticus user admitted-chats <channel>            # list admitted chats (admitter + when)
-roboticus user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
+kopos user admitted-chats <channel>            # list admitted chats (admitter + when)
+kopos user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
 ```
 
 ## Operator Was Formerly Creator
@@ -142,7 +142,7 @@ validates, parsing to the same `Operator` level. Prefer `Operator` in new config
 ## Troubleshooting
 
 - If your channel is being treated as a peer and cannot drive operator-level
-  actions, run `roboticus operator claim` on the host so your sender/chat ID is
+  actions, run `kopos operator claim` on the host so your sender/chat ID is
   recorded in `security.operator_sender_ids`.
 - If a message you expected to be trusted was downgraded, check whether a
   caution-level threat scan applied a ceiling; the strictest restriction wins.

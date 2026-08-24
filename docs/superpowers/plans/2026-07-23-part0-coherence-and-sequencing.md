@@ -9,7 +9,7 @@ Spec: `docs/superpowers/specs/2026-07-23-realtime-conversation-ingestion-design.
 
 | Part | Plan | Status |
 |---|---|---|
-| 1 | `2026-07-23-turn-closure-and-process-groups.md` | COMPLETE, merged on `swarm/roboticus-v170/work` |
+| 1 | `2026-07-23-turn-closure-and-process-groups.md` | COMPLETE, merged on `swarm/kopos-v170/work` |
 | 2 | `2026-07-23-part2-whisper-sidecar-and-contract.md` | planned |
 | 3 | `2026-07-23-part3-ffmpeg-decoupling.md` | planned |
 | 4 | `2026-07-23-part4-listen-loop.md` | planned |

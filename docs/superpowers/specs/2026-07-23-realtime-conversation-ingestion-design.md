@@ -72,7 +72,7 @@ mic -> PCM frames -> VAD segments -> whisper transcript
 
 ## Product stance: turnkey, not a kit
 
-Roboticus is not a DIY agent kit; there are plenty of those. The moat is being about as close to
+Kopos is not a DIY agent kit; there are plenty of those. The moat is being about as close to
 turnkey as this class of thing gets. That is a design constraint here, not a slogan, and this feature
 failed it in four places before this section existed.
 
@@ -89,7 +89,7 @@ The test: `[listen] enabled = true` and it works. Everything else is an override
 ### ffmpeg: prerequisite, deliberately not coupled
 
 ffmpeg stays an external prerequisite. Bundling it is a heavy multi-platform build obligation, and
-since Roboticus is not sold, the licensing question that would normally force the issue does not
+since Kopos is not sold, the licensing question that would normally force the issue does not
 apply - so the decision rests on merit, and the merit says not yet.
 
 What must NOT happen is tight coupling to it. Audio capture goes behind a provider interface modelled
@@ -206,17 +206,17 @@ and it is approval-gated like any other tool. No always-on video, no periodic st
 
 ### What "sidecar" means, and why this is one
 
-A sidecar is a process Roboticus **ships, provisions and manages**. Something the operator installs
+A sidecar is a process Kopos **ships, provisions and manages**. Something the operator installs
 and points configuration at is an external dependency, and running it as a long-lived process does
 not change its provenance. Naming an external dependency `bundled-` would assert "I came with
-Roboticus" when it did not, which is the class of lie this convention exists to prevent.
+Kopos" when it did not, which is the class of lie this convention exists to prevent.
 
 Whisper is currently an external dependency: `ResolveWhisperCPPExecutable` does
 `exec.LookPath("whisper-cli", "whisper")`. This work makes it a real sidecar. The name earns itself.
 
 ### The `bundled-` prefix communicates three things
 
-1. I came with Roboticus.
+1. I came with Kopos.
 2. This is the engine I am running.
 3. I am **not** the operator's own installation of that engine.
 
