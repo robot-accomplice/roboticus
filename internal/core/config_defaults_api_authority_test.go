@@ -7,7 +7,7 @@ import "testing"
 // TestDefaultAPIAuthority_IsPeerNotOperator pins the authority the least-authenticated surface
 // ships with.
 //
-// The HTTP API cannot be authenticated at all today (#450): APIKeyAuth admits any loopback caller
+// The HTTP API cannot be authenticated at all today (KOP-202 (#450)): APIKeyAuth admits any loopback caller
 // when no key is configured, which is the default, and server.api_key is not wired to the
 // middleware. It is also reachable by anything on the network whenever server.bind is widened.
 // Shipping it at Operator therefore gave the WEAKEST surface the STRONGEST authority, and Operator
@@ -26,7 +26,7 @@ func TestDefaultAPIAuthority_IsPeerNotOperator(t *testing.T) {
 	if got != "Peer" {
 		t.Errorf("default security.api_authority = %q, want \"Peer\". Raising this hands operator "+
 			"authority to a surface that cannot say who is calling; if that is genuinely intended, "+
-			"it needs the API authentication work in #450 to land first", got)
+			"it needs the API authentication work in KOP-202 (#450) to land first", got)
 	}
 }
 

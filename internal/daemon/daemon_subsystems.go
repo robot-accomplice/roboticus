@@ -377,7 +377,7 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 	if err != nil {
 		log.Error().Err(err).Str("job", job.Name).Msg("cron job pipeline failed")
 		// A retry re-runs the whole agentic turn. If a side-effecting tool already committed in
-		// this attempt, say so, so the worker ends the run instead of replaying it (#334).
+		// this attempt, say so, so the worker ends the run instead of replaying it (KOP-100 (#334)).
 		return d.markUnsafeToRetry(ctx, job.Name, err)
 	}
 
@@ -419,7 +419,7 @@ func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.Cron
 	// Idempotency key = job + OCCURRENCE. A retry of this firing re-runs the whole turn and would
 	// otherwise enqueue a second copy of the same digest; tomorrow's firing carries a new occurrence
 	// id and is not suppressed. The queue already supported a key on this path and simply was not
-	// given one (#344).
+	// given one (KOP-110 (#344)).
 	//
 	// An empty occurrence id (a job dispatched by something that does not mint one, e.g. the
 	// run-now route) falls back to no key rather than to a constant: a shared constant key would

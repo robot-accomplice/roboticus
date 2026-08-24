@@ -41,7 +41,7 @@ func (r *recordingJudgeLLM) Complete(ctx context.Context, req *llm.Request) (*ll
 // of the call scales with that payload and the budget does not.
 //
 // MEASURED on the bundled 3B, same host and flags, only the payload differing:
-// ~1KB took 1.58s; 69,821 bytes took 31.6s. The 2026-08-10 #330 gate run sent the
+// ~1KB took 1.58s; 69,821 bytes took 31.6s. The 2026-08-10 KOP-96 (#330) gate run sent the
 // raw joined tool evidence and the call died at 6074ms against a 6000ms bound,
 // then the router walked the whole fallback chain inside the expired context
 // (deepseek failed in 96ms, moonshot in 86ms) and the loop terminated on

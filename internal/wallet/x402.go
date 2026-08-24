@@ -107,7 +107,7 @@ func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	// authorizations both read the same pre-update ledger totals, both pass the hourly/daily gates,
 	// and together exceed the cap -- the exact hazard the fail-closed policy check above claims to
 	// prevent, and one the ledger cannot catch afterwards because the money is already authorized.
-	// See spend_serialization.go for what this lock does and does not cover. (#336)
+	// See spend_serialization.go for what this lock does and does not cover. (KOP-102 (#336))
 	release := lockWalletSpend(h.wallet.Address())
 	defer release()
 
@@ -203,7 +203,7 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 	// truncate so float representation error can't silently drop sub-unit value.
 	// The signed authorization must carry the amount that was PARSED. An unguarded conversion here
 	// saturated instead of failing, so an out-of-range amount would be signed for a different value
-	// than the payment requirements stated (#382).
+	// than the payment requirements stated (KOP-145 (#382)).
 	baseUnits, err := int64FromRoundedFloat(math.Round(reqs.Amount*1e6), "payment amount in base units")
 	if err != nil {
 		return "", err

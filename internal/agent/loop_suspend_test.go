@@ -97,7 +97,7 @@ func TestLoop_AsyncApproval_SuspendThenResumeExecutesOnce(t *testing.T) {
 	}
 }
 
-// The async DENIAL path, which had no coverage of its own (#339). The synchronous gate and the
+// The async DENIAL path, which had no coverage of its own (KOP-105 (#339)). The synchronous gate and the
 // yield-resume gate are two separate implementations of the same rule, in two functions, each with
 // its own denial branch -- exactly the shape where a fix lands on one and misses the other. The
 // synchronous denial is pinned in loop_approval_gate_test.go; this pins the async one.

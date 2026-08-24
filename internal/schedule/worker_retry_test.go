@@ -100,7 +100,7 @@ func TestCronWorker_RetryExhaustion(t *testing.T) {
 	}
 }
 
-// THE DEFECT (#334), as a test. A cron retry re-runs the ENTIRE agentic turn, and the ReAct loop can
+// THE DEFECT (KOP-100 (#334)), as a test. A cron retry re-runs the ENTIRE agentic turn, and the ReAct loop can
 // send an email and THEN fail on a later step -- a guard trip, a provider error, a context overflow.
 // Every non-nil error was treated as retryable, so a job that sent a mail and then tripped a guard
 // sent that mail up to four times.
@@ -195,7 +195,7 @@ func TestCronWorker_OrdinaryFailureStillRetries(t *testing.T) {
 }
 
 // The occurrence id is what lets a cron delivery carry an idempotency key that survives a retry
-// without suppressing tomorrow's run (#344). It must be STABLE across the retries of one firing.
+// without suppressing tomorrow's run (KOP-110 (#344)). It must be STABLE across the retries of one firing.
 func TestCronWorker_RunOccurrenceIDIsStableAcrossRetries(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()

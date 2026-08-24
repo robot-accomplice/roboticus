@@ -1,6 +1,6 @@
 package main
 
-// slop_rune_truncation_test.go - the gate for mid-rune truncation (#378).
+// slop_rune_truncation_test.go - the gate for mid-rune truncation (KOP-142 (#378)).
 //
 // This defect was found, understood, written up in prose, and fixed FOUR separate times in this
 // repository, each at whichever call site the author happened to be looking at, while 24 other sites

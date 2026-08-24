@@ -61,7 +61,7 @@ func (b *daemonBuilder) phaseChannels() {
 
 // wireChatAdmission installs the live /admit gate on EVERY registered adapter that supports it.
 //
-// F18 shipped for Telegram alone (#340): the checker was set inline in the Telegram block, and
+// F18 shipped for Telegram alone (KOP-106 (#340)): the checker was set inline in the Telegram block, and
 // Discord, Signal and Matrix -- registered in this same function, immediately after -- got only
 // their static config allowlists. An operator on those channels had to hand-edit config and restart,
 // which is the workflow F18 was built to eliminate. Nothing about the backing store was
@@ -132,7 +132,7 @@ func effectiveGatedTools(cfg *core.Config) []string {
 //
 // The architecture data described this mitigation unconditionally -- "browser_evaluate is
 // default-gated as RCE-equivalent whenever the browser runtime is enabled" -- and omitted the
-// approvals.enabled precondition (#342). That data is not a README: it is the substrate the agent
+// approvals.enabled precondition (KOP-108 (#342)). That data is not a README: it is the substrate the agent
 // reads to answer questions about itself, so an operator asking "is browser_evaluate gated?" was
 // told yes while an RCE-equivalent tool ran like any other. A doc that overstates a safety property
 // on an RCE-equivalent surface is a safety defect, not a documentation one.
@@ -510,7 +510,7 @@ func (b *daemonBuilder) phaseSupport() error {
 //
 // Without this the posture was discoverable only by attempting an actuation and reading the failure,
 // so the agent would plan and navigate toward an action it was never able to take and spend the turn
-// finding out (#391). The label is derived through browser.NormalizeMode rather than read raw, because
+// finding out (KOP-154 (#391)). The label is derived through browser.NormalizeMode rather than read raw, because
 // an unset, typo'd or `assisted` value fail-closes to shadow: reporting the raw string would tell the
 // agent it was autonomous while every click was being staged.
 func browserActuationLabel(cfg core.BrowserConfig) string {
@@ -531,7 +531,7 @@ func browserActuationLabel(cfg core.BrowserConfig) string {
 // earlier version, or one renamed under a new name looks configured and does nothing. Nothing said
 // so, which is why this exists: on the operator's own prod config the detector immediately found
 // planner.max_normalization_retries (zero occurrences anywhere in source) and skills.network_allowed
-// (#318's removed phantom knob, whose dashboard control still advertises outbound network access for
+// (KOP-85 (#318)'s removed phantom knob, whose dashboard control still advertises outbound network access for
 // plugin scripts with nothing behind it). A security-adjacent setting reading as configured while
 // having no reader is the worst version of this class.
 //
@@ -541,7 +541,7 @@ func browserActuationLabel(cfg core.BrowserConfig) string {
 // than an operator error, and an advisory about the advisory would be noise.
 //
 // ADVISES and does not restrict, per the same rule as its sibling: it never edits the operator's
-// config. Commenting out or stripping those keys is #324's remaining half and needs a backup, a
+// config. Commenting out or stripping those keys is KOP-91 (#324)'s remaining half and needs a backup, a
 // BOM-free TOML-valid write and a config-load re-check before it can be safe.
 func warnUnsupportedConfigKeys(configPath string) {
 	if strings.TrimSpace(configPath) == "" {
@@ -572,7 +572,7 @@ func warnUnsupportedConfigKeys(configPath string) {
 // [browser] section carrying backend, cdp_port, profile_dir, headless and timeout_seconds but no
 // `enabled` key registered ZERO browser tools, and nothing said so. The agent reported having no
 // browser, which invites diagnosing a broken tool or a bad model rather than one absent boolean
-// (#385).
+// (KOP-148 (#385)).
 //
 // One aggregated line rather than one per section: with 31 sections carrying an enable flag, a line
 // each would be noise on a rich config, and noise is how a real warning gets scrolled past. It

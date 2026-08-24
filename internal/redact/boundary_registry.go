@@ -82,7 +82,7 @@ var ContentBoundaries = []BoundarySite{
 	{
 		Sink: "WriteScratchpad", Caller: "ScratchpadTool.Execute",
 		Class:  BoundaryRedacted,
-		Reason: "WriteScratchpad scrubs credentials at the sink (redact.Credentials), so the model-callable write tool cannot park a key on a durable, distillable pad. Closed #332.",
+		Reason: "WriteScratchpad scrubs credentials at the sink (redact.Credentials), so the model-callable write tool cannot park a key on a durable, distillable pad. Closed KOP-98 (#332).",
 	},
 	{
 		Sink: "ParkScratchpad", Caller: "scratchpadOverflowParker.ParkToolOverflow",
@@ -93,7 +93,7 @@ var ContentBoundaries = []BoundarySite{
 	{
 		Sink: "AddToolResultWithStatus", Caller: "Loop.addToolResultAndRecord",
 		Class:  BoundaryRedacted,
-		Reason: "the private addToolResult scrubs credentials at the sink, which is where every tool result -- browser, http_fetch, file, mail, MCP bridge -- passes through on its way into context. Closed #337. This caller moved from AddToolResult to the typed-status form when the executor's recorded status started travelling with the result; the scrub is unchanged because both forms funnel through the same private sink.",
+		Reason: "the private addToolResult scrubs credentials at the sink, which is where every tool result -- browser, http_fetch, file, mail, MCP bridge -- passes through on its way into context. Closed KOP-103 (#337). This caller moved from AddToolResult to the typed-status form when the executor's recorded status started travelling with the result; the scrub is unchanged because both forms funnel through the same private sink.",
 	},
 	{
 		Sink: "AddToolResultWithMetadata", Caller: "Session.AddToolResult",
@@ -113,17 +113,17 @@ var ContentBoundaries = []BoundarySite{
 	{
 		Sink: "storeProceduralMemory", Caller: "Manager.routeFinding",
 		Class:  BoundaryRedacted,
-		Reason: "storeProceduralMemory scrubs credentials at the sink for BOTH name and steps. Before it existed the lesson branch wrote model-derived content into procedural_memory via a bare ExecContext, unredacted, while the sibling fact branch was covered only because it happened to route through storeSemanticMemory -- and this gate could not tell the difference, because a raw INSERT is not a named sink. Closed #358.",
+		Reason: "storeProceduralMemory scrubs credentials at the sink for BOTH name and steps. Before it existed the lesson branch wrote model-derived content into procedural_memory via a bare ExecContext, unredacted, while the sibling fact branch was covered only because it happened to route through storeSemanticMemory -- and this gate could not tell the difference, because a raw INSERT is not a named sink. Closed KOP-124 (#358).",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.IngestTurn",
 		Class:  BoundaryRedacted,
-		Reason: "storeSemanticMemory scrubs credentials at the sink, so session content carrying a page-derived token no longer lands in permanent, cross-session memory. Closed #353.",
+		Reason: "storeSemanticMemory scrubs credentials at the sink, so session content carrying a page-derived token no longer lands in permanent, cross-session memory. Closed KOP-119 (#353).",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.PromoteSessionSummary",
 		Class:  BoundaryRedacted,
-		Reason: "storeSemanticMemory scrubs credentials at the sink; the summary inherits the same protection as every other write to the table. Closed #353.",
+		Reason: "storeSemanticMemory scrubs credentials at the sink; the summary inherits the same protection as every other write to the table. Closed KOP-119 (#353).",
 	},
 	{
 		Sink: "ParkToolOverflow", Caller: "Loop.boundToolResultForContext",

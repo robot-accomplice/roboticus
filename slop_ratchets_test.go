@@ -26,7 +26,7 @@ import (
 // prose, and this project bans it in operator-facing writing outright.
 //
 // Operator-facing files are already at ZERO and stay there: README.md, CHANGELOG.md,
-// docs/configuration.md and docs/wiki/** were converted in full (#376). What remains is comments and
+// docs/configuration.md and docs/wiki/** were converted in full (KOP-140 (#376)). What remains is comments and
 // internal documentation, where the cost of a mass rewrite exceeds the benefit - verified: only 11
 // occurrences sit inside Go string literals and NONE reaches a fmt.Print*, a .Msg( or a cobra help
 // field, so no user-facing runtime output is affected.
@@ -197,7 +197,7 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 // secp256k1-deprecated-stdlib-apis): Go's replacements target NIST curves, secp256k1 is not one, so
 // the standard-library migration path does not apply. The suppressions are per line with stated
 // reasons, which is the right shape -- but nothing stopped the count growing, and a reader taking a
-// green `just lint` as evidence of no deprecated crypto would have been wrong (#377).
+// green `just lint` as evidence of no deprecated crypto would have been wrong (KOP-141 (#377)).
 //
 // RAISED 43 -> 45 on 2026-08-24, and the reason matters more than the number. The 43 was measured
 // while `just lint` could not run at all: a stale golangci-lint 2.12.2 at ~/go/bin shadowed the

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// #329: prove the agent can EXPLAIN every element of its own configuration, not merely that the
+// KOP-95 (#329): prove the agent can EXPLAIN every element of its own configuration, not merely that the
 // reference documenting them exists and is current.
 //
 // The precondition was already met and gated: docs/CONFIG.md is generated from core.Config, every
@@ -123,7 +123,7 @@ func TestRetrievedPassagesCarryTheFieldsFacts(t *testing.T) {
 	}
 }
 
-// THE HONEST-REFUSAL CASE (#329 explicitly requires it). A question genuinely outside the
+// THE HONEST-REFUSAL CASE (KOP-95 (#329) explicitly requires it). A question genuinely outside the
 // configuration must come back as "no source", never as a confident passage about something else.
 // Retrieval that always returns its best guess trains exactly the confabulation this prevents.
 func TestOutOfPurviewQueryReturnsNoSourceRatherThanAGuess(t *testing.T) {

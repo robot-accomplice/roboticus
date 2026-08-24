@@ -10,7 +10,7 @@ import (
 // TestConfigDocIsNotStale is the DRIFT GATE: it regenerates the config reference in memory and
 // byte-compares it to the committed docs/CONFIG.md. A config-struct change (new field, changed
 // default, edited doc-comment, new enum value) that is not regenerated fails the build here, so
-// the agent's authoritative self-knowledge cannot silently go stale (#325 keep-current discipline).
+// the agent's authoritative self-knowledge cannot silently go stale (KOP-92 (#325) keep-current discipline).
 func TestConfigDocIsNotStale(t *testing.T) {
 	repoRoot := repoRootForTest(t)
 	got, err := generate(filepath.Join(repoRoot, "internal", "core"))

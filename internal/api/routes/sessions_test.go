@@ -213,7 +213,7 @@ func TestPostMessage_TerminalPipelineFailureIsAnsweredNotFiveHundred(t *testing.
 		t.Fatalf("content = %q, want the platform-voice failure answer", resp.Content)
 	}
 	// The caller must be able to tell a framework notice from a model answer WITHOUT
-	// pattern-matching the prose (#437), or a grader scores this as something the model said.
+	// pattern-matching the prose (KOP-189 (#437)), or a grader scores this as something the model said.
 	if resp.ContentOrigin != pipeline.ContentOriginFrameworkFailureNotice {
 		t.Fatalf("content_origin = %q, want %q", resp.ContentOrigin, pipeline.ContentOriginFrameworkFailureNotice)
 	}
@@ -250,7 +250,7 @@ func TestPostMessage_NonTerminalErrorKeepsItsMappedStatus(t *testing.T) {
 // gate reads it. The local-sidecar soak decides "did the model answer this turn" from the response
 // body; before this it could only see `content` and the provider, so an honest-limitation notice
 // ("I wasn't able to produce an answer") counted as a passing local turn -- 4 of 9 turns in the
-// 2026-08-12 run. The marker exists (#437) but was set only on the terminal-FAILURE path, and these
+// 2026-08-12 run. The marker exists (KOP-189 (#437)) but was set only on the terminal-FAILURE path, and these
 // turns finalize normally.
 func TestPostMessage_CarriesTheFrameworkAuthoredMarkerOnTheWire(t *testing.T) {
 	runner := &captureRunner{outcome: &pipeline.Outcome{

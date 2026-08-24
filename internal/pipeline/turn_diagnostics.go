@@ -47,7 +47,7 @@ type TurnDiagnosticSummary struct {
 	// It exists so a cloud failure can be attributed to throttling rather than guessed at.
 	// Without it every provider failure collapsed into an unfalsifiable "provider
 	// degraded", which deferred the Kimi baselining for several releases on a cause the
-	// evidence later contradicted (#439).
+	// evidence later contradicted (KOP-191 (#439)).
 	ProviderRateLimitJSON string  `json:"provider_rate_limit_json,omitempty"`
 	ContextPressure       string  `json:"context_pressure,omitempty"`
 	ResourcePressure      string  `json:"resource_pressure,omitempty"`
@@ -90,7 +90,7 @@ type TurnDiagnosticsRecorder struct {
 	// the observation is folded in at the single diagnostics-flush chokepoint, which every
 	// turn reaches on every exit path -- including turns that fail before any post-inference
 	// stage runs. Attaching it at a stage instead meant the record existed only for turns
-	// that SUCCEEDED, i.e. never for the failures it was built to explain (#439).
+	// that SUCCEEDED, i.e. never for the failures it was built to explain (KOP-191 (#439)).
 	rateLimits        *llm.RateLimitCollector
 	start             time.Time
 	seq               int

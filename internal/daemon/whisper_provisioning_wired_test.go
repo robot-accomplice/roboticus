@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestWhisperProvisioningHasALiveCaller is the anti-#289 check: a provisioner that
+// TestWhisperProvisioningHasALiveCaller is the anti-KOP-56 (#289) check: a provisioner that
 // only tests call is not provisioning anything in production. It asserts, over the
 // package's NON-test sources, that (1) the whisper sidecar actually calls the pinned
 // artifact fetcher and (2) something outside the sidecar's own file starts it. Either

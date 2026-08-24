@@ -333,7 +333,7 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 	// by the answer's form/method, not by restating their keywords, so the keyword
 	// matcher below can never credit them. Counting them inflates the denominator
 	// and fires false subgoal_coverage on complete answers — the trigger that routed
-	// correct answers into evidence recovery (issue #172). They are enforced by
+	// correct answers into evidence recovery (issue KOP-11 (#172)). They are enforced by
 	// dedicated gates (output-contract, tool-evidence, freshness) instead. The
 	// verbatim-reproduction guard (sibling fix on develop) still applies: a
 	// repeat-back request is graded by content preservation, not label coverage.

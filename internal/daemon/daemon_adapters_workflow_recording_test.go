@@ -10,7 +10,7 @@ import (
 
 // TestWorkflowRecording_PinsAPersistenceToolOntoTheSurface is why the shaping obligation was inert.
 //
-// MEASURED (gate turn, 2026-08-10 18:51, prod): the selected surface for the #330 web workflow was
+// MEASURED (gate turn, 2026-08-10 18:51, prod): the selected surface for the KOP-96 (#330) web workflow was
 //
 //	http_fetch, ghola, browser_navigate, browser_read_page, browser_screenshot, browser_tabs,
 //	browser_switch_tab, request_tools, recall_memory, browser_click, browser_type,

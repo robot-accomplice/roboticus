@@ -8,7 +8,7 @@ import (
 	"kopos/internal/llm"
 )
 
-// The local-speed timeout message must describe the machine it is shown on (#438).
+// The local-speed timeout message must describe the machine it is shown on (KOP-190 (#438)).
 //
 // It previously asserted "The bundled local model runs on CPU today" unconditionally and
 // advised "enabling GPU offload for the bundled model". On macOS the bundled binary embeds

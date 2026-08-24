@@ -11,7 +11,7 @@
   in our own inspection-target shaping (two code paths instructed the model to ask the user before
   inspecting; three instructed it to inspect first), fixed at `ab729055`, and the affected legs
   re-run green: `adversarial` 38/38 with 0 gate failures, `battery` 38/38, `prompt-compression` 3/3.
-  `baseline-primary`, the hard #326 gate, ran 38/38 at `c7a6f335`.
+  `baseline-primary`, the hard KOP-93 (#326) gate, ran 38/38 at `c7a6f335`.
 - `baseline-primary` was deliberately NOT re-run after `ab729055`. `battery` runs the same 38
   scenarios and had already exercised the changed path on the fixed tree; the change is
   model-independent framework text whose structure is pinned by unit tests. Re-running it would
@@ -21,10 +21,10 @@
   filesystem-inspection scenarios and never mention `list_directory`, `glob_files`, `read_file` or
   `inspection` in their logs.
 - Two ABORT premortems ran this cycle, both NO-GO, both remediated. Their remaining findings are
-  filed as #450 through #454 rather than carried in prose.
+  filed as KOP-202 (#450) through KOP-206 (#454) rather than carried in prose.
 - Gap found and recorded, not fixed here: a leg's own time does not reconcile. Setup turns carry no
   latency attribution at all, so 54-59% of a leg is unmeasured and a leg-time change cannot be
-  attributed. Tracked as #457 with #458 for the turn-level equivalent, both v1.7.1.
+  attributed. Tracked as KOP-208 (#457) with KOP-209 (#458) for the turn-level equivalent, both v1.7.1.
 
 ## v1.6.0 Refresh
 
@@ -47,7 +47,7 @@
   primary without enabling `local_chat_host`, so the chat host never started; fixed in `3d4f240a`)
   and `adversarial` (DeepSeek was 12/38 unreachable and the grader miscounted the honest
   provider-failure giveup as agent confabulation; fixed in `18db3300`). Both fixes are in the frozen
-  HEAD. The reliable-reproducible harness follow-up is roadmapped as GH #326.
+  HEAD. The reliable-reproducible harness follow-up is roadmapped as GH KOP-93 (#326).
 
 ## v1.5.1 Refresh
 

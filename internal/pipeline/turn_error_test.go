@@ -50,7 +50,7 @@ func failingPipeline(t *testing.T, execErr error) *Pipeline {
 // moment they mattered most: a caller holding only "guard tripped" cannot ask the database which
 // tools ran, whether any of them committed a side effect, or what the agent achieved before it
 // stopped. That is the Rule 14 shape -- a failure surface that records nothing about itself -- and
-// the cron retry defect (#334) is what it cost: the scheduler could not tell a run that had sent an
+// the cron retry defect (KOP-100 (#334)) is what it cost: the scheduler could not tell a run that had sent an
 // email from one that had done nothing, so it replayed both.
 func TestRun_FailureCarriesTheTurnIdentity(t *testing.T) {
 	pipe := failingPipeline(t, errors.New("guard tripped after the mail went out"))

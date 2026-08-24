@@ -7,7 +7,7 @@ import (
 
 // A generic bare key must not match inside a LONGER key.
 //
-// THE DEFECT THIS CLOSES (#325 residual): identifierForms yields the bare key alongside the dotted
+// THE DEFECT THIS CLOSES (KOP-92 (#325) residual): identifierForms yields the bare key alongside the dotted
 // path, and it was matched with a naked strings.Contains. So `enabled` hit `delegation_enabled` and
 // `grounding_judge_enabled`, `timeout_seconds` hit `per_provider_timeout_seconds`, and those lines
 // collected the 100-point exact-identifier bonus while the row actually asked about did not.

@@ -1,6 +1,6 @@
 // cron_side_effects.go decides whether a failed cron run is safe to retry.
 //
-// THE DEFECT (#334): a cron job's automatic retry re-runs the ENTIRE agentic turn, including any
+// THE DEFECT (KOP-100 (#334)): a cron job's automatic retry re-runs the ENTIRE agentic turn, including any
 // side-effecting tool calls that already succeeded in the failed attempt. The ReAct loop can send an
 // email and THEN fail on a later step -- a guard trip, a provider error, a context overflow, a
 // dropped connection -- and the worker treated any non-nil error as retryable, rescheduling the whole
@@ -23,7 +23,7 @@
 // synced at runtime are included for free.
 //
 // The narrower alternative -- idempotency keys threaded through the actuating paths so a replayed
-// call is deduped -- is more complete and is tracked separately in #344. Until that exists, refusing
+// call is deduped -- is more complete and is tracked separately in KOP-110 (#344). Until that exists, refusing
 // to replay is the only honest option: sending a second email is not recoverable.
 package daemon
 

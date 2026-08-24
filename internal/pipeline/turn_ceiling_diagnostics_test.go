@@ -45,7 +45,7 @@ func hasEvent(events []TurnDiagnosticEvent, eventType string) bool {
 	return false
 }
 
-// THE DEFECT (#338), and the case that matters most: a run that exhausts its turn budget on the
+// THE DEFECT (KOP-104 (#338)), and the case that matters most: a run that exhausts its turn budget on the
 // FIRST attempt, with no guard ever firing.
 //
 // The ceiling block was nested inside `if dr != nil && guardRetried`. guard_retry.go sets

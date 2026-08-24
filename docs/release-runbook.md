@@ -53,7 +53,7 @@ No CI mirror. The architecture data is read back to answer operator questions, s
 bash scripts/run-soak-guards.sh
 ```
 
-Guards for the INSTRUMENT, not the product. They were invoked by nothing for weeks, which is how a #437 grading defect was reported fixed while a sibling site kept it.
+Guards for the INSTRUMENT, not the product. They were invoked by nothing for weeks, which is how a KOP-189 (#437) grading defect was reported fixed while a sibling site kept it.
 
 ## Phase `ci`
 

@@ -108,7 +108,7 @@ func (s *Service) SetChatHostBackend(backend string) {
 // callers that hold no Service reference can still tell the truth about the host.
 // The failure presenter is the motivating caller: it runs from pipeline code that
 // reaches llm through package-level probes (see BundledChatSidecarLoading), and
-// before this it simply ASSERTED the local model "runs on CPU today" (#438). On
+// before this it simply ASSERTED the local model "runs on CPU today" (KOP-190 (#438)). On
 // macOS that is false: the bundled CPU binary is Metal-accelerated, so the honest
 // answer was available and never asked for.
 var activeChatHostBackend atomic.Value
@@ -137,7 +137,7 @@ func ActiveChatHostBackend() string {
 // (cuda, rocm, sycl, vulkan), so a hardcoded list silently goes stale the moment another
 // backend ships. An earlier version listed only metal and vulkan-gpu, which would have
 // told a CUDA or ROCm user their GPU-offloaded host was not accelerated — reintroducing
-// the exact false hardware claim #438 exists to remove.
+// the exact false hardware claim KOP-190 (#438) exists to remove.
 //
 // Metal is special-cased because it is the one GPU path NOT published with the suffix:
 // on macOS the bundled "CPU" binary embeds Metal and publishes plain "metal".

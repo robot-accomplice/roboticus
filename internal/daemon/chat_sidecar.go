@@ -263,7 +263,7 @@ func chatCPUBackendLabel() string {
 // /status can report which binary actually served (vulkan-gpu / metal / cpu), and LOGS it
 // so the fact survives into recorded state.
 //
-// The log line is not decoration (#438). Only the GPU path used to log, while the
+// The log line is not decoration (KOP-190 (#438)). Only the GPU path used to log, while the
 // CPU/Metal path published silently — and macOS takes the CPU/Metal path, where the
 // bundled binary is Metal-accelerated. So on the platform where offload status matters
 // most, no artifact recorded whether offload happened, and a v1.7.0 gate RCA into local

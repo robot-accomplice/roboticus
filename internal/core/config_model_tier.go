@@ -10,7 +10,7 @@ import (
 // The value is REJECTED rather than coerced, for the same reason the authority strings are: silently
 // treating "huge" as some default hands the operator a routing decision they did not make and cannot
 // see. An empty tier is legal and means "infer it from the model name", which is the pre-existing
-// behaviour (#248).
+// behaviour (KOP-17 (#248)).
 func (c *Config) validateModelPolicyTiers() error {
 	for model, policy := range c.Models.Policy {
 		if strings.TrimSpace(policy.Tier) == "" {

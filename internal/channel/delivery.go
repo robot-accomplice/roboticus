@@ -172,7 +172,7 @@ func (dq *DeliveryQueue) EnqueueWithOptions(channel, recipientID, content, idemp
 	// heap from pending rows only. So a key that dedupes against memory alone silently stops working
 	// at exactly the two moments duplicates actually happen -- after a successful send, and across a
 	// crash. The durable check is the one that matters; the memory scan stays because it is free and
-	// answers without touching a contended database. (#344)
+	// answers without touching a contended database. (KOP-110 (#344))
 	if idempotencyKey != "" {
 		for _, existing := range dq.pending {
 			if existing.IdempotencyKey == idempotencyKey {

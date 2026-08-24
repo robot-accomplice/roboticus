@@ -35,7 +35,7 @@ const memoryPreviewCap = 300 // ceiling for a single preview line
 func truncateRunesSafe(s string, maxBytes int) string {
 	// Delegates: this used to be one of THREE private implementations of one rule, in three
 	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
-	// helper the next author cannot find is a helper they will write again. See #378.
+	// helper the next author cannot find is a helper they will write again. See KOP-142 (#378).
 	return textutil.TruncateBytes(s, maxBytes)
 }
 
@@ -276,7 +276,7 @@ func renderMemoryResults(query string, results []memResult) string {
 		// Disclosed on the entry itself, matching the memory index exactly. This path is the one
 		// the tool description calls the way to "answer from directly", so an undisclosed
 		// distilled row here is read as trustworthy as an operator-asserted one -- which is the
-		// cross-session injection persistence #343 exists to contain.
+		// cross-session injection persistence KOP-109 (#343) exists to contain.
 		suffix := ""
 		if prov := memory.Provenance(r.Provenance); prov.NeedsDisclosure() {
 			suffix = " " + prov.Disclosure()

@@ -45,7 +45,7 @@ func chatHostConfig(t *testing.T, enabled bool) *core.Config {
 //
 // The test that shipped with that fix drove pruneUnreachableBundledChat -- which belongs to the
 // benchmark runtime and is used by nothing else -- while its name and comment claimed to pin the
-// boot seam. The boot path had no coverage at all (#333). This drives assembleChatProviders, which
+// boot seam. The boot path had no coverage at all (KOP-99 (#333)). This drives assembleChatProviders, which
 // buildLLMService now calls.
 func TestAssembleChatProviders_DisabledAndUnreachableIsNotRegistered(t *testing.T) {
 	providers, fallbacks := assembleChatProviders(chatHostConfig(t, false), func() bool { return false })

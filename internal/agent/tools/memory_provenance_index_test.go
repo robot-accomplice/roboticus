@@ -36,7 +36,7 @@ func seedIndexedSemantic(t *testing.T, store *db.Store, ctx context.Context, id,
 	}
 }
 
-// The half that makes provenance worth recording (#343). A marker sitting in a column nobody renders
+// The half that makes provenance worth recording (KOP-109 (#343)). A marker sitting in a column nobody renders
 // protects nothing: the model index is where a durable memory is presented, so that is where the
 // disclosure has to appear.
 //

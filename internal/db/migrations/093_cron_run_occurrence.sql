@@ -1,7 +1,7 @@
 -- Per-occurrence identity for a scheduled job, so a retry cannot deliver the same outcome twice.
 --
 -- A cron retry re-runs the entire turn, and the outbound delivery it produces was enqueued with no
--- idempotency key at all (#344): enqueueCronOutcomeForDelivery called plain Enqueue, which hardcodes
+-- idempotency key at all (KOP-110 (#344)): enqueueCronOutcomeForDelivery called plain Enqueue, which hardcodes
 -- an empty key, so the dedup support that already existed was simply unused on this path. An
 -- operator saw two copies of the same digest and nothing in the framework could tell they were one
 -- message.

@@ -10,7 +10,7 @@
 //   - the chat host's friendly name was written as a literal in THREE packages, two of them held
 //     equal to the first by drift tests, because core cannot import llm;
 //   - a GPU binary provisioner shipped with its read side live and nothing ever fetching the
-//     artifact (#289), which no unit test of the fetcher itself could notice;
+//     artifact (KOP-56 (#289)), which no unit test of the fetcher itself could notice;
 //   - `primary=bundled-chat` with `local_chat_host.enable=false` produced a 600s timeout instead of
 //     a config error;
 //   - a chat host reported healthy while serving a 1.5B floor model, because status read config
@@ -66,7 +66,7 @@ var Bundled = []Sidecar{
 					{Pkg: "internal/daemon", Name: "Daemon.launchChatSidecar"},
 					{Pkg: "internal/daemon", Name: "Daemon.startChatSidecar"},
 				},
-				// The engine binary is the SECOND provisioned artifact and the literal #289 case:
+				// The engine binary is the SECOND provisioned artifact and the literal KOP-56 (#289) case:
 				// the GPU backend fetcher, wired to the chat sidecar's boot path. Unwiring it
 				// leaves a live read side (DeployedGPUBackend) with nothing fetching the bytes,
 				// which the GGUF chain above cannot see.
@@ -297,7 +297,7 @@ var Bundled = []Sidecar{
 				// The installer chain: applySpeechRuntimeUpdate calls the shared fetch/verify/sign/install
 				// applyBundledSidecarRuntimeUpdate, and is itself called by runUpdateAll (the live
 				// `kopos upgrade` path). Unwiring it leaves the helper unprovisioned with nothing
-				// fetching the bytes, the exec-per-call analogue of #289. The entry is applySpeechRuntimeUpdate
+				// fetching the bytes, the exec-per-call analogue of KOP-56 (#289). The entry is applySpeechRuntimeUpdate
 				// because its caller runUpdateAll is a top-level function; runUpdateAll's own caller is the
 				// cobra RunE closure in a var initializer, which the chain scanner does not descend into.
 				Kind: Structural,

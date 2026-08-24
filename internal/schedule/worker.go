@@ -193,7 +193,7 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		// sent the mail and THEN tripped a guard -- replaying it would send that mail again, up to
 		// MaxRetries times. Such a failure is terminal for this run: it goes to the operator, not
 		// back on the queue. Every other failure still retries, which is the point of distinguishing
-		// them. (#334)
+		// them. (KOP-100 (#334))
 		if errors.Is(err, ErrSideEffectCommitted) {
 			w.deadLetter(ctx, job, now, err)
 			return err

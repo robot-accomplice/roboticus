@@ -89,7 +89,7 @@ func TestStoreTurnDiagnostics_PersistsInferenceTiming(t *testing.T) {
 // inference, so an attempt that contributes zero inference is silently billed to the framework --
 // which reads as "our code was slow" when the model spent the time and then errored.
 //
-// Measured (#326 baseline-primary, 2026-08-08): a 157.7s attempt ending in a provider 400 made its
+// Measured (KOP-93 (#326) baseline-primary, 2026-08-08): a 157.7s attempt ending in a provider 400 made its
 // turn read 60.3% framework-bound while the framework spent ~1s of it; 173s across the run. The
 // cause was a name split -- the success path records `latency_ms`, the failure path recorded only
 // `elapsed_ms`, and the aggregator reads `latency_ms`. Same class as e6753b01, which fixed it for

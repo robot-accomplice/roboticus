@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A second process opening an ALREADY-MIGRATED database must not fail (#348).
+// A second process opening an ALREADY-MIGRATED database must not fail (KOP-114 (#348)).
 //
 // This is the case that actually happens under the project's own single-instance rule: a CLI
 // command opening the state.db a daemon is already using. Before the fix, a re-applied

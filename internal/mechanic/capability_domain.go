@@ -15,7 +15,7 @@ import (
 
 // DomainCapability detects a configured EXTERNAL capability that cannot currently work.
 //
-// WHY THIS DOMAIN EXISTS (#328, the four security-adjacent coverage gaps):
+// WHY THIS DOMAIN EXISTS (KOP-94 (#328), the four security-adjacent coverage gaps):
 //
 // The wiring domain already asks "is this feature enabled and has it ever run?" -- one question, per
 // global config flag, against one evidence table. That shape does not fit a capability configured
@@ -345,7 +345,7 @@ func isLoopbackBind(bind string) bool {
 //
 // `_` is a single-character WILDCARD in SQL LIKE, and an MCP tool prefix is full of underscores --
 // so an unescaped `mcp__server__` would match names it has no business matching. This is the same
-// defect that corrupted the turn-efficiency read/act split (#350); it is escaped here rather than
+// defect that corrupted the turn-efficiency read/act split (KOP-116 (#350)); it is escaped here rather than
 // swapped to GLOB because the pattern is a caller-supplied server name and ESCAPE keeps the
 // metacharacter handling explicit at the call site.
 func escapeLikePrefix(s string) string {

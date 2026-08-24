@@ -7,7 +7,7 @@ import (
 
 // A turn the FRAMEWORK answered must say so on the turn, not only in its prose.
 //
-// WHY (#437, and the 2026-08-12 local-chat-host soak). The honest-limitation fallbacks are written
+// WHY (KOP-189 (#437), and the 2026-08-12 local-chat-host soak). The honest-limitation fallbacks are written
 // into the SAME content field a model answer occupies. The HTTP terminal-failure path marks its
 // notices content_origin=framework_failure_notice and the behavior soak refuses to grade those --
 // but the LOOP's own fallbacks were marked by nothing, so a turn that answered nothing reached the

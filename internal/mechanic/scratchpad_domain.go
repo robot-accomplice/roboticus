@@ -1,4 +1,4 @@
-// scratchpad_domain.go — Mechanic SCRATCHPAD domain (GH #253).
+// scratchpad_domain.go — Mechanic SCRATCHPAD domain (GH KOP-22 (#253)).
 //
 // Scratchpads are the one memory tier with a lifecycle that can get STUCK. Everything else either
 // lives forever by design or is pruned on a clock. A pad is supposed to move active -> archived ->

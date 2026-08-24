@@ -215,7 +215,7 @@ func TestDetectProcedure_FiltersSingleToolRepetition(t *testing.T) {
 //
 // Recorded while doing this: candidates are ranked from a Go MAP, so two patterns of equal length
 // and equal ratio tie-break on map iteration order and the learned procedure differs between runs.
-// Filed as #355; it is a defect in the extractor, not in this test.
+// Filed as KOP-121 (#355); it is a defect in the extractor, not in this test.
 func TestDetectProcedure_FindsTheRecurringPatternInALongNoisyHistory(t *testing.T) {
 	le := NewLearningExtractor()
 
@@ -276,7 +276,7 @@ func TestIsSingleToolRepetition(t *testing.T) {
 	}
 }
 
-// THE DEFECT (#355). Candidates were ranked by ranging over a Go MAP, so two patterns of equal
+// THE DEFECT (KOP-121 (#355)). Candidates were ranked by ranging over a Go MAP, so two patterns of equal
 // length and equal success ratio tie-broke on randomised iteration order: DetectProcedure returned a
 // different procedure between runs on IDENTICAL input.
 //

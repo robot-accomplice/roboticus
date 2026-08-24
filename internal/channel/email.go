@@ -62,7 +62,7 @@ func NewEmailAdapterFromMailConfig(cfg mail.Config) *EmailAdapter {
 func (e *EmailAdapter) PlatformName() string { return mail.PlatformEmail }
 
 // SetSendLedger wires durable outbound dedup. Without it email is send-unconditionally, which is
-// what it always was (#344): a retry of a turn that already sent mail produced a second, fully
+// what it always was (KOP-110 (#344)): a retry of a turn that already sent mail produced a second, fully
 // distinct message with a fresh random Message-ID and nothing in the framework could tell.
 func (e *EmailAdapter) SetSendLedger(ledger mail.SendLedger) {
 	e.service.SetSendLedger(ledger)

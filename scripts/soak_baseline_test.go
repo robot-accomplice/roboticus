@@ -12,7 +12,7 @@ import (
 // "ollama/qwen3:14b" -- an external runtime this repository does not ship and which is not
 // installed on every box that runs a soak. That satisfied the coherence validator while breaking
 // the file's whole purpose: a soak that fails because ollama is missing is the phantom
-// environment failure #326 exists to eliminate.
+// environment failure KOP-93 (#326) exists to eliminate.
 //
 // The bundled chat host has no such dependency: the runtime fetches and verifies its own pinned
 // GGUF. This pins that property so the baseline cannot drift back onto external software.
@@ -110,7 +110,7 @@ func hasNonEmptySetting(text, key string) bool {
 // models.routing.providers_file -- a key nothing reads. The daemon then took core.DefaultConfig's
 // ProvidersFile, which is $HOME/.kopos/providers.toml: the LIVE PRODUCTION pack. The harness
 // copied the isolated providers.toml, keystore and machine-id into place, and the daemon ignored all
-// of it, reading its routes, endpoints, is_local flags and tiers from the drifting instance #326
+// of it, reading its routes, endpoints, is_local flags and tiers from the drifting instance KOP-93 (#326)
 // exists to stop depending on.
 //
 // `config validate` does not object -- a stray key inside a table is silently tolerated -- which is
@@ -181,7 +181,7 @@ print("PARSED=%s" % tomllib.loads(out))
 // This replaces two tests that read run-agent-behavior-soak.py as text and matched
 // `SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed")` and the ordering of two `if` branches.
 // Those assertions were the same anti-pattern this codebase rejects everywhere else, and the cost
-// was not hypothetical: they were GREEN throughout #370, when the seed was selected exactly as they
+// was not hypothetical: they were GREEN throughout KOP-136 (#370), when the seed was selected exactly as they
 // described and then partly discarded on the way to the daemon. String-matching the source proves
 // the code says something, never that it does it.
 //
@@ -292,8 +292,8 @@ func runHarness(t *testing.T, script string) string {
 // The baseline's own header must not contradict what the harness does. It did: the file said the
 // seed was "opt-in during the introduction phase" with "the default remains the live instance",
 // while SOAK_BASELINE had already defaulted to "seed". A reader consulting the canonical baseline
-// -- the artifact #326 exists to define -- came away with the reverse of what runs, which is the
-// doc/code mismatch #326 is about, inside #326's own output.
+// -- the artifact KOP-93 (#326) exists to define -- came away with the reverse of what runs, which is the
+// doc/code mismatch KOP-93 (#326) is about, inside KOP-93 (#326)'s own output.
 func TestSoakBaselineHeaderDoesNotContradictTheDefault(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "testdata", "soak", "baseline.toml"))
 	if err != nil {

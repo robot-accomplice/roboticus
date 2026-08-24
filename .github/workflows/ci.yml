@@ -250,7 +250,7 @@ jobs:
       # depends on. Stdlib-only and seconds to run; no instance, no network.
       #
       # These existed unrun for weeks -- no CI step, no justfile recipe, no shell caller --
-      # which is how a #437 grading defect was reported fixed while a sibling site kept it.
+      # which is how a KOP-189 (#437) grading defect was reported fixed while a sibling site kept it.
       # The tests that would have caught it were never executed. Added here as well as to
       # `just soak-guards` so the local recipe does not become stronger than CI.
       # A guard marked `# soak-guard-scope: operator-host` validates the machine that will RUN

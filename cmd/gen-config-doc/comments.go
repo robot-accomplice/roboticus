@@ -23,7 +23,7 @@ type structComments map[string]map[string]fieldComment
 // harvestComments parses every .go file in dir (non-recursive; internal/core is flat) and
 // collects, for each struct type, each field's doc comment (block .Doc preferred, else trailing
 // .Comment) and its declaration file:line. This is how the generated doc gets its Purpose text
-// and source anchors — the field doc-comment is the single source of truth (#325).
+// and source anchors — the field doc-comment is the single source of truth (KOP-92 (#325)).
 func harvestComments(dir string) (structComments, error) {
 	fset := token.NewFileSet()
 	// parser.ParseDir is deprecated because it associates files with packages WITHOUT considering
@@ -76,7 +76,7 @@ func harvestComments(dir string) (structComments, error) {
 						// comment to the next field, so a tombstone/divider about something else
 						// (e.g. "APIKeyEnv removed -- keys must come from the keystore", which sits
 						// above ChatPath) would otherwise be emitted as THIS field's purpose --
-						// wrong self-knowledge, which is worse than none (#325). Fall back to the
+						// wrong self-knowledge, which is worse than none (KOP-92 (#325)). Fall back to the
 						// trailing inline comment, else empty.
 						doc := blockDoc
 						if doc != "" && !docLeadsWithField(doc, name.Name) {

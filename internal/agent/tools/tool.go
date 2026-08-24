@@ -77,7 +77,7 @@ type Context struct {
 	//
 	// It is model-VISIBLE state, not decoration. Without it the agent could only discover a plan-only
 	// browser by attempting a click and reading the failure, so it would plan and navigate toward an
-	// action it was never able to take and burn the turn finding out (#391). An operator working
+	// action it was never able to take and burn the turn finding out (KOP-154 (#391)). An operator working
 	// around that ends up asserting the posture in the prompt by hand, which is wrong the moment the
 	// config changes.
 	BrowserActuation string

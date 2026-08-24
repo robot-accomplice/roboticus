@@ -4,7 +4,7 @@ When the provider is down the framework emits a canned failure-presenter giveup
 (internal/pipeline/failure_presenter.go); the model never ran, so the turn cannot test
 agent behaviour and MUST be excluded from a behavioral gate -- scoring it as a product
 failure conflates an external outage with agent confabulation (v1.6.0 adversarial grader
-defect). #326 generalizes the adversarial runner's local copy so every behavioral runner
+defect). KOP-93 (#326) generalizes the adversarial runner's local copy so every behavioral runner
 classifies provider-down turns identically, from one definition.
 
 Matching these exact framework-authored fragments is safe: a confabulating agent does not

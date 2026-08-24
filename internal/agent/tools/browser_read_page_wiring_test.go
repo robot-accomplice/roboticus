@@ -50,7 +50,7 @@ func realReadPageEnvelope(t *testing.T) json.RawMessage {
 // 5a349179 fixed "the salience ranker has zero production call sites" -- dead code -- by wiring it
 // into scrubBrowserDataAsPage, and verified the wiring by grep. So the fix reproduced the original
 // defect one layer up: the ranker was called, and nothing would have noticed when it stopped being.
-// Neutralising the call site left both packages green (#331).
+// Neutralising the call site left both packages green (KOP-97 (#331)).
 //
 // The unit tests on the shaper and the ranker are genuinely strong. They just test a function that
 // could become orphaned without failing, which is the difference between testing a component and

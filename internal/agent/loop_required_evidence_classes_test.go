@@ -16,7 +16,7 @@ import (
 // were therefore set, never shaped for, and could only be caught AFTER the turn finalized -- at which
 // point the guard rejects the answer and there is nothing left to recover.
 //
-// Measured (#326 baseline-primary soak, 2026-08-07): asked to review its memories, the model returned
+// Measured (KOP-93 (#326) baseline-primary soak, 2026-08-07): asked to review its memories, the model returned
 // a fluent, structured "no proactive action is possible ... 146+ entries exist but contain no
 // actionable patterns" with tool_call_count=0 -- it never read the memories it described. The guard
 // caught the missing memory_read evidence and retried; the retry reproduced it, and the turn died as

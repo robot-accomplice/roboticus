@@ -214,7 +214,7 @@ func (s *Supervisor) runOnce(ctx context.Context) (becameHealthy bool) {
 	// health check and dies is a crash-loop, and reporting it as success resets Run's failure
 	// counter, so backoffFor(0) returns 0 and the next start is immediate. That is how a child
 	// losing a port bind span at ~11 restarts/second: it lived just long enough to be probed once
-	// (#386). Requiring a minimum served duration makes the existing capped backoff reachable for
+	// (KOP-149 (#386)). Requiring a minimum served duration makes the existing capped backoff reachable for
 	// every fast-failing child, whoever happens to be answering the port.
 	//
 	// Orderly shutdown is exempt: on ctx cancellation the child was stopped rather than failing.
@@ -247,7 +247,7 @@ func (s *Supervisor) waitHealthy(ctx context.Context, p *Process) bool {
 		// immediately and forever. The capped exponential backoff is correct code this path could
 		// never reach: measured at ~11 restarts/second, 847 flap callbacks in three minutes, and a
 		// concurrent consumer of the same endpoint starved to zero progress, all while the daemon
-		// logged that the route was live (#386).
+		// logged that the route was live (KOP-149 (#386)).
 		//
 		// So check the child BEFORE trusting a passing probe, and again after, since it can exit
 		// while the probe is in flight. A dead child is never the thing answering.

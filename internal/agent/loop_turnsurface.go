@@ -291,7 +291,7 @@ func constrainRequestToolsForDelegationPhase(session *Session, req *llm.Request,
 // required-but-unsatisfied action, PINS recall_memory into the request so semantic pruning cannot
 // drop the one tool that performs the read, and returns a generation-time directive to call it.
 //
-// WHY IT EXISTS (2026-08-07, #326 baseline-primary RCA). Asked to review its memories, the model
+// WHY IT EXISTS (2026-08-07, KOP-93 (#326) baseline-primary RCA). Asked to review its memories, the model
 // answered "no proactive action is possible ... 146+ entries exist but contain no actionable
 // patterns" with tool_call_count=0 -- it described the contents of memory it never read, fluently
 // enough that the constrained router judged the draft adequate and left it alone. recall_memory was

@@ -32,7 +32,7 @@ const untaggedCaller = "untagged"
 // callerTag resolves the subsystem driving this inference, for BOTH the log and
 // the durable event record.
 //
-// It exists because those two disagreed. On the 2026-08-10 #330 turn the log
+// It exists because those two disagreed. On the 2026-08-10 KOP-96 (#330) turn the log
 // carried llm_caller=draft_answer_judge while turn_diagnostic_events recorded
 // only that the turn's route had collapsed through nine fallbacks -- so the
 // durable record, which is what an RCA replays, could not name the driver at

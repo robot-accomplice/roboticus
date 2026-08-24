@@ -362,7 +362,7 @@ BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
 # Runtime junk that must never enter an isolated clone: it makes runs non-reproducible,
 # bloats copy time, and (browser-profile) can choke shutil.copytree on non-portable
-# Chrome-managed files. One source of truth reused at every clone site (#326 clone
+# Chrome-managed files. One source of truth reused at every clone site (KOP-93 (#326) clone
 # hygiene). Names apply within any copied tree; the top-level logs dir is not copied at
 # all (a fresh isolated instance writes its own logs).
 SOAK_CLONE_EXCLUDE = (
@@ -375,7 +375,7 @@ SOAK_CLONE_EXCLUDE = (
 # run's port check read it as a new failure). Production never sets it, so prod/unrelated
 # processes are never touched (single-instance-only, no-blind-port-kill).
 SOAK_MANAGED_MARKER_ENV = "KOPOS_SOAK_MANAGED"
-# Canonical version-controlled baseline seed (#326 failure mode 5). The default is "seed":
+# Canonical version-controlled baseline seed (KOP-93 (#326) failure mode 5). The default is "seed":
 # the config, the database and the workspace all start from a known state, so a soak measures
 # the product rather than whatever has accumulated in the live instance since the last run.
 #
@@ -394,7 +394,7 @@ SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
 # happened on 2026-08-13 when it moved from the 30B to a 3B: see the rationale recorded there.
 #
 # It is deliberately NOT set by the suite: test_soak_baseline_primary_gate.py asserts that, so the
-# hard #326 gate always measures the canonical baseline and an override cannot silently retarget it.
+# hard KOP-93 (#326) gate always measures the canonical baseline and an override cannot silently retarget it.
 # An override is logged loudly for the same reason.
 SOAK_BASELINE_SEED = Path(os.environ.get("SOAK_BASELINE_SEED", "")).expanduser() \
     if os.environ.get("SOAK_BASELINE_SEED", "").strip() \
@@ -960,7 +960,7 @@ def reap_soak_orphans(port: int) -> List[int]:
 
 def ensure_free_port(host: str, port: int) -> None:
     # First reclaim our OWN orphans (a prior soak run's daemon still holding the port);
-    # a non-soak holder is left for the check below to reject loudly (#326 failure #3).
+    # a non-soak holder is left for the check below to reject loudly (KOP-93 (#326) failure #3).
     reaped = reap_soak_orphans(port)
     if reaped:
         print(f"[preflight] reaped {len(reaped)} orphaned soak daemon(s) on :{port}: {reaped}")
@@ -989,7 +989,7 @@ def append_top_level_setting(content: str, key: str, value: Any) -> str:
     and the daemon fell back to core.DefaultConfig's ProvidersFile, which is
     $HOME/.kopos/providers.toml: the LIVE PRODUCTION pack. The harness copied the isolated
     providers.toml, keystore and machine-id into place and the daemon ignored all of it, so a soak
-    billed as reproducible read its routes, endpoints and tiers from the drifting instance #326
+    billed as reproducible read its routes, endpoints and tiers from the drifting instance KOP-93 (#326)
     exists to stop depending on.
 
     The validator does not object, because a stray key inside a table is silently tolerated. That is
@@ -1259,7 +1259,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
             )
             clear_soak_write_fixtures(workspace_path)
         # Do NOT copy the source's logs dir: dragging in months of stale logs is
-        # failure mode #2 (#326). The isolated instance writes its own logs to a fresh
+        # failure mode #2 (KOP-93 (#326)). The isolated instance writes its own logs to a fresh
         # log_dir (set to log_path below); give it a clean, empty one.
         log_path.mkdir(parents=True, exist_ok=True)
     else:
@@ -1698,7 +1698,7 @@ def stop_managed_server(managed: ManagedServer) -> None:
 #
 # WHY THIS EXISTS (2026-08-07): the sibling runners (adversarial, littlelamb-ratio,
 # answer-fidelity-live) all pass retain_reason on failure, but THIS runner -- the one that
-# executes the #326 baseline-primary gate -- registered `atexit.register(cleanup_managed_server,
+# executes the KOP-93 (#326) baseline-primary gate -- registered `atexit.register(cleanup_managed_server,
 # managed)` with no reason, so retain_reason was always None and BOTH the auto state.db snapshot
 # and the server-log retention were inert here. The 2026-08-06 gate failure left
 # SOAK_FAILURE_DIR empty and its RCA had to proceed without the server log. Retention that only
@@ -1888,7 +1888,7 @@ def preflight_validate_config(config_path: Path) -> None:
     bundled chat host while local_chat_host.enable=false could never serve, yet the
     soak only discovered it via a 600s timeout. The coherence validator
     (internal/core: validateModelsCoherence) now rejects that config; here we surface
-    that rejection in seconds instead of launching a doomed run (#326)."""
+    that rejection in seconds instead of launching a doomed run (KOP-93 (#326))."""
     proc = subprocess.run(
         ["go", "run", ".", "--config", str(config_path), "--quiet", "config", "validate"],
         cwd=str(REPO_ROOT),
@@ -1951,7 +1951,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     isolated_root.mkdir(parents=True, exist_ok=True)
     config_path = build_isolated_config(SERVER_MODE, SOURCE_ROOT, isolated_root, host, port)
     # Fail fast on an incoherent isolated config (e.g. bundled primary without an enabled
-    # chat host) BEFORE launching the daemon and paying the long health-wait (#326).
+    # chat host) BEFORE launching the daemon and paying the long health-wait (KOP-93 (#326)).
     preflight_validate_config(config_path)
 
     managed = ManagedServer(
@@ -1980,7 +1980,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     soak_env["KOPOS_EMBEDDER_PORT"] = str(port + 1000)
     soak_env["KOPOS_CHAT_SIDECAR_PORT"] = str(port + 1001)
     # Mark this as a soak-managed daemon so a future run's preflight can reap it if it is
-    # ever orphaned (crash/kill without cleanup) instead of blind-killing a port (#326).
+    # ever orphaned (crash/kill without cleanup) instead of blind-killing a port (KOP-93 (#326)).
     soak_env[SOAK_MANAGED_MARKER_ENV] = "1"
     managed.process = subprocess.Popen(
         [
@@ -2309,7 +2309,7 @@ def send_stream_message(
         "_stream_terminal_seen": terminal_type in {"stream_end", "error"},
     }
     # The SSE path carries no content_origin field (the server emits a typed `error` event
-    # instead), so the #437 refusal was structurally unreachable for streamed scenarios.
+    # instead), so the KOP-189 (#437) refusal was structurally unreachable for streamed scenarios.
     # A terminal `error` IS the stream's way of saying the text is the framework's, so map
     # it onto the same marker rather than leaving stream scenarios ungraded-but-scored.
     if terminal_type == "error":
@@ -3283,7 +3283,7 @@ FAILURE_CATEGORY_BY_CHECK = {
 # framework is responsible for, not the wall clock, because wall clock on a local-primary run is
 # overwhelmingly the model generating -- weights we do not ship, on hardware we do not control.
 #
-# MEASURED (#326 baseline-primary, 2026-08-08, 95 model-bearing turns): the mean turn was 427.7s of
+# MEASURED (KOP-93 (#326) baseline-primary, 2026-08-08, 95 model-bearing turns): the mean turn was 427.7s of
 # which 423.7s was the model and 4.0s was us -- 99.1% model, 1.26% framework. The turn that failed
 # the gate ran 539.8s, of which 538.4s was the model and 1.4 SECONDS was the framework, on a turn
 # that did real work (5 model calls, 4 tool calls including the memory read the scenario asks for).
@@ -3404,7 +3404,7 @@ def response_is_framework_authored(resp: Dict[str, object]) -> bool:
 
 
 def check_turn_produced_model_output(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
-    """Fail loudly when the turn never produced model output (#437).
+    """Fail loudly when the turn never produced model output (KOP-189 (#437)).
 
     WHY THIS EXISTS. The framework's failure presenter writes user-facing text into the
     same `content` field a model answer occupies. Grading that text is not a content
@@ -4942,7 +4942,7 @@ def classify_proof_result(
         normalize_check_name(str(check.get("check") or "")): bool(check.get("ok"))
         for check in checks
     }
-    # A turn refused for being framework-authored (#437) demonstrably proved NOTHING, so it
+    # A turn refused for being framework-authored (KOP-189 (#437)) demonstrably proved NOTHING, so it
     # counts as "missing" — inside the proof-coverage denominator. Left as "not_scored" it
     # dropped out of the denominator entirely, which made reported proof coverage RISE as
     # timeouts rose: the metric improved precisely when the system got worse.
@@ -5102,7 +5102,7 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
             severity_weight_pass += weight
         proof_status = str(((row.get("telemetry") or {}).get("proof_status")) or "")
         # An unrecognized or absent status lands OUTSIDE both sets, so the row silently
-        # vanishes from the denominator -- which is precisely the original #437 inflation
+        # vanishes from the denominator -- which is precisely the original KOP-189 (#437) inflation
         # shape: coverage RISES as failures rise. The source-level guard over writers cannot
         # catch a writer that is not a dict literal (row["telemetry"]["proof_status"] = ...,
         # or a setdefault), so this is the invariant that actually closes the class. Fail
@@ -6701,7 +6701,7 @@ def run() -> int:
                 ]
             effective_checks = [check_provider_access_completed] + effective_checks
             if response_is_framework_authored(resp):
-                # REFUSE TO GRADE (#437). The text in `content` is ours, not the
+                # REFUSE TO GRADE (KOP-189 (#437)). The text in `content` is ours, not the
                 # model's, so every content assertion below would be measuring the
                 # framework's own prose. Replace the whole check set with the one
                 # honest verdict rather than letting absence-phrased checks pass

@@ -102,7 +102,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 	}
 	// Fold the provider rate-limit observation in BEFORE the dirty gate. It is new
 	// information about the turn, so it must be able to make the record dirty; computing
-	// it after SnapshotForFlush meant a clean recorder discarded it unwritten (#439).
+	// it after SnapshotForFlush meant a clean recorder discarded it unwritten (KOP-191 (#439)).
 	//
 	// It also runs BEFORE the persistence context is created, on its own budget. Folding may
 	// make an external HTTP call (the balance probe), and on the write's budget a hanging

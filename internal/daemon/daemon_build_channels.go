@@ -19,7 +19,7 @@ import (
 //
 // The seven registrations used to be seven inline blocks in phaseChannels sharing
 // no helper despite near-identical shapes, which is why the /admit parity gap
-// (#340) was easy to introduce on three of them unnoticed: a per-adapter
+// (KOP-106 (#340)) was easy to introduce on three of them unnoticed: a per-adapter
 // capability had to be added once per block, and nothing noticed when it was
 // added once in total.
 //
@@ -286,7 +286,7 @@ func (b *daemonBuilder) registerEmail() bool {
 // left to discover that nothing ever arrives.
 func (b *daemonBuilder) registerVoice() bool {
 	// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
-	// log.Warn here is written into a disabled logger and reaches nobody (#392). An operator who set
+	// log.Warn here is written into a disabled logger and reaches nobody (KOP-155 (#392)). An operator who set
 	// channels.voice.enabled and is told nothing is left to discover by silence that no message can
 	// ever arrive.
 	bootAdvisory("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter, so no message can "+

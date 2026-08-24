@@ -1,7 +1,7 @@
 // explain_check.go — `kopos config explain-check`: does the agent actually understand its own
 // configuration?
 //
-// #325's bar is that there is nothing about its own configuration the agent cannot explain. Three
+// KOP-92 (#325)'s bar is that there is nothing about its own configuration the agent cannot explain. Three
 // things had to be true for that, and only the first two were gated before this command existed:
 // the reference is generated from source and kept current; every field's facts come back through
 // the agent's own retrieval; and the model, given those facts, produces a correct explanation.

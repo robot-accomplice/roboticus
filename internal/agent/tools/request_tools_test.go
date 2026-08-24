@@ -44,7 +44,7 @@ func TestRequestToolsTool_NoHookIsGracefulNotPanic(t *testing.T) {
 	}
 }
 
-// A wrong request_tools guess must self-correct in ONE step. The #326 baseline-primary soak
+// A wrong request_tools guess must self-correct in ONE step. The KOP-93 (#326) baseline-primary soak
 // RCA (2026-08-07) showed the model guessing non-existent tool names ("web-interaction-method"),
 // getting a bare "Not in the catalog" rejection, and re-guessing -- a tool-discovery loop that on
 // a slow local model burns a 150-350s round-trip per guess and blows the liveness budget. The tool

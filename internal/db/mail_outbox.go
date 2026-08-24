@@ -6,7 +6,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// MailOutbox is the durable dedup for outbound email (#344). It implements mail.SendLedger.
+// MailOutbox is the durable dedup for outbound email (KOP-110 (#344)). It implements mail.SendLedger.
 type MailOutbox struct{ store *Store }
 
 // NewMailOutbox returns the outbox, or nil for a nil store so the caller wires nothing rather than a

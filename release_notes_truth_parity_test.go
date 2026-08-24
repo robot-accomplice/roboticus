@@ -15,7 +15,7 @@ import (
 // (docs/architext/data/releases/v*.json) is the reviewed record of what shipped. Nothing compared
 // them, and on 2026-08-14 they disagreed inside a single commit: the same diff that split
 // internal/agent/loop.go under the file-size cap and retitled issue-464 to "SHIPPED" left the notes
-// telling the reader loop.go was still over the cap and #464 still open.
+// telling the reader loop.go was still over the cap and KOP-215 (#464) still open.
 //
 // That is not a cosmetic slip. The notes are also embedded verbatim into the product knowledge pack
 // (internal/productknowledge/embedded/docs/releases/, held byte-identical by its own drift test), so
@@ -73,7 +73,22 @@ func TestReleaseNotesKnownGapsAreNotAlreadyClosed(t *testing.T) {
 		}
 		checked++
 
-		for _, m := range issueRe.FindAllSubmatch(section[1], -1) {
+		// A gaps section that yields no issue reference reconciles nothing, and the loop below
+		// would run zero times and report success. That is the third way this gate can pass
+		// vacuously, alongside the two already guarded above, and it is the one a change to the
+		// citation FORMAT would trigger: issue references were rewritten to carry their tracker
+		// id on 2026-08-24, and had that rewrite dropped the "#nnn" the join key is parsed from,
+		// this test would have gone quiet rather than red.
+		refs := issueRe.FindAllSubmatch(section[1], -1)
+		if len(refs) == 0 {
+			t.Errorf("%s has a `## Known gaps` section that cites no issue in the form #nnn, so "+
+				"nothing in it can be reconciled against %s. Either the gaps carry no issue "+
+				"reference, or the citation format changed and this gate silently stopped "+
+				"checking.", path, truthPath)
+			continue
+		}
+
+		for _, m := range refs {
 			issue := string(m[1])
 			for _, it := range items {
 				if !truthItemCitesIssue(it, issue) || !closed[strings.ToLower(it.status)] {

@@ -1,13 +1,13 @@
 // spend_serialization.go serializes the budget-gate sequence for autonomous payments.
 //
-// THE DEFECT (#336): HandlePayment read the ledger totals, checked them against the hourly and daily
+// THE DEFECT (KOP-102 (#336)): HandlePayment read the ledger totals, checked them against the hourly and daily
 // caps, signed the authorization, and only THEN recorded the payment -- with nothing spanning the
 // three. Two concurrent authorizations both read the same pre-update totals, both passed the gates,
 // and together exceeded the cap. That is the exact hazard the "fail-closed" comment above the policy
 // check claims to prevent, and the ledger cannot catch it afterwards: the money is already
 // authorized.
 //
-// It is money, and the failure is silent. The cron retry defect (#334, now fixed) made the required
+// It is money, and the failure is silent. The cron retry defect (KOP-100 (#334), now fixed) made the required
 // concurrency substantially more likely -- a retrying job racing its own in-flight original is
 // exactly the concurrency this codebase otherwise rarely sees -- but two agent turns each hitting a
 // paywalled resource is enough on its own.

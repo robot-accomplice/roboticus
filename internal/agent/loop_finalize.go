@@ -200,7 +200,7 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		// filters below pass them, and a degraded turn that produced no answer shipped them JOINED
 		// as its reply (2026-08-02 soak, web_capability_truth). Dropped first so it cannot ride
 		// along behind a genuine result either -- the readable item at the front laundering the
-		// scaffold behind it is the #387 shape.
+		// scaffold behind it is the KOP-150 (#387) shape.
 		if agenttools.DescribesAgentItself(msg.Name) {
 			continue
 		}
@@ -222,7 +222,7 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		// `{"tabs":[{"index":0,"url":...}]}` and read_page has returned a whole result envelope;
 		// both passed that filter and were concatenated straight into a turn's answer alongside
 		// genuine text, so the readable item at the front laundered the machine payload behind it
-		// (#387). Judged on the opening character, which is stable across every serialization a
+		// (KOP-150 (#387)). Judged on the opening character, which is stable across every serialization a
 		// tool might adopt, and cheap enough to apply to each item rather than to the joined blob.
 		if isSerializedToolPayload(summary) {
 			continue

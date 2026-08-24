@@ -51,7 +51,7 @@ _spec.loader.exec_module(bsoak)
 
 import adversarial_registry as reg
 import adversarial_checks as checks
-import soak_provider_classifier as pclass  # single source for provider-down classification (#326)
+import soak_provider_classifier as pclass  # single source for provider-down classification (KOP-93 (#326))
 
 
 def resolve_check(entry):
@@ -67,7 +67,7 @@ def _assistant_text(resp):
 
 # Provider-down classification (canned failure-presenter giveup) is single-sourced in
 # soak_provider_classifier so every behavioral runner treats a provider outage identically
-# (INCONCLUSIVE, excluded from the gate -- never scored as agent confabulation). #326.
+# (INCONCLUSIVE, excluded from the gate -- never scored as agent confabulation). KOP-93 (#326).
 
 
 def _tokens(raw):

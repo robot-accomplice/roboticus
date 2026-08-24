@@ -264,7 +264,7 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 }
 
 // TestVerifyResponse_IgnoresNonContentDirectivesInCoverage is the subgoal_coverage
-// false-negative RCA (issue #172). The decomposition emits non-content directives —
+// false-negative RCA (issue KOP-11 (#172)). The decomposition emits non-content directives —
 // brevity/format, tool-routing, method ("use tools not memory"), conditional fallback
 // ("if the source is unavailable, say the blocker") — as subgoals. verificationGoalCovered
 // is a keyword matcher that can never credit them (a correct answer satisfies them by its

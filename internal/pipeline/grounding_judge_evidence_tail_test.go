@@ -30,7 +30,7 @@ import (
 //
 // The defect scales with real work: the more a turn does, the more of the confirming tail is cut,
 // so honest reports of long workflows are the most likely to be called fabrications. That is the
-// exact shape of the #330 web workflow.
+// exact shape of the KOP-96 (#330) web workflow.
 //
 // This codebase already knows the rule - llConvoMaxPerMessage keeps the TAIL because "the
 // answerable referent is usually most recent". The judge's evidence needs the same treatment.

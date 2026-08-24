@@ -33,7 +33,7 @@ func repoRootForTest(t *testing.T) string {
 
 // A fresh, air-gapped install has NO fetched pack under ~/.kopos/product-knowledge. The
 // service must still resolve product knowledge from the embedded pack, or the agent is blind to
-// its own config/function offline (#325 offline-first).
+// its own config/function offline (KOP-92 (#325) offline-first).
 func TestService_ResolvesFromEmbeddedWhenNoFilesystemPack(t *testing.T) {
 	emptyRoot := t.TempDir() // deliberately contains no docs/product-knowledge
 	svc, err := NewServiceFromCandidates([]string{emptyRoot})
@@ -55,7 +55,7 @@ func TestService_ResolvesFromEmbeddedWhenNoFilesystemPack(t *testing.T) {
 // A FETCHED pack that exists on disk but fails to load (corrupt/truncated -- here a manifest
 // present but a referenced source doc missing) must NOT be masked as success behind the embedded
 // floor: the error is surfaced (logged) AND the agent still falls back to embedded so it is not
-// left blind (#325 no-silent-failures; swarm tick-1 finding ISSUE-A).
+// left blind (KOP-92 (#325) no-silent-failures; swarm tick-1 finding ISSUE-A).
 func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T) {
 	root := t.TempDir()
 	// A manifest that references a source doc we do NOT create -> BuildIndexFS fails on read.
@@ -93,7 +93,7 @@ func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T
 // ANTI-ROT drift gate: it compares the embedded copies byte-for-byte against the CURRENT repo
 // manifest + every source it declares, and asserts the mirror carries nothing stale/extra. Any
 // change to the repo manifest or a referenced doc that isn't re-mirrored FAILS here -- so the
-// offline pack cannot silently drift from the source of truth. (#325 keep-current discipline.)
+// offline pack cannot silently drift from the source of truth. (KOP-92 (#325) keep-current discipline.)
 func TestEmbeddedPackMatchesManifest(t *testing.T) {
 	repoRoot := repoRootForTest(t)
 	fsys := EmbeddedPackFS()

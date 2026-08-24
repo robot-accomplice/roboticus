@@ -16,10 +16,10 @@ import (
 // This test covers the BENCHMARK RUNTIME's guard (pruneUnreachableBundledChat), which is a separate
 // implementation of the same rule with its own callers. Its previous caption claimed to pin the boot
 // seam, and it did not: the outage fix landed as inline logic in buildLLMService and had no coverage
-// at all (#333). The boot path is now assembleChatProviders, tested in chat_route_assembly_test.go.
+// at all (KOP-99 (#333)). The boot path is now assembleChatProviders, tested in chat_route_assembly_test.go.
 //
 // Both are kept because both run. Two implementations of one rule is itself worth removing, and is
-// tracked in #335 as part of the wider single-source drift; until then, each is pinned where it lives
+// tracked in KOP-101 (#335) as part of the wider single-source drift; until then, each is pinned where it lives
 // rather than one standing in for the other.
 func TestBundledChatRoute_BenchmarkRuntimePrunesUnreachableRoute(t *testing.T) {
 	base := []llm.Provider{

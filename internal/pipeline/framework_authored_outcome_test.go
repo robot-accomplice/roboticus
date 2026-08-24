@@ -28,7 +28,7 @@ func (e *frameworkAuthoredExecutor) RunLoop(_ context.Context, session *Session)
 // did not write this text: the API surface, and every grading gate downstream of it. The loop's
 // honest-limitation fallbacks do not fail the turn, so they finalize exactly like a model answer
 // and arrived carrying neither marker. A grading gate then scored the framework's own "I could not
-// do this" as if the model had said it (#437).
+// do this" as if the model had said it (KOP-189 (#437)).
 //
 // The wire is one OR on each marker inside finalizeStandardResponse, and nothing exercised it end
 // to end: the Session-level tests stop at the mark, and the Outcome-level tests build the Outcome

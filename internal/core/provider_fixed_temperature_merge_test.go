@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// #435 shipped per-model temperature conformance in the bundled provider pack, and
+// KOP-187 (#435) shipped per-model temperature conformance in the bundled provider pack, and
 // mergeProviderDefaults backfilled eleven provider fields without this one. Any install
 // that already declared [providers.moonshot] therefore kept an empty behavior block and
 // never saw fixed_temperature_models, so the conformance was inert on exactly the configs

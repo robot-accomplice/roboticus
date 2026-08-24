@@ -27,16 +27,16 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
 	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
 	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used
-	// only by the benchmark runtime, while claiming to pin the boot seam (#333).
+	// only by the benchmark runtime, while claiming to pin the boot seam (KOP-99 (#333)).
 	probeCtx, cancelProbe := context.WithTimeout(context.Background(), bundledChatBootProbeTimeout)
 	providers, fallbacks := assembleChatProviders(cfg, func() bool { return bundledChatSidecarReachable(probeCtx) })
 	cancelProbe()
 
 	// The resolver this service authenticates through. It is passed on the ServiceConfig below so
-	// the service carries its own (#354); InstallKeystoreResolver additionally sets it process-wide
+	// the service carries its own (KOP-120 (#354)); InstallKeystoreResolver additionally sets it process-wide
 	// for the paths that build providers outside a service. The nil/locked guard and the lookup
 	// closure live in one place -- this was four sites each carrying its own copy, which is a race
-	// on a credential path and four chances to diverge (#341).
+	// on a credential path and four chances to diverge (KOP-107 (#341)).
 	resolveKey := llm.KeystoreResolver(ks)
 	if ks != nil && ks.IsUnlocked() {
 		llm.InstallKeystoreResolver(ks)
@@ -49,7 +49,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// positives from an env-var the client wouldn't actually read.
 		// bootAdvisory, NOT log.Warn: this runs inside core.SuppressLogging (daemon_init.go registers
 		// it before this phase), so a log.Warn here is written into a disabled logger and delivered to
-		// NOBODY -- the #392 defect, reproduced in the warning that is #298's entire fix.
+		// NOBODY -- the KOP-155 (#392) defect, reproduced in the warning that is KOP-65 (#298)'s entire fix.
 		for _, name := range llm.KeylessFallbackProviders(providers, fallbacks) {
 			provider := name
 			bootAdvisory(fmt.Sprintf("configured fallback %q references a provider with no API key in the keystore; "+
@@ -143,7 +143,7 @@ func reportPinBanConflicts(cfg *core.Config) {
 		conflict := c
 		// bootAdvisory, NOT log.Warn: this phase runs inside core.SuppressLogging,
 		// so a direct log.Warn here writes into a disabled logger and reaches nobody
-		// (the #392 defect). The advisory prints now and re-logs once logging is live.
+		// (the KOP-155 (#392) defect). The advisory prints now and re-logs once logging is live.
 		emitBootAdvisory(detail, func() {
 			log.Warn().
 				Str("model", conflict.Model).

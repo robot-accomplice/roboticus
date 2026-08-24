@@ -135,7 +135,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, scratchpadDomain{store: deps.Store, cfg: deps.Config, distiller: deps.ScratchpadDistiller})
 		// The auto-apply half: archiving an orphaned or stranded pad only MOVES rows, so it does not
-		// need a human in the loop, and holding it behind one meant it never ran at all (#345).
+		// need a human in the loop, and holding it behind one meant it never ran at all (KOP-111 (#345)).
 		all = append(all, scratchpadDriftDomain{store: deps.Store, cfg: deps.Config})
 	}
 	// Wiring detects configured-but-inert features from recorded state. RegisteredToolNames is

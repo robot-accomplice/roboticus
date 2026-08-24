@@ -134,7 +134,7 @@ func checkPinnedArtifact(t *testing.T, prod []parsedFile, s Sidecar, ev Evidence
 // checkChain walks a callee-first chain and requires every link to be a real call in production
 // source, then requires the entry point itself to have a live non-test caller.
 //
-// This is requirement 3 made executable, and it is the #289 gate: ProvisionGPUBinary shipped with
+// This is requirement 3 made executable, and it is the KOP-56 (#289) gate: ProvisionGPUBinary shipped with
 // its read side live and nothing ever fetching the artifact, which no unit test of the fetcher
 // could notice. Requirement 6 uses the same shape for the same reason - a probe nothing calls
 // reports on nothing.
@@ -147,7 +147,7 @@ func checkChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, ev 
 
 // checkOneChain is checkChain over a single callee-first chain. A sidecar that provisions more than
 // one artifact carries one chain per artifact, because a live chain over the model says nothing
-// about the engine binary - which is exactly the #289 shape.
+// about the engine binary - which is exactly the KOP-56 (#289) shape.
 func checkOneChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, symbols []Symbol) {
 	t.Helper()
 	if len(symbols) < 2 {

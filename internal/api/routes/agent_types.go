@@ -46,6 +46,6 @@ type agentMessageResponse struct {
 	// written by the framework instead of the model (see
 	// pipeline.ContentOriginFrameworkFailureNotice). Consumers that grade response
 	// text must refuse to grade a turn that carries this, because the text is ours,
-	// not the model's (#437).
+	// not the model's (KOP-189 (#437)).
 	ContentOrigin string `json:"content_origin,omitempty"`
 }

@@ -36,7 +36,7 @@ func TestWriteGoroutineDump(t *testing.T) {
 	}
 }
 
-// TestWriteGoroutineLeakDump pins Go 1.27's goroutineleak profile (#454 / Rule 14).
+// TestWriteGoroutineLeakDump pins Go 1.27's goroutineleak profile (KOP-206 (#454) / Rule 14).
 //
 // The assertion is the "goroutineleak profile: total" header specifically, and that is
 // the point rather than a convenience. At debug >= 2 the runtime abandons leak detection

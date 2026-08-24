@@ -337,6 +337,6 @@ func IngestDirectory(ctx context.Context, store *db.Store, embedClient *llm.Embe
 func safeUTF8TruncateIngest(s string, maxBytes int) string {
 	// Delegates: this used to be one of THREE private implementations of one rule, in three
 	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
-	// helper the next author cannot find is a helper they will write again. See #378.
+	// helper the next author cannot find is a helper they will write again. See KOP-142 (#378).
 	return textutil.TruncateBytes(s, maxBytes)
 }

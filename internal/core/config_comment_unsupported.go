@@ -16,7 +16,7 @@ const unsupportedKeyMarker = "# [kopos] commented out: this version has no such 
 // COMMENT OUT, never delete. The key is the operator's INTENT, and intent survives a version where
 // the setting does not: a renamed knob is usually meant to be re-set under its new name, and a typo
 // is meant to be corrected. Deleting the line throws that away silently; commenting it keeps it
-// visible, keeps the file valid, and leaves the operator a one-character undo. #324 asks for strip as
+// visible, keeps the file valid, and leaves the operator a one-character undo. KOP-91 (#324) asks for strip as
 // an explicitly stronger action, and it is deliberately NOT implemented here: nothing has yet needed
 // it, and the reversible form is the one that can be offered by default.
 //

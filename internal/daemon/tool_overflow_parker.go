@@ -57,7 +57,7 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 	// a lookup rather than a write.
 	digest := fmt.Sprintf("sha:%x", sha256.Sum256([]byte(content)))[:20]
 
-	// Dedup check, cap check and write run as ONE transaction (#352). They used to be three
+	// Dedup check, cap check and write run as ONE transaction (KOP-118 (#352)). They used to be three
 	// independent statements, so two concurrent parks for the same session and task could both pass
 	// the first two before either wrote. The pipeline's per-session serialization lock covers the
 	// common path, but it returns an empty key -- no lock -- for session-resolution modes other than

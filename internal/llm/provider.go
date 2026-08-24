@@ -15,7 +15,7 @@ type Provider struct {
 	// resolveKey resolves this provider's API key from the keystore.
 	//
 	// It lives HERE, on the provider whose key it resolves, rather than in a package-level variable
-	// (#341, #354). A resolver is a property of the thing being authenticated, and putting it on the
+	// (KOP-107 (#341), KOP-120 (#354)). A resolver is a property of the thing being authenticated, and putting it on the
 	// Provider threads it to every consumer for free: NewClient and NewEmbeddingClient already take
 	// a *Provider, so no constructor signature had to change and no caller had to be rewritten.
 	//
@@ -26,7 +26,7 @@ type Provider struct {
 	ChatPath string `json:"chat_path,omitempty"`
 	// BalancePath is the provider-relative endpoint reporting remaining credit, empty when the
 	// provider offers none. Consulted on provider FAILURE so a cloud fault can be attributed to
-	// funding rather than guessed at (#439).
+	// funding rather than guessed at (KOP-191 (#439)).
 	BalancePath      string  `json:"balance_path,omitempty"`
 	EmbeddingPath    string  `json:"embedding_path,omitempty"`
 	EmbeddingModel   string  `json:"embedding_model,omitempty"`

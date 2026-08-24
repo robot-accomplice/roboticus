@@ -8,7 +8,7 @@ import (
 // int64FromRoundedFloat converts an already-rounded float64 to int64, refusing any value the
 // conversion cannot represent.
 //
-// THE DEFECT THIS CLOSES (#382): Go leaves an out-of-range float-to-int conversion
+// THE DEFECT THIS CLOSES (KOP-145 (#382)): Go leaves an out-of-range float-to-int conversion
 // implementation-defined, and on arm64 it SATURATES. So a money amount past the int64 ceiling did not
 // error, it silently became a different number - observed turning $9.2e16 into exactly MaxInt64
 // cents, and turning an amount of 9.3e12 into 9223372036854775807 base units instead of

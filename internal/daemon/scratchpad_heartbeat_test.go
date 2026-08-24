@@ -30,7 +30,7 @@ func seedStuckPad(t *testing.T, store *db.Store, ctx context.Context, sessionID,
 	}
 }
 
-// The behavioural half of #349. The gate next door proves the domain is REACHABLE from the
+// The behavioural half of KOP-115 (#349). The gate next door proves the domain is REACHABLE from the
 // heartbeat; this proves that reaching it produces a report the operator can act on.
 //
 // An orphaned pad is the worst of the stuck states: its session row is gone, and the expiry sweep
@@ -69,7 +69,7 @@ func TestReportScratchpadAvailable_HealthyLifecycleIsSilent(t *testing.T) {
 // The propose-only half is still propose-only: distillation writes to permanent memory and husk
 // reclaim destroys data, so those wait for `kopos mechanic scratchpad`.
 //
-// The DRIFT half deliberately does not (#345). Archiving an orphaned pad only MOVES a row, and
+// The DRIFT half deliberately does not (KOP-111 (#345)). Archiving an orphaned pad only MOVES a row, and
 // holding that behind --apply --confirm meant it never ran unattended -- which for an orphan is
 // unbounded growth, since the expiry sweep JOINs sessions and working_memory is age-exempt. This
 // test used to assert the heartbeat moved NOTHING; that assertion described the defect, so it is

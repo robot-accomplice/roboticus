@@ -35,7 +35,7 @@ const (
 
 // selfKnowledgeTemperature pins sampling for every call on the config-explainability path.
 //
-// THE DEFECT THIS CLOSES (#393): the sweep is a RELEASE GATE, and it was resampling. Two identical
+// THE DEFECT THIS CLOSES (KOP-156 (#393)): the sweep is a RELEASE GATE, and it was resampling. Two identical
 // runs -- same commit, same config, same pinned local model -- both scored 9/20 and failed
 // DIFFERENT fields: server.port and agent.name failed one run and passed the next, with roughly a
 // quarter of the sample flipping. A gate that moves on its own cannot tell a regression from a
@@ -65,7 +65,7 @@ type selfKnowledgeLLM interface {
 // It calls the model directly rather than running a full pipeline turn on purpose, and the
 // difference is worth stating. A pipeline turn would add guards, memory and tool selection --
 // machinery that could rescue a bad answer or spoil a good one, and 489 of them is not a gate
-// anyone runs. What this measures is exactly what #325 claims: given its own knowledge substrate,
+// anyone runs. What this measures is exactly what KOP-92 (#325) claims: given its own knowledge substrate,
 // can the model explain the field. If the answer is wrong HERE, no amount of pipeline saves it.
 type configAnswerer struct {
 	llm       selfKnowledgeLLM
@@ -244,7 +244,7 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 //
 // It is a separate call, and that is the design rather than an oversight. QuestionFor asks the agent
 // for the purpose, the permitted values and the dependencies -- and says it "names the three things
-// #325 requires an explanation to cover" -- while the purpose rubric grades exactly one of them. An
+// KOP-92 (#325) requires an explanation to cover" -- while the purpose rubric grades exactly one of them. An
 // answer stating the right purpose and a confidently WRONG default scored correct, so the coverage
 // number overstated the bar it was supposed to measure.
 //
@@ -279,7 +279,7 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	// as its sentinel, because the judge reads a stated sentinel as a POSITIVE fact: told "the
 	// authoritative permitted values are n/a" it concluded no restrictions exist and failed answers
 	// giving the real enum for agent.log_level and browser.backend. 14 failures in one sweep came from
-	// that alone (#397). Saying nothing is the only way to say "nothing was authored".
+	// that alone (KOP-160 (#397)). Saying nothing is the only way to say "nothing was authored".
 	if authoredDefault(field) {
 		b.WriteString("Authoritative default: " + strings.TrimSpace(field.Default) + "\n")
 	}
@@ -439,7 +439,7 @@ func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *pro
 // A `0` meaning "use the code default" is a SENTINEL, not a value: the runtime resolves it away, so an
 // answer giving the EFFECTIVE default is correct and the literal zero is what misleads. 18 fields in
 // one sweep were failed for exactly that -- agent.autonomy_max_react_turns resolves 0 -> 100, the
-// model said 100, and the judge failed it against the project's own `0 = auto` convention (#397).
+// model said 100, and the judge failed it against the project's own `0 = auto` convention (KOP-160 (#397)).
 func authoredDefault(field selfknowledge.Field) bool {
 	return selfknowledge.HasAuthoredValue(field.Default) && !field.DefaultIsAuto
 }

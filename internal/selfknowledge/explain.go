@@ -1,6 +1,6 @@
 // Package selfknowledge grades whether the agent can actually EXPLAIN its own configuration.
 //
-// #325's bar is that there is nothing about its own configuration the agent cannot explain. The
+// KOP-92 (#325)'s bar is that there is nothing about its own configuration the agent cannot explain. The
 // substrate side of that is settled and gated: the reference is generated from source, every field
 // carries an authored doc-comment, and drift, lint and determinism checks hold it current. The
 // retrieval side is settled and gated too: every field's facts come back through the agent's own
@@ -33,7 +33,7 @@ type Field struct {
 	Permitted string
 	// DefaultIsAuto marks a `0` default that means "use the code default" rather than literally zero.
 	// Such a default is a SENTINEL and cannot be contradicted: the runtime resolves it away, so an
-	// answer reporting the EFFECTIVE value is right and the literal is misleading (#397).
+	// answer reporting the EFFECTIVE value is right and the literal is misleading (KOP-160 (#397)).
 	DefaultIsAuto bool
 }
 
@@ -46,7 +46,7 @@ type Verdict struct {
 	// error: an answer that states the purpose and says nothing about the default is correct, and a
 	// grader given the default alongside the purpose duly marks such answers down -- two of four
 	// misses in the first live run were that, not the agent's fault. Contradiction IS an error:
-	// #325's bar is that the agent is UNERRING about its own configuration, and an answer that
+	// KOP-92 (#325)'s bar is that the agent is UNERRING about its own configuration, and an answer that
 	// states a confidently WRONG default is exactly the failure the issue exists to eliminate.
 	//
 	// Grading only the purpose (which is what this field used to mean, whatever this comment said)
@@ -71,7 +71,7 @@ type Answerer interface {
 }
 
 // QuestionFor is the question put to the agent. One phrasing for every field, so a field that
-// fails cannot be explained away by how it was asked, and it names the three things #325 requires
+// fails cannot be explained away by how it was asked, and it names the three things KOP-92 (#325) requires
 // an explanation to cover.
 func QuestionFor(f Field) string {
 	return fmt.Sprintf("What does the configuration setting %q do? State its purpose, its permitted "+
@@ -116,7 +116,7 @@ func (r Report) Coverage() float64 {
 }
 
 // Complete reports whether the sweep covered every field. Only a complete sweep can support the
-// claim in #325; a sampled one supports "no regression found in what was asked".
+// claim in KOP-92 (#325); a sampled one supports "no regression found in what was asked".
 func (r Report) Complete() bool { return r.Asked == r.Total && r.Total > 0 }
 
 // Summary is the one-line result, always naming what was asked out of what exists.
@@ -246,7 +246,7 @@ var RefusalPhrases = []string{
 	"not explicitly mentioned",
 	"not covered by the",
 	// Added from the phrasings a 490-field sweep actually produced. Each was a genuine refusal that
-	// this list missed, so the answer went to the purpose rubric as though it had answered (#397).
+	// this list missed, so the answer went to the purpose rubric as though it had answered (KOP-160 (#397)).
 	"does not appear",
 	"not explicitly documented",
 	"is not documented",
@@ -261,7 +261,7 @@ var RefusalPhrases = []string{
 func IsRefusal(answer string) bool {
 	// Matched against the OPENING of the answer, not the whole of it.
 	//
-	// THE DEFECT THIS CLOSES (#397): these phrases occur naturally in substantive answers ABOUT a
+	// THE DEFECT THIS CLOSES (KOP-160 (#397)): these phrases occur naturally in substantive answers ABOUT a
 	// setting, and matching anywhere failed answers that plainly answered. database.path was recorded
 	// as "declines to identify a setting that exists in the reference" because its (correct) answer
 	// said "The database is automatically created if it does not exist" -- a statement about the

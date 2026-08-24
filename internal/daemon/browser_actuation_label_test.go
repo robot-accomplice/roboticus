@@ -13,7 +13,7 @@ import (
 // and read the failure. Observed on a live run: the agent planned properly, navigated, read the page,
 // then discovered mid-task that every click was plan-only. The turn was spent finding out. An operator
 // working around this ends up asserting the posture in the prompt by hand, which is wrong the moment
-// the config changes and does not travel to the next operator (#391).
+// the config changes and does not travel to the next operator (KOP-154 (#391)).
 func TestBrowserActuationLabel_ReportsTheEffectivePosture(t *testing.T) {
 	autonomous := core.BrowserConfig{Enabled: true, Mode: "autonomous"}
 	if got := browserActuationLabel(autonomous); !strings.Contains(got, "autonomous") {
@@ -35,7 +35,7 @@ func TestBrowserActuationLabel_ReportsTheEffectivePosture(t *testing.T) {
 // An unset, typo'd or "assisted" value fail-closes to shadow. Reporting the raw string would tell the
 // agent it was autonomous while every click was being staged - a false capability claim, and worse than
 // silence because it would be believed. This is the same defect class as the camera advisory that
-// warned about a hazard the authority floor already prevented (#384): text asserting behaviour the code
+// warned about a hazard the authority floor already prevented (KOP-147 (#384)): text asserting behaviour the code
 // does not have.
 func TestBrowserActuationLabel_FailClosedValuesReportAsShadow(t *testing.T) {
 	for _, mode := range []string{"", "assisted", "AUTONOMOUS_TYPO", "Shadow", "  "} {

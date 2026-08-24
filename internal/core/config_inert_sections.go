@@ -20,7 +20,7 @@ type InertSection struct {
 // PopulatedButDisabledSections finds every config section that carries deliberate settings while its
 // own enable flag is false or absent.
 //
-// THE DEFECT THIS CLOSES (#385): a fully-populated [browser] section with backend, cdp_port,
+// THE DEFECT THIS CLOSES (KOP-148 (#385)): a fully-populated [browser] section with backend, cdp_port,
 // profile_dir, headless and timeout_seconds all set, but no `enabled` key, registered ZERO browser
 // tools. Nothing said so. The agent reported it had no browser, which invited the wrong diagnosis
 // entirely - a broken tool, a bad model, a missing dependency - when the cause was one absent

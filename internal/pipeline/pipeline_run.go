@@ -18,7 +18,7 @@ import (
 // STAGE ORDER. This list is the authority. Three sources used to disagree -- the README said 12,
 // a dependency matrix in stage_deps.go said 17, and the inline markers said something else again --
 // so any reference to "stage 11" resolved differently depending on which one the reader trusted.
-// The matrix is gone (#363) and the README is generated against this list (#368).
+// The matrix is gone (KOP-129 (#363)) and the README is generated against this list (KOP-134 (#368)).
 //
 // A stage NUMBER is a stable identifier, not a position. New work inserted between two stages takes
 // a decimal rather than renumbering its successors, because these numbers are cited in comments,
@@ -68,7 +68,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// observed, not just the one that failed. Throttling shows in the approach: providers
 	// degrade before they reject, so a failure-only record can report ample headroom at
 	// the instant things broke while missing that headroom had been falling for minutes
-	// (#439).
+	// (KOP-191 (#439)).
 	ctx = llm.WithRateLimitCollector(ctx, pc.rateLimits)
 	// Bind it to the DIAGNOSTICS RECORDER too: the flush is the one path every turn takes,
 	// including turns that fail before any post-inference stage runs.

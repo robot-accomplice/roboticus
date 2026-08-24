@@ -61,7 +61,7 @@ type ServiceConfig struct {
 	// KeyResolver resolves API keys for THIS service's providers. When set it is stamped onto each
 	// provider at construction, so the service authenticates through its own keystore rather than a
 	// process-wide one -- which is what makes two services with different keystores expressible in
-	// one process (#354). Nil leaves each provider on the process-scoped fallback.
+	// one process (KOP-120 (#354)). Nil leaves each provider on the process-scoped fallback.
 	KeyResolver     KeyResolverFunc
 	Primary         string
 	Fallbacks       []string

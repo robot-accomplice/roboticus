@@ -80,7 +80,7 @@ type executorAdapter struct {
 	// Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	receiptRetentionMaxCount int
 	// browserActuation is the effective browser posture string handed to each turn's ToolContext, so
-	// the agent can see whether a click will execute or be staged before it plans around it (#391).
+	// the agent can see whether a click will execute or be staged before it plans around it (KOP-154 (#391)).
 	browserActuation string
 
 	toolRecorder agent.ToolCallRecorder
@@ -383,7 +383,7 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 		// rate-limit and RBAC rules all skipped and nothing written to the accountability trail --
 		// and the chain manifest is model-writable via compose-skill, which the skill watcher
 		// hot-reloads. Refusing above RiskSafe here keeps the unpoliced path harmless; routing the
-		// chain through policy.Engine properly is tracked separately (GH #448), and until then no
+		// chain through policy.Engine properly is tracked separately (GH KOP-200 (#448)), and until then no
 		// capability is lost that was ever exercised, because no shipped skill declares a chain.
 		if tool.Risk() > agenttools.RiskSafe {
 			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).

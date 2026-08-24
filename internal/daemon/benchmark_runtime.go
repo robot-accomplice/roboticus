@@ -218,7 +218,7 @@ func (r *BenchmarkRuntime) Close() {
 func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
 		// The service resolves keys through the keystore it was HANDED, rather than whatever was
-		// last installed process-wide (#354).
+		// last installed process-wide (KOP-120 (#354)).
 		KeyResolver: resolveKey,
 		Providers:   providers,
 		Primary:     cfg.Models.Primary,

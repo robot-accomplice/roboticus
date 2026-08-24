@@ -8,7 +8,7 @@ import "encoding/json"
 // so the map can be prose-less: an agent that has to ingest and reason about page content asks for it
 // deliberately, instead of every actuation read carrying 6.5KB of narrative in front of the refs.
 //
-// It is a READING-MODE projection, not a text dump (#313). document.body.innerText carries the whole
+// It is a READING-MODE projection, not a text dump (KOP-80 (#313)). document.body.innerText carries the whole
 // page including nav, header, footer and sidebars -- the same chrome that made a read_page result ~88
 // elements on the recorded listing page, mostly boilerplate. The model reads this to ORIENT before it
 // acts, so chrome is pure cost: it lengthens the prompt and buries the content the decision turns on.

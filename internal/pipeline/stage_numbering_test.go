@@ -18,7 +18,7 @@ var (
 // load-bearing: it is how the pipeline is referred to in comments, in docs/ and in issue threads,
 // so "stage 11" resolved differently depending on which document the reader trusted. The README
 // said 12, a dependency matrix in stage_deps.go said 17, and the inline markers said neither
-// (#368). The matrix is deleted (#363); this pins the remaining two together.
+// (KOP-134 (#368)). The matrix is deleted (KOP-129 (#363)); this pins the remaining two together.
 func TestStageNumbering_ReadmeMatchesTheAuthoritativeList(t *testing.T) {
 	t.Parallel()
 

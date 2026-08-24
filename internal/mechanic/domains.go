@@ -210,7 +210,7 @@ type ConfigProposeResult struct {
 	Repairs  []core.ConfigRepair `json:"repairs"`
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
 	// UnsupportedKeys are set in the file but readable by no struct field: a typo, or a key an
-	// earlier version used. They have no effect and nothing said so before this (#324).
+	// earlier version used. They have no effect and nothing said so before this (KOP-91 (#324)).
 	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
 }
 

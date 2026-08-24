@@ -290,7 +290,7 @@ func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
 //
 // It scans the WHOLE channel package rather than one file. The earlier version read
 // channel/voice.go, which pinned the rule to the existence of a specific compatibility wrapper: when
-// that wrapper was removed as dead code (#246) the guard did not merely pass, it broke, because the
+// that wrapper was removed as dead code (KOP-15 (#246)) the guard did not merely pass, it broke, because the
 // file it depended on was gone. A boundary rule must outlive any single file that happens to sit on
 // the boundary, and scanning the package also covers a FUTURE adapter that reintroduces the problem
 // somewhere else.

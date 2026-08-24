@@ -162,7 +162,7 @@ func TestSweepSampled_RecordsWhatItAskedAndSpreadsAcrossTheManifest(t *testing.T
 }
 
 // WHY COVERAGE IS OVER ASKED, NOT TOTAL: reporting 20 correct answers out of a 469-field manifest
-// as 100% would be a lie the arithmetic told on your behalf. Only Complete() supports the #325
+// as 100% would be a lie the arithmetic told on your behalf. Only Complete() supports the KOP-92 (#325)
 // claim; a sample supports "no regression in what was asked".
 func TestReport_CoverageNeverInflatesASampleIntoFullCoverage(t *testing.T) {
 	r := Report{Total: 469, Asked: 20, Passed: 20}
@@ -178,7 +178,7 @@ func TestReport_CoverageNeverInflatesASampleIntoFullCoverage(t *testing.T) {
 }
 
 // The question is fixed for every field so a failure cannot be argued away as a phrasing accident,
-// and it asks for the three things #325 requires an explanation to cover.
+// and it asks for the three things KOP-92 (#325) requires an explanation to cover.
 func TestQuestionFor_AsksForPurposePermittedValuesAndDependencies(t *testing.T) {
 	q := QuestionFor(Field{TOMLPath: "agent.log_level"})
 	for _, want := range []string{"agent.log_level", "purpose", "permitted", "depends"} {

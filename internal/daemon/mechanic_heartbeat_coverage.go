@@ -5,7 +5,7 @@
 //
 // The mechanic is meant to be all-seeing. A domain that only runs when an operator happens to type
 // `kopos mechanic check` is not all-seeing; for a long-lived daemon whose operator never touches
-// the CLI, it does not run at all. That is what happened to the scratchpad domain (#349): fully
+// the CLI, it does not run at all. That is what happened to the scratchpad domain (KOP-115 (#349)): fully
 // implemented, wired into the CLI, listed in ReportableDomains, and invoked by nothing in the daemon.
 // Its own maintenance-pass distiller -- d.maintenanceScratchpadDistiller, whose doc comment says it
 // exists "for the daemon's maintenance pass" -- had zero references outside its definition.

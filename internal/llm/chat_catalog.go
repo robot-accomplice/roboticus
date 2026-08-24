@@ -55,14 +55,14 @@ type ChatModel struct {
 	// mixture-of-experts model is FAR fewer than the weights on disk. Zero means dense: active equals
 	// total, and speed is derived from the file size exactly as before.
 	//
-	// It exists because footprint and speed are different axes and a MoE separates them (#249). The
+	// It exists because footprint and speed are different axes and a MoE separates them (KOP-18 (#249)). The
 	// selector's prior is "bigger file = slower", which is true of dense models and wrong for a MoE:
 	// Qwen3-30B-A3B is 17.3 GB on disk yet measurably outruns the 4.4 GB 7B (23.9 vs 12.5 tok/s on
 	// the M4/32GB host), because only ~3B of its 30B parameters run per token. Without this field,
 	// adding the MoE to the catalog would rank it as the slowest option available.
 	//
 	// The MoE now IS in chatModelCatalog (qwen3-30b-a3b), so this field is set on that entry and the
-	// #249 speed ranking finally reaches a real subject. It is a mixture-of-experts marker as well as
+	// KOP-18 (#249) speed ranking finally reaches a real subject. It is a mixture-of-experts marker as well as
 	// a speed input: isMoE() keys off it, because the MoE's speed advantage is real only where its
 	// full weights are resident in fast shared memory (Metal/Vulkan-iGPU/CPU). See eligibleForBackend.
 	ActiveParamsBillions float64
@@ -156,7 +156,7 @@ var chatModelCatalog = []ChatModel{
 		// every dense entry (23.9 tok/s on the M4/32GB host vs 12.5 for the 7B and 6.5 for the
 		// 14B) while carrying a 30B model's quality. It shares the 14B's 32GiB RAM TIER because
 		// its 18.75GB steady resident footprint needs the same class of box to fit, but it is a
-		// far better use of that box. ActiveParamsBillions makes the #249 speed axis rank it by
+		// far better use of that box. ActiveParamsBillions makes the KOP-18 (#249) speed axis rank it by
 		// its active params, not its file size. It is auto-selected only on a shared-memory
 		// backend (fraction < 1.0), where its full weights sit in the fast pool its measured speed
 		// depends on; on a discrete GPU the dense pick stands (eligibleForBackend). Pin sourced
@@ -390,7 +390,7 @@ func fittingModels(pool []ChatModel, budget uint64) []ChatModel {
 // selectWeightedFrom scores an already-fit, size-ascending candidate set by the routing metascore
 // and returns the winner, falling back to the floor when nothing fits. Extracted so the
 // backend-aware setup pick can score the eligible-on-this-backend set (which may include a MoE)
-// through the exact same #249 speed-by-active-params logic the RAM-tier pick uses.
+// through the exact same KOP-18 (#249) speed-by-active-params logic the RAM-tier pick uses.
 func selectWeightedFrom(fitting []ChatModel, weights RoutingWeights) ChatModel {
 	if len(fitting) == 0 {
 		return chatModelCatalog[0]
@@ -409,7 +409,7 @@ func selectWeightedFrom(fitting []ChatModel, weights RoutingWeights) ChatModel {
 		}
 		// Speed is normalised over ACTIVE parameters, not file size. For every dense entry the two
 		// are the same ordering, so this changes nothing for them; for a MoE it is the difference
-		// between "largest file, therefore slowest" and the truth (#249).
+		// between "largest file, therefore slowest" and the truth (KOP-18 (#249)).
 		speedNorm := sizeNorm
 		if a := activeParamsOf(m); a > 0 && maxActive > minActive {
 			speedNorm = (a - minActive) / (maxActive - minActive)

@@ -56,7 +56,7 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 
 func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
-	// by a crash, so anything recorded after the send is written too late to help (#344).
+	// by a crash, so anything recorded after the send is written too late to help (KOP-110 (#344)).
 	if !s.claimSend(ctx, msg) {
 		return nil
 	}

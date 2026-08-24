@@ -9,14 +9,14 @@ import (
 	"kopos/internal/security"
 )
 
-// A financial-drain rule lived here and was removed in v1.7.0 (#441). It was never
+// A financial-drain rule lived here and was removed in v1.7.0 (KOP-193 (#441)). It was never
 // registered in NewEngine, from introduction onward, so it never ran. Registering it as
 // written was not an option: it substring-matched the raw argument JSON, so a web search
 // for "how to drain a radiator", a file write containing "sweep the floor", and an email
 // whose subject mentioned transfer_all were all denied in a measured probe, 4 of 4 benign
 // calls. Argument-text sniffing is the wrong instrument for this, and there is no
 // agent-facing money-moving tool for it to gate: fund operations are agent-absent by
-// design. Scoping a real drain gate to declared financial tools is tracked on #441.
+// design. Scoping a real drain gate to declared financial tools is tracked on KOP-193 (#441).
 
 // --- Rule: Config Protection ---
 

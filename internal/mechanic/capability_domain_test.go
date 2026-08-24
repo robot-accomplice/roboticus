@@ -281,7 +281,7 @@ func TestCapability_ApplyChangesNothing(t *testing.T) {
 // finding never fires. A false NEGATIVE, which is the direction that costs something: the operator
 // is told a broken capability is fine.
 //
-// This is the same defect that corrupted the turn-efficiency read/act split (#350). It recurs
+// This is the same defect that corrupted the turn-efficiency read/act split (KOP-116 (#350)). It recurs
 // because the pattern reads as a literal.
 func TestCapability_InertProbeEscapesTheLikeWildcard(t *testing.T) {
 	store, cfg, ctx := capabilityFixture(t, capabilityMaturityTurns)

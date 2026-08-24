@@ -92,7 +92,7 @@ func TestEveryHeartbeatTaskTypeIsConstructed(t *testing.T) {
 		// file. Test files are excluded, and that exclusion is the whole check.
 		//
 		// As first written this counted construction in any tracked file, so a task
-		// constructed by its own unit test satisfied it. MetricSnapshotTask (#442) passed
+		// constructed by its own unit test satisfied it. MetricSnapshotTask (KOP-194 (#442)) passed
 		// this gate for its entire life on the strength of tasks_test.go, while nothing in
 		// the daemon ever created one. The gate proved the type was CONSTRUCTIBLE and
 		// claimed it was WIRED, which is the wiring-blind shape the gate exists to catch,

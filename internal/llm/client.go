@@ -127,7 +127,7 @@ func NewClient(p *Provider) (*Client, error) {
 
 	return &Client{
 		provider: p,
-		// Wrapped so EVERY provider response is observed for rate-limit signals (#439),
+		// Wrapped so EVERY provider response is observed for rate-limit signals (KOP-191 (#439)),
 		// including call sites added later.
 		httpClient: withRateLimitCapture(&http.Client{
 			// Per-call deadlines are carried by the request context. A fixed

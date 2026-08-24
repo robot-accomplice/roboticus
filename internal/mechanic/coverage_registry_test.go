@@ -93,7 +93,7 @@ func TestMechanicCoverage_NoStaleEntries(t *testing.T) {
 // daemon that launched it, still holding its profile and its CDP port" is a work item someone can
 // pick up. The difference decides whether the backlog ever drains.
 func TestMechanicCoverage_EveryGapNamesWhatCanDrift(t *testing.T) {
-	// A LENGTH FLOOR IS NOT A STANDARD (#348). The previous version required 30 characters, which
+	// A LENGTH FLOOR IS NOT A STANDARD (KOP-114 (#348)). The previous version required 30 characters, which
 	// "needs a domain eventually, tracked" satisfies while saying nothing. A reason exists so the
 	// next reader can tell whether a gap is real and what closing it means; filler passes that bar
 	// only because the bar measures the wrong thing.

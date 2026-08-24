@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as _td:
     # THE PATH THAT ACTUALLY RUNS. The runner registers its teardown with atexit before it knows
     # the outcome, so retention only works if the failure path records a reason the atexit entry
     # point reads. This runner previously registered cleanup_managed_server directly, so
-    # retain_reason was ALWAYS None and retention was inert here -- the 2026-08-06 #326 gate
+    # retain_reason was ALWAYS None and retention was inert here -- the 2026-08-06 KOP-93 (#326) gate
     # failure left SOAK_FAILURE_DIR empty and its RCA proceeded without the server log. Exercising
     # cleanup_managed_server(retain_reason=...) directly (above) could never have caught that.
     m3 = _managed(tmp / "atexit")

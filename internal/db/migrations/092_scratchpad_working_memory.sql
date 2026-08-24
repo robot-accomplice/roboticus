@@ -1,4 +1,4 @@
--- Task-scoped scratchpads: externalized working memory for multi-stage work (GH #253).
+-- Task-scoped scratchpads: externalized working memory for multi-stage work (GH KOP-22 (#253)).
 --
 -- A scratchpad is the third thing in the memory family and it is NOT the other two:
 --   recall_memory        = durable semantic FACTS

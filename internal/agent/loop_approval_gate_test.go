@@ -178,7 +178,7 @@ func TestLoop_ApprovalManagerGatedToolBlocksUntilApproved(t *testing.T) {
 }
 
 // THE DENIAL PATH. The approve path was tested end to end through loop.Run; the deny path was not,
-// and it is the branch the entire approval mechanism's value rests on (#339).
+// and it is the branch the entire approval mechanism's value rests on (KOP-105 (#339)).
 //
 // Proof it was untested: changing awaitApprovalDecision to `return false` unconditionally -- proceed
 // regardless of denial or timeout -- left `go test ./internal/agent/...` green. The policy package's

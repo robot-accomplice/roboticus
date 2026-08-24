@@ -20,7 +20,7 @@ const (
 	// locate the bytes - never defaulted to "whatever the server had loaded".
 	PinnedArtifact
 	// ProvisioningWired: a fetcher AND a live non-test caller, from the daemon entry point down to
-	// the fetch. This is the #289 requirement: writing a provisioner is easy, wiring it and proving
+	// the fetch. This is the KOP-56 (#289) requirement: writing a provisioner is easy, wiring it and proving
 	// it runs is the part that was skipped.
 	ProvisioningWired
 	// FailQuiet: disabled by default; enabled-but-unusable leaves the daemon serving everything
@@ -133,7 +133,7 @@ type Evidence struct {
 	Symbols []Symbol
 	// Chains are ADDITIONAL callee-first chains, checked exactly like Symbols, for a sidecar that
 	// provisions more than one artifact. The chat host provisions two - the model and, on a GPU
-	// host, the engine binary - and #289 was the BINARY: a provisioner shipped with its read side
+	// host, the engine binary - and KOP-56 (#289) was the BINARY: a provisioner shipped with its read side
 	// live and nothing fetching the artifact. One chain over the GGUF fetch leaves the case this
 	// contract's header cites ungated, so each provisioned artifact gets its own chain.
 	Chains [][]Symbol

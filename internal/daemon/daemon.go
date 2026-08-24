@@ -32,7 +32,7 @@ type Daemon struct {
 	store      *db.Store
 	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
 	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the
-	// agent reaches for that server's tool mid-task (#328).
+	// agent reaches for that server's tool mid-task (KOP-94 (#328)).
 	ks       *core.Keystore
 	llm      *llm.Service
 	pipe     pipeline.Runner

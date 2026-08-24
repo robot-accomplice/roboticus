@@ -65,7 +65,7 @@ func benchCfg(t *testing.T, disabled ...string) *core.Config {
 // explicitly disabled must never appear in the benchmark provider set.
 //
 // benchmarkProviders used to hand-roll the mapping that llm.ProvidersFromConfig declares itself the
-// single source of, and had drifted: it never read DisabledBundledProviders at all (#335). Nothing
+// single source of, and had drifted: it never read DisabledBundledProviders at all (KOP-101 (#335)). Nothing
 // enforced the mirroring, which is why it drifted twice in one cycle.
 func TestBenchmarkProviders_NeverIncludesADisabledProvider(t *testing.T) {
 	got := benchmarkProviders(benchCfg(t, "venice"))
@@ -110,7 +110,7 @@ func TestBenchmarkProviders_CarriesProviderFieldsThroughFromTheSingleSource(t *t
 // it when nothing is serving the port.
 //
 // The daemon's boot path deliberately does the opposite (assembleChatProviders): registering an
-// unreachable route there costs the request path, which is the #333 outage. The two rules differ for
+// unreachable route there costs the request path, which is the KOP-99 (#333) outage. The two rules differ for
 // a reason, and collapsing them into one would reintroduce it.
 func TestBenchmarkProviders_RegistersTheBundledChatRouteEvenWhenDisabled(t *testing.T) {
 	got := benchmarkProviders(benchCfg(t))

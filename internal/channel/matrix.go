@@ -97,7 +97,7 @@ func (m *MatrixAdapter) PlatformName() string { return "matrix" }
 // empty allowlist: every other channel adapter (telegram, discord, signal, whatsapp) forces
 // deny-on-empty at construction, and Matrix was the lone fail-OPEN outlier -- an operator who
 // enabled Matrix without naming rooms silently exposed the agent to every joined room. Empty now
-// admits nothing, which is also what the generated config reference asserts to operators (#325).
+// admits nothing, which is also what the generated config reference asserts to operators (KOP-92 (#325)).
 func (m *MatrixAdapter) isRoomAllowed(roomID string) bool {
 	if contains(m.cfg.AllowedRooms, roomID) {
 		return true

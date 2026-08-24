@@ -10,7 +10,7 @@ import (
 	"kopos/internal/db"
 )
 
-// ScratchpadTool gives the agent an externalized working surface for multi-stage work (GH #253).
+// ScratchpadTool gives the agent an externalized working surface for multi-stage work (GH KOP-22 (#253)).
 //
 // The point is context economy in service of answer fidelity. A multi-stage run accumulates a plan,
 // intermediate findings, partial state, and link maps; carrying all of it forward bloats every

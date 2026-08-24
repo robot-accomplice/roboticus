@@ -2,7 +2,7 @@
 // capability_backends.go because ffmpeg is a shared capture prerequisite for BOTH the voice and
 // camera capabilities, not something specific to one speech backend.
 //
-// ffmpeg is an external prerequisite this framework never bundles (part 3 of #268): its absence
+// ffmpeg is an external prerequisite this framework never bundles (part 3 of KOP-36 (#268)): its absence
 // must be an ACTIONABLE finding rather than a dead end. mediadevices.ResolveFFmpeg already
 // classifies a missing ffmpeg into an install command, so this check asks that same resolver the
 // same question the runtime asks at capture time, and reports its answer -- never re-deriving the
@@ -36,7 +36,7 @@ func (d capabilityDomain) checkFFmpegCapture(report *DomainReport, a *Capability
 	//             -> NewFFmpegAVFoundationProvider -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath)
 	//
 	// Asking with the same value the live path uses is what stops the mechanic reporting
-	// broken-when-healthy. #381: this check previously read the VOICE path for both, so a
+	// broken-when-healthy. KOP-144 (#381): this check previously read the VOICE path for both, so a
 	// camera-only box (voice disabled) was checked against an empty string and fell back to
 	// PATH-only, reporting ffmpeg missing while the configured camera binary resolved fine.
 	for _, capability := range []struct {

@@ -393,7 +393,7 @@ func resolvePortConflict(port int) {
 	// then SIGKILLs whatever it finds. The log line below claimed it was "sending SIGTERM to existing
 	// kopos process" while nothing had established that.
 	//
-	// proc.CommandLine is the same check the browser owner-liveness path (#356/#357) and the mechanic
+	// proc.CommandLine is the same check the browser owner-liveness path (KOP-122 (#356)/KOP-123 (#357)) and the mechanic
 	// backend probe already use before reclaiming a resource; it was simply not applied at this sink.
 	// ok=false means "cannot tell" -- the process belongs to another user, or exited between calls --
 	// and per that helper's contract it is never to be read as "not ours". Both unknown and

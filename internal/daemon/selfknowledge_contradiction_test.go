@@ -45,10 +45,10 @@ func fieldWithFacts() selfknowledge.Field {
 }
 
 // THE GAP THIS CLOSES. QuestionFor asks the agent for the purpose, the permitted values AND the
-// dependencies, and its comment claims it "names the three things #325 requires an explanation to
+// dependencies, and its comment claims it "names the three things KOP-92 (#325) requires an explanation to
 // cover" -- while the purpose rubric graded exactly one of them. An answer that stated the right
 // purpose and a confidently WRONG default was scored CORRECT, so the coverage number overstated the
-// very bar (#325: the agent is UNERRING about its own configuration) it was reporting on.
+// very bar (KOP-92 (#325): the agent is UNERRING about its own configuration) it was reporting on.
 //
 // MUTATION PROOF: delete the checkContradiction call from Grade and this test goes green-on-wrong,
 // which is precisely the defect.
@@ -65,7 +65,7 @@ func TestConfigGrade_AWrongDefaultIsNotACorrectAnswer(t *testing.T) {
 		t.Fatalf("grade: %v", err)
 	}
 	if got.Correct {
-		t.Fatalf("an answer stating a WRONG default must not score correct: #325's bar is that the "+
+		t.Fatalf("an answer stating a WRONG default must not score correct: KOP-92 (#325)'s bar is that the "+
 			"agent is unerring about its own configuration. reason=%q", got.Reason)
 	}
 	if !strings.Contains(got.Reason, "100") {
@@ -227,7 +227,7 @@ func TestGrade_StillChecksContradictionWhenFactsAreAuthored(t *testing.T) {
 
 // A `0 = auto` default must not reach the contradiction judge.
 //
-// THE DEFECT THIS CLOSES (#397): the runtime resolves such a zero away, so an answer giving the
+// THE DEFECT THIS CLOSES (KOP-160 (#397)): the runtime resolves such a zero away, so an answer giving the
 // EFFECTIVE default is CORRECT while the literal zero is what misleads. 18 fields in one 490-field
 // sweep were failed on exactly this, agent.autonomy_max_react_turns among them: it resolves 0 -> 100,
 // the model said 100, and the judge failed it against the project's own config convention.

@@ -14,7 +14,7 @@ import (
 // kopos, while the log line asserted "sending SIGTERM to existing kopos process". A dev
 // server, a tunnel, or any unrelated service holding the configured port was killed at startup.
 //
-// The identity check already existed and was applied elsewhere -- browser owner-liveness (#356/#357)
+// The identity check already existed and was applied elsewhere -- browser owner-liveness (KOP-122 (#356)/KOP-123 (#357))
 // and the mechanic backend probe both call proc.CommandLine before reclaiming a resource. It was
 // simply not applied at this sink, which is the *sited guard* shape: protection where the author was
 // looking, absent on the sibling.

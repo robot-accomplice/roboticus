@@ -1,6 +1,6 @@
 // key_resolver.go owns how API keys are resolved from the keystore.
 //
-// THE DEFECT (#341): this was an exported, assignable package variable
+// THE DEFECT (KOP-107 (#341)): this was an exported, assignable package variable
 //
 //	var KeyResolver func(keystoreKey string) string
 //
@@ -28,7 +28,7 @@
 // and NewEmbeddingClient, which 16 files construct, and it is mechanical rather than subtle. It is
 // deliberately NOT bundled into a change whose purpose is to remove a data race on a credential
 // path; a broad mechanical refactor landing in the same commit would make the race fix impossible to
-// review on its own. Tracked in #354.
+// review on its own. Tracked in KOP-120 (#354).
 package llm
 
 import (
@@ -48,7 +48,7 @@ var keyResolver atomic.Pointer[KeyResolverFunc]
 // KeystoreResolver returns the resolver for a keystore, or nil for a nil or locked one.
 //
 // This is what a caller passes to ServiceConfig.KeyResolver so a service authenticates through its
-// OWN keystore (#354). InstallKeystoreResolver below sets the same function process-wide, and
+// OWN keystore (KOP-120 (#354)). InstallKeystoreResolver below sets the same function process-wide, and
 // remains for the paths that build providers outside a service.
 func KeystoreResolver(ks *core.Keystore) KeyResolverFunc {
 	if ks == nil || !ks.IsUnlocked() {
@@ -98,7 +98,7 @@ func WithKeyResolver(fn KeyResolverFunc) (restore func()) {
 // resolveKey returns the key for a keystore name, or "" when no resolver is installed.
 //
 // This is the PROCESS-SCOPED fallback, used only by providers that carry no resolver of their own.
-// Provider.resolveKey is the primary path (#354): the resolver belongs to the provider being
+// Provider.resolveKey is the primary path (KOP-120 (#354)): the resolver belongs to the provider being
 // authenticated, and threading it there let every consumer inherit it without a single constructor
 // signature changing. This remains for the paths that build a Provider outside ProvidersFromConfig.
 func resolveKey(keystoreKey string) string {

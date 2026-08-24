@@ -2,7 +2,7 @@
 # Populate internal/productknowledge/embedded/ with the product-knowledge manifest and every
 # doc source it references, preserving repo-relative paths. This committed mirror is go:embed'd
 # into the binary so a FRESH, AIR-GAPPED install has complete self-knowledge with NO network
-# (#325 offline-first). It is a GENERATED artifact: a drift test asserts it matches the manifest,
+# (KOP-92 (#325) offline-first). It is a GENERATED artifact: a drift test asserts it matches the manifest,
 # so it cannot go stale. Re-run after changing the manifest or any referenced doc.
 #
 # Only `sources` (answer-time docs) are mirrored. `derivations` source_scan paths (code dirs like

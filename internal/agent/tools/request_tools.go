@@ -51,7 +51,7 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 		}
 		fmt.Fprintf(&b, "Not in the catalog: %s.", strings.Join(unknown, ", "))
 		// Hand the model the closest REAL names inline so a wrong guess self-corrects on its next
-		// step instead of looping into another slow round-trip. RCA'd from the #326 baseline-primary
+		// step instead of looping into another slow round-trip. RCA'd from the KOP-93 (#326) baseline-primary
 		// soak: the model guessed non-existent names, got a bare rejection, and re-guessed -- a
 		// tool-discovery churn that on a slow local model blows the turn's liveness budget.
 		if sug := suggestCatalogNames(tctx, unknown, 5); len(sug) > 0 {

@@ -10,7 +10,7 @@ import (
 // The subsystem that DROVE an inference must be recoverable from recorded state,
 // not just from a log line.
 //
-// WHY, from the 2026-08-10 #330 investigation. The draft-answer judge's calls
+// WHY, from the 2026-08-10 KOP-96 (#330) investigation. The draft-answer judge's calls
 // failed and the router walked the fallback chain, so turn_diagnostic_events
 // recorded a turn whose route appeared to collapse: primary_diagnosis
 // same_route_no_progress_churn, route=deepseek/deepseek-v4-flash, fallbacks=9.

@@ -216,7 +216,7 @@ type ModelPolicyConfig struct {
 	// The router otherwise infers tier from the model's NAME, which cannot know a model it has never
 	// seen: Qwen2.5-7B reads as "small" and a 30B-A3B MoE reads as "large" on its total parameters
 	// even though ~3B are active and it outruns the 7B. A substring table is a guess about a string;
-	// this is the operator stating the answer (#248).
+	// this is the operator stating the answer (KOP-17 (#248)).
 	//
 	// Unset means "keep guessing from the name", so declaring nothing changes nothing.
 	Tier string `json:"tier,omitempty" toml:"tier" mapstructure:"tier"`

@@ -1,4 +1,4 @@
-# Test the refuse-to-grade guard for framework-authored turns (#437).
+# Test the refuse-to-grade guard for framework-authored turns (KOP-189 (#437)).
 # Run: uv run python scripts/test_soak_framework_authored_turn.py
 #
 # Why this exists (measured in the v1.7.0 Gate 3 run, commit ef90a194). The framework's
@@ -132,7 +132,7 @@ check("a refused turn stays in the proof-coverage denominator",
 # refusal check, and the aggregator counts "mixed" into the NUMERATOR as well as the
 # denominator (`if proof_status in {"met", "mixed"}: proof_met += 1`). So for the nine
 # proof_class="mixed" scenarios -- including continuity_benchmark_threshold_recall, the
-# scenario the #437 RCA was written about -- a turn that produced NO model output scored as
+# scenario the KOP-189 (#437) RCA was written about -- a turn that produced NO model output scored as
 # proof MET. proof_completion_rate is 25% of the qualitative score, so the instrument
 # overstated readiness on precisely the failure mode it exists to expose.
 check("a refused turn is 'missing' even when the scenario's proof_class is 'mixed'",
@@ -208,7 +208,7 @@ check("the unproven status is NOT in the numerator", mod.PROOF_STATUS_UNPROVEN n
 # THE INVARIANT, which is what actually closes the class. The writer enumeration below is a
 # syntax grep and cannot see a writer that is not a dict literal (row["telemetry"]["proof_status"]
 # = ..., or a setdefault). The aggregator maps an unrecognized or absent status to "" -- outside
-# BOTH sets -- so such a row would vanish from the denominator, which is the original #437
+# BOTH sets -- so such a row would vanish from the denominator, which is the original KOP-189 (#437)
 # inflation shape. A runtime check is the residual defence a grep cannot be.
 check("an unrecognized proof_status fails LOUD rather than vanishing from the denominator",
       "raise ValueError(" in src and "outside {sorted(PROOF_STATUS_VALID)}" in src)

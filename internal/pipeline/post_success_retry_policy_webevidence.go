@@ -43,7 +43,7 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		//
 		// Keying on the payload's SHAPE was the first attempt and it was wrong: the same reader has
 		// shipped both a JSON envelope and the text form above, so a brace check caught one and let
-		// the other straight through, where it again became a turn's final answer (#387). The tool is
+		// the other straight through, where it again became a turn's final answer (KOP-150 (#387)). The tool is
 		// the stable signal; its serialization is not.
 		//
 		// This is not cosmetic. webReadOutcomeFromEvidence produces a FINAL answer, so a page dump

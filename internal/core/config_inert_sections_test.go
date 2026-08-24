@@ -10,7 +10,7 @@ import (
 //
 // WHY THIS MATTERS: the agent reported it had no browser. That invites diagnosing a broken tool, a bad
 // model or a missing dependency, when the cause was one absent boolean. It cost a release-gate run
-// (#385). The failure is silent AND reads as configured, because the presence of every other knob
+// (KOP-148 (#385)). The failure is silent AND reads as configured, because the presence of every other knob
 // implies the feature is on.
 func TestPopulatedButDisabledSections_FindsTheConfiguredButOffSection(t *testing.T) {
 	cfg := DefaultConfig()

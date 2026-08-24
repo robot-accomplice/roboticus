@@ -17,7 +17,7 @@ import (
 // docs/architext/data is not prose in a README. It is the substrate the agent READS to answer
 // questions about itself, so a claim there is an answer the operator will be given.
 //
-// The claim that shipped (#342) was: "browser_evaluate is default-gated as RCE-equivalent whenever
+// The claim that shipped (KOP-108 (#342)) was: "browser_evaluate is default-gated as RCE-equivalent whenever
 // the browser runtime is enabled", stated unconditionally in four files. The code does add
 // browser_evaluate to the gated set whenever the browser is enabled -- but gating only BLOCKS under
 // approvals.enabled=true. The source comment says so in as many words: "This does NOT enable

@@ -12,15 +12,15 @@ import (
 
 // UnsupportedConfigKeys reports the dotted paths in a TOML config that the runtime CANNOT read.
 //
-// THE DEFECT THIS CLOSES (#324): toml.Unmarshal silently drops any key that matches no struct
+// THE DEFECT THIS CLOSES (KOP-91 (#324)): toml.Unmarshal silently drops any key that matches no struct
 // field. A typo, a key removed in an earlier version, or one renamed under a new name therefore sits
 // in the operator's kopos.toml looking configured while doing nothing, and nothing anywhere says
-// so. That is the "configured-looking but functionally inert" class that produced #385, where a
+// so. That is the "configured-looking but functionally inert" class that produced KOP-148 (#385), where a
 // fully populated [browser] section missing its `enabled` key registered zero browser tools.
 //
 // The authoritative supported set is go-toml's own strict decode against Config, so it is derived
 // from the SAME struct tags the real loader decodes through and cannot drift from what the runtime
-// reads. #324's design requires that explicitly ("derived from the config structs, never a
+// reads. KOP-91 (#324)'s design requires that explicitly ("derived from the config structs, never a
 // hand-maintained list that drifts"). A reflection walk written here would be a SECOND enumeration
 // of the config surface and therefore a second thing to keep in step; strict decode has one.
 //

@@ -12,7 +12,7 @@ import (
 
 // The config domain must SURFACE unsupported keys, and must not comment them without confirmation.
 //
-// THE GAP THIS CLOSES: the detector (#324) shipped with no caller, which is indistinguishable from
+// THE GAP THIS CLOSES: the detector (KOP-91 (#324)) shipped with no caller, which is indistinguishable from
 // not shipping it. This drives the real configDomain rather than core.CommentOutUnsupportedKeys, so
 // deleting the wiring fails here even though the core unit tests stay green.
 func TestConfigDomain_ProposesUnsupportedKeysWithoutWriting(t *testing.T) {

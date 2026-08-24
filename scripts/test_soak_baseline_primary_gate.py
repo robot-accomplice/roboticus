@@ -1,6 +1,6 @@
 # Test the hard v1.7.0 seed-baseline gate. Run: uv run python scripts/test_soak_baseline_primary_gate.py
 #
-# Why this exists: #326 closes only when BOTH the DeepSeek battery AND a run of the canonical
+# Why this exists: KOP-93 (#326) closes only when BOTH the DeepSeek battery AND a run of the canonical
 # seed baseline under its OWN configured primary are green (operator decision 2026-07-23). The
 # battery structurally cannot supply the second half -- run-agent-behavior-soak.py applies
 # SOAK_LOCAL_MODEL whenever it is set, REGARDLESS of SOAK_BASELINE, and the battery always
@@ -108,7 +108,7 @@ check("the scorecard records the seed-baseline identity alongside the instance i
 check("the header no longer claims one model under test for the whole suite",
       "model under test:" not in src)
 
-# The seed path is overridable for experiments (SOAK_BASELINE_SEED). The hard #326 gate must never
+# The seed path is overridable for experiments (SOAK_BASELINE_SEED). The hard KOP-93 (#326) gate must never
 # be retargetable that way, or an "experiment" could silently redefine what the release measured.
 check("the suite does not set SOAK_BASELINE_SEED", "SOAK_BASELINE_SEED" not in src)
 check("the gate stage does not carry a seed override", "SOAK_BASELINE_SEED" not in str(gate.env))

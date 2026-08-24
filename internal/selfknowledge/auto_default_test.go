@@ -4,7 +4,7 @@ import "testing"
 
 // A `0` meaning "use the code default" is a SENTINEL and cannot be contradicted.
 //
-// THE DEFECT THIS PINS (#397): 18 fields in one 490-field sweep were graded as contradicting their
+// THE DEFECT THIS PINS (KOP-160 (#397)): 18 fields in one 490-field sweep were graded as contradicting their
 // default because the model reported the EFFECTIVE value while the judge compared the literal struct
 // zero. agent.autonomy_max_react_turns resolves 0 -> 100; the model said 100 and was failed. That is
 // the project's own `0 = auto` config convention being graded as a lie.

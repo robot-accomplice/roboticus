@@ -11,7 +11,7 @@ import (
 // The channel registrations used to be seven inline blocks in phaseChannels.
 // Nothing tied a config section to its wiring, which is how discord, signal and
 // matrix shipped enabled-in-config and constructed-nowhere, and how the /admit
-// gate (#340) reached one channel of four. These gates hold the table to the
+// gate (KOP-106 (#340)) reached one channel of four. These gates hold the table to the
 // two properties that fix required: every entry is complete, and every channel
 // the config can express is IN the table.
 

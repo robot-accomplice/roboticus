@@ -2,7 +2,7 @@
 // scope allowlist.
 //
 // F18 let an operator onboard a group with /admit, so a chat passes the gate without a config edit
-// and a daemon restart. It was wired for Telegram only (#340). Discord, Signal and Matrix -- three
+// and a daemon restart. It was wired for Telegram only (KOP-106 (#340)). Discord, Signal and Matrix -- three
 // adapters registered in the same function, immediately after -- received only their static
 // config-time allowlists, so an operator running any of them had to hand-edit config and restart:
 // exactly the workflow F18 was built to eliminate.

@@ -12,7 +12,7 @@ import (
 // core.DefaultConfig() enumerates every section and field with its default; go/ast supplies each
 // field's doc comment and source anchor; the configstate enum registry supplies permitted values.
 // Enumeration is STRUCTURAL , nested structs, and the element types of map/slice/pointer-of-struct
-// fields, are all recursed, so no config subtree is left undocumented (#325).
+// fields, are all recursed, so no config subtree is left undocumented (KOP-92 (#325)).
 func generate(coreDir string) (string, error) {
 	sections, err := walkConfig(coreDir)
 	if err != nil {
@@ -106,7 +106,7 @@ func formatDefault(v reflect.Value) string {
 		// The real values, never a count. "3 entries" is a SUMMARY, and the grader states the
 		// default as an authoritative fact the answer must not contradict: a model that correctly
 		// enumerated agency.allowed_action_classes was failed for "contradicting" the string
-		// "3 entries", which is not a value and cannot be contradicted (#397). Beyond the cap the
+		// "3 entries", which is not a value and cannot be contradicted (KOP-160 (#397)). Beyond the cap the
 		// field renders as unauthored, because a TRUNCATED list stated as authoritative is the
 		// same defect wearing a longer coat.
 		if v.Len() > maxRenderedListEntries {
@@ -122,7 +122,7 @@ func formatDefault(v reflect.Value) string {
 			return "`[]`"
 		}
 		// Map ordering is not stable across runs, and an unstable default would make the release
-		// gate nondeterministic (#393). Unauthored is the honest rendering.
+		// gate nondeterministic (KOP-156 (#393)). Unauthored is the honest rendering.
 		return "`" + selfknowledge.NoDefaultRendering + "`"
 	case reflect.Pointer:
 		if v.IsNil() {

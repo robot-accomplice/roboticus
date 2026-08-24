@@ -61,7 +61,7 @@ func TestConfig_Validate_WhisperSidecarEnabledConfiguredPasses(t *testing.T) {
 	}
 }
 
-// The whisper-sidecar analogue of the v1.6.0 bundled-chat littlelamb footgun (#268 part
+// The whisper-sidecar analogue of the v1.6.0 bundled-chat littlelamb footgun (KOP-36 (#268) part
 // 2): enabling the sidecar without a usable pinned spec must fail validation fast+loud at
 // config time, not surface later as a runtime timeout when the sidecar can't provision.
 func TestConfig_Validate_WhisperSidecarEnabledMissingSHA256Rejected(t *testing.T) {

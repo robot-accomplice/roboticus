@@ -428,7 +428,7 @@ func TestMatrixEventContent_UnmarshalJSON(t *testing.T) {
 // (telegram/discord/signal/whatsapp) forces deny-on-empty at construction, so an operator who
 // enables Matrix without naming rooms would otherwise silently expose the agent to every joined
 // room. Fail closed, and keep the documented contract ("empty allows none") true -- the config
-// reference asserts it as fact to operators (#325).
+// reference asserts it as fact to operators (KOP-92 (#325)).
 func TestMatrixAdapter_EmptyAllowedRoomsDeniesAll(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/account/whoami") {

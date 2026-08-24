@@ -1,4 +1,4 @@
--- Outbound mail dedup (#344). Email had none: every Send minted a fresh random Message-ID and
+-- Outbound mail dedup (KOP-110 (#344)). Email had none: every Send minted a fresh random Message-ID and
 -- nothing was checked against a prior send, so any retry of a turn that already sent mail produced
 -- a second, fully distinct email to the same recipient, undetectable by the framework.
 --

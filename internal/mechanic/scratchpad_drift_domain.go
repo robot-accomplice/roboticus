@@ -11,7 +11,7 @@ import (
 
 // DomainScratchpadDrift is the AUTO-APPLY half of scratchpad lifecycle maintenance.
 //
-// WHY IT IS A SEPARATE DOMAIN (#345): the risk tier is a property of a DOMAIN, and scratchpad
+// WHY IT IS A SEPARATE DOMAIN (KOP-111 (#345)): the risk tier is a property of a DOMAIN, and scratchpad
 // maintenance contains two genuinely different risks under one name.
 //
 // Distillation writes to permanent memory and husk reclaim destroys data, so propose-only is right

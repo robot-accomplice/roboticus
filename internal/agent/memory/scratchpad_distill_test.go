@@ -134,7 +134,7 @@ func TestScratchpadDistill_DiscardIsRecordedNotSilent(t *testing.T) {
 	}
 }
 
-// Structure has no durable home until the agent vault knowledge graph (#266) exists. It must be
+// Structure has no durable home until the agent vault knowledge graph (KOP-34 (#266)) exists. It must be
 // DECLINED with that reason rather than misfiled into a store that cannot represent it: a
 // misfiled finding has to be migrated back out later, and the pad body keeps it recoverable.
 func TestScratchpadDistill_StructureIsDeclinedNotMisfiled(t *testing.T) {
@@ -159,7 +159,7 @@ func TestScratchpadDistill_StructureIsDeclinedNotMisfiled(t *testing.T) {
 	if misfiled != 0 {
 		t.Errorf("structure was misfiled into semantic memory (%d rows)", misfiled)
 	}
-	// The body must survive so the finding is recoverable when #266 lands.
+	// The body must survive so the finding is recoverable when KOP-34 (#266) lands.
 	after, _ := mm.LoadArchivedScratchpads(ctx, "s1", "t1")
 	if len(after) != 1 || !strings.Contains(after[0].Content, "link graph") {
 		t.Error("a declined structure finding must stay recoverable from the archive")

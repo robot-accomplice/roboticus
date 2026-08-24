@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Provider rate-limit capture (#439).
+// Provider rate-limit capture (KOP-191 (#439)).
 //
 // The point of this capture is attribution: a cloud failure must be separable into rate
 // limiting, lack of funding, and a wrong request/response format. Before it, every
@@ -255,7 +255,7 @@ func TestRateLimit_ProviderStillNamedWhenNothingFailed(t *testing.T) {
 // TestChatHostBackendIsGPUAccelerated_CoversEveryPublishedGPUBackend. The daemon publishes
 // "<id>-gpu" for every GPU binary it can build (cuda, rocm, sycl, vulkan). An enumeration
 // of two backends told CUDA and ROCm users their GPU host was not accelerated — the same
-// false hardware claim #438 exists to remove, reintroduced one layer down.
+// false hardware claim KOP-190 (#438) exists to remove, reintroduced one layer down.
 func TestChatHostBackendIsGPUAccelerated_CoversEveryPublishedGPUBackend(t *testing.T) {
 	for _, backend := range []string{"metal", "vulkan-gpu", "cuda-gpu", "rocm-gpu", "sycl-gpu"} {
 		if !ChatHostBackendIsGPUAccelerated(backend) {
@@ -307,7 +307,7 @@ func TestObservationWithAttribution_BalanceMemoIsKeyedByProvider(t *testing.T) {
 	}
 	// NOT asserted here, and deliberately: second.PrimaryCause is still CauseFundingExhausted,
 	// because Statuses is turn-wide while Provider is singular, so deepseek's 402 attaches to a
-	// record naming moonshot. That is a separate data-shape defect, filed as #445, and it is a
+	// record naming moonshot. That is a separate data-shape defect, filed as KOP-197 (#445), and it is a
 	// different bug from this one -- fixing the memo is what made it visible, by making
 	// balance_exhausted correct while primary_cause stayed wrong. Asserting it here would fail
 	// for a reason this test does not own; deleting the observation would lose it.

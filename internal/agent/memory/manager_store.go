@@ -41,7 +41,7 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 //
 // The provenance argument is REQUIRED, not optional. Every caller has to say where the content came
 // from, so a new write path into permanent, cross-session memory cannot inherit "asserted" by
-// forgetting a field (#343).
+// forgetting a field (KOP-109 (#343)).
 func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) {
 	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
 	// the worst place for a credential to land. Callers hand it session content, turn summaries and

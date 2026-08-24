@@ -72,7 +72,7 @@ var domainFacts = []domainFact{
 			"internal/agent/tools/semantics.go",
 			"internal/agent/tools/tool_normalize.go",
 		},
-		issue: "#451",
+		issue: "KOP-203 (#451)",
 	},
 	{
 		name:  "what to instruct when a filesystem inspection target is ambiguous",

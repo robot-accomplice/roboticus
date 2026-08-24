@@ -13,7 +13,7 @@ import (
 	"kopos/internal/httpx"
 )
 
-// Provider rate-limit capture (#439).
+// Provider rate-limit capture (KOP-191 (#439)).
 //
 // WHY THIS EXISTS. A cloud failure has three routine causes that must be told apart:
 // rate limiting, lack of funding, and a wrong understanding of the request/response

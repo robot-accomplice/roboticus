@@ -277,7 +277,7 @@ func TestScratchpadDomain_IsReachableFromCheckAndTheRunner(t *testing.T) {
 	}
 }
 
-// ArchivedPads must be the TOTAL archive size (#351). It was byte-identical SQL to
+// ArchivedPads must be the TOTAL archive size (KOP-117 (#351)). It was byte-identical SQL to
 // UndistilledBacklog -- same query, same bound constant -- so the two fields were always equal and
 // archived_pads could not report the thing its name implies. Sitting next to distilled_pads, an
 // operator computing archived_pads - distilled_pads, or watching archive growth, got a wrong answer.

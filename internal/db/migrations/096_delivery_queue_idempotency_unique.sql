@@ -1,6 +1,6 @@
--- delivery_queue's idempotency key is enforced by the DATABASE, not by a mutex (#344 follow-up).
+-- delivery_queue's idempotency key is enforced by the DATABASE, not by a mutex (KOP-110 (#344) follow-up).
 --
--- #344 gave outbound mail a PRIMARY KEY on its idempotency key, so the INSERT either wins the claim
+-- KOP-110 (#344) gave outbound mail a PRIMARY KEY on its idempotency key, so the INSERT either wins the claim
 -- or conflicts, in one statement, with no read-then-write race. The delivery queue got the same
 -- FEATURE and not the same MECHANISM: a plain index, and a SELECT-then-INSERT guarded by an
 -- in-process mutex.

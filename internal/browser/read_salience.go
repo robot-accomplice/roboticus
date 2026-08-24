@@ -1,5 +1,5 @@
 // read_salience.go ranks a read_page element set by how much each element GATES PROGRESS, so the
-// controls that decide the next step are read first and site boilerplate falls to the bottom (#313).
+// controls that decide the next step are read first and site boilerplate falls to the bottom (KOP-80 (#313)).
 //
 // The problem, measured on a real example-target.test results page captured from a v1.6.0 gate run: 144 elements
 // in 10 KB, of which the "Apply" button -- the only element that advances the task -- sat at

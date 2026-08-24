@@ -117,7 +117,7 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // This turns read_page into the single source of real element references so the agent targets
 // observed elements instead of guessing CSS selectors.
 //
-// PII handling is two-stage, and the stages differ (#347 corrected a comment claiming this captured
+// PII handling is two-stage, and the stages differ (KOP-113 (#347) corrected a comment claiming this captured
 // "href pathname only"): no input VALUE is ever read here, while each element's FULL absolute href
 // IS captured — resolved against document.baseURI — because navigation provenance needs the real
 // target. stripHrefsForModel (page_map.go) then deletes the href key outright before the payload

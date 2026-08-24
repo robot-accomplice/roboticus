@@ -40,7 +40,7 @@ func newServiceFromFS(fsys fs.FS, rootLabel string) (*Service, error) {
 // NewServiceFromCandidates resolves the pack from a filesystem candidate root (a fetched pack
 // wins for freshness) and, failing that, falls back to the EMBEDDED pack compiled into the
 // binary. The embedded fallback guarantees a fresh, air-gapped install is never blind to its
-// own function/config/operations (#325 offline-first) -- absence of a fetched pack is normal,
+// own function/config/operations (KOP-92 (#325) offline-first) -- absence of a fetched pack is normal,
 // not an error.
 func NewServiceFromCandidates(candidates []string) (*Service, error) {
 	if root, err := FindRoot(candidates); err == nil {

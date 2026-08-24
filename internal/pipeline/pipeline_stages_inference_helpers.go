@@ -122,7 +122,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
 	// neither the event nor the diagnosis. A partial answer salvaged at the ceiling was recorded in
 	// RCA as an ordinary successful turn: precisely the outcome the comment below claims to prevent,
-	// wearing an accurate-sounding description of a code path that could not run. (#338)
+	// wearing an accurate-sounding description of a code path that could not run. (KOP-104 (#338))
 	if dr != nil && guardRun.TurnCeilingHit {
 		// The delivered answer is what the loop salvaged at the turn ceiling, not a completed
 		// task. Without this the turn looks indistinguishable from a normal success in RCA.

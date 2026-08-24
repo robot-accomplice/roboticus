@@ -282,7 +282,7 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	combined := string(stdout) + string(stderr)
 	if err != nil {
 		// Keep the output text as-is (it is honest) and correct the STATUS: a subprocess killed by
-		// turn cancellation was persisted as success because Outcome was left unset (#383).
+		// turn cancellation was persisted as success because Outcome was left unset (KOP-146 (#383)).
 		return &Result{
 			Output:  fmt.Sprintf("error: %v\n%s", err, combined),
 			Outcome: OutcomeForExecError(ctx, execCtx, err),

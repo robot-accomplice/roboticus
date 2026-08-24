@@ -5,7 +5,7 @@
 // configured should not be refused a start because their local model is missing. A SOAK is the
 // opposite case. There, a primary that silently falls through to a fallback does not degrade the
 // run, it invalidates it -- the scorecard then measures a different model than the one named, and
-// that is the phantom-failure class the harness exists to eliminate (#326).
+// that is the phantom-failure class the harness exists to eliminate (KOP-93 (#326)).
 //
 // So the check is one implementation with two postures: advisory at boot, and fatal here under
 // --strict. What must never happen is a second copy of the check drifting from the first.

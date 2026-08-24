@@ -151,7 +151,7 @@ func (c *Config) validateVoiceCoherence() error {
 // fast + loud instead. GGUF configuration is intentionally NOT checked here: an empty
 // GGUF is valid at config time (the release package-default supplies one), so requiring
 // it would brick a legitimate enable=true config; whether a resolvable model exists is a
-// runtime concern. Keyless CLOUD fallbacks are out of scope (roadmap #298). Synthetic
+// runtime concern. Keyless CLOUD fallbacks are out of scope (roadmap KOP-65 (#298)). Synthetic
 // bundled/ollama providers are intentionally not checked against c.Providers (they are
 // not keys there).
 func (c *Config) validateModelsCoherence() error {

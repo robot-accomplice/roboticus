@@ -183,7 +183,7 @@ func sessionHasWebReadEvidence(session *Session) bool {
 // was already written as a class comparison; the only thing keeping the other proof obligations
 // from being checked the same way was that nothing asked.
 //
-// WHY IT EXISTS (2026-08-07, #326 baseline-primary RCA). The pipeline can require FIVE kinds of
+// WHY IT EXISTS (2026-08-07, KOP-93 (#326) baseline-primary RCA). The pipeline can require FIVE kinds of
 // proof for a turn (artifact_write, web_read, memory_read, delegation, scheduling -- see
 // requiredActionEvidenceForTurnPolicy), and the task_deferral guard enforces all of them
 // generically. But the loop-side shaping predicate handled only the first two, so a memory_read,

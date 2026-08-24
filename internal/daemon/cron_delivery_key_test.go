@@ -50,7 +50,7 @@ func queuedKeys(t *testing.T, store *db.Store) []string {
 	return out
 }
 
-// THE DEFECT (#344 part 2). enqueueCronOutcomeForDelivery called plain Enqueue, which hardcodes an
+// THE DEFECT (KOP-110 (#344) part 2). enqueueCronOutcomeForDelivery called plain Enqueue, which hardcodes an
 // empty idempotency key -- so scheduled-task outbound messages had no dedup at all, on a queue that
 // already supported it. The mechanism existed and was simply not given a key.
 //

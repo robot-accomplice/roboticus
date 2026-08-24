@@ -26,7 +26,7 @@ func toolNames(defs []llm.ToolDef) []string {
 // request_tools and took no pin set at all - while the sibling filter on the very next line,
 // filterToolDefsForPolicy, receives pinSet from the same call site.
 //
-// MEASURED CONSEQUENCE (2026-08-10): the #330 surface was thirteen tools, every one read or
+// MEASURED CONSEQUENCE (2026-08-10): the KOP-96 (#330) surface was thirteen tools, every one read or
 // actuate, with nothing able to persist. The pruner pinned write_file; this filter removed it
 // moments later; the recording obligation then correctly declined to fire because no persistence
 // tool was selected; and the workflow ran 97 react turns and banked nothing.

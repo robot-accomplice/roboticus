@@ -13,7 +13,7 @@ import (
 // THE MISS THIS PREVENTS. The completion epilogue -- store the trace, store the diagnostics,
 // complete the task, guard the outcome -- was copy-pasted across twelve sites in nine files. Any
 // change to how a direct turn is finalized had to be applied twelve times, and the one you skipped
-// still compiled, still returned an Outcome, and still passed its own test (#366).
+// still compiled, still returned an Outcome, and still passed its own test (KOP-132 (#366)).
 //
 // So the gate is not "is the helper nice", it is that no direct stage may grow its own copy back.
 func TestDirectStages_DoNotReimplementTheCompletionEpilogue(t *testing.T) {

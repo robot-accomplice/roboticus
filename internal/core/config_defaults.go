@@ -301,7 +301,7 @@ func defaultSecurityConfig() SecurityConfig {
 		AllowlistAuthority: "Peer",
 		TrustedAuthority:   "Operator",
 		// The HTTP API is the least-authenticated surface the product exposes: it cannot be
-		// authenticated at all today (#450), it admits any loopback caller, and it is reachable
+		// authenticated at all today (KOP-202 (#450)), it admits any loopback caller, and it is reachable
 		// by anything on the network whenever server.bind is widened. Shipping it at Operator
 		// gave the weakest surface the strongest authority, so a package postinstall script or a
 		// compromised local process reached bash, config_set and wallet spend with no credential

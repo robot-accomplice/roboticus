@@ -1,5 +1,5 @@
 // scratchpad.go implements task-scoped scratchpads: the agent's externalized working memory for
-// multi-stage work (GH #253).
+// multi-stage work (GH KOP-22 (#253)).
 //
 // What a scratchpad is FOR: a multi-stage run accumulates a plan, intermediate findings, partial
 // state, and link maps. Carrying all of that in the turn context bloats every subsequent turn, and
@@ -452,7 +452,7 @@ var ErrScratchpadTaskFull = errors.New("scratchpad: task is at its entry cap")
 // ParkScratchpad performs the dedup check, the cap check, and the write as ONE transaction, and
 // reports whether an identical entry was already present.
 //
-// WHY IT IS ONE CALL (#352): the parking path used to run those three as independent statements, so
+// WHY IT IS ONE CALL (KOP-118 (#352)): the parking path used to run those three as independent statements, so
 // two concurrent parks for the same session and task could both pass the dedup check and both pass
 // the cap check before either wrote. The pipeline's per-session serialization lock mitigates the
 // common path, but it returns an EMPTY key (no lock at all) for session-resolution modes other than

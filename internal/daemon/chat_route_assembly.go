@@ -5,7 +5,7 @@
 // that closed it could not be tested where it landed. 8456c933 fixed the outage with new inline
 // logic in buildLLMService; the test that shipped with it drove pruneUnreachableBundledChat -- a
 // parallel implementation belonging to the benchmark runtime -- while its name and comment claimed
-// to pin the boot path. Nothing covered the code that actually runs at boot (#333).
+// to pin the boot path. Nothing covered the code that actually runs at boot (KOP-99 (#333)).
 package daemon
 
 import (

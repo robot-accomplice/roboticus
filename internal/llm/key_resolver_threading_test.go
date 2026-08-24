@@ -6,7 +6,7 @@ import (
 	"kopos/internal/core"
 )
 
-// THE CAPABILITY THE PACKAGE-LEVEL VARIABLE MADE IMPOSSIBLE (#354): two services in one process,
+// THE CAPABILITY THE PACKAGE-LEVEL VARIABLE MADE IMPOSSIBLE (KOP-120 (#354)): two services in one process,
 // each authenticating through its own keystore.
 //
 // This is the verification the issue asked for, and it is the honest test of whether the resolver is

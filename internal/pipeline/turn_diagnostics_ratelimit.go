@@ -1,6 +1,6 @@
 // Code organization: part of package pipeline, split from turn_diagnostics.go (~500-line cap).
 //
-// The turn's provider rate-limit observation (#439): bound to the RECORDER rather than to a
+// The turn's provider rate-limit observation (KOP-191 (#439)): bound to the RECORDER rather than to a
 // pipeline stage, because the diagnostics flush is the one path every turn takes -- including
 // turns that die in inference before any post-inference stage runs, which are precisely the
 // turns whose provider failure needs explaining.
@@ -25,7 +25,7 @@ func (r *TurnDiagnosticsRecorder) AttachRateLimitCollector(c *llm.RateLimitColle
 // nothing is dirty, and neither attaching a collector nor observing a provider response
 // touches the recorder — so an observation that arrives after the last event-generating
 // action was computed and then silently discarded. New information is exactly what dirty
-// is supposed to mean (#439).
+// is supposed to mean (KOP-191 (#439)).
 func (r *TurnDiagnosticsRecorder) NoteRateLimitJSON(encoded string) {
 	if r == nil || encoded == "" {
 		return

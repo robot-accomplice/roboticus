@@ -1,4 +1,4 @@
--- Provenance on durable memory (#343).
+-- Provenance on durable memory (KOP-109 (#343)).
 --
 -- Distillation promotes scratchpad content into permanent semantic_memory and procedural_memory
 -- based on a local model's classification, with nothing distinguishing content the agent VERIFIED

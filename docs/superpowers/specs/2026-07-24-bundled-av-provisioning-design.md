@@ -1,6 +1,6 @@
 # Bundled A/V Provisioning: whisper + ffmpeg, turnkey on every platform
 
-**Status:** design approved (operator, 2026-07-24). Extends #268 Part 2 (bundled-whisper.cpp sidecar).
+**Status:** design approved (operator, 2026-07-24). Extends KOP-36 (#268) Part 2 (bundled-whisper.cpp sidecar).
 
 **Problem:** local speech-to-text must be turnkey without assuming Homebrew or any manual install.
 Part 2 built the `bundled-whisper.cpp` sidecar but the whole-branch review found it is not actually

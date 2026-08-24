@@ -40,7 +40,7 @@ BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its
 # completePrepared, AFTER acquireProviderSlot, so queue wait is never charged to it). The client's
 # only correct move is to OUTWAIT a serialized queue and receive that server-governed result: the
 # tightest correct ceiling is TURN_MAX x queue-depth. Surfacing the current item's live state to the
-# user (so slowness is legible, not a blind wait) is the long-run fix -- see GitHub #463 (v1.8.0).
+# user (so slowness is legible, not a blind wait) is the long-run fix -- see GitHub KOP-214 (#463) (v1.8.0).
 TURN_MAX="${SOAK_LOCAL_TURN_MAX:-300}"
 BURST_CEILING=$(( TURN_MAX * BURST ))   # client hang-guard: outwait the serialized queue, not a per-item budget
 PORT="${SOAK_LOCAL_PORT:-18796}"
@@ -337,7 +337,7 @@ for f in "$RESP_DIR"/*.json; do
       # one scored as a pass, because the check only asked for a `content` field and the provider.
       #
       # Read the FIELD, never the prose: content_origin is set by the framework wherever it authors
-      # a turn's text (#437). Matching the sentence would be the reconstruction this project bans,
+      # a turn's text (KOP-189 (#437)). Matching the sentence would be the reconstruction this project bans,
       # and would silently stop working the day the wording changed.
       if printf '%s' "$body" | grep -q '"content_origin":"framework_failure_notice"'; then
         notice=$((notice+1))

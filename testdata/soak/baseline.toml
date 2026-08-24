@@ -1,4 +1,4 @@
-# Canonical soak baseline (#326 F-full).
+# Canonical soak baseline (KOP-93 (#326) F-full).
 #
 # A minimal, coherent, LOCAL-FIRST config that soaks clone FROM instead of a drifting
 # live ~/.kopos-dev, so a run is reproducible from a version-controlled starting
@@ -16,7 +16,7 @@
 # The header used to say the opposite -- that the seed was opt-in and the live instance remained
 # the default "until a full-suite soak proves the seed green". That flip landed and this text did
 # not, so the artifact these commits exist to define told a reader the reverse of what runs. It is
-# exactly the doc/code mismatch #326 is about, sitting in #326's own output.
+# exactly the doc/code mismatch KOP-93 (#326) is about, sitting in KOP-93 (#326)'s own output.
 #
 # NOT proven by a green release battery: that battery sets SOAK_LOCAL_MODEL, and the harness then
 # overwrites models.primary regardless of SOAK_BASELINE -- so a green battery shows the seed CONFIG
@@ -49,7 +49,7 @@ path = "~/.kopos-soak/state.db"
 # of this repository and is not installed on every machine that runs a soak (it is absent from
 # the box this was written on). A baseline whose default route depends on software the repo does
 # not ship is not reproducible, and a soak that fails because ollama is missing is precisely the
-# phantom environment failure #326 exists to eliminate -- failure mode 1 reappearing inside the
+# phantom environment failure KOP-93 (#326) exists to eliminate -- failure mode 1 reappearing inside the
 # fix for failure mode 5.
 #
 # The bundled host at least depends on a runtime we ship, and its GGUF is pinned by digest so

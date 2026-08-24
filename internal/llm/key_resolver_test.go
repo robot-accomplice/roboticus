@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The race this closes (#341). KeyResolver was an exported, unsynchronised package variable
+// The race this closes (KOP-107 (#341)). KeyResolver was an exported, unsynchronised package variable
 // reassigned at five sites while NewClient and the embedding auth path read it, in a process where
 // the benchmark runtime and the mechanic paths run concurrently with the live service.
 //

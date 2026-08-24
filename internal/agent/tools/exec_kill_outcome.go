@@ -10,7 +10,7 @@ import (
 // OutcomeForExecError classifies a subprocess runner error for the recorded trail, returning
 // OutcomeUnknown when the tool's existing inference should stand.
 //
-// THE DEFECT THIS CLOSES (#383): the exec-backed tools fold a runner error into Result.Output and
+// THE DEFECT THIS CLOSES (KOP-146 (#383)): the exec-backed tools fold a runner error into Result.Output and
 // return a nil Go error, leaving Result.Outcome unset. The loop then takes its success path and
 // toolExecutionStatus defaults an unset outcome to "success", so a subprocess KILLED by turn
 // cancellation - a barge-in, a shutdown - was persisted as tool_calls.status="success". The Output

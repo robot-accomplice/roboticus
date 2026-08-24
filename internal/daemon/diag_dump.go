@@ -58,7 +58,7 @@ func writeGoroutineDump(dir string) {
 //
 // It exists for the class of defect this daemon has actually had: a shutdown drain that
 // cancelled before draining, and a WebSocket-reachable sidecar restart that can race
-// daemon shutdown (#454). Both leave goroutines blocked forever, and both are invisible
+// daemon shutdown (KOP-206 (#454)). Both leave goroutines blocked forever, and both are invisible
 // in a single goroutine dump.
 //
 // TWO PROPERTIES OF THE PROFILE DECIDE HOW THIS IS WIRED, and both are worth stating

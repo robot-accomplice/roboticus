@@ -39,7 +39,7 @@ func (l *accumulatingLedger) total() int64 {
 	return l.cents
 }
 
-// THE RACE (#336). HandlePayment read the ledger totals, checked them against the hourly and daily
+// THE RACE (KOP-102 (#336)). HandlePayment read the ledger totals, checked them against the hourly and daily
 // caps, signed the authorization, and only THEN recorded the payment, with nothing spanning the
 // three. Concurrent authorizations all read the same pre-update totals, all passed the gates, and
 // together spent past the cap.

@@ -12,7 +12,7 @@ import (
 
 // A bot command is an ANSWERED TURN and must leave the same record behind as any other.
 //
-// THE DEFECT THIS CLOSES (#380): the bot-command fast path stored its record before stage 6 created
+// THE DEFECT THIS CLOSES (KOP-143 (#380)): the bot-command fast path stored its record before stage 6 created
 // the turn, so pc.turnID was empty and both writers treated that as a reason to give up quietly.
 // The trace landed as a pipeline_traces row with no turn_id, owned by no session, unreachable by
 // deleteSessionCascade and left to age-based pruning while still appearing in the observability

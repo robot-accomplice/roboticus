@@ -30,7 +30,7 @@ func coreDir(t *testing.T) string {
 }
 
 // The generated doc must cover EVERY top-level Config section and every enum-constrained field —
-// structural completeness is the guarantee that no config question returns "not documented" (#325).
+// structural completeness is the guarantee that no config question returns "not documented" (KOP-92 (#325)).
 func TestGenerate_StructurallyComplete(t *testing.T) {
 	out, err := generate(coreDir(t))
 	if err != nil {

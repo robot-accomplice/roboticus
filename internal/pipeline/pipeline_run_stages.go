@@ -235,7 +235,7 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 // handleBotCommand answers a command directly, without inference, and leaves the same record behind
 // that any other answered turn does.
 //
-// THE DEFECT THIS CLOSES (#380): this path stored its record BEFORE stage 6 created the turn, so
+// THE DEFECT THIS CLOSES (KOP-143 (#380)): this path stored its record BEFORE stage 6 created the turn, so
 // pc.turnID was empty, and both writers treat an empty turn id as a reason to give up quietly. The
 // trace landed as a pipeline_traces row with no turn_id, which no session owns and
 // deleteSessionCascade therefore cannot reach, leaving it to age-based pruning alone while still

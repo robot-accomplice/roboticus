@@ -145,7 +145,7 @@ func TestCheckFFmpegCapture_ChecksWhenOnlyCameraIsEnabled(t *testing.T) {
 	}
 }
 
-// WHY (#381): a CAMERA-ONLY box must be checked against the CAMERA's configured ffmpeg.
+// WHY (KOP-144 (#381)): a CAMERA-ONLY box must be checked against the CAMERA's configured ffmpeg.
 //
 // This check read voice.ConfigFromCore(cfg).FFmpegPath for both capabilities. With voice disabled
 // that value is empty, so a camera-only instance was asked against PATH only and reported ffmpeg

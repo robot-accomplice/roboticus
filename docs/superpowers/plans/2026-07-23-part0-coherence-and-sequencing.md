@@ -1,4 +1,4 @@
-# #268 Realtime Ingestion: Cross-Plan Coherence
+# KOP-36 (#268) Realtime Ingestion: Cross-Plan Coherence
 
 This is the systemic view over the six part-plans. It exists so the parts compose into one coherent
 feature rather than six adjacent ones, and so no part re-derives what another owns.
@@ -21,7 +21,7 @@ Spec: `docs/superpowers/specs/2026-07-23-realtime-conversation-ingestion-design.
 The single most important coherence property. Live audio (Part 4), the camera tool (Part 6), and
 every existing channel all produce the SAME representation -- `mediaingress.Prepare` ->
 `llm.ContentPart` -> `pipeline.Input`. No part adds a second ingestion path, and no part bolts
-perception onto a channel. This is the #268 requirement and it is enforced in each relevant plan by
+perception onto a channel. This is the KOP-36 (#268) requirement and it is enforced in each relevant plan by
 a grep in the final gate task. A photo the agent took, a photo a user sent, and a spoken utterance
 are the same kind of thing once inside the pipeline.
 
@@ -64,7 +64,7 @@ Part 1 is done. Then:
 1. **Part 3 (ffmpeg decoupling)** -- foundational, unblocks Part 4's capture, small and independently
    valuable (deletes a duplicate resolver today).
 2. **Part 2 (whisper sidecar + contract)** -- the heaviest, and the one that establishes the
-   bundled-sidecar law the codebase needs regardless of #268.
+   bundled-sidecar law the codebase needs regardless of KOP-36 (#268).
 3. **Part 4 (listen loop)** -- consumes Parts 2 and 3.
 4. **Part 5 (barge-in)** -- consumes Parts 1 and 4; the highest-risk control flow, built once the
    loop it interrupts exists.

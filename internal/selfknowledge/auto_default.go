@@ -19,7 +19,7 @@ var autoZeroPurpose = regexp.MustCompile(`(?i)\b0\b[^.]{0,48}?(auto|default|deri
 // DefaultIsAutoSentinel reports whether a `0` default means "use the code default" rather than
 // literally zero.
 //
-// THE DEFECT THIS CLOSES (#397): 18 fields in one 490-field sweep were graded as CONTRADICTING their
+// THE DEFECT THIS CLOSES (KOP-160 (#397)): 18 fields in one 490-field sweep were graded as CONTRADICTING their
 // authored default because the model reported the EFFECTIVE value and the judge compared the literal
 // struct zero. agent.autonomy_max_react_turns resolves 0 -> 100, the model said 100, and it was
 // failed. That is the project's own config-driven `0 = auto` convention being graded as a lie.

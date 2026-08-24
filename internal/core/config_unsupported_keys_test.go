@@ -8,14 +8,14 @@ import (
 
 // A key the runtime does not read must be REPORTABLE, because today it is silently ignored.
 //
-// THE DEFECT THIS CLOSES (#324): toml.Unmarshal drops keys that match no struct field without a
+// THE DEFECT THIS CLOSES (KOP-91 (#324)): toml.Unmarshal drops keys that match no struct field without a
 // word. So a typo, a key removed in an earlier version, or one renamed under a new name sits in the
-// operator's kopos.toml looking configured and does nothing. That is the same class as #385 -- a
+// operator's kopos.toml looking configured and does nothing. That is the same class as KOP-148 (#385) -- a
 // fully populated [browser] section with no `enabled` key registered ZERO browser tools and nothing
-// said so -- and it is worse here, because with #385 the section at least existed.
+// said so -- and it is worse here, because with KOP-148 (#385) the section at least existed.
 //
 // The supported set is derived from the SAME struct tags the real loader decodes through, so it
-// cannot drift from what the runtime actually reads. #324's design requires exactly that ("derived
+// cannot drift from what the runtime actually reads. KOP-91 (#324)'s design requires exactly that ("derived
 // from the config structs, never a hand-maintained list that drifts"), and it is why this uses
 // go-toml's own strict mode rather than a reflection walk written here: a second enumeration of the
 // config surface would be a second thing to keep in step.

@@ -4,7 +4,7 @@
 
 **Goal:** Always-on local listening: a VAD gates when whisper runs, a wake phrase triggers a turn, and the utterance enters the pipeline through the one canonical seam. Turnkey defaults so `[listen] enabled = true` just works.
 
-**Architecture:** A new `internal/listen` package owns a capture -> VAD -> wake-detect -> dispatch loop. It produces a `pipeline.Input` and hands it to the runner. It adds NO pipeline concept: the only pipeline-facing call is `mediaingress.Prepare` (`internal/mediaingress/prepare.go:25`), described in its own source as "the canonical pipeline-facing representation of a surface message" and already used by daemon handlers. Capture comes from `audiocapture.Provider` (Part 3), transcription from the `voice.Transcriber` the daemon exposes (Part 2's sidecar when configured). This satisfies the #268 requirement that ingestion route through the pipeline, not be bolted onto a channel.
+**Architecture:** A new `internal/listen` package owns a capture -> VAD -> wake-detect -> dispatch loop. It produces a `pipeline.Input` and hands it to the runner. It adds NO pipeline concept: the only pipeline-facing call is `mediaingress.Prepare` (`internal/mediaingress/prepare.go:25`), described in its own source as "the canonical pipeline-facing representation of a surface message" and already used by daemon handlers. Capture comes from `audiocapture.Provider` (Part 3), transcription from the `voice.Transcriber` the daemon exposes (Part 2's sidecar when configured). This satisfies the KOP-36 (#268) requirement that ingestion route through the pipeline, not be bolted onto a channel.
 
 **Tech Stack:** Go 1.26, `internal/audiocapture` (Part 3), `internal/voice` (Part 2), `internal/mediaingress`, `internal/pipeline`.
 

@@ -1,4 +1,4 @@
-// mechanic_scratchpad_distiller.go wires the scratchpad domain's judgment seam (GH #253): the
+// mechanic_scratchpad_distiller.go wires the scratchpad domain's judgment seam (GH KOP-22 (#253)): the
 // model that reads an archived scratchpad and says what durable value, if any, is in it.
 //
 // It follows the mechanic workspace judge in every respect that matters, because it is the same
@@ -73,7 +73,7 @@ func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) mem
 	llm.InstallKeystoreResolver(ks)
 	svc, err := llm.NewService(llm.ServiceConfig{
 		// The service resolves keys through THIS keystore rather than whatever was last
-		// installed process-wide (#354).
+		// installed process-wide (KOP-120 (#354)).
 		KeyResolver:          llm.KeystoreResolver(ks),
 		Providers:            providers,
 		Primary:              cfg.Models.Primary,

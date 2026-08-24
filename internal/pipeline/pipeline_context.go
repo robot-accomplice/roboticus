@@ -23,7 +23,7 @@ type pipelineContext struct {
 
 	// rateLimits accumulates the worst provider rate-limit observation across every
 	// provider call this turn makes, so a cloud failure can be attributed to throttling
-	// rather than guessed at (#439).
+	// rather than guessed at (KOP-191 (#439)).
 	rateLimits *llm.RateLimitCollector
 
 	// State accumulated across stages.

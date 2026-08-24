@@ -45,7 +45,7 @@ type Outcome struct {
 	// FRAMEWORK wrote this turn's text (an honest-limitation notice, a synthesis). It is the same
 	// marker the HTTP terminal-failure path already sets, carried here so it covers the turns that
 	// finalize NORMALLY with framework prose -- the loop's own fallbacks, which reached gates
-	// indistinguishable from model answers and were graded as such (#437; 4 of 9 turns in the
+	// indistinguishable from model answers and were graded as such (KOP-189 (#437); 4 of 9 turns in the
 	// 2026-08-12 local-chat-host soak).
 	ContentOrigin string `json:"content_origin,omitempty"`
 
@@ -180,7 +180,7 @@ type Pipeline struct {
 	// Introduced because the first test for the probe/persistence budget split could not
 	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
-	// same reason the original #439 defects were only catchable at the database.
+	// same reason the original KOP-191 (#439) defects were only catchable at the database.
 	balanceProbe    func(context.Context, string) *bool
 	injection       InjectionChecker
 	retriever       MemoryRetriever

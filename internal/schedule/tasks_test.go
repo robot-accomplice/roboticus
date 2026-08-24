@@ -405,7 +405,7 @@ func TestMaintenanceLoopTask_HygieneDisabledWithoutFunc(t *testing.T) {
 
 // Every report hook has to actually reach the operator. Six of the seven had no test at all: a hook
 // that is assigned but whose firing block never runs produces exactly the silence of a healthy
-// instance, which is the same thing the operator sees when the domain is not wired at all (#349).
+// instance, which is the same thing the operator sees when the domain is not wired at all (KOP-115 (#349)).
 //
 // This drives every hook at once and asserts each summary appears under its own label, so a hook
 // whose firing block stops running fails here.

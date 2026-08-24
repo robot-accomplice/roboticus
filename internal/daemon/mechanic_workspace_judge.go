@@ -54,7 +54,7 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	// stays a lightweight, contention-free construction for a one-shot CLI command.
 	svc, err := llm.NewService(llm.ServiceConfig{
 		// The service resolves keys through THIS keystore rather than whatever was last
-		// installed process-wide (#354).
+		// installed process-wide (KOP-120 (#354)).
 		KeyResolver:          llm.KeystoreResolver(ks),
 		Providers:            providers,
 		Primary:              cfg.Models.Primary,

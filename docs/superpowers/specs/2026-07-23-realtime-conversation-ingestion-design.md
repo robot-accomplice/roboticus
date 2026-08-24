@@ -1,8 +1,8 @@
-# Realtime conversation ingestion (#268)
+# Realtime conversation ingestion (KOP-36 (#268))
 
 Date: 2026-07-23
 Status: approved for planning
-Issue: [#268](https://github.com/Outrider-Labs/kopos-engine/issues/268)
+Issue: [KOP-36 (#268)](https://github.com/Outrider-Labs/kopos-engine/issues/268)
 
 ## Goal
 
@@ -252,7 +252,7 @@ whisper-only rules would repeat the root cause one level up.
 |---|---|---|
 | 1 | One name, defined once. No cross-package mirror held together by a drift test | `BundledChatRoutePrefix` lives in `core`, `SidecarChatProviderName` mirrors it in `llm`, and a drift test holds them equal because `core` cannot import `llm` |
 | 2 | Artifacts pinned BY BYTES: Repo + File + SHA256 + (Revision or URL), the existing `GGUFSpec` shape | An unpinned artifact means "whatever was there", which is how a chat host served a 1.5B floor model |
-| 3 | Provisioning is WIRED: a fetcher and a live caller, gated by a test that the caller exists | `ProvisionGPUBinary` shipped with the read side live and nothing ever fetching the artifact (#289) |
+| 3 | Provisioning is WIRED: a fetcher and a live caller, gated by a test that the caller exists | `ProvisionGPUBinary` shipped with the read side live and nothing ever fetching the artifact (KOP-56 (#289)) |
 | 4 | Disabled by default, fail-quiet: active only when the flag is on AND the artifact is configured | `EffectiveChatHost` already does this; it is what keeps a half-configured host from half-starting |
 | 5 | Coherence validated before runtime, in `config_validation_coherence.go` | `primary=bundled-chat` with `local_chat_host.enable=false` produced a 600s timeout instead of a config error |
 | 6 | Readiness probes the ENDPOINT and reports what is actually loaded | Status reported healthy while the endpoint served a different model. Only `:PORT/v1/models` told the truth |

@@ -13,7 +13,7 @@ import (
 // WHY THIS MATTERS: the exec tools fold a runner error into Output and return a nil Go error, so with
 // Outcome unset the loop took its success path and toolExecutionStatus defaulted the status to
 // "success". A command SIGKILLed by a barge-in was persisted as tool_calls.status="success". The
-// content was honest and the status field lied, and an RCA reading the trail believes the field (#383).
+// content was honest and the status field lied, and an RCA reading the trail believes the field (KOP-146 (#383)).
 func TestOutcomeForExecError_KilledOrCancelledIsUnconfirmed(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -9,7 +9,7 @@ import (
 
 // A recursive glob must not descend into machine-generated trees. The visited-entry cap does not
 // save us: filepath.Walk reads and sorts a directory's whole entry list before the callback sees
-// any of it, so one node_modules costs seconds before the counter moves. Measured (#326 soak,
+// any of it, so one node_modules costs seconds before the counter moves. Measured (KOP-93 (#326) soak,
 // 2026-08-08): glob_files(**/*.md) over ~/code took 51,455ms against 256ms for the same pattern in
 // one repository -- 87% of all tool execution time in a six-hour run.
 func TestGlobFiles_PrunesMachineGeneratedTrees(t *testing.T) {

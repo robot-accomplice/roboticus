@@ -10,8 +10,8 @@ package main
 // by luck rather than by a gate:
 //
 //  1. DEAD ON ARRIVAL -- a feature built, tested, and never called. The salience ranker had zero
-//     production call sites (#331). d.maintenanceScratchpadDistiller was written "for the daemon's
-//     maintenance pass" and referenced nowhere (#349). Both had good unit tests. Unit tests cannot
+//     production call sites (KOP-97 (#331)). d.maintenanceScratchpadDistiller was written "for the daemon's
+//     maintenance pass" and referenced nowhere (KOP-115 (#349)). Both had good unit tests. Unit tests cannot
 //     see that nobody calls the thing.
 //
 //  2. TESTS THAT CANNOT FAIL -- a test body with no assertion, or one whose assertions cannot
@@ -441,7 +441,7 @@ var repoRootArtifactExts = map[string]string{
 // It found 11 screenshots (2.1 MB, zero references from any tracked file), a package-lock.json with
 // no package.json anywhere in the tree — inert, and actively misleading, since `npm ci` fails on it
 // and a reader infers a Node toolchain that does not exist — and half of a two-part UI handoff
-// packet whose other half was never committed (#371).
+// packet whose other half was never committed (KOP-137 (#371)).
 //
 // The root is scanned rather than the whole tree because these files are not wrong everywhere: a
 // screenshot that documents a surface belongs in docs/ next to the page it illustrates, and a test
@@ -508,7 +508,7 @@ var docsMarkerRE = regexp.MustCompile(
 // slopScanRoots covers internal/, cmd/ and scripts/ — and docs/ was outside it, which is how 40
 // `TODO` rows accumulated in ONE file: docs/releases/v1.0.0-footprint.md's gap register, still
 // marked TODO three months after the release it belonged to shipped, with four of four spot-checks
-// turning out to be work that had long since landed (#375).
+// turning out to be work that had long since landed (KOP-139 (#375)).
 //
 // That is worse than an untidy file. It is a false-negative surface: a reader looking for open work
 // sees 40 items and cannot tell which are real, so the document answers no question and is worse
@@ -561,7 +561,7 @@ var rustPathRE = regexp.MustCompile(`(?:crates/)?[a-zA-Z0-9_./-]+\.rs(?::\d+)?`)
 // (docs/releases/v1.0.0-footprint.md, 2026-04-11). Six minor releases later, 81 lines of Go comment
 // still explained this codebase by pointing at specific .rs files — `crates/kopos-pipeline/src/
 // core/tool_prune.rs`, `revenue_scoring.rs`, `context_builder.rs:356-369` — none of which exist in
-// any tree the reader can open (#367).
+// any tree the reader can open (KOP-133 (#367)).
 //
 // This gate is deliberately narrow. It bans the dangling POINTER, not the prose: a comment saying a
 // threshold or an ordering was chosen to match the Rust implementation still explains WHY the code
@@ -607,7 +607,7 @@ const sharedBodyMarker = "<!-- SHARED-BODY: identical in AGENTS.md and CLAUDE.md
 // docs/contributing.md and then restating ~240 lines of rules that, by their own first paragraph,
 // live canonically somewhere else. And they had already drifted: AGENTS.md carried a Mission
 // Statement CLAUDE.md did not, and CLAUDE.md carried a second `# CLAUDE.md` H1 nested under the
-// first, a paste artifact (#372).
+// first, a paste artifact (KOP-138 (#372)).
 //
 // This matters more than ordinary doc duplication because these files are INSTRUCTIONS TO AGENTS.
 // Two agents reading two files that are supposed to be the same, and are not, get different

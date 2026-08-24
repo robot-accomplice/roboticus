@@ -7,7 +7,7 @@ package main
 // never reports one. For `internal/` that assumption is always false: nothing outside this module
 // can import it, so an exported symbol with no in-tree reference is dead, full stop. That blind spot
 // hid eight fully-formed types — JSON tags, doc comments, one under a section header announcing a
-// subsystem — each of which read as capability and was referenced nowhere (#364).
+// subsystem — each of which read as capability and was referenced nowhere (KOP-130 (#364)).
 //
 // It is a companion to the inert-test detector, not a duplicate: that one asks whether a test can
 // fail, this one asks whether a symbol is reached at all.
@@ -23,7 +23,7 @@ import (
 
 // knownDeadExports is the RATCHET, and it is EMPTY.
 //
-// It was seeded at 34 -- the population this detector found beyond the eight named in #364 -- and
+// It was seeded at 34 -- the population this detector found beyond the eight named in KOP-130 (#364) -- and
 // burned to zero in the same release rather than carried. Every one was deleted: none turned out to
 // be a capability worth wiring, and one (ZeroizePrivateKey) turned out to be a SECURITY function
 // that had never run, which is the argument for the detector rather than for the ratchet.
@@ -74,7 +74,7 @@ func exportedDeclSites(t *testing.T, files []string) map[string]string {
 //   - compile-time satisfaction assertions (`var _ Iface = (*T)(nil)`), because they are the exact
 //     shape that made stage_deps.go read as live from every angle a tool could take: a file that
 //     declares an interface, declares the accessors to satisfy it, then asserts its own satisfaction
-//     is a closed loop (#363).
+//     is a closed loop (KOP-129 (#363)).
 //
 // Test files DO count as references. A type used only by tests is over-tested rather than dead, and
 // calling that a defect here would push the next author to delete the test instead of the type.

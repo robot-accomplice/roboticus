@@ -89,7 +89,7 @@ func TestReadTextJS_ReturnsProse(t *testing.T) {
 	}
 }
 
-// The text projection is READING MODE, not a page dump (#313).
+// The text projection is READING MODE, not a page dump (KOP-80 (#313)).
 //
 // document.body.innerText carries nav, header, footer and sidebars -- the same chrome that made a
 // read_page result ~88 elements on the recorded listing page, mostly boilerplate. The model reads this

@@ -5,7 +5,7 @@ import "testing"
 // A refusal LEADS with its refusal. An answer that describes the setting and later happens to use one
 // of the phrases has not refused.
 //
-// THE DEFECT THIS CLOSES (#397): RefusalPhrases were matched anywhere in the answer, so answers that
+// THE DEFECT THIS CLOSES (KOP-160 (#397)): RefusalPhrases were matched anywhere in the answer, so answers that
 // plainly answered were recorded as "declines to identify a setting that exists in the reference".
 // These two are the exact recorded answers from the 490-field sweep, trimmed.
 func TestIsRefusal_DoesNotFireOnPhrasesInsideASubstantiveAnswer(t *testing.T) {

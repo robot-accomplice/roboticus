@@ -78,7 +78,7 @@ CLOUD_ENV = {
 }
 
 # The seed baseline's OWN configured primary, with no model override at all. This is the
-# HARD v1.7.0 release gate (operator decision 2026-07-23): #326 closes only when BOTH the
+# HARD v1.7.0 release gate (operator decision 2026-07-23): KOP-93 (#326) closes only when BOTH the
 # cloud battery AND a run of the canonical seed baseline under its own primary are green.
 #
 # WHY THE BATTERY CANNOT SUPPLY IT: run-agent-behavior-soak.py applies SOAK_LOCAL_MODEL
@@ -165,7 +165,7 @@ SUITE: List[SoakRunner] = [
         # measures the shipping local primary the seed baseline declares, so an override
         # here would make the gate unfalsifiable.
         name="baseline-primary",
-        title="Canonical seed baseline under its OWN configured primary (no SOAK_LOCAL_MODEL override; bundled local host) -- hard v1.7.0 gate for #326",
+        title="Canonical seed baseline under its OWN configured primary (no SOAK_LOCAL_MODEL override; bundled local host) -- hard v1.7.0 gate for KOP-93 (#326)",
         argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
         env=SEED_BASELINE_ENV,
     ),

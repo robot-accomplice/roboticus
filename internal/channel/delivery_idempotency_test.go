@@ -8,7 +8,7 @@ import (
 	"kopos/testutil"
 )
 
-// THE WINDOW THIS CLOSES. #344 gave outbound mail a PRIMARY KEY on its idempotency key, so the
+// THE WINDOW THIS CLOSES. KOP-110 (#344) gave outbound mail a PRIMARY KEY on its idempotency key, so the
 // INSERT either wins the claim or conflicts in one statement. The delivery queue got the same
 // FEATURE and not the same MECHANISM: a plain index, plus a SELECT-then-INSERT guarded by an
 // in-process mutex.

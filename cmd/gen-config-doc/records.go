@@ -31,7 +31,7 @@ type FieldRecord struct {
 	// so a consumer does not treat it as an authoritative value. Detected from a structural signal (the
 	// declaring type exposes an Effective* resolver) OR the authored purpose stating the convention.
 	// Without it, 18 fields in one sweep were graded as contradicting a default they resolve away from
-	// (#397).
+	// (KOP-160 (#397)).
 	DefaultIsAuto bool `json:"default_is_auto,omitempty"`
 }
 
@@ -54,7 +54,7 @@ type scalarRec struct {
 
 // walkConfig is the ONE traversal of core.Config. Nested structs flatten with dotted keys;
 // map-of-struct, POINTER-to-struct, and SLICE-of-struct all recurse into the element type so no
-// config subtree is left undocumented (#325: the agent must be able to explain every field).
+// config subtree is left undocumented (KOP-92 (#325): the agent must be able to explain every field).
 func walkConfig(coreDir string) ([]sectionRec, error) {
 	comments, err := harvestComments(coreDir)
 	if err != nil {

@@ -152,7 +152,7 @@ func TestSupervisor_OnStartErrorFiresWhenNeverHealthy(t *testing.T) {
 // becameHealthy for a child that had already exited. Run then reset the failure counter, backoffFor(0)
 // returned 0, and the supervisor respawned immediately and forever: measured at ~11 restarts/second,
 // 847 flap callbacks in three minutes, and a concurrent consumer of the same endpoint starved to zero
-// progress, all while the daemon reported the route as live (#386).
+// progress, all while the daemon reported the route as live (KOP-149 (#386)).
 //
 // The capped exponential backoff was correct the whole time; this path simply never reached it. The
 // assertion that matters is therefore about RESTART RATE, not about any single callback: with

@@ -289,7 +289,7 @@ func TestScratchpad_ArchiveFailureMustNotDestroyPads(t *testing.T) {
 	}
 }
 
-// The dedup check, the cap check and the write are ONE transaction (#352). They used to be three
+// The dedup check, the cap check and the write are ONE transaction (KOP-118 (#352)). They used to be three
 // independent statements, so two concurrent parks for the same session and task could both pass the
 // first two before either wrote.
 //

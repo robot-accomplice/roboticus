@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Deterministic fixture for the context-admission bound on http_fetch (#422).
+// Deterministic fixture for the context-admission bound on http_fetch (KOP-174 (#422)).
 //
 // WHY A FIXTURE AND NOT A LIVE RUN. The first A/B on this compared two live soak runs against the
 // real web and was worthless: the scenario picks its own URLs, so arm A fetched two large news pages
@@ -135,7 +135,7 @@ func TestHTTPFetch_BoundScalesWithTheWindow(t *testing.T) {
 
 // TestHTTPFetch_StillReturnsUsableContentWhenBounded guards the OTHER half of the objective. A bound
 // that fits the window by returning nothing has traded an overflow for an empty answer, which is the
-// failure the persistence path already commits (#425: 131k tokens retained as a DOCTYPE).
+// failure the persistence path already commits (KOP-177 (#425): 131k tokens retained as a DOCTYPE).
 func TestHTTPFetch_StillReturnsUsableContentWhenBounded(t *testing.T) {
 	out := fetchWithWindow(t, bigHTMLPage(400*1024), 16384)
 	if !strings.Contains(out, "fixture.example") {

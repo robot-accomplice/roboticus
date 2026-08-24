@@ -552,7 +552,7 @@ func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {
 // reportScratchpadAvailable runs the scratchpad lifecycle domain in PROPOSE mode and returns a short
 // summary of the stuck states it found.
 //
-// This hook is the fix for the domain having been daemon-invisible (#349). It was implemented,
+// This hook is the fix for the domain having been daemon-invisible (KOP-115 (#349)). It was implemented,
 // wired into the CLI, and listed in ReportableDomains, but nothing in the daemon ever invoked it, so
 // for any operator who never ran `kopos mechanic check` the entire detection half of the
 // scratchpad lifecycle did not exist: pads orphaned by a deleted session are immortal (the expiry

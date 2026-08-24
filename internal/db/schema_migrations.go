@@ -90,7 +90,7 @@ func (s *Store) applyMigration(name string, ver int, sql string) error {
 		//   "table already exists"  -- ANOTHER PROCESS applied this migration between our
 		//   MAX(version) read and our Exec. Two daemons on one fresh state.db, or a CLI command
 		//   racing a starting daemon: both read the same version, both proceed, and the loser used
-		//   to fail the whole boot on a table-creating migration (#348).
+		//   to fail the whole boot on a table-creating migration (KOP-114 (#348)).
 		//
 		// Forgiving the race is correct rather than merely convenient BECAUSE each migration file
 		// is atomic: the SQL and its version row commit together, so "the table exists" means the

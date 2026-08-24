@@ -71,7 +71,7 @@ func (e *TerminalFailure) FinalRoute() string {
 // written by this presenter rather than produced by the model. It travels with the
 // turn so a consumer can tell the two apart WITHOUT pattern-matching the prose.
 //
-// WHY THIS EXISTS (#437). The presenter's messages are persisted and returned in the
+// WHY THIS EXISTS (KOP-189 (#437)). The presenter's messages are persisted and returned in the
 // same `content` field a model answer occupies, and nothing distinguished them. The
 // v1.7.0 Gate 3 run scored 18 of 151 assistant messages (12%) that were presenter
 // output as if the model had said them: a turn that TIMED OUT was reported as
@@ -171,7 +171,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 			// (not "network or credit limits", not "try again in a moment") and give a
 			// concrete next step — speed — rather than a dead end.
 			//
-			// The remedy depends on what is ACTUALLY serving, so ask (#438). This
+			// The remedy depends on what is ACTUALLY serving, so ask (KOP-190 (#438)). This
 			// previously asserted "runs on CPU today" unconditionally and advised
 			// enabling GPU offload. On macOS the bundled binary is Metal-accelerated,
 			// so that told users a false fact about their own machine and sent them to
@@ -249,7 +249,7 @@ var providerUnavailabilityReasonCodes = map[string]struct{}{
 // honest explanation is that no reachable model would perform the required tool
 // action — not that the request was unanswerable.
 // localSpeedRemedy states why the local model is slow and what to do about it, based
-// on the backend that ACTUALLY served rather than an assumption (#438).
+// on the backend that ACTUALLY served rather than an assumption (KOP-190 (#438)).
 //
 // Each branch must be true of the machine it is shown on. An empty backend means the
 // bundled host never reported one, so we say nothing about hardware at all: an honest

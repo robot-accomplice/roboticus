@@ -8,7 +8,7 @@
 // The effect was a capability that looked wired and could not work. Asked what
 // `agent.autonomy_max_react_turns` does, the agent received five document names and nothing else --
 // so it either declined or answered from memory, which is the confabulation the pack exists to
-// prevent. #325's bar ("there is nothing about its own configuration the agent cannot explain") was
+// prevent. KOP-92 (#325)'s bar ("there is nothing about its own configuration the agent cannot explain") was
 // not merely unverified; it was unmeetable through this path.
 //
 // The fix is here rather than in a new tool: the search seam already holds every source's full
@@ -193,7 +193,7 @@ func excerptFor(raw, query string, terms []string, budget int) string {
 // setting the row describes -- and the selection deliberately admits non-adjacent rows in SCORE
 // order, so consecutive kept lines routinely come from different sections.
 //
-// Labelling the whole excerpt with one heading (the one above the first kept line) is what #388
+// Labelling the whole excerpt with one heading (the one above the first kept line) is what KOP-151 (#388)
 // was: a [providers] row rendered under `## [agent]`, which the answerer's prompt then resolved to
 // `agent.format` by correctly applying the rule it was given. Attribution has to be per-line
 // because the gap is where the section changes.

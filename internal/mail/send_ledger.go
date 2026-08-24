@@ -8,7 +8,7 @@ import (
 
 // SendLedger records which logical messages have already been handed to SMTP.
 //
-// THE GAP (#344): email had no dedup of any kind. Every Send minted a fresh random Message-ID, and
+// THE GAP (KOP-110 (#344)): email had no dedup of any kind. Every Send minted a fresh random Message-ID, and
 // nothing was checked against a prior send, so any retry of a turn that already sent mail -- including
 // the cron retry chain, and including the delivery queue's own documented at-least-once resend after
 // a crash between a successful Send and MarkDelivered -- produced a second, fully distinct email to

@@ -11,7 +11,7 @@ import (
 	"kopos/testutil"
 )
 
-// These tests exist because the first version of #439 SHIPPED BROKEN and every test in
+// These tests exist because the first version of KOP-191 (#439) SHIPPED BROKEN and every test in
 // that change passed. The collector worked, the attribution worked, a live probe against
 // a real provider returned the right observation — and none of it reached the database:
 //

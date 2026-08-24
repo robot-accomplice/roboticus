@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestEveryConfigFieldHasADocComment is the COMPLETENESS LINT. #325's bar is that there is
+// TestEveryConfigFieldHasADocComment is the COMPLETENESS LINT. KOP-92 (#325)'s bar is that there is
 // nothing about its own configuration the agent cannot explain, so every field of core.Config
 // must carry a doc-comment that the generator can render. Adding a config field without
 // documenting it fails here — completeness cannot silently regress.

@@ -184,7 +184,7 @@ func TestConfig_Validate_AutonomyLimitsRejectNegatives(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Error("negative autonomy_max_turn_duration_seconds must be rejected")
 	}
-	// Its sibling had NO check (#347): a negative was accepted at load and absorbed
+	// Its sibling had NO check (KOP-113 (#347)): a negative was accepted at load and absorbed
 	// at runtime by continuationBudget() reading max <= 0 as "use the default", so an
 	// operator who wrote -1 meaning "unlimited" silently got the default instead. A
 	// runtime fallback is not validation, and docs/configuration.md asserted the rule

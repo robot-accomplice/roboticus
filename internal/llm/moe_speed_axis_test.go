@@ -4,7 +4,7 @@ import "testing"
 
 // Speed must follow ACTIVE parameters, not file size.
 //
-// THE DEFECT THIS CLOSES (#249): the selector's prior is "bigger file = slower", which holds for
+// THE DEFECT THIS CLOSES (KOP-18 (#249)): the selector's prior is "bigger file = slower", which holds for
 // dense models and is wrong for a mixture-of-experts. Qwen3-30B-A3B is 17.3 GB on disk -- larger than
 // every dense entry in the catalog -- and measurably OUTRUNS the 4.4 GB 7B (~22 tok/s against ~7-10),
 // because only ~3B of its 30B parameters run per token. Ranking it by file size would make the
@@ -13,7 +13,7 @@ import "testing"
 // Driven through selectWeightedFrom, the metascore scorer shared by both the RAM-tier weighted
 // pick (SelectChatModelWeighted) and the backend-aware setup pick. The public
 // SelectChatModelWeighted is dense-only -- a MoE is auto-selected only on a confirmed shared-memory
-// backend -- so the #249 speed axis is exercised at the scorer, the one place both picks route a MoE
+// backend -- so the KOP-18 (#249) speed axis is exercised at the scorer, the one place both picks route a MoE
 // through. Candidates are the fitting, size-ascending set the callers pass in.
 func TestSelectWeightedFrom_SpeedFollowsActiveParamsNotFileSize(t *testing.T) {
 	candidates := []ChatModel{

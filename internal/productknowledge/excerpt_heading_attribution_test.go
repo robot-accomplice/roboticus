@@ -8,7 +8,7 @@ import (
 // An excerpt that stitches together rows from DIFFERENT sections must label each row with the
 // section that actually governs it.
 //
-// THE DEFECT THIS CLOSES (#388): the excerpt carried a single heading -- the one nearest above the
+// THE DEFECT THIS CLOSES (KOP-151 (#388)): the excerpt carried a single heading -- the one nearest above the
 // FIRST kept line -- and rendered every later row beneath it, including rows lifted from elsewhere
 // in the document after an ellipsis. A query for `providers.format` came back as:
 //

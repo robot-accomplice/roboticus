@@ -423,11 +423,11 @@ func (t *MaintenanceLoopTask) shouldRunBackup() bool {
 }
 
 // ---------------------------------------------------------------------------
-// A MetricSnapshotTask lived here and was removed in v1.7.0 (#442). It was never
+// A MetricSnapshotTask lived here and was removed in v1.7.0 (KOP-194 (#442)). It was never
 // constructed, while its three siblings above are all wired in
 // internal/daemon/daemon_heartbeats.go, and wiring it would have produced a
 // write-only table: nothing calls MetricsRepository.LatestSnapshot, so the rows
 // had no reader. If periodic metric telemetry is wanted, the task and a consumer
 // belong in the same change. The metric_snapshots table and its retention rules
-// are left in place; dropping them is a schema migration, tracked on #442.
+// are left in place; dropping them is a schema migration, tracked on KOP-194 (#442).
 // ---------------------------------------------------------------------------

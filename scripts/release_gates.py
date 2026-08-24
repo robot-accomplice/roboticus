@@ -66,7 +66,7 @@ GATES = [
     dict(id="soak-guards", phase="fast", title="soak-harness grading guards",
          cmd="bash scripts/run-soak-guards.sh", ci=True,
          note="Guards for the INSTRUMENT, not the product. They were invoked by nothing for "
-              "weeks, which is how a #437 grading defect was reported fixed while a sibling "
+              "weeks, which is how a KOP-189 (#437) grading defect was reported fixed while a sibling "
               "site kept it.", ci_job="lint"),
 
     # ---- ci: the real CI mirror --------------------------------------------------------

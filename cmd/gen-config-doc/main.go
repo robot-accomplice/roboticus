@@ -1,4 +1,4 @@
-// Command gen-config-doc generates docs/CONFIG.md from the core.Config struct tree (#325).
+// Command gen-config-doc generates docs/CONFIG.md from the core.Config struct tree (KOP-92 (#325)).
 // The field doc-comments are the single source of truth; run `just gen-config-doc` after any
 // config-struct change. Once CONFIG.md is cut over to generated output, a byte-diff drift test
 // regenerates and diffs so the doc cannot silently go stale.
@@ -28,7 +28,7 @@ func main() {
 	coreDir := filepath.Join(repoRoot, "internal", "core")
 
 	// The field manifest is the JOIN KEY for the one-time CONFIG.md -> doc-comment migration:
-	// it pairs every config field's full TOML path with the Go declaration to enrich (#325 Task 4).
+	// it pairs every config field's full TOML path with the Go declaration to enrich (KOP-92 (#325) Task 4).
 	if *fieldsJSON {
 		recs, rerr := collectFieldRecords(coreDir)
 		if rerr != nil {

@@ -8,7 +8,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// These tests pin the fix for #435. They assert on the MARSHALLED WIRE BYTES rather
+// These tests pin the fix for KOP-187 (#435). They assert on the MARSHALLED WIRE BYTES rather
 // than on the conformance helper directly, because the defect was never "the helper
 // computes the wrong number" -- it was that a caller's temperature reached a provider
 // that rejects it. The bytes are the thing the provider sees.

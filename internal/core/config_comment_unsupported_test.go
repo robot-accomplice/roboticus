@@ -8,7 +8,7 @@ import (
 
 // An unreadable key is COMMENTED, not deleted, and the file still loads.
 //
-// THE DEFECT THIS CLOSES (#324): a typo'd, removed or renamed key sits in the operator's config
+// THE DEFECT THIS CLOSES (KOP-91 (#324)): a typo'd, removed or renamed key sits in the operator's config
 // looking configured and doing nothing, because toml.Unmarshal drops anything matching no struct
 // field. Detection landed earlier; this is the repair.
 //

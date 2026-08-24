@@ -54,7 +54,7 @@ func allChannelsBuilder(t *testing.T) *daemonBuilder {
 	return b
 }
 
-// THE PARITY GATE (#340). Every registered adapter that CAN take a live admission checker must have
+// THE PARITY GATE (KOP-106 (#340)). Every registered adapter that CAN take a live admission checker must have
 // one after boot, and it must be scoped to its OWN channel.
 //
 // F18 shipped for Telegram alone: the checker was set inline in the Telegram registration block, and

@@ -8,7 +8,7 @@ import (
 
 // A DECLARED tier beats the name guess.
 //
-// THE DEFECT THIS CLOSES (#248): tier came from name substrings alone, and a substring table cannot
+// THE DEFECT THIS CLOSES (KOP-17 (#248)): tier came from name substrings alone, and a substring table cannot
 // know a model it has never seen. Measured on the models actually installed on this box:
 // Qwen2.5-7B-Instruct reads as Small, and Qwen3-30B-A3B (the MoE in the hardware catalog) reads as
 // Large on its 30B TOTAL parameters, even though only ~3B are active and it measurably outruns the 7B.

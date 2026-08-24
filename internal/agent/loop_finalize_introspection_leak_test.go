@@ -114,7 +114,7 @@ func TestFinalize_RealEvidenceStillSynthesizes(t *testing.T) {
 	}
 	if strings.Contains(got, "recall_memory found") {
 		t.Errorf("introspection rode along beside real evidence: the readable item at the front "+
-			"laundering the scaffold behind it is exactly the #387 shape.\ngot: %q", got)
+			"laundering the scaffold behind it is exactly the KOP-150 (#387) shape.\ngot: %q", got)
 	}
 }
 

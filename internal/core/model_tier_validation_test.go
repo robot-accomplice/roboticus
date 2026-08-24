@@ -9,7 +9,7 @@ import (
 //
 // Silently treating "huge" as some default hands the operator a routing decision they did not make
 // and cannot see -- the same reasoning that makes the claim-authority strings reject rather than
-// coerce. The error names the setting and the accepted values so the fix is obvious (#248).
+// coerce. The error names the setting and the accepted values so the fix is obvious (KOP-17 (#248)).
 func TestValidateModelPolicyTiers_RejectsAnUnknownTier(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Models.Policy = map[string]ModelPolicyConfig{

@@ -19,7 +19,7 @@ import (
 // It DELEGATES the config->provider mapping to llm.ProvidersFromConfig, which declares itself the
 // SINGLE source for that mapping "so neither re-implements the mapping and they can never drift".
 // This function used to hand-roll the identical struct literal, and had already drifted twice by the
-// time the audit found it (#335):
+// time the audit found it (KOP-101 (#335)):
 //
 //   - cfg.DisabledBundledProviders was never checked, so `models exercise <disabled-provider>` would
 //     dispatch real, billable API calls to a provider the operator had explicitly turned off.
@@ -32,7 +32,7 @@ import (
 // `models exercise bundled-llama.cpp/<gguf>` must be able to benchmark a host the operator has not
 // turned on, and pruneUnreachableBundledChat then drops it if nothing is actually serving the port.
 // The daemon's boot path deliberately does the opposite (see assembleChatProviders): registering an
-// unreachable route there costs the request path, which is what caused the outage in #333.
+// unreachable route there costs the request path, which is what caused the outage in KOP-99 (#333).
 func benchmarkProviders(cfg *core.Config) []llm.Provider {
 	providers, _ := llm.ProvidersFromConfig(cfg)
 	// ProvidersFromConfig registers the sidecar only when the host is ENABLED. A benchmark of a

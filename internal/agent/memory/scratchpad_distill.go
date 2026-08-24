@@ -1,4 +1,4 @@
-// scratchpad_distill.go implements the distillation half of the scratchpad lifecycle (GH #253):
+// scratchpad_distill.go implements the distillation half of the scratchpad lifecycle (GH KOP-22 (#253)):
 // active -> archived (forensic) -> DISTILLED -> husk reclaimed.
 //
 // Distillation is a ROUTER, and it is where the three-store boundary earns itself. An archived pad
@@ -128,7 +128,7 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 	case DistillFact:
 		// DISTILLED provenance, carried on the row rather than encoded in the category string. The
 		// category said "scratchpad_distilled" and recall never rendered it, so the marker existed
-		// and reached nobody -- and procedural_memory below carried no marker at all (#343).
+		// and reached nobody -- and procedural_memory below carried no marker at all (KOP-109 (#343)).
 		mm.storeSemanticMemory(ctx, "scratchpad_distilled", key, value, ProvenanceDistilled)
 		return true, destSemanticMemory, ""
 
@@ -143,11 +143,11 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 
 	case DistillStructure:
 		// The durable home for structure is the agent vault knowledge graph, which does not exist
-		// yet (roadmap #266). Routing structure into semantic memory instead would put it in a
+		// yet (roadmap KOP-34 (#266)). Routing structure into semantic memory instead would put it in a
 		// store that cannot represent it and would have to be migrated back out later, so it is
 		// DECLINED and the pad keeps its body: the finding stays recoverable from the archive when
 		// the real destination lands, rather than being silently dropped or silently misfiled.
-		return false, destNone, "no destination yet: the agent vault knowledge graph (#266) is not built; the pad retains this finding"
+		return false, destNone, "no destination yet: the agent vault knowledge graph (KOP-34 (#266)) is not built; the pad retains this finding"
 
 	case DistillDiscard, "":
 		return false, destNone, "task scaffolding with no durable value"

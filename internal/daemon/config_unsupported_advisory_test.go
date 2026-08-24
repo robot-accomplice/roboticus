@@ -16,16 +16,16 @@ import (
 //
 // An advisory saying "your config has unreadable keys" sends the operator to diff 490 settings by
 // hand. Naming them is the difference between a finding and a chore. This is the same reason its
-// sibling (#385) prints the enable keys rather than a count.
+// sibling (KOP-148 (#385)) prints the enable keys rather than a count.
 //
 // Asserted through the ADVISORY rather than through core.UnsupportedConfigKeys, because the delivery
 // is a separate thing from the detection: the message has to reach stderr, since zerolog is switched
-// off during boot (#392).
+// off during boot (KOP-155 (#392)).
 //
 // WHAT THIS DOES NOT PROVE, stated because the gap is easy to miss and I nearly claimed otherwise:
 // this calls warnUnsupportedConfigKeys directly, so it does NOT establish that the boot path calls
 // it. Deleting the call site in daemon_build.go leaves these tests green and the build clean, since
-// Go does not flag an uncalled function. That is precisely the #392 shape -- unit tests passing while
+// Go does not flag an uncalled function. That is precisely the KOP-155 (#392) shape -- unit tests passing while
 // nothing is delivered -- and the only real defence is that the call sits on the same line as its
 // sibling warnPopulatedButDisabledSections, in the one place boot raises coherence advisories.
 func TestWarnUnsupportedConfigKeys_NamesTheKeys(t *testing.T) {
@@ -72,7 +72,7 @@ func TestWarnUnsupportedConfigKeys_UnreadableFileIsSilent(t *testing.T) {
 // captureBootAdvisoriesForTest captures what bootAdvisory writes to the OPERATOR.
 //
 // It redirects os.Stderr because that is deliberately where bootAdvisory writes: zerolog is switched
-// off during boot, which is the whole reason that function exists (#392). Capturing logs instead would
+// off during boot, which is the whole reason that function exists (KOP-155 (#392)). Capturing logs instead would
 // assert nothing.
 //
 // The queue is drained afterwards so a queued structured emission cannot leak into another test.

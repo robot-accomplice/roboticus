@@ -13,7 +13,7 @@ import (
 // TestBootPhase_UsesBootAdvisoryNotRawLog fails the build when a boot-phase advisory is written into
 // the logger that boot switches off.
 //
-// THE DEFECT THIS CLOSES (#392, and its recurrence): daemon boot runs under
+// THE DEFECT THIS CLOSES (KOP-155 (#392), and its recurrence): daemon boot runs under
 // `defer core.SuppressLogging()()`, so a log.Warn issued during boot reaches NOBODY. bootAdvisory
 // exists for this: it prints a styled line immediately and queues the structured event to be re-logged
 // after the suppressor unwinds. The fix was applied to the sites the author was looking at and MISSED

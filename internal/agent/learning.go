@@ -274,7 +274,7 @@ func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedPr
 			}
 		}
 
-		// Iterate the candidates in a deterministic order (#355). This and betterProcedure'''s final
+		// Iterate the candidates in a deterministic order (KOP-121 (#355)). This and betterProcedure'''s final
 		// key discriminator are REDUNDANT -- each alone yields a deterministic result, which mutation
 		// confirmed. Both are kept: the comparator is load-bearing (correct under any iteration) and
 		// the sort makes the determinism visible without reasoning about map order. betterProcedure'''s
