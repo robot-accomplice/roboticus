@@ -63,7 +63,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 	}
 
 	execArgs := append([]string{resolved}, args...)
-	env := buildScriptEnvironment(cfg.RootDir, cfg.SandboxEnv, cfg.BaseEnv)
+	env := buildScriptEnvironment(cfg.SandboxEnv, cfg.BaseEnv)
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -223,7 +223,7 @@ func resolveInterpreterAbsolute(name string) (string, error) {
 	return filepath.Abs(path)
 }
 
-func buildScriptEnvironment(root string, sandbox bool, base map[string]string) []string {
+func buildScriptEnvironment(sandbox bool, base map[string]string) []string {
 	if !sandbox {
 		env := append([]string(nil), os.Environ()...)
 		return appendEnvMap(env, base)
