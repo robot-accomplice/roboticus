@@ -4,7 +4,8 @@
 # Multi-stage workflow: lint -> test/fuzz/integration (parallel) -> build/security
 # Pure-Go project with modernc.org/sqlite (no CGO required).
 #
-# Triggers on push/PR to develop and master.
+# Triggers on push/PR to develop and main, and on manual dispatch against any ref.
+# There is no master branch.
 # ============================================================================
 
 name: CI
@@ -15,6 +16,22 @@ on:
     branches: [develop, main]
   pull_request:
     branches: [develop, main]
+  # A release branch gets CI only while a pull request is open against develop or
+  # main, because those two events are the only automatic ones and a swarm branch
+  # matches neither. That is not theory: swarm/roboticus-v160/work ran the full
+  # matrix on pull_request events through 2026-07-21, and swarm/roboticus-v170/work
+  # has never had a pull request opened, so it has never once been through CI. The
+  # cycle that is about to be tagged has been validated on one developer's macOS
+  # only, with Linux and Windows entirely unmeasured.
+  #
+  # Depending on someone remembering to open a pull request is not a gate. This lets
+  # the full matrix be run against any ref on demand, so a release branch can be
+  # measured before it is frozen rather than at tag time, when it is too late to
+  # learn anything.
+  #
+  # GitHub only offers workflow_dispatch for workflows present on the DEFAULT
+  # branch, so this stanza has to reach main before it can be used anywhere.
+  workflow_dispatch:
 
 # Cancel in-progress runs for the same branch/PR to save runner minutes.
 concurrency:
