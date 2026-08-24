@@ -161,8 +161,8 @@ func (t *MacOSSpeechTranscriber) Transcribe(ctx context.Context, req Transcripti
 	defer cancel()
 
 	args := []string{macOSSpeechSubcommand, macOSSpeechLocaleFlag, t.locale, audioPath}
-	stdout, stderr, exitCode, err := runMacOSSpeechHelper(ctx, t.executablePath, args, dir)
-	if err != nil { //nolint:staticcheck // the non-darwin runMacOSSpeechHelper stub always returns an error, so this is provably always true off darwin, where a macOS speech transcriber cannot run at all
+	stdout, stderr, exitCode, err := runMacOSSpeechHelper(ctx, t.executablePath, args, dir) //nolint:staticcheck // SA4023 reports at the CALL as well as the comparison; same reason as the line below, the non-darwin stub always errors and this call is unreachable off darwin
+	if err != nil {                                                                         //nolint:staticcheck // the non-darwin runMacOSSpeechHelper stub always returns an error, so this is provably always true off darwin, where a macOS speech transcriber cannot run at all
 		return nil, err
 	}
 	if exitCode != 0 {

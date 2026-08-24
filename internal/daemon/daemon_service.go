@@ -209,8 +209,8 @@ func Install(cfg *core.Config, configPath string) error {
 	}
 	installCfg := ServiceInstallConfig(cfg, configPath)
 	if runtime.GOOS == "darwin" {
-		plistPath, err := macOSUserLaunchAgentPath(installCfg.Name)
-		if err != nil { //nolint:staticcheck // the non-darwin stub always returns an error, so this is provably always true off darwin; the call is unreachable there because of the runtime.GOOS guard above, a design stated in launchctl_other.go rather than an oversight
+		plistPath, err := macOSUserLaunchAgentPath(installCfg.Name) //nolint:staticcheck // SA4023 reports at the CALL as well as the comparison; same reason as the line below, the non-darwin stub always errors and this call is unreachable off darwin
+		if err != nil {                                             //nolint:staticcheck // the non-darwin stub always returns an error, so this is provably always true off darwin; the call is unreachable there because of the runtime.GOOS guard above, a design stated in launchctl_other.go rather than an oversight
 			return err
 		}
 		return installMacOSUserLaunchAgent(snapshotServiceConfig(installCfg), plistPath)
