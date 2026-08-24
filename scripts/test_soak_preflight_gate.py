@@ -76,10 +76,26 @@ check("reasons say what to do", "quiesce" in reason.lower() and "quiesce" in sta
 
 # The readers must be wired to real, non-sticky measurements on this host. vm.swapusage is
 # deliberately NOT used: it is sticky, reading 96.6% used on a host with 7.8GB free and no paging.
+#
+# BOTH READERS SHELL OUT TO vm_stat, WHICH IS macOS ONLY. Asserting a float
+# unconditionally passed on the operator's Mac and failed the moment this ran on a
+# Linux runner, which is the first thing CI on this branch found. The reader is not
+# wrong: the release soak is operator-run on macOS, and returning None off darwin is
+# the correct degradation.
+#
+# So the assertion is platform-aware rather than relaxed. Relaxing it to "None is
+# fine" everywhere would let a genuinely broken reader pass on the one platform where
+# it has to work. On darwin the reading must be real; elsewhere it must be None,
+# which also pins that the reader degrades rather than returning something invented.
 live_free, live_rate = mod.host_memory_free_pct(), mod.host_swapout_rate(0.5)
-check("free pct is readable", isinstance(live_free, float))
+_darwin = sys.platform == "darwin"
+if _darwin:
+    check("free pct is readable", isinstance(live_free, float))
+    check("swapout rate is readable", isinstance(live_rate, float))
+else:
+    check("free pct degrades to None off darwin (vm_stat is macOS only)", live_free is None)
+    check("swapout rate degrades to None off darwin", live_rate is None)
 check("free pct is a percentage", live_free is None or 0.0 <= live_free <= 100.0)
-check("swapout rate is readable", isinstance(live_rate, float))
 check("swapout rate is non-negative", live_rate is None or live_rate >= 0.0)
 
 # WIRING. The checks above prove the gate FUNCTION works; they cannot prove main() consults it.
