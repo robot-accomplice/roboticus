@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the roboticus-speech helper from main.swift.
+# Build the kopos-speech helper from main.swift.
 #
 # Usage: build.sh [OUT_DIR] [SRC_DIR]
 #   OUT_DIR  where to place the binary (default: <script dir>/build)
@@ -31,7 +31,7 @@ fi
 
 mkdir -p "$OUT"
 
-PLIST="$(mktemp -t roboticus-speech-info).plist"
+PLIST="$(mktemp -t kopos-speech-info).plist"
 trap 'rm -f "$PLIST"' EXIT
 cat > "$PLIST" <<'PLIST_EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,16 +39,16 @@ cat > "$PLIST" <<'PLIST_EOF'
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>ai.roboticus.speech</string>
+    <string>ai.kopos.speech</string>
     <key>CFBundleName</key>
-    <string>roboticus-speech</string>
+    <string>kopos-speech</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Roboticus transcribes audio you provide, on-device, using the macOS speech recognizer.</string>
+    <string>Kopos transcribes audio you provide, on-device, using the macOS speech recognizer.</string>
 </dict>
 </plist>
 PLIST_EOF
 
-swiftc -O -o "$OUT/roboticus-speech" "$SRC/main.swift" \
+swiftc -O -o "$OUT/kopos-speech" "$SRC/main.swift" \
     ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PLIST"
 
@@ -56,7 +56,7 @@ swiftc -O -o "$OUT/roboticus-speech" "$SRC/main.swift" \
 # honors a usage description that is sealed into the code signature, so re-sign
 # ad-hoc with a stable identifier to bind the plist (codesign -dvvv then reports
 # "Info.plist entries=3").
-codesign --force --sign - --identifier ai.roboticus.speech "$OUT/roboticus-speech"
-chmod +x "$OUT/roboticus-speech"
+codesign --force --sign - --identifier ai.kopos.speech "$OUT/kopos-speech"
+chmod +x "$OUT/kopos-speech"
 
-echo "built: $OUT/roboticus-speech"
+echo "built: $OUT/kopos-speech"

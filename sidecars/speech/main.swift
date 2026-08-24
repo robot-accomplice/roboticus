@@ -1,4 +1,4 @@
-// roboticus-speech: a first-party helper over the macOS on-device speech
+// kopos-speech: a first-party helper over the macOS on-device speech
 // recognizer (SFSpeechRecognizer). The Go backend shells out to this binary the
 // same way it shells out to /usr/bin/say for text-to-speech.
 //
@@ -194,7 +194,7 @@ func runTranscribe(_ args: [String]) -> Never {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let subcommand = arguments.first else {
-    emitError("usage: roboticus-speech <status|transcribe> [args]", reason: "bad_arguments")
+    emitError("usage: kopos-speech <status|transcribe> [args]", reason: "bad_arguments")
 }
 let subArgs = Array(arguments.dropFirst())
 switch subcommand {
