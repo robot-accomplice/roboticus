@@ -192,14 +192,27 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 // Lint-suppression budgets, per linter. A //nolint directive is a decision to accept a finding, and
 // accepting one silently is how a green lint stops meaning anything.
 //
-// staticcheck's 43 are almost entirely internal/wallet's secp256k1 key handling on deprecated
+// staticcheck's 45 are almost entirely internal/wallet's secp256k1 key handling on deprecated
 // crypto/elliptic APIs. That is a RECORDED decision (Architext decision
 // secp256k1-deprecated-stdlib-apis): Go's replacements target NIST curves, secp256k1 is not one, so
 // the standard-library migration path does not apply. The suppressions are per line with stated
 // reasons, which is the right shape -- but nothing stopped the count growing, and a reader taking a
 // green `just lint` as evidence of no deprecated crypto would have been wrong (#377).
+//
+// RAISED 43 -> 45 on 2026-08-24, and the reason matters more than the number. The 43 was measured
+// while `just lint` could not run at all: a stale golangci-lint 2.12.2 at ~/go/bin shadowed the
+// installed 2.13.1, and ~/go/bin precedes /opt/homebrew/bin. So the ceiling was frozen against a
+// linter that was reporting nothing. With the correct binary the same tree reports two further
+// SA1019 findings, both `&ecdsa.PublicKey{Curve: curve, X: x, Y: y}` in secp256k1_test.go. They are
+// not new debt and not a new decision: they are the same recorded secp256k1 decision, previously
+// invisible. ParseUncompressedPublicKey was checked against the Go 1.27 source rather than assumed
+// -- it accepts P224/P256/P384/P521 only and returns "curve not supported" otherwise
+// (crypto/ecdsa/ecdsa.go:120), so there is no migration to take.
+//
+// The lesson generalises past this ratchet: a ceiling is only as trustworthy as the instrument that
+// measured it, and this one was measured with a blind instrument for an unknown period.
 const (
-	maxNolintStaticcheck = 43
+	maxNolintStaticcheck = 45
 	maxNolintOther       = 6
 )
 
