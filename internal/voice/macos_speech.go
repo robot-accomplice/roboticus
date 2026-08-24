@@ -162,7 +162,7 @@ func (t *MacOSSpeechTranscriber) Transcribe(ctx context.Context, req Transcripti
 
 	args := []string{macOSSpeechSubcommand, macOSSpeechLocaleFlag, t.locale, audioPath}
 	stdout, stderr, exitCode, err := runMacOSSpeechHelper(ctx, t.executablePath, args, dir)
-	if err != nil {
+	if err != nil { //nolint:staticcheck // the non-darwin runMacOSSpeechHelper stub always returns an error, so this is provably always true off darwin, where a macOS speech transcriber cannot run at all
 		return nil, err
 	}
 	if exitCode != 0 {

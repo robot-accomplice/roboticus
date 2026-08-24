@@ -211,8 +211,19 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 //
 // The lesson generalises past this ratchet: a ceiling is only as trustworthy as the instrument that
 // measured it, and this one was measured with a blind instrument for an unknown period.
+//
+// RAISED 45 -> 48 on 2026-08-24, for three SA4023 sites the LINUX build reports and macOS does
+// not: control.go, daemon_service.go and macos_speech.go each call a platform stub that always
+// returns an error, so `err != nil` is provably always true off darwin. The calls are
+// unreachable there because of a runtime.GOOS guard, and that is a DOCUMENTED design choice --
+// launchctl_other.go states that build tags were considered and rejected because they would
+// fragment the control logic across files for one OS-specific path. Splitting these would
+// refactor against a settled decision, so they are suppressed with a pointer to it.
+//
+// They surfaced only when CI ran on Linux for the first time. A single-platform lint run cannot
+// see a finding that exists only in another platform's build.
 const (
-	maxNolintStaticcheck = 45
+	maxNolintStaticcheck = 48
 	maxNolintOther       = 6
 )
 

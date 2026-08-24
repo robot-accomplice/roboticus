@@ -79,7 +79,7 @@ func launchAgentInstalled() bool {
 		return false
 	}
 	path, err := macOSUserLaunchAgentPath(ServiceConfig().Name)
-	if err != nil {
+	if err != nil { //nolint:staticcheck // the non-darwin stub always returns an error, so this is provably always true off darwin; the call is unreachable there because of the runtime.GOOS guard above, a design stated in launchctl_other.go rather than an oversight
 		return false
 	}
 	_, statErr := os.Stat(path)
