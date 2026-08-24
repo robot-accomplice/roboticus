@@ -107,8 +107,9 @@ func TestRedactingWriter_ReportsTheCallersByteCount(t *testing.T) {
 	var sink bytes.Buffer
 	w := newRedactingLogWriter(&sink)
 
-	payload := []byte(fmt.Sprintf(`{"err":"Post %q: timeout"}`,
-		"https://x.example/v1?key=AIzaSyD-ThisIsAFakeGoogleApiKeyForTests12345"))
+	var ba []byte
+	payload := fmt.Appendf(ba, `{"err":"Post %q: timeout"}`,
+		"https://x.example/v1?key=AIzaSyD-ThisIsAFakeGoogleApiKeyForTests12345")
 	n, err := w.Write(payload)
 	if err != nil {
 		t.Fatalf("write: %v", err)
