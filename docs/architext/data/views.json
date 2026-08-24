@@ -115,7 +115,7 @@
       ]
     },
     {
-      "id": "c4-context-roboticus",
+      "id": "c4-context-kopos",
       "name": "Roboticus C4 Context",
       "type": "c4-context",
       "summary": "Shows Roboticus as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
@@ -132,7 +132,7 @@
           "id": "system-boundary",
           "name": "Roboticus System",
           "nodeIds": [
-            "roboticus-system"
+            "kopos-system"
           ]
         },
         {
@@ -184,7 +184,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-container-dashboard-control",
@@ -223,7 +223,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-container-public-api",
@@ -264,7 +264,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-component-unified-pipeline-entry-and-policy",
@@ -891,7 +891,7 @@
             "macos-speech-transcriber",
             "macos-speech-helper-spawn",
             "macos-speech-status-probe",
-            "roboticus-speech-swift-helper",
+            "kopos-speech-swift-helper",
             "speech-helper-packaging",
             "speech-capability-finding"
           ]
