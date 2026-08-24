@@ -22,7 +22,12 @@ func installDiagDumpSignal(cfg *core.Config) {
 	signal.Notify(ch, syscall.SIGUSR1)
 	go func() {
 		for range ch {
+			// Order is load-bearing, not incidental: the stacks are written first
+			// because the leak profile forces a full GC, and a forced GC is the
+			// operation most likely to stall on the wedged process this signal exists
+			// to diagnose. See writeGoroutineLeakDump.
 			writeGoroutineDump(dir)
+			writeGoroutineLeakDump(dir)
 		}
 	}()
 }
