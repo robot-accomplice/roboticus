@@ -342,7 +342,7 @@ func (p *ConfigParser) ParseAndApply(ctx context.Context, lifecycle *ConfigLifec
 	if err != nil {
 		// Emit the validation-failed event through the lifecycle, since the
 		// caller expects structured events for every failure mode.
-		lifecycle.emitConfigChangeEvent(events.ConfigValidateFailed, events.ConfigChangePayload{
+		lifecycle.emitFailure(events.StageConfigParse, events.ConfigValidateFailed, events.ConfigChangePayload{
 			Timestamp: time.Now().Unix(),
 			Status:    events.StatusValidationFailed,
 			Error:     err.Error(),

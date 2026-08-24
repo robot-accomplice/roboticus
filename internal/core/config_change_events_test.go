@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -320,6 +322,75 @@ func TestEventEmitToChangeStoreEdgeCases(t *testing.T) {
 	require.Len(t, recent, 2)
 	assert.Equal(t, events.StatusApplied, recent[0].Status)
 	assert.Equal(t, events.StatusValidationFailed, recent[1].Status)
+}
+
+// A ConfigChangeFailed record has to say WHICH step failed. Four call sites reach
+// emitError (config_file_read, config_reload, file_revert_failure, rollback_failure) and
+// before the stage was carried they were indistinguishable once written: the audit trail
+// the dashboard reads said only that something failed.
+//
+// The second assertion is the one that stops the obvious wrong fix. The stage was briefly
+// passed as the path argument, which lands in SourceFile, a field documented as the config
+// file that was the target. None of these failures has a target file, so an operator would
+// have read "source_file: rollback_failure" as a filename.
+func TestEmitError_RecordsTheStageAndClaimsNoSourceFile(t *testing.T) {
+	store := NewConfigChangeStore(nil, 100)
+	lc := NewConfigLifecycle(nil, nil)
+	lc.SetChangeStore(store)
+
+	lc.emitError(events.StageRollbackFailure, "restoring the previous config failed")
+
+	recent := store.Recent(0)
+	require.Len(t, recent, 1)
+	rec := recent[0]
+
+	assert.Equal(t, events.StatusRolledBack, rec.Status)
+	assert.Equal(t, events.StageRollbackFailure, rec.FailureStage,
+		"the failing stage must survive into the audit record, or the failure sites are "+
+			"indistinguishable in it")
+	assert.Equal(t, "restoring the previous config failed", rec.Error,
+		"Error stays the message. The stage is structured state and belongs in its own "+
+			"field, not concatenated into prose a reader would have to parse back out")
+	assert.Empty(t, rec.SourceFile,
+		"SourceFile is the config file that was the target; a lifecycle stage is not a path, "+
+			"and the dashboard renders this field as one")
+}
+
+// Every failure event names which step failed. This is the class gate, not a site check:
+// emitFailure takes the stage as a required argument so a new failure site cannot compile
+// without deciding what failed, and this test catches the remaining hole, which is someone
+// calling emitConfigChangeEvent with a failure type directly and bypassing the helper.
+//
+// It exists because the site-by-site version of this fix was tried first and would have
+// covered exactly the sites that were visible on the day. A protection applied where the
+// author is looking cannot see its siblings.
+func TestFailureEventsAlwaysNameTheirStage(t *testing.T) {
+	t.Parallel()
+
+	entries, err := os.ReadDir(".")
+	require.NoError(t, err)
+
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		require.NoError(t, err)
+
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, "emitConfigChangeEvent(events.Config") {
+				continue
+			}
+			if strings.Contains(line, "Failed") {
+				t.Errorf("%s:%d emits a failure event directly:\n\t%s\n\n"+
+					"Failure events go through emitFailure, which takes the stage as a required\n"+
+					"argument. Emitting one here produces an audit record that says something\n"+
+					"failed without saying which step, which is what the record carried before.",
+					name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
 }
 
 func TestNewConfigChangeStore_NegativeMaxRows(t *testing.T) {

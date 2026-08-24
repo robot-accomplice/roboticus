@@ -186,7 +186,7 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 			hash, err := FileHash(w.filePath)
 			if err != nil {
 				// File disappeared or is inaccessible, wait for next tick.
-				w.lifecycle.emitError("config_file_read",
+				w.lifecycle.emitError(events.StageConfigFileRead,
 					fmt.Sprintf("cannot read config file: %v", err))
 				continue
 			}
@@ -205,7 +205,7 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 			}, SourceFilePoll, w.filePath)
 
 			if err := w.lifecycle.ApplyFromFile(ctx, w.filePath); err != nil {
-				w.lifecycle.emitError("config_reload", err.Error())
+				w.lifecycle.emitError(events.StageConfigReload, err.Error())
 			}
 		}
 	}

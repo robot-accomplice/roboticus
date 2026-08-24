@@ -49,6 +49,11 @@ type ConfigChangeRecord struct {
 
 	// SourceFile is the config file path that was the target.
 	SourceFile string `json:"source_file,omitempty"`
+
+	// FailureStage names which lifecycle step failed, on failure records only. It is
+	// carried separately from Error because it is structured state rather than prose,
+	// and separately from SourceFile because a stage is not a path.
+	FailureStage events.FailureStage `json:"failure_stage,omitempty"`
 }
 
 // ConfigChangeStore persists config change events for the audit trail and
@@ -159,6 +164,7 @@ func recordFromPayload(source ConfigChangeSource, path string, payload events.Co
 		Applied:         payload.Applied,
 		RestartRequired: payload.RestartRequired,
 		SourceFile:      path,
+		FailureStage:    payload.FailureStage,
 	}
 }
 

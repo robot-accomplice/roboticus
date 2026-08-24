@@ -165,7 +165,7 @@ func (l *ConfigLifecycle) ApplyFromFile(ctx context.Context, path string) error 
 	// marshalers are respected.
 	newCfg, err := parser.ParseFileForLifecycle(path)
 	if err != nil {
-		l.emitConfigChangeEvent(events.ConfigValidateFailed, events.ConfigChangePayload{
+		l.emitFailure(events.StageConfigParse, events.ConfigValidateFailed, events.ConfigChangePayload{
 			Timestamp:   time.Now().Unix(),
 			Status:      events.StatusValidationFailed,
 			Error:       err.Error(),
@@ -237,7 +237,7 @@ func (l *ConfigLifecycle) NotifyFileChanged(ctx context.Context, path string, so
 
 	newCfg, err := parser.ParseFileForLifecycle(path)
 	if err != nil {
-		l.emitConfigChangeEvent(events.ConfigValidateFailed, events.ConfigChangePayload{
+		l.emitFailure(events.StageConfigParse, events.ConfigValidateFailed, events.ConfigChangePayload{
 			Timestamp:   time.Now().Unix(),
 			Status:      events.StatusValidationFailed,
 			Error:       err.Error(),
@@ -285,7 +285,7 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 	}
 	// 3. Validate.
 	if err := newCfg.Validate(); err != nil {
-		l.emitConfigChangeEvent(events.ConfigValidateFailed, events.ConfigChangePayload{
+		l.emitFailure(events.StageConfigValidate, events.ConfigValidateFailed, events.ConfigChangePayload{
 			Timestamp:   time.Now().Unix(),
 			Status:      events.StatusValidationFailed,
 			Error:       err.Error(),
@@ -318,12 +318,12 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 			// defaults over an operator's file would be worse than leaving it alone.
 			if configPath != "" && oldCfg != nil {
 				if rerr := revertConfigFileTo(parser, configPath, oldCfg); rerr != nil {
-					l.emitError("file_revert_failure",
+					l.emitError(events.StageFileRevertFailure,
 						fmt.Sprintf("file revert failed: %v", rerr))
 				}
 			}
 
-			l.emitConfigChangeEvent(events.ConfigChangeFailed, events.ConfigChangePayload{
+			l.emitFailure(events.StageReloaderApply, events.ConfigChangeFailed, events.ConfigChangePayload{
 				Timestamp: time.Now().Unix(),
 				Status:    events.StatusRolledBack,
 				Fields:    fields,
@@ -387,35 +387,10 @@ func (l *ConfigLifecycle) rollback(ctx context.Context, reloaders []namedReloade
 	for i := len(reloaders) - 1; i >= 0; i-- {
 		nr := reloaders[i]
 		if err := nr.impl.ApplyConfig(ctx, badNew, rollbackTo); err != nil {
-			l.emitError("rollback_failure",
+			l.emitError(events.StageRollbackFailure,
 				fmt.Sprintf("rollback failed for component %s: %v", nr.name, err))
 		}
 	}
-}
-
-// emitConfigChangeEvent publishes through the hub AND persists through the
-// change store in a single call. It replaces the old emitEvent + emitToChangeStore
-// two-step so every mutation path records both halves without duplicating logic.
-func (l *ConfigLifecycle) emitConfigChangeEvent(eventType string, payload events.ConfigChangePayload, source ConfigChangeSource, path string) {
-	l.hubMu.RLock()
-	hub := l.hub
-	l.hubMu.RUnlock()
-
-	l.mu.RLock()
-	store := l.changeStore
-	l.mu.RUnlock()
-
-	EmitConfigChangeEvent(hub, eventType, payload, store, source, path)
-}
-
-// emitError publishes an error-level event through hub and store.
-func (l *ConfigLifecycle) emitError(source, msg string) {
-	payload := events.ConfigChangePayload{
-		Timestamp: time.Now().Unix(),
-		Status:    events.StatusRolledBack,
-		Error:     msg,
-	}
-	l.emitConfigChangeEvent(events.ConfigChangeFailed, payload, SourceFilePoll, "")
 }
 
 // FileHash returns the SHA-256 of a file's content. Exported so the ConfigWatcher
