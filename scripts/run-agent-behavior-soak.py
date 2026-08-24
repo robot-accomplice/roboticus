@@ -1758,6 +1758,12 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
     if retain_reason and snapshot_targets and managed.server_log and managed.server_log.exists():
         server_log_dst = snapshot_targets[0].parent / managed.server_log.name
         try:
+            # The retention dir is created by copy_sqlite_snapshot, which runs in the loop
+            # BELOW. Going first therefore meant going before the directory existed: copy2
+            # raised FileNotFoundError, the except turned it into a WARN, and the server log
+            # was never retained at all. The fix that put the log first defeated itself, and
+            # said so only in a warning line on a gate that was not being run.
+            server_log_dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(managed.server_log, server_log_dst)
             msg = f"[behavior-soak] RETAINED failing server log for RCA -> {server_log_dst}"
             log_line(msg, file=sys.stderr)
