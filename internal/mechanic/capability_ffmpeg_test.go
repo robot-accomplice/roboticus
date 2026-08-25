@@ -51,7 +51,15 @@ func TestCheckFFmpegCapture_ReportsAnActionableInstallCommandWhenFFmpegIsAbsent(
 // resolver so the two can never disagree.
 func TestCheckFFmpegCapture_ReportsNothingWhenFFmpegResolves(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	// Named the way the PLATFORM names an executable: exec.LookPath resolves a bare name through
+	// PATHEXT on Windows, so a file called plain "ffmpeg" is not executable there and the runtime
+	// resolver this check is supposed to MATCH would correctly report it missing. The mismatch was
+	// in the fixture, not in either resolver.
+	fake := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		fake += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, fake), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatalf("write fake ffmpeg executable: %v", err)
 	}
 	t.Setenv("PATH", dir)

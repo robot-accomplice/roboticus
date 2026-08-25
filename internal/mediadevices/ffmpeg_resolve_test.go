@@ -43,7 +43,15 @@ func TestResolveFFmpegConfiguredPathMissingNamesThePath(t *testing.T) {
 
 func TestResolveFFmpegEmptyConfiguredFallsBackToPATH(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "ffmpeg")
+	// The fixture has to be named the way the PLATFORM names an executable. exec.LookPath resolves
+	// a bare name through PATHEXT on Windows, so a file called plain "ffmpeg" is not executable
+	// there and the resolver is right to refuse it -- this test was asserting a Unix filename, not
+	// the resolution order it exists to pin. The configured-path case above does not go through
+	// PATHEXT and is unaffected, which is why it kept passing on Windows while this one did not.
+	exe := filepath.Join(dir, ffmpegBinary)
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
 	writeExecutable(t, exe)
 	t.Setenv("PATH", dir)
 
