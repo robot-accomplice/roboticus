@@ -21,6 +21,12 @@ import (
 //go:embed banner.txt
 var robotBanner string
 
+// bannerTitle is the product wordmark as it appears in banner.txt. The renderer
+// matches on it to apply the typewriter title treatment, so the art and this
+// constant must change together: art that no longer contains it loses the
+// treatment silently rather than failing.
+const bannerTitle = "K O P O S"
+
 // version is set at build time via -ldflags.
 var version = buildversion.Version
 
@@ -60,7 +66,7 @@ func theme() *core.Theme {
 }
 
 // printBanner renders the ASCII robot banner to stderr with accent coloring.
-// Lines containing "R O B O T I C U S" get the title treatment;
+// Lines containing bannerTitle get the title treatment;
 // the "Autonomous Agent Runtime" line gets the version appended.
 func printBanner() {
 	t := theme()
@@ -75,11 +81,11 @@ func printBanner() {
 
 	fmt.Fprintln(os.Stderr)
 	for _, line := range strings.Split(robotBanner, "\n") {
-		if strings.Contains(line, "R O B O T I C U S") {
-			before, _, found := strings.Cut(line, "R O B O T I C U S")
+		if strings.Contains(line, bannerTitle) {
+			before, _, found := strings.Cut(line, bannerTitle)
 			if found {
 				fmt.Fprintf(os.Stderr, "%s%s%s", p, before, r)
-				t.TypewriteLine(fmt.Sprintf("%sR O B O T I C U S%s", p, r), 35)
+				t.TypewriteLine(fmt.Sprintf("%s%s%s", p, bannerTitle, r), 35)
 			} else {
 				fmt.Fprintln(os.Stderr, p+line+r)
 			}
