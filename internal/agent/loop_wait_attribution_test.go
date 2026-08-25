@@ -115,10 +115,14 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 					"the framework")
 			}
 			// The discriminating assertion, and the reason this needs no artificial think-time:
-			// the event's span must START BEFORE the decision was made. Stamping it at RECORD
+			// the event's span must not open AFTER the decision was made. Stamping it at RECORD
 			// time -- the mistake -- puts the start after the decision and measures nothing.
-			if !ev.started.Before(decidedAt) {
-				t.Errorf("event start %v is not before the decision at %v; the span must open when "+
+			// Strict Before would be the sharper check, but it races the OS monotonic-clock
+			// granularity: on Windows two reads up to ~15ms apart can be equal (the wait opens
+			// genuinely earlier, yet stamps identically), so a tie is a clock artifact, not
+			// evidence of record-time stamping.
+			if ev.started.After(decidedAt) {
+				t.Errorf("event start %v is after the decision at %v; the span must open when "+
 					"the wait begins, so the human's time lands on the approval rather than on "+
 					"whatever framework stage runs next", ev.started, decidedAt)
 			}
