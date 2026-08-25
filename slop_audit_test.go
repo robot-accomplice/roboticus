@@ -402,13 +402,22 @@ func repoRootForSlop(t *testing.T) string {
 	}
 }
 
+// relPath returns path relative to the repo root, ALWAYS slash-separated.
+//
+// filepath.Rel returns the OS separator, and on Windows that is a backslash -- so every caller
+// comparing the result against a forward-slash literal quietly stopped matching. The first Windows
+// run this branch ever had reported internal\core\config_repair.go as a forbidden "bundled-local"
+// placeholder, the one file the gate exempts BY NAME, and told the oversized-file ratchet that six
+// listed files had dropped under the 500-line cap when not one of them had moved. Both gates were
+// reporting the path separator rather than the thing they guard, and both did it while looking
+// exactly like a real finding.
 func relPath(t *testing.T, path string) string {
 	t.Helper()
 	rel, err := filepath.Rel(repoRootForSlop(t), path)
 	if err != nil {
-		return path
+		return filepath.ToSlash(path)
 	}
-	return rel
+	return filepath.ToSlash(rel)
 }
 
 func itoa(n int) string {
@@ -616,28 +625,68 @@ const sharedBodyMarker = "<!-- SHARED-BODY: identical in AGENTS.md and CLAUDE.md
 // A symlink would remove the duplication structurally, and is rejected on purpose: this project is
 // developed on a Windows host as well, where git symlinks require core.symlinks and fail quietly
 // when it is unset. A gate that holds two real files identical works everywhere the repo does.
+//
+// CLAUDE.md LEFT THE REPOSITORY on 2026-08-24 (c933fca7): agent scaffolding is personal workflow
+// tooling and is not imposed on other developers, so it is gitignored and AGENTS.md is the single
+// TRACKED instruction file. That broke this gate on all three platforms at once, and the way it
+// broke is the point. The gate kept passing on the machine that made the change, because an
+// untracked CLAUDE.md was still sitting in that working directory; it failed the moment anything
+// read a clean checkout. A gate whose subject is an ignored file measures the developer's disk, not
+// the repository.
+//
+// So the invariant is now stated in two halves, and NEITHER half is a skip:
+//
+//   - AGENTS.md is tracked and carries the marker. Checkable everywhere, always.
+//   - CLAUDE.md is NOT tracked. Asserted positively, so re-adding it silently is caught rather than
+//     quietly restoring the split-brain this gate was written for.
+//
+// The drift check itself still runs whenever a local CLAUDE.md exists, which is where drift can
+// actually happen now. It is skipped only where the file genuinely does not exist, and by then the
+// two assertions above have already proved WHY it does not.
 func TestAgentInstructionFiles_ShareOneBody(t *testing.T) {
 	t.Parallel()
 
 	root := repoRootForSlop(t)
-	bodies := map[string]string{}
-	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		src, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
+
+	for _, abs := range trackedFiles(t) {
+		if filepath.Base(abs) == "CLAUDE.md" && filepath.Dir(abs) == filepath.Clean(root) {
+			t.Fatal("CLAUDE.md is tracked again. It is gitignored on purpose: agent scaffolding is " +
+				"personal workflow tooling, not something the repository imposes on everyone who " +
+				"clones it. AGENTS.md is the one tracked instruction file. If that decision changed, " +
+				"change this gate in the same diff.")
 		}
-		idx := strings.Index(string(src), sharedBodyMarker)
-		if idx < 0 {
-			t.Fatalf("%s no longer carries the shared-body marker. The two files must share one body; "+
-				"if that changed deliberately, remove this gate in the same diff.", name)
-		}
-		bodies[name] = string(src)[idx:]
 	}
-	if bodies["AGENTS.md"] != bodies["CLAUDE.md"] {
-		t.Error("AGENTS.md and CLAUDE.md have drifted below the shared-body marker.\n\n" +
+
+	agents, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if err != nil {
+		t.Fatalf("read AGENTS.md: %v", err)
+	}
+	idx := strings.Index(string(agents), sharedBodyMarker)
+	if idx < 0 {
+		t.Fatalf("AGENTS.md no longer carries the shared-body marker, so nothing anchors the body a " +
+			"local CLAUDE.md is held against. If that changed deliberately, remove this gate in the " +
+			"same diff.")
+	}
+	want := string(agents)[idx:]
+
+	local, err := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
+	if err != nil {
+		if !os.IsNotExist(err) {
+			t.Fatalf("read CLAUDE.md: %v", err)
+		}
+		return // No local copy: nothing to drift, and the two assertions above already hold.
+	}
+	got := string(local)
+	if i := strings.Index(got, sharedBodyMarker); i >= 0 {
+		got = got[i:]
+	}
+	if got != want {
+		t.Error("your local CLAUDE.md has drifted from AGENTS.md below the shared-body marker.\n\n" +
 			"These are instructions to agents. Two agents reading two versions of the same rules get\n" +
-			"different instructions, and neither can see the divergence. Edit one, copy to the other,\n" +
-			"or move the rule to docs/contributing.md, which both already name as canonical.")
+			"different instructions, and neither can see the divergence. AGENTS.md is canonical and\n" +
+			"tracked: copy it over, or move the rule to docs/contributing.md, which both name as the\n" +
+			"canonical home. This file is yours and is not in the repository, so nobody else can see\n" +
+			"the difference either.")
 	}
 }
 
