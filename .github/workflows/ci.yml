@@ -314,7 +314,22 @@ jobs:
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
       needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # SIZED FOR A COLD CACHE, which is the case this ceiling exists for.
+    #
+    # 45 minutes was calibrated against runs where Go's test cache served most
+    # packages instantly -- the 2026-07-30 Windows job reported `(cached)` for
+    # whole packages it never executed. A toolchain bump changes the build ID and
+    # invalidates every one of those entries, so the first run afterwards executes
+    # the entire surface for real. That is not a rare event: it happens on every
+    # Go release. The 1.27.0 bump produced exactly that run, and Linux was killed
+    # at 45m18s roughly halfway through, having spent 412s on internal/daemon
+    # alone under `-race` plus atomic coverage (2-10x per package). It had never
+    # been measured cold, so the ceiling had never been tested against the work.
+    #
+    # This is a CEILING, not a target: a job that finishes in 24 minutes still
+    # costs 24. The old value cost a full 45 minutes and taught nothing, because a
+    # timed-out matrix leg reports no result at all.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
