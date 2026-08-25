@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 
@@ -59,11 +60,15 @@ func typeString(t reflect.Type) string {
 var symbolDataDir, symbolHome string
 
 func symbolizePath(s string) string {
+	// The suffix after a symbolized prefix keeps the host's path separator, but the committed doc
+	// uses "/" everywhere. Left alone, generation differs per OS: the drift gate fails on Windows
+	// and a regeneration there churns CONFIG.md with backslashes. filepath.ToSlash is a no-op
+	// where the separator already is "/".
 	if symbolDataDir != "" && strings.HasPrefix(s, symbolDataDir) {
-		return "<dataDir>" + s[len(symbolDataDir):]
+		return "<dataDir>" + filepath.ToSlash(s[len(symbolDataDir):])
 	}
 	if symbolHome != "" && strings.HasPrefix(s, symbolHome) {
-		return "<home>" + s[len(symbolHome):]
+		return "<home>" + filepath.ToSlash(s[len(symbolHome):])
 	}
 	return s
 }

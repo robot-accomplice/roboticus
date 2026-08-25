@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,7 +97,10 @@ func TestInGroup_IsSafeOnANilCommand(t *testing.T) {
 	proc.InGroup(nil)
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
 	proc.InGroup(cmd)
-	if cmd.SysProcAttr == nil {
+	// Windows InGroup is a deliberate no-op (group_windows.go: grouping there needs a running
+	// child, which does not exist before Start), so there is nothing to set. The SysProcAttr
+	// contract is the Unix half of InGroup.
+	if runtime.GOOS != "windows" && cmd.SysProcAttr == nil {
 		t.Error("InGroup must set SysProcAttr on a real command, or KillGroup has no group to signal")
 	}
 }

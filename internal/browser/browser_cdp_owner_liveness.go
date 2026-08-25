@@ -69,8 +69,9 @@ func CommandLineNamesProfile(cmdline, profileDir string) bool {
 }
 
 // profilePathForms returns the distinct spellings of profileDir worth matching: as given, made
-// absolute, and with symlinks resolved. Empty and duplicate forms are dropped so an unresolvable
-// path cannot degrade into matching everything.
+// absolute, with symlinks resolved, and (on Windows) the 8.3-short and long spellings of each.
+// Empty and duplicate forms are dropped so an unresolvable path cannot degrade into matching
+// everything.
 func profilePathForms(profileDir string) []string {
 	var forms []string
 	add := func(p string) {
@@ -103,6 +104,15 @@ func profilePathForms(profileDir string) []string {
 	for _, f := range append([]string(nil), forms...) {
 		if trimmed := strings.TrimPrefix(f, privateDirPrefix); trimmed != f {
 			add(trimmed)
+		}
+	}
+	// Windows adds a second equivalence class the loop above cannot see: 8.3 short names
+	// (RUNNER~1). Both the short and long spellings of every form are candidates for the same
+	// reason as the /private strip -- a missing form is a false "gone", and a false "gone" deletes
+	// a profile a browser is holding open.
+	for _, f := range append([]string(nil), forms...) {
+		for _, alt := range dosPathForms(f) {
+			add(alt)
 		}
 	}
 	return forms
