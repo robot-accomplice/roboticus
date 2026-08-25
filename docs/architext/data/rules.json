@@ -1189,6 +1189,27 @@
         "edit": false,
         "delete": false
       }
+    },
+    {
+      "id": "os-differences-are-centralized",
+      "title": "OS differences are centralized: domain seams for domain concerns, internal/osutil for the rest",
+      "summary": "Correct behavior that depends on the host OS must not be answered ad hoc by whichever caller hits it first. Two homes, by ownership: concerns a domain package's subject is built on (process groups, signals, instance locks, in-place binary replacement) live as build-tagged per-OS implementations behind a platform-neutral interface inside that package (internal/proc, internal/daemon, cmd/updatecmd). Concerns with no domain — any package could need them — live in internal/osutil, which today owns path identity (CanonicalPath for recorded-vs-live comparisons, PathForms for matching a path inside a string). os.SameFile remains the right answer when both operands can be stat'ed at the same moment; filepath.EvalSymlinks alone is NOT canonicalization (no Windows 8.3 expansion, no /private knowledge). The 2026-08-25 Windows CI run is the evidence: one 8.3 equivalence class shipped fixed in one package and latent in five others.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 373,
+      "source": "maintainer",
+      "rationale": "Established while fixing the first Windows CI run of the v1.7.0 branch (PR #468): four failures were OS-difference handling answered per-call-site; the operator directed centralization so developers have one place to look.",
+      "appliesTo": [
+        "internal/osutil",
+        "internal/proc",
+        "internal/daemon",
+        "cmd/updatecmd",
+        "any code comparing paths or depending on host OS behavior"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
     }
   ]
 }

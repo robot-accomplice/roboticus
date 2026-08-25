@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"kopos/internal/osutil"
 	"kopos/internal/textutil"
 	"os"
 	"os/exec"
@@ -115,6 +116,11 @@ func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, e
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve script root symlinks: %w", err)
 	}
+	// EvalSymlinks does not expand Windows 8.3 short names, and root and candidate may arrive
+	// spelled in different equivalence classes (the root from config, an absolute request from a
+	// caller that resolved differently). The containment check below is a string prefix compare,
+	// so both sides must be the SAME canonical spelling or a legitimate path reads as an escape.
+	root = osutil.CanonicalPath(root)
 
 	var candidate string
 	switch {
@@ -130,6 +136,7 @@ func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, e
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve script path: %w", err)
 	}
+	resolved = osutil.CanonicalPath(resolved)
 	if !hasPathPrefix(resolved, root) {
 		return "", fmt.Errorf("script path escapes root: %s", requested)
 	}

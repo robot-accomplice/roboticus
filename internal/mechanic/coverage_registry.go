@@ -113,6 +113,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"audiocapture":     {coverageStateless, "", "streaming PCM capture behind a provider interface; nothing persisted, mirrors mediadevices"},
 	"productknowledge": {coverageStateless, "", "embedded/fetched read-only pack; staleness is a build gate, not runtime drift"},
 	"mechanic":         {coverageStateless, "", "the maintenance plane itself; its quarantine artifacts are disk-domain territory"},
+	"osutil":           {coverageStateless, "", "path-identity helpers over the filesystem; reads but never persists, so nothing can drift"},
 
 	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────
 	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet

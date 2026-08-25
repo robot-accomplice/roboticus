@@ -19,6 +19,7 @@ import (
 	"kopos/internal/browser"
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
+	"kopos/internal/osutil"
 )
 
 const (
@@ -437,19 +438,10 @@ func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle t
 	return out, nil
 }
 
-// cleanAbs normalizes a path for identity comparison. A failure to resolve leaves the cleaned
-// path: the comparison it feeds decides what is NOT reclaimable, so an unresolvable path must
-// stay distinguishable rather than collapse to "".
+// cleanAbs normalizes a path for identity comparison. The comparison it feeds decides what is
+// NOT reclaimable, so an unresolvable path must stay distinguishable rather than collapse to ""
+// -- which is exactly osutil.CanonicalPath's contract, and canonicalization is an OS question
+// (Windows 8.3 short names included), so the mechanism lives there rather than here.
 func cleanAbs(p string) string {
-	p = strings.TrimSpace(p)
-	if p == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
-	}
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		return resolved
-	}
-	return filepath.Clean(p)
+	return osutil.CanonicalPath(p)
 }

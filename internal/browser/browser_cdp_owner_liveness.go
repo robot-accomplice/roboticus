@@ -16,9 +16,9 @@
 package browser
 
 import (
-	"path/filepath"
 	"strings"
 
+	"kopos/internal/osutil"
 	"kopos/internal/proc"
 )
 
@@ -60,67 +60,15 @@ func CommandLineNamesProfile(cmdline, profileDir string) bool {
 	if strings.TrimSpace(cmdline) == "" {
 		return false
 	}
-	for _, form := range profilePathForms(profileDir) {
+	// The spellings worth matching live in osutil: path equivalence is an OS question (macOS
+	// /private, Windows 8.3 short names), not a browser question.
+	for _, form := range osutil.PathForms(profileDir) {
 		if strings.Contains(cmdline, form) {
 			return true
 		}
 	}
 	return false
 }
-
-// profilePathForms returns the distinct spellings of profileDir worth matching: as given, made
-// absolute, with symlinks resolved, and (on Windows) the 8.3-short and long spellings of each.
-// Empty and duplicate forms are dropped so an unresolvable path cannot degrade into matching
-// everything.
-func profilePathForms(profileDir string) []string {
-	var forms []string
-	add := func(p string) {
-		if strings.TrimSpace(p) == "" {
-			return
-		}
-		for _, seen := range forms {
-			if seen == p {
-				return
-			}
-		}
-		forms = append(forms, p)
-	}
-	add(strings.TrimSpace(profileDir))
-	if abs, err := filepath.Abs(profileDir); err == nil {
-		add(abs)
-		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-			add(resolved)
-		}
-	}
-	// Resolution only runs one way -- a path can be resolved, never un-resolved -- so a caller that
-	// has ALREADY resolved before asking would otherwise fail to match a browser launched with the
-	// unresolved spelling. On macOS that difference is the single fixed prefix below, and adding
-	// its counterpart closes the direction EvalSymlinks cannot.
-	//
-	// Generating an extra candidate is safe in a way that omitting one is not, and the asymmetry is
-	// the justification: a spurious form can only ever produce a false "live", which declines to
-	// delete, whereas a missing form produces a false "gone", which deletes a profile a browser is
-	// holding open. When the two mistakes cost that differently, err toward more candidates.
-	for _, f := range append([]string(nil), forms...) {
-		if trimmed := strings.TrimPrefix(f, privateDirPrefix); trimmed != f {
-			add(trimmed)
-		}
-	}
-	// Windows adds a second equivalence class the loop above cannot see: 8.3 short names
-	// (RUNNER~1). Both the short and long spellings of every form are candidates for the same
-	// reason as the /private strip -- a missing form is a false "gone", and a false "gone" deletes
-	// a profile a browser is holding open.
-	for _, f := range append([]string(nil), forms...) {
-		for _, alt := range dosPathForms(f) {
-			add(alt)
-		}
-	}
-	return forms
-}
-
-// privateDirPrefix is the macOS indirection: /var, /tmp and /etc are symlinks into /private, so the
-// same directory has two absolute spellings and which one appears depends on who resolved it.
-const privateDirPrefix = "/private"
 
 // browserExecutableMarkers are the substrings that identify a Chromium-family executable by name.
 // They are matched case-insensitively against the process name only, never the path.
