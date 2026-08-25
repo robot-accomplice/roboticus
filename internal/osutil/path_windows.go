@@ -2,7 +2,11 @@
 
 package osutil
 
-import "golang.org/x/sys/windows"
+import (
+	"path/filepath"
+
+	"golang.org/x/sys/windows"
+)
 
 // longPathForm expands any 8.3 short-name components in p to their long spellings. It is the
 // half of canonicalization EvalSymlinks does not do on Windows.
@@ -31,7 +35,7 @@ func dosPathForms(p string) []string {
 	add(expandPath(p, windows.GetLongPathName))
 	// Every ancestor prefix in turn, with the remainder kept as spelled. The volume root is never
 	// a prefix worth converting, and a conversion that changes nothing dedups to p itself.
-	for i := len(volumeName(p)) + 1; i < len(p); i++ {
+	for i := len(filepath.VolumeName(p)) + 1; i < len(p); i++ {
 		if p[i] != '\\' && p[i] != '/' {
 			continue
 		}

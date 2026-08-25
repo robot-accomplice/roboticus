@@ -99,9 +99,6 @@ func PathForms(p string) []string {
 	return forms
 }
 
-// volumeName is filepath.VolumeName, named here so path_windows.go reads platform-neutrally.
-func volumeName(p string) string { return filepath.VolumeName(p) }
-
 // privateDirPrefix is the macOS indirection: /var, /tmp and /etc are symlinks into /private, so
 // the same directory has two absolute spellings and which one appears depends on who resolved it.
 const privateDirPrefix = "/private"
