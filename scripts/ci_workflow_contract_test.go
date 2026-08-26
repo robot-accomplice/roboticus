@@ -33,7 +33,9 @@ func TestCIWorkflowPromotionControlIsExactShapeAndExactSHA(t *testing.T) {
 		`.headSha == \"${PROMOTION_HEAD_SHA}\"`,
 		"Missing develop CI evidence",
 		"required_jobs=(",
-		"Test (ubuntu-latest)",
+		"Test (ubuntu-latest, db)",
+		"Test (ubuntu-latest, rest-1)",
+		"Test (ubuntu-latest, rest-2)",
 		"Test (macos-latest)",
 		"Test (windows-latest)",
 		"Security (govulncheck)",
@@ -141,12 +143,23 @@ func TestCIWorkflowRunsUnitTestsOnAllSupportedOSFamilies(t *testing.T) {
 	}
 	workflow := string(raw)
 
+	// The ubuntu leg is sharded: internal/db gets a dedicated runner (it alone consumed
+	// 1707-1800s under race+atomic coverage and blew the 30m ceiling on 2026-08-25) and the
+	// remaining packages split round-robin across two more. The pins below are what keep that
+	// structure from quietly collapsing back to one leg -- or losing an OS family.
 	required := []string{
-		"os: [ubuntu-latest, macos-latest, windows-latest]",
-		"if: matrix.os == 'ubuntu-latest'",
+		"os: ubuntu-latest",
+		"os: macos-latest",
+		"os: windows-latest",
+		"shard: db",
+		"shard: rest-1",
+		"shard: rest-2",
+		"if: matrix.os == 'ubuntu-latest' && matrix.shard == 'db'",
+		"if: matrix.os == 'ubuntu-latest' && matrix.shard != 'db'",
 		"if: matrix.os == 'macos-latest'",
 		"if: matrix.os == 'windows-latest'",
 		"run: go test -timeout 20m ./...",
+		"grep -v '^kopos/internal/db'",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {

@@ -28,7 +28,9 @@ set -euo pipefail
 # jobs and release.yml's required-job list.
 REQUIRED_JOBS=(
   "Lint"
-  "Test (ubuntu-latest)"
+  "Test (ubuntu-latest, db)"
+  "Test (ubuntu-latest, rest-1)"
+  "Test (ubuntu-latest, rest-2)"
   "Test (macos-latest)"
   "Test (windows-latest)"
   "Integration (Smoke)"

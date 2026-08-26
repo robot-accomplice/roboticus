@@ -120,7 +120,9 @@ jobs:
           echo "Reusing develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA}."
           required_jobs=(
             "Lint"
-            "Test (ubuntu-latest)"
+            "Test (ubuntu-latest, db)"
+            "Test (ubuntu-latest, rest-1)"
+            "Test (ubuntu-latest, rest-2)"
             "Test (macos-latest)"
             "Test (windows-latest)"
             "Integration (Smoke)"
@@ -308,7 +310,7 @@ jobs:
   # platform compile and behavior drift is caught without requiring CGO/GCC.
   # --------------------------------------------------------------------------
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
@@ -333,7 +335,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+          - os: windows-latest
+          # Ubuntu carries BOTH the race detector and atomic coverage, the most instrumented
+          # leg, and internal/db alone consumed 1707-1800s of the 30m per-package budget there
+          # (87 migrations replayed per fresh store, ~280 fresh stores) until 2026-08-25, when
+          # ordinary runner variance pushed it past the ceiling with no deadlock in the dump.
+          # Package-level sharding cannot split INSIDE one package, so db gets a runner to
+          # itself and the remaining packages split round-robin across two more. The shard
+          # names are load-bearing: promotion-control, ci-genuine-run.sh and the workflow
+          # contract tests pin the exact job names.
+          - os: ubuntu-latest
+            shard: db
+          - os: ubuntu-latest
+            shard: rest-1
+          - os: ubuntu-latest
+            shard: rest-2
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -343,8 +361,8 @@ jobs:
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
-      - name: Run unit tests with race detector and coverage
-        if: matrix.os == 'ubuntu-latest'
+      - name: Run unit tests with race detector and coverage (db shard)
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 'db'
         # -timeout bumped from 300s -> 20m in v1.0.6: race detector adds
         # 2-10x overhead per package, and the test surface grew (agentic
         # retrieval, memory consolidation, executive state, knowledge graph).
@@ -353,7 +371,22 @@ jobs:
         # atomic coverage adds enough overhead to exceed 20m without indicating
         # a deadlock. Keep this budget high enough to surface real assertions,
         # while macOS race-only remains at 20m.
-        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
+        # 2026-08-25: db moved to a dedicated shard after 1800s blew the 30m
+        # ceiling at 95% occupancy the run before. 45m is headroom for the
+        # cold-cache case, not a new budget to grow into.
+        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 45m ./internal/db/...
+
+      - name: Run unit tests with race detector and coverage (rest shard)
+        if: matrix.os == 'ubuntu-latest' && matrix.shard != 'db'
+        # Deterministic round-robin split of every package EXCEPT internal/db
+        # (the dedicated shard above). Sorting first keeps the assignment stable
+        # run-to-run, so a failure always lands in the same shard.
+        run: |
+          set -euo pipefail
+          packages="$(go list ./... | grep -v '^kopos/internal/db' | sort | awk -v s='${{ matrix.shard }}' '{ i++; if ((i % 2 == 1) == (s == "rest-1")) print }')"
+          echo "shard ${{ matrix.shard }}: $(printf '%s\n' "${packages}" | wc -l) packages"
+          # shellcheck disable=SC2086
+          go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ${packages}
 
       - name: Run unit tests with race detector
         if: matrix.os == 'macos-latest'
@@ -372,7 +405,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-report
+          name: coverage-report-${{ matrix.shard }}
           path: coverage.out
           retention-days: 14
 
