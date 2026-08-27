@@ -38,8 +38,10 @@ func (d *Daemon) claimFacts(ctx context.Context, platform, senderID, chatID stri
 			operatorIDs = d.cfg.Security.OperatorSenderIDs
 		}
 	}
+	allowlistConfigured, senderInAllowlist := d.cfg.ChannelAllowlist(platform, senderID, chatID)
 	return routes.ClaimFacts{
-		SenderInAllowlist:    d.isSenderAllowed(platform, senderID, chatID),
+		AllowlistConfigured:  allowlistConfigured,
+		SenderInAllowlist:    senderInAllowlist,
 		TrustedSenderIDs:     trustedIDs,
 		OperatorSenderIDs:    operatorIDs,
 		PreResolvedPrincipal: rbacPreResolvedPrincipal(ctx, d.store, platform, senderID),

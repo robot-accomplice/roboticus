@@ -23,7 +23,7 @@ import (
 //  1. ALLOWLIST BYPASS. core.ResolveChannelClaim grants sec.AllowlistAuthority on
 //     `AllowlistConfigured && SenderInAllowlist`. Hardcoding both means EVERY sender arriving over the
 //     webhook is granted allowlist authority without an allowlist check. The daemon's own path calls
-//     d.isSenderAllowed(platform, senderID, chatID) for exactly this. The webhook is secret-gated
+//     core.Config.ChannelAllowlist(platform, senderID, chatID) for exactly this. The webhook is secret-gated
 //     (ValidateWebhookSecret), so this is not open to the internet -- but every Telegram user who
 //     messages the bot arrives here, and the allowlist is what decides which of them may talk to the
 //     agent at all. A stranger gets Peer where the config says External.

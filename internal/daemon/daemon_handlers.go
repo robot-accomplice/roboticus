@@ -101,12 +101,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	if d.cfg.Security.OperatorSenderIDs != nil {
 		operatorIDs = d.cfg.Security.OperatorSenderIDs
 	}
+	allowlistConfigured, senderInAllowlist := d.cfg.ChannelAllowlist(msg.Platform, msg.SenderID, msg.ChatID)
 	claim := &pipeline.ChannelClaimContext{
 		SenderID:            msg.SenderID,
 		ChatID:              msg.ChatID,
 		Platform:            msg.Platform,
-		SenderInAllowlist:   d.isSenderAllowed(msg.Platform, msg.SenderID, msg.ChatID),
-		AllowlistConfigured: true,
+		SenderInAllowlist:   senderInAllowlist,
+		AllowlistConfigured: allowlistConfigured,
 		TrustedSenderIDs:    trustedIDs,
 		OperatorSenderIDs:   operatorIDs,
 	}
@@ -281,21 +282,6 @@ func newBoundarySecret() ([]byte, error) {
 		return nil, fmt.Errorf("generate boundary secret: %w", err)
 	}
 	return secret, nil
-}
-
-// isSenderAllowed checks whether a channel message sender is trusted.
-// Messages that reach handleInbound have already passed the adapter's allowlist
-// filter (DenyOnEmpty). If the message arrived here, the adapter accepted it.
-// For additional granularity, check the config's security allowlist.
-func (d *Daemon) isSenderAllowed(platform, senderID, chatID string) bool {
-	// If the message reached the daemon, the adapter already accepted it.
-	// The Telegram adapter's DenyOnEmpty + AllowedChatIDs filtering runs
-	// before messages enter the router. Trust that verdict.
-	if d.cfg.Security.Filesystem.DenyOnEmptyAllowlist {
-		return true // adapter wouldn't have delivered it if sender wasn't allowed
-	}
-	// No allowlist configured — treat all senders as allowed (open mode).
-	return true
 }
 
 // loadSubAgents loads enabled sub-agents from the database and registers them.

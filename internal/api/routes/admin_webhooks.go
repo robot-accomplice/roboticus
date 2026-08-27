@@ -34,6 +34,10 @@ type whatsappWebhookVerifier interface {
 // config (allowlist, trusted/operator sender ids) and the store (RBAC bindings). A route has none of
 // that, which is why this one used to invent them.
 type ClaimFacts struct {
+	// AllowlistConfigured and SenderInAllowlist are BOTH halves of the layer-1 grant
+	// condition. Callers used to hardcode AllowlistConfigured:true and take only the
+	// sender half, which made the condition unconditional.
+	AllowlistConfigured  bool
 	SenderInAllowlist    bool
 	TrustedSenderIDs     []string
 	OperatorSenderIDs    []string
@@ -52,8 +56,10 @@ type ClaimFactsFor func(ctx context.Context, platform, senderID, chatID string) 
 //
 //  1. ALLOWLIST BYPASS. core.ResolveChannelClaim grants sec.AllowlistAuthority on
 //     `AllowlistConfigured && SenderInAllowlist`, so every sender reaching this route was granted
-//     allowlist authority with no allowlist check. The daemon's own inbound path calls
-//     d.isSenderAllowed(...) for precisely this decision. The route is secret-gated so it is not open
+//     allowlist authority with no allowlist check. That fix pointed at d.isSenderAllowed as the
+//     correct decision -- and THAT function returned `true` from both of its branches, so the
+//     hardcoded true simply moved. Both halves now come from core.Config.ChannelAllowlist, which
+//     actually tests membership. The route is secret-gated so it is not open
 //     to the internet -- but every Telegram user who messages the bot arrives here, and the allowlist
 //     is what decides which of them may talk to the agent at all.
 //  2. RBAC TOOL POLICY INERT. PreResolvedPrincipal was never set, so ResolveSecurityClaim's RBAC branch
@@ -67,13 +73,13 @@ type ClaimFactsFor func(ctx context.Context, platform, senderID, chatID string) 
 func inboundToPipelineInput(ctx context.Context, msg channel.InboundMessage, facts ClaimFactsFor) pipeline.Input {
 	channel.SanitizeInbound(&msg)
 	claim := &pipeline.ChannelClaimContext{
-		SenderID:            msg.SenderID,
-		ChatID:              msg.ChatID,
-		Platform:            msg.Platform,
-		AllowlistConfigured: true,
+		SenderID: msg.SenderID,
+		ChatID:   msg.ChatID,
+		Platform: msg.Platform,
 	}
 	if facts != nil {
 		f := facts(ctx, msg.Platform, msg.SenderID, msg.ChatID)
+		claim.AllowlistConfigured = f.AllowlistConfigured
 		claim.SenderInAllowlist = f.SenderInAllowlist
 		claim.TrustedSenderIDs = f.TrustedSenderIDs
 		claim.OperatorSenderIDs = f.OperatorSenderIDs

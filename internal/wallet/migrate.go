@@ -66,15 +66,37 @@ func MigratePlaintextWallet(path string) (*MigrateResult, error) {
 		return nil, fmt.Errorf("wallet migration: failed to parse wallet: %w", err)
 	}
 
-	// Re-serialize and encrypt.
-	encrypted, err := w.encrypt(data)
+	// Encrypt the KEY, not the file bytes. This encrypted `data` -- the plaintext wallet
+	// JSON -- while every other writer (generateAndSave, ImportPrivateKey) encrypts
+	// keyBytes and the load path decodes whatever it decrypts as a raw scalar. The
+	// mismatch was silent: the GCM tag verified, the JSON became an ~800-bit scalar at a
+	// DIFFERENT address, and this function had already overwritten the only copy of the
+	// real key. Unrecoverable, unattended, and logged as success.
+	encrypted, err := w.encrypt(keyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("wallet migration: failed to encrypt: %w", err)
 	}
 
-	// Write the encrypted file (same path, replacing the plaintext).
-	if err := os.WriteFile(path, encrypted, 0o600); err != nil {
+	// PROVE the round trip before destroying the plaintext. This overwrites the only
+	// copy of a private key, so "the encrypt call returned no error" is not sufficient
+	// evidence that the key survives -- that is exactly what was true while it did not.
+	verify := &Wallet{cfg: WalletConfig{Path: path, Passphrase: passphrase, ChainID: wf.ChainID}}
+	if err := verify.decrypt(encrypted); err != nil {
+		return nil, fmt.Errorf("wallet migration ABORTED, plaintext left intact: encrypted wallet does not decrypt: %w", err)
+	}
+	if verify.address != w.address {
+		return nil, fmt.Errorf("wallet migration ABORTED, plaintext left intact: round trip yields address %s, want %s", verify.address, w.address)
+	}
+
+	// Write atomically, so a crash mid-write cannot leave a truncated file where the
+	// only copy of the key used to be.
+	tmp := path + ".migrating"
+	if err := os.WriteFile(tmp, encrypted, 0o600); err != nil {
 		return nil, fmt.Errorf("wallet migration: failed to write encrypted wallet: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("wallet migration: failed to replace wallet file: %w", err)
 	}
 
 	log.Info().

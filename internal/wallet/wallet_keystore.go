@@ -79,7 +79,25 @@ func (w *Wallet) generate() error {
 	return w.fromBytes(keyBytes)
 }
 
+// fromBytes builds the wallet from a raw 32-byte secp256k1 scalar.
+//
+// It used to accept ANY byte slice and SetBytes it. That is what turned a writer bug
+// into permanent, silent loss of funds custody: MigratePlaintextWallet encrypted the
+// wallet's JSON file bytes instead of the key, the GCM tag verified on load, and ~100
+// bytes of JSON became an ~800-bit scalar -- a different address, malformed signatures,
+// and no error anywhere. A payload that is not a key must fail LOUDLY, because the only
+// copy of the real key may already have been overwritten by the time anyone looks.
+// secp256k1ScalarBytes is the exact size of a secp256k1 private key.
+const secp256k1ScalarBytes = 32
+
 func (w *Wallet) fromBytes(keyBytes []byte) error {
+	if len(keyBytes) != secp256k1ScalarBytes {
+		return fmt.Errorf("wallet: private key must be %d bytes, got %d (a non-key payload must never become a valid-looking wallet)", secp256k1ScalarBytes, len(keyBytes))
+	}
+	d := new(big.Int).SetBytes(keyBytes)
+	if d.Sign() == 0 || d.Cmp(secp256k1Curve().Params().N) >= 0 {
+		return fmt.Errorf("wallet: private key is not a valid secp256k1 scalar (must be in [1, N-1])")
+	}
 	// A reload or an import replaces an existing key. Clear the outgoing one rather than dropping
 	// the reference and leaving its scalar in memory -- this is the call site ZeroizePrivateKey was
 	// written for, and until now it had none.
@@ -88,7 +106,7 @@ func (w *Wallet) fromBytes(keyBytes []byte) error {
 	}
 	// Construct ECDSA private key on secp256k1 curve.
 	privKey := new(ecdsa.PrivateKey)
-	privKey.D = new(big.Int).SetBytes(keyBytes)                                                 //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
+	privKey.D = d                                                                               //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
 	privKey.PublicKey.Curve = secp256k1Curve()                                                  //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
 	privKey.PublicKey.X, privKey.PublicKey.Y = privKey.PublicKey.Curve.ScalarBaseMult(keyBytes) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
 
