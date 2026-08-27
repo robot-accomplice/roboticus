@@ -57,14 +57,23 @@ Guards for the INSTRUMENT, not the product. They were invoked by nothing for wee
 
 ## Phase `ci`
 
-### `test` — unit tests, race detector + coverage
+### `test-db` — unit tests: internal/db, race detector + coverage
 *mirrors CI*
 
 ```
-go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
+go test -race -coverprofile=coverage.out -covermode=atomic -timeout 45m ./internal/db/...
 ```
 
--race is NOT optional. Running the plain form is what let a data race sit green locally while CI was red.
+-race is NOT optional. Running the plain form is what let a data race sit green locally while CI was red. The 45m ceiling is headroom for a cold build cache, not a budget to grow into.
+
+### `test-rest` — unit tests: everything except internal/db, race detector + coverage
+*mirrors CI*
+
+```
+go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^kopos/internal/db' | sort)
+```
+
+CI computes the package list into $packages (round-robin across two shards); locally one invocation covers the same set.
 
 ### `smoke` — smoke test
 *mirrors CI*
