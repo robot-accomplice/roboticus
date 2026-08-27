@@ -1,5 +1,8 @@
-//go:build darwin
+//go:build darwin && cgo
 
+// The cgo constraint is load-bearing: the disclaim spawn this file tests lives behind import
+// "C", which CGO_ENABLED=0 cross-compiles (the CI Build job) exclude, so without it this test
+// references symbols nothing defines on darwin/amd64-from-linux.
 package voice
 
 import (
