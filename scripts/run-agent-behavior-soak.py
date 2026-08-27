@@ -411,7 +411,12 @@ SOAK_BASELINE_SEED = Path(os.environ.get("SOAK_BASELINE_SEED", "")).expanduser()
 # accurate, specific policy blocks ("absolute paths must be in allowed_paths list"), scored as
 # product failures. A soak that cannot be satisfied by correct behaviour measures the harness.
 SOAK_CODE_ROOT = f"{Path.home()}/code"
-SOAK_PROJECT_ROOT = f"{SOAK_CODE_ROOT}/kopos"
+# Derived from the repository's OWN location, never composed from a project name. The
+# directory was renamed (roboticus -> kopos) and then moved under an org folder, and a
+# composed literal silently stopped naming a real directory each time while still reading
+# plausibly. REPO_ROOT must stay under SOAK_CODE_ROOT for the policy to permit it; the
+# allowlist sweep below fails loudly if a checkout ever sits outside it.
+SOAK_PROJECT_ROOT = str(REPO_ROOT)
 SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
