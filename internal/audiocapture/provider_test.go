@@ -189,12 +189,30 @@ func TestProviderExitsOnCtxDoneWhenConsumerStopsReadingBeforeCancel(t *testing.T
 	// it can only be freed by ctx.Done().
 	cancel()
 
-	select {
-	case _, ok := <-ch:
-		if ok {
-			t.Fatal("received another frame instead of a channel close; the capture goroutine did not exit on ctx.Done()")
+	// Drain any frame that was ALREADY in flight, then require the close.
+	//
+	// The property under test is that ctx.Done() frees the goroutine, not that no further
+	// frame is ever observed. When cancel() lands, the producer's select has BOTH cases
+	// ready at once -- the send that was blocked now has a receiver again, and ctx.Done()
+	// is closed -- and Go chooses uniformly between ready cases. So a single additional
+	// frame is a legal interleaving, and asserting on the FIRST receive made this test fail
+	// on the coin flip rather than on a leak. CI lost that flip on the ubuntu shard.
+	//
+	// The deadline still fails a genuine leak: a goroutine that never exits closes nothing,
+	// and the bound below stops a runaway producer from masking one.
+	const maxInFlight = 16
+	deadline := time.After(streamTestDeadline)
+	for i := 0; ; i++ {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				return // the goroutine exited and closed the channel: the guard works
+			}
+			if i >= maxInFlight {
+				t.Fatal("frames kept arriving after ctx cancel; the capture goroutine is not exiting on ctx.Done()")
+			}
+		case <-deadline:
+			t.Fatal("capture goroutine leaked: frames channel did not close within deadline after ctx cancel with an abandoned consumer")
 		}
-	case <-time.After(streamTestDeadline):
-		t.Fatal("capture goroutine leaked: frames channel did not close within deadline after ctx cancel with an abandoned consumer")
 	}
 }
