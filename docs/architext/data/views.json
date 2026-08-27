@@ -2,7 +2,7 @@
   "views": [
     {
       "id": "system-map",
-      "name": "Roboticus System Map",
+      "name": "Kopos System Map",
       "type": "system-map",
       "summary": "High-level map of operators, first-party surfaces, adapters, runtime services, persistence, external providers, and release validation.",
       "lanes": [
@@ -116,9 +116,9 @@
     },
     {
       "id": "c4-context-kopos",
-      "name": "Roboticus C4 Context",
+      "name": "Kopos C4 Context",
       "type": "c4-context",
-      "summary": "Shows Roboticus as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
+      "summary": "Shows Kopos as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
       "lanes": [
         {
           "id": "people-and-external-clients",
@@ -130,7 +130,7 @@
         },
         {
           "id": "system-boundary",
-          "name": "Roboticus System",
+          "name": "Kopos System",
           "nodeIds": [
             "kopos-system"
           ]
@@ -562,7 +562,7 @@
       "id": "deployment-local",
       "name": "Local Deployment Topology",
       "type": "deployment",
-      "summary": "Shows local process/service deployment and external dependencies for a typical Roboticus install.",
+      "summary": "Shows local process/service deployment and external dependencies for a typical Kopos install.",
       "lanes": [
         {
           "id": "operator-host",

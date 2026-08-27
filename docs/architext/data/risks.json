@@ -172,7 +172,7 @@
       "summary": "Running tests, soaks, or manual drills against the same database as the production agent can corrupt or poison live user state.",
       "mitigations": [
         "Use isolated test homes and testutil.TempStore.",
-        "Never touch production ~/.roboticus during development validation.",
+        "Never touch production ~/.kopos during development validation.",
         "Add release-gate evidence of isolated config root."
       ],
       "relatedNodes": [
@@ -533,9 +533,9 @@
       "category": "operational",
       "severity": "high",
       "status": "mitigating",
-      "summary": "The service manager may start Roboticus with a different environment than the one the operator validated.",
+      "summary": "The service manager may start Kopos with a different environment than the one the operator validated.",
       "mitigations": [
-        "ServiceInstallConfig captures config path, ROBOTICUS_* env, PATH, and HOME.",
+        "ServiceInstallConfig captures config path, KOPOS_* env, PATH, and HOME.",
         "Daemon install/start manual drills.",
         "Clear platform-specific errors."
       ],

@@ -4,7 +4,7 @@
       "id": "operator",
       "type": "actor",
       "name": "Operator",
-      "summary": "Human user who interacts with Roboticus through local and channel surfaces.",
+      "summary": "Human user who interacts with Kopos through local and channel surfaces.",
       "responsibilities": [
         "Provide prompts, credentials, confirmations, media consent, and release decisions."
       ],
@@ -66,7 +66,7 @@
       "responsibilities": [
         "Invoke shared local services directly.",
         "Provide command taxonomy, validation, and operator prompts.",
-        "Avoid Roboticus REST loopback for product behavior."
+        "Avoid Kopos REST loopback for product behavior."
       ],
       "owner": "cmd/",
       "sourcePaths": [
@@ -188,7 +188,7 @@
       "responsibilities": [
         "Render runtime state from topic snapshots/events.",
         "Mutate state through confirmed websocket controls.",
-        "Avoid same-origin Roboticus REST as an internal bus."
+        "Avoid same-origin Kopos REST as an internal bus."
       ],
       "owner": "internal/api/dashboard_spa.html",
       "sourcePaths": [
@@ -246,7 +246,7 @@
       "id": "external-api-client",
       "type": "actor",
       "name": "External API client",
-      "summary": "Explicit integration or automation client using externally addressable Roboticus API routes.",
+      "summary": "Explicit integration or automation client using externally addressable Kopos API routes.",
       "responsibilities": [
         "Call public management, diagnostic, bootstrap, or integration endpoints intentionally."
       ],
@@ -293,14 +293,14 @@
     {
       "id": "kopos-system",
       "type": "software-system",
-      "name": "Roboticus",
+      "name": "Kopos",
       "summary": "Local-first autonomous agent runtime spanning first-party user surfaces, daemon runtime, unified pipeline, local state, media services, scheduler, and model provider integration.",
       "responsibilities": [
         "Provide a coherent local-first agent system boundary.",
         "Expose first-party CLI, TUI, dashboard, and channel integrations through centralized runtime behavior.",
         "Preserve one canonical pipeline for agent turns and authority-sensitive behavior."
       ],
-      "owner": "Roboticus project",
+      "owner": "Kopos project",
       "sourcePaths": [
         "ARCHITECTURE.md",
         "architecture_rules.md",
@@ -461,7 +461,7 @@
         "memory-records"
       ],
       "security": [
-        "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup.",
+        "Service install captures explicit config path, PATH, HOME, and KOPOS_* env to avoid wrong-home startup.",
         "Supervised children (MCP stdio, embedder sidecar, browser) are confined by the Landlock applier on Linux; confinement is fail-open with a logged warning."
       ],
       "observability": [
@@ -1601,12 +1601,12 @@
     {
       "id": "product-knowledge-service",
       "type": "service",
-      "name": "Roboticus product knowledge service",
-      "summary": "Source-backed retrieval service that makes the agent expert on Roboticus setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
+      "name": "Kopos product knowledge service",
+      "summary": "Source-backed retrieval service that makes the agent expert on Kopos setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
       "responsibilities": [
         "Read canonical product docs and source-derived inventories.",
         "Build rebuildable indexes with source provenance.",
-        "Answer Roboticus product questions through the pipeline with citations.",
+        "Answer Kopos product questions through the pipeline with citations.",
         "Surface missing or stale documentation instead of hallucinating behavior.",
         "Serve product knowledge with NO remote dependency: fall back to the embedded pack when no fetched pack is present, and surface (never swallow) a fetched pack that exists but fails to load.",
         "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install."
@@ -1661,7 +1661,7 @@
       "verification": [
         "Product-knowledge manifest validation",
         "Wiki completeness gate",
-        "Roboticus product Q&A drills",
+        "Kopos product Q&A drills",
         "Embedded-pack drift gate (TestEmbeddedPackMatchesManifest)",
         "Release-pinned source currency test",
         "Fresh-offline resolution test"
@@ -2749,7 +2749,7 @@
       "id": "llm-request-sanitizer",
       "type": "module",
       "name": "LLM request sanitizer",
-      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Roboticus boundary.",
+      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Kopos boundary.",
       "responsibilities": [
         "Strip or downgrade orphaned tool calls.",
         "Normalize provider-specific message requirements.",
@@ -2900,7 +2900,7 @@
       "id": "hydrated-test-clone",
       "type": "data-store",
       "name": "Hydrated test clone",
-      "summary": "Reusable non-production clone of the operator's Roboticus environment used for realistic tests without poisoning production state.",
+      "summary": "Reusable non-production clone of the operator's Kopos environment used for realistic tests without poisoning production state.",
       "responsibilities": [
         "Provide production-like configuration/content for tests.",
         "Be reset from a known-good archive when dirty.",
@@ -2913,8 +2913,8 @@
       ],
       "runtime": "Filesystem and SQLite clone",
       "interfaces": [
-        "isolated ROBOTICUS_HOME",
-        "ROBOTICUS_PROFILE"
+        "isolated KOPOS_HOME",
+        "KOPOS_PROFILE"
       ],
       "dependencies": [
         "sqlite-store",
@@ -2950,7 +2950,7 @@
       "id": "os-service-manager",
       "type": "external-service",
       "name": "OS service managers",
-      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Roboticus daemon.",
+      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Kopos daemon.",
       "responsibilities": [
         "Run the daemon as a service.",
         "Hold or release updater sidecars.",
@@ -3939,7 +3939,7 @@
         "Spawn kopos-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
         "Bound each transcription with a deadline the helper itself does not carry, terminating a stalled recognition instead of hanging the caller.",
         "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
-        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id.",
+        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Kopos model id.",
         "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
         "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined.",
         "Provision the helper turnkey: a dedicated macos-latest CI job builds kopos-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships kopos-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/kopos-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH.",
@@ -4066,7 +4066,7 @@
         "Normalize ogg/opus and other channel audio to 16 kHz mono wav before the helper reads it, refusing unsupported containers up front.",
         "Bound each transcription with a deadline the helper does not carry, terminating a stalled recognition rather than hanging the caller.",
         "Refuse a helper result that does not confirm on_device as a classified error, never accepting it as a transcript.",
-        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Roboticus model id."
+        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Kopos model id."
       ],
       "owner": "internal/voice",
       "sourcePaths": [

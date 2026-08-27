@@ -391,7 +391,7 @@
       "criticality": "critical",
       "order": 10,
       "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Roboticus failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
+      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Kopos failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
       "appliesTo": [
         "architecture",
         "bug fixes",
@@ -496,7 +496,7 @@
     {
       "id": "api-is-external-only",
       "title": "API is external integration only",
-      "summary": "Roboticus first-party surfaces must not use Roboticus /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
+      "summary": "Kopos first-party surfaces must not use Kopos /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
       "category": "Architecture",
       "criticality": "critical",
       "order": 50,
@@ -627,7 +627,7 @@
     {
       "id": "no-canned-first-person-fallbacks",
       "title": "Framework speaks as the platform (\"we\"), not the agent (\"I\")",
-      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Roboticus the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
+      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Kopos the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
       "category": "Design",
       "criticality": "high",
       "order": 100,
@@ -710,7 +710,7 @@
       "criticality": "critical",
       "order": 20,
       "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Roboticus release work must not begin from implementation guesses when architecture boundaries are at stake.",
+      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Kopos release work must not begin from implementation guesses when architecture boundaries are at stake.",
       "appliesTo": [
         "feature work",
         "bug fixes",
