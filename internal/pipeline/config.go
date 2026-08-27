@@ -351,7 +351,22 @@ func (c Config) ResolveBudget() int {
 	return defaults[tier]
 }
 
+// ResolveSecurityClaim resolves the session's security claim. EVERY return from the
+// resolution below passes through core.CapUnauthenticatedSenderChannel, so a channel
+// whose sender identity nothing authenticated cannot reach owner authority by ANY path.
+//
+// The wrapper is the point. The first attempt at this cap lived inside
+// core.ResolveChannelClaim, which the RBAC pre-resolved-principal fast path returns
+// before ever reaching -- so the cap was real, tested, documented, and bypassed. There
+// are eight returns in the function below; capping them one at a time is how that
+// happens again.
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
+	return core.CapUnauthenticatedSenderChannel(resolveSecurityClaimUncapped(mode, claim, sec))
+}
+
+// resolveSecurityClaimUncapped is the resolution itself. Call ResolveSecurityClaim, not
+// this: its result has not been capped.
+func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
 	if mode == AuthorityAmbient {
 		// Unauthenticated ambient microphone (see AuthorityAmbient). Pin the least authority
 		// AND a ceiling that can never rise, independent of any claim, so an ambient wake-phrase

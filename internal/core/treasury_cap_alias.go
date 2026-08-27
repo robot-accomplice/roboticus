@@ -1,12 +1,18 @@
 package core
 
-// healAliases runs every post-parse alias resolution and self-heal, in one place.
+// HealAliases runs every post-parse alias resolution and self-heal, in one place.
 //
 // These were called as a loose sequence at two separate sites (the parser and the repair
 // path), so healTreasuryCapAliases was added to one and silently absent from the other --
-// the same site-not-class shape as the defect it was written to fix. A new heal now has one
-// caller to add itself to, and both entry points get it by construction.
-func (c *Config) healAliases() {
+// the same site-not-class shape as the defect it was written to fix.
+//
+// That comment then repeated the mistake it describes. It said "both entry points get it
+// by construction" while there were THREE: the parser, the repair path, and
+// cmdutil.LoadConfig, which is the one `kopos serve` uses. The daemon therefore ran with
+// the treasury cap aliases UNRESOLVED -- the operator's $1/$5 believed, the $500/$2000
+// defaults enforced, on irreversible on-chain authorizations. Exported so every config
+// entry point outside this package can call it; it is idempotent and can only tighten.
+func (c *Config) HealAliases() {
 	if c.Memory.WorkingBudgetPct != 0 {
 		c.Memory.WorkingBudget = c.Memory.WorkingBudgetPct
 	}

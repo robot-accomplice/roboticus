@@ -640,14 +640,6 @@ type ThemesConfig struct {
 	CatalogURL string `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
 }
 
-// DKIMConfig holds DKIM verification settings.
-type DKIMConfig struct {
-	// Enabled turns on DKIM verification for inbound mail.
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// RequireValid rejects mail whose DKIM signature does not verify, instead of only recording the result (with enabled).
-	RequireValid bool `json:"require_valid" toml:"require_valid" mapstructure:"require_valid"`
-}
-
 // CORSConfig holds cross-origin request settings.
 type CORSConfig struct {
 	// AllowedOrigins lists the origins permitted to call the HTTP API from a browser. Empty allows none.

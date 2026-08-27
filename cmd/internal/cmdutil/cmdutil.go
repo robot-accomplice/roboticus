@@ -161,6 +161,12 @@ func LoadConfig() (core.Config, error) {
 		return cfg, fmt.Errorf("failed to parse config: %w", err)
 	}
 	cfg.NormalizePaths()
+	// The daemon loads config HERE, not through core's parser, so it needs the same
+	// post-parse heal. Without it `kopos serve` ran with the treasury cap aliases
+	// unresolved: `kopos config init` writes only the aliases, so an operator who
+	// accepted the generated config believed $1/$5 applied while $500/$2000 was
+	// enforced on irreversible on-chain authorizations.
+	cfg.HealAliases()
 	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
 		return cfg, err
 	}

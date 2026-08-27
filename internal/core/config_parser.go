@@ -191,8 +191,8 @@ func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
 		return result
 	}
 
-	// Resolve aliases and self-heal. ONE call: see healAliases.
-	cfg.healAliases()
+	// Resolve aliases and self-heal. ONE call: see HealAliases.
+	cfg.HealAliases()
 
 	// Validate.
 	validator := p.Validator()
