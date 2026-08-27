@@ -342,6 +342,15 @@ func StripMemoryRecallEnvelope(content string) string {
 	if trimmed == "" || strings.HasPrefix(trimmed, emptyRecallSignal) {
 		return ""
 	}
+	// A LOOKUP MISS carries no recalled values, whatever prefix it arrives with. The id-miss
+	// path now emits the empty signal above, but this form shipped as a user's answer before
+	// it did -- "No memory entry with id 'task_status_...'. Recall by topic instead: call
+	// recall_memory with a query describing what you need." was the reply to "What is 2+2?
+	// One word." (reproduced 2026-08-27). Recognising the narration is this function's whole
+	// job, so it is recognised here too rather than relying on one caller's prefix.
+	if strings.HasPrefix(trimmed, "No memory entry with id ") {
+		return ""
+	}
 	lines := strings.Split(trimmed, "\n")
 	kept := make([]string, 0, len(lines))
 	for _, line := range lines {

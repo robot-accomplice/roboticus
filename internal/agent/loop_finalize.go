@@ -204,6 +204,22 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		if agenttools.DescribesAgentItself(msg.Name) {
 			continue
 		}
+		// FAIL CLOSED ON AN UNCLASSIFIED TOOL. Every filter here excludes self-describing
+		// tools BY NAME, so the enumeration only holds while someone remembers to add each
+		// new tool to it -- and it did not hold: get_tool_list, the sibling of the
+		// classified request_tools, was classified nowhere, fell through to
+		// OperationUnknown, and was therefore invisible to DescribesAgentItself. Its
+		// output was joined into a user's answer.
+		//
+		// This branch OUTRANKS the model's own draft, so "not on the deny list" is the
+		// wrong default for it. Requiring a positive classification means an unclassified
+		// tool contributes nothing and the honest no-answer fallback runs instead, which
+		// is recoverable; shipping the agent's own machinery as the answer is not, because
+		// it is then stored and summarised into the session's topic history as the OUTCOME
+		// of the turn, and every later turn is taught that noise was the answer.
+		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationUnknown {
+			continue
+		}
 		// Memory output keeps its values and loses its narration (see StripMemoryRecallEnvelope).
 		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationMemoryRead {
 			summary = agenttools.StripMemoryRecallEnvelope(summary)

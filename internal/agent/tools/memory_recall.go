@@ -112,7 +112,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 		}
 		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
 		if strings.TrimSpace(args.Query) == "" {
-			return &Result{Output: "No memory entry with id '" + args.MemoryID +
+			return &Result{Output: emptyRecallSignal + " No memory entry with id '" + args.MemoryID +
 				"'. Recall by topic instead: call recall_memory with a query describing what you need.",
 				Source: "builtin"}, nil
 		}
