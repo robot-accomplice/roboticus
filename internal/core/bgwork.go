@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -22,10 +23,21 @@ import (
 //   - Clean shutdown (Drain waits or context cancellation drops)
 //   - No goroutine leaks (every goroutine has a termination path)
 type BackgroundWorker struct {
-	wg     sync.WaitGroup
-	queue  chan backgroundTask
-	ctx    context.Context
-	cancel context.CancelFunc
+	wg    sync.WaitGroup
+	queue chan backgroundTask
+	ctx   context.Context
+	// draining is set at the TOP of Drain, before wg.Wait begins.
+	//
+	// Submit's ctx check is not sufficient on its own: Drain deliberately cancels AFTER
+	// waiting (so in-flight tasks are not aborted), so throughout the entire drain window
+	// the context is still live and Submit would proceed to wg.Add against a running
+	// wg.Wait -- which the runtime panics on ("WaitGroup is reused before previous Wait has
+	// returned"). That panic is thrown inside a bare goroutine, so it is unrecoverable and
+	// takes the process down mid-Stop, skipping MCP.CloseAll, Browser.Stop, store.Close and
+	// RemovePIDFile. The daemon guards its OWN WaitGroup against exactly this with a
+	// stopping flag; bgWorker had no equivalent.
+	draining atomic.Bool
+	cancel   context.CancelFunc
 }
 
 type backgroundTask struct {
@@ -95,6 +107,13 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 		return
 	default:
 	}
+	// A drain in progress has not cancelled the context yet (Drain cancels last, on
+	// purpose), so this is the only thing standing between Submit and an Add-after-Wait
+	// panic. See the field comment.
+	if w.draining.Load() {
+		log.Debug().Str("task", name).Msg("background worker draining, dropping task")
+		return
+	}
 
 	w.wg.Add(1)
 	select {
@@ -158,6 +177,10 @@ func (w *BackgroundWorker) dropQueuedTasks() {
 // started executing yet — the orDone check in the goroutine would see the
 // cancelled context and skip the work.
 func (w *BackgroundWorker) Drain(timeout time.Duration) {
+	// Close ingress BEFORE waiting. Any Submit that has already passed the gate still
+	// completes its Add before this returns, because the caller is inside Submit; the gate
+	// only has to stop submissions that have not started.
+	w.draining.Store(true)
 	done := make(chan struct{})
 	go func() {
 		w.wg.Wait()

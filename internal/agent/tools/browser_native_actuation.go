@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"kopos/internal/browser"
+	"kopos/internal/db"
 )
 
 // --- browser_click (execution-tier) ----------------------------------------------
@@ -218,6 +219,8 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		if refKind == "credential" {
 			bound, hasBinding := tctx.Identity.AuthorizedOrigin(refValue)
 			if !hasBinding {
+				// No binding means no origin we can honestly key a row on; the refusal is
+				// still surfaced to the operator through the tool output.
 				return &Result{Output: fmt.Sprintf("Refusing to fill %s: it is not bound to an origin. Bind it with `kopos keystore set %s.origin https://<host>` so it can only be typed into that site.", refValue, refValue), Source: "builtin", Outcome: OutcomeFailed}, nil
 			}
 			current := ""
@@ -226,15 +229,21 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 			}
 			currentOrigin, originOK := OriginOf(current)
 			if !originOK {
+				recordCredentialFill(ctx, tctx, bound, db.ActuationFailed, "refused: the current page origin could not be determined")
 				return &Result{Output: fmt.Sprintf("Refusing to fill %s: the current page origin could not be determined, so the destination cannot be verified.", refValue), Source: "builtin", Outcome: OutcomeFailed}, nil
 			}
 			if !SameOrigin(bound, current) {
+				recordCredentialFill(ctx, tctx, currentOrigin, db.ActuationFailed,
+					"refused: page origin does not match the credential's authorized origin "+bound)
 				return &Result{Output: fmt.Sprintf("Refusing to fill %s: it is bound to %s but the page is %s. A credential is never typed into an origin it was not authorized for.", refValue, bound, currentOrigin), Source: "builtin", Outcome: OutcomeFailed}, nil
 			}
 			credentialOrigin = currentOrigin
 		}
 		v, ok := tctx.Identity.Resolve(refValue, credentialOrigin)
 		if !ok || v == "" {
+			if credentialOrigin != "" {
+				recordCredentialFill(ctx, tctx, credentialOrigin, db.ActuationFailed, "refused: reference did not resolve")
+			}
 			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
 			return &Result{Output: fmt.Sprintf("%s reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `kopos keystore set %s`.", refKind, refValue, refValue), Source: "builtin"}, nil
 		}
@@ -249,18 +258,21 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		Kind: browser.ActionType, Ref: targetRef, Selector: targetSel, Text: text,
 		ExpectOrigin: credentialOrigin,
 	})
+	// Record the ATTEMPT before any early return. runBrowserAction returns non-nil on BOTH
+	// failure branches, and the in-page REFUSED throw -- the origin gate firing, i.e. a page
+	// trying to receive the operator's password -- arrives as one of them. Recording only
+	// after this point meant the one event most worth having was the one never written.
+	if credentialOrigin != "" {
+		terminal, detail := credentialFillTerminal(res)
+		recordCredentialFill(ctx, tctx, credentialOrigin, terminal, detail)
+	}
 	if early != nil {
 		return early, nil
 	}
 	if usingRef {
 		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
 		// type action could echo the injected script (which contains the value) into Metadata.
-		// Name the DESTINATION, and RECORD it. This was the only actuation whose record said
-		// what was filled but never where it went, in a codebase that added post_click_url so
-		// an autonomous actuation could be root-caused after the fact. The ledger row carries
-		// the destination page and never the value.
 		if credentialOrigin != "" {
-			recordCredentialFill(ctx, tctx, res)
 			return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s at %s.", refKind, refValue, targetDesc, credentialOrigin), Source: "builtin"}, nil
 		}
 		return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s.", refKind, refValue, targetDesc), Source: "builtin"}, nil

@@ -3,35 +3,51 @@ package tools
 import (
 	"context"
 
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/browser"
 	"kopos/internal/db"
 )
 
-// recordCredentialFill writes the ledger row for an operator credential typed into a page.
+// recordCredentialFill writes the ledger row for an attempt to type an operator credential
+// into a page. It records ATTEMPTS, not successes.
 //
-// It is separate from recordActuationOutcome's ledgerKinds table because credential-ness is
-// not a property of browser.ActionType -- an ordinary text fill is not a terminal actuation
-// and adding ActionType to that table would make the ledger a duplicate of tool_calls. Only
-// the credential branch knows this fill disclosed a secret to an origin.
+// It first recorded only the success path, which inverted Rule 13 at the exact surface this
+// release exists to protect: when the origin gate FIRED -- when a page tried to receive the
+// operator's password -- nothing durable was written, so the only credential fill with any
+// recorded state was the one where nothing went wrong.
 //
-// It records the DESTINATION and the browser's own verdict. It never records the value, and
-// it deliberately takes no screenshot receipt: a receipt of a login form is a picture of the
-// secret being entered, and the file-input tool already refuses to upload receipts for
-// exactly that reason.
-func recordCredentialFill(ctx context.Context, tctx *Context, res browser.ActionResult) {
-	if tctx == nil || tctx.Store == nil || tctx.Browser == nil {
+// destinationOrigin is passed in rather than read from Browser.CurrentURL, because that is
+// the cached value the gate itself had to stop trusting: it is only updated by
+// agent-initiated navigation, so a self-redirecting page would make the audit row name the
+// wrong destination. An audit record that can be wrong is worse than none.
+//
+// It records the destination and the verdict, never the value, and takes no screenshot
+// receipt: a receipt of a login form is a picture of the secret being entered.
+func recordCredentialFill(ctx context.Context, tctx *Context, destinationOrigin string, terminal db.ActuationTerminal, detail string) {
+	if tctx == nil || tctx.Store == nil {
 		return
 	}
-	pageKey := tctx.Browser.CurrentURL()
-	if pageKey == "" || tctx.SessionID == "" {
-		return // no page identity means no honest key; record nothing rather than a wrong row
+	if destinationOrigin == "" || tctx.SessionID == "" {
+		return // no honest key; record nothing rather than a wrong row
 	}
-	terminal, detail := db.ActuationSuccess, ""
+	if err := db.RecordActuation(ctx, tctx.Store, tctx.SessionID, destinationOrigin,
+		db.ActuationCredentialFill, terminal, detail); err != nil {
+		// Do NOT discard this. A dropped audit write on the credential path is the
+		// difference between a root-causable disclosure and an unexplainable one.
+		log.Warn().Err(err).Str("origin", destinationOrigin).Msg("could not record the credential-fill actuation")
+	}
+}
+
+// credentialFillTerminal maps a browser verdict onto the ledger's terminal states, keeping
+// "we hold no proof it succeeded" distinct from "it failed".
+func credentialFillTerminal(res browser.ActionResult) (db.ActuationTerminal, string) {
 	switch {
 	case res.Unconfirmed:
-		terminal, detail = db.ActuationUnverified, res.Error
+		return db.ActuationUnverified, res.Error
 	case !res.Success:
-		terminal, detail = db.ActuationFailed, res.Error
+		return db.ActuationFailed, res.Error
+	default:
+		return db.ActuationSuccess, ""
 	}
-	_ = db.RecordActuation(ctx, tctx.Store, tctx.SessionID, pageKey, db.ActuationCredentialFill, terminal, detail)
 }
