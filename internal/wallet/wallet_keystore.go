@@ -47,7 +47,9 @@ func (w *Wallet) generateAndSave() error {
 		return err
 	}
 
-	keyBytes := w.privateKey.D.Bytes() //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
+	// Left-padded to the full scalar width: Bytes() is minimal, so a key with a zero leading
+	// byte would otherwise be stored short and read back as a different-width payload.
+	keyBytes := w.privateKey.D.FillBytes(make([]byte, secp256k1ScalarBytes)) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
 	var data []byte
 
 	if w.cfg.Passphrase != "" {
@@ -91,8 +93,16 @@ func (w *Wallet) generate() error {
 const secp256k1ScalarBytes = 32
 
 func (w *Wallet) fromBytes(keyBytes []byte) error {
-	if len(keyBytes) != secp256k1ScalarBytes {
-		return fmt.Errorf("wallet: private key must be %d bytes, got %d (a non-key payload must never become a valid-looking wallet)", secp256k1ScalarBytes, len(keyBytes))
+	// Bound by the SCALAR SIZE, not by an exact width. big.Int.Bytes() returns the minimal
+	// big-endian form, so a key whose leading byte is zero is stored in fewer than 32 bytes
+	// -- about one wallet in 256. Requiring exactly 32 locked those operators out of a
+	// wallet that had been written correctly (caught by CI's Windows leg, which drew one).
+	//
+	// Longer than a scalar is still refused, which is the property this guard exists for:
+	// the plaintext-migration defect encrypted a ~100-byte JSON payload, and the load path
+	// turned it into a plausible wallet at the wrong address.
+	if len(keyBytes) == 0 || len(keyBytes) > secp256k1ScalarBytes {
+		return fmt.Errorf("wallet: private key must be 1..%d bytes, got %d (a non-key payload must never become a valid-looking wallet)", secp256k1ScalarBytes, len(keyBytes))
 	}
 	d := new(big.Int).SetBytes(keyBytes)
 	if d.Sign() == 0 || d.Cmp(secp256k1Curve().Params().N) >= 0 {

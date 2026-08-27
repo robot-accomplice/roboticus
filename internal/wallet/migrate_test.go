@@ -96,3 +96,36 @@ func TestFromBytesRejectsAnythingThatIsNotA32ByteScalar(t *testing.T) {
 		})
 	}
 }
+
+// A private key whose leading byte is zero serialises to FEWER than 32 bytes, because
+// big.Int.Bytes() returns the minimal big-endian representation. generateAndSave stores
+// exactly that, so roughly one wallet in 256 is persisted as 31 bytes or shorter.
+//
+// The length check added to fromBytes to stop a ~100-byte JSON payload becoming a wallet
+// rejected those keys outright, locking the operator out of a wallet that was written
+// correctly. CI caught it on the Windows leg, which happened to draw such a key.
+//
+// The guard must reject what is NOT a key (a payload longer than a scalar, or a scalar
+// outside [1, N-1]) without rejecting a short-but-valid one.
+func TestShortKeyWithLeadingZeroStillLoads(t *testing.T) {
+	// 31 bytes: exactly what Bytes() yields for a key with a zero top byte.
+	short := make([]byte, 31)
+	short[30] = 0x2a
+
+	w := &Wallet{}
+	if err := w.fromBytes(short); err != nil {
+		t.Fatalf("a 31-byte key (leading zero stripped by big.Int.Bytes) was rejected: %v", err)
+	}
+	if w.address == "" {
+		t.Fatal("no address derived from a valid short key")
+	}
+}
+
+// And the property the guard exists for must still hold: a payload longer than a scalar
+// is not a key, however readable it looks.
+func TestOversizedPayloadIsStillRefused(t *testing.T) {
+	w := &Wallet{}
+	if err := w.fromBytes([]byte(`{"address":"0xabc","private_key_hex":"4c08","chain_id":8453}`)); err == nil {
+		t.Fatal("a JSON payload was accepted as a private key")
+	}
+}
