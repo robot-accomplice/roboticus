@@ -355,6 +355,13 @@ def check_blockers(version=None):
     return 0
 
 
+def same_commit(a, b):
+    """True when two (possibly abbreviated) SHAs name the same commit."""
+    ra = subprocess.run(["git", "rev-parse", f"{a}^{{commit}}"], capture_output=True, text=True)
+    rb = subprocess.run(["git", "rev-parse", f"{b}^{{commit}}"], capture_output=True, text=True)
+    return ra.returncode == 0 and rb.returncode == 0 and ra.stdout.strip() == rb.stdout.strip()
+
+
 def check_release_notes_anchor(version=None):
     """The release notes' gate-status claims must still describe the tree being tagged.
 
@@ -429,6 +436,27 @@ def check_release_notes_anchor(version=None):
         if not resolves(anchor):
             failures.append(f"{path}: gate-anchor {anchor} resolves to no git object")
             continue
+
+        # The PROSE must name the anchor commit, not merely cite some resolvable SHA.
+        # This gate previously checked only that every cited SHA existed and that the
+        # anchor was a clean ancestor -- it never read the sentence that states the
+        # result. So "Measured green at `9fcfc6c1`, the tip of this branch" shipped while
+        # HEAD was 71 commits and 1756 Go files past it, and moving the anchor alone
+        # would have turned the gate green with the false sentence still in place. That
+        # line had already gone stale once before and been rewritten with a promise that
+        # it could not; prose cannot keep that promise, so the two must agree by check.
+        # This file is go:embed'd and served as source-backed fact, so the sentence IS
+        # the answer an operator gets about whether the build was tested.
+        measured = re.search(r"Measured green at\s+`([0-9a-f]{7,40})`", text)
+        if not measured:
+            failures.append(
+                f"{path}: no 'Measured green at `<sha>`' claim found; the gate status must "
+                f"state the commit it was measured at")
+        elif not same_commit(measured.group(1), anchor):
+            failures.append(
+                f"{path}: gate status says measured at `{measured.group(1)}` but the "
+                f"gate-anchor is {anchor}. The prose and the anchor must name the SAME "
+                f"commit; re-run the gates at HEAD and update BOTH.")
         if subprocess.run(["git", "merge-base", "--is-ancestor", anchor, "HEAD"],
                           capture_output=True).returncode != 0:
             failures.append(f"{path}: gate-anchor {anchor} is not an ancestor of HEAD")

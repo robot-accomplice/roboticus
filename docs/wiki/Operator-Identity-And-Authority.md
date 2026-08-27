@@ -34,6 +34,16 @@ treated as the owner without hand-wiring `trusted_sender_ids`. This is the fix
 that lets a recognized operator channel (for example your Telegram chat, which
 would otherwise resolve to peer) drive operator-level tool use.
 
+**Email is the exception, and it is deliberate.** Inbound email is capped below
+operator authority no matter what `operator_sender_ids` says, because an email's
+`From:` header is unauthenticated text chosen by whoever sent the message and
+nothing in Kopos verifies it: DKIM verification is not implemented. Claiming an
+email address will not give email operator-level tool use, and that is the point:
+otherwise anyone who knows your address could type it into a `From:` header and
+act as you. Use a channel with an authenticated account identity for
+operator-level work, and restrict who may mail the agent at all with
+`channels.email.allowed_senders`.
+
 Claim your channel from the host:
 
 ```bash
