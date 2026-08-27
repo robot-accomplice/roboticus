@@ -175,6 +175,23 @@ func (h *X402Handler) ParsePaymentRequirements(body []byte) (*PaymentRequirement
 	if reqs.Amount <= 0 {
 		return nil, fmt.Errorf("x402: invalid amount: %f", reqs.Amount)
 	}
+	// NEVER SIGN VALUE THE LEDGER CANNOT ACCOUNT FOR.
+	//
+	// The gate quantizes to CENTS (MoneyFromDollars rounds dollars*100) while the signature
+	// carries USDC's SIX decimals (amount*1e6). Below half a cent the two disagree
+	// completely: $0.004 accounted as 0, signed as 4000 base units of real, irreversible
+	// on-chain value. At zero the per-payment cap passes, the hourly and daily totals add
+	// nothing and never move off zero however many payments occur, the reserve check is
+	// handed balance.Sub(0), and RecordPayment writes $0.00 into the trail that exists to
+	// make money movement auditable. That is unbounded autonomous spend reporting as free.
+	//
+	// Refused at parse, before any policy check or signature, because every downstream
+	// guard is denominated in the units that lose the value.
+	if accountable, err := MoneyFromDollars(reqs.Amount); err != nil || accountable.Cents() == 0 {
+		return nil, fmt.Errorf("x402: amount %v is below the one-cent accounting resolution; "+
+			"it would be signed for %v token base units while every treasury cap and the spend "+
+			"ledger recorded zero", reqs.Amount, math.Round(reqs.Amount*1e6))
+	}
 	if reqs.Recipient == "" {
 		return nil, fmt.Errorf("x402: missing recipient")
 	}

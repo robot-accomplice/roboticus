@@ -31,15 +31,15 @@ func TestKeystoreIdentityResolver_NamespaceGate(t *testing.T) {
 	if r == nil {
 		t.Fatal("resolver must be non-nil for an unlocked keystore")
 	}
-	if v, ok := r.Resolve("identity.email"); !ok || v != "test.user@example.com" {
+	if v, ok := r.Resolve("identity.email", ""); !ok || v != "test.user@example.com" {
 		t.Fatalf("identity.email must resolve to the stored value; got %q ok=%v", v, ok)
 	}
 	for _, ref := range []string{"wallet_passphrase", "deepseek_api_key", "wallet.key", "deepseek", "", "identityx"} {
-		if v, ok := r.Resolve(ref); ok || v != "" {
+		if v, ok := r.Resolve(ref, ""); ok || v != "" {
 			t.Fatalf("resolver must refuse non-identity ref %q; leaked %q ok=%v", ref, v, ok)
 		}
 	}
-	if _, ok := r.Resolve("identity.nonexistent"); ok {
+	if _, ok := r.Resolve("identity.nonexistent", ""); ok {
 		t.Fatal("unknown identity ref must return ok=false, not a stale/empty leak")
 	}
 }
@@ -50,14 +50,26 @@ func TestKeystoreIdentityResolver_NamespaceGate(t *testing.T) {
 func TestKeystoreIdentityResolver_CredentialNamespace(t *testing.T) {
 	ks := newTestKeystore(t)
 	_ = ks.Set("credential.portal_password_api_key", "p@ss1")
+	// A credential resolves ONLY to the origin it is bound to; without this entry it does
+	// not resolve at all, which is the point of the binding.
+	_ = ks.Set("credential.portal_password.origin", "https://portal.example")
 	_ = ks.Set("wallet_passphrase", "SUPER-SECRET-WALLET")
 
 	r := newKeystoreIdentityResolver(ks)
-	if v, ok := r.Resolve("credential.portal_password"); !ok || v != "p@ss1" {
-		t.Fatalf("credential.portal_password must resolve to the stored value; got %q ok=%v", v, ok)
+	if v, ok := r.Resolve("credential.portal_password", "https://portal.example/login"); !ok || v != "p@ss1" {
+		t.Fatalf("credential.portal_password must resolve to the stored value on its bound origin; got %q ok=%v", v, ok)
+	}
+	// The whole point: the same reference on a foreign origin yields nothing.
+	if v, ok := r.Resolve("credential.portal_password", "https://evil.example/login"); ok || v != "" {
+		t.Fatalf("credential resolved on a foreign origin; leaked %q ok=%v", v, ok)
+	}
+	// And an unbound credential does not resolve anywhere.
+	_ = ks.Set("credential.unbound_api_key", "nope")
+	if v, ok := r.Resolve("credential.unbound", "https://portal.example/login"); ok || v != "" {
+		t.Fatalf("unbound credential resolved; leaked %q ok=%v", v, ok)
 	}
 	for _, ref := range []string{"wallet_passphrase", "credential", "credentialx", ""} {
-		if v, ok := r.Resolve(ref); ok || v != "" {
+		if v, ok := r.Resolve(ref, "https://portal.example/login"); ok || v != "" {
 			t.Fatalf("resolver must refuse non-namespaced ref %q; leaked %q ok=%v", ref, v, ok)
 		}
 	}

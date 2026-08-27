@@ -9,7 +9,10 @@ import (
 // piiIdentity is a resolver holding one operator identity, as the keystore would.
 type piiIdentity struct{ vals map[string]string }
 
-func (p *piiIdentity) Resolve(ref string) (string, bool) { v, ok := p.vals[ref]; return v, ok }
+func (p *piiIdentity) Resolve(ref string, destinationOrigin string) (string, bool) {
+	v, ok := p.vals[ref]
+	return v, ok
+}
 func (p *piiIdentity) AuthorizedOrigin(ref string) (string, bool) {
 	if !IsCredentialRef(ref) {
 		return "", false

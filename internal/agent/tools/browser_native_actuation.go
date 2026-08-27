@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	neturl "net/url"
 	"path/filepath"
 	"strings"
 
@@ -225,17 +224,16 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 			if tctx.Browser != nil {
 				current = tctx.Browser.CurrentURL()
 			}
-			currentOrigin, originOK := originOf(current)
+			currentOrigin, originOK := OriginOf(current)
 			if !originOK {
 				return &Result{Output: fmt.Sprintf("Refusing to fill %s: the current page origin could not be determined, so the destination cannot be verified.", refValue), Source: "builtin", Outcome: OutcomeFailed}, nil
 			}
-			boundOrigin, boundOK := originOf(bound)
-			if !boundOK || !strings.EqualFold(boundOrigin, currentOrigin) {
+			if !SameOrigin(bound, current) {
 				return &Result{Output: fmt.Sprintf("Refusing to fill %s: it is bound to %s but the page is %s. A credential is never typed into an origin it was not authorized for.", refValue, bound, currentOrigin), Source: "builtin", Outcome: OutcomeFailed}, nil
 			}
 			credentialOrigin = currentOrigin
 		}
-		v, ok := tctx.Identity.Resolve(refValue)
+		v, ok := tctx.Identity.Resolve(refValue, credentialOrigin)
 		if !ok || v == "" {
 			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
 			return &Result{Output: fmt.Sprintf("%s reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `kopos keystore set %s`.", refKind, refValue, refValue), Source: "builtin"}, nil
@@ -361,19 +359,4 @@ func (t *BrowserEvaluateTool) Execute(ctx context.Context, params string, tctx *
 	}
 	out, meta, _ := scrubBrowserData(res.Data)
 	return &Result{Output: out, Metadata: meta, Source: "builtin"}, nil
-}
-
-// originOf reduces a URL to its comparable origin: scheme://host[:port], lowercased. A
-// value that does not parse, or carries no scheme or host, reports ok=false so callers
-// fail closed rather than comparing empty strings.
-func originOf(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-	u, err := neturl.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", false
-	}
-	return strings.ToLower(u.Scheme + "://" + u.Host), true
 }

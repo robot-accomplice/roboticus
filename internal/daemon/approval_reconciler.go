@@ -187,7 +187,20 @@ func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository,
 		// Dead-letter the stranded turn (AD-15): record why it failed so a permanently-claimed row is
 		// VISIBLE and operator-recoverable (ReopenForResume) instead of silently lost. The claim itself
 		// stays (at-most-once); only an explicit operator reopen re-runs it.
-		if rerr := repo.RecordResumeError(ctx, row.ID, err.Error()); rerr != nil {
+		// The dead-letter write MUST NOT use ctx. This runs on the daemon runtime context, so
+		// the commonest reason a resume fails is that context being cancelled at shutdown --
+		// and ExecContext returns ctx.Err() before it touches the driver, so the write that
+		// makes the strand recoverable failed exactly when it was needed. The row was left
+		// with resumed_at SET and resume_error NULL, which is unreachable from BOTH halves of
+		// the recovery path: ListStrandedResumes and ReopenForResume each filter on
+		// `resume_error IS NOT NULL`, and ListApprovedUnresumed skips it because it is
+		// claimed. An operator-approved high-risk action was lost with no reply, no error,
+		// and no recovery short of hand-editing SQLite -- the precise scenario
+		// RecordResumeError's own comment says it exists to prevent (AD-15).
+		deadLetterCtx, cancelDeadLetter := context.WithTimeout(context.WithoutCancel(ctx), deadLetterWriteTimeout)
+		rerr := repo.RecordResumeError(deadLetterCtx, row.ID, err.Error())
+		cancelDeadLetter()
+		if rerr != nil {
 			log.Warn().Err(rerr).Str("approval", row.ID).Msg("approval reconciler: failed to dead-letter the stranded resume")
 		}
 		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; dead-lettered, NOT retrying (at-most-once, avoids double-executing an approved tool)")
@@ -228,3 +241,8 @@ func sessionScope(ctx context.Context, store *db.Store, sessionID string) (platf
 	}
 	return parts[0], parts[1]
 }
+
+// deadLetterWriteTimeout bounds the dead-letter write that runs AFTER the daemon's runtime
+// context is cancelled. It is deliberately short: shutdown is already in progress, and a
+// hung write here would hold the drain open. It only has to outlive one UPDATE by primary key.
+const deadLetterWriteTimeout = 5 * time.Second

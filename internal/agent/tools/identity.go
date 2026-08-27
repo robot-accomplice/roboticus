@@ -1,6 +1,9 @@
 package tools
 
-import "strings"
+import (
+	neturl "net/url"
+	"strings"
+)
 
 // IdentityResolver is a resolve-only view over the operator's keystore for the two closed reference
 // namespaces the browser tools inject AT ACTUATION: "identity." (the operator's own PII) and
@@ -15,9 +18,17 @@ import "strings"
 // emits a reference from a closed namespace, never a filesystem path or raw bytes.
 type IdentityResolver interface {
 	// Resolve maps an identity ("identity.email") or credential ("credential.portal_password")
-	// reference to its live value. ok is false for an unknown/empty reference or one outside the
-	// allowed namespaces; callers MUST fail loud on !ok and never type an empty string into a form.
-	Resolve(ref string) (value string, ok bool)
+	// reference to its live value, for delivery to destinationOrigin ("https://host[:port]").
+	// ok is false for an unknown/empty reference, one outside the allowed namespaces, or a
+	// CREDENTIAL whose authorized origin is not destinationOrigin. Callers MUST fail loud on
+	// !ok and never type an empty string into a form.
+	//
+	// destinationOrigin is a REQUIRED argument rather than a check the caller performs,
+	// because browser_type resolved credentials for years with no idea where they were
+	// going. Making the destination unstatable-but-required means the next consumer cannot
+	// repeat that omission: there is no way to get the value without naming the target.
+	// Identity references ignore it -- that is the operator's own PII, not a login secret.
+	Resolve(ref string, destinationOrigin string) (value string, ok bool)
 	// MatchesIdentity reports whether literal is EXACTLY one of the operator's stored IDENTITY values,
 	// returning the reference NAME it matched ("identity.full_name") and never the value.
 	//
@@ -63,4 +74,35 @@ func IsIdentityRef(s string) bool {
 func IsCredentialRef(s string) bool {
 	s = strings.TrimSpace(s)
 	return strings.HasPrefix(s, CredentialRefPrefix) && len(s) > len(CredentialRefPrefix)
+}
+
+// SameOrigin reports whether two URLs share scheme+host[:port], case-insensitively. It is
+// exported so the resolver that ENFORCES the credential origin gate and the tool that
+// explains a refusal use one definition; two copies would eventually disagree, and the
+// disagreement would be a security boundary moving without anyone deciding to move it.
+// Either side failing to parse is NOT a match: an unreadable origin fails closed.
+func SameOrigin(a, b string) bool {
+	oa, ok := OriginOf(a)
+	if !ok {
+		return false
+	}
+	ob, ok := OriginOf(b)
+	if !ok {
+		return false
+	}
+	return oa == ob
+}
+
+// OriginOf reduces a URL to scheme://host[:port], lowercased. ok is false when the value
+// is empty, unparseable, or carries no scheme or host.
+func OriginOf(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host), true
 }

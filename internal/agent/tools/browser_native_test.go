@@ -197,7 +197,7 @@ func (f fakeIdentityResolver) AuthorizedOrigin(ref string) (string, bool) {
 	return v, ok && v != ""
 }
 
-func (f fakeIdentityResolver) Resolve(ref string) (string, bool) {
+func (f fakeIdentityResolver) Resolve(ref string, destinationOrigin string) (string, bool) {
 	if !IsIdentityRef(ref) && !IsCredentialRef(ref) {
 		return "", false
 	}

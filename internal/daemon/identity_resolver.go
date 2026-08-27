@@ -37,11 +37,20 @@ func newKeystoreIdentityResolver(ks *core.Keystore) agenttools.IdentityResolver 
 	return keystoreIdentityResolver{ks: ks}
 }
 
-func (r keystoreIdentityResolver) Resolve(ref string) (string, bool) {
+func (r keystoreIdentityResolver) Resolve(ref string, destinationOrigin string) (string, bool) {
 	ref = strings.TrimSpace(ref)
 	// Namespace gate, before any keystore access: only the two closed reference namespaces resolve.
 	if !agenttools.IsIdentityRef(ref) && !agenttools.IsCredentialRef(ref) {
 		return "", false
+	}
+	// ORIGIN GATE for credentials, enforced HERE rather than by the caller. A login secret
+	// typed into the wrong origin is compromised the moment it lands, so the value is not
+	// produced at all unless the destination matches the binding. No binding => no resolve.
+	if agenttools.IsCredentialRef(ref) {
+		bound, ok := r.AuthorizedOrigin(ref)
+		if !ok || !agenttools.SameOrigin(bound, destinationOrigin) {
+			return "", false
+		}
 	}
 	// identity.email was stored under identity.email_api_key (keystoreSetName canonicalization);
 	// try the raw name first (future writes may fix that), then the _api_key form.
@@ -116,7 +125,7 @@ func (r keystoreIdentityResolver) MatchesIdentity(literal string) (string, bool)
 		return "", false
 	}
 	for _, ref := range refFieldCatalog(r.ks, agenttools.IdentityRefPrefix) {
-		v, ok := r.Resolve(ref)
+		v, ok := r.Resolve(ref, "")
 		if !ok || strings.TrimSpace(v) == "" {
 			continue
 		}
