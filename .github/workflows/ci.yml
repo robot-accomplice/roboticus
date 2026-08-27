@@ -541,7 +541,11 @@ jobs:
   # --------------------------------------------------------------------------
   build:
     name: Build
-    needs: [tree-reuse-gate, test, test-integration, fuzz, soak-fuzz, architecture]
+    # Build COMPILES; it asserts nothing about test outcomes, so waiting for the test matrix
+    # only delayed it by the length of the longest leg. It remains a required gate through
+    # promotion-control's required_jobs, which lists it by name -- moving it earlier changes
+    # when it runs, not whether it must pass.
+    needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
       needs.tree-reuse-gate.outputs.reuse != 'true'
@@ -618,7 +622,17 @@ jobs:
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
+      # go install compiles govulncheck from source on every run (~30s of a ~40s job). The
+      # binary depends only on the pinned version and the runner OS, so cache it.
+      - name: Cache govulncheck binary
+        id: govulncheck-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/govulncheck
+          key: govulncheck-${{ runner.os }}-${{ env.GOVULNCHECK_VERSION }}
+
       - name: Install govulncheck
+        if: steps.govulncheck-cache.outputs.cache-hit != 'true'
         run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
 
       - name: Run govulncheck
