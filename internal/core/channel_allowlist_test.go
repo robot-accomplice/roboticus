@@ -59,3 +59,42 @@ func TestUnlistedSenderGetsNoAllowlistGrant(t *testing.T) {
 		t.Fatalf("unlisted sender resolved to %v, at or above the allowlist grant %v", claim.Authority, sec.AllowlistAuthority)
 	}
 }
+
+// The email adapter stamps SenderID from the RAW `From:` header, which in real mail is
+// usually a display-name form: `Alice <alice@example.com>`. An operator writes the bare
+// address in channels.email.allowed_senders, so a plain string compare never matches and
+// the allowlist silently grants nothing on the one channel where it is the only control.
+//
+// It fails CLOSED, so it is not an escalation -- it is an allowlist that does not work.
+// internal/mail normalises with net/mail.ParseAddress for exactly this reason.
+func TestEmailAllowlistMatchesDisplayNameForms(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Channels.Email = &EmailConfig{AllowedSenders: []string{"alice@example.com"}}
+
+	for _, from := range []string{
+		"alice@example.com",
+		"Alice <alice@example.com>",
+		"\"Alice Example\" <Alice@Example.com>",
+		"  alice@example.com  ",
+	} {
+		t.Run(from, func(t *testing.T) {
+			configured, allowed := cfg.ChannelAllowlist("email", from, from)
+			if !configured {
+				t.Fatal("allowlist should read as configured")
+			}
+			if !allowed {
+				t.Fatalf("From %q did not match the allowlisted address; the allowlist is inert for ordinary mail", from)
+			}
+		})
+	}
+}
+
+// And a genuinely different address must still be refused after normalisation, or the
+// normalisation would have turned a fail-closed bug into a fail-open one.
+func TestEmailAllowlistStillRefusesOtherAddresses(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Channels.Email = &EmailConfig{AllowedSenders: []string{"alice@example.com"}}
+	if _, allowed := cfg.ChannelAllowlist("email", "Alice <attacker@evil.example>", "Alice <attacker@evil.example>"); allowed {
+		t.Fatal("a display name matching an allowlisted user must not admit a different address")
+	}
+}

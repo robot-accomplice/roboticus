@@ -1,6 +1,7 @@
 package core
 
 import (
+	netmail "net/mail"
 	"strconv"
 	"strings"
 )
@@ -56,7 +57,11 @@ func (c *Config) ChannelAllowlist(platform, senderID, chatID string) (configured
 		if c.Channels.Email == nil || len(c.Channels.Email.AllowedSenders) == 0 {
 			return false, false
 		}
-		return true, matchesString(c.Channels.Email.AllowedSenders, senderID, chatID)
+		// The email adapter stamps SenderID from the RAW From: header, which in ordinary
+		// mail is a display-name form ("Alice <alice@example.com>"). An operator writes
+		// the bare address, so comparing the raw strings makes the allowlist inert on the
+		// one channel where it is the only control. Compare parsed addresses.
+		return true, matchesEmail(c.Channels.Email.AllowedSenders, senderID, chatID)
 	default:
 		// A channel with no allowlist surface cannot produce an allowlist grant. Saying
 		// so is the point: the previous code answered "allowed" for platforms it had
@@ -97,4 +102,37 @@ func matchesInt64(list []int64, candidates ...string) bool {
 		}
 	}
 	return false
+}
+
+// matchesEmail compares addresses after parsing off any display name, so
+// "Alice <alice@example.com>" and "alice@example.com" are the same sender. It mirrors
+// internal/mail.normalizedEmailAddress; core cannot import internal/mail, and net/mail
+// is stdlib, so the parse is shared by construction rather than by copied logic.
+func matchesEmail(list []string, candidates ...string) bool {
+	for _, entry := range list {
+		e := normalizeEmailAddress(entry)
+		if e == "" {
+			continue
+		}
+		for _, candidate := range candidates {
+			if e == normalizeEmailAddress(candidate) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// normalizeEmailAddress reduces an address to its comparable form: the bare address,
+// lowercased. A value that does not parse falls back to the trimmed lowercase string so
+// a malformed header can still be matched exactly rather than silently becoming empty.
+func normalizeEmailAddress(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	if addr, err := netmail.ParseAddress(trimmed); err == nil {
+		return strings.ToLower(strings.TrimSpace(addr.Address))
+	}
+	return strings.ToLower(trimmed)
 }

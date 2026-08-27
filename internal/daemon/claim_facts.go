@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"kopos/internal/api/routes"
+	"kopos/internal/db"
 )
 
 // claimFacts answers the authority facts for one sender: allowlist membership, the trusted/operator
@@ -39,6 +40,23 @@ func (d *Daemon) claimFacts(ctx context.Context, platform, senderID, chatID stri
 		}
 	}
 	allowlistConfigured, senderInAllowlist := d.cfg.ChannelAllowlist(platform, senderID, chatID)
+	// Live in-chat admission counts as allowlist membership. The adapters already treat an
+	// operator's /admit as equivalent to a config entry (internal/channel/chat_admission.go
+	// orders "explicit allowlist entry, then live admission, then deny-on-empty"), so a
+	// config-only answer here would resolve a deliberately admitted sender to External and
+	// silently make /admit grant delivery without recognition.
+	if !senderInAllowlist && d.store != nil {
+		repo := db.NewRBACRepository(d.store)
+		for _, scope := range []string{chatID, senderID} {
+			if scope == "" {
+				continue
+			}
+			if ok, err := repo.IsChatAdmitted(ctx, platform, scope); err == nil && ok {
+				allowlistConfigured, senderInAllowlist = true, true
+				break
+			}
+		}
+	}
 	return routes.ClaimFacts{
 		AllowlistConfigured:  allowlistConfigured,
 		SenderInAllowlist:    senderInAllowlist,

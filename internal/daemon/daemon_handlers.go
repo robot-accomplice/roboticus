@@ -93,29 +93,20 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	//   - operator_sender_ids -> top human authority (the operator's own channel,
 	//     captured at onboarding) so the operator is recognized as the owner
 	//     without manual trusted_sender_ids wiring.
-	var trustedIDs []string
-	if d.cfg.Security.TrustedSenderIDs != nil {
-		trustedIDs = d.cfg.Security.TrustedSenderIDs
-	}
-	var operatorIDs []string
-	if d.cfg.Security.OperatorSenderIDs != nil {
-		operatorIDs = d.cfg.Security.OperatorSenderIDs
-	}
-	allowlistConfigured, senderInAllowlist := d.cfg.ChannelAllowlist(msg.Platform, msg.SenderID, msg.ChatID)
+	// One answer to "who is this sender", from claimFacts -- the same call the webhook
+	// routes and the approval reconciler make. This path used to build the claim inline,
+	// which is how it and the webhook path drifted into disagreeing in the first place.
+	facts := d.claimFacts(ctx, msg.Platform, msg.SenderID, msg.ChatID)
 	claim := &pipeline.ChannelClaimContext{
-		SenderID:            msg.SenderID,
-		ChatID:              msg.ChatID,
-		Platform:            msg.Platform,
-		SenderInAllowlist:   senderInAllowlist,
-		AllowlistConfigured: allowlistConfigured,
-		TrustedSenderIDs:    trustedIDs,
-		OperatorSenderIDs:   operatorIDs,
+		SenderID:             msg.SenderID,
+		ChatID:               msg.ChatID,
+		Platform:             msg.Platform,
+		SenderInAllowlist:    facts.SenderInAllowlist,
+		AllowlistConfigured:  facts.AllowlistConfigured,
+		TrustedSenderIDs:     facts.TrustedSenderIDs,
+		OperatorSenderIDs:    facts.OperatorSenderIDs,
+		PreResolvedPrincipal: facts.PreResolvedPrincipal,
 	}
-	// RBAC Phase 2: a managed identity binding pre-resolves the principal (role +
-	// authority) from its binding (fail-safe; nil = the config-based path above). The
-	// full principal is carried so the claim populates PrincipalResolution and the
-	// per-role tool policy enforces.
-	claim.PreResolvedPrincipal = rbacPreResolvedPrincipal(ctx, d.store, msg.Platform, msg.SenderID)
 
 	// Passively record this sender's @handle -> id so an operator can later onboard by
 	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary
