@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,12 +84,20 @@ type observerEvent struct {
 	started time.Time
 }
 
+// recordingObserver is written by the goroutine under test and read by the test, so every
+// accessor is guarded. It was unguarded while every reader happened to run after the
+// goroutine had finished; a test that needs to OBSERVE progress while the turn is still
+// running -- which is the only honest way to synchronise on "the wait has begun" -- makes
+// that a real data race rather than a latent one.
 type recordingObserver struct {
+	mu      sync.Mutex
 	events  []observerEvent
 	summary map[string]any
 }
 
 func (r *recordingObserver) RecordEvent(eventType, status, summary, detail string, details map[string]any) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.events = append(r.events, observerEvent{
 		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
 	})
@@ -96,6 +105,8 @@ func (r *recordingObserver) RecordEvent(eventType, status, summary, detail strin
 }
 
 func (r *recordingObserver) RecordTimedEvent(eventType, status, summary, detail string, started time.Time, _ string, details map[string]any) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.events = append(r.events, observerEvent{
 		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
 		timed: true, started: started,
@@ -103,7 +114,26 @@ func (r *recordingObserver) RecordTimedEvent(eventType, status, summary, detail 
 	return ""
 }
 
+// snapshot returns a copy of the events recorded so far, safe to read while the turn runs.
+func (r *recordingObserver) snapshot() []observerEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]observerEvent(nil), r.events...)
+}
+
+// sawEvent reports whether an event of this type has been recorded yet.
+func (r *recordingObserver) sawEvent(eventType string) bool {
+	for _, ev := range r.snapshot() {
+		if ev.eventType == eventType {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *recordingObserver) SetSummaryField(key string, value any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.summary == nil {
 		r.summary = make(map[string]any)
 	}
@@ -111,6 +141,8 @@ func (r *recordingObserver) SetSummaryField(key string, value any) {
 }
 
 func (r *recordingObserver) IncrementSummaryCounter(key string, delta int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.summary == nil {
 		r.summary = make(map[string]any)
 	}

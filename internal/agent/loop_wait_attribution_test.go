@@ -94,8 +94,17 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 			// Stand in for the human, but wait on the OBSERVABLE state rather than a fixed
 			// duration: the turn must actually be blocked on the decision before we make it,
 			// or the recorded span would be zero-length and prove nothing.
+			//
+			// Wait for the AWAITING-APPROVAL EVENT, not merely for the approval to be
+			// pending. awaitApprovalDecision registers the approval FIRST, records this
+			// event, and only then stamps waitStarted. Synchronising on the pending status
+			// therefore released this goroutine before the span had opened, so decidedAt
+			// could be taken first and the assertion below failed by microseconds -- a race
+			// in the test, not record-time stamping in the product. CI caught it on Linux
+			// under -race, where the scheduling gap is wide enough to lose.
 			require.Eventually(t, func() bool {
-				return approvals.Status(approvalID) == policy.ApprovalPending
+				return approvals.Status(approvalID) == policy.ApprovalPending &&
+					obs.sawEvent("tool_call_awaiting_approval")
 			}, 10*time.Second, 20*time.Millisecond, "the turn never reached the approval wait")
 
 			decidedAt := time.Now()
@@ -133,7 +142,7 @@ func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t 
 // findObserverEvent returns the single recorded event of the given type, failing if it is absent.
 func findObserverEvent(t *testing.T, obs *recordingObserver, eventType string) observerEvent {
 	t.Helper()
-	for _, ev := range obs.events {
+	for _, ev := range obs.snapshot() {
 		if ev.eventType == eventType {
 			return ev
 		}
@@ -144,7 +153,7 @@ func findObserverEvent(t *testing.T, obs *recordingObserver, eventType string) o
 
 func observerEventTypes(obs *recordingObserver) []string {
 	var out []string
-	for _, ev := range obs.events {
+	for _, ev := range obs.snapshot() {
 		out = append(out, ev.eventType)
 	}
 	return out
