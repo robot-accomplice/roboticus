@@ -35,11 +35,14 @@ ci-plus: ci-test parity-audit
 gates:
     uv run python scripts/release_gates.py --list
 
-gate id:
-    uv run python scripts/release_gates.py --only {{id}}
+# The optional version is what makes the five tag-phase gates runnable here. Without it
+# they SKIP, and the runner used to exit 0 on a skip -- so `just gate-phase tag` reported
+# success for gates it had never run. The runner now exits 2 (INCOMPLETE) on a skip.
+gate id version="":
+    uv run python scripts/release_gates.py --only {{id}} {{ if version == "" { "" } else { "--version " + version } }}
 
-gate-phase phase:
-    uv run python scripts/release_gates.py --phase {{phase}}
+gate-phase phase version="":
+    uv run python scripts/release_gates.py --phase {{phase}} {{ if version == "" { "" } else { "--version " + version } }}
 
 gate-parity:
     uv run python scripts/release_gates.py --parity

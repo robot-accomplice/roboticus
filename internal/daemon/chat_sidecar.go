@@ -65,6 +65,11 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 // (the new process must not race the loopback port the old one held). The goroutine joins
 // the daemon WaitGroup so shutdown reaps it.
 func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	// wg.Add after Stop() has begun wg.Wait() panics. Stop sets stopping first, so
+	// this load is the same shutdown gate daemon_agency.go and sidecar_quiesce.go use.
+	if d.stopping.Load() {
+		return
+	}
 	sidecarCtx, cancel := context.WithCancel(parentCtx)
 	done := make(chan struct{})
 	d.chatSidecarMu.Lock()

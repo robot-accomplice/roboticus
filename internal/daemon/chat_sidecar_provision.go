@@ -77,6 +77,11 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 	if deployed, present := llm.DeployedGPUBackend(d.cfg); present && deployed == backend {
 		return // the host's preferred backend is already deployed
 	}
+	// wg.Add after Stop() has begun wg.Wait() panics. Stop sets stopping first, so
+	// this load is the same shutdown gate daemon_agency.go and sidecar_quiesce.go use.
+	if d.stopping.Load() {
+		return
+	}
 	if !d.gpuProvisionInFlight.CompareAndSwap(false, true) {
 		return // a provision is already running
 	}
@@ -127,6 +132,11 @@ func (d *Daemon) maybeDowngradeGPUToVulkan(failed llm.GPUBackendID) {
 		return // already the cross-vendor fallback (or none) — CPU is terminal
 	}
 	llm.MarkGPUBackendUnusable(d.cfg, failed)
+	// wg.Add after Stop() has begun wg.Wait() panics. Stop sets stopping first, so
+	// this load is the same shutdown gate daemon_agency.go and sidecar_quiesce.go use.
+	if d.stopping.Load() {
+		return
+	}
 	if !d.gpuProvisionInFlight.CompareAndSwap(false, true) {
 		return
 	}

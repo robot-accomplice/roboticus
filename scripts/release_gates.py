@@ -570,6 +570,8 @@ def main():
     ap.add_argument("--version")
     ap.add_argument("--report-dir")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--allow-skips", action="store_true",
+                    help="exit 0 even when gates were skipped; a partial run, deliberately")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="run tree-sensitive gates on a dirty tree; NEVER for a real soak")
     ap.add_argument("--parity", action="store_true")
@@ -640,7 +642,19 @@ def main():
     skipped = [r for r in results if r["status"] == "SKIPPED"]
     if skipped:
         print(f"\n{len(skipped)} gate(s) SKIPPED and NOT verified — a skip is not a pass.")
-    return 1 if failed else 0
+    if failed:
+        return 1
+    # A skipped gate did not run, so this invocation cannot report success. It used to
+    # print the line above and then `return 0`, so the message and the exit code
+    # disagreed and every automated caller believed the phase had passed -- including
+    # all five tag-phase gates, which skip without --version and were therefore
+    # unrunnable and green at the same time. Exit 2 (INCOMPLETE) so a caller can tell
+    # "verified" from "not run", and neither reads as success. Pass --allow-skips when
+    # a partial run is what you meant.
+    if skipped and not a.allow_skips:
+        print("exit 2: INCOMPLETE — rerun with the missing inputs, or pass --allow-skips if a partial run was intended.")
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

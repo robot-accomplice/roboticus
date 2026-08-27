@@ -23,10 +23,6 @@ type preparedRequest struct {
 	messageNormalization ProviderMessageNormalizationResult
 }
 
-// MaxAutoPayUSDC is the safety rail for x402 micropayments. Any single payment
-// request exceeding this amount (in USDC) is rejected without user confirmation.
-const MaxAutoPayUSDC = 1.0
-
 // Per-provider call timeout defaults used when a provider does not specify its
 // own TimeoutSecs. Local providers get a longer budget because on-host models
 // can be substantially slower to first byte than remote APIs.

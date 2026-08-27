@@ -383,8 +383,11 @@ port = 18789
 bind = "localhost"
 
 [models]
-primary = "bundled-llama.cpp/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `kopos setup` writes this for you.
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `kopos setup` writes this for you.
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
+
+[models.local_chat_host]
+enable = true                    # required whenever primary/fallbacks name a bundled-llama.cpp route
 
 [models.routing]
 mode = "auto"                    # auto | primary | metascore
