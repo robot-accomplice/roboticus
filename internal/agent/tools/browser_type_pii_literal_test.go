@@ -10,6 +10,14 @@ import (
 type piiIdentity struct{ vals map[string]string }
 
 func (p *piiIdentity) Resolve(ref string) (string, bool) { v, ok := p.vals[ref]; return v, ok }
+func (p *piiIdentity) AuthorizedOrigin(ref string) (string, bool) {
+	if !IsCredentialRef(ref) {
+		return "", false
+	}
+	v, ok := p.vals[ref+".origin"]
+	return v, ok && v != ""
+}
+
 func (p *piiIdentity) MatchesIdentity(literal string) (string, bool) {
 	for ref, v := range p.vals {
 		if strings.EqualFold(strings.TrimSpace(literal), strings.TrimSpace(v)) {

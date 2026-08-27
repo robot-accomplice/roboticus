@@ -12,6 +12,7 @@ import (
 )
 
 type mockActuator struct {
+	url     string // the page the browser is on; credential fills are bound to an origin
 	started int
 	actions []*browser.BrowserAction
 	result  browser.ActionResult
@@ -19,7 +20,7 @@ type mockActuator struct {
 
 func (m *mockActuator) Start() error          { m.started++; return nil }
 func (m *mockActuator) CurrentRefs() []string { return nil }
-func (m *mockActuator) CurrentURL() string    { return "" }
+func (m *mockActuator) CurrentURL() string    { return m.url }
 func (m *mockActuator) Execute(_ context.Context, a *browser.BrowserAction) browser.ActionResult {
 	m.actions = append(m.actions, a)
 	return m.result
@@ -186,6 +187,16 @@ func (f fakeIdentityResolver) MatchesIdentity(literal string) (string, bool) {
 	return "", false
 }
 
+// AuthorizedOrigin mirrors the real resolver: the binding is a sibling "<ref>.origin"
+// entry, and a credential without one cannot be filled.
+func (f fakeIdentityResolver) AuthorizedOrigin(ref string) (string, bool) {
+	if !IsCredentialRef(ref) {
+		return "", false
+	}
+	v, ok := f[ref+".origin"]
+	return v, ok && v != ""
+}
+
 func (f fakeIdentityResolver) Resolve(ref string) (string, bool) {
 	if !IsIdentityRef(ref) && !IsCredentialRef(ref) {
 		return "", false
@@ -252,10 +263,14 @@ func TestBrowserType_IdentityRefRefusesNonIdentityNamespace(t *testing.T) {
 // identity invariant: a credential_ref resolves to the real login secret that reaches the live form,
 // but the secret NEVER appears in the tool output returned to the model / cloud LLM.
 func TestBrowserType_CredentialRefResolvesAtActuationWithoutLeaking(t *testing.T) {
-	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	m := &mockActuator{result: browser.ActionResult{Success: true}, url: "https://portal.example/login"}
 	// A short password with a non-word character — the case the exact-substring, no-floor credential
-	// redaction exists for, and which must still resolve+inject correctly.
-	id := fakeIdentityResolver{"credential.portal_password": "p@ss1"}
+	// redaction exists for, and which must still resolve+inject correctly. The credential is bound to
+	// the origin the browser is on: an unbound credential is refused outright now.
+	id := fakeIdentityResolver{
+		"credential.portal_password":        "p@ss1",
+		"credential.portal_password.origin": "https://portal.example",
+	}
 	out, err := (&BrowserTypeTool{}).Execute(context.Background(),
 		`{"ref":"e7","credential_ref":"credential.portal_password"}`, &Context{Browser: m, Identity: id})
 	if err != nil {
@@ -279,9 +294,12 @@ func TestBrowserType_CredentialRefResolvesAtActuationWithoutLeaking(t *testing.T
 // fail-loud invariant: an unresolved credential reference NEVER types an empty string into a login
 // form (which would silently submit blank credentials) — it surfaces an error and does not actuate.
 func TestBrowserType_CredentialRefFailsLoudOnUnresolved(t *testing.T) {
-	m := &mockActuator{}
+	// Bound and on the right origin, so the origin gate passes and the UNRESOLVED case is
+	// what this test actually exercises.
+	m := &mockActuator{url: "https://portal.example/login"}
 	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
-		`{"ref":"e7","credential_ref":"credential.portal_password"}`, &Context{Browser: m, Identity: fakeIdentityResolver{}})
+		`{"ref":"e7","credential_ref":"credential.portal_password"}`,
+		&Context{Browser: m, Identity: fakeIdentityResolver{"credential.portal_password.origin": "https://portal.example"}})
 	if len(m.actions) != 0 {
 		t.Fatal("must NOT actuate on an unresolved credential reference — no empty string typed into the login form")
 	}

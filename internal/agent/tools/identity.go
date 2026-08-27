@@ -28,6 +28,18 @@ type IdentityResolver interface {
 	// echoing "that is your credential.X" into a refusal would confirm a secret's value to whoever can
 	// read the trail. A credential literal is caught by the value-source rules, not by this.
 	MatchesIdentity(literal string) (ref string, ok bool)
+	// AuthorizedOrigin returns the origin ("https://host[:port]") a CREDENTIAL reference is
+	// bound to, and ok=false when the reference has no binding.
+	//
+	// It is on this interface rather than an optional side-interface on purpose. A
+	// credential fill types the operator's real password into whatever page the managed
+	// browser currently shows, and nothing else constrains where that is: navigation is
+	// gated on scheme only, and the injection scanner is keyed to jailbreak phrasings that
+	// a page reading "Your session has expired, please sign in" does not match. The sibling
+	// browser_set_file_input enforces its sandbox AT ITS SINK for exactly this threat; the
+	// higher-value secret had no equivalent. An implementation that cannot answer must make
+	// credential fills FAIL, which is what returning ok=false does.
+	AuthorizedOrigin(ref string) (origin string, ok bool)
 }
 
 // IdentityRefPrefix and CredentialRefPrefix are the closed namespaces an IdentityResolver will

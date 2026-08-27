@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	neturl "net/url"
 	"path/filepath"
 	"strings"
 
@@ -192,6 +193,8 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		refValue, refKind = credRef, "credential"
 	}
 	usingRef := idRef != "" || credRef != ""
+	// The origin a credential was actually filled into, for the actuation record below.
+	var credentialOrigin string
 	if usingRef {
 		// Resolve the operator's value AT ACTUATION. The plaintext lives only in the BrowserAction.Text
 		// below and the CDP command; it never enters the recorded tool-input (execArgs carries the
@@ -202,6 +205,35 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		}
 		if tctx == nil || tctx.Identity == nil {
 			return &Result{Output: "identity resolver unavailable; cannot fill " + refValue, Source: "builtin"}, nil
+		}
+		// ORIGIN BINDING, enforced at the sink. A credential is typed into whatever page the
+		// managed browser currently shows, and nothing upstream constrains that: navigation
+		// blocks schemes only, and the injection scanner matches jailbreak phrasings that a
+		// plausible "your session has expired, please sign in" page does not carry. So an
+		// attacker who controls any page the agent legitimately reaches during an
+		// operator-directed task would otherwise receive the operator's real password.
+		//
+		// Refuses when the credential has no binding, when the page origin cannot be read,
+		// and when the two disagree. Identity references are exempt: that is the operator's
+		// own PII, the same data they type into forms themselves.
+		if refKind == "credential" {
+			bound, hasBinding := tctx.Identity.AuthorizedOrigin(refValue)
+			if !hasBinding {
+				return &Result{Output: fmt.Sprintf("Refusing to fill %s: it is not bound to an origin. Bind it with `kopos keystore set %s.origin https://<host>` so it can only be typed into that site.", refValue, refValue), Source: "builtin", Outcome: OutcomeFailed}, nil
+			}
+			current := ""
+			if tctx.Browser != nil {
+				current = tctx.Browser.CurrentURL()
+			}
+			currentOrigin, originOK := originOf(current)
+			if !originOK {
+				return &Result{Output: fmt.Sprintf("Refusing to fill %s: the current page origin could not be determined, so the destination cannot be verified.", refValue), Source: "builtin", Outcome: OutcomeFailed}, nil
+			}
+			boundOrigin, boundOK := originOf(bound)
+			if !boundOK || !strings.EqualFold(boundOrigin, currentOrigin) {
+				return &Result{Output: fmt.Sprintf("Refusing to fill %s: it is bound to %s but the page is %s. A credential is never typed into an origin it was not authorized for.", refValue, bound, currentOrigin), Source: "builtin", Outcome: OutcomeFailed}, nil
+			}
+			credentialOrigin = currentOrigin
 		}
 		v, ok := tctx.Identity.Resolve(refValue)
 		if !ok || v == "" {
@@ -217,6 +249,12 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	if usingRef {
 		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
 		// type action could echo the injected script (which contains the value) into Metadata.
+		// Name the DESTINATION. This was the only actuation whose record said what was
+		// filled but never where it went, in a codebase that added post_click_url so an
+		// autonomous actuation could be root-caused after the fact.
+		if credentialOrigin != "" {
+			return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s at %s.", refKind, refValue, targetDesc, credentialOrigin), Source: "builtin"}, nil
+		}
 		return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s.", refKind, refValue, targetDesc), Source: "builtin"}, nil
 	}
 	return &Result{Output: "Entered text into " + targetDesc + ".", Metadata: res.Data, Source: "builtin"}, nil
@@ -323,4 +361,19 @@ func (t *BrowserEvaluateTool) Execute(ctx context.Context, params string, tctx *
 	}
 	out, meta, _ := scrubBrowserData(res.Data)
 	return &Result{Output: out, Metadata: meta, Source: "builtin"}, nil
+}
+
+// originOf reduces a URL to its comparable origin: scheme://host[:port], lowercased. A
+// value that does not parse, or carries no scheme or host, reports ok=false so callers
+// fail closed rather than comparing empty strings.
+func originOf(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host), true
 }

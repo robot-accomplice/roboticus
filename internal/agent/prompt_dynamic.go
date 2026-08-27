@@ -66,6 +66,12 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	// Operator credential references for authenticated flows. NAMES ONLY (never values). Same anti-leak
 	// mechanism as identity references, but scoped tighter: credentials are login secrets, so the model
 	// is told to use them ONLY on a sign-in form the workflow directs, never as a general form value.
+	//
+	// This instruction is NOT the boundary. It used to be the only thing standing between a hostile
+	// page and the operator's password, which is no boundary at all against an adversary whose entire
+	// capability is steering the model. Each credential is now bound to an origin in the keystore and
+	// browser_type REFUSES to fill it anywhere else (browser_native_actuation.go). The sentence below
+	// exists so the model does not waste turns attempting fills the sink will reject.
 	if len(cfg.CredentialFields) > 0 {
 		sections = append(sections, "## Operator Credential References\n"+
 			"On a sign-in form the operator asked you to authenticate, pass the matching reference to browser_type's `credential_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these and do NOT type them literally; either would expose the operator's login secret. The framework resolves the reference to the real value at actuation; you never see it. Use these ONLY to fill authentication fields (username/password) on a login the operator directed, never for any other field. Available references: "+

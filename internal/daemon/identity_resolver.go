@@ -136,3 +136,28 @@ func identityStoredKey(ref string) string {
 	}
 	return lower + "_api_key"
 }
+
+// credentialOriginSuffix is the keystore entry holding the origin a credential may be
+// typed into: `credential.portal_password` is bound by `credential.portal_password.origin`.
+const credentialOriginSuffix = ".origin"
+
+// AuthorizedOrigin returns the origin a credential reference is bound to.
+//
+// Identity references (the operator's own PII) are NOT origin-bound: they are the same
+// data the operator types into forms themselves, and binding every field to a site would
+// make the feature unusable without reducing the real risk. Credentials are different --
+// a password typed into the wrong origin is compromised the moment it lands -- so a
+// credential with no binding resolves ok=false and the fill is refused.
+func (r keystoreIdentityResolver) AuthorizedOrigin(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	if !agenttools.IsCredentialRef(ref) {
+		return "", false
+	}
+	if v := strings.TrimSpace(r.ks.GetOrEmpty(ref + credentialOriginSuffix)); v != "" {
+		return v, true
+	}
+	if v := strings.TrimSpace(r.ks.GetOrEmpty(identityStoredKey(ref + credentialOriginSuffix))); v != "" {
+		return v, true
+	}
+	return "", false
+}
