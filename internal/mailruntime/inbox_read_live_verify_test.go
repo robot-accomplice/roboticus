@@ -34,7 +34,7 @@ func TestLiveInboxRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
-	mcfg, err := ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+	mcfg, err := ConfigFromCore(cfg.Channels.Email, ks)
 	if err != nil {
 		t.Fatalf("ConfigFromCore: %v", err)
 	}

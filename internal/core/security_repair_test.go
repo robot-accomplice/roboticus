@@ -150,7 +150,7 @@ func TestApplySecurityRepairs_ConfirmTightensAndNormalizes(t *testing.T) {
 // the charter fix: these findings are ACTED ON (behind confirm), not punted as
 // "needs your action".
 func TestSecurityRepairs_EnableDisabledSubsystems(t *testing.T) {
-	// DKIM on but not requiring valid signatures; sandbox + rate limiting absent
+	// DKIM on (which no longer proposes a repair); sandbox + rate limiting absent
 	// entirely (a disabled subsystem is usually simply not in the TOML).
 	toml := `
 [dkim]
@@ -166,7 +166,11 @@ enabled = true
 	for _, r := range repairs {
 		byField[r.Field] = r
 	}
-	for _, f := range []string{"sandbox.enabled", "rate_limit.enabled", "dkim.require_valid"} {
+	// dkim.require_valid is deliberately NOT in this list. It was removed as a repair
+	// because it claimed to "reject unsigned/invalid mail" while the verifier it would
+	// have gated has no production caller. See
+	// TestNoRepairClaimsToEnforceDKIMWhileTheVerifierIsUnwired.
+	for _, f := range []string{"sandbox.enabled", "rate_limit.enabled"} {
 		if r, ok := byField[f]; !ok {
 			t.Fatalf("expected an enable repair for %q; got %+v", f, repairs)
 		} else if r.Kind != SecurityRepairEnable {
@@ -183,9 +187,6 @@ enabled = true
 	}
 	if !cfg.Sandbox.Enabled {
 		t.Fatal("sandbox not enabled on disk after apply")
-	}
-	if !cfg.DKIM.RequireValid {
-		t.Fatal("dkim.require_valid not set on disk after apply")
 	}
 	// Enabling rate limiting is meaningless unless a positive limit is seeded — the
 	// HTTP limiter treats requests_per_window<=0 as OFF, so a bare enable would be

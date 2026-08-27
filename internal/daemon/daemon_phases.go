@@ -216,7 +216,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// same config resolution as the email channel adapter (ConfigFromCore), and
 	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks); err == nil && emailCfg.IMAPHost != "" {
+		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
 			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
 		}
 	}

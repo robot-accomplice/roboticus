@@ -258,7 +258,7 @@ func (b *daemonBuilder) registerA2A() bool {
 }
 
 func (b *daemonBuilder) registerEmail() bool {
-	emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.cfg.Security.Filesystem.DenyOnEmptyAllowlist, b.ks)
+	emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.ks)
 	if err != nil {
 		bootAdvisory("email adapter skipped: it will neither send nor receive", func() {
 			log.Warn().Err(err).Msg("email adapter skipped")

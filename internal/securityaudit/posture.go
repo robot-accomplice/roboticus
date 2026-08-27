@@ -168,13 +168,21 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	}
 
 	// DKIM configuration.
+	//
+	// The verifier in internal/channel/dkim.go has NO production caller: it is dead
+	// code, and dkim.go's own comment concedes its canonicalization is "simplified"
+	// and would be wrong even if wired. This block previously reported LevelOK
+	// "enabled" off the config flag alone, so an operator who turned DKIM on was told
+	// a protection was active while every inbound message went unverified.
+	//
+	// Report the implementation, not the flag. A posture report that asserts an
+	// unwired control turns an unknown risk into a believed-safe one, which is worse
+	// than reporting nothing. Inbound mail is capped below owner authority by
+	// core.ChannelSenderIdentityIsUnauthenticated precisely because this is missing.
 	if cfg.DKIM.Enabled {
-		add(LevelOK, "DKIM verification", "enabled")
-		if !cfg.DKIM.RequireValid {
-			add(LevelWarn, "DKIM signatures", "DKIM is enabled but does not require valid signatures")
-		}
+		add(LevelWarn, "DKIM verification", "configured but NOT IMPLEMENTED - no signature is verified; inbound mail is capped below operator authority")
 	} else {
-		add(LevelInfo, "DKIM verification", "disabled")
+		add(LevelInfo, "DKIM verification", "not implemented")
 	}
 
 	return findings

@@ -135,16 +135,14 @@ func proposedSecurityRepairsFor(cfg Config) []SecurityRepair {
 		})
 	}
 
-	// DKIM verification enabled but not requiring valid signatures accepts
-	// unsigned/invalid mail. Requiring valid signatures is a strict TIGHTEN. Only
-	// meaningful when DKIM is on (a disabled DKIM is an INFO, not a posture issue).
-	if cfg.DKIM.Enabled && !cfg.DKIM.RequireValid {
-		repairs = append(repairs, SecurityRepair{
-			Field:  "dkim.require_valid",
-			Detail: "require valid DKIM signatures (reject unsigned/invalid mail)",
-			Kind:   SecurityRepairEnable,
-		})
-	}
+	// NO dkim.require_valid REPAIR. It used to be offered here with the detail
+	// "require valid DKIM signatures (reject unsigned/invalid mail)", which told the
+	// operator that confirming it closed the inbound-mail authentication hole.
+	// Nothing rejected anything: internal/channel/dkim.go's verifier has no
+	// production caller, and its canonicalization is self-admittedly wrong anyway.
+	// A repair that claims a fix it does not perform is worse than no repair, because
+	// the operator stops looking. Restore it when dkim.go is actually wired; the
+	// posture report names the gap in the meantime.
 
 	return repairs
 }

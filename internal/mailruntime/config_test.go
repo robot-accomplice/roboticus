@@ -33,15 +33,20 @@ func TestConfigFromCore_UsesSharedKeystoreSecrets(t *testing.T) {
 		FromAddress:    "bot@example.com",
 		AllowedSenders: []string{"operator@example.com"},
 		UseOAuth2:      true,
-	}, true, ks)
+	}, ks)
 	if err != nil {
 		t.Fatalf("config from core: %v", err)
 	}
 	if cfg.Password != "bridge-password" || cfg.OAuth2Token != "oauth-token" {
 		t.Fatalf("secrets not resolved: password=%q oauth=%q", cfg.Password, cfg.OAuth2Token)
 	}
-	if cfg.DenyOnEmpty {
-		t.Fatalf("mail must not inherit filesystem deny-on-empty policy")
+	// Mail no longer inherits the FILESYSTEM deny-on-empty policy -- it has its own,
+	// and that policy fails closed. The previous assertion here required the opposite
+	// and was introduced in the same commit as the discarded parameter it protected
+	// (11993833, "Fix mail smoke receive proof"); it froze fail-open on the channel
+	// that could reach owner authority. See TestMailWithNoConfiguredAllowlistFailsClosed.
+	if !cfg.DenyOnEmpty {
+		t.Fatalf("mail must fail closed on an empty allowed_senders")
 	}
 	if cfg.IMAPSecurity != "auto" || cfg.POP3Security != "auto" {
 		t.Fatalf("security defaults = %q/%q, want auto/auto", cfg.IMAPSecurity, cfg.POP3Security)
@@ -52,7 +57,7 @@ func TestForceReceiveProtocol(t *testing.T) {
 	cfg, err := ConfigFromCore(&core.EmailConfig{
 		IMAPHost: "imap.example.com",
 		POP3Host: "pop.example.com",
-	}, true, nil)
+	}, nil)
 	if err != nil {
 		t.Fatalf("config from core: %v", err)
 	}
@@ -86,7 +91,7 @@ func TestConfigFromCore_DoesNotUseOAuth2TokenUnlessEnabled(t *testing.T) {
 	if err := ks.Set(SecretEmailOAuth2Token, "stale-oauth-token"); err != nil {
 		t.Fatalf("set oauth token: %v", err)
 	}
-	cfg, err := ConfigFromCore(&core.EmailConfig{}, true, ks)
+	cfg, err := ConfigFromCore(&core.EmailConfig{}, ks)
 	if err != nil {
 		t.Fatalf("config from core: %v", err)
 	}
@@ -106,7 +111,7 @@ func TestConfigFromCore_ResolvesKeystoreCLIAlias(t *testing.T) {
 	if err := ks.Set(core.CanonicalProviderKeystoreName(SecretEmailPassword), "bridge-password"); err != nil {
 		t.Fatalf("set password alias: %v", err)
 	}
-	cfg, err := ConfigFromCore(&core.EmailConfig{}, true, ks)
+	cfg, err := ConfigFromCore(&core.EmailConfig{}, ks)
 	if err != nil {
 		t.Fatalf("config from core: %v", err)
 	}
@@ -115,12 +120,22 @@ func TestConfigFromCore_ResolvesKeystoreCLIAlias(t *testing.T) {
 	}
 }
 
-func TestConfigFromCore_EmptyMailAllowlistDoesNotInheritFilesystemDeny(t *testing.T) {
-	cfg, err := ConfigFromCore(&core.EmailConfig{}, false, nil)
+// Mail's sender policy is its OWN, not the filesystem's -- ConfigFromCore no longer
+// takes a deny-on-empty argument at all -- and it fails closed.
+//
+// This test previously asserted the opposite ("mail should not fail closed merely
+// because allowed_senders is empty"). That assertion, its sibling in
+// TestConfigFromCore_UsesSharedKeystoreSecrets, and the discarded `_ bool` parameter
+// they protected all arrived in one commit, 11993833 "Fix mail smoke receive proof".
+// A smoke proof needing to receive from an unlisted address is a reason to configure
+// the allowlist, not a reason to admit every sender on the channel that could reach
+// owner authority.
+func TestConfigFromCore_MailSenderPolicyIsItsOwnAndFailsClosed(t *testing.T) {
+	cfg, err := ConfigFromCore(&core.EmailConfig{}, nil)
 	if err != nil {
 		t.Fatalf("config from core: %v", err)
 	}
-	if cfg.DenyOnEmpty {
-		t.Fatalf("mail should not fail closed merely because allowed_senders is empty")
+	if !cfg.DenyOnEmpty {
+		t.Fatalf("mail must fail closed when no allowed_senders is configured")
 	}
 }

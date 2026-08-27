@@ -77,7 +77,7 @@ func runMailSmoke(ctx context.Context, opts mailSmokeRunOptions) (mailSmokeResul
 	if err != nil {
 		return mailSmokeResult{}, fmt.Errorf("open keystore: %w", err)
 	}
-	mailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+	mailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks)
 	if err != nil {
 		return mailSmokeResult{}, err
 	}

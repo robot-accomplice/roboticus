@@ -15,14 +15,23 @@ func parseRawMessage(raw string) (from, subject, body string) {
 	return from, subject, truncateBody(strings.TrimSpace(body))
 }
 
+// parseHeaderFields returns the FIRST From: and Subject: headers.
+//
+// RFC 5322 permits exactly one of each. This loop had no break, so the LAST
+// occurrence won: a message carrying a second From: was attributed to the appended
+// value, while any upstream relay that validated the message inspected the first.
+// The two disagreed, and the disagreement was the attacker's to choose.
 func parseHeaderFields(header string) (from, subject string) {
+	haveFrom, haveSubject := false, false
 	for _, line := range strings.Split(header, "\n") {
 		lower := strings.ToLower(line)
-		if strings.HasPrefix(lower, "from:") {
+		if !haveFrom && strings.HasPrefix(lower, "from:") {
 			from = strings.TrimSpace(line[5:])
+			haveFrom = true
 		}
-		if strings.HasPrefix(lower, "subject:") {
+		if !haveSubject && strings.HasPrefix(lower, "subject:") {
 			subject = strings.TrimSpace(line[8:])
+			haveSubject = true
 		}
 	}
 	return from, subject

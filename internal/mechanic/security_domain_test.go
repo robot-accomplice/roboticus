@@ -255,16 +255,27 @@ func TestSecurityDomain_ResidualManualCarriesRemediation(t *testing.T) {
 		t.Fatalf("remediation should give a concrete kopos command: %q", keyFinding.Remediation)
 	}
 
-	// DKIM require-valid appears exactly once, as a repairable enable (not a
-	// duplicate manual "DKIM signatures" warning).
-	dkim := actionsMatching(rep.Proposed, "dkim.require_valid")
-	if len(dkim) != 1 {
-		t.Fatalf("expected exactly one dkim.require_valid enable, got %+v", rep.Proposed)
+	// DKIM is no longer offered as a repairable enable: dkim.require_valid claimed to
+	// reject unsigned mail while internal/channel/dkim.go's verifier had no production
+	// caller. It is now a MANUAL finding, and like every manual finding it must carry
+	// real operator steps rather than dead-end -- which is what this test is for.
+	if actionsMatching(rep.Proposed, "dkim.require_valid") != nil {
+		t.Fatalf("dkim.require_valid must not be offered as a repair while the verifier is unwired, got %+v", rep.Proposed)
 	}
-	// The manual AuditPosture DKIM warning ("...does not require valid signatures")
-	// must be deduped away — only the repairable enable represents this issue.
-	if actionMentions(rep.Proposed, "does not require valid") {
-		t.Fatalf("DKIM posture warning must be deduped (handled as repairable enable), got %+v", rep.Proposed)
+	var dkimFinding *Action
+	for i := range rep.Proposed {
+		if strings.Contains(strings.ToLower(rep.Proposed[i].Summary), "dkim") {
+			dkimFinding = &rep.Proposed[i]
+		}
+	}
+	if dkimFinding == nil {
+		t.Fatalf("expected a manual DKIM finding telling the operator verification is not implemented, got %+v", rep.Proposed)
+	}
+	if strings.TrimSpace(dkimFinding.Remediation) == "" {
+		t.Fatalf("the DKIM manual finding must carry operator steps, not dead-end: %+v", dkimFinding)
+	}
+	if !strings.Contains(dkimFinding.Remediation, "allowed_senders") {
+		t.Fatalf("DKIM remediation should point at the control that actually applies: %q", dkimFinding.Remediation)
 	}
 }
 

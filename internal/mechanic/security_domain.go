@@ -86,7 +86,6 @@ type SecurityFinding struct {
 var repairFieldToPostureCheck = map[string]string{
 	"sandbox.enabled":         "Sandbox",
 	"rate_limit.enabled":      "Rate limiting",
-	"dkim.require_valid":      "DKIM signatures",
 	"config_file_permissions": "Config file permissions",
 }
 
@@ -300,6 +299,11 @@ func postureRemediation(check string) string {
 		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
+	case "DKIM verification":
+		// The mechanic cannot repair this: the fix is wiring a verifier that does not
+		// exist yet, not flipping a setting. It previously OFFERED dkim.require_valid
+		// as an apply-on-confirm enable, which told the operator the hole was closed.
+		return "DKIM verification is not implemented, so no sender authentication runs on inbound mail. Inbound email is capped below operator authority for this reason. Restrict who may mail the agent: set channels.email.allowed_senders (an empty list now refuses all inbound mail), and do not rely on the dkim.* settings until a verifier is wired"
 	default:
 		return ""
 	}

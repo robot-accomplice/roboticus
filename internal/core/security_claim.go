@@ -174,6 +174,32 @@ func MatchesOperatorIdentity(senderID, chatID string, operatorSenderIDs []string
 	return false
 }
 
+// UnauthenticatedSenderCeiling is the highest authority a channel may reach while its
+// sender identity is unverified, caller-supplied text rather than an authenticated
+// account. Peer, deliberately: the sender can still be recognised by an explicit
+// allowlist, but cannot reach the authority that clears RiskForbidden at the tool sink.
+const UnauthenticatedSenderCeiling = AuthorityPeer
+
+// ChannelSenderIdentityIsUnauthenticated reports whether a channel's sender identity
+// arrives as text the sender chose, rather than an account the transport authenticated.
+//
+// Email is the case this exists for. The SMTP `From:` header is unauthenticated, and
+// nothing in this process checks it: internal/channel/dkim.go's verifier has NO
+// production caller, so DKIM is dead code (and dkim.go:122 admits its canonicalization
+// would be wrong even if wired). Without that check, granting Operator on a `From:`
+// match makes an attacker-chosen header the owner's credential.
+//
+// This is a ceiling rather than a removed grant on purpose: the grant layers stay
+// intact and legible, and the cap states WHY the authority cannot be honoured, so
+// wiring real sender authentication later is one condition here rather than a rewrite.
+func ChannelSenderIdentityIsUnauthenticated(channel string) bool {
+	return channel == channelEmail
+}
+
+// channelEmail mirrors mail.PlatformEmail. core cannot import internal/mail, so
+// TestUnauthenticatedSenderCeilingCoversTheEmailPlatform pins the two together.
+const channelEmail = "email"
+
 // ResolveChannelClaim resolves a SecurityClaim for a channel-originated message.
 // This is the single authority resolution path for Telegram, Discord, WhatsApp,
 // Signal, and Email messages.
@@ -213,6 +239,13 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	// Negative ceilings (AND — strictest restriction wins)
 	if ctx.ThreatIsCaution {
 		ceilings = append(ceilings, sec.ThreatCautionCeiling)
+	}
+
+	// A channel whose sender identity nothing authenticated cannot confer owner
+	// authority, however many layers above granted it. See
+	// ChannelSenderIdentityIsUnauthenticated.
+	if ChannelSenderIdentityIsUnauthenticated(ctx.Channel) {
+		ceilings = append(ceilings, UnauthenticatedSenderCeiling)
 	}
 
 	return composeClaim(grants, sources, ceilings, ctx.SenderID, ctx.Channel)
