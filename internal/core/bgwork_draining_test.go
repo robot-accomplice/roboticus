@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // Drain cancels the context AFTER waiting, deliberately, so in-flight tasks are not
@@ -19,9 +21,15 @@ import (
 func TestSubmitDuringDrainIsDroppedRatherThanPanicking(t *testing.T) {
 	w := NewBackgroundWorker(2)
 
-	// Occupy the worker so Drain is genuinely waiting when we submit.
+	// Occupy the worker so Drain is genuinely waiting when we submit. The holder signals
+	// that it is RUNNING, so the test never guesses at timing to get that far.
+	running := make(chan struct{})
 	released := make(chan struct{})
-	w.Submit("holder", func(context.Context) { <-released })
+	w.Submit("holder", func(context.Context) {
+		close(running)
+		<-released
+	})
+	<-running
 
 	drained := make(chan struct{})
 	go func() {
@@ -29,20 +37,14 @@ func TestSubmitDuringDrainIsDroppedRatherThanPanicking(t *testing.T) {
 		close(drained)
 	}()
 
-	// Give Drain time to set the gate and enter wg.Wait.
-	deadline := time.After(time.Second)
-	for !w.draining.Load() {
-		select {
-		case <-deadline:
-			t.Fatal("Drain did not set the draining gate; Submit would race wg.Wait")
-		default:
-			time.Sleep(time.Millisecond)
-		}
-	}
+	// Poll the observable condition rather than sleeping a fixed interval: the point is
+	// that Drain has entered its wait, and only the flag says so.
+	assert.Eventually(t, func() bool { return w.draining.Load() }, 2*time.Second, time.Millisecond,
+		"Drain did not set the draining gate before waiting; Submit would race wg.Wait")
 
 	// This is the call that used to panic the process.
-	submitted := false
-	w.Submit("racer", func(context.Context) { submitted = true })
+	ran := make(chan struct{})
+	w.Submit("racer", func(context.Context) { close(ran) })
 
 	close(released)
 	select {
@@ -50,7 +52,9 @@ func TestSubmitDuringDrainIsDroppedRatherThanPanicking(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Drain did not return")
 	}
-	if submitted {
+	select {
+	case <-ran:
 		t.Fatal("a task submitted during drain ran; ingress must be closed before wg.Wait")
+	default:
 	}
 }
