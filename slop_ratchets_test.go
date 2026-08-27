@@ -57,7 +57,6 @@ var oversizedGoFiles = map[string]int{
 	"internal/core/config_defaults.go":           525,
 	"internal/channel/delivery.go":               520,
 	"internal/agent/memory/scratchpad.go":        519,
-	"internal/browser/browser.go":                518,
 	"internal/mechanic/plugins_skills_domain.go": 511,
 }
 

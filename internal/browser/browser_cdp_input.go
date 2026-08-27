@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 func cdpTypeScript(action *BrowserAction) string {
 	return fmt.Sprintf(`(function(){
+  %s
   var el=%s;
   if(!el)throw new Error(%q);
   var v=%q;
@@ -78,7 +80,7 @@ func cdpTypeScript(action *BrowserAction) string {
     throw new Error('the page REJECTED this value'+(why?': '+why:'')+'. The text is in the field and the field is invalid, so the form is NOT filled. Read the page and enter a value this field accepts.');
   }
   return true;
-})()`, elementLookupJS(action), staleRefError, action.Text)
+})()`, originAssertionJS(action), elementLookupJS(action), staleRefError, action.Text)
 }
 
 // cdpSetFileInput sets files on a file <input> matched by ref (preferred) or selector. It resolves
@@ -117,4 +119,24 @@ func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) Ac
 		return ActionResult{Action: ActionSetFileInput, Error: err.Error()}
 	}
 	return ActionResult{Action: ActionSetFileInput, Success: true}
+}
+
+// originAssertionJS returns the in-page guard that refuses the write unless the document's
+// OWN location.origin matches what the caller expects, or empty when no origin was asserted.
+//
+// It runs inside the same evaluation as the write, which is the whole point: a check the Go
+// side performs first can be invalidated by a page-initiated navigation before the value
+// lands, and this tree has no navigation-event subscription to notice one.
+//
+// It compares location.origin, the browser's own normalised scheme://host[:port]. That is
+// deliberately not a string the page can influence: userinfo, path, query, fragment and
+// case are already normalised away by the browser, so a lookalike URL cannot satisfy it.
+func originAssertionJS(action *BrowserAction) string {
+	want := strings.ToLower(strings.TrimSpace(action.ExpectOrigin))
+	if want == "" {
+		return ""
+	}
+	return fmt.Sprintf(`var __want=%q;
+  var __got=(location.origin||'').toLowerCase();
+  if(__got!==__want)throw new Error('REFUSED: this page is '+__got+', not the origin this value is authorized for ('+__want+'). The page navigated after it was read; nothing was typed.');`, want)
 }

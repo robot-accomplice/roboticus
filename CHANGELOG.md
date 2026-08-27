@@ -6,6 +6,26 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.7.0] - 2026-08-10
 
+### Security
+
+- **The plaintext-wallet migration destroyed the private key it claimed to encrypt. If you
+  ran v1.6.0 or earlier with a legacy plaintext `wallet.json`, CHECK YOUR WALLET ADDRESS
+  NOW.** `MigratePlaintextWallet` encrypted the wallet file's JSON bytes instead of the
+  32-byte private key, then overwrote the only copy with no backup and logged "wallet
+  encrypted successfully; plaintext key removed from disk". The load path accepted the
+  result with no length check, so the daemon came up with a valid-looking wallet at a
+  DIFFERENT, unfunded address and polled balances for it. The migration runs unattended at
+  daemon start. Introduced 2026-04-06 in `1cffb9d9` and shipped in v1.6.0; it had no test
+  coverage until this release.
+
+  Run `kopos wallet show` and compare the address against the one you funded. If they
+  differ, the key for the funded address was overwritten and cannot be recovered from the
+  file -- restore it from your own backup or seed. Fixed in `90d9deb4`: the migration
+  encrypts the key, PROVES the encrypted form decrypts back to the same address before
+  touching the plaintext, aborts with the plaintext intact if it does not, and writes
+  atomically. `fromBytes` now refuses anything that is not a valid 32-byte scalar, so a
+  non-key payload can never again become a plausible wallet.
+
 ### Licence and project relocation
 
 **Roboticus is no longer distributed under Apache-2.0.** As of this release the licence is

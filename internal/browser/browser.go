@@ -62,24 +62,6 @@ const (
 	ActionReload    ActionKind = "reload"
 )
 
-// BrowserAction represents an action to perform in the browser.
-type BrowserAction struct {
-	Kind ActionKind `json:"kind"`
-	URL  string     `json:"url,omitempty"`
-	// Ref is a stable element reference from a prior browser_read_page (data-rbt-ref value).
-	// When set it takes precedence over Selector and resolves to [data-rbt-ref="<ref>"], so the
-	// agent targets a REAL element it observed instead of authoring (guessing) a CSS selector.
-	Ref      string `json:"ref,omitempty"`
-	Selector string `json:"selector,omitempty"`
-	Text     string `json:"text,omitempty"`
-	Script   string `json:"script,omitempty"`
-	// Files are absolute local paths set on a file <input> for ActionSetFileInput. Page JS
-	// cannot set input.files (browser security), so this routes through privileged CDP.
-	Files []string `json:"files,omitempty"`
-	// Target selects a tab for ActionSwitchTab: an index from list_tabs, or a URL substring.
-	Target string `json:"target,omitempty"`
-}
-
 // ActionResult contains the outcome of a browser action.
 type ActionResult struct {
 	Success bool            `json:"success"`

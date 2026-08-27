@@ -240,17 +240,27 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 		}
 		text = v
 	}
-	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Ref: targetRef, Selector: targetSel, Text: text})
+	// ExpectOrigin makes the browser assert, in-page and in the same evaluation as the write,
+	// that the document really is the origin this credential is authorized for. The Go-side
+	// check above is necessary but NOT sufficient: Browser.CurrentURL is a cached value that
+	// only agent-initiated navigation updates, so a page that redirects itself between the
+	// read and the fill would otherwise satisfy the gate while the value lands elsewhere.
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{
+		Kind: browser.ActionType, Ref: targetRef, Selector: targetSel, Text: text,
+		ExpectOrigin: credentialOrigin,
+	})
 	if early != nil {
 		return early, nil
 	}
 	if usingRef {
 		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
 		// type action could echo the injected script (which contains the value) into Metadata.
-		// Name the DESTINATION. This was the only actuation whose record said what was
-		// filled but never where it went, in a codebase that added post_click_url so an
-		// autonomous actuation could be root-caused after the fact.
+		// Name the DESTINATION, and RECORD it. This was the only actuation whose record said
+		// what was filled but never where it went, in a codebase that added post_click_url so
+		// an autonomous actuation could be root-caused after the fact. The ledger row carries
+		// the destination page and never the value.
 		if credentialOrigin != "" {
+			recordCredentialFill(ctx, tctx, res)
 			return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s at %s.", refKind, refValue, targetDesc, credentialOrigin), Source: "builtin"}, nil
 		}
 		return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s.", refKind, refValue, targetDesc), Source: "builtin"}, nil

@@ -25,6 +25,16 @@ const (
 	// submit event fired) that does not exist yet. Kept because it is DETECTABLE from browser facts and
 	// is the next writer; if that detector is not built, this constant goes the way of record_write.
 	ActuationFormSubmit ActuationKind = "form_submit"
+	// ActuationCredentialFill: an operator credential was typed into a page. The framework
+	// knows this as a browser fact -- it resolved the reference itself -- so it satisfies the
+	// rule above that a kind must be detectable rather than inferred from a workflow.
+	//
+	// It exists because this was the only actuation in the product with no recorded state:
+	// the highest-value one, in a codebase that added post_click_url specifically so an
+	// autonomous actuation could be root-caused after the fact. The row records the
+	// DESTINATION page and never the value; a screenshot receipt is deliberately NOT taken
+	// here, because a receipt of a login form is a picture of the secret being entered.
+	ActuationCredentialFill ActuationKind = "credential_fill"
 )
 
 // record_write ("an entry was written to an external record of consequence") was REMOVED, not merely
