@@ -331,7 +331,7 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 	}
 	shText := string(sh)
 	for _, needle := range []string{
-		"--version",            // pinned-version flag
+		"--version",        // pinned-version flag
 		"command -v kopos", // detect an existing install
 		`INSTALL_DIR="$(dirname "$existing_kopos")"`, // install over it in place
 	} {
