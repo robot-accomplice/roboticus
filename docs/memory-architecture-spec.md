@@ -971,10 +971,11 @@ runtime-sensitive cosine margins. On 2026-06-06 an ollama auto-update
 (0.24→0.30) shifted those margins past a calibrated guard floor — a silent
 behavioral regression (ADR `embedding-task-prefix-foundation`). Mitigations:
 
-- **Runtime pin + assert.** `memory.expected_embedder_runtime` pins the ollama
-  version the guard floors were calibrated against; `models embedder-check` and
-  daemon startup probe `/api/version` and **fail loud** on drift (rule
-  `embedder-runtime-pinned-invariant`).
+- **Runtime pin + assert.** The bundled `llama.cpp` embedder is pinned by the
+  GGUF content hash folded into `embedding_version`. `memory.expected_embedder_runtime`
+  remains an optional non-bundled local provider pin for the legacy Ollama path;
+  `models embedder-check` probes `/api/version` and **fail loud** on drift only
+  outside the bundled sidecar path (rule `embedder-runtime-pinned-invariant`).
 - **Versioned vectors.** Stored vectors carry an `embedding_version` fingerprint
   (`model | prefix-scheme | runtime`); a change marks them stale and the
   consolidation backfill re-embeds them in place rather than mixing
