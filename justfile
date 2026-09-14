@@ -1,6 +1,13 @@
 # Kopos — local tasks aligned with `.github/workflows/ci.yml`
 #
-# CI uses golangci-lint v2.11.4 (see workflow). Install: https://golangci-lint.run/welcome/install/
+# CI uses golangci-lint v2.13.1 (see workflow). Install: https://golangci-lint.run/welcome/install/
+#
+# The pin is COUPLED TO go.mod: golangci-lint refuses to load its config when the Go version it
+# was built with is lower than the version the module targets. Installing whatever is newest is
+# not automatically safe either, and the same coupling bites other tools: govulncheck v1.4.0 was
+# built with go1.26 and failed every package on this go1.27 module with "package requires newer
+# Go version", which reads as a scan result and is a stale binary. Check the tool's BUILD Go, not
+# its runtime Go, when a tool reports something odd about the whole tree at once.
 # Parity audit is a local/release helper, not part of CI.
 #
 # Requires: Go (version from go.mod), golangci-lint, govulncheck (`go install golang.org/x/vuln/cmd/govulncheck@latest`)
