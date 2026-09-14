@@ -4,7 +4,8 @@ package llm
 
 import (
 	"strings"
-	"sync/atomic"
+
+	"kopos/internal/core"
 )
 
 // Select picks the best model for a request based on message complexity.
@@ -18,8 +19,10 @@ func (r *Router) Select(req *Request) RouteTarget {
 	r.overrideMu.RLock()
 	ov := r.override
 	r.overrideMu.RUnlock()
+
 	if ov != "" {
-		// Try to find a matching target for the override model name.
+		// A named override routes even when it matches no configured target: the
+		// caller asked for it explicitly, and silently scoring instead would defeat it.
 		for _, m := range models {
 			if m.Model == ov {
 				return m
@@ -28,28 +31,45 @@ func (r *Router) Select(req *Request) RouteTarget {
 		return RouteTarget{Model: ov}
 	}
 
+	eligible := filterTargetsForRequest(models, req, r.toolAllowlist, r.toolBlocklist)
+
+	// A configured pin outranks every scoring input, cost, latency, tier, metascore
+	//, because an operator who names one model is stating intent, not offering a
+	// hint. It is matched against the ELIGIBLE set rather than all targets, which is
+	// what separates preference from capability: a pin cannot lift a ban the operator
+	// themselves recorded, and cannot make a model serve tools it does not implement
+	// (that request is a guaranteed 400, which assessTargetsForRequest already
+	// refuses for unpinned models). When the pin is unusable the turn falls through
+	// to the next eligible route and the incoherence is raised at startup and in the
+	// UI via core.Config.PinBanConflicts, rather than failing the turn.
+	if r.mode == core.RoutingModePrimary {
+		for _, m := range eligible {
+			// Identity, not string equality: RouteTarget.Model is always the BARE model name while
+			// models.primary may be either spelling. `m.Model == r.primary` compared a bare name
+			// with a full "provider/model" spec and so never matched, which made this whole pin
+			// inert in production. See TargetMatchesModelSpec.
+			if TargetMatchesModelSpec(m, r.primary) {
+				return m
+			}
+		}
+	}
+
+	targets := eligible
+	if len(targets) == 0 {
+		targets = filterTargetsForRole(models, req)
+	}
+	if len(targets) == 0 {
+		targets = models
+	}
+
 	// Round-robin: simple rotating selection across all models.
 	if r.roundRobin {
-		targets := filterTargetsForRequest(models, req, r.toolAllowlist, r.toolBlocklist)
-		if len(targets) == 0 {
-			targets = filterTargetsForRole(models, req)
-		}
-		if len(targets) == 0 {
-			targets = models
-		}
-		idx := atomic.AddUint64(&r.roundRobinIdx, 1)
+		idx := r.roundRobinIdx.Add(1)
 		return targets[idx%uint64(len(targets))]
 	}
 
 	// Metascore routing overrides heuristic selection when enabled.
 	if r.MetascoreSelector != nil {
-		targets := filterTargetsForRequest(models, req, r.toolAllowlist, r.toolBlocklist)
-		if len(targets) == 0 {
-			targets = filterTargetsForRole(models, req)
-		}
-		if len(targets) == 0 {
-			targets = models
-		}
 		if p := r.MetascoreSelector(targets, req); p != nil {
 			for _, target := range targets {
 				if target.Model == p.Model && target.Provider == p.Provider {
@@ -58,14 +78,6 @@ func (r *Router) Select(req *Request) RouteTarget {
 			}
 			return RouteTarget{Model: p.Model, Provider: p.Provider}
 		}
-	}
-
-	targets := filterTargetsForRequest(models, req, r.toolAllowlist, r.toolBlocklist)
-	if len(targets) == 0 {
-		targets = filterTargetsForRole(models, req)
-	}
-	if len(targets) == 0 {
-		targets = models
 	}
 
 	complexity := estimateComplexity(req)

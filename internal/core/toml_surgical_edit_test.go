@@ -17,7 +17,7 @@ import (
 // surgical editor must leave all of these BYTE-IDENTICAL except the healed
 // values. The exact comment strings below are grepped out of the rewritten file
 // to prove preservation.
-const commentedInvalidTOML = `# Roboticus operator config — DO NOT lose these notes.
+const commentedInvalidTOML = `# Kopos operator config — DO NOT lose these notes.
 # Top-of-file banner comment.
 
 [security]
@@ -42,7 +42,7 @@ allowed_paths = []
 // surgical rewrite. If any is missing from the post-rewrite file, the edit
 // struct-serialized (or otherwise dropped comments) and the test fails RED.
 var preservedComments = []string{
-	"# Roboticus operator config — DO NOT lose these notes.",
+	"# Kopos operator config — DO NOT lose these notes.",
 	"# Top-of-file banner comment.",
 	"# our threat ceiling policy: keep it tight",
 	"# intentional, leave alone",
@@ -139,6 +139,10 @@ tool_allowed_paths = ["/"] # overbroad but operator's call; leave it
 [sandbox]
 enabled = true
 allowed_paths = []
+
+[rate_limit]
+enabled = true # already on; isolates this test from the enable repairs
+requests_per_window = 100
 # trailing security note, keep me
 `
 

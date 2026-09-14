@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -269,7 +270,6 @@ func TestToolSandboxSnapshotFields(t *testing.T) {
 		MaxFileBytes:      MaxFileBytes,
 		ReadOnly:          true,
 		ScriptConfinement: true,
-		NetworkAllowed:    false,
 	}
 	if !s.ReadOnly {
 		t.Error("expected ReadOnly = true")
@@ -278,3 +278,64 @@ func TestToolSandboxSnapshotFields(t *testing.T) {
 		t.Error("MaxFileBytes mismatch")
 	}
 }
+
+// TestSandboxRefusalsAreTyped pins that a confinement refusal is identifiable as such
+// WITHOUT reading its message.
+//
+// Every one of these refusals used to be an untyped fmt.Errorf, so by the time it reached the
+// tool ledger it was status="error" -- the same bucket as a tool that genuinely broke -- and its
+// only distinguishing feature was English prose. Downstream that produced a marker list
+// (internal/pipeline: "absolute paths must be in allowed_paths list", "not in allowed paths",
+// "home-directory shortcuts are not allowed", ...) re-deriving by substring match a fact this
+// package already knew. Reword any message here and the match silently stops working.
+//
+// It is the same defect the exec-kill path removed by inspecting a typed *exec.ExitError instead
+// of matching "signal: killed", and the same one removed from toolResultSignalsFailure. The
+// benchmark needs it because a sandbox refusal is a FRAMEWORK fault, while a tool failing on the
+// model's own bad arguments is a model fault, and scoring the first as the second is how a CODING
+// baseline collapsed from 0.76 to 0.21 and was recorded as the model's quality.
+func TestSandboxRefusalsAreTyped(t *testing.T) {
+	workspace := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "elsewhere.txt")
+
+	t.Run("refusals are ErrSandboxDenied", func(t *testing.T) {
+		cases := []struct {
+			name string
+			err  error
+		}{
+			{"home shortcut", secondArg(ResolvePath("~/secrets.txt", workspace, nil))},
+			{"absolute outside allowed paths", secondArg(ResolvePath(outside, workspace, nil))},
+			{"relative escape", ValidatePath("../../etc/passwd", workspace, nil)},
+			{"resolves outside workspace", secondArg(NormalizeWorkspaceRelPath("../oops", workspace))},
+			{"not in allowed paths", ValidatePath("sub/file.txt", workspace,
+				&ToolSandboxSnapshot{AllowedPaths: []string{filepath.Join(workspace, "other")}})},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if tc.err == nil {
+					t.Fatal("expected a refusal, got nil; the case no longer exercises confinement")
+				}
+				if !errors.Is(tc.err, ErrSandboxDenied) {
+					t.Errorf("error %q is not identifiable as a sandbox refusal without reading "+
+						"its text, which is what forces callers into substring matching", tc.err)
+				}
+			})
+		}
+	})
+
+	// Misconfiguration is NOT a refusal. Conflating them would have the benchmark report a
+	// framework fault for what is a caller bug, and would let a real setup error hide inside a
+	// category that means "confinement worked as designed".
+	t.Run("misconfiguration is not a refusal", func(t *testing.T) {
+		err := ValidatePath("anything", "", nil)
+		if err == nil {
+			t.Fatal("an empty workspace must still be an error")
+		}
+		if errors.Is(err, ErrSandboxDenied) {
+			t.Error("an empty workspace is a caller bug, not confinement refusing a path")
+		}
+	})
+}
+
+// secondArg drops a (string, error) pair's value so the table above can hold the error alone.
+func secondArg(_ string, err error) error { return err }

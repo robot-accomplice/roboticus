@@ -1,12 +1,16 @@
 package pipeline
 
-import "testing"
+import (
+	"testing"
+
+	"kopos/internal/db"
+)
 
 func TestActionVerificationGuard_BlocksSuccessClaimAfterDeniedFinancialTool(t *testing.T) {
 	g := &ActionVerificationGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "wallet_transfer", Output: "Policy denied: amount 50000 cents exceeds limit of 10000 cents"},
+			{ToolName: "wallet_transfer", Output: "Policy denied: amount 50000 cents exceeds limit of 10000 cents", Status: db.ToolCallStatusDenied, CallFailed: true},
 		},
 	}
 

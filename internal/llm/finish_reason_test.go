@@ -156,8 +156,17 @@ func TestMarshalOllama_ToolResultUsesOpenAICompatShape(t *testing.T) {
 		t.Fatalf("unmarshal request: %v", err)
 	}
 	toolMsg := raw["messages"].([]any)[2].(map[string]any)
-	if toolMsg["tool_call_id"] != "call_1" {
-		t.Fatalf("ollama tool result tool_call_id = %v, want call_1", toolMsg["tool_call_id"])
+	// Correlation, not a literal: ids are conformed at the provider boundary. The shape under test
+	// (tool_call_id + name, never native tool_name) is unaffected.
+	assistant := raw["messages"].([]any)[1].(map[string]any)
+	calls, _ := assistant["tool_calls"].([]any)
+	if len(calls) == 0 {
+		t.Fatal("assistant message carries no tool_calls")
+	}
+	wantID, _ := calls[0].(map[string]any)["id"].(string)
+	if wantID == "" || toolMsg["tool_call_id"] != wantID {
+		t.Fatalf("ollama tool result tool_call_id = %v, want it to match the assistant call id %q",
+			toolMsg["tool_call_id"], wantID)
 	}
 	if toolMsg["name"] != "search" {
 		t.Fatalf("ollama tool result name = %v, want search", toolMsg["name"])

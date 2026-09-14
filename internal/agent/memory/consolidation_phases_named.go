@@ -3,7 +3,7 @@ package memory
 
 import (
 	"context"
-	"roboticus/internal/db"
+	"kopos/internal/db"
 
 	"github.com/rs/zerolog/log"
 )

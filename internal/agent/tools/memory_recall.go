@@ -9,7 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // MemoryRecallTool allows the agent to look up full content from the memory index.
@@ -19,11 +21,19 @@ import (
 // Matches Rust's memory index injection + recall_memory on-demand pattern.
 type MemoryRecallTool struct {
 	store *db.Store
+	// batchMax bounds one batched recall (memory.recall_batch_max; 0 = auto).
+	batchMax int
 }
 
 // NewMemoryRecallTool creates a memory recall tool.
 func NewMemoryRecallTool(store *db.Store) *MemoryRecallTool {
 	return &MemoryRecallTool{store: store}
+}
+
+// NewMemoryRecallToolWithBatchMax builds the tool with an operator-configured batch cap
+// (memory.recall_batch_max). 0 leaves it at the auto default.
+func NewMemoryRecallToolWithBatchMax(store *db.Store, batchMax int) *MemoryRecallTool {
+	return &MemoryRecallTool{store: store, batchMax: batchMax}
 }
 
 func (t *MemoryRecallTool) Name() string { return "recall_memory" }
@@ -44,9 +54,18 @@ func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
 				"type": "string",
 				"description": "The id of a specific memory to fetch in full (from a memory index or a prior recall result)."
 			},
+			"tool_call_id": {
+				"type": "string",
+				"description": "The id of a tool call made EARLIER IN THIS TURN whose output was removed from the conversation to save space (you will see a note saying so in place of the result). Fetches that stored output back. Use this instead of running the tool again: re-running repeats any side effect it had."
+			},
 			"query": {
 				"type": "string",
 				"description": "Topic, keyword, or phrase to recall by when you don't have a specific id (e.g. 'seat preference', 'deployment window')."
+			},
+			"queries": {
+				"type": "array",
+				"items": {"type": "string"},
+				"description": "Several topics to recall AT ONCE, when you need more than one fact before you can act (e.g. ['candidate profile', 'task brief', 'document location']). Prefer this over calling recall_memory repeatedly: one call returns them all."
 			},
 			"limit": {
 				"type": "integer",
@@ -62,12 +81,28 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 
 	var args struct {
-		MemoryID string `json:"memory_id"`
-		Query    string `json:"query"`
-		Limit    int    `json:"limit"`
+		MemoryID   string   `json:"memory_id"`
+		ToolCallID string   `json:"tool_call_id"`
+		Query      string   `json:"query"`
+		Queries    []string `json:"queries"`
+		Limit      int      `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return &Result{Output: "invalid arguments: " + err.Error()}, nil
+	}
+
+	// 0. A tool result this turn already produced and had trimmed out of context. Checked first:
+	// it is the most specific ask, and answering it from the durable ledger is what makes the
+	// context bound lossless instead of merely small.
+	if strings.TrimSpace(args.ToolCallID) != "" {
+		if out, ok := t.recallToolOutput(ctx, args.ToolCallID, tctx); ok {
+			return out, nil
+		}
+		if strings.TrimSpace(args.MemoryID) == "" && strings.TrimSpace(args.Query) == "" && len(args.Queries) == 0 {
+			return &Result{Output: "No tool call with id '" + args.ToolCallID +
+				"' is on record for this session. Check the id against a tool result note in the conversation.",
+				Source: "builtin"}, nil
+		}
 	}
 
 	// 1. Precise id wins.
@@ -77,10 +112,21 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 		}
 		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
 		if strings.TrimSpace(args.Query) == "" {
-			return &Result{Output: "No memory entry with id '" + args.MemoryID +
+			return &Result{Output: emptyRecallSignal + " No memory entry with id '" + args.MemoryID +
 				"'. Recall by topic instead: call recall_memory with a query describing what you need.",
 				Source: "builtin"}, nil
 		}
+	}
+
+	// 2b. BATCH recall. Assembling context one fact per call is what makes a multi-step task
+	// expensive before any work starts: a run that needs the task brief, the candidate profile and
+	// the document location paid three round trips to learn three things. Recorded state shows
+	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
+	// agent gathering. One call now answers the whole set.
+	if batch := normalizeQueries(args.Queries, args.Query, t.batchMax); len(batch) > 1 {
+		return t.recallBatch(ctx, batch, args.Limit), nil
+	} else if len(batch) == 1 {
+		args.Query = batch[0]
 	}
 
 	// 3. Topic recall (also the path for id-miss-with-query).
@@ -99,9 +145,9 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 // and order are shared by the index resolution and the table-scan fallback.
 var memoryTableColumns = map[string]string{
 	"episodic_memory":     "classification, content, importance, created_at",
-	"semantic_memory":     "category, key, value, confidence, created_at",
+	"semantic_memory":     "category, key, value, confidence, provenance, created_at",
 	"working_memory":      "entry_type, content, importance, created_at",
-	"procedural_memory":   "name, steps, success_count, failure_count, created_at",
+	"procedural_memory":   "name, steps, success_count, failure_count, provenance, created_at",
 	"relationship_memory": "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
 	"knowledge_facts":     "subject, relation, object, confidence, updated_at",
 }
@@ -160,7 +206,7 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 		return nil, false
 	}
 
-	// Reinforce confidence — active recall prevents decay.
+	// Reinforce confidence: active recall prevents decay.
 	// Beyond-parity: uses +0.1 (capped at 1.0) instead of resetting to 1.0.
 	if _, err := t.store.ExecContext(ctx,
 		`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1), last_verified = datetime('now')
@@ -249,6 +295,9 @@ type memoryIndexEntry struct {
 	table    string
 	summary  string
 	category string
+	// provenance says where the durable row came from. Empty for tiers that do not record it; the
+	// renderer discloses only non-asserted provenance, so empty is silent.
+	provenance string
 }
 
 func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...string) string {
@@ -286,7 +335,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	// semantic, and any tier regardless of FTS coverage).
 	likePattern := "%" + q + "%"
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, '')
+		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
 		 FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
@@ -297,7 +346,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
 				continue
 			}
 			if _, dup := seen[e.id]; !dup {
@@ -316,7 +365,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			remaining := querySlots - len(entries)
 			// After migration 037, memory_fts uses full table names matching memory_index.
 			rows, err = store.QueryContext(ctx,
-				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, '')
+				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
 				 FROM memory_fts fts
 				 JOIN memory_index mi ON mi.source_table = fts.source_table AND mi.source_id = fts.source_id
 				 WHERE memory_fts MATCH ?
@@ -327,7 +376,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			if err == nil {
 				for rows.Next() {
 					var e memoryIndexEntry
-					if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+					if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
 						continue
 					}
 					if _, dup := seen[e.id]; !dup {
@@ -350,7 +399,7 @@ func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit 
 		return entries
 	}
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, '') FROM memory_index
+		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+` FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
 		   `+activeMemoryIndexSourceFilter("memory_index")+toolNoiseFilter()+`
@@ -372,7 +421,7 @@ func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit 
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
 				continue
 			}
 			if _, dup := seen[e.id]; !dup {
@@ -396,10 +445,17 @@ func renderMemoryIndex(entries []memoryIndexEntry) string {
 
 	var lines []string
 	for _, e := range entries {
+		// Disclosed on the entry itself, where it is read, not in a legend at the top the reader
+		// must carry down the list. Asserted content stays silent: a marker on every line is noise
+		// that trains the reader to skip it, and then it stops working for the lines that need it.
+		suffix := ""
+		if prov := memory.Provenance(e.provenance); prov.NeedsDisclosure() {
+			suffix = " " + prov.Disclosure()
+		}
 		if e.category != "" {
-			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)", e.category, e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)%s", e.category, e.summary, e.id, suffix))
 		} else {
-			lines = append(lines, fmt.Sprintf("- %s (recall: %s)", e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- %s (recall: %s)%s", e.summary, e.id, suffix))
 		}
 	}
 	return "[Memory Index: call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
@@ -408,6 +464,21 @@ func renderMemoryIndex(entries []memoryIndexEntry) string {
 		"for relevant entries and call recall_memory(id). If nothing matches, call " +
 		"recall_memory with the topic to search the full memory store. " +
 		"NEVER fabricate, synthesize, or guess at memory content."
+}
+
+// memoryProvenanceSelect resolves a memory_index row's provenance from whichever durable tier owns
+// it. memory_index is a projection carrying no provenance of its own, so the value is read from the
+// source -- HERE, in one shared expression, rather than at each query site.
+//
+// That matters more than it looks. There are THREE index query paths (LIKE, FTS, tier-priority) and
+// a disclosure present on some of them is the same as no disclosure at all: the model would see the
+// marker sometimes and learn nothing from its absence. Writing this fix the obvious way found two of
+// the three; the compiler found the third.
+func memoryProvenanceSelect(alias string) string {
+	return fmt.Sprintf(`COALESCE(
+		 (SELECT sm.provenance FROM semantic_memory sm WHERE sm.id = %s.source_id),
+		 (SELECT pm.provenance FROM procedural_memory pm WHERE pm.id = %s.source_id),
+		 '')`, alias, alias)
 }
 
 func activeMemoryIndexSourceFilter(alias string) string {
@@ -448,4 +519,62 @@ func toolNoiseFilter() string {
 		   AND NOT (summary LIKE 'get_memory_stats:%')
 		   AND NOT (summary LIKE 'introspect:%')
 		   AND NOT (summary LIKE 'query_table:%')`
+}
+
+// normalizeQueries merges the batch and single-query forms into one de-duplicated, order-preserving
+// list, capped at max. Order is preserved because the agent asked in the order it reasons in, and
+// the answers are easier to use back in that order.
+func normalizeQueries(queries []string, single string, max int) []string {
+	if max <= 0 {
+		max = core.DefaultMemoryRecallBatchMax
+	}
+	seen := make(map[string]bool, len(queries)+1)
+	out := make([]string, 0, len(queries)+1)
+	add := func(q string) {
+		q = strings.TrimSpace(q)
+		key := strings.ToLower(q)
+		if q == "" || seen[key] || len(out) >= max {
+			return
+		}
+		seen[key] = true
+		out = append(out, q)
+	}
+	for _, q := range queries {
+		add(q)
+	}
+	add(single)
+	return out
+}
+
+// recallBatch answers several topics in one call, each labelled with the query that produced it so
+// the agent can tell which answer belongs to which question.
+//
+// A topic that finds nothing is reported as empty rather than omitted. Silently dropping it would
+// make a missing fact indistinguishable from one that was never asked for, and the agent would have
+// no way to know it still lacks something.
+func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
+	var b strings.Builder
+	facts := make([]map[string]json.RawMessage, 0, len(queries))
+	found := 0
+	for _, q := range queries {
+		results := searchMemories(ctx, t.store, q, limit)
+		if len(results) > 0 {
+			found++
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(renderMemoryResults(q, results))
+		if env := buildMemoryFactEnvelope(results); env != nil {
+			qj, _ := json.Marshal(q)
+			facts = append(facts, map[string]json.RawMessage{"query": qj, "facts": env})
+		}
+	}
+	log.Debug().Int("queries", len(queries)).Int("with_results", found).
+		Msg("batched memory recall answered several topics in one call")
+	meta, err := json.Marshal(map[string]any{"batch": facts, "queries": len(queries), "answered": found})
+	if err != nil {
+		meta = nil // the answers matter; a metadata encoding failure must not lose them
+	}
+	return &Result{Output: b.String(), Metadata: meta, Source: "builtin"}
 }

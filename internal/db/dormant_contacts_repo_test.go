@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestDormantContacts_SurfacesDormantSalienceRanked proves DormantContacts

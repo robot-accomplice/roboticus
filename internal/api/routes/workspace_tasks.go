@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"sort"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // ListWorkspaceTasks returns workspace tasks grouped by status with a summary object.

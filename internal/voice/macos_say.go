@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kopos/internal/core"
 )
 
 const (
@@ -54,7 +56,7 @@ func (s *MacOSSaySynthesizer) Synthesize(ctx context.Context, req SynthesisReque
 		return nil, classify(FailureInvalidAudio, fmt.Errorf("synthesis text is empty"))
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-say-*")
+	dir, err := core.NewCaptureTempDir("say")
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("create say temp dir: %w", err))
 	}

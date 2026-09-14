@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // invalidSecurityTOML is a persisted config with one invalid ceiling and one
@@ -20,11 +20,11 @@ allowlist_authority = "None"
 `
 
 // writeTempConfig writes raw TOML to a disposable file under t.TempDir so the
-// shell only ever touches a throwaway config, never ~/.roboticus[-dev].
+// shell only ever touches a throwaway config, never ~/.kopos[-dev].
 func writeTempConfig(t *testing.T, toml string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
 	}
@@ -254,4 +254,80 @@ func TestRunMechanic_ProposeTierNeverAppliedWithoutConfirm(t *testing.T) {
 func mergeDomains(o Options, domains []string) Options {
 	o.Domains = domains
 	return o
+}
+
+// TestRunMechanic_ProgressReportsEachDomain proves the opt-in liveness hook is
+// driven once per selected domain, in report order, with a 1-based index and the
+// correct total, and that every begin is paired with exactly one done. This is the
+// contract the interactive CLI spinner relies on: it prints a per-domain label,
+// spins until done() fires, then clears the line — so a long pass (the workspace
+// LLM judge, the disk scan) no longer looks like a frozen terminal. The invariant
+// must hold WHY-first: if the runner stopped announcing a domain, or fired done()
+// before/without the matching begin, the CLI spinner would strand a live animation
+// or mislabel the running domain — this test fails in exactly those cases.
+func TestRunMechanic_ProgressReportsEachDomain(t *testing.T) {
+	store := testutil.TempStore(t)
+	path := writeTempConfig(t, invalidSecurityTOML)
+
+	type begin struct {
+		name  string
+		index int
+		total int
+	}
+	var begins []begin
+	doneCounts := map[int]int{}
+
+	rep, err := RunMechanic(context.Background(), Deps{
+		Store:      store,
+		ConfigPath: path,
+	}, Options{
+		Apply: false,
+		Progress: func(domain string, index, total int) func() {
+			begins = append(begins, begin{name: domain, index: index, total: total})
+			at := index
+			return func() { doneCounts[at]++ }
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunMechanic: %v", err)
+	}
+
+	if len(begins) != len(rep.Domains) {
+		t.Fatalf("Progress must fire once per domain: got %d begins, %d domains ran", len(begins), len(rep.Domains))
+	}
+	total := len(rep.Domains)
+	for i, b := range begins {
+		if b.index != i+1 {
+			t.Fatalf("begin %d: index=%d, want %d (1-based, in report order)", i, b.index, i+1)
+		}
+		if b.total != total {
+			t.Fatalf("begin %d: total=%d, want %d", i, b.total, total)
+		}
+		if b.name != rep.Domains[i].Domain {
+			t.Fatalf("begin %d: name=%q but report domain=%q (order must match)", i, b.name, rep.Domains[i].Domain)
+		}
+		if doneCounts[b.index] != 1 {
+			t.Fatalf("domain %q (index %d): done called %d times, want exactly 1", b.name, b.index, doneCounts[b.index])
+		}
+	}
+}
+
+// TestRunMechanic_NilProgressIsSilentDefault proves a zero-value Options.Progress
+// runs the full pass without invoking any callback — the posture the six daemon
+// heartbeat callers depend on to stay silent. A regression that dereferenced a nil
+// Progress would panic every background maintenance tick.
+func TestRunMechanic_NilProgressIsSilentDefault(t *testing.T) {
+	store := testutil.TempStore(t)
+	path := writeTempConfig(t, invalidSecurityTOML)
+
+	rep, err := RunMechanic(context.Background(), Deps{
+		Store:      store,
+		ConfigPath: path,
+	}, Options{Apply: false}) // Progress unset (nil)
+	if err != nil {
+		t.Fatalf("RunMechanic with nil Progress: %v", err)
+	}
+	if len(rep.Domains) == 0 {
+		t.Fatalf("expected the pass to run domains even with nil Progress")
+	}
 }

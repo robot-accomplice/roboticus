@@ -6,12 +6,12 @@ import (
 	"strings"
 	"unicode"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 )
 
 // prunerAdapter wraps the query-time semantic tool ranker (internal/agent/tools.SelectToolDefs)
@@ -20,10 +20,8 @@ import (
 //
 // v1.0.6: ownership of tool selection moved from buildAgentContext into
 // this adapter so the pipeline can emit `tool_search.*` trace
-// annotations around the call (matching Rust's
-// crates/roboticus-pipeline/src/core/tool_prune.rs). The adapter does
-// nothing the old code path didn't do — it simply moves the seam to
-// where the trace recorder lives.
+// annotations around the call. The adapter does nothing the old code path
+// didn't do — it simply moves the seam to where the trace recorder lives.
 type prunerAdapter struct {
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient
@@ -50,9 +48,7 @@ func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.
 		cfg.ToolNames = a.tools.Names()
 		cfg.ToolDescs = a.tools.NamesWithDescriptions()
 	}
-	if a.skillNames != nil {
-		cfg.Skills = a.skillNames()
-	}
+	cfg.Skills = skillNamesForPrompt(sess, a.skillNames)
 	return buildCapabilitySummary(ctx, a.store, cfg, nil, query)
 }
 
@@ -122,43 +118,6 @@ func (a *prunerAdapter) ToolCapabilityLexicon() []string {
 	return corpus
 }
 
-// AlwaysIncluded implements pipeline.AlwaysIncluder so the policy stage
-// can preserve operator-pinned tool names through `filterToolDefsForPolicy`
-// (operation-class admit list) and `MaxTools` truncation. The set is the
-// same one PruneTools constructs from the session-derived overlays, so the
-// pin contract observed by the agent loop matches the pin contract observed
-// by the ranker.
-func (a *prunerAdapter) AlwaysIncluded(sess *session.Session) []string {
-	if a == nil {
-		return nil
-	}
-	cfg := a.resolvedSearchConfig(sess)
-	if len(cfg.AlwaysInclude) == 0 {
-		return nil
-	}
-	out := make([]string, len(cfg.AlwaysInclude))
-	copy(out, cfg.AlwaysInclude)
-	return out
-}
-
-// MandatoryFloorDefs implements pipeline.MandatoryFloorProvider: the hard floor
-// (request_tools, recall_memory) that no envelope/policy may drop, built from the
-// registry so the defs carry their real schemas/descriptions. Unlike the
-// operator-configurable AlwaysIncluded pins, this floor is unconditional.
-func (a *prunerAdapter) MandatoryFloorDefs() []llm.ToolDef {
-	if a == nil || a.tools == nil {
-		return nil
-	}
-	floor := agenttools.MandatoryToolFloor()
-	defs := make([]llm.ToolDef, 0, len(floor))
-	for _, name := range floor {
-		if def := a.tools.DefFor(name); def.Function.Name != "" {
-			defs = append(defs, def)
-		}
-	}
-	return defs
-}
-
 // resolvedSearchConfig produces the per-session ToolSearchConfig used both
 // by PruneTools (to drive ranking) and by AlwaysIncluded (to declare the
 // pin set to the policy stage). Centralizing the overlay here keeps the
@@ -206,6 +165,15 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	// registered delegation tools by operation class, not a hardcoded name.
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationDelegation) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredDelegationToolNames(a.tools.Names())...)
+	}
+	// A multi-step external workflow keeps a PERSISTENCE tool on the surface, the fourth instance
+	// of the same pattern as the three pins above and for the identical reason: the embedding ranker
+	// scores write_file as irrelevant to "find a job", so a 97-react-turn workflow ran with thirteen
+	// tools of which not one could persist anything (measured 2026-08-10). Without this the agent
+	// cannot bank progress even when instructed to, and the recording obligation correctly refuses
+	// to fire - guidance the surface cannot satisfy.
+	if a.tools != nil && workflowRecordingApplies(sess) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
 	}
 	// A scheduling-required turn keeps the cron tool on the surface — identical class to the
 	// delegation/artifact-write force-includes above (the embedding ranker prunes the cron

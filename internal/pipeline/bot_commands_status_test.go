@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/version"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/version"
+	"kopos/testutil"
 )
 
 // TestCmdStatus_TellsTheTruth pins the reworked /status truth-telling: the
@@ -24,7 +24,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	pipe := New(PipelineDeps{Store: store})
 	dr := NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
 	dr.RecordEvent("model_attempt_finished", "ok", "ok", "ok", nil)
-	dr.SetSummaryField("final_provider", "bundled-chat")
+	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "bundled-local")
 	pipe.storeTurnDiagnostics(ctx, dr)
 
@@ -62,15 +62,15 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	got := result.Content
 
 	wantSubstrings := []string{
-		"**Duncan** ✅ online",                    // beautified header + name + liveness
-		"v" + version.Version,                    // build version
-		"bundled-chat/bundled-local (executing)", // truth: real executing route
-		"moonshot OPEN",                          // truth: NAMED tripped breaker
-		"breakers 1/2 closed",                    // truth: health ratio always shown
-		"embedder ngram-fallback",                // truth: degraded embedder tier (nil client)
-		"episodic 1 (1 stale)",                   // truth: memory active/stale split
-		"semantic 1 (1 stale)",                   // truth: memory active/stale split
-		"delegations 2 planned/1 completed",      // truth: delegation health
+		"**Duncan** ✅ online",                         // beautified header + name + liveness
+		"v" + version.Version,                         // build version
+		"bundled-llama.cpp/bundled-local (executing)", // truth: real executing route
+		"moonshot OPEN",                               // truth: NAMED tripped breaker
+		"breakers 1/2 closed",                         // truth: health ratio always shown
+		"embedder ngram-fallback",                     // truth: degraded embedder tier (nil client)
+		"episodic 1 (1 stale)",                        // truth: memory active/stale split
+		"semantic 1 (1 stale)",                        // truth: memory active/stale split
+		"delegations 2 planned/1 completed",           // truth: delegation health
 	}
 	for _, want := range wantSubstrings {
 		if !strings.Contains(got, want) {
@@ -83,7 +83,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	if !strings.Contains(got, "\n**Model**\n- ") {
 		t.Errorf("Model must be a heading line followed by bullets; got:\n%s", got)
 	}
-	if !strings.Contains(got, "- bundled-chat/bundled-local (executing)") {
+	if !strings.Contains(got, "- bundled-llama.cpp/bundled-local (executing)") {
 		t.Errorf("the executing route must render as a bullet; got:\n%s", got)
 	}
 	if strings.Contains(got, "**Model**  ") {
@@ -98,7 +98,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 // mistaken for a path and stripped to its basename.
 func TestCleanExecModelName(t *testing.T) {
 	cases := map[string]string{
-		"/home/jon/.roboticus/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M",
+		"/home/jon/.kopos/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M",
 		"model.gguf":    "model",         // relative .gguf still cleaned
 		"deepseek-chat": "deepseek-chat", // plain id: passthrough
 		"bundled-local": "bundled-local", // plain id: passthrough
@@ -122,20 +122,20 @@ func mustExec(t *testing.T, store *db.Store, query string) {
 // (status-model-line-config-vs-executing): the Model line must be able to report
 // the model that ACTUALLY executed the route, distinct from the configured
 // primary. Recorded prod defect: /status showed deepseek (configured/stale)
-// while the live route was bundled-chat/bundled-local.
+// while the live route was bundled-llama.cpp/bundled-local.
 func TestLatestExecutedModel_ReturnsLastExecutedRoute(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})
 
 	dr := NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
 	dr.RecordEvent("model_attempt_finished", "ok", "ok", "ok", nil)
-	dr.SetSummaryField("final_provider", "bundled-chat")
+	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "bundled-local")
 	pipe.storeTurnDiagnostics(context.Background(), dr)
 
 	provider, model := latestExecutedModel(context.Background(), store)
-	if provider != "bundled-chat" || model != "bundled-local" {
-		t.Fatalf("latestExecutedModel = %q/%q, want bundled-chat/bundled-local", provider, model)
+	if provider != "bundled-llama.cpp" || model != "bundled-local" {
+		t.Fatalf("latestExecutedModel = %q/%q, want bundled-llama.cpp/bundled-local", provider, model)
 	}
 }
 

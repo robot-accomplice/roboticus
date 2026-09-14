@@ -13,13 +13,13 @@ var completionCmd = &cobra.Command{
 
 Example usage:
   # Bash
-  roboticus completion bash > /etc/bash_completion.d/roboticus
+  kopos completion bash > /etc/bash_completion.d/kopos
 
   # Zsh
-  roboticus completion zsh > "${fpath[1]}/_roboticus"
+  kopos completion zsh > "${fpath[1]}/_kopos"
 
   # Fish
-  roboticus completion fish > ~/.config/fish/completions/roboticus.fish`,
+  kopos completion fish > ~/.config/fish/completions/kopos.fish`,
 }
 
 var completionBashCmd = &cobra.Command{

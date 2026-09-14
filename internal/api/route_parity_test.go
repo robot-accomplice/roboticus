@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestParity_APIRouteSet verifies that all operator-critical API routes

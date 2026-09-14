@@ -3,12 +3,15 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
-	"unicode/utf8"
 	"testing"
+	"time"
+	"unicode/utf8"
 
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestChunkText_SmallInput(t *testing.T) {
@@ -104,15 +107,73 @@ func TestTruncatePreview(t *testing.T) {
 }
 
 func TestPostTurnIngest_NilWorker(t *testing.T) {
+	// No background worker means nothing can run asynchronously, and ingest is entirely async work.
+	// The contract is that the call returns having done nothing -- and crucially that it does NOT
+	// fall back to doing the work INLINE, which would put memory ingestion on the turn's critical
+	// path and stall the reply the user is waiting for.
 	p := &Pipeline{} // no bgWorker
-	// Should not panic.
-	p.PostTurnIngest(context.Background(), NewSession("s", "a", "n"), "t1", "content")
+
+	done := make(chan struct{})
+	go func() {
+		p.PostTurnIngest(context.Background(), NewSession("s", "a", "n"), "t1", "content")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("PostTurnIngest blocked with no background worker: ingest is running inline on the turn's critical path")
+	}
 }
 
 func TestPostTurnIngest_EmptyContent(t *testing.T) {
-	p := &Pipeline{}
-	// Should not panic with empty content.
-	p.PostTurnIngest(context.Background(), NewSession("s", "a", "n"), "t1", "")
+	// What this test can and cannot prove, stated because three fixtures were built before it was
+	// clear:
+	//
+	// The `assistantContent == ""` guard is DEFENSE IN DEPTH, not independently observable. Removing
+	// it entirely changes nothing measurable, because ChunkText("") yields no chunks and every
+	// downstream step is a no-op on empty content. A mutation deleting the guard passes, and no
+	// assertion on the empty turn can fix that -- the guard's value is that it skips the work, not
+	// that it changes the result.
+	//
+	// So the load-bearing assertion here is the OTHER half: a real turn must actually be ingested.
+	// That one is sensitive, and it is what makes the empty-turn check meaningful rather than
+	// vacuous -- without it, "zero rows for an empty turn" would also pass for a PostTurnIngest that
+	// had stopped working altogether.
+	//
+	// An embeddings client is required or the contrast is unobservable: storeChunkEmbedding returns
+	// early without one, so a pipeline lacking it writes nothing for EITHER turn. The nil-provider
+	// client falls back to n-gram hashing, which is the local/offline path.
+	store := testutil.TempStore(t)
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("what is the deployment procedure")
+
+	worker := testutil.BGWorker(t, 2)
+	p := &Pipeline{store: store, bgWorker: worker, embeddings: llm.NewEmbeddingClient(nil)}
+	p.PostTurnIngest(context.Background(), sess, "t-empty", "")
+	worker.Drain(5 * time.Second)
+	if n := chunkEmbeddingCount(t, store, "t-empty"); n != 0 {
+		t.Errorf("an EMPTY turn produced %d chunk embedding(s), want 0", n)
+	}
+
+	worker2 := testutil.BGWorker(t, 2)
+	p2 := &Pipeline{store: store, bgWorker: worker2, embeddings: llm.NewEmbeddingClient(nil)}
+	p2.PostTurnIngest(context.Background(), sess, "t-real", "Promote the release branch, then run the migration.")
+	worker2.Drain(5 * time.Second)
+	if n := chunkEmbeddingCount(t, store, "t-real"); n == 0 {
+		t.Error("a real turn produced NO chunk embeddings: post-turn ingest is not running at all, so the empty-turn check above proves nothing")
+	}
+}
+
+// chunkEmbeddingCount counts the embeddings PostTurnIngest writes for a turn. It is the observable
+// effect of ingestion having run at all.
+func chunkEmbeddingCount(t *testing.T, store *db.Store, turnID string) int {
+	t.Helper()
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM embeddings WHERE source_table = 'session_messages' AND source_id = ?`, turnID).Scan(&n); err != nil {
+		t.Fatalf("count embeddings: %v", err)
+	}
+	return n
 }
 
 func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {

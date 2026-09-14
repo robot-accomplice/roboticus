@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 func TestTraceRecorder_BasicFlow(t *testing.T) {

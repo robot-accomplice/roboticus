@@ -24,13 +24,13 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/mechanic"
 )
 
 // BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge
-// for offline/CLI use (`roboticus mechanic workspace`), backed by a MINIMAL LLM
+// for offline/CLI use (`kopos mechanic repair`), backed by a MINIMAL LLM
 // service constructed from config + keystore. It returns nil when no providers are
 // configured, the service cannot be built, or the judge's route is not local (the
 // judge is pinned local and never uses cloud — see below), so the workspace domain
@@ -48,16 +48,18 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if len(providers) == 0 {
 		return nil
 	}
-	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
-	}
+	llm.InstallKeystoreResolver(ks)
 	// nil store: the judge needs only Complete routing, not store-backed routing
 	// weights/funding state (NewService guards every store use on non-nil), so this
 	// stays a lightweight, contention-free construction for a one-shot CLI command.
 	svc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: fallbacks,
+		// The service resolves keys through THIS keystore rather than whatever was last
+		// installed process-wide (KOP-120 (#354)).
+		KeyResolver:          llm.KeystoreResolver(ks),
+		Providers:            providers,
+		Primary:              cfg.Models.Primary,
+		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		Fallbacks:            fallbacks,
 	}, nil)
 	if err != nil {
 		return nil

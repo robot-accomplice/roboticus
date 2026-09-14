@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // applyThreatCautionCeiling must downgrade a privileged sender on injection-suspicious

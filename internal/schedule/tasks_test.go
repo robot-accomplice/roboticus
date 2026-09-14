@@ -3,14 +3,13 @@ package schedule
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 type stubDB struct {
@@ -84,41 +83,6 @@ func TestMemoryLoopTask_Run_UsesConsolidationFunc(t *testing.T) {
 	}
 	if result.Message != "indexed=1 deduped=2 promoted=3 pruned=4" {
 		t.Fatalf("message = %q", result.Message)
-	}
-}
-
-func TestMetricSnapshotTask_Run_WritesCurrentSchema(t *testing.T) {
-	store := &stubDB{}
-	task := &MetricSnapshotTask{Store: store}
-	tctx := &TickContext{
-		CreditBalance: 12.5,
-		USDCBalance:   42.75,
-		SurvivalTier:  core.SurvivalTierStable,
-		Timestamp:     time.Date(2026, 4, 17, 10, 30, 0, 0, time.UTC),
-	}
-
-	result := task.Run(context.Background(), tctx)
-	if !result.Success {
-		t.Fatalf("task should succeed: %+v", result)
-	}
-	if store.execQuery == "" {
-		t.Fatal("expected insert query to run")
-	}
-	if want := "INSERT INTO metric_snapshots (id, metrics_json, alerts_json)"; store.execQuery[:len(want)] != want {
-		t.Fatalf("query = %q", store.execQuery)
-	}
-	if len(store.execArgs) != 1 {
-		t.Fatalf("arg count = %d, want 1", len(store.execArgs))
-	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(store.execArgs[0].(string)), &payload); err != nil {
-		t.Fatalf("unmarshal payload: %v", err)
-	}
-	if payload["survival_tier"] != "stable" {
-		t.Fatalf("survival_tier = %v", payload["survival_tier"])
-	}
-	if payload["timestamp"] != "2026-04-17T10:30:00Z" {
-		t.Fatalf("timestamp = %v", payload["timestamp"])
 	}
 }
 
@@ -231,7 +195,7 @@ func TestMaintenanceLoopTask_Run_HygieneCompletionGate(t *testing.T) {
 // Prompt-first is mandatory: the heartbeat reports, it never auto-heals the TOML.
 func TestMaintenanceLoopTask_Run_ReportsConfigRepairsAvailableWithoutWriting(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := dir + "/roboticus.toml"
+	cfgPath := dir + "/kopos.toml"
 	original := "[security]\nthreat_caution_ceiling = \"medium\"\n"
 	if err := os.WriteFile(cfgPath, []byte(original), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
@@ -436,5 +400,80 @@ func TestMaintenanceLoopTask_HygieneDisabledWithoutFunc(t *testing.T) {
 	task := &MaintenanceLoopTask{Store: &stubDB{}, HygieneInterval: time.Hour}
 	if task.shouldRunHygiene() {
 		t.Fatal("hygiene must be disabled when no func is wired")
+	}
+}
+
+// Every report hook has to actually reach the operator. Six of the seven had no test at all: a hook
+// that is assigned but whose firing block never runs produces exactly the silence of a healthy
+// instance, which is the same thing the operator sees when the domain is not wired at all (KOP-115 (#349)).
+//
+// This drives every hook at once and asserts each summary appears under its own label, so a hook
+// whose firing block stops running fails here.
+//
+// Two things it deliberately does NOT claim to catch, verified by mutation rather than assumed:
+// argument ORDER in the assembly is not load-bearing (each summary carries its own label, so a
+// transposed pair still reads correctly), and a dropped format verb is caught earlier and harder by
+// go vet's Printf arity check, which turns it into a build failure.
+func TestMaintenanceLoopTask_Run_EveryReportHookReachesTheMessage(t *testing.T) {
+	report := func(s string) func(context.Context) string {
+		return func(context.Context) string { return s }
+	}
+	task := &MaintenanceLoopTask{
+		Store:                   &stubDB{},
+		ConfigRepairsReport:     report("cfg-probe"),
+		WorkspaceDetritusReport: report("workspace-probe"),
+		PluginsSkillsReport:     report("plugins-probe"),
+		SecurityFindingsReport:  report("security-probe"),
+		AutonomicReport:         report("autonomic-probe"),
+		DiskReclaimReport:       report("disk-probe"),
+		ScratchpadReport:        report("scratchpad-probe"),
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	for _, want := range []string{
+		"config_repairs_available=cfg-probe",
+		"workspace_detritus_available=workspace-probe",
+		"plugins_skills_available=plugins-probe",
+		"security_findings=security-probe",
+		"autonomic_recommendation=autonomic-probe",
+		"disk_reclaimable=disk-probe",
+		"scratchpad_lifecycle=scratchpad-probe",
+	} {
+		if !strings.Contains(result.Message, want) {
+			t.Errorf("maintenance message is missing %q; got %q", want, result.Message)
+		}
+	}
+}
+
+// A healthy instance must stay quiet. A hook returning "" has to contribute nothing, or the
+// heartbeat line grows a label every tick regardless of state and the operator learns to skip it --
+// at which point a real finding is invisible for a reason no code change will reveal.
+func TestMaintenanceLoopTask_Run_SilentHooksAddNothing(t *testing.T) {
+	silent := func(context.Context) string { return "" }
+	task := &MaintenanceLoopTask{
+		Store:                   &stubDB{},
+		ConfigRepairsReport:     silent,
+		WorkspaceDetritusReport: silent,
+		PluginsSkillsReport:     silent,
+		SecurityFindingsReport:  silent,
+		AutonomicReport:         silent,
+		DiskReclaimReport:       silent,
+		ScratchpadReport:        silent,
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	for _, label := range []string{
+		"config_repairs_available", "workspace_detritus", "plugins_skills",
+		"security_findings", "autonomic_recommendation", "disk_reclaimable", "scratchpad_lifecycle",
+	} {
+		if strings.Contains(result.Message, label) {
+			t.Errorf("a silent hook still emitted %q: %q", label, result.Message)
+		}
 	}
 }

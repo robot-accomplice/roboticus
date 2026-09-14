@@ -8,8 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 func singleInspectionRoot(session *Session) string {
@@ -39,7 +40,6 @@ func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Sessio
 				"task_planned_action": session.TaskPlannedAction(),
 			},
 		)
-		obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
 		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
 	}
 	l.terminate("loop terminated: exploratory read-only tool churn")
@@ -78,7 +78,7 @@ func priorFailedSourceCount(session *Session, toolName, args string) int {
 func (l *Loop) suppressDuplicateFailedToolCall(ctx context.Context, session *Session, tc llm.ToolCall, failCount int) {
 	l.resetReadOnlyExploration()
 	output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
-	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, "suppressed", true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, db.ToolCallStatusSuppressed, true, 0)
 	log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
 }
 
@@ -284,6 +284,63 @@ func constrainRequestToolsForDelegationPhase(session *Session, req *llm.Request,
 		}
 	}
 	return "You were asked to delegate to a subagent. The next valid action is an orchestrate-subagents tool call. Describing or narrating the handoff in prose does not perform it. If native tool calling is unavailable, emit only the JSON fallback tool_call block for orchestrate-subagents.", true
+}
+
+// constrainRequestToolsForMemoryActionPhase is pre-response SHAPING for a memory-action turn, the
+// direct mirror of the artifact-write and delegation phases. It fires when memory_read is the
+// required-but-unsatisfied action, PINS recall_memory into the request so semantic pruning cannot
+// drop the one tool that performs the read, and returns a generation-time directive to call it.
+//
+// WHY IT EXISTS (2026-08-07, KOP-93 (#326) baseline-primary RCA). Asked to review its memories, the model
+// answered "no proactive action is possible ... 146+ entries exist but contain no actionable
+// patterns" with tool_call_count=0 -- it described the contents of memory it never read, fluently
+// enough that the constrained router judged the draft adequate and left it alone. recall_memory was
+// ON THE SURFACE the whole time (confirmed from the turn's recorded request_tool_schemas_json), so
+// availability was never the problem; nothing steered the model to USE it. Making the tool present
+// is not the same as shaping the turn to call it.
+//
+// Shaping here rather than correcting afterwards is the point: the obligation is known BEFORE the
+// call, so the read happens on the first inference instead of costing an extra round-trip to detect
+// and re-ask -- which on a local model is 150-350s and can put an otherwise-fine turn over its
+// liveness budget. Post-response correction is the fallback for when this does not take, not the
+// mechanism.
+func constrainRequestToolsForMemoryActionPhase(session *Session, req *llm.Request, reg *ToolRegistry) (string, bool) {
+	if session == nil || req == nil {
+		return "", false
+	}
+	// Already read memory this turn -- the action is satisfied, nothing to shape.
+	if hasSuccessfulToolMessageNamed(session, "recall_memory") {
+		return "", false
+	}
+	required := false
+	for _, item := range session.RequiredActionEvidence() {
+		if strings.TrimSpace(item) == string(agenttools.OperationMemoryRead) {
+			required = true
+			break
+		}
+	}
+	if !required {
+		return "", false
+	}
+	// Pin recall_memory into the surfaced toolset if ranking/pruning dropped it.
+	if reg != nil {
+		present := false
+		for _, def := range req.Tools {
+			if def.Function.Name == "recall_memory" {
+				present = true
+				break
+			}
+		}
+		if !present {
+			if def := reg.DefFor("recall_memory"); def.Function.Name != "" {
+				req.Tools = append(req.Tools, def)
+			}
+		}
+	}
+	return "You were asked to work from your memories. The next valid action is a recall_memory tool " +
+		"call. Stating what your memory does or does not contain without reading it is not a review of " +
+		"it: describe memory only from what a recall_memory result actually returned. If native tool " +
+		"calling is unavailable, emit only the JSON fallback tool_call block for recall_memory.", true
 }
 
 func toolMessageLooksFailed(content string) bool {

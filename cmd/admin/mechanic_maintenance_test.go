@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestMechanicDaemonEndpoint_DefaultsToBindPort(t *testing.T) {

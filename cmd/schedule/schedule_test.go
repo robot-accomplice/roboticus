@@ -3,12 +3,12 @@ package schedule
 import (
 	"bytes"
 	"io"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"strings"
 	"testing"
 

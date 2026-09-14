@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 func isDirectRandomToolUseRequest(prompt string) bool {
@@ -74,14 +74,5 @@ func (p *Pipeline) stageToolActionDirect(ctx context.Context, pc *pipelineContex
 			map[string]any{"tool": "list_directory", "target": resolved},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/tool-action",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeToolAction)
 }

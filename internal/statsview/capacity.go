@@ -1,6 +1,6 @@
 package statsview
 
-import "roboticus/internal/llm"
+import "kopos/internal/llm"
 
 // ReadCapacity projects provider breaker health into the dashboard capacity shape.
 func ReadCapacity(llmSvc *llm.Service) map[string]any {

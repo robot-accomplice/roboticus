@@ -202,7 +202,7 @@ func TestCodingBenchmark_FlowsThroughExerciseScoring(t *testing.T) {
 	// point: when set, ScoreExerciseResponseWithEvidence grades by running the
 	// toolchain + oracle, and the resulting Quality flows to the scorecard.
 	prompt := ExercisePrompt{
-		Prompt:     "Write a Go function `func Reverse(s string) string` that reverses s by rune.",
+		Prompt:     "Write a Go function `func Reverse(s string) string` that reverses s by rune. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.",
 		Intent:     IntentCoding,
 		Complexity: ComplexitySimple,
 		ScoringContract: ExerciseScoringContract{

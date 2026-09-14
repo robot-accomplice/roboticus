@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -22,10 +23,21 @@ import (
 //   - Clean shutdown (Drain waits or context cancellation drops)
 //   - No goroutine leaks (every goroutine has a termination path)
 type BackgroundWorker struct {
-	wg     sync.WaitGroup
-	queue  chan backgroundTask
-	ctx    context.Context
-	cancel context.CancelFunc
+	wg    sync.WaitGroup
+	queue chan backgroundTask
+	ctx   context.Context
+	// draining is set at the TOP of Drain, before wg.Wait begins.
+	//
+	// Submit's ctx check is not sufficient on its own: Drain deliberately cancels AFTER
+	// waiting (so in-flight tasks are not aborted), so throughout the entire drain window
+	// the context is still live and Submit would proceed to wg.Add against a running
+	// wg.Wait -- which the runtime panics on ("WaitGroup is reused before previous Wait has
+	// returned"). That panic is thrown inside a bare goroutine, so it is unrecoverable and
+	// takes the process down mid-Stop, skipping MCP.CloseAll, Browser.Stop, store.Close and
+	// RemovePIDFile. The daemon guards its OWN WaitGroup against exactly this with a
+	// stopping flag; bgWorker had no equivalent.
+	draining atomic.Bool
+	cancel   context.CancelFunc
 }
 
 type backgroundTask struct {
@@ -56,6 +68,14 @@ func NewBackgroundWorkerWithContext(parent context.Context, maxConcurrency int) 
 	if maxConcurrency < 1 {
 		maxConcurrency = 16
 	}
+	// Rooted in the parent, deliberately: shutdown cancellation MUST reach in-flight work.
+	// That is the previous premortem's finding and it still holds.
+	//
+	// The v1.7.0 premortem found the other half — Stop() cancelled BEFORE draining, so every
+	// worker exited the instant cancel fired and Drain became dead code. Detaching this
+	// context from the parent would fix that and silently re-break the first finding, so the
+	// repair belongs in Stop()'s ORDERING (drain, then cancel), not here. See
+	// daemon_lifecycle.go.
 	ctx, cancel := context.WithCancel(parent)
 	w := &BackgroundWorker{
 		queue:  make(chan backgroundTask, maxConcurrency*256),
@@ -87,13 +107,20 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 		return
 	default:
 	}
+	// A drain in progress has not cancelled the context yet (Drain cancels last, on
+	// purpose), so this is the only thing standing between Submit and an Add-after-Wait
+	// panic. See the field comment.
+	if w.draining.Load() {
+		log.Debug().Str("task", name).Msg("background worker draining, dropping task")
+		return
+	}
 
 	w.wg.Add(1)
 	select {
 	case w.queue <- backgroundTask{name: name, fn: fn}:
 	case <-w.ctx.Done():
 		w.wg.Done()
-		log.Debug().Str("task", name).Msg("background task cancelled before enqueue")
+		log.Warn().Str("task", name).Msg("background task DROPPED before enqueue: the worker is shut down. If this names an inbound message, it was already taken off the wire and is now lost.")
 	default:
 		w.wg.Done()
 		log.Warn().Str("task", name).Msg("background worker queue full, dropping task")
@@ -121,7 +148,7 @@ func (w *BackgroundWorker) run(task backgroundTask) {
 	}()
 	select {
 	case <-w.ctx.Done():
-		log.Debug().Str("task", task.name).Msg("background task cancelled before execution")
+		log.Warn().Str("task", task.name).Msg("background task DROPPED before execution: queued work discarded at shutdown.")
 		return
 	default:
 	}
@@ -150,6 +177,10 @@ func (w *BackgroundWorker) dropQueuedTasks() {
 // started executing yet — the orDone check in the goroutine would see the
 // cancelled context and skip the work.
 func (w *BackgroundWorker) Drain(timeout time.Duration) {
+	// Close ingress BEFORE waiting. Any Submit that has already passed the gate still
+	// completes its Add before this returns, because the caller is inside Submit; the gate
+	// only has to stop submissions that have not started.
+	w.draining.Store(true)
 	done := make(chan struct{})
 	go func() {
 		w.wg.Wait()

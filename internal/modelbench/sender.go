@@ -4,14 +4,157 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
+
+// fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
+// disk. Their arguments carry the code the model wrote — the coding grader's
+// fallback source when the chat response only summarizes the work (defect #3).
+var fileWriteToolNames = map[string]bool{
+	"write_file": true, "create_file": true, "append_file": true, "edit_file": true,
+}
+
+func bareToolName(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	if i := strings.LastIndex(s, "."); i >= 0 {
+		s = s[i+1:]
+	}
+	return s
+}
+
+// TurnToolEvidence summarizes the tool_calls ledger for a turn: the code written
+// to disk (for the coding grader) and whether a value-bearing tool succeeded (for
+// the TOOL_USE grade). Read once so a single ledger pass populates both.
+type TurnToolEvidence struct {
+	WrittenArtifact string
+	ToolSucceeded   bool
+	ToolOutput      string
+	// ToolAttempted is true when the turn invoked any tool, successful or not.
+	ToolAttempted bool
+	// LedgerConsulted records that the ledger was actually read for this turn, so a consulted
+	// ledger that found nothing is distinguishable from no ledger at all. See
+	// llm.ResponseEvidence.LedgerConsulted for why that distinction decides a grade.
+	LedgerConsulted bool
+	// Faults are the ledger's non-success calls, reported verbatim.
+	//
+	// A failed tool call used to leave no trace here: output was kept only from success rows and
+	// duration_ms was read and discarded, so a write the sandbox refused was indistinguishable
+	// from a model that chose to write nothing. The benchmark then scored the framework's refusal
+	// as the model's quality.
+	//
+	// This stays a DUMB collector. It does not decide which failures are policy denials or which
+	// durations are implausibly fast; that is the detector's job, kept separate so the collector
+	// cannot filter away evidence a later signal turns out to need.
+	Faults []llm.ToolFault
+	// LedgerFault describes a failure to READ the ledger, empty when the read was clean.
+	//
+	// It is carried rather than logged. A read failure is not a runtime error to announce, it is
+	// a GRADING fact: it says this row's tool signals are missing rather than absent, which is
+	// the one thing a zero value cannot say for itself. Logging it wrote a wall of red through
+	// the middle of the benchmark table, which reads as the application falling over when the
+	// actual impact is one deduction on one row. The rationale column is where a grading fact
+	// belongs, on the row it affects.
+	LedgerFault string
+}
+
+// TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
+// both grading signals in one pass:
+//   - WrittenArtifact: the `content` of each file-write tool's arguments_json.
+//   - ToolSucceeded: a tool ran with status=success and a non-empty output —
+//     real tool INVOCATION evidence that grounds TOOL_USE independent of chat
+//     phrasing (defect #5). No-op/transport-only successes are excluded by the
+//     non-empty-output requirement.
+func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID string) TurnToolEvidence {
+	var ev TurnToolEvidence
+	if store == nil || strings.TrimSpace(turnID) == "" {
+		return ev
+	}
+	// Consulted from here on: the query ran. A failure below is recorded as a FAULT, which is a
+	// third state again, and must not read as "the model called no tools".
+	ev.LedgerConsulted = true
+	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
+	if err != nil {
+		// Never swallow this. Returning zero evidence silently is indistinguishable
+		// from "the model called no tools", and that is exactly how a query naming a
+		// column the table does not have (arguments_json, where the schema says input)
+		// graded every benchmark on chat phrasing alone without one word of complaint:
+		// tool grounding, written-artifact recovery, and answer-grounding all read as
+		// absent rather than as broken.
+		ev.LedgerFault = "tool ledger unreadable; graded on chat text alone"
+		// Unreadable is NOT consulted: falling back to chat text is correct here, and suppressing
+		// the fallback would grade a row on evidence nobody could obtain.
+		ev.LedgerConsulted = false
+		return ev
+	}
+	defer func() { _ = rows.Close() }()
+	var parts, outputs []string
+	unreadable := 0
+	for rows.Next() {
+		var id, tid, toolName, argsJSON, output, status, createdAt string
+		var durationMs int64
+		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
+			unreadable++
+			continue
+		}
+		ev.ToolAttempted = true
+		if strings.EqualFold(strings.TrimSpace(status), "success") {
+			if strings.TrimSpace(output) != "" {
+				ev.ToolSucceeded = true
+				outputs = append(outputs, output)
+			}
+		} else {
+			// Carried, not judged. durationMs was previously scanned and thrown away, which
+			// discarded the "refused before it could have touched the disk" signal entirely.
+			ev.Faults = append(ev.Faults, llm.ToolFault{
+				ToolName:   toolName,
+				Status:     status,
+				Output:     output,
+				DurationMs: durationMs,
+			})
+		}
+		if fileWriteToolNames[bareToolName(toolName)] {
+			var args struct {
+				Content string `json:"content"`
+				Text    string `json:"text"`
+				Body    string `json:"body"`
+			}
+			if err := json.Unmarshal([]byte(argsJSON), &args); err == nil {
+				if written := firstNonEmpty(args.Content, args.Text, args.Body); written != "" {
+					parts = append(parts, written)
+				}
+			}
+		}
+	}
+	// Pick ONE artifact, never a concatenation. Joining every written file produced a buffer
+	// with two `package` clauses the moment a model did the right thing and wrote its solution
+	// alongside a test file: the Go parser fails on the second clause, extraction returns
+	// nothing, and the CODING oracle scores 0.05 -- so the better the model behaved, the worse
+	// it scored, and an iterative model that wrote then edited got both revisions glued
+	// together. Prefer the last non-test file written (the final revision of the solution),
+	// falling back to the last write of any kind.
+	if unreadable > 0 {
+		ev.LedgerFault = fmt.Sprintf("%d tool call(s) unreadable, invisible to grading", unreadable)
+	}
+	ev.WrittenArtifact = pickPrimaryArtifact(parts)
+	ev.ToolOutput = strings.Join(outputs, "\n")
+	return ev
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
 
 func MarshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
 	if t == nil {
@@ -126,8 +269,16 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 		if outcome.TurnID != "" {
 			turnID = outcome.TurnID
 		}
+		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
+			WrittenArtifact:  toolEvidence.WrittenArtifact,
+			ToolSucceeded:    toolEvidence.ToolSucceeded,
+			ToolAttempted:    toolEvidence.ToolAttempted,
+			ToolOutput:       toolEvidence.ToolOutput,
+			LedgerFault:      toolEvidence.LedgerFault,
+			LedgerConsulted:  toolEvidence.LedgerConsulted,
+			ToolFaults:       toolEvidence.Faults,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),
@@ -150,4 +301,26 @@ func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string) 
 		}
 		return res
 	}
+}
+
+// pickPrimaryArtifact chooses the single file-write that represents the model's deliverable.
+// Later writes win (an edit supersedes the draft it revises), and an obvious test file loses to
+// a non-test one so a model that ships tests alongside its solution is graded on the solution.
+// Returns "" for no writes, leaving the grader on the chat content as before.
+func pickPrimaryArtifact(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		if !looksLikeGoTestSource(parts[i]) {
+			return parts[i]
+		}
+	}
+	// Every write looked like a test: grade the newest rather than nothing.
+	return parts[len(parts)-1]
+}
+
+// looksLikeGoTestSource reports whether a written file is a Go test rather than the solution.
+func looksLikeGoTestSource(src string) bool {
+	return strings.Contains(src, "func Test") && strings.Contains(src, "testing")
 }

@@ -63,8 +63,19 @@ func TestMarshalOpenAI_AssistantToolCallsContentPresent(t *testing.T) {
 
 	// Tool result message must have tool_call_id.
 	toolMsg := msgs[2].(map[string]any)
-	if toolMsg["tool_call_id"] != "call_123" {
-		t.Errorf("tool_call_id = %v, want call_123", toolMsg["tool_call_id"])
+	// Correlation, not a literal: tool-call ids are conformed to 9-char alphanumeric at the provider
+	// boundary because Mistral's chat template rejects other shapes. The property that matters is
+	// that the tool result still points at the call it answers.
+	calls, _ := assistantMsg["tool_calls"].([]any)
+	if len(calls) == 0 {
+		t.Fatal("assistant message carries no tool_calls")
+	}
+	wantID, _ := calls[0].(map[string]any)["id"].(string)
+	if wantID == "" {
+		t.Fatal("assistant tool_call has no id")
+	}
+	if toolMsg["tool_call_id"] != wantID {
+		t.Errorf("tool_call_id = %v, want it to match the assistant call id %q", toolMsg["tool_call_id"], wantID)
 	}
 }
 

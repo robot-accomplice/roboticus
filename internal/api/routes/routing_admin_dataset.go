@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 const maxRoutingDatasetLimit = 50000

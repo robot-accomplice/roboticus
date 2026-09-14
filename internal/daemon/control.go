@@ -5,15 +5,15 @@
 //   * required sudo on macOS even for user-mode operation
 //   * ran the entire 12-step daemon boot just to construct the service
 //     handle (which under sudo created root-owned files in
-//     ~/.roboticus, locking subsequent unprivileged invocations out)
+//     ~/.kopos, locking subsequent unprivileged invocations out)
 //   * relied on kardianos/service's `launchctl unload` path which
 //     returns an uninformative "Input/output error" when the service
 //     isn't loaded (the kill -9 recovery scenario, and any case
-//     where the daemon was started via `roboticus serve` rather than
+//     where the daemon was started via `kopos serve` rather than
 //     bootstrapped by launchd)
 //
 // The new design routes every verb through the PID file first, so
-// foreground `roboticus serve` invocations and user-mode daemons are
+// foreground `kopos serve` invocations and user-mode daemons are
 // reachable without sudo and without launchctl. Only when no PID file
 // exists do we fall back to the OS service manager — the path for
 // system-installed services where launchd / systemd actually owns
@@ -34,7 +34,7 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // stopGracefulTimeout is the budget for SIGTERM-based graceful
@@ -52,7 +52,7 @@ const stopForceKillTimeout = 5 * time.Second
 
 // controlStop sends a graceful shutdown to a running daemon. The path
 // is idempotent: stopping a daemon that isn't running returns nil
-// (not an error) so `roboticus daemon stop` can be safely scripted
+// (not an error) so `kopos daemon stop` can be safely scripted
 // as part of a state-reset sequence.
 //
 // Resolution order:
@@ -73,13 +73,13 @@ const stopForceKillTimeout = 5 * time.Second
 //     daemon, return nil and log "not running."
 //
 // launchAgentInstalled reports whether a macOS user LaunchAgent plist for the
-// roboticus service is installed. Only meaningful on darwin; false elsewhere.
+// kopos service is installed. Only meaningful on darwin; false elsewhere.
 func launchAgentInstalled() bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
-	path, err := macOSUserLaunchAgentPath(ServiceConfig().Name)
-	if err != nil {
+	path, err := macOSUserLaunchAgentPath(ServiceConfig().Name) //nolint:staticcheck // SA4023 reports at the CALL as well as the comparison; same reason as the line below, the non-darwin stub always errors and this call is unreachable off darwin
+	if err != nil {                                             //nolint:staticcheck // the non-darwin stub always returns an error, so this is provably always true off darwin; the call is unreachable there because of the runtime.GOOS guard above, a design stated in launchctl_other.go rather than an oversight
 		return false
 	}
 	_, statErr := os.Stat(path)
@@ -141,7 +141,7 @@ func controlStop(cfg *core.Config) error {
 // There is no PID-file path here — starting a daemon means asking
 // launchd / systemd / SCM to bootstrap it, which is inherently a
 // service-manager operation. For foreground development use,
-// operators run `roboticus serve` directly rather than `daemon
+// operators run `kopos serve` directly rather than `daemon
 // start`.
 //
 // Idempotent: if the daemon is already running (per PID file or per
@@ -156,7 +156,7 @@ func controlStart(cfg *core.Config) error {
 	// double-start a foreground `serve` invocation.
 	if pidPath := PIDFilePath(cfg); pidPath != "" {
 		if pid, found, _ := ReadPIDFile(pidPath); found && pid > 0 && ProcessIsAlive(pid) {
-			log.Info().Int("pid", pid).Msg("roboticus already running (per pid file); start is a no-op")
+			log.Info().Int("pid", pid).Msg("kopos already running (per pid file); start is a no-op")
 			return nil
 		}
 	}
@@ -171,7 +171,7 @@ func controlStart(cfg *core.Config) error {
 	}
 	status, sErr := svc.Status()
 	if sErr == nil && status == service.StatusRunning {
-		log.Info().Msg("roboticus already running (per service manager); start is a no-op")
+		log.Info().Msg("kopos already running (per service manager); start is a no-op")
 		return nil
 	}
 	return service.Control(svc, "start")
@@ -212,7 +212,7 @@ func stopByPID(pid int, pidPath string) error {
 	log.Info().
 		Int("pid", pid).
 		Dur("graceful_timeout", stopGracefulTimeout).
-		Msg("stopping roboticus via SIGTERM (pid file)")
+		Msg("stopping kopos via SIGTERM (pid file)")
 
 	if err := SignalProcess(pid, syscall.SIGTERM); err != nil {
 		// EPERM: the process is alive but in another security
@@ -269,7 +269,7 @@ func stopByPID(pid int, pidPath string) error {
 
 // stopViaServiceManager is the fallback when no PID file is present
 // (i.e., the daemon was bootstrapped by the OS service manager, not
-// by `roboticus serve`). On macOS we bypass kardianos's legacy
+// by `kopos serve`). On macOS we bypass kardianos's legacy
 // `launchctl unload` path in favor of the modern `launchctl bootout
 // system/<name>` command, which returns informative diagnostics
 // instead of "Input/output error" when the service is in a stale
@@ -290,11 +290,11 @@ func stopViaServiceManager(cfg *core.Config) error {
 
 	status, statusErr := svc.Status()
 	if errors.Is(statusErr, service.ErrNotInstalled) {
-		log.Info().Msg("roboticus is not installed as a system service; stop is a no-op")
+		log.Info().Msg("kopos is not installed as a system service; stop is a no-op")
 		return nil
 	}
 	if statusErr == nil && status == service.StatusStopped {
-		log.Info().Msg("roboticus service already stopped (per service manager)")
+		log.Info().Msg("kopos service already stopped (per service manager)")
 		return nil
 	}
 

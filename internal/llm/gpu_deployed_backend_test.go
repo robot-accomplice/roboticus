@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // #13/C1: DeployedGPUBackend drives the a-la-carte provisioning decision. It must report the

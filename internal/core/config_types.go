@@ -2,8 +2,7 @@ package core
 
 // ToolSearchConfig controls the query-time semantic tool-pruning pass.
 //
-// Rust parity anchor: crates/roboticus-agent/src/tool_search.rs::SearchConfig
-// and crates/roboticus-pipeline/src/core/tool_prune.rs (runtime owner).
+// and the Rust implementation (runtime owner).
 // Rust hard-codes these at runtime — no TOML section exists there. Go
 // exposes them as an operator-overridable config as a deliberate Go
 // improvement (recorded in docs/parity-forensics/systems/02-...md under
@@ -21,7 +20,7 @@ type ToolSearchConfig struct {
 
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Rust pins a 12-item operational-tools list at runtime
-	// (see crates/roboticus-pipeline/src/core/tool_prune.rs::always_include_operational_tools).
+	// (see the Rust implementation).
 	// Go pins only names that exist in Go's registry — pinning a name
 	// that isn't registered is a silent no-op and hides the intent.
 	// Go's default list is the functional analogue: memory recall
@@ -43,73 +42,134 @@ type MCPConfig struct {
 
 // MCPServerEntry defines an MCP server to connect to.
 type MCPServerEntry struct {
-	Name          string            `json:"name" toml:"name" mapstructure:"name"`
-	Transport     string            `json:"transport" toml:"transport" mapstructure:"transport"` // "stdio" or "sse"
-	Command       string            `json:"command" toml:"command" mapstructure:"command"`
-	Args          []string          `json:"args" toml:"args" mapstructure:"args"`
-	URL           string            `json:"url" toml:"url" mapstructure:"url"`
-	Env           map[string]string `json:"env" toml:"env" mapstructure:"env"`
-	Enabled       bool              `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	AuthTokenEnv  string            `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
-	ToolAllowlist []string          `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// Name is the unique identifier for this MCP server; it keys the server's keystore entries.
+	Name string `json:"name" toml:"name" mapstructure:"name"`
+	// Transport is how the server is reached: "stdio" (launch a local process) or "sse"
+	// (connect to a URL).
+	Transport string `json:"transport" toml:"transport" mapstructure:"transport"`
+	// Command is the executable launched for a stdio server (with transport="stdio").
+	Command string `json:"command" toml:"command" mapstructure:"command"`
+	// Args are the arguments passed to Command (with transport="stdio").
+	Args []string `json:"args" toml:"args" mapstructure:"args"`
+	// URL is the endpoint for an sse server (with transport="sse").
+	URL string `json:"url" toml:"url" mapstructure:"url"`
+	// Env are extra environment variables set for a stdio server process.
+	Env map[string]string `json:"env" toml:"env" mapstructure:"env"`
+	// Enabled turns this MCP server on; a disabled entry stays in config but is not connected.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// AuthTokenEnv names the environment variable holding a bearer token for the server.
+	AuthTokenEnv string `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
+	// ToolAllowlist restricts which of the server's tools are exposed to the agent. Empty
+	// exposes all of them.
+	ToolAllowlist []string `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
 	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
 	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
 	// the dynamically-registered client id and the token endpoint used to refresh; they
 	// are non-secret, so they persist in config while the token stays in the keystore.
-	OAuth         bool   `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	OAuth bool `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	// OAuthClientID is the dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth).
 	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	// OAuthTokenURL is the token endpoint used to refresh the OAuth token (with oauth).
 	OAuthTokenURL string `json:"oauth_token_url,omitempty" toml:"oauth_token_url" mapstructure:"oauth_token_url"`
 }
 
 // ApprovalsConfig controls human-in-the-loop tool gating.
 type ApprovalsConfig struct {
-	Enabled        bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	GatedTools     []string `json:"gated_tools" toml:"gated_tools" mapstructure:"gated_tools"`
-	BlockedTools   []string `json:"blocked_tools" toml:"blocked_tools" mapstructure:"blocked_tools"`
-	TimeoutSeconds int      `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// Enabled is human-in-the-loop tool gating. (gates `async`)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// GatedTools is tools requiring approval. (with `enabled`)
+	GatedTools []string `json:"gated_tools" toml:"gated_tools" mapstructure:"gated_tools"`
+	// BlockedTools is tools always blocked.
+	BlockedTools []string `json:"blocked_tools" toml:"blocked_tools" mapstructure:"blocked_tools"`
+	// TimeoutSeconds is approval wait timeout. (with `enabled`)
+	TimeoutSeconds int `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// Async switches gated-tool approval from the synchronous block (the turn goroutine
+	// waits on ApprovalManager.Wait) to yield-resume: the turn SUSPENDS at the gated call
+	// (freeing the goroutine, surviving a daemon restart) and a reconciler resumes it once
+	// the operator approves. Default false keeps the synchronous model. Requires Enabled.
+	Async bool `json:"async" toml:"async" mapstructure:"async"`
 }
 
 // AbuseConfig controls the abuse tracking system.
 type AbuseConfig struct {
-	Enabled             bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	WindowMinutes       int     `json:"window_minutes" toml:"window_minutes" mapstructure:"window_minutes"`
-	SlowdownThreshold   float64 `json:"slowdown_threshold" toml:"slowdown_threshold" mapstructure:"slowdown_threshold"`
+	// Enabled is abuse tracking. (gates below)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// WindowMinutes is tracking window. (with `enabled`)
+	WindowMinutes int `json:"window_minutes" toml:"window_minutes" mapstructure:"window_minutes"`
+	// SlowdownThreshold is score triggering slowdown. (with `enabled`)
+	SlowdownThreshold float64 `json:"slowdown_threshold" toml:"slowdown_threshold" mapstructure:"slowdown_threshold"`
+	// QuarantineThreshold is score triggering quarantine. (with `enabled`)
 	QuarantineThreshold float64 `json:"quarantine_threshold" toml:"quarantine_threshold" mapstructure:"quarantine_threshold"`
 }
 
 // RateLimitConfig controls per-IP HTTP rate limiting.
 type RateLimitConfig struct {
-	Enabled           bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	RequestsPerWindow int  `json:"requests_per_window" toml:"requests_per_window" mapstructure:"requests_per_window"`
-	WindowSeconds     int  `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
+	// Enabled is per-IP HTTP rate limiting. (gates below)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// RequestsPerWindow is requests per window. (with `enabled`)
+	RequestsPerWindow int `json:"requests_per_window" toml:"requests_per_window" mapstructure:"requests_per_window"`
+	// WindowSeconds is window length. (with `enabled`)
+	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
 }
 
 // AgentConfig holds agent identity and workspace settings.
-// Rust parity: crates/roboticus-core/src/config/agent_paths.rs
 type AgentConfig struct {
-	Name                        string  `json:"name" toml:"name" mapstructure:"name"`
-	ID                          string  `json:"id" toml:"id" mapstructure:"id"`
-	Workspace                   string  `json:"workspace" toml:"workspace" mapstructure:"workspace"`
-	AutonomyMaxReactTurns       int     `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
-	AutonomyMaxTurnDurationSecs int     `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
-	LogLevel                    string  `json:"log_level" toml:"log_level" mapstructure:"log_level"`
-	LogFormat                   string  `json:"log_format" toml:"log_format" mapstructure:"log_format"` // console (default, human-readable) | json (structured, for log aggregation)
-	DelegationEnabled           bool    `json:"delegation_enabled" toml:"delegation_enabled" mapstructure:"delegation_enabled"`
-	DelegationMinComplexity     float64 `json:"delegation_min_complexity" toml:"delegation_min_complexity" mapstructure:"delegation_min_complexity"`
-	DelegationMinUtilityMargin  float64 `json:"delegation_min_utility_margin" toml:"delegation_min_utility_margin" mapstructure:"delegation_min_utility_margin"`                         // Rust parity: 0.15 default
-	SpecialistRequiresApproval  bool    `json:"specialist_creation_requires_approval" toml:"specialist_creation_requires_approval" mapstructure:"specialist_creation_requires_approval"` // Rust parity: true
-	CompositionPolicy           string  `json:"composition_policy" toml:"composition_policy" mapstructure:"composition_policy"`
-	SkillCreationRigor          string  `json:"skill_creation_rigor" toml:"skill_creation_rigor" mapstructure:"skill_creation_rigor"`                            // generate|validate|full (Rust parity)
-	OutputValidationPolicy      string  `json:"output_validation_policy" toml:"output_validation_policy" mapstructure:"output_validation_policy"`                // strict|sample|off (Rust parity)
-	OutputValidationSampleRate  float64 `json:"output_validation_sample_rate" toml:"output_validation_sample_rate" mapstructure:"output_validation_sample_rate"` // Rust parity: 0.1 default
-	MaxOutputRetries            int     `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`                                  // Rust parity: 2 default
-	RetirementSuccessThreshold  float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`    // Rust parity: 0.7 default
-	RetirementMinDelegations    int     `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`          // Rust parity: 10 default
-	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
-	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
-	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
-	// HomeLocation is the agent's default physical location (e.g. "Geneva,
+	// Name is the agent display name. Required (validateAgent).
+	Name string `json:"name" toml:"name" mapstructure:"name"`
+	// ID is the agent identity id. Required (validateAgent).
+	ID string `json:"id" toml:"id" mapstructure:"id"`
+	// Workspace is the agent workspace root (tilde-expanded on load).
+	Workspace string `json:"workspace" toml:"workspace" mapstructure:"workspace"`
+	// AutonomyMaxReactTurns is the max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns).
+	// This is the operator's real lever on run length: a ceiling below ~30 ends a complex web
+	// workflow mid-flow.
+	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
+
+	// ToolResultContextBytes bounds what ONE tool result may inject into the model's context.
+	// Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent
+	// that does not know content was withheld cannot ask for it and re-runs the tool instead.
+	// 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely.
+	ToolResultContextBytes int `json:"tool_result_context_bytes" toml:"tool_result_context_bytes" mapstructure:"tool_result_context_bytes"`
+	// AutonomyMaxTurnContinuations bounds how many times the OPERATOR may extend one autonomous
+	// run past the turn ceiling. Hitting the ceiling asks whether to continue rather than
+	// abandoning the work; this caps how many times that ask may be answered yes, so an
+	// approve-loop cannot run forever. 0 = auto (DefaultMaxTurnContinuations). Only the operator
+	// spends this budget; the agent has no path to extend its own run.
+	AutonomyMaxTurnContinuations int `toml:"autonomy_max_turn_continuations" json:"autonomy_max_turn_continuations" mapstructure:"autonomy_max_turn_continuations"`
+	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
+	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
+	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).
+	LogLevel string `json:"log_level" toml:"log_level" mapstructure:"log_level"`
+	// LogFormat is the log output format: console (default, human-readable) | json (structured, for log aggregation).
+	LogFormat string `json:"log_format" toml:"log_format" mapstructure:"log_format"`
+	// DelegationEnabled enables subagent delegation; gates the delegation thresholds below.
+	DelegationEnabled bool `json:"delegation_enabled" toml:"delegation_enabled" mapstructure:"delegation_enabled"`
+	// DelegationMinComplexity is the min task complexity to delegate (with delegation_enabled).
+	DelegationMinComplexity float64 `json:"delegation_min_complexity" toml:"delegation_min_complexity" mapstructure:"delegation_min_complexity"`
+	// DelegationMinUtilityMargin is the min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled.
+	DelegationMinUtilityMargin float64 `json:"delegation_min_utility_margin" toml:"delegation_min_utility_margin" mapstructure:"delegation_min_utility_margin"`
+	// SpecialistRequiresApproval gates specialist-agent creation on approval (Rust parity, true default).
+	SpecialistRequiresApproval bool `json:"specialist_creation_requires_approval" toml:"specialist_creation_requires_approval" mapstructure:"specialist_creation_requires_approval"`
+	// CompositionPolicy is the multi-agent orchestration strategy (empty -> default).
+	CompositionPolicy string `json:"composition_policy" toml:"composition_policy" mapstructure:"composition_policy"`
+	// SkillCreationRigor is the rigor of the skill-creation pipeline (Rust parity; empty -> default).
+	SkillCreationRigor string `json:"skill_creation_rigor" toml:"skill_creation_rigor" mapstructure:"skill_creation_rigor"`
+	// OutputValidationPolicy is the output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate.
+	OutputValidationPolicy string `json:"output_validation_policy" toml:"output_validation_policy" mapstructure:"output_validation_policy"`
+	// OutputValidationSampleRate is the fraction of outputs validated under the sample policy (Rust parity, 0.1 default).
+	OutputValidationSampleRate float64 `json:"output_validation_sample_rate" toml:"output_validation_sample_rate" mapstructure:"output_validation_sample_rate"`
+	// MaxOutputRetries is the max output-revalidation retries (Rust parity, 2 default).
+	MaxOutputRetries int `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`
+	// RetirementSuccessThreshold is the success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations.
+	RetirementSuccessThreshold float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`
+	// RetirementMinDelegations is the min delegations before retirement eligibility (Rust parity, 10 default).
+	RetirementMinDelegations int `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`
+	// GroundingJudgeEnabled enables grounding-judge adjudication; gates grounding_judge_model below.
+	GroundingJudgeEnabled bool `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
+	// GroundingJudgeModel is the model for the grounding judge (empty -> default route), with grounding_judge_enabled.
+	GroundingJudgeModel string `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
+	// HomeLocation is the agent's default physical location (e.g. "Zurich,
 	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
 	// language may carry an unbound placeholder ("current location") that a web
 	// provider resolves to its own default (a datacenter city); at execution the
@@ -120,48 +180,82 @@ type AgentConfig struct {
 
 // ServerConfig holds HTTP server settings.
 type ServerConfig struct {
-	Port                      int      `json:"port" toml:"port" mapstructure:"port"`
-	Bind                      string   `json:"bind" toml:"bind" mapstructure:"bind"`
-	LogDir                    string   `json:"log_dir" toml:"log_dir" mapstructure:"log_dir"`
-	CronMaxConcurrency        int      `json:"cron_max_concurrency" toml:"cron_max_concurrency" mapstructure:"cron_max_concurrency"`
-	APIKey                    string   `json:"api_key" toml:"api_key" mapstructure:"api_key"`
-	LogMaxDays                int      `json:"log_max_days" toml:"log_max_days" mapstructure:"log_max_days"`
-	TrustedProxyCIDRs         []string `json:"trusted_proxy_cidrs" toml:"trusted_proxy_cidrs" mapstructure:"trusted_proxy_cidrs"`
-	RateLimitRequests         int      `json:"rate_limit_requests" toml:"rate_limit_requests" mapstructure:"rate_limit_requests"`
-	RateLimitWindowSecs       int      `json:"rate_limit_window_secs" toml:"rate_limit_window_secs" mapstructure:"rate_limit_window_secs"`
-	PerIPRateLimitRequests    int      `json:"per_ip_rate_limit_requests" toml:"per_ip_rate_limit_requests" mapstructure:"per_ip_rate_limit_requests"`
-	PerActorRateLimitRequests int      `json:"per_actor_rate_limit_requests" toml:"per_actor_rate_limit_requests" mapstructure:"per_actor_rate_limit_requests"`
+	// Port is HTTP listen port.
+	Port int `json:"port" toml:"port" mapstructure:"port"`
+	// Bind is bind address.
+	Bind string `json:"bind" toml:"bind" mapstructure:"bind"`
+	// LogDir is log directory (tilde-expanded).
+	LogDir string `json:"log_dir" toml:"log_dir" mapstructure:"log_dir"`
+	// CronMaxConcurrency is max concurrent cron jobs.
+	CronMaxConcurrency int `json:"cron_max_concurrency" toml:"cron_max_concurrency" mapstructure:"cron_max_concurrency"`
+	// APIKey is the dashboard/API bearer key. NOT ENFORCED YET: the daemon accepts the setting
+	// and warns at startup, but the HTTP API still admits any loopback caller without it, so do
+	// not treat the API as authenticated because this is set. Non-loopback callers are refused
+	// outright either way. Enforcing it requires client-side work no first-party client has yet
+	// (the dashboard cannot send a header or fetch a ticket, the CLI has no key flag); until
+	// that ships, turning enforcement on locks the operator out of their own dashboard.
+	APIKey string `json:"api_key" toml:"api_key" mapstructure:"api_key"`
+	// LogMaxDays is log-file retention.
+	LogMaxDays int `json:"log_max_days" toml:"log_max_days" mapstructure:"log_max_days"`
+	// TrustedProxyCIDRs is proxies trusted for client-IP extraction.
+	TrustedProxyCIDRs []string `json:"trusted_proxy_cidrs" toml:"trusted_proxy_cidrs" mapstructure:"trusted_proxy_cidrs"`
+	// RateLimitRequests is global request budget per window. (with `rate_limit_window_secs`)
+	RateLimitRequests int `json:"rate_limit_requests" toml:"rate_limit_requests" mapstructure:"rate_limit_requests"`
+	// RateLimitWindowSecs is global rate-limit window. (with above)
+	RateLimitWindowSecs int `json:"rate_limit_window_secs" toml:"rate_limit_window_secs" mapstructure:"rate_limit_window_secs"`
+	// PerIPRateLimitRequests is per-IP request budget per window.
+	PerIPRateLimitRequests int `json:"per_ip_rate_limit_requests" toml:"per_ip_rate_limit_requests" mapstructure:"per_ip_rate_limit_requests"`
+	// PerActorRateLimitRequests is per-actor request budget per window.
+	PerActorRateLimitRequests int `json:"per_actor_rate_limit_requests" toml:"per_actor_rate_limit_requests" mapstructure:"per_actor_rate_limit_requests"`
 }
 
 // DatabaseConfig holds SQLite connection settings.
 type DatabaseConfig struct {
+	// Path is SQLite DB path (tilde-expanded); also derives `InstanceDir`.
 	Path string `json:"path" toml:"path" mapstructure:"path"`
 }
 
 // SessionConfig holds session scoping and timeout settings.
 type SessionConfig struct {
-	ScopeMode     string `json:"scope_mode" toml:"scope_mode" mapstructure:"scope_mode"`
-	TTLSeconds    int    `json:"ttl_seconds" toml:"ttl_seconds" mapstructure:"ttl_seconds"`
+	// ScopeMode is session scoping.
+	ScopeMode string `json:"scope_mode" toml:"scope_mode" mapstructure:"scope_mode"`
+	// TTLSeconds is session TTL.
+	TTLSeconds int `json:"ttl_seconds" toml:"ttl_seconds" mapstructure:"ttl_seconds"`
+	// ResetSchedule is optional session reset schedule.
 	ResetSchedule string `json:"reset_schedule,omitempty" toml:"reset_schedule" mapstructure:"reset_schedule"`
+	// ToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the model
+	// as work already done. Only user/assistant/system messages are persisted, so without this a
+	// session rebuilt after a suspend, restart, or approval has no record of what the agent
+	// actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the
+	// ledger entirely.
+	ToolWorkLedgerEntries int `json:"tool_work_ledger_entries" toml:"tool_work_ledger_entries" mapstructure:"tool_work_ledger_entries"`
 }
 
 // MemoryConfig holds memory budget settings as percentages (must sum to 100).
-// WorkingBudgetPct is an alias for WorkingBudget for roboticus compatibility.
+// WorkingBudgetPct is an alias for WorkingBudget for kopos compatibility.
 type MemoryConfig struct {
-	WorkingBudget      float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
-	WorkingBudgetPct   float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
-	EpisodicBudget     float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
-	SemanticBudget     float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
-	ProceduralBudget   float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
+	// WorkingBudget is working-memory budget %. (sum invariant)
+	WorkingBudget float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
+	// WorkingBudgetPct is alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`)
+	WorkingBudgetPct float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
+	// EpisodicBudget is episodic budget %. (sum invariant)
+	EpisodicBudget float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
+	// SemanticBudget is semantic budget %. (sum invariant)
+	SemanticBudget float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
+	// ProceduralBudget is procedural budget %. (sum invariant)
+	ProceduralBudget float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
+	// RelationshipBudget is relationship budget %. (sum invariant)
 	RelationshipBudget float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
-	EmbeddingProvider  string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
-	EmbeddingModel     string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
-	// EmbeddingEngine selects the embedder backend. "bundled" runs the
-	// roboticus-managed llama-server sidecar over the pinned nomic GGUF; "" keeps
-	// the legacy config-resolved behavior (local-first provider selection / n-gram
-	// floor). Workstream 3b makes "bundled" the standing default with an upgrade
-	// migration; until the sidecar binary ships it stays opt-in so existing
-	// installs are unaffected.
+	// EmbeddingProvider is legacy embedder provider selection. (see `embedding_engine` resolution)
+	EmbeddingProvider string `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
+	// EmbeddingModel is embedding model.
+	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// EmbeddingEngine selects the embedder backend. "bundled-llama.cpp" (the canonical
+	// runtime name; the bare token "bundled" is retired and accepted only as a legacy
+	// alias on read) runs the kopos-managed llama-server sidecar over the pinned
+	// nomic GGUF. Any other value selects a config-resolved provider. Empty is the
+	// standing default and resolves to the bundled sidecar; a turnkey provider is never
+	// auto-selected without an explicit memory.embedding_provider.
 	EmbeddingEngine string `json:"embedding_engine,omitempty" toml:"embedding_engine" mapstructure:"embedding_engine"`
 	// ExpectedEmbedderRuntime is the legacy Ollama runtime-version pin. It is
 	// DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns
@@ -170,51 +264,86 @@ type MemoryConfig struct {
 	// provided for the old Ollama path. The field is retained (empty by default,
 	// disabling the check) so an operator running their OWN Ollama embedder can
 	// still opt into version pinning; the bundled default no longer needs it.
-	ExpectedEmbedderRuntime  string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
-	HybridWeightOverride     float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
-	DecayHalfLifeDays        float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
-	SimilarityThreshold      float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
-	VectorIndexThreshold     int     `json:"vector_index_threshold" toml:"vector_index_threshold" mapstructure:"vector_index_threshold"`       // corpus size for HNSW promotion (default 1000)
-	RerankerMinScore         float64 `json:"reranker_min_score" toml:"reranker_min_score" mapstructure:"reranker_min_score"`                   // discard evidence below this (default 0.1)
-	RerankerAuthorityBoost   float64 `json:"reranker_authority_boost" toml:"reranker_authority_boost" mapstructure:"reranker_authority_boost"` // canonical source multiplier (default 1.5)
-	RerankerRecencyPenalty   float64 `json:"reranker_recency_penalty" toml:"reranker_recency_penalty" mapstructure:"reranker_recency_penalty"` // old entry multiplier (default 0.8)
-	RerankerCollapseSpread   float64 `json:"reranker_collapse_spread" toml:"reranker_collapse_spread" mapstructure:"reranker_collapse_spread"` // spread below which collapse detected (default 0.05)
-	LLMRerankerEnabled       bool    `json:"llm_reranker_enabled" toml:"llm_reranker_enabled" mapstructure:"llm_reranker_enabled"`
-	LLMRerankerMinCandidates int     `json:"llm_reranker_min_candidates" toml:"llm_reranker_min_candidates" mapstructure:"llm_reranker_min_candidates"`
-	LLMRerankerMaxCandidates int     `json:"llm_reranker_max_candidates" toml:"llm_reranker_max_candidates" mapstructure:"llm_reranker_max_candidates"`
-	LLMRerankerKeepTop       int     `json:"llm_reranker_keep_top" toml:"llm_reranker_keep_top" mapstructure:"llm_reranker_keep_top"`
-	LLMRerankerModel         string  `json:"llm_reranker_model,omitempty" toml:"llm_reranker_model" mapstructure:"llm_reranker_model"`
+	ExpectedEmbedderRuntime string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
+	HybridWeightOverride    float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
+	// DecayHalfLifeDays is memory decay half-life.
+	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
+	// SimilarityThreshold is similarity cutoff.
+	SimilarityThreshold    float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
+	VectorIndexThreshold   int     `json:"vector_index_threshold" toml:"vector_index_threshold" mapstructure:"vector_index_threshold"`       // corpus size for HNSW promotion (default 1000)
+	RerankerMinScore       float64 `json:"reranker_min_score" toml:"reranker_min_score" mapstructure:"reranker_min_score"`                   // discard evidence below this (default 0.1)
+	RerankerAuthorityBoost float64 `json:"reranker_authority_boost" toml:"reranker_authority_boost" mapstructure:"reranker_authority_boost"` // canonical source multiplier (default 1.5)
+	RerankerRecencyPenalty float64 `json:"reranker_recency_penalty" toml:"reranker_recency_penalty" mapstructure:"reranker_recency_penalty"` // old entry multiplier (default 0.8)
+	RerankerCollapseSpread float64 `json:"reranker_collapse_spread" toml:"reranker_collapse_spread" mapstructure:"reranker_collapse_spread"` // spread below which collapse detected (default 0.05)
+	// LLMRerankerEnabled enables LLM reranker. (gates below)
+	LLMRerankerEnabled bool `json:"llm_reranker_enabled" toml:"llm_reranker_enabled" mapstructure:"llm_reranker_enabled"`
+	// LLMRerankerMinCandidates is min candidates to invoke LLM reranker. (with `enabled`)
+	LLMRerankerMinCandidates int `json:"llm_reranker_min_candidates" toml:"llm_reranker_min_candidates" mapstructure:"llm_reranker_min_candidates"`
+	// LLMRerankerMaxCandidates is max candidates to LLM reranker. (with `enabled`)
+	LLMRerankerMaxCandidates int `json:"llm_reranker_max_candidates" toml:"llm_reranker_max_candidates" mapstructure:"llm_reranker_max_candidates"`
+	// LLMRerankerKeepTop is keep-top after reranking. (with `enabled`)
+	LLMRerankerKeepTop int `json:"llm_reranker_keep_top" toml:"llm_reranker_keep_top" mapstructure:"llm_reranker_keep_top"`
+	// LLMRerankerModel is LLM reranker model. (with `enabled`)
+	LLMRerankerModel string `json:"llm_reranker_model,omitempty" toml:"llm_reranker_model" mapstructure:"llm_reranker_model"`
 	// EmbeddingBackfillBatch caps how many active-but-unembedded memories the
 	// consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default.
 	// Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more
 	// embed calls per cycle; lowering it eases load on a slow local embedder.
 	EmbeddingBackfillBatch int `json:"embedding_backfill_batch,omitempty" toml:"embedding_backfill_batch" mapstructure:"embedding_backfill_batch"`
+	// RecallBatchMax bounds how many topics one batched recall_memory call may answer. Assembling
+	// context one fact per call is what makes a multi-step task expensive before any work starts;
+	// an unbounded batch trades that for a context-bloat problem, which is worse because it
+	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
+	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
 }
 
 // CacheConfig holds prompt-compression settings. The semantic response cache
 // it once configured was removed in v1.1.1; the [cache] section name is kept
 // so existing configs keep resolving their compression keys.
 type CacheConfig struct {
-	PromptCompression      bool    `json:"prompt_compression" toml:"prompt_compression" mapstructure:"prompt_compression"`
+	// PromptCompression enables prompt compression. (with target ratio)
+	PromptCompression bool `json:"prompt_compression" toml:"prompt_compression" mapstructure:"prompt_compression"`
+	// CompressionTargetRatio is target compression ratio. (with above)
 	CompressionTargetRatio float64 `json:"compression_target_ratio" toml:"compression_target_ratio" mapstructure:"compression_target_ratio"`
 }
 
 // TreasuryConfig holds financial policy limits.
 type TreasuryConfig struct {
-	DailyCap             float64           `json:"daily_cap" toml:"daily_cap" mapstructure:"daily_cap"`
-	PerPaymentCap        float64           `json:"per_payment_cap" toml:"per_payment_cap" mapstructure:"per_payment_cap"`
-	TransferLimit        float64           `json:"transfer_limit" toml:"transfer_limit" mapstructure:"transfer_limit"`
-	MinimumReserve       float64           `json:"minimum_reserve" toml:"minimum_reserve" mapstructure:"minimum_reserve"`
-	HourlyTransferLimit  float64           `json:"hourly_transfer_limit" toml:"hourly_transfer_limit" mapstructure:"hourly_transfer_limit"`
-	DailyTransferLimit   float64           `json:"daily_transfer_limit" toml:"daily_transfer_limit" mapstructure:"daily_transfer_limit"`
+	// DailyCap is the daily spend cap. It is an ALIAS: on load it is resolved against
+	// `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE
+	// RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader
+	// of either sees the cap that is really in force.
+	DailyCap float64 `json:"daily_cap" toml:"daily_cap" mapstructure:"daily_cap"`
+	// PerPaymentCap is per-payment cap.
+	PerPaymentCap float64 `json:"per_payment_cap" toml:"per_payment_cap" mapstructure:"per_payment_cap"`
+	// TransferLimit is the per-hour transfer cap. It is an ALIAS: on load it is resolved
+	// against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE
+	// RESTRICTIVE of the two wins.
+	TransferLimit float64 `json:"transfer_limit" toml:"transfer_limit" mapstructure:"transfer_limit"`
+	// MinimumReserve is minimum wallet reserve.
+	MinimumReserve float64 `json:"minimum_reserve" toml:"minimum_reserve" mapstructure:"minimum_reserve"`
+	// HourlyTransferLimit is hourly transfer limit.
+	HourlyTransferLimit float64 `json:"hourly_transfer_limit" toml:"hourly_transfer_limit" mapstructure:"hourly_transfer_limit"`
+	// DailyTransferLimit is daily transfer limit.
+	DailyTransferLimit float64 `json:"daily_transfer_limit" toml:"daily_transfer_limit" mapstructure:"daily_transfer_limit"`
+	// DailyInferenceBudget is the daily LLM inference spend cap in USD. 0 = unset, no ceiling.
+	//
+	// ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in
+	// the process. On reaching it an ATTENDED run asks the operator what to do about that turn
+	// (approval sentinel core.SpendContinuationApprovalTool); an UNATTENDED run -- an API
+	// session, a cron trigger, a benchmark -- has nobody to ask and stops instead. A spend total
+	// that cannot be read stops the turn too, rather than being read as zero spent.
 	DailyInferenceBudget float64           `json:"daily_inference_budget" toml:"daily_inference_budget" mapstructure:"daily_inference_budget"`
 	RevenueSwap          RevenueSwapConfig `json:"revenue_swap" toml:"revenue_swap" mapstructure:"revenue_swap"`
 }
 
 // WalletConfig holds crypto wallet settings.
 type WalletConfig struct {
-	Path               string `json:"path" toml:"path" mapstructure:"path"`
-	ChainID            uint64 `json:"chain_id" toml:"chain_id" mapstructure:"chain_id"`
+	// Path is encrypted wallet file (tilde-expanded).
+	Path string `json:"path" toml:"path" mapstructure:"path"`
+	// ChainID is EVM chain id.
+	ChainID uint64 `json:"chain_id" toml:"chain_id" mapstructure:"chain_id"`
+	// RPCURL is chain RPC endpoint. (scheme+host validated (`validateWallet`))
 	RPCURL             string `json:"rpc_url" toml:"rpc_url" mapstructure:"rpc_url"`
 	BalancePollSeconds int    `json:"balance_poll_seconds" toml:"balance_poll_seconds" mapstructure:"balance_poll_seconds"` // 0 = disabled, default 60
 	// USDCAddress is the USDC ERC-20 contract for this chain, used by the x402
@@ -226,17 +355,23 @@ type WalletConfig struct {
 
 // PluginsConfig holds plugin discovery settings.
 type PluginsConfig struct {
-	Dir               string   `json:"dir" toml:"dir" mapstructure:"dir"`
-	Allow             []string `json:"allow,omitempty" toml:"allow" mapstructure:"allow"`
-	Deny              []string `json:"deny,omitempty" toml:"deny" mapstructure:"deny"`
-	StrictPermissions bool     `json:"strict_permissions" toml:"strict_permissions" mapstructure:"strict_permissions"`
-	CatalogURL        string   `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
+	// Dir is plugin directory (tilde-expanded).
+	Dir string `json:"dir" toml:"dir" mapstructure:"dir"`
+	// Allow is plugin allowlist.
+	Allow []string `json:"allow,omitempty" toml:"allow" mapstructure:"allow"`
+	// Deny is plugin denylist.
+	Deny []string `json:"deny,omitempty" toml:"deny" mapstructure:"deny"`
+	// StrictPermissions enforces strict plugin permissions.
+	StrictPermissions bool `json:"strict_permissions" toml:"strict_permissions" mapstructure:"strict_permissions"`
+	// CatalogURL is plugin catalog URL.
+	CatalogURL string `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
 }
 
-// AppsConfig holds the source for installable app packages (the roboticus-apps
+// AppsConfig holds the source for installable app packages (the kopos-apps
 // collection). Source is either an archive URL (.tar.gz/.zip, the default) or a
 // local checkout directory; `apps install <name>` resolves the named app against it.
 type AppsConfig struct {
+	// Source is installable-app package source.
 	Source string `json:"source" toml:"source" mapstructure:"source"`
 }
 
@@ -244,17 +379,27 @@ type AppsConfig struct {
 // NOTE: workspace_only and deny_on_empty_allowlist live ONLY in Filesystem sub-config.
 // Top-level fields removed to eliminate contradictory dual-config.
 type SecurityConfig struct {
-	AllowedPaths         []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
-	ProtectedPaths       []string `json:"protected_paths" toml:"protected_paths" mapstructure:"protected_paths"`
-	ExtraProtectedPaths  []string `json:"extra_protected_paths,omitempty" toml:"extra_protected_paths" mapstructure:"extra_protected_paths"`
-	InterpreterAllow     []string `json:"interpreter_allow" toml:"interpreter_allow" mapstructure:"interpreter_allow"`
-	ScriptAllowedPaths   []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
-	ThreatCautionCeiling string   `json:"threat_caution_ceiling,omitempty" toml:"threat_caution_ceiling" mapstructure:"threat_caution_ceiling"`
-	AllowlistAuthority   string   `json:"allowlist_authority,omitempty" toml:"allowlist_authority" mapstructure:"allowlist_authority"`
-	TrustedAuthority     string   `json:"trusted_authority,omitempty" toml:"trusted_authority" mapstructure:"trusted_authority"`
-	APIAuthority         string   `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
-	SandboxRequired      bool     `json:"sandbox_required" toml:"sandbox_required" mapstructure:"sandbox_required"`
-	ScriptFsConfinement  bool     `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
+	// AllowedPaths is filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`).
+	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
+	// ProtectedPaths is never-writable paths.
+	ProtectedPaths []string `json:"protected_paths" toml:"protected_paths" mapstructure:"protected_paths"`
+	// ExtraProtectedPaths is additional protected paths.
+	ExtraProtectedPaths []string `json:"extra_protected_paths,omitempty" toml:"extra_protected_paths" mapstructure:"extra_protected_paths"`
+	// InterpreterAllow is allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob))
+	InterpreterAllow []string `json:"interpreter_allow" toml:"interpreter_allow" mapstructure:"interpreter_allow"`
+	// ScriptAllowedPaths is paths scripts may access.
+	ScriptAllowedPaths []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
+	// ThreatCautionCeiling is authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`.
+	ThreatCautionCeiling string `json:"threat_caution_ceiling,omitempty" toml:"threat_caution_ceiling" mapstructure:"threat_caution_ceiling"`
+	// AllowlistAuthority is authority granted to allowlisted peers. (healed + validated)
+	AllowlistAuthority string `json:"allowlist_authority,omitempty" toml:"allowlist_authority" mapstructure:"allowlist_authority"`
+	// TrustedAuthority is authority granted via trusted-sender grant. (healed + validated)
+	TrustedAuthority string `json:"trusted_authority,omitempty" toml:"trusted_authority" mapstructure:"trusted_authority"`
+	// APIAuthority is authority granted to API/dashboard actors. (healed + validated)
+	APIAuthority string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
+	// SandboxRequired requires sandbox for confined children.
+	SandboxRequired     bool `json:"sandbox_required" toml:"sandbox_required" mapstructure:"sandbox_required"`
+	ScriptFsConfinement bool `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
 	// TrustedSenderIDs lists sender/chat IDs that receive Operator authority via
 	// the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's
 	// channels.trusted_sender_ids configuration.
@@ -278,24 +423,34 @@ func (s SecurityConfig) IsWorkspaceConfined() bool {
 
 // RevenueConfig holds revenue settlement settings.
 type RevenueConfig struct {
-	Enabled           bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	TaxRate           float64 `json:"tax_rate" toml:"tax_rate" mapstructure:"tax_rate"`
-	DestinationWallet string  `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
+	// Enabled enables revenue settlement. (gates below)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// TaxRate is revenue tax rate. (with `enabled`)
+	TaxRate float64 `json:"tax_rate" toml:"tax_rate" mapstructure:"tax_rate"`
+	// DestinationWallet is settlement wallet.
+	DestinationWallet string `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
 }
 
 // CircuitBreakerConfig holds circuit breaker settings.
 type CircuitBreakerConfig struct {
-	Threshold          int `json:"threshold" toml:"threshold" mapstructure:"threshold"`
-	WindowSeconds      int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
-	CooldownSeconds    int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
+	// Threshold is how many consecutive provider failures trip the breaker open.
+	Threshold int `json:"threshold" toml:"threshold" mapstructure:"threshold"`
+	// WindowSeconds is the rolling window over which failures are counted toward the threshold.
+	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
+	// CooldownSeconds is the initial wait before an open breaker retries the provider.
+	CooldownSeconds int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
+	// MaxCooldownSeconds caps the backoff so a breaker cannot wait indefinitely before re-probing.
 	MaxCooldownSeconds int `json:"max_cooldown_seconds" toml:"max_cooldown_seconds" mapstructure:"max_cooldown_seconds"`
 }
 
 // SelfFundingTaxConfig holds self-funding tax settings.
 type SelfFundingTaxConfig struct {
-	Enabled           bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	Rate              float64 `json:"rate" toml:"rate" mapstructure:"rate"`
-	DestinationWallet string  `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
+	// Enabled turns on the self-funding tax that diverts a share of revenue.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Rate is the fraction of revenue diverted to the destination wallet (with enabled).
+	Rate float64 `json:"rate" toml:"rate" mapstructure:"rate"`
+	// DestinationWallet receives the diverted share (with enabled).
+	DestinationWallet string `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
 }
 
 // SelfFundingConfig holds self-funding settings.
@@ -305,23 +460,38 @@ type SelfFundingConfig struct {
 
 // YieldConfig holds DeFi yield settings.
 type YieldConfig struct {
-	Enabled             bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	Protocol            string  `json:"protocol" toml:"protocol" mapstructure:"protocol"`
-	Chain               string  `json:"chain" toml:"chain" mapstructure:"chain"`
-	MinDeposit          float64 `json:"min_deposit" toml:"min_deposit" mapstructure:"min_deposit"`
+	// Enabled enables DeFi yield.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Protocol is yield protocol.
+	Protocol string `json:"protocol" toml:"protocol" mapstructure:"protocol"`
+	// Chain is yield chain.
+	Chain string `json:"chain" toml:"chain" mapstructure:"chain"`
+	// MinDeposit is min deposit.
+	MinDeposit float64 `json:"min_deposit" toml:"min_deposit" mapstructure:"min_deposit"`
+	// WithdrawalThreshold is withdrawal threshold.
 	WithdrawalThreshold float64 `json:"withdrawal_threshold" toml:"withdrawal_threshold" mapstructure:"withdrawal_threshold"`
-	ChainRPCURL         string  `json:"chain_rpc_url" toml:"chain_rpc_url" mapstructure:"chain_rpc_url"`
-	PoolAddress         string  `json:"pool_address" toml:"pool_address" mapstructure:"pool_address"`
-	USDCAddress         string  `json:"usdc_address" toml:"usdc_address" mapstructure:"usdc_address"`
-	ATokenAddress       string  `json:"atoken_address" toml:"atoken_address" mapstructure:"atoken_address"`
+	// ChainRPCURL is yield chain RPC.
+	ChainRPCURL string `json:"chain_rpc_url" toml:"chain_rpc_url" mapstructure:"chain_rpc_url"`
+	// PoolAddress is aave pool address.
+	PoolAddress string `json:"pool_address" toml:"pool_address" mapstructure:"pool_address"`
+	// USDCAddress is USDC contract.
+	USDCAddress string `json:"usdc_address" toml:"usdc_address" mapstructure:"usdc_address"`
+	// ATokenAddress is aToken contract.
+	ATokenAddress string `json:"atoken_address" toml:"atoken_address" mapstructure:"atoken_address"`
 }
 
 // A2AConfig holds agent-to-agent protocol settings.
 type A2AConfig struct {
-	Enabled                bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MaxMessageSize         int  `json:"max_message_size" toml:"max_message_size" mapstructure:"max_message_size"`
-	RateLimitPerPeer       int  `json:"rate_limit_per_peer" toml:"rate_limit_per_peer" mapstructure:"rate_limit_per_peer"`
-	SessionTimeoutSeconds  int  `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
+	// Enabled is agent-to-agent protocol.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MaxMessageSize is max A2A message bytes.
+	MaxMessageSize int `json:"max_message_size" toml:"max_message_size" mapstructure:"max_message_size"`
+	// RateLimitPerPeer is per-peer rate limit.
+	RateLimitPerPeer int `json:"rate_limit_per_peer" toml:"rate_limit_per_peer" mapstructure:"rate_limit_per_peer"`
+	// SessionTimeoutSeconds is the A2A session timeout.
+	SessionTimeoutSeconds int `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
+	// RequireOnChainIdentity requires on-chain identity.
 	RequireOnChainIdentity bool `json:"require_on_chain_identity" toml:"require_on_chain_identity" mapstructure:"require_on_chain_identity"`
-	NonceTTLSeconds        int  `json:"nonce_ttl_seconds" toml:"nonce_ttl_seconds" mapstructure:"nonce_ttl_seconds"`
+	// NonceTTLSeconds is nonce TTL.
+	NonceTTLSeconds int `json:"nonce_ttl_seconds" toml:"nonce_ttl_seconds" mapstructure:"nonce_ttl_seconds"`
 }

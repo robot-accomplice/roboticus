@@ -26,10 +26,20 @@ from queue import Empty, Queue
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+def _soak_work_dir() -> Path:
+    """Scratch lives under ~/kopos-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of its
+    own and has twice reclaimed a release-gate failure's evidence (2026-08-14, 2026-08-19)."""
+    d = Path(os.environ.get("SOAK_WORK_DIR", str(Path.home() / "kopos-tests" / "work"))).expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASE_SOAK = REPO_ROOT / "scripts" / "run-agent-behavior-soak.py"
-DEFAULT_REPORT = "/tmp/roboticus-prompt-compression-soak-report.json"
+# Test output lives in ~/kopos-tests, never /tmp: the OS reclaims /tmp and took a release-gate
+# failure's retained evidence with it on 2026-08-14.
+DEFAULT_REPORT = os.path.expanduser("~/kopos-tests/kopos-prompt-compression-soak-report.json")
 DEFAULT_BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "clone").strip().lower()
 DEFAULT_COMPRESSION_SCENARIOS = ",".join(
@@ -207,7 +217,7 @@ def run_lane(
 
     if timed_out:
         return 124, {
-            "runtime": "goboticus",
+            "runtime": "kopos",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -223,7 +233,7 @@ def run_lane(
 
     if not report_path.exists():
         return return_code, {
-            "runtime": "goboticus",
+            "runtime": "kopos",
             "kind": "behavior-soak-lane",
             "lane": label,
             "prompt_compression": compression_mode,
@@ -322,7 +332,7 @@ def main() -> int:
         )
         return 2
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="roboticus-prompt-compression-soak-"))
+    tmpdir = Path(tempfile.mkdtemp(prefix="kopos-prompt-compression-soak-", dir=_soak_work_dir()))
     baseline_report_path = tmpdir / "baseline-off.json"
     compressed_report_path = tmpdir / "compression-on.json"
     final_report_path = Path(os.environ.get("SOAK_REPORT_PATH", DEFAULT_REPORT))
@@ -356,7 +366,7 @@ def main() -> int:
     regressions, improvements, unchanged_failures = summarize_diffs(baseline_report, compressed_report)
 
     combined = {
-        "runtime": "goboticus",
+        "runtime": "kopos",
         "kind": "prompt-compression-comparison",
         "server_mode": SERVER_MODE,
         "prompt_compression_ratio": RATIO or None,

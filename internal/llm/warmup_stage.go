@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // WarmupSender is the injectable transport for a single warm-up call.

@@ -7,20 +7,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"roboticus/internal/agentstate"
-	"roboticus/internal/api/routes"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
-	"roboticus/internal/mediaegress"
-	"roboticus/internal/mediaingress"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
-	"roboticus/internal/sessionstate"
-	"roboticus/internal/statsview"
-	"roboticus/internal/turnstate"
-	"roboticus/internal/walletstate"
+	"kopos/internal/agentstate"
+	"kopos/internal/api/routes"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
+	"kopos/internal/mediaegress"
+	"kopos/internal/mediaingress"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
+	"kopos/internal/sessionstate"
+	"kopos/internal/statsview"
+	"kopos/internal/turnanalysis"
+	"kopos/internal/turnstate"
+	"kopos/internal/walletstate"
 	"strings"
 	"time"
 
@@ -115,7 +116,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	id := stringFromPatch(cmd.Patch, "id")
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, id, agentName, "dashboard-control")
 	if err != nil {
@@ -185,7 +186,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	cfg := core.DefaultConfig()
 	if deps.Config != nil {
@@ -378,7 +379,7 @@ func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
-	result, err := turnstate.Analyze(ctx, deps.Store, deps.LLM, turnID)
+	result, err := turnanalysis.Analyze(ctx, deps.Store, deps.LLM, turnID)
 	if errors.Is(err, turnstate.ErrNotFound) {
 		return controlErrorWithRequest("turn.analyze.error", "not_found", "turn not found", nil, requestID)
 	}

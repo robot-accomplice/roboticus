@@ -24,8 +24,8 @@ import (
 // preserves the contract that replaceRunningBinary honors atomic swap.
 func TestReplaceRunningBinary_Atomicity(t *testing.T) {
 	tmp := t.TempDir()
-	execPath := filepath.Join(tmp, "roboticus-test")
-	stagePath := filepath.Join(tmp, ".roboticus-update-staging")
+	execPath := filepath.Join(tmp, "kopos-test")
+	stagePath := filepath.Join(tmp, ".kopos-update-staging")
 
 	if err := os.WriteFile(execPath, []byte("OLD_BINARY"), 0o755); err != nil {
 		t.Fatalf("seed exec: %v", err)

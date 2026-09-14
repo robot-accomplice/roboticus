@@ -3,7 +3,7 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func currentTurnToolResults(sess *Session) []ToolResultEntry {
@@ -27,9 +27,11 @@ func currentTurnToolResults(sess *Session) []ToolResultEntry {
 			continue
 		}
 		entry := ToolResultEntry{
-			ToolName: msgs[i].Name,
-			Output:   msgs[i].Content,
-			Metadata: msgs[i].Metadata,
+			ToolName:   msgs[i].Name,
+			Output:     msgs[i].Content,
+			CallFailed: msgs[i].ToolFailed,
+			Status:     msgs[i].ToolStatus,
+			Metadata:   msgs[i].Metadata,
 		}
 		if proof, ok := agenttools.ParseArtifactProof(msgs[i].Metadata); ok {
 			entry.ArtifactProof = proof

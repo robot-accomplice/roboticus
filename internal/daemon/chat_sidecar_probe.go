@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // chatGenerationProbeRetryInterval spaces generation-readiness retries after

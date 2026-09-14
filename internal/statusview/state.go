@@ -3,16 +3,17 @@ package statusview
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/statsview"
-	buildversion "roboticus/internal/version"
-	"roboticus/internal/walletstate"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/statsview"
+	buildversion "kopos/internal/version"
+	"kopos/internal/walletstate"
 )
 
 type Snapshot struct {
@@ -58,7 +59,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 	}
 	// BuildEmbedder probes a local embedder's reachability so the CLI status is
 	// honest about a down Ollama instead of reporting a tier it can't deliver.
-	// The probe is bounded so `roboticus status` never hangs; the client is
+	// The probe is bounded so `kopos status` never hangs; the client is
 	// discarded — only the resolved tier is reported here.
 	_, embedTier := llm.BuildEmbedder(ctx, cfg, 2*time.Second)
 	snap := Snapshot{
@@ -76,6 +77,17 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		}
 		if cfg.Models.Primary != "" {
 			snap.Model = cfg.Models.Primary
+			// When the primary routes to the bundled chat host, report the model the
+			// sidecar is ACTUALLY serving (queried live), not just the configured
+			// expectation — a sidecar reuses an already-provisioned GGUF across restarts,
+			// so it can serve a different model than the config names. Falls back to the
+			// configured value when the sidecar is unreachable (daemon down).
+			if cfg.Models.LocalChatHost.Enable && llm.IsBundledChatRoute(cfg.Models.Primary) {
+				port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+				if actual, ok := llm.ProbeBundledChatModel(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), 2*time.Second); ok {
+					snap.Model = llm.SidecarChatProviderName + "/" + actual
+				}
+			}
 		}
 		snap.AgentStatus = "local_snapshot"
 		snap.Providers = providerStatuses(cfg)

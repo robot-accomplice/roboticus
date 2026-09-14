@@ -69,7 +69,7 @@ func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]Recen
 		limit = 25
 	}
 
-	conn, err := imapDial(s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+	conn, err := imapDial(ctx, s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
 	if err != nil {
 		return nil, fmt.Errorf("imap connect: %w", err)
 	}

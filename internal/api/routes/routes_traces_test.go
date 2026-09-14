@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestSearchTraces(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/daemoncontrol"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/daemoncontrol"
 
 	"github.com/spf13/cobra"
 )

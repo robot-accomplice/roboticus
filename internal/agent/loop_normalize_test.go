@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestLoop_NormalizesMalformedStructuredToolArgumentsBeforeExecution(t *testing.T) {
@@ -36,7 +36,7 @@ func TestLoop_NormalizesMalformedStructuredToolArgumentsBeforeExecution(t *testi
 	tool := &structuredArgsTool{}
 	reg.Register(tool)
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:         mock,
 		Tools:       reg,
 		Recorder:    recorder,
@@ -99,7 +99,7 @@ func TestLoop_RejectsMalformedToolArgumentsWithoutQualifiedTransformer(t *testin
 	tool := &structuredArgsTool{}
 	reg.Register(tool)
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:         mock,
 		Tools:       reg,
 		Recorder:    recorder,
@@ -160,7 +160,7 @@ func TestLoop_RejectsToolCallOutsideSelectedToolSurface(t *testing.T) {
 	bash := &bashTestTool{}
 	reg.Register(bash)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -235,7 +235,7 @@ func TestLoop_NormalizesSelectedToolAliasBeforeSurfaceCheck(t *testing.T) {
 	fetch := &namedTestTool{name: "http_fetch"}
 	reg.Register(fetch)
 	recorder := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -311,7 +311,7 @@ func TestLoop_NormalizesTargetlessBrowserSourceReadToFetchForExpectedURL(t *test
 	fetch := &namedTestTool{name: "http_fetch"}
 	reg.Register(fetch)
 	recorder := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -369,7 +369,7 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	root, err := os.MkdirTemp(home, ".roboticus-loop-tilde-*")
+	root, err := os.MkdirTemp(home, ".kopos-loop-tilde-*")
 	if err != nil {
 		t.Fatalf("create home temp dir: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	cfg := policy.DefaultConfig()
 	cfg.WorkspaceOnly = true
 	cfg.AllowedPaths = []string{root}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,

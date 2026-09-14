@@ -21,8 +21,10 @@ func TestSelectChatModelContendedThroughput(t *testing.T) {
 		{"discrete gpu 32 shared", 32 * G, HostProfileShared, 1.0, "qwen2.5-7b"},
 		// Discrete GPU dedicated 32GB -> 14B (RAM is the only constraint on a fast GPU).
 		{"discrete gpu 32 dedicated", 32 * G, HostProfileDedicated, 1.0, "qwen2.5-14b"},
-		// CPU (0.2): even 32GB stays at the floor — larger tiers are unusable on CPU.
-		{"cpu 32", 32 * G, HostProfileShared, 0.2, "qwen2.5-1.5b"},
+		// CPU (0.2): even 32GB stays at the floor — larger tiers are unusable on CPU. Named via
+		// FloorChatModel, not by ID: the property under test is "throughput pins this to the
+		// floor", which must survive a change of which model the floor is.
+		{"cpu 32", 32 * G, HostProfileShared, 0.2, FloorChatModel().ID},
 	}
 	for _, c := range cases {
 		if got := SelectChatModelContendedThroughput(c.ram, c.profile, c.frac).ID; got != c.wantID {

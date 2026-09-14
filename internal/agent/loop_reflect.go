@@ -3,10 +3,10 @@ package agent
 
 import (
 	"context"
-	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -19,12 +19,11 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		l.turnCount++
 	}
 	turn := l.turnCount
-	maxTurns := l.config.MaxTurns
+	maxTurns := l.effectiveMaxTurnsLocked()
 	l.mu.Unlock()
 
-	if turn > maxTurns {
-		log.Warn().Str("session", session.ID).Int("max_turns", maxTurns).Msg("ReAct loop hit max turn limit during reflection")
-		return ActionFinish, core.NewError(ErrMaxTurns, fmt.Sprintf("exceeded max turns (%d)", maxTurns))
+	if l.turnCeilingReached(ctx, session, turn, maxTurns, "reflect") {
+		return ActionFinish, errMaxTurnsAt(maxTurns)
 	}
 
 	totof := session.BuildTOTOF(reflectInstruction)
@@ -53,16 +52,6 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 
 	if len(resp.ToolCalls) > 0 {
 		return l.continueReflectionWithToolCalls(ctx, session, trimmed, resp), nil
-	}
-
-	if isPromissoryAssistantContent(trimmed) && toolResultCount(session) > 0 {
-		return l.continueReflectionExecution(ctx, session, trimmed,
-			"post-observation reflection returned promissory execution text",
-			"The post-observation reflection phase described a future execution step instead of finalizing from evidence, so the framework treated it as continuation state.",
-			map[string]any{
-				"source": "promissory_reflection",
-				"reason": trimmed,
-			}), nil
 	}
 
 	if continueNeeded, reason := reflectionOpenIssueStillRequiresExecution(totof.OpenIssues, session); continueNeeded {
@@ -124,7 +113,7 @@ func recordReflectFinalized(ctx context.Context, path, content string) {
 func loopContentSnippet(content string, max int) string {
 	s := strings.Join(strings.Fields(content), " ")
 	if len(s) > max {
-		return s[:max] + "…"
+		return textutil.TruncateBytes(s, max) + "…"
 	}
 	return s
 }

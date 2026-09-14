@@ -3,7 +3,7 @@ package mechanic
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // concludeMemoryPressure must fire ONLY on a sustained, corroborated pattern and must

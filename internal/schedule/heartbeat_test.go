@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestDrainPendingTick pins the single-flight primitive: an overlap tick buffered

@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"runtime"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 const gib = 1024 * 1024 * 1024
@@ -31,6 +31,10 @@ const chatSidecarHealthy = "healthy"
 type SidecarStatus struct {
 	Chat     string
 	Embedder string
+	// Whisper is the bundled speech-to-text sidecar's state: a proc state name while
+	// it is supervised, "unprovisioned"/"blocked" when it is enabled but could not
+	// start, and "" when it is not configured at all.
+	Whisper string
 }
 
 // ReadLocalRuntime assembles the Local runtime snapshot from config + the curated
@@ -132,6 +136,7 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		out["sidecar"] = map[string]any{
 			"chat":        sidecar.Chat,
 			"embedder":    sidecar.Embedder,
+			"whisper":     sidecar.Whisper,
 			"tool_caller": host.ConstrainedCallerActive() && chatHealthy,
 		}
 	}

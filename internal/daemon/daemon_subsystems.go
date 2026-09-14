@@ -10,14 +10,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/api"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mcp"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mcp"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
 )
 
 // run starts all subsystems. Called from Start() in a goroutine after the
@@ -61,6 +61,11 @@ func (d *Daemon) run(ctx context.Context) {
 	// embedder, inviting them to the built-in engine that ships with this release.
 	d.maybePromptEmbedderUpgrade(ctx)
 
+	// One-time heads-up for an operator whose STT backend is the macOS on-device Speech
+	// helper but who has not yet granted Speech Recognition: warn that macOS will show a
+	// one-time permission prompt on first use, BEFORE any transcription triggers it.
+	d.maybeWarnMacOSSpeechPermission(ctx)
+
 	// One-time nudge for existing instances with channel history that have not
 	// yet claimed an operator identity (v1.3.0 operator-identity recognition).
 	d.maybeNoticeOperatorIdentity(ctx)
@@ -81,6 +86,16 @@ func (d *Daemon) run(ctx context.Context) {
 		)
 		worker.Run(ctx)
 	}()
+
+	// Yield-resume approval reconciler: resumes suspended turns after the operator approves.
+	// Only in the async approval model; the synchronous model resumes in-process via Wait.
+	if d.cfg.Approvals.Enabled && d.cfg.Approvals.Async {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.runApprovalReconciler(ctx)
+		}()
+	}
 
 	// Channel listener.
 	d.wg.Add(1)
@@ -112,6 +127,15 @@ func (d *Daemon) run(ctx context.Context) {
 		go func() {
 			defer d.wg.Done()
 			d.runSignalPoller(ctx)
+		}()
+	}
+
+	// Discord gateway (its RECEIVE path — see runDiscordGateway).
+	if d.cfg.Channels.Discord != nil && d.cfg.Channels.Discord.Enabled {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.runDiscordGateway(ctx)
 		}()
 	}
 
@@ -170,7 +194,64 @@ func (d *Daemon) run(ctx context.Context) {
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
 
+	// Bundled whisper.cpp speech-to-text sidecar - no-op unless [voice]
+	// whisper_sidecar_enable is on, the pinned spec is complete, and whisper-server is
+	// provisioned; manages its own WaitGroup entries.
+	d.startWhisperSidecar(ctx)
+
+	// Always-on listen loop - no-op unless [listen] enabled; joins the WaitGroup.
+	d.startListenSession(ctx)
+
 	log.Info().Msg("all subsystems started")
+}
+
+// apiServerConfigFrom translates the [server] config section into the API server's own config.
+//
+// A named function rather than a few lines inside startAPIServer, because this translation is
+// hand-written field by field and a field left out is invisible: not a compile error, not a test
+// failure, just a setting that silently does nothing.
+//
+// server.api_key is DELIBERATELY NOT CARRIED, and this is the single place that decides it.
+// Wiring it is a one-line change and it was made once (a767ec31, reverted): the key reached
+// APIKeyAuth, which then stops admitting loopback and answers 401 to any request without an
+// x-api-key header. No first-party client can send one. The dashboard SPA is a pure-WebSocket
+// client whose window.fetch to internal URLs is deliberately blocked and which is pinned by test
+// against depending on /api/ws-ticket, so it can neither carry a header nor obtain a ticket; /ws
+// demands a ticket as soon as a key is set; /api/ws-ticket itself sits inside the authenticated
+// group; and the CLI's daemon client has no key flag at all. Setting the key therefore locked the
+// operator out of their own dashboard with no in-product recovery, on the advice of the product's
+// own generated documentation.
+//
+// So the honest state is: the key is accepted by config, warned about at startup
+// (warnAPIKeyNotEnforced), and not enforced. Making it enforceable is one complete change -- a
+// loopback-reachable dashboard and ticket endpoint, ticket acquisition in the SPA, a CLI flag, and
+// a test that builds a server WITH a key and asserts / and /ws still work -- tracked as its own
+// issue rather than smuggled in as a line here.
+func apiServerConfigFrom(cfg *core.Config) api.ServerConfig {
+	srvCfg := api.DefaultServerConfig()
+	if cfg.Server.Port > 0 {
+		srvCfg.Port = cfg.Server.Port
+	}
+	if cfg.Server.Bind != "" {
+		srvCfg.Bind = cfg.Server.Bind
+	}
+	return srvCfg
+}
+
+// warnAPIKeyNotEnforced tells the operator, at every boot, that a key they configured is not
+// protecting anything.
+//
+// Silence here would be the worse failure: an operator who sets api_key believes the API is
+// authenticated, and a security control that is believed-on and actually-off is more dangerous
+// than one that is plainly absent. Advisory, never fatal -- the daemon still starts, because
+// refusing to boot over a setting the operator is entitled to have is parenting, not protecting.
+func warnAPIKeyNotEnforced(cfg *core.Config) {
+	if cfg.Server.APIKey == "" {
+		return
+	}
+	log.Warn().Msg("server.api_key is set but NOT ENFORCED in this release: the HTTP API still " +
+		"admits loopback callers without it, and no first-party client can present one. Do not " +
+		"treat the API as authenticated. Non-loopback callers remain refused outright.")
 }
 
 // startAPIServer configures and binds the HTTP API, then serves it in a
@@ -181,13 +262,8 @@ func (d *Daemon) run(ctx context.Context) {
 // false when the bind failed (the daemon has been cancelled and run must
 // abort), true once serving has been launched.
 func (d *Daemon) startAPIServer(ctx context.Context) bool {
-	srvCfg := api.DefaultServerConfig()
-	if d.cfg.Server.Port > 0 {
-		srvCfg.Port = d.cfg.Server.Port
-	}
-	if d.cfg.Server.Bind != "" {
-		srvCfg.Bind = d.cfg.Server.Bind
-	}
+	srvCfg := apiServerConfigFrom(d.cfg)
+	warnAPIKeyNotEnforced(d.cfg)
 
 	// ── Startup Phase: Port conflict resolution (Rust parity) ────────────
 	// Check if the port is already in use and attempt to resolve.
@@ -265,7 +341,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	}
 
 	// Tool embeddings for semantic tool search (Rust parity:
-	// roboticus-agent/src/tool_search.rs). Runs AFTER all tools are
+	// the Rust implementation). Runs AFTER all tools are
 	// registered (builtins + MCP bridges) so the embedding pass
 	// covers the full set. One batch call; failures are non-fatal
 	// (ranker falls back to always_include-only selection).
@@ -300,7 +376,9 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetCron(), input)
 	if err != nil {
 		log.Error().Err(err).Str("job", job.Name).Msg("cron job pipeline failed")
-		return err
+		// A retry re-runs the whole agentic turn. If a side-effecting tool already committed in
+		// this attempt, say so, so the worker ends the run instead of replaying it (KOP-100 (#334)).
+		return d.markUnsafeToRetry(ctx, job.Name, err)
 	}
 
 	// Deliver the pipeline outcome to the configured channel.
@@ -318,6 +396,10 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 
 var errCronDeliveryDisabled = errors.New("cron delivery disabled")
 
+// cronDeliveryMaxAttempts matches the delivery queue's own default for a plain Enqueue, so adding an
+// idempotency key changed the dedup behaviour and nothing else.
+const cronDeliveryMaxAttempts = 5
+
 func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.CronJob, content string) error {
 	if dq == nil || job == nil || strings.TrimSpace(content) == "" {
 		return errCronDeliveryDisabled
@@ -334,7 +416,20 @@ func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.Cron
 	if recipient == "" {
 		return fmt.Errorf("cron job %s configured for %s delivery on %s without delivery_recipient", job.ID, mode, channelName)
 	}
-	dq.Enqueue(channelName, recipient, content)
+	// Idempotency key = job + OCCURRENCE. A retry of this firing re-runs the whole turn and would
+	// otherwise enqueue a second copy of the same digest; tomorrow's firing carries a new occurrence
+	// id and is not suppressed. The queue already supported a key on this path and simply was not
+	// given one (KOP-110 (#344)).
+	//
+	// An empty occurrence id (a job dispatched by something that does not mint one, e.g. the
+	// run-now route) falls back to no key rather than to a constant: a shared constant key would
+	// dedupe EVERY manual run against the first one, which is a silent delivery outage rather than
+	// a duplicate.
+	key := ""
+	if occurrence := strings.TrimSpace(job.RunOccurrenceID); occurrence != "" {
+		key = "cron:" + job.ID + ":" + occurrence
+	}
+	dq.EnqueueWithOptions(channelName, recipient, content, key, cronDeliveryMaxAttempts)
 	log.Info().
 		Str("job", job.Name).
 		Str("channel", channelName).

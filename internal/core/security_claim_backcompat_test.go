@@ -7,7 +7,7 @@ import (
 )
 
 // TestBackCompat_LegacyCreatorConfigStillLoadsAndValidates proves that an
-// existing roboticus.toml carrying the pre-rename legacy value
+// existing kopos.toml carrying the pre-rename legacy value
 // trusted_authority = "Creator" (the old name for the top human authority)
 // still loads and passes validation after the Creator -> Operator rename.
 // The authority config strings are validated-but-not-runtime-mapped, so the
@@ -15,7 +15,7 @@ import (
 // operator upgrading the binary would have their existing config rejected.
 func TestBackCompat_LegacyCreatorConfigStillLoadsAndValidates(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	legacy := `
 [security]
 allowlist_authority = "Peer"

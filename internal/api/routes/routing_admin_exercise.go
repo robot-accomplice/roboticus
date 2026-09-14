@@ -13,15 +13,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"roboticus/internal/modelsampler"
-	"roboticus/internal/modelstate"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/statsview"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
+	"kopos/internal/modelsampler"
+	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
+	"kopos/internal/statsview"
 )
 
 type baselineRunStartRequest struct {
@@ -51,6 +51,11 @@ type baselineRunResultRequest struct {
 	ResourceEnd     json.RawMessage `json:"resource_end,omitempty"`
 	ModelStateStart json.RawMessage `json:"model_state_start,omitempty"`
 	ModelStateEnd   json.RawMessage `json:"model_state_end,omitempty"`
+	// A submitting runner grades its own rows, so it is the only source for why a score came out
+	// as it did and whether the tool ledger was readable at all. Dropping them here would leave
+	// externally-submitted rows as the one kind that cannot be argued with later.
+	GradingReasons []string `json:"grading_reasons,omitempty"`
+	LedgerFault    string   `json:"ledger_fault,omitempty"`
 }
 
 type baselineRunCompleteRequest struct {
@@ -156,6 +161,8 @@ func AppendExerciseRunResult(store *db.Store, notifiers ...topicNotifier) http.H
 			ResourceEnd:     hostresources.FromJSON(string(req.ResourceEnd)),
 			ModelStateStart: modelstate.FromJSON(string(req.ModelStateStart)),
 			ModelStateEnd:   modelstate.FromJSON(string(req.ModelStateEnd)),
+			GradingReasons:  req.GradingReasons,
+			LedgerFault:     req.LedgerFault,
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
 			return

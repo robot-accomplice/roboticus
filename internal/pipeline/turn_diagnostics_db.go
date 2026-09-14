@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventType, status, operatorSummary, userSummary string, details map[string]any) {
@@ -75,10 +75,43 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 	}
 }
 
+// foldRateLimitObservation attaches the turn's provider rate-limit observation to the
+// recorder, consulting the balance probe on a context of its own.
+//
+// Separated from storeTurnDiagnostics so the network call is bounded independently of the
+// database write, and so a test can drive a deliberately slow probe without an llm.Service.
+func (p *Pipeline) foldRateLimitObservation(dr *TurnDiagnosticsRecorder, probe func(context.Context, string) *bool) {
+	collector := dr.RateLimitCollector()
+	if collector == nil {
+		return
+	}
+	probeCtx, cancel := context.WithTimeout(context.Background(), balanceProbeBudget)
+	defer cancel()
+	obs := collector.ObservationWithAttribution(probeCtx, probe)
+	if obs == nil {
+		return
+	}
+	if encoded, marshalErr := json.Marshal(obs); marshalErr == nil {
+		dr.NoteRateLimitJSON(string(encoded))
+	}
+}
+
 func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnosticsRecorder) {
 	if p.store == nil || dr == nil {
 		return
 	}
+	// Fold the provider rate-limit observation in BEFORE the dirty gate. It is new
+	// information about the turn, so it must be able to make the record dirty; computing
+	// it after SnapshotForFlush meant a clean recorder discarded it unwritten (KOP-191 (#439)).
+	//
+	// It also runs BEFORE the persistence context is created, on its own budget. Folding may
+	// make an external HTTP call (the balance probe), and on the write's budget a hanging
+	// balance endpoint consumed all of it: the following SELECT then failed on deadline, and
+	// because SnapshotForFlush had already drained the events they were never retried. The
+	// whole diagnostics record was lost on the failure path, which is the only path it exists
+	// for. The clock that bounds the database write must start after the network call.
+	p.foldRateLimitObservation(dr, p.balanceProbe)
+
 	persistCtx, cancel := p.persistenceContext()
 	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
@@ -106,12 +139,14 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			`UPDATE turn_diagnostics SET
 				session_id = ?, channel = ?, status = ?, final_model = ?, final_provider = ?, total_ms = ?,
 				inference_attempts = ?, total_inference_ms = ?, max_attempt_ms = ?, prompt_tokens_total = ?, decode_tokens_total = ?, fallback_count = ?, tool_call_count = ?, guard_retry_count = ?, verifier_retry_count = ?, replay_suppression_count = ?,
-				request_messages = ?, request_messages_json = ?, request_tools = ?, request_approx_tokens = ?, context_pressure = ?, resource_pressure = ?,
+				request_messages = ?, request_messages_json = ?, request_tools = ?, request_approx_tokens = ?,
+				request_tool_schema_tokens = ?, request_assembled_tokens = ?, request_tool_schemas_json = ?, provider_rate_limit_json = ?, context_pressure = ?, resource_pressure = ?,
 				resource_snapshot_json = ?, primary_diagnosis = ?, diagnosis_confidence = ?, user_narrative = ?, operator_narrative = ?, recommendations_json = ?
 			WHERE turn_id = ?`,
 			summary.SessionID, summary.Channel, summary.Status, summary.FinalModel, summary.FinalProvider, summary.TotalMs,
 			summary.InferenceAttempts, summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal, summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
-			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens, summary.ContextPressure, summary.ResourcePressure,
+			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ProviderRateLimitJSON, summary.ContextPressure, summary.ResourcePressure,
 			summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence, summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 			summary.TurnID,
 		)
@@ -120,14 +155,16 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			`INSERT INTO turn_diagnostics (
 				id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
 				inference_attempts, total_inference_ms, max_attempt_ms, prompt_tokens_total, decode_tokens_total, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count, replay_suppression_count,
-				request_messages, request_messages_json, request_tools, request_approx_tokens, context_pressure, resource_pressure,
+				request_messages, request_messages_json, request_tools, request_approx_tokens,
+				request_tool_schema_tokens, request_assembled_tokens, request_tool_schemas_json, provider_rate_limit_json, context_pressure, resource_pressure,
 				resource_snapshot_json, primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			db.NewID(), summary.TurnID, summary.SessionID, summary.Channel, summary.Status,
 			summary.FinalModel, summary.FinalProvider, summary.TotalMs, summary.InferenceAttempts,
 			summary.TotalInferenceMs, summary.MaxAttemptMs, summary.PromptTokensTotal, summary.DecodeTokensTotal,
 			summary.FallbackCount, summary.ToolCallCount, summary.GuardRetryCount, summary.VerifierRetryCount, summary.ReplaySuppressionCount,
-			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens, summary.ContextPressure,
+			summary.RequestMessages, summary.RequestMessagesJSON, summary.RequestTools, summary.RequestApproxTokens,
+			summary.RequestToolSchemaTokens, summary.RequestAssembledTokens, summary.RequestToolSchemasJSON, summary.ProviderRateLimitJSON, summary.ContextPressure,
 			summary.ResourcePressure, summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence,
 			summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 		)

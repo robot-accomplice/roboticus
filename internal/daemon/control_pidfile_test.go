@@ -1,5 +1,5 @@
 // control_pidfile_test.go pins the v1.0.6 daemon-control contract:
-// `roboticus daemon stop` must work without sudo, without re-booting
+// `kopos daemon stop` must work without sudo, without re-booting
 // the 12-step subsystem stack, and idempotently (stopping an already-
 // stopped daemon returns nil, not an error). The PID file is the
 // foundational mechanism — every other property derives from it.
@@ -50,8 +50,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func stubLaunchctlNotLoaded(t *testing.T) {
@@ -182,17 +182,17 @@ func TestPIDFile_OverwritesStalePID(t *testing.T) {
 // TestControlStop_IdempotentWhenNotRunning verifies that asking to
 // stop an already-stopped daemon is exit-code-0 silent. The previous
 // implementation returned a launchctl error in this case, which made
-// `roboticus daemon stop` unsuitable for scripted state-reset.
+// `kopos daemon stop` unsuitable for scripted state-reset.
 //
 // We simulate "not running" by pointing PIDFilePath at a tempdir
 // where no PID file exists, and by relying on the fact that the
-// roboticus service is presumably not installed in the test
+// kopos service is presumably not installed in the test
 // environment (or is in a stopped state).
 func TestControlStop_IdempotentWhenNotRunning(t *testing.T) {
 	stubLaunchctlNotLoaded(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 
 	cfg := &core.Config{
 		Daemon: core.DaemonConfig{PIDFile: filepath.Join(tmpHome, "absent.pid")},
@@ -205,7 +205,7 @@ func TestControlStop_IdempotentWhenNotRunning(t *testing.T) {
 }
 
 // TestControlStop_RemovesStalePIDFileAndReturnsNil covers the kill -9
-// followed by `roboticus daemon stop` scenario from the bug report.
+// followed by `kopos daemon stop` scenario from the bug report.
 // PID file points at a dead process; controlStop must clean up the
 // stale file AND return nil (the daemon is, factually, not running).
 func TestControlStop_RemovesStalePIDFileAndReturnsNil(t *testing.T) {
@@ -215,7 +215,7 @@ func TestControlStop_RemovesStalePIDFileAndReturnsNil(t *testing.T) {
 	stubLaunchctlNotLoaded(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	pidPath := filepath.Join(tmpHome, "stale.pid")
 
 	cmd := exec.Command("sh", "-c", "exit 0")
@@ -246,7 +246,7 @@ func TestControlStop_RemovesStalePIDFileAndReturnsNil(t *testing.T) {
 // TestControlStop_SignalsLivePIDAndCleansUp is the headline happy-
 // path test: a "live daemon" (simulated by `sleep 60`) gets SIGTERM'd
 // by controlStop, exits, and the PID file is cleaned up. Returns
-// nil. This is what `roboticus daemon stop` should do every time
+// nil. This is what `kopos daemon stop` should do every time
 // against a normally-running daemon.
 //
 // We use sleep rather than a custom Go test binary to keep the test
@@ -259,7 +259,7 @@ func TestControlStop_SignalsLivePIDAndCleansUp(t *testing.T) {
 	}
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	pidPath := filepath.Join(tmpHome, "live.pid")
 
 	// Use a shorter graceful timeout for the test by spawning a
@@ -412,7 +412,7 @@ func TestIsLaunchctlNotLoaded(t *testing.T) {
 		want bool
 	}{
 		{"nil error", nil, false},
-		{"plain not-found", errors.New("launchctl bootout system/roboticus: Could not find specified service"), true},
+		{"plain not-found", errors.New("launchctl bootout system/kopos: Could not find specified service"), true},
 		{"bootout 113", errors.New("launchctl: Boot-out failed: 113: stuff"), true},
 		{"no such process", errors.New("launchctl: No such process"), true},
 		{"unrelated permission denied", errors.New("Operation not permitted"), false},

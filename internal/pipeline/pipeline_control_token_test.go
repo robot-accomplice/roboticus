@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
+	"kopos/internal/agent"
+	"kopos/internal/core"
 )
 
 // chatTemplateInjectionPayload is the proven exploit: an injection mimicking the

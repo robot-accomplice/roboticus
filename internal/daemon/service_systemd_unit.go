@@ -12,14 +12,14 @@ import (
 // template (kardianos service@v1.2.4 service.go: optionSystemdScript).
 const optionSystemdScriptKey = "SystemdScript"
 
-// roboticusSystemdScript overrides kardianos's default systemd unit template for
+// koposSystemdScript overrides kardianos's default systemd unit template for
 // ONE reason: a sane RestartSec. The default hardcodes RestartSec=120, which with
 // Restart=always blanks the service for two full minutes on every restart — a
 // clean graceful restart (config reload, manual restart) presents as a ~2-minute
 // "website not responding" outage. Everything else mirrors the kardianos default
 // verbatim (same template context + funcmap, so User=, EnvVars, Restart, the
 // EnvironmentFile, etc. render identically); only RestartSec changes.
-const roboticusSystemdScript = `[Unit]
+const koposSystemdScript = `[Unit]
 Description={{.Description}}
 ConditionFileIsExecutable={{.Path|cmdEscape}}
 {{range $i, $dep := .Dependencies}}
@@ -53,10 +53,10 @@ WantedBy=multi-user.target
 `
 
 // installingUserHome resolves the REAL installing user and home directory for a
-// system-service install. `roboticus service install` writes to
+// system-service install. `kopos service install` writes to
 // /etc/systemd/system, so it runs under sudo — where os.Getenv("HOME") is /root
 // and no User= is set, producing a root-owned, /root-homed service while --config
-// points at the invoking user's ~/.roboticus (a split-brain / empty-data
+// points at the invoking user's ~/.kopos (a split-brain / empty-data
 // instance). sudo exports SUDO_USER (the original user); we resolve their home so
 // the unit runs as them against their data dir. Falls back to the current HOME
 // (the non-sudo / direct-user case, and Windows where SUDO_USER is absent).
@@ -86,6 +86,6 @@ func applyServiceUserAndUnit(cfg *service.Config, envVars map[string]string) {
 		if cfg.Option == nil {
 			cfg.Option = service.KeyValue{}
 		}
-		cfg.Option[optionSystemdScriptKey] = roboticusSystemdScript
+		cfg.Option[optionSystemdScriptKey] = koposSystemdScript
 	}
 }

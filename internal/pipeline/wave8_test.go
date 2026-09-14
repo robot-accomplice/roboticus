@@ -3,14 +3,12 @@ package pipeline
 import (
 	"testing"
 	"time"
-
-	"roboticus/internal/core"
 )
 
 // --- #70 Intent & Classification Tests ---
 
 func TestExpandedIntents(t *testing.T) {
-	r := NewIntentRegistry()
+	r := newIntentRegistry()
 
 	tests := []struct {
 		input      string
@@ -41,40 +39,40 @@ func TestExpandedIntents(t *testing.T) {
 	}
 }
 
-func TestIntentMetadata(t *testing.T) {
-	m := GetIntentMetadata(IntentFinancialAction)
-	if m.Priority != 9 {
-		t.Errorf("FinancialAction priority = %d, want 9", m.Priority)
-	}
-	if m.PreferredTier != core.ModelTierLarge {
-		t.Errorf("FinancialAction tier = %v, want Large", m.PreferredTier)
-	}
-
-	// Unknown intent returns zero-value.
-	m2 := GetIntentMetadata(Intent("nonexistent"))
-	if m2.Priority != 0 || m2.PreferredTier != 0 {
-		t.Error("unknown intent should return zero-value metadata")
-	}
-}
-
 // --- #72 Guard Verdict Tests ---
 
 func TestGuardVerdict(t *testing.T) {
-	// Verify the constants exist and have expected values.
+	// Verify the constants exist and have expected values. There is no "rewritten"
+	// verdict: weak_model_floor was the only guard that substituted its own prose for a
+	// model's answer, and it was removed. A guard that supplies replacement Content is
+	// classified from that Content by defaultGuardRecoveryAction, not from a label.
 	if GuardPass != 0 {
 		t.Errorf("GuardPass = %d, want 0", GuardPass)
 	}
-	if GuardRewritten != 1 {
-		t.Errorf("GuardRewritten = %d, want 1", GuardRewritten)
+	if GuardRetryRequested != 1 {
+		t.Errorf("GuardRetryRequested = %d, want 1", GuardRetryRequested)
 	}
-	if GuardRetryRequested != 2 {
-		t.Errorf("GuardRetryRequested = %d, want 2", GuardRetryRequested)
+	if GuardBlocked != 2 {
+		t.Errorf("GuardBlocked = %d, want 2", GuardBlocked)
 	}
 
 	// Verify GuardResult can carry a verdict.
-	result := GuardResult{Passed: false, Verdict: GuardRewritten, Content: "modified"}
-	if result.Verdict != GuardRewritten {
+	result := GuardResult{Passed: false, Verdict: GuardBlocked, Content: ""}
+	if result.Verdict != GuardBlocked {
 		t.Error("GuardResult should carry verdict")
+	}
+}
+
+// TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent pins the replacement for the
+// deleted GuardRewritten label: a guard that hands back replacement Content is still reported
+// as a rewrite, because the classification reads the Content rather than trusting the caller
+// to have set a matching verdict.
+func TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent(t *testing.T) {
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false, Content: "replacement"}); got != "rewrite" {
+		t.Errorf("recovery action = %q, want %q", got, "rewrite")
+	}
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false}); got != "record" {
+		t.Errorf("a failing guard with no replacement should be %q, got %q", "record", got)
 	}
 }
 
@@ -116,7 +114,7 @@ func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
 	g := &ActionVerificationGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "wallet_transfer", Output: "error: insufficient funds"},
+			{ToolName: "wallet_transfer", Output: "error: insufficient funds", CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("The transfer was successfully transferred to your account.", ctx)
@@ -222,12 +220,32 @@ func TestEventBus_NonBlocking(t *testing.T) {
 	ch := bus.Subscribe(1) // buffer of 1
 	defer bus.Unsubscribe(ch)
 
-	// Fill the buffer.
 	bus.Publish(PipelineEvent{Stage: "first"})
-	// This should not block even though buffer is full.
-	bus.Publish(PipelineEvent{Stage: "second"})
-	// Just drain and verify no deadlock.
-	<-ch
+
+	// The second publish must not block on a full buffer. A blocking bus stalls the PIPELINE on a
+	// slow observer, so the failure this guards is a turn that never completes -- and the previous
+	// body would have surfaced that as a package-wide timeout with no name attached.
+	done := make(chan struct{})
+	go func() {
+		bus.Publish(PipelineEvent{Stage: "second"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Publish blocked on a full subscriber buffer: a slow observer stalls the pipeline")
+	}
+
+	// The FIRST event is the one kept: dropping on overflow must discard the newest, not evict the
+	// oldest, or a subscriber sees an event sequence that never happened.
+	select {
+	case got := <-ch:
+		if got.Stage != "first" {
+			t.Errorf("buffered event = %q, want %q: overflow evicted the queued event instead of dropping the new one", got.Stage, "first")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the buffered event was never delivered")
+	}
 }
 
 // --- #86 Quality Gate Tests ---
@@ -261,18 +279,19 @@ func TestQualityGateCustom(t *testing.T) {
 
 // --- #87 Capability Mapping Test ---
 
-func TestCapabilityMappingDocExists(t *testing.T) {
-	// Verify the interfaces.go file has the mapping comment.
-	// This is a build-time check — if the file doesn't compile, this won't run.
-	var _ InjectionChecker
-	var _ MemoryRetriever
-	var _ SkillMatcher
-	var _ ToolExecutor
-	var _ Ingestor
-	var _ NicknameRefiner
-	var _ StreamPreparer
-	var _ IntentClassifier
-}
+// The pipeline's capability ports, asserted at COMPILE time. This was a Test function whose entire
+// body was these declarations, so it could not fail at runtime while reporting as passing coverage.
+// Stated here, deleting a port fails the build.
+var (
+	_ InjectionChecker
+	_ MemoryRetriever
+	_ SkillMatcher
+	_ ToolExecutor
+	_ Ingestor
+	_ NicknameRefiner
+	_ StreamPreparer
+	_ IntentClassifier
+)
 
 // --- #88 Trace Namespace Constants Tests ---
 

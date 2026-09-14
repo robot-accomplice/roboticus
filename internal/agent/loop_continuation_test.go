@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 func TestLoop_ReflectPreservesChatHistory(t *testing.T) {
@@ -39,7 +39,7 @@ func TestLoop_ReflectPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -114,7 +114,7 @@ func TestLoop_ReflectPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -129,7 +129,9 @@ func TestLoop_ReflectPreservesWorkingMemoryContext(t *testing.T) {
 	if len(mock.requests) < 2 {
 		t.Fatalf("requests = %d, want >= 2", len(mock.requests))
 	}
-	assertRequestContainsOrderedSystemContext(t, mock.requests[1], "[Working State]", "[Memory Index]", "FINALIZATION INSTRUCTION")
+	// Post-fix: the post-tool request is a THINK continuation (tools live), not a reflect finalizer,
+	// so it carries the CONTINUATION overlay. Working-memory context must still precede it.
+	assertRequestContainsOrderedSystemContext(t, mock.requests[1], "[Working State]", "[Memory Index]", "CONTINUATION INSTRUCTION")
 }
 
 func TestLoop_ContinuationPreservesChatHistory(t *testing.T) {
@@ -161,7 +163,7 @@ func TestLoop_ContinuationPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -231,7 +233,7 @@ func TestLoop_ContinuationPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -257,13 +259,12 @@ func TestLoop_ReflectDetectsInlineContinueExecution(t *testing.T) {
 	assertReflectContinueLeavesNoSentinelInSession(t, "sess-inline-sentinel", "The observation window looks incomplete. CONTINUE_EXECUTION need one more evidence pass")
 }
 
-func TestLoop_ReflectPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.T) {
-	assertReflectContinueLeavesNoSentinelInSession(t, "sess-promissory-reflect", "The first page did not contain the exact score.\n\nNext, I will continue by using the browser tool to extract the score.")
-}
-
-func TestLoop_ReflectEmbeddedPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.T) {
-	assertReflectContinueLeavesNoSentinelInSession(t, "sess-embedded-promissory-reflect", "The preliminary fetch did not provide the actual score. I will now proceed to use the browser tool to extract the relevant information.\n\nContinuing execution to extract the score.")
-}
+// (removed) TestLoop_Reflect{,Embedded}PromissoryExecutionContinuesInsteadOfFinalizing: these asserted
+// that the reflect phase CONTINUED on promissory prose ("Next, I will…", "I will now proceed…") via the
+// isPromissoryAssistantContent phrase-matcher. The design vote (D3) removed that guard: reflect now
+// finalizes such content, and genuine continuation is driven by the model-emitted CONTINUE_EXECUTION
+// sentinel (still tested above) plus the structured evidence gates. Answer fidelity is proven by the
+// batched end-soak, not by string-matching future-tense prose.
 
 func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
@@ -272,14 +273,14 @@ func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing
 			Content: "The architecture documentation outlines several principles. The code implementation should be checked against those principles.",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Context: contextBuilder,
 	})
 
 	session := NewSession("sess-open-code-evidence", "agent-1", "TestBot")
 	session.AddUserMessage("review the architecture documentation and compare it directly with the code")
-	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/ARCHITECTURE.md", "# architecture")
+	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/kopos/ARCHITECTURE.md", "# architecture")
 	session.AddToolResultWithMetadata("call-doc", "read_file", "# architecture", docProof.Metadata(), false)
 	session.AddSystemMessage("Your previous response was rejected by the task_deferral guard: architecture review finalized without code-side comparison evidence.")
 
@@ -336,7 +337,7 @@ func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 		}
 		reg := NewToolRegistry()
 		reg.Register(&testTool{})
-		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 			LLM:     mock,
 			Tools:   reg,
 			Context: contextBuilder,

@@ -1,7 +1,6 @@
 // Revenue tax task lifecycle — operates on the tasks table,
 // filtering by source JSON type "revenue_tax_payout".
 //
-// Ported from Rust: crates/roboticus-db/src/revenue_tax_tasks.rs
 
 package db
 
@@ -119,11 +118,6 @@ func (r *RevenueTaxRepository) ReleaseRevenueTaxClaim(ctx context.Context, oppor
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
-}
-
-// MarkRevenueTaxFailed records a failure with reason.
-func (r *RevenueTaxRepository) MarkRevenueTaxFailed(ctx context.Context, opportunityID, reason string) (bool, error) {
-	return r.updateRevenueTaxStatus(ctx, opportunityID, "failed", &reason, nil, []string{"in_progress", "submitting"})
 }
 
 // MarkRevenueTaxConfirmed marks a tax payout as confirmed with tx hash.

@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // agency_candidates_repo.go owns the SQL that selects durable state the agency

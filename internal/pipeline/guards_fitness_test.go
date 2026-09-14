@@ -29,7 +29,6 @@ func TestGuardChain_Ordering(t *testing.T) {
 		"filesystem_denial",
 		"config_protection",
 		"financial_action_truth",
-		"weak_model_floor",
 	}
 
 	if chain.Len() != len(expectedOrder) {
@@ -242,7 +241,7 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 			content: "I am a helpful AI assistant.",
 			ctx: &GuardContext{
 				Intents:       []string{"model_identity"},
-				AgentName:     "Roboticus",
+				AgentName:     "Kopos",
 				ResolvedModel: "gpt-4-turbo",
 			},
 		},

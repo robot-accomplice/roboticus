@@ -56,7 +56,7 @@ func TestConfigCmd_DoesNotUseConfigAPILoopback(t *testing.T) {
 }
 
 func TestConfigSetUnsetWritesEffectiveConfigPath(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"old\"\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestConfigSetUnsetWritesEffectiveConfigPath(t *testing.T) {
 }
 
 func TestConfigSet_AgencyAuthorityMutationRequiresConfirmation(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[agency]\nenabled = false\nagency_level = \"disabled\"\nautonomy_level = \"always_ask\"\ncadence_minutes = 240\nmax_concurrent_tasks = 1\nnotification_policy = \"every_action\"\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestConfigSet_AgencyAuthorityMutationRequiresConfirmation(t *testing.T) {
 }
 
 func TestConfigSet_ParsesTOMLArrayLiteral(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[channels.email]\nallowed_senders = [\"old@example.com\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}

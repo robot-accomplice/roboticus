@@ -6,16 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.
@@ -43,13 +40,16 @@ type TelegramAdapter struct {
 	// in-chat via /admit passes the gate even when it is not in the static config
 	// allowlist. nil outside the daemon (tests / pure config gating), where only the
 	// config allowlist applies.
-	isChatAdmitted func(chatID int64) bool
+	isChatAdmitted func(scopeID string) bool
 }
 
 // SetChatAdmissionChecker wires the live in-chat group-admission gate (F18): a chat an
 // operator admitted with /admit is allowed even if it is not in channels.telegram.
 // allowed_chat_ids. The daemon supplies a checker backed by the RBAC admitted-chats table.
-func (t *TelegramAdapter) SetChatAdmissionChecker(check func(chatID int64) bool) {
+//
+// The scope id is a string, matching ChatAdmitter and the RBAC table's own column type; the numeric
+// chat id is formatted here rather than giving this one adapter a signature of its own.
+func (t *TelegramAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
 	t.isChatAdmitted = check
 }
 
@@ -197,99 +197,6 @@ func (t *TelegramAdapter) fetchBotUsername(ctx context.Context) string {
 	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(result.Result.Username), "@"))
 }
 
-// Recv polls getUpdates and returns the next buffered message.
-func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
-	log.Trace().Msg("telegram: polling getUpdates")
-	t.mu.Lock()
-	if msg, remaining, ok := popInboundMessage(t.messageBuffer); ok {
-		t.messageBuffer = remaining
-		t.mu.Unlock()
-		return &msg, nil
-	}
-	lastID := t.lastUpdateID
-	t.mu.Unlock()
-
-	params := map[string]any{
-		"timeout":         t.cfg.PollTimeout,
-		"allowed_updates": []string{"message"},
-	}
-	if lastID > 0 {
-		params["offset"] = lastID + 1
-	}
-
-	body, _ := json.Marshal(params)
-	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("getUpdates"), bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := t.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusTooManyRequests {
-		retryAfter := resp.Header.Get("Retry-After")
-		if secs, err := strconv.Atoi(retryAfter); err == nil {
-			time.Sleep(time.Duration(secs) * time.Second)
-		}
-		return nil, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("telegram getUpdates %d: %s", resp.StatusCode, string(errBody))
-	}
-
-	var result struct {
-		OK     bool `json:"ok"`
-		Result []struct {
-			UpdateID int64                   `json:"update_id"`
-			Message  *telegramMessagePayload `json:"message"`
-		} `json:"result"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("telegram decode: %w", err)
-	}
-	if !result.OK {
-		return nil, fmt.Errorf("telegram API returned ok=false")
-	}
-
-	if len(result.Result) > 0 {
-		log.Debug().Int("updates", len(result.Result)).Msg("telegram: received updates")
-	}
-
-	var messages []InboundMessage
-	for _, update := range result.Result {
-		t.mu.Lock()
-		if update.UpdateID > t.lastUpdateID {
-			t.lastUpdateID = update.UpdateID
-		}
-		t.mu.Unlock()
-
-		inbound, err := t.inboundFromUpdate(ctx, update.Message)
-		if err != nil {
-			return nil, err
-		}
-		if inbound != nil {
-			messages = append(messages, *inbound)
-		}
-	}
-
-	if len(messages) == 0 {
-		return nil, nil
-	}
-
-	t.mu.Lock()
-	t.messageBuffer = appendInboundMessages("telegram", t.messageBuffer, messages[1:]...)
-	t.mu.Unlock()
-	return &messages[0], nil
-}
-
-// inboundFromUpdate converts a single Telegram update message into a canonical
-// InboundMessage, hydrating media and enforcing the chat allowlist. Returns
-// (nil, nil) when the update should be skipped (empty, no chat, or not allowed).
 func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMessagePayload) (*InboundMessage, error) {
 	if msg == nil || msg.Chat == nil {
 		return nil, nil
@@ -340,7 +247,7 @@ func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 	}
 	// Live in-chat admission (F18): a group an operator onboarded with /admit passes
 	// even though it is not in the static config allowlist.
-	if t.isChatAdmitted != nil && t.isChatAdmitted(chatID) {
+	if admitted(t.isChatAdmitted, strconv.FormatInt(chatID, 10)) {
 		return true
 	}
 	if len(t.cfg.AllowedChatIDs) == 0 {

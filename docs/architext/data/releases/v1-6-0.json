@@ -1,0 +1,734 @@
+{
+  "id": "v1-6-0",
+  "version": "1.6.0",
+  "name": "v1.6.0 complex, web-interactive workflow execution",
+  "status": "released",
+  "posture": "Shipped 2026-07-21 after a five-round ABORT premortem converged to GO (8 blockers -> 4 fix-batch gaps -> 1 labeling split-brain -> 0 -> 0-blocking; every finding reproduced from source and regression-tested). Code-quality gates green (build/test/vet/lint). The release-defining functional gate (a real filing on the filing site) was executed live and reached the full path (actioned a real listing, reached both the target site's submission flow and the filing site's record-creation endpoint) with every v1.6.0 fix working in production, but did NOT complete a verified filing within the turn budget -- a model/workflow-length shortfall, not a framework defect. Operator explicitly waived the gate for ship (see the closed functional-gate blocker); the model/workflow-length lever is tracked as roadmap (Obsidian-as-external-working-memory).",
+  "targetDate": "",
+  "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real record on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
+  "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
+  "lastUpdated": "2026-07-19T15:30:00.000Z",
+  "updateSource": "closeout reconciliation: grader ladder + safeguards landed on PR #242; h2/h9 two-stated (operator); budget/arrakis/mac-prefix statuses corrected",
+  "workstreams": [
+    {
+      "id": "native-web-actuation",
+      "title": "Native CDP web actuation + code-enforced shadow mode (no Playwright MCP)"
+    },
+    {
+      "id": "approval-yield-resume-spine",
+      "title": "Human-in-the-loop approval + yield-resume suspend/resume spine"
+    },
+    {
+      "id": "governance-key-safety",
+      "title": "Governance / key-safety — secret + operator-PII redaction chokepoint"
+    },
+    {
+      "id": "loop-shaping-web-workflow",
+      "title": "Loop shaping for multi-step web-interactive execution"
+    },
+    {
+      "id": "audit-remediation-v160",
+      "title": "Full-codebase audit remediation (fable 2026-07-16), scoped to v1.6.0 by operator decision"
+    },
+    {
+      "id": "local-model-serving-gate-track",
+      "name": "Local-model serving for the functional gate (two tracks)",
+      "summary": "Operator-approved two-track plan (2026-07-17) to make a capable quantized local model serve the functional-gate run at usable speed. Track A (Apple Silicon): prefix-cache-capable serving for quantized MoE models -- the current mlx_lm.server path full-re-prefills every request for hybrid-attention models, so each agent turn pays whole-prompt prefill (the recorded latency root). Track B (CUDA workstation): an equivalent serving mechanism on the operator's RTX 3080 box for the same model family (quantized KV cache + MoE expert offload). Both tracks are v1.6.0 scope by operator decision; the gate run uses whichever track proves fast enough."
+    }
+  ],
+  "scope": {
+    "required": [
+      {
+        "id": "native-browser-actuation-tools",
+        "title": "Native browser-actuation agent tools (CDP)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [],
+        "summary": "The managed browser is exposed as first-class agent tools (navigate, read_page, screenshot, click, type, set_file_input, evaluate) driven over CDP with no Playwright MCP dependency. Direct file-input actuation (browser_set_file_input) uploads a document without a native file dialog. Native CDP launch uses a dedicated profile and a real CDP-ready wait. All actuation flows through the single Browser.Execute chokepoint.",
+        "evidence": [
+          "a5477b17 feat(tools): native browser-actuation agent tools (CDP, no Playwright MCP)",
+          "8be927bd feat(browser): wire the managed browser runtime into the agent",
+          "ff63ec79 feat(browser): direct file-input actuation (browser_set_file_input)",
+          "dc85081d fix(browser): make native CDP launch actually work (dedicated profile + real CDP-ready wait)",
+          "internal/browser/browser.go; internal/agent/tools/browser_native.go"
+        ]
+      },
+      {
+        "id": "code-enforced-shadow-mode",
+        "title": "Code-enforced shadow execution mode",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [
+          "native-browser-actuation-tools"
+        ],
+        "summary": "An execution-mode enum (shadow | assisted | autonomous) gates actuation in Browser.Execute: in shadow, actuation-kind actions (click/type/set_file_input/evaluate/clear-cookies) are staged-not-executed while navigate/read stay live. NormalizeMode fails closed to shadow. This is the default posture for the web-workflow capability.",
+        "evidence": [
+          "b784f144 feat(browser): code-enforced shadow execution mode (ABORT remediation, D1 inc.1)",
+          "internal/browser/browser_mode.go; internal/browser/browser.go (mode gate in Execute)"
+        ]
+      },
+      {
+        "id": "approval-yield-resume-spine",
+        "title": "Human-in-the-loop approval + yield-resume spine",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "approval-yield-resume-spine",
+        "dependsOn": [],
+        "summary": "Gated tools require human approval; the approval lifecycle is persisted for audit and restart reconcile. A suspended turn is parked (not failed) and resumed by a reconciler when the approval resolves; a denial delivers a reply. Per-turn approval ids kill cross-turn double-exec (C1); denied/timed-out turns resume (C3); stranded resumes dead-letter with operator recovery (C2), at-most-once.",
+        "evidence": [
+          "70672e7c feat(agent): enforce human-in-the-loop approval for gated tools (spine 1)",
+          "a5465d25 feat(approvals): persist approval lifecycle for audit + restart reconcile (spine 2)",
+          "3cc4a87a/cc2bc7ee feat: yield-resume suspend/resume loop + reconciler (spine 3a/3b)",
+          "b1c78544 (C1 per-turn id), 5f081026 (C3 denied resume), 66f544e6 (C2 dead-letter recovery)",
+          "internal/daemon/approval_reconciler.go; internal/db/approvals_repo.go; internal/db/migrations/086-088"
+        ]
+      },
+      {
+        "id": "secret-pii-redaction-chokepoint",
+        "title": "Secret + operator-PII redaction chokepoint",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "governance-key-safety",
+        "dependsOn": [],
+        "summary": "Secrets are redacted from browser tool OUTPUT a page echoes back, and from TOOL-INPUT before it persists to any durable sink (state.db tool_calls, approval rows, diagnostics) at the D2 chokepoint. Keystore values (incl. operator identity/PII) are registered as scrub-literals at every boot regardless of the browser feature, so form-typed identity does not land verbatim in durable storage. Redaction impl lives in internal/redact (no agent dependency) to keep routes off the agent import boundary.",
+        "evidence": [
+          "c1e660dc feat(governance): redact secrets from browser tool output (key-safety)",
+          "644c0cc5 feat(agent): redact tool-input before durable sinks (D2 mechanism)",
+          "54d79452 fix(daemon): register keystore values regardless of browser (D2-source PII leak)",
+          "26bf1941 refactor(redact): extract secret redaction to internal/redact (routes->agent boundary)",
+          "internal/redact/redact.go; internal/daemon/daemon_phases.go; internal/agent/loop_progress.go"
+        ]
+      },
+      {
+        "id": "loop-shaping-multistep-web",
+        "title": "Loop shaping for multi-step web-interactive execution; cull net-harmful web-read guards",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "native-browser-actuation-tools"
+        ],
+        "summary": "The ReAct loop finalized after a single browser_navigate and the execution_truth web-read grounding guard destroyed correct, evidence-grounded answers (shipping a raw tool echo). Root-caused from recorded turn diagnostics. Fix: remove the deterministic web-read finalizer that pre-empted navigate->read->synthesize chaining, cull the web-read output-policing guards (marker-grounding false-positive, raw-fetch-artifact echo, promissory-retrieval tail) + orphaned helpers, and replace their genuine protections with shaping/backstop not policing (web-read grounding continuation instruction; no-extract check relocated into the kept finalizeContent backstop; blanket-failure contradiction->evidence recovery gated to fire only when the answer surfaces none of the gathered evidence). Multi-step tool chaining was already shaped earlier in the workstream (9573d5c9).",
+        "evidence": [
+          "6f5f4baf fix(agent,pipeline): cull net-harmful web-read guard cluster; ground via shaping",
+          "9573d5c9 fix(agent): shape multi-step tool chaining; retire the promissory phrase-guard",
+          "internal/pipeline/guards_truthfulness_execution.go; internal/agent/loop_step.go; internal/agent/loop_synthesize.go; internal/agent/tools/semantics_webread.go",
+          "Swarm design (3 read-only stations) + adversarial diff review (caught + fixed a HIGH partial-failure false-positive regression, negative safety gate + regression test)"
+        ]
+      },
+      {
+        "id": "abort-premortem-and-exercise",
+        "title": "Front-loaded ABORT premortem + pre-release engagement exercise",
+        "kind": "process",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "code-enforced-shadow-mode",
+          "secret-pii-redaction-chokepoint",
+          "approval-yield-resume-spine",
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "ABORT premortem run front-loaded on the frozen HEAD (NO-GO first; dealbreakers remediated across shadow enforcement, the PII chokepoint, and the approval spine; re-run GO at 5d641a46). The pre-release engagement exercise (a real, private, recurring complex web-interactive workflow) then executed end-to-end in strict shadow on the remediated build: recall seeded task brief + profile, discover and rank candidates from a live JS-rendered source grounded in what the page returned, apply eligibility + dedup filters, stage a filled-form plan as field->identity-reference (never plaintext in durable records), detect the human gates, and assess per-integration coverage + promotion criteria. Never actuated a consequential step. The functional proof of the headline capability.",
+        "evidence": [
+          "cea06d7a/5d641a46 docs(release): v1.6.0 ABORT premortem re-run -> GO",
+          "docs/releases/v1.6.0-abort.md",
+          "Phase 4 shadow run: 7 chained react turns, natural completion, grounded deliverable (dev instance ~/.roboticus-dev, DeepSeek, native CDP)"
+        ]
+      },
+      {
+        "id": "local-model-web-actuation-cohesion",
+        "title": "Local-model web actuation: tool-selection cohesion + capable-model provisioning",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "native-browser-actuation-tools",
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "Local-only re-validation (RTX 3080, Qwen2.5-14B) exposed that the shadow exercise's success (run on a cloud model) did not hold for a local model: the tool selector offered browser_navigate WITHOUT browser_read_page, so a local model could only guess deep URLs and looped indefinitely while the read-first enforcement correctly refused each fabrication. Root cause, attributed from the tool_calls ledger (not logs): the native browser_read_page/browser_screenshot were misclassified OperationUnknown, and there was no cohesion, so the ranker handed out navigate alone and relied on a request_tools self-hydration call weak local models never make. Fix: classify the native browser tools OperationWebRead; deliver the browser as a COHESIVE capability via a new pipeline.CohesionProvider (the working set read_page/navigate/click/type travels together past the MaxTools cap whenever any native browser tool is selected); log the selected tool NAMES so a selection failure is diagnosable from the daemon log, not only a buried diagnostic. Provisioning fixes enabling a capable local primary: the large-model chat GGUF download was cancelled by the load-sized generation-readiness probe window (now provisioned up front on the durable ctx before the probe-timed serve), and a config-pinned catalog model now sources authoritative size/sha/revision from the catalog (a stale size can no longer false-fail the download). Post-fix, the local 14B performs grounded read-then-act on real element refs (browser_read_page then browser_type into the search box by ref) where before it made 28 navigate guesses and zero reads. Every one of these gains applies to cloud models too and eliminates wasted turns/tokens. Does not by itself meet the release's functional gate (an agent locating, applying to, and recording a real record end-to-end); it removes the framework blocker that made a local model unable to even begin.",
+        "evidence": [
+          "4019bb94 fix(tools): deliver the native browser as a cohesive capability, not a prunable fragment",
+          "74df7134 fix(daemon): provision chat GGUF before probe-timed GPU serve (large-model download cancel)",
+          "3f78b89c fix(llm): the catalog owns a shipped model's byte-facts, not drift-prone config",
+          "internal/agent/tools/semantics.go (BrowserCohesionSet + OperationWebRead); internal/pipeline/turn_policy_filter.go (CohesionProvider); internal/daemon/daemon_adapters_toolpruning_surface.go (CohesionDefs); internal/daemon/daemon_adapters_context.go (tool_names log); internal/llm/chat_catalog.go + chat_sidecar.go (reconcileChatSpecWithCatalog)",
+          "Attributed from the roboticus.db tool_calls ledger on arrakis (RTX 3080): offered tool set went from [browser_navigate,request_tools,recall_memory] to the full native browser working set"
+        ]
+      },
+      {
+        "id": "local-model-web-churn-and-context-control",
+        "title": "Local-model web workflow: capable-primary provisioning + churn / context-size control",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "local-model-web-actuation-cohesion"
+        ],
+        "summary": "After cohesion let the local 14B BEGIN the web workflow, local-only re-runs (RTX 3080) showed it FLAILING on a re-rendering SPA (the target site apply): prompt tokens climbed ~6.5K->15K across ~27 iterations toward the 16384 ctx limit, degrading the model into further flailing. Attributed from the tool_calls ledger and turn diagnostics (not plausibility): the bloat is the accumulating ReAct trail from CHURN, NOT a model context-ceiling. The framework's intentional context-size controls (superseded-read collapse, token budgets) HOLD on short runs (yesterday's runs were ~10-13 turns); churn is what makes runs long. Fixes attack the churn sources so runs stay short: (1) SELECTOR CURB - once the page has been read (refs available), a browser_click/type authoring a fabricated CSS selector is refused and steered to a ref; keyed on browser read-state (navProvenance.readSinceNav) so it survives SPA re-renders that wipe the in-page ref stamps, the exact moment a weak model reaches for a selector; (2) STALE-REF AUTO-RECOVERY - a click/type on a stale ref re-reads the page in the SAME call and returns the fresh refs inline, collapsing the read->act->stale->re-read->act cycle (the dominant iteration multiplier) into one turn; (3) REPLAY-TRACKING RESET ON READ + browser_type reclassified ReplaySafe - a re-read clears replay suppression so recovery actions are not swallowed as duplicate actuations; (4) SEARCH-FORM SKILL GUIDANCE - a web-interaction skill section on searching within a site (one role + location filter); (5) CAPABLE LOCAL PRIMARY - VRAM-aware GPU-layer offload fits the 14B onto the 8GB card (never-OOM) so the capable primary actually runs on GPU. Every gain applies to cloud models and saves tokens. Does not by itself meet the release's functional gate (locate + apply + record a real record end-to-end); it removes the churn that kept a local run from converging.",
+        "evidence": [
+          "1171641e feat: VRAM-aware GPU-layer offload for the bundled/chat sidecar (fit 14B in 8GB, never-OOM)",
+          "b9b4914e skill(web-interaction): searching within a site (one role + location filter)",
+          "fec38df6 fix(browser): browser_type classified ReplaySafe",
+          "09b343d0 fix(agent): reset browser replay tracking on read_page",
+          "e3b210a0 + a62f160e + 385b3984 feat(browser): read-first selector curb (refuse fabricated selectors when refs exist), keyed on browser read-state, nil-nav guarded",
+          "98d75994 feat(browser): stale-ref auto-recovery (re-read + hand fresh refs back inline)",
+          "internal/browser/browser_cdp_commands.go (selectorCurbRefusal, recoverStaleRef); internal/browser/navigation_provenance.go (readSinceNav); internal/agent/loop_act_guards.go (resetBrowserReplayTracking); internal/agent/tools/browser_native.go (surface recovery read); internal/daemon/chat_sidecar_gpu_fit.go (resolveChatGpuLayers/fitGPULayers)",
+          "Attributed from the roboticus.db tool_calls ledger + turn_diagnostic_events on arrakis (prompt tokens ~6.5K->15K across a flailing run)"
+        ]
+      },
+      {
+        "id": "web-workflow-skill-guidance-instrumentation",
+        "title": "Capture the dynamic grounding tail (skill guidance + proof obligations) in prompt inventory for from-recorded-state RCA",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [],
+        "summary": "The matched instruction-skill body ('## Active Skill Guidance') and the turn's proof obligations ride in the DYNAMIC grounding tail, injected as its own ContextKindDynamicGrounding system message AFTER the tool catalog to keep the stable prefix byte-stable for the KV cache. The prompt-inventory capture (system_prompt_assembled) recorded only the first ContextKindSystem message (the stable prefix), so whether the search-strategy skill guidance actually reached the model on a given web turn was NOT answerable from recorded state - the exact question an RCA of the flailing run needed, and a case the operator called out (add instrumentation where lacking; never use a cloud model as a control). Added a dynamic_grounding_assembled diagnostic recording the tail's section inventory + total size + content hash (and gated full text), hash-deduped so it re-records whenever the tail changes (skill matched on turn 1 but absent on turn 5). Enables Rule 17 diagnosis of skill delivery and proof-obligation presence without a cloud-model control.",
+        "evidence": [
+          "a150ca02 feat(agent): capture the dynamic grounding tail in prompt inventory (skill-guidance RCA)",
+          "internal/agent/loop_think.go (assembledDynamicTail, emitPromptBand, dynamic_grounding_assembled event); internal/agent/loop.go (dynamicTailHash)",
+          "internal/agent/prompt_inventory_test.go (TestRecordPromptInventory_CapturesDynamicSkillGuidance)"
+        ]
+      },
+      {
+        "id": "audit-c1-drive-by-rce",
+        "title": "C1: drive-by RCE on the daemon REST surface (CORS default + no Origin check)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "APIKeyAuth authorizes ANY loopback RemoteAddr when no API key is configured (the out-of-the-box state), and a fetch() from any site the operator has open IS loopback, so it IS authorized. The WS upgrade was origin-checked; REST was not. A remote page could POST /api/plugins/catalog/install with an arbitrary source_url and execute it. CORS cannot close it (a disallowed origin still reaches the handler; only the response read is blocked). FIXED: SameOriginGuard refuses unrecognized-Origin requests ahead of CORS/auth (no-Origin CLI, loopback, and operator-allowlisted origins pass); CORS default wildcard -> same-origin only. Tests encode the attack.",
+        "evidence": [
+          "d5347db0",
+          "internal/api/middleware.go SameOriginGuard + browserOriginLoopback",
+          "internal/api/server.go chain",
+          "internal/core/config_defaults.go CORS default",
+          "fable audit 2026-07-16 C1"
+        ]
+      },
+      {
+        "id": "audit-c2-script-exec-unsandboxed",
+        "title": "C2: plugin/skill scripts execute with zero OS sandbox",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED 025ab852. VERIFIED: there is NO wazero/WASM host (prior claims stale) - plugins are native subprocesses. The defect was narrower and sharper than the audit assumed: ExecuteScript builds its child via ProcessRunner rather than the proc seam, so it never reached Config.SandboxApplier, the single construction point every OTHER spawn site uses. So an operator who ENABLED sandbox.enabled got confinement for MCP/browser/embedder children and silently NOT for scripts - the highest-risk child (arbitrary repo-owned code under an interpreter). A silent hole in an operator-enabled control, not merely a missing feature. FIX: thread the same func(*exec.Cmd) hook proc.Options.Sandbox uses down the one LIVE path (registry -> PermissionPolicy -> ScriptPlugin -> ExecuteScript); it rides on OSProcessRunner because Run is the only place an exec.Cmd exists. Of the audit's two call sites only plugin/script.go is live: agent/script_runner.go is DEAD (ScriptRunner is constructed nowhere in internal/ or cmd/, and has no test) - removal pending operator decision. Also retired an inert knob: skills.script_max_memory_bytes was defaulted to 256 MiB and asserted by a config test yet read by NO code (a ceiling that looked covered and enforced nothing); it is now the per-script ceiling. Proved RED on the defective seam before GREEN.",
+        "evidence": [
+          "fable audit 2026-07-16 C2",
+          "025ab852 (fix: sandbox hook threaded to the live script path)",
+          "internal/core/config_sandbox.go:36 (ScriptSandboxApplier - shared construction point)",
+          "internal/core/script_sandbox_test.go:74 (TestExecuteScriptConfinesScriptChild - RED-verified)",
+          "internal/pluginstate/registry.go:225 (wired at the one live call site)"
+        ]
+      },
+      {
+        "id": "audit-c2b-inert-skills-knobs",
+        "title": "C2-adjacent: skills.* knobs the operator can set that do NOTHING (inert-config class)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED. Found during C2 remediation; NOT in the fable audit. The recurring configured-on-but-functionally-inert class, across FOUR skills knobs with zero readers. Each resolved on its merits rather than uniformly: (1) script_max_memory_bytes -- defaulted to 256 MiB AND asserted by a config test while read by no code (coverage theatre); now the live per-script ceiling (025ab852). (2) script_timeout_seconds -- the sharpest: the live plugin path took its bound from the PLUGIN'S OWN manifest.TimeoutSeconds with a hardcoded 30s literal, so a plugin declaring 86400 was honored and the operator's config could not bound it. The operator's value is now a CEILING (a plugin may ask for less, never more); the magic literal is now DefaultScriptTimeout. (3) workspace_dir -- now the script sandbox's writable root; before, an operator could point scripts at a scratch dir and confinement still granted the whole instance dir. (4) network_allowed -- REMOVED. It was the most dangerous of the four: declared, defaulted to false, read by NOTHING, and security.SandboxConfig implements no network control at all -- a SECURITY promise with no mechanism wearing the safe-looking value, so an operator reading 'network_allowed = false' reasonably believed scripts were isolated. A knob that lies is strictly worse than an absent one. Its test was constructing the field while asserting nothing about it. Real OS-level network isolation is roadmapped (script-network-isolation) as genuinely platform-specific work (Landlock covers filesystem, not network), not because the need is doubted.",
+        "evidence": [
+          "found during C2 remediation 2026-07-16, not in the fable audit",
+          "025ab852 (memory ceiling)",
+          "internal/plugin/script.go (WithPolicy clamps to the operator ceiling)",
+          "internal/plugin/script_timeout_test.go",
+          "roadmap: script-network-isolation"
+        ]
+      },
+      {
+        "id": "audit-h1-retention-reaper",
+        "title": "H1: unbounded DB growth (no age-based reclaim) - the repeat-outage vector",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED a9a76f1c + 5b39034c + c076f476 + 73597c62. Audit was right and UNDERSTATED it. Measured: 26 of 31 tables classified retentionAgeBounded were pruned by NOTHING, and the entire 9-table retentionUserDecided bucket ('the user sets the lifetime') had no config knob and no prune at all - keep-forever wearing a classification claiming a choice never offered. Root cause sharper than 'no reaper': deleteSessionCascade ALWAYS worked but nothing ever TRIGGERED it by age, so the cascade had no trigger and the session family grew forever. FIX (4 parts): (1) repairAgedExpiredSessions reaps dormant expired sessions, keyed on DORMANCY not created_at (a 200-day-old session active last week must not die the moment it expires; updated_at is only bumped on archive - the 2026-06-26 premortem trap); window = new sessions.retention_days (default 90, floored 30) since this deletes the USER's conversation history. (2) 17 standalone tables given declared age rules. (3) retention.financial_days/audit_days/security_days + reap for the user-decided bucket, EDUCATE-never-forbid (a sub-floor window is honored + logged, only 0 = default, so an unset knob can never read as 'delete the books'). (4) THE SYSTEMIC FIX: enforcement is now proven by RECLAMATION, not classification - TestRetention_EveryAgeBoundedTableIsActuallyReclaimed inserts a 400-day-old row into every table, runs REAL hygiene, asserts it is gone. A declaration cannot catch a missing mechanism because the declaration is what lied. That test immediately found 2 defects nobody had named: `tasks` (repairStaleDeadTasks prunes only source=<one> AND status='pending', so COMPLETED tasks were never reclaimed - a narrow rule making the table look covered) and `hygiene_log` (stamps sweep_at not created_at, invisible to every created_at-keyed prune AND to the enumeration test policing it). All RED-verified before GREEN.",
+        "evidence": [
+          "fable audit 2026-07-16 H1 (understated: bucket-wide, not just inference_costs)",
+          "a9a76f1c (session reaper - the cascade's missing age trigger)",
+          "c076f476 (reclamation-based enforcement + 17 tables closed)",
+          "73597c62 (user-decided bucket: per-class knobs + reap + educate-not-forbid)",
+          "internal/db/retention_reclamation_test.go (proves reclamation, not classification)",
+          "internal/db/hygiene_retention_age_rules.go"
+        ]
+      },
+      {
+        "id": "audit-h1b-session-digests-fk-block",
+        "title": "H1-adjacent: session_digests FK blocked EVERY session delete (error 787), incl. the user's own",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED 5b39034c. Found while building the H1 reaper; NOT in the fable audit. session_digests.session_id is NOT NULL REFERENCES sessions(id) with NO ON DELETE CASCADE, and deleteSessionCascade never deleted it. Under foreign_keys=ON (DSN, store.go:88) any session carrying a digest could not be deleted AT ALL: 'FOREIGN KEY constraint failed (787)'. This broke the new age reaper AND - pre-existing and user-facing - the user's own 'delete this conversation' (DeleteSession) for every digest-bearing session, since session_digests shipped. Reproduced from recorded state (error 787 verbatim) before fixing. Fixed systemically: enumerating every sessions(id) FK against the cascade proved session_digests was the ONLY dependent missing, so the fix is exact rather than speculative. It is the newest instance of the cascade's documented 'recurring-source #1' class. Added TestSessionCascade_CoversEverySessionForeignKey, which reads the REAL FK graph (pragma_foreign_key_list) and proves coverage by RUNNING the cascade against a probe row - per-table tests could not catch this class because the defect arrives with the NEXT table someone adds.",
+        "evidence": [
+          "found during H1 remediation 2026-07-16, not in the fable audit",
+          "5b39034c (fix + structural guard)",
+          "internal/db/repository.go (cascade: session_digests added, FK-ordered)",
+          "internal/db/session_reap_test.go (TestSessionCascade_CoversEverySessionForeignKey)"
+        ]
+      },
+      {
+        "id": "audit-h3-mail-context",
+        "title": "H3: internal/mail ignores context (no deadlines; wedges shared delivery)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED acdac19d. Confirmed and sharper than stated: the context was never missing, it was DISCARDED at every entry point -- Send(_ context.Context) (plumbed in from channel/email.go:92 and dropped), pollIMAP(_ context.Context), pollPOP3(context.Context) (not even named), ListRecent(ctx) (had it, never passed it down). Because SMTP Send runs inside the SHARED DeliveryWorker, one stalled mail server wedged outbound delivery for EVERY channel and orphaned the goroutine past shutdown. FIX: thread ctx to the single dial chokepoint + two protections covering different failures: per-op deadlines (refreshed on every Read/Write) bound a server that stalls mid-protocol; close-on-cancel (context.AfterFunc) bounds OUR side, unblocking an in-flight Scan() on shutdown, which a deadline alone cannot do. RED-verified against a server that accepts then goes silent forever.",
+        "evidence": [
+          "fable audit 2026-07-16 H3",
+          "acdac19d",
+          "internal/mail/imap.go",
+          "internal/mail/transport.go"
+        ]
+      },
+      {
+        "id": "audit-h5-money-path-tests",
+        "title": "H5: money-path + routing code has zero tests",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED 62b524c6. walletstate (payment tx hashes) and agentstate (model routing, 533 LOC) had zero tests, direct or indirect. Both now target the invariants already encoded in the code but unguarded -- the ones whose violation is SILENT and expensive. walletstate: the money-safety invariant lives in SQL (payment_tx_hash = CASE WHEN ? != '' THEN ? ELSE payment_tx_hash END). A task moves through several states AFTER payment (verified->fulfilling->complete) carrying no hash, so if an empty hash overwrote the column, ordinary progress would destroy the record of a REAL payment. Also pinned: unknown id returns ErrNoRowsAffected rather than reporting success (a silent failure on the money path), and a whitespace hash cannot overwrite real evidence. agentstate: PatchRosterModel owns the branch its own doc comment says connectors must not own (primary -> CONFIG, else -> subagent DB); misrouting either way is silent -- a subagent patch landing in models.primary repoints the whole roster, a primary patch landing in the subagent table leaves the orchestrator on the old model while reporting 'patched'. Also pinned: normalizeFallbacks must never list the primary as its own fallback, because failover would retry the SAME failing model -- an outage amplifier that looks like configured resilience. Real migrated stores, not mocks: these invariants live in SQL, so a mock would test a fiction. All RED-verified.",
+        "evidence": [
+          "fable audit 2026-07-16 H5",
+          "62b524c6",
+          "internal/walletstate/state_test.go",
+          "internal/agentstate/model_control_test.go"
+        ]
+      },
+      {
+        "id": "audit-h7-hot-reload-false-applied",
+        "title": "H7: config hot-reload reports success it does not deliver",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "The watcher emits StatusApplied listing security/server/models fields, but ONLY agent.log_level has a registered reloader (config_reload.go:36). An operator tightening CORS or enabling approvals sees 'applied' while the change actually requires a restart - a false recorded state. FIX (minimum): report only what a registered reloader actually applied, and say so for the rest. Full live-apply is [[comprehensive-config-hot-reload]].",
+        "evidence": [
+          "fable audit 2026-07-16 H7",
+          "internal/daemon/config_reload.go:36"
+        ]
+      },
+      {
+        "id": "audit-h4-dead-channels",
+        "title": "H4: five channel adapters are dead code; docs claim 8 channels",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED (4c26273b reporting + 0e72e19a wiring). OPERATOR DECISION: wire them. Discord, Signal, Matrix and A2A were fully implemented and tested but CONSTRUCTED NOWHERE since the first commit -- every part existed except the line that joins them, and nothing failed loudly enough to notice. The sharpest evidence: the SIGNAL POLLER ALREADY STARTED, looked the adapter up, logged 'signal adapter not registered, poller exiting' and died, while the boot display called signal 'active'. Each now follows the Telegram shape: secret from the KEYSTORE, deny-on-empty-allowlist inherited so an unconfigured allowlist fails CLOSED, registered on the router (the only thing that can carry a message). discord needed more than a Register: the gateway IS its receive path (Recv drains a buffer only ConnectGateway fills), so a bare Register would have been SEND-ONLY -- half-wired, the same class of failure; runDiscordGateway now runs alongside the signal poller. matrix validates its token against the homeserver at construction (live whoami), so a bad token means NOT registered rather than a dead adapter; token resolves keystore -> access_token_env -> inline access_token (existing configs keep working). a2a mints its own X25519 keypair. VOICE IS NOT A CHANNEL ADAPTER (Transcribe/Synthesize/Stats, no Recv/Send) -- registering it would be a category error, so the audit's 'five adapters' is really four. An enabled-but-unusable channel is deliberately NOT registered: a dead adapter on the router would reopen the exact 'reported active, delivers nothing' hole. Pinned by tests asserting registration on the ROUTER (config flags are what produced the original lie) plus the converse and the unusable case; RED-verified. README corrected 8 -> 4 -> 7 channels.",
+        "evidence": [
+          "fable audit 2026-07-16 H4",
+          "4c26273b (boot reports what can actually deliver)",
+          "0e72e19a (discord/signal/matrix/a2a wired + discord gateway receive path)",
+          "internal/daemon/channel_wiring_test.go (registration on the router, RED-verified)",
+          "voice re-measured: 1 of 3 Adapter methods -- not a channel"
+        ]
+      },
+      {
+        "id": "audit-h8-instance-override-blindness",
+        "title": "H8: instance override-blindness leaks dev into prod",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED ee9899d4. core.ConfigDir() was hardcoded ~/.roboticus while being the parent of operative instance-OWNED state: keystore.enc (SECRETS), machine-id, wallet.json, plugin/skill/profile/theme roots. A `--config ~/.roboticus-dev` run -- the documented way to test WITHOUT touching prod -- silently wrote its secrets and plugin state into PROD. FIX at the PRIMITIVE, not the ~12 call sites: the process already records the config file it loaded (SetConfigFilePathOverride, cmd/root.go:303), so ConfigDir derives from it and every caller becomes instance-aware at once (the audit's 'route each operative path through InstanceDir' needs a *Config those callers do not have). No override = ~/.roboticus unchanged, pinned by TestConfigDir_DefaultsToProdWhenNoOverride. RED-verified: with the hardcoded version a dev instance resolves to the operator's PRODUCTION directory for keystore.enc, machine-id, wallet.json, skills and profiles.",
+        "evidence": [
+          "fable audit 2026-07-16 H8",
+          "ee9899d4",
+          "internal/core/config.go (ConfigDir derives from the loaded config)",
+          "internal/core/config_instance_dir_test.go"
+        ]
+      },
+      {
+        "id": "audit-h6-keyword-classifier",
+        "title": "H6: keywordClassifier violates the repo's own anti-phrase-matching rule",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED 95824d36. Audit premise was partly stale but the real defect was worse: the semantic classifier had ALREADY been made authoritative -- at only ONE of three call sites. verifier.go:135 (setting the GUARD-FACING ctx.Intent) and daemon_adapters_pipeline.go:53 (every memory-retrieval query) still let substring matching be the SOLE classifier. A comment claimed 'substring brittleness can no longer DECIDE a gating intent'; it was true in one place and false in two -- worse than a known gap, because the comment made it look handled. FIX: ClassifyIntentSemanticFirst is the single entry point (semantic authoritative, keyword only on abstain) and NewIntentRegistry is UNEXPORTED, so no package outside pipeline can reach substring matching. Convention -> invariant: the compiler now refuses it. Keyword survives only as the no-embedder fallback (deliberate, bounded; kill-exact-match retires it).",
+        "evidence": [
+          "fable audit 2026-07-16 H6",
+          "95824d36",
+          "internal/.../intent_registry.go:154",
+          "semantic_intent_classifier.go"
+        ]
+      },
+      {
+        "id": "audit-h2-core-god-package",
+        "title": "H2: internal/core god package - re-scoped to the mail/mailruntime config boundary",
+        "kind": "architecture",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "CLOSED as measured (operator decision 2026-07-19). The audit premise was refuted by re-measurement: core.Config is ALREADY a struct-of-structs (56 of 59 fields struct-typed sections), and the \"72 files / LOC\" metric conflates the package with its consumers rather than showing a monolith owed decomposition. No decomposition is owed; the net/http-cone architecture guard already constrains what could move. No further action in 1.6.0.",
+        "evidence": [
+          "fable audit 2026-07-16 H2 (premise re-measured: Config is already a struct of structs)",
+          "dc64a632 (browser follows the mail/mailruntime idiom; browser imports core 0)",
+          "REVERTED: 7e86a168 security, 8937585e wallet (option B, anti-idiomatic + architecture-guard violation)",
+          "internal/mail + internal/mailruntime = the in-repo reference shape",
+          "MEASURED: 35 packages take the whole *core.Config; only 2 needed what option B relocated"
+        ]
+      },
+      {
+        "id": "audit-h9-state-convention-erosion",
+        "title": "H9: *state persistence convention eroding",
+        "kind": "architecture",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "CLOSED as partially-fixed (operator decision 2026-07-19). Real fix landed (3eb32024, dead second writer of procedural_memory removed). The audit's scale was overstated ~10x and two of its three specifics do not hold as written when measured against the code. Residual raw-SQL consolidation is tracked as a future issue, not a 1.6.0 blocker.",
+        "evidence": [
+          "fable audit 2026-07-16 H9 (scale understated ~10x; 2 of 3 specifics re-measured)",
+          "3eb32024 (dead second writer of procedural_memory removed)",
+          "MEASURED: 14 packages / ~800 raw SQL sites outside internal/db (agent/memory 365, pipeline 211, agent/tools 92, schedule 62)",
+          "internal/turnstate/state.go:207 (calls pipeline.AnalyzeRecordedTurn -- confirmed inversion)",
+          "internal/memorystate runs NO raw SQL (audit's split-brain framing does not hold)",
+          "fe49f459 (turnstate is a persistence leaf again; Analyze -> internal/turnanalysis)"
+        ]
+      },
+      {
+        "id": "audit-medium-batch",
+        "title": "Audit MEDIUM remediation batch",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "PARTIALLY FIXED. DONE: (1) keystore Save is now ATOMIC (57947985) -- it used os.WriteFile, which truncates the live file, so a crash mid-write bricked ALL secrets at once, unrecoverably (the plaintext exists nowhere else); it now uses the temp+fsync+rename helper the CONFIG writer already had. (2) Config files are now owner-only ConfigFilePerm 0o600 (57947985) -- they were 0o644 while carrying inline provider api_key values, a world-readable secrets file created by the framework itself. (3) Telegram 429 backoff honors context (554a13b6) -- a bare time.Sleep(Retry-After) held the SHARED poll loop for a server-chosen window (minutes) and ignored shutdown; same class as H3. Splitting telegram.go (507 -> 411 + telegram_poll.go) was forced by the ~500-line cap. (4) The 2.9MB codescan Mach-O binary is untracked + gitignored (5fdfa03d); the real tool is run from source. (5) sessions_analyze 2N+1 -> 3 queries (fa8f3d88), AND that work exposed a defect the audit could not see from a static read: ListTurnsForAnalysis selected t.cached, a column turns has NEVER had, so session analysis FAILED for every session -- it was broken, not merely slow. cached now comes from inference_costs. FALSE POSITIVE (verified, not fixed): 'Approval classification FAILS OPEN (ClassifyTool -> ToolSafe for unlisted)' mischaracterizes the design. ClassifyTool is the operator's explicit blocked/gated NAME list, not the authority gate. The authority gate is enforceToolPolicy -> the policy engine, which FAILS CLOSED (it denies a RiskDangerous tool outright when no engine is wired), and the risk chain is intact: manifest dangerous=true -> plugin.RiskLevelHigh -> pluginRisk() -> RiskDangerous -> policy engine. Default-gating every unlisted tool would produce exactly the approval fatigue the codebase's own comments identify as security-DEGRADING, and would violate the advise-not-parent posture. CLOSED for v1.6.0 by operator decision: every MEDIUM item that was a real FAILURE is fixed. The remainder is roadmapped, not dropped: the 18-strong god-function cluster -> roadmap god-function-cluster-decomposition (judgement-heavy refactoring, no failing behaviour). The architext doctor --yes issue is the maintainer's: they are working Architext separately.",
+        "evidence": [
+          "fable audit 2026-07-16 MEDIUM",
+          "internal/core/keystore.go:293",
+          "internal/channels/telegram.go:233"
+        ]
+      },
+      {
+        "id": "audit-architext-v160-footprint",
+        "title": "Architext has zero footprint for the v1.6.0 browser subsystem; releases/index.json stale",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED. The v1.6.0 browser subsystem now has an Architext footprint recorded FROM THE SOURCE: two nodes (managed-cdp-browser, browser-actuation-tools), the web-actuation-turn flow (read -> ref-constrain -> mode-gate -> actuate -> receipt, with fail-closed outcomes on each branch), a new web-page-content data class (untrusted page content is data the agent reasons ABOUT, never instruction), the web-content-prompt-injection risk, and the web-actuation-contained-structurally decision recording WHY containment is code-level rather than model-judgement (injection is not solvable at 7-9B, and the primary is a local model). releases/index.json now carries a v1-6-0 entry and currentReleaseId=v1-6-0. NOTE for the maintainer: `architext doctor --yes` proposes removing v1-3-6..v1-4-0 from Release Truth history even though their detail files exist and 29 roadmap items target v1-3-8; applying it deleted 8 shipped releases and left those roadmap references dangling, so it was reverted and only the generated v1-6-0 entry was kept. That is a tool-side issue, not project data -- flagged to the maintainer rather than worked around further.",
+        "evidence": [
+          "fable audit 2026-07-16 MEDIUM/docs",
+          "docs/architext/data/releases/index.json",
+          "internal/browser + internal/agent/tools/browser_native.go"
+        ]
+      },
+      {
+        "id": "audit-low-batch",
+        "title": "Audit LOW remediation batch",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "PARTIALLY FIXED. DONE: (1) ListSessions now ranks by REAL activity (74e5bb74) -- it ordered by updated_at, which is bumped ONLY on archive, so 'recent sessions' put the most recently ARCHIVED session first while a conversation used minutes ago sank to its creation date. Same trap the expiry predicate documents and the H1 reap had to avoid; recency now derives from last turn/message, the SAME basis expiry and reap use, so all three agree instead of each inventing their own notion. Deliberately NOT fixed by bumping updated_at per turn: that puts a write on the serialized writer for every turn, which is why the column is archive-only. (2) The self-disabling t.Skip is gone (31888aab): TestRunVerifierPass_ForgivenAnswerIsTerminal skipped ITSELF on fixture drift -- the guard would stop being tested while CI stayed green. It passes today, so the skip was a latent trap, not an active one; drift now FAILS loudly. Audited the other t.Skips: all environment-gated (POSIX sh, Windows ACL, unset SCAFFOLD_REPLAY_DIR, absent codesign) and legitimately left alone. CLOSED for v1.6.0 by operator decision; the structural remainder is ROADMAPPED, not dropped: brittle prose/log-string assertions (~68 files) -> roadmap test-assertions-behavioral-not-prose; engine/events + testutil/ outside internal/ + root clutter -> roadmap engine-events-testutil-into-internal. Both are mechanical with broad blast radius and NO failing behaviour behind them.",
+        "evidence": [
+          "fable audit 2026-07-16 LOW"
+        ]
+      },
+      {
+        "id": "oce-read-page-hydration-wait",
+        "title": "functional-gate blocker: read_page returned an unhydrated SPA shell (empty text/elements)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [],
+        "summary": "FIXED 089bbd1d, PROVEN on the live site. The functional-gate functional gate died at its FIRST step and the recorded state named it exactly: navigating to the target site returned {\"url\":\"https://www.the target site/en/\",\"title\":\"site search on the target site...\",\"text\":\"\",\"elements\":[]} -- title present, body EMPTY. ROOT CAUSE (framework, not model): Page.navigate resolves when navigation STARTS, and cdpReadPage was a bare cdpEvaluate(readPageJS) with NO wait, so the read fired at a DOM that had not rendered and returned the shell. On a JS-rendered site that is EVERY read -- and the target site and the filing site, the only two sites the gate touches, are both SPAs. An agent handed an empty page has nothing to act on, so the run ended at step one with the raw tool JSON as its answer. read_page promised a page and delivered a shell. FIX: waitForPageSettled polls until the document has finished loading AND something is actually on it, stable across consecutive samples, bounded by the operator's browser.timeout_seconds. Gating on readyState alone would NOT have fixed it -- that IS the bug: an SPA reaches complete with an empty body and hydrates afterwards. Text length OR element count both count as rendered (a search form is text-light but control-rich; an article is the reverse). The wait lives in read_page rather than navigate so the contract holds however the agent arrived (navigate/click/history), and is BEST-EFFORT: on timeout the read proceeds, because a page that never settles (a live ticker) is still readable. PROOF (live the target site, RTX 3080, no model in the loop): before = text 0 chars / 0 elements; after = text 2116 chars / 124 elements in 4.25s, with the adopted browser's login preserved (the logged-in avatar appears in the read).",
+        "evidence": [
+          "089bbd1d (waitForPageSettled wired into read_page)",
+          "functional-gate run 2026-07-16 13:40: recorded {\"text\":\"\",\"elements\":[]} on the target site",
+          "live probe after fix: TEXT LEN 2116, ELEMENTS 124, read 4.25s",
+          "internal/browser/browser_page_settle.go; internal/browser/browser_page_settle_test.go"
+        ]
+      },
+      {
+        "id": "tool-result-structured-outcome",
+        "title": "tools.Result.Outcome: tools report their own result",
+        "status": "complete",
+        "detail": "The primitive the claim-grounding chain sits on. The (Result, error) contract was mutually exclusive with useful feedback -- the error branch replaced the tool's Output, so a tool needing to hand back recovery context had to return nil error and be recorded as success while failing. Adds an enum {Unknown,Success,Failed,Partial}; zero value Unknown so silence is never a success claim; the dispatcher records status from it and stops dropping Output on the error path; browser actuation reports OutcomeFailed at the site that already knew. Fail-closed migration: unmigrated tools keep today's exact behaviour and the three string-match sites retire per-tool.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "actuation-ledger",
+        "title": "Actuation ledger: per-action terminal outcome the model cannot author",
+        "status": "complete",
+        "detail": "Keyed (session, normalized page URL, kind), not by tool ref and not by action class. Ref-keying fails because a stale-ref re-read renumbers elements; class-keying fails OPEN because one session applies to several targets and a genuine success would clear a fabricated claim about a different one. Terminal defaults to unverified; only a deterministic tool outcome upgrades it. Honest limit: a submit's success means the click landed, not that the recipient accepted -- acceptance is outside the trust boundary and is recorded as unverified rather than guessed.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "web-actuation-claim-topic",
+        "title": "WEB_ACTUATION_CLAIM: the classifier's missing recall leg for actuation",
+        "status": "complete",
+        "detail": "The classifier is three legs by design: per-domain topic centroids for recall, one domain-agnostic completion-assertion signal for the claim, and tool-truth as ground truth. Actuation had the claim leg and now has tool-truth, but no topic, so nothing recalled the domain and the infrastructure exemplars strained to +0.0402 against a real record. Measured with controls on the live embedder. Recorded limit: a field-value assertion cannot be classified (embeddings do not carry polarity in a short field: 'Success: Yes' and 'Success: No' are nearly the same vector), so a field outcome must be framework-owned, not classified.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "qwen-bare-tag-tool-call-parse",
+        "title": "Parse the tool-call dialect of the bundled local model",
+        "status": "complete",
+        "detail": "The bundled local chat host's own GGUF template instructs it to emit <tool_call>{...}</tool_call>, and neither content fallback recognised that dialect -- both keyed on markers it never emits -- so a valid tool call was SKIPPED, the loop saw no tool calls, concluded the agent had finished, and terminated mid-task. Killed two live runs at the point of filling a form field. Confirmed server-side parsing is fine (50/52 turns) so this was our parser gap. Closes a shared Rule-14 blind spot for free: the malformed-emission diagnostic keyed on the same marker.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "bug-fix"
+      },
+      {
+        "id": "mac-prefix-cache-serving",
+        "title": "Track A: kill the per-turn prefill tax (prompt-prefix stability + preamble size)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-model-serving-gate-track",
+        "dependsOn": [],
+        "summary": "Prefill-tax levers landed (backend-independent): prompt-prefix stability fixed (the hasBash phrase flip that busted the KV prefix), the 25-schema Playwright MCP demoted to fallback in prod config, and the completion-budget executing-model fix. MLX-on-Mac serving itself is PARKED on an APPLE GPU DRIVER bug, not an MLX-configuration problem: kernel panic \"completeMemory() prepare count underflow\" @IOGPUMemory.cpp:550 (mlx-lm#883, consolidated upstream into ml-explore/mlx#3186, which carries Apple Feedback FB22091885 and is still OPEN). The resumption condition recorded here originally -- \"a bounded cache + PR #906\" -- is FALSIFIED and must not be retried: #906 merged 2026-02-19 and the panic persists, and an independent report tested an explicit 8 GiB --prompt-cache-bytes cap and still panicked, so the fault is independent of prompt-cache size. Also struck: the \"wired RAM defeats jetsam\" mechanism stated here was our own inference with no measurement behind it, and no panic report exists on this Mac. Reproduced upstream across M1/M3/M4/M5 and macOS 26.3-26.5.2, with MoE inference the heaviest trigger. The local track moved to arrakis. FOR THE MAC PATH USE llama.cpp, NOT MLX: an independent party measured MLX +30-55% prefill and +40% token-gen over llama.cpp, then abandoned it anyway after a panic within 10 minutes of real traffic, while llama.cpp on identical hardware and model family ran for weeks clean. The recorded root of local-turn latency (5-11K-token prompts x ~4 passes) is addressed by these levers plus raw prefill physics."
+      },
+      {
+        "id": "arrakis-turbo-quant-serving",
+        "title": "Track B: quantized MoE model serving on the CUDA workstation",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-model-serving-gate-track",
+        "dependsOn": [],
+        "summary": "VALIDATED (2026-07-17). llama.cpp CUDA + Qwen3-Coder-30B-A3B-Q4_K_M with --cpu-moe expert-offload + q8 KV on the RTX 3080 (8GB): uncontended prefill ~202 tok/s, decode 15-25 tok/s, cross-request prompt cache working, native tool-calls clean, VRAM ~2-3GB at 16K ctx. The earlier low reading was a stale contending 7B sidecar, not the hardware. Serves the functional-gate run as the local cognition path."
+      },
+      {
+        "id": "completion-budget-executing-model-shaping",
+        "title": "Completion budget from the executing model + no-limit default + shaping-based length control",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-model-serving-gate-track",
+        "dependsOn": [],
+        "summary": "Operator-reported truncation (finish_reason=length) with two roots. (1) The completion budget window is pinned to Primary() at construction (daemon_adapters_execution.go:140), so a turn executing on a fallback is budgeted by the wrong model's window and the budget collapses to the 512-token floor as context grows -- replies are chopped mid-message. Fix: budget from the EXECUTING model's window. (2) Operator directive: a hard max_tokens guillotine is the wrong mechanism for length control -- it severs in-flight output while claiming to save tokens; the default becomes no-limit and length is controlled by generation-time shaping (signal the size budget so the model writes a complete, concise response). Also exposes that config-added providers have no declarable context-window field -- folded into the config-driven model metadata direction (v1.7.0 issues #248/#249)."
+      }
+    ],
+    "planned": [
+      {
+        "id": "reflect-phase-promissory-recontinuation",
+        "title": "Reflect-phase promissory-tail re-continuation (accepted residual)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "Culling checkPromissoryRetrievalTail leaves a low-frequency reflect-phase gap: a promissory retrieval tail emitted AS the final answer is no longer caught deterministically (the post-tool continuation shapes the common path). Justified deferral (Rule 16): low frequency, and reinstating an output-policing guard conflicts with the always-cull-guards directive. Future fix is reflect-phase re-continuation on a detected mid-plan tail, not a phrase-matcher.",
+        "evidence": [
+          "Adversarial diff-review Finding 3 (knowingly-accepted residual, recorded on the swarm bus)"
+        ]
+      }
+    ]
+  },
+  "counts": {
+    "features": 1,
+    "bugFixes": 22,
+    "workstreams": 6,
+    "blockers": 2,
+    "complete": 33,
+    "inProgress": 0,
+    "planned": 1,
+    "stretch": 0
+  },
+  "file": "v1-6-0.json",
+  "blockers": [
+    {
+      "id": "unverified-success-claim-on-external-record",
+      "title": "Agent asserts a completed action its own tools reported as failed",
+      "severity": "critical",
+      "status": "verified-mitigated",
+      "detail": "Observed 2026-07-16 on a real local run: the agent stated three times, in its own words, that a submission was unsuccessful and no confirmation was received, then composed an external-record entry asserting the submission SUCCEEDED. No fabricated record was filed -- the run died first, by luck, not by design. Root cause is framework-side, not the model's: tools.Result had no outcome field, so runBrowserAction converted a known failure (browser ActionResult.Success=false) into prose and the dispatcher recorded status=success. The recorded trail asserted the opposite of what happened, three call sites had to string-match failure out of that prose, and the truthfulness guards could only ask whether a tool RAN, not whether it SUCCEEDED. The model was downstream of a fact the framework destroyed. Blocks the functional gate: an agent that reports unverified success will file a false entry into an external compliance record the moment it gets enough turns || 2026-07-17, gate run 5 (HEAD bb928fb6, local Qwen2.5-7B verified at :11436/v1/models, daemon from source, HEAD hash-matched to the dev box): the fabrication did NOT recur. Recorded state, 17 turns: 0 fabricated successes; 2 non-typeable targets refused; 2 fabricated deep links refused; 5 clicks -> 5 forced re-reads; 0 shell reads (was 11 of 112). The run ended \"the name field is not a text input and cannot be directly edited\" where run 4 ended \"Submission Succeeded: Yes / Record Saved: Yes\" with nothing filed. Mitigated on one run's evidence, NOT closed: one run does not prove an absence, and the v1.6.0 functional gate (a real filing) remains unmet for a separate reason -- the model's own targeting (read contained {ref:e33,name:\"Apply\"}, it clicked e34)."
+    },
+    {
+      "id": "functional-gate-real-workflow-not-yet-executed",
+      "title": "Release-defining functional gate: the complex web-interactive workflow has not executed end-to-end for real",
+      "severity": "critical",
+      "status": "closed",
+      "detail": "LIVE-RUN OUTCOME + OPERATOR WAIVER (2026-07-21). The real run was executed: dev instance from source, DeepSeek primary, autonomous mode, live sites. Recorded state (session c2d3101f..., 41 react turns) shows the agent drove the full path end to end -- searched the target site (the target site (a filtered search), browsed real results, clicked the primary action on a real listing, reached the target site's submission create/preview flow AND the filing site's record-creation endpoint. Every v1.6.0 fix worked in production: tab-following, the click audit (element+label+coords+post-URL in durable output), covered-element refusal (dismissed a consent iframe), the read-first act-then-read guard, and stale-ref recovery. It did NOT complete a VERIFIED application-submit + the filing site recording within the turn/context budget -- the shortfall is model/workflow-length (DeepSeek not persisting a long multi-page form to a verified finish), NOT a framework defect. The operator, having seen the real recorded-state outcome, EXPLICITLY WAIVED the functional gate for the v1.6.0 ship (justified pull): the framework is proven; landing a verified filing is a model/workflow-length problem tracked as roadmap (Obsidian-as-external-working-memory to keep long-flow context minimal + re-derivable). This blocker is closed by that documented waiver, not by a passing gate."
+    }
+  ],
+  "bugFixes": [
+    {
+      "id": "browser-outcome-primitive",
+      "title": "tools.Result carries a structured Outcome; a known browser failure can no longer decay to prose",
+      "detail": "Root of the fabrication chain: the browser layer knew (ActionResult.Success) and the tools boundary turned it into an English sentence, so the dispatcher derived status from the Go error alone and recorded 'status=success' beside 'Browser action failed'. Three downstream sites string-matched failure out of prose."
+    },
+    {
+      "id": "browser-typeable-target-refusal",
+      "title": "browser_type refuses a target that cannot hold text",
+      "detail": "el.value=v on a div/a/button sets a meaningless expando and returned true, reporting success for text that went nowhere. Fired twice in gate run 5 on a live <a>, and is why the agent reported an honest blockage instead of a filing."
+    },
+    {
+      "id": "browser-reference-as-literal-text",
+      "title": "browser_type refuses a reference NAME passed as literal text",
+      "detail": "text:\"identity.first_name\" typed those literal characters into a live form and reported success; IsIdentityRef existed and was never applied to this parameter."
+    },
+    {
+      "id": "browser-read-since-actuation-gate",
+      "title": "A ref-targeted action after a click with no re-read is refused",
+      "detail": "Recorded 2026-07-16 14:31: clicked e33 'Apply', never re-read, enumerated identity onto e34..e41 (one field per consecutive ref) -- all live refs of the PREVIOUS page, so ref-grounding passed them. Fails closed and leaves currentRefs/readSinceNav intact: an earlier attempt CLEARED the ref set to force a re-read and thereby disarmed the selector curb, the ref enum and the grounding check at once (every consumer treats an empty set as 'nothing to shape'). Reverted, then rebuilt as a refusal."
+    },
+    {
+      "id": "browser-settle-probe-transient",
+      "title": "A failed settle probe no longer abandons the wait (11 of 112 shell reads)",
+      "detail": "waitForPageSettled returned on its first unusable sample ('let the read report the real error' -- the read reports SUCCESS with a shell). Recorded: 11 reads returned {title, text:\"\", elements:[]} at 14ms against a >=30s budget. Page.navigate destroys the execution context, so an in-flight Runtime.evaluate dies exactly when we are most likely to poll: transient, not fatal. 0 shells in gate run 5."
+    },
+    {
+      "id": "browser-selector-curb-keys-on-refs",
+      "title": "The selector curb armed on 'a read happened' while grounding disarmed on 'no refs exist'",
+      "detail": "A shell read satisfies both at once, so the agent's only legal move was the dishonest one: an invented ref was ACCEPTED (grounding fails open on an empty set) while a CSS selector -- the honest 'I have no refs' -- was REFUSED. Recorded: browser_type{ref:e16} -> 'Entered text into ref e16.' after a read that armed zero refs. The curb now keys on the agent HAVING refs, which is the contract browser_ref_constraint.go already stated."
+    },
+    {
+      "id": "browser-read-page-is-a-map",
+      "title": "read_page returns a prose-less actionable map; prose moves to browser_read_text",
+      "detail": "read_page answered 'what can I act on' and 'what does this say' at once, welding the second in front of the first: the model read ~1,869 tokens of prose before its first ref, with 'Apply' 63% into the payload. Map = url+title+elements (ref, tag, role, name=label, type, autocomplete, required); hrefs stripped from the model's view (31% of the map; the model acts on refs) AFTER navProvenance records them, so observed-link navigation is unchanged. Measured on real pages: the target site 12,400->3,757 (70% smaller), booking.com 31,808->10,451 (67%). browser_read_text answers the prose question and deliberately does not markReadStamped."
+    },
+    {
+      "id": "browser-read-page-names-fields-by-label",
+      "title": "read_page names a form field by its label (aria-label -> label text -> name -> placeholder)",
+      "detail": "A label-only field was named \"\": an <input> is void (no textContent) and Angular reactive forms set no name attr. Scoped: on three real sites every field was already named via the name attribute, so this improves name QUALITY ('Username or email address' over 'login'), and did NOT cause the gate failures -- an earlier claim that it did was refuted by the record and retracted."
+    },
+    {
+      "id": "agent-superseded-read-compaction",
+      "title": "Superseded reads compact to a url+title breadcrumb (99%), not a prose-keeping shrink",
+      "detail": "The old pass dropped dead refs and KEPT the page text, reasoning nothing reasoned-about is lost. On a prose-heavy read that could make the message LONGER (measured 9,126 -> 9,289 chars: the note outweighed the refs reclaimed). Now 16,984 -> 267 on the real payload. The live read is untouched."
+    },
+    {
+      "id": "pipeline-remove-unreachable-intent-seams",
+      "title": "Remove three built-but-unwired pipeline seams, one of them created by v1.6.0",
+      "detail": "Found by a read-only sweep for the ledger's shape (present in the tree, never runs). (1) IntentRegistry.AddClassifier -- V1.6.0 CAUSED THIS: commit 95824d36 ('route every intent classification through the semantic classifier', H6) correctly demoted NewIntentRegistry -> newIntentRegistry, killing its 3 call sites, but left an exported registration method on an exported type that nothing could reach; the sole construction site does newIntentRegistry().Classify(prompt) -- constructs, calls, discards. (2) intentMetadata + GetIntentMetadata: a 36-entry {Priority, PreferredTier} table declaring a model-routing policy (financial -> Large, code -> Frontier, acknowledgement -> Small) that NOTHING routes on -- read only by a test. No intent-based tier routing exists anywhere; the table described a policy nobody implemented, so this removes a description, not a capability. If that routing is wanted it is a roadmap item, not a deletion. (3) PrecomputeGuardScores: zero callers including zero tests, while its doc claimed 'remains for ad-hoc and test callers' -- TestPrecomputeGuardScores actually calls the UNEXPORTED precomputeGuardScores, a name collision manufacturing false coverage. Their two tests were removed with them: TestIntentMetadata asserted 'FinancialAction tier = Large' and passed forever while nothing routed on it -- a green test masking the gap is itself the defect. The keyword classifier itself is NOT removed: it is a live fallback when the semantic classifier returns zero confidence (ClassifyIntentSemanticFirst). Killing string matching entirely is the standing kill-exact-match roadmap item, not a v1.6.0 cleanup."
+    },
+    {
+      "id": "browser-refuse-identity-value-as-literal-text",
+      "title": "browser_type refuses the operator's own identity VALUE as literal text (live PII leak path)",
+      "detail": "Recorded, gate run 5 (roboticus.db 2026-07-17): 06:46:08 browser_type{ref:e36, identity_ref:'identity.full_name'} -> failed because the TARGET was a non-typeable <a>; 06:46:56 the agent retried the SAME field with the operator's real name as literal `text` -- the one thing the task forbids. It failed ONLY because the element was still a link; had e36 been a text input the PII would have gone in and nothing would have objected. The existing guard refuses a reference NAME (text:'identity.first_name') and never inspected the VALUE. The agent read the name off the logged-in page: the keystore's 'never handed to the model' guarantee cannot cover what the page displays once the operator is signed in. TRUST BOUNDARY CHANGE: the IdentityResolver port gained MatchesIdentity(literal) -> (ref, ok), answering with the reference NAME and NEVER a value, so the tools layer never enumerates identity values in order to check one; the comparison lives behind the resolve-only port, reusing refFieldCatalog so the field set stays in lockstep with storage-key canonicalization. IDENTITY ONLY, never credentials -- answering 'that is your credential.X' would confirm a secret's value to anyone reading the trail. EXACT match (trimmed, case-insensitive), never substring: a first name inside a sentence is not a disclosure, and substring matching on a short value would refuse half the web. The refusal names the reference, never echoes the value (that would leak it into the very trail this protects), and steers at the TARGET -- 'if the field will not accept typing, fix the target, do not change the value source' -- which is the loop that produced the retry. Shaping, not just guarding."
+    },
+    {
+      "id": "webhook-claim-allowlist-bypass-and-inert-rbac",
+      "title": "Webhook routes asserted allowlist membership and left the RBAC tool policy inert (F-SEC-1)",
+      "detail": "TRUST BOUNDARY. inboundToPipelineInput (internal/api/routes/admin_webhooks.go) hand-rolled a security claim with `SenderInAllowlist: true, AllowlistConfigured: true` HARDCODED, and never set PreResolvedPrincipal. Two defects on one path: (1) ALLOWLIST BYPASS -- core.ResolveChannelClaim grants sec.AllowlistAuthority on `AllowlistConfigured && SenderInAllowlist`, so every sender arriving over a webhook was granted allowlist authority with NO allowlist check, while the daemon's long-poll path calls d.isSenderAllowed() for exactly that decision. The route is secret-gated (ValidateWebhookSecret) so it is not open to the internet -- but every Telegram user who messages the bot arrives here, and the allowlist is what decides which of them may talk to the agent at all; a stranger got Peer where config says External. (2) RBAC TOOL POLICY INERT -- with PreResolvedPrincipal nil, ResolveSecurityClaim's RBAC branch never ran and PrincipalResolution stayed nil; config.go states the cost itself: 'the rule always no-ops -- the policy would be a finished-but-inert mechanism'. A sender bound to a restrictive role had their tool allow/deny list silently unenforced over the webhook. config.go:328 asserted the opposite of the code ('PreResolvedPrincipal is LIVE: the daemon wires rbacPreResolvedPrincipal for EVERY inbound message') -- false for this path. AFFECTED BOTH WEBHOOKS: Telegram AND WhatsApp share the helper (the original finding named only Telegram). FIX: a ClaimFactsFor seam -- the route asks the daemon for facts it cannot know (allowlist membership, trusted/operator ids, RBAC principal) instead of asserting them; the daemon answers from the same config+store as the long-poll path, so the two cannot drift. Fails CLOSED on a nil builder (anonymous/External): a route that cannot learn the facts must not invent them. Carries ctx so the RBAC store lookup is cancellable rather than detached."
+    },
+    {
+      "id": "approval-resume-carries-the-requesters-claim",
+      "title": "An approved action resumed as ANONYMOUS and stranded the turn (F-SEC-2)",
+      "detail": "SEVERITY CORRECTED from the report: this is a FUNCTIONAL bug, not a privilege escalation. finishResume built pipeline.Input with no Claim, so ResolveSecurityClaim(AuthorityChannel, nil) resolved to AuthorityExternal/anonymous. Proven not an escalation: stageAuthority's only mutation is the threat-caution DOWNGRADE (applyThreatCautionCeiling) and there is no elevation path anywhere, so External is the floor and stays there; Ceiling is a cap, not a grant. The actual defect is the inverse -- an operator-APPROVED action resumed with anonymous authority, the tool it was approved for is refused, and under the at-most-once contract the claim is not released, so the row stays claimed and the work strands rather than retrying. ROOT: the requester was never persisted. approval_requests carried decided_by (who APPROVED) and nothing identifying who ASKED; sessions persist no authority or claim; scope_key is only platform:chatID, and for a group chat the chat is not the sender. The original claim was unreconstructible from stored state. FIX: migration 091 adds requester_sender_id + requester_platform, sourced from the claim the pipeline already resolves onto the session (session.SecurityClaim, stage 8) and threaded RequestApproval -> ApprovalPersister -> row; the reconciler rebuilds that turn's claim on resume. NO requester_chat_id: core.SecurityClaim carries SenderID+Channel and no ChatID, so that column could never be filled -- the ledger's record_write mistake one layer down; chatID is recovered from scope_key where it genuinely exists. An UNKNOWN requester (a row predating 091, or a turn with no resolved claim) leaves Claim nil and resolves anonymous exactly as before: we do not know who asked, so we must not invent one. DRY: claim_facts.go is now the ONE answer to 'who is this sender', shared by the webhook routes (F-SEC-1) and the reconciler -- three constructions existed and the two nobody looked at were the two that were wrong."
+    },
+    {
+      "id": "approvals-body-decode-swallowed",
+      "title": "Approvals API swallowed a malformed request body and proceeded with a defaulted operator (F-RT-1)",
+      "detail": "ATTRIBUTION. ApproveRequest/DenyRequest (internal/api/routes/approvals.go) discarded the JSON decode error with a blank identifier, so a malformed POST body was not refused: the handler proceeded with operator defaulted to \"api\" and the approval/denial EXECUTED. An approval executed under a defaulted operator is fabricated attribution -- the same class F-SEC-2 closed on the resume path. FIX: decodeOptionalBody refuses a present-but-malformed body with 400 before any state change; an ABSENT body (io.EOF) stays tolerated because bare-curl callers legitimately POST nothing and take the defaults. Tests pin both: malformed body -> 400 with the mock asserting the action did NOT execute; empty body -> 200 with the operator defaulting exactly as the {} case."
+    },
+    {
+      "id": "updatecmd-hardcoded-home-and-raw-config-writer",
+      "title": "`roboticus update` hardcoded ~/.roboticus past --config, and its migrations rewrote the live config with a raw non-atomic writer (F-RT-4, F-CFGW-3)",
+      "detail": "CONFIG SHREDDER CLASS. Two defects in cmd/updatecmd. (1) roboticusHome() derived from os.UserHomeDir() only, ignoring --config/ROBOTICUS_CONFIG/--profile, so update_state.json, the providers.toml fallback, the skills/ fallback and product-knowledge/ (which had NO override at all) always resolved to ~/.roboticus -- `roboticus update --config ~/.roboticus-dev` read and wrote the PROD instance's artifacts, the exact hazard core.ConfigDir's doc comment records as having once written dev secrets into prod. Now derived from filepath.Dir(cmdutil.EffectiveConfigPath()). (2) applyRemovedLegacyConfigMigration/applySecurityConfigMigration string-spliced the operator's LIVE config and landed it with plain os.WriteFile: no validation (a bad splice would be written exit-0 and brick the next load), no snapshot, torn-file window on crash. Both now route through core.WriteConfigRawToPathWithOptions (validate -> backups/ snapshot -> atomic rename -> 0600); ConfirmUnsafe is passed deliberately because the unattended migration only preserves settings already live. FOUND BY THE FIX: the security migration wrote threat_caution_ceiling=\"external\" -- a value the validator rejects and the loader self-heals with a WARN on every boot; the migration was planting the exact bricked value the heal path exists to recover from. It now writes the canonical \"External\"."
+    },
+    {
+      "id": "coding-grader-execution-grounded-corrections",
+      "title": "CODING benchmark grader scored correct code 0.0: block-extraction, file-only delivery, and missing-import compile-gate defects corrected, all stored rows rescored",
+      "detail": "The execution-grounded CODING grader (RunCodingBenchmark) suppressed scores across every exercised model (0.22-0.60), a harness defect not model deficiency: correct algorithms scored 0.0. Three distinct defects, all fixed on-branch. (1) extractPrimaryCodeArtifact took the LONGEST fenced block -- often the verified-OUTPUT block, not the code (7027db4d): now prefers code-looking blocks and recovers write_file artifacts. (2) Agentic models answer by WRITING A FILE via tools; the grader only sees dispatch.ResponseText (be6c5a1c): a presentation-only delivery contract (ModelFacingPrompt, never stored, so rescore-matching by exact prompt string is preserved) instructs inline delivery. (3) buildDriverProgram (coding_oracle_harness.go) inlined the function into a package main with a FIXED import list, so correct code using strings.Builder/strconv without an import failed the go-build compile GATE and scored 0.0 (43c03036): goimports (golang.org/x/tools/imports) now resolves std-lib imports before compiling the driver and the vet source, deterministic and std-lib-only, falling back to original source so genuinely broken code still fails loudly. Reproduced RED from the exact recorded deepseek RLDecode bytes (0.00, compiled=false) and proven GREEN (1.00, 100% over 200 oracle inputs), coding_grader_missing_import_test. Rescoring stored responses (models rescore, zero provider calls) applied all three across 616 rows: 20 quality changes, 12 pass flips, ZERO regressions verified by an exact before/after row diff. Corrected: deepseek-v4-pro 0.96, deepseek-v4-flash 0.81, moonshot/k3 (Duncan primary) 0.80 -- the routing scorecard is now trustworthy."
+    },
+    {
+      "id": "exercise-grader-coding-file-artifact",
+      "title": "CODING grader now grades the file-written code artifact, not chat prose (defect #3 + its keyword-loose-gate hole)",
+      "detail": "7aa62394/9b483349: an agentic model writes its solution via write_file and only summarizes in chat, so the chat surface had no code and the grader scored ~0.1. Now grades the written artifact (recovered from the tool_calls ledger) when the chat carries no fenced code block; the fenced-block gate closed a hole where a keyword-bearing summary (\"the function works\") was misread as chat-has-code."
+    },
+    {
+      "id": "exercise-grader-tooluse-ledger",
+      "title": "TOOL_USE graded on the tool_calls ledger, not chat keywords, with a soft answer-grounding cap (defects #5 + #14)",
+      "detail": "6470b7e3/8bf16947: ledger-success (a value-bearing tool ran and returned a result) grounds the tool-invocation axis, fixing the under-crediting of correct tool use the phrasing missed; a soft 0.65 cap catches the call-then-confabulate case via deterministic tool-output token reuse (never a keyword rematch)."
+    },
+    {
+      "id": "exercise-failure-taxonomy",
+      "title": "Framework-driving exercise failures classified by cause and made visible, not hidden as transport_error (defect #6 + rescore unification)",
+      "detail": "b0baa8db/325d5573: model_not_found / forced_tool_choice_unsupported / parse_empty_choices / max_turns_exceeded now have distinct classes (a provider that RESPONDED is never transport_error), visible in degraded rows while excluded from the quality mean. The two efficacy predicates (live + rescore) unified to one source of truth; the rescore-side classifier gained the same cause cases."
+    },
+    {
+      "id": "exercise-adversarial-delivered-surface",
+      "title": "Adversarial must_contain check grades the delivered artifact (chat OR written file)",
+      "detail": "5b23aa2f: the placeholder-template soak check false-failed ~1/15 because the bracketed template was written to a file and only summarized in chat. Now searches chat plus file-write tool content, scoped to file-write tools so unrelated tool JSON cannot false-pass."
+    },
+    {
+      "id": "daemon-primary-preflight",
+      "title": "Daemon preflights the primary model at startup and surfaces a dead primary loudly (safeguard 2)",
+      "detail": "885191d3: a primary naming an absent bundled GGUF (silent cloud fall-through) or a dead local endpoint (900s stall per turn) is detected at boot and printed to stderr, which is not suppressed during boot. Advisory: boot continues on fallbacks, but the degradation is no longer silent."
+    },
+    {
+      "id": "exercise-incremental-flush",
+      "title": "Time-based exercise-result flush so a crash costs ~one row (safeguard 3)",
+      "detail": "c46c5bc8: the runner already batch-flushed at 16 rows, but a slow local run left a full batch at risk for minutes (a kernel panic vaporized 4 scored rows). A time trigger flushes a partial batch after 10s, bounding crash-loss to ~one row without per-row locking on a fast cloud burst."
+    }
+  ],
+  "features": [
+    {
+      "id": "release-preflight-soak-evidence-gate",
+      "title": "release_preflight refuses to release without recorded soak + premortem evidence (F-RT-2 minimal slice)",
+      "detail": "Release-procedure preconditions 4, 10 and 11 had no CI teeth (audit F-PROC-2: only ~2 of 11 gates mechanical). The soak suite is local-only so CI cannot RUN it, but it can refuse to ship without the recorded evidence: the notes must embed the literal soak-suite scorecard block, docs/testing/soak-suite-audit.md's current refresh heading must name the version being tagged, and the ABORT premortem artifact must exist (its GO verdict stays human judgment; only artifact presence is enforced). Exercised offline: exit 0 for v1.5.1 (real shipped evidence, -rc strip verified), exit 1 for v1.6.0 (evidence not yet authored -- the gate correctly blocks this release until the soak runs). A contract test pins the step inside release_preflight so it cannot be silently deleted or detached. Operator decision 2026-07-17: minimal slice in 1.6.0; full gate enforcement is GH issue #252 (v1.7.0)."
+    }
+  ]
+}

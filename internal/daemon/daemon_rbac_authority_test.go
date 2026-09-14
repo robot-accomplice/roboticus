@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // rbacPreResolvedPrincipal is security-critical: it pre-resolves a turn's principal

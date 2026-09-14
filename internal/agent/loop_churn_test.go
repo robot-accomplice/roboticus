@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
@@ -16,16 +16,29 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	// rather than looping forever — the advance never masks a genuinely dead single route.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
 		},
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{
+	// The judge here is an AUTHORITATIVE rejection, which is what this test has always assumed: the
+	// draft is a placeholder, the verdict against it is right, and the loop must terminate without
+	// fabricating content. Stating the route makes that assumption explicit rather than inherited.
+	//
+	// It matters because the opposite setting inverts the outcome, deliberately: a judge that marks
+	// its OWN work does not get to destroy the turn's only candidate answer, so the model's text is
+	// returned instead (TestLoop_ChurnStillDeliversAnAnswerWhenTheJudgeMarksItsOwnWork). That is the
+	// accepted cost of the route rule -- on a self-adjudicating route a placeholder can reach the
+	// user, and the alternative measured worse: 4-5 of 9 soak turns lost a CORRECT answer to canned
+	// text. No predicate separates the two cases (ToolOutputLacksReadableContent returns false for
+	// "[agent message]" and for real answers alike), so the trade is made on the route, which IS
+	// knowable.
+	cfg.JudgeIndependentlyRouted = true
+	deps := LoopDeps{DraftJudge: answersNothing(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -46,8 +59,11 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	if got := loop.DoneReason(); got != "loop terminated: same-route no-progress churn" {
 		t.Fatalf("done reason = %q", got)
 	}
-	if got := obs.summary["termination_cause"]; got != "same_route_no_progress" {
-		t.Fatalf("termination_cause = %v, want same_route_no_progress", got)
+	// primary_diagnosis, not termination_cause: the recorder's summary switch has no default case, so
+	// only keys it handles reach a column. termination_cause was never one of them -- it was recorded
+	// solely by the permissive test double, which is why asserting it proved nothing about production.
+	if got := obs.summary["primary_diagnosis"]; got != "same_route_no_progress_churn" {
+		t.Fatalf("primary_diagnosis = %v, want same_route_no_progress_churn", got)
 	}
 	found := false
 	for _, ev := range obs.events {
@@ -56,7 +72,7 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 			if got := ev.details["reason_code"]; got != "same_route_no_progress" {
 				t.Fatalf("reason_code = %v, want same_route_no_progress", got)
 			}
-			if got := ev.details["route"]; got != "moonshot/kimi-k2-turbo-preview" {
+			if got := ev.details["route"]; got != "deepseek/deepseek-v4-flash" {
 				t.Fatalf("route = %v", got)
 			}
 		}
@@ -113,7 +129,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	recorder := &recordingToolCallRecorder{}
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 2
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -142,8 +158,11 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	if len(recorder.records) != 2 {
 		t.Fatalf("records = %d, want 2", len(recorder.records))
 	}
-	if got := obs.summary["termination_cause"]; got != "exploratory_tool_churn" {
-		t.Fatalf("termination_cause = %v, want exploratory_tool_churn", got)
+	// primary_diagnosis, not termination_cause: the recorder's summary switch has no default case, so
+	// only keys it handles reach a column. termination_cause was never one of them -- it was recorded
+	// solely by the permissive test double, which is why asserting it proved nothing about production.
+	if got := obs.summary["primary_diagnosis"]; got != "exploratory_tool_churn" {
+		t.Fatalf("primary_diagnosis = %v, want exploratory_tool_churn", got)
 	}
 	found := false
 	for _, ev := range obs.events {
@@ -201,7 +220,7 @@ func TestLoop_FocusedInspectionEvidenceDoesNotCountAsExploratoryChurn(t *testing
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -263,7 +282,7 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -321,7 +340,7 @@ func TestLoop_InspectionRootEvidenceCountsAsProgressEvenWithoutFocusedProfile(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -381,7 +400,7 @@ func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -442,7 +461,7 @@ func TestLoop_AdvancesOffChurningRouteToFallback(t *testing.T) {
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
+	deps := LoopDeps{DraftJudge: &scriptedJudge{verdicts: []bool{false, true}}, LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
 	loop := NewLoop(cfg, deps)
 	session := NewSession("sess-1", "agent-1", "TestBot")
 	session.AddUserMessage("what is the capital of France?")

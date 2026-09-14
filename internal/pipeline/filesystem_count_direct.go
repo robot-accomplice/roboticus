@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 var directMarkdownCountInRE = regexp.MustCompile(`(?i)\bcount\s+markdown\s+files\s+recursively\s+in\s+(.+?)\s+and\s+return\s+only\s+the\s+number\b`)
@@ -128,7 +128,7 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	pc.tr.Annotate("markdown_count", count)
 	pc.tr.EndSpan("ok")
 	pc.session.SetInspectionTargetRoots([]string{resolved})
-	pc.session.SetInspectionTargetSummary(fmt.Sprintf("This turn inspected filesystem root: %s. Follow-up filesystem questions should continue from this target unless the user names a different root.", resolved))
+	pc.session.SetInspectionTargetSummary(inspectionShapingInspected(resolved))
 	if pc.dr != nil {
 		pc.dr.RecordEvent("filesystem_count_direct", "ok",
 			"count-only filesystem request resolved by runtime",
@@ -136,20 +136,11 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 			map[string]any{"target": resolved, "count": count},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
 	content := fmt.Sprintf("%d", count)
 	if !req.countOnly {
 		content = fmt.Sprintf("%d markdown files found under %s using recursive runtime filesystem enumeration with pattern **/*.md.", count, resolved)
 	}
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/filesystem",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
 }
 
 func countMarkdownFiles(root string) (int, error) {
@@ -159,12 +150,10 @@ func countMarkdownFiles(root string) (int, error) {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules", "vendor":
+			if agenttools.PruneNonAuthoredDir(d.Name()) {
 				return filepath.SkipDir
-			default:
-				return nil
 			}
+			return nil
 		}
 		lower := strings.ToLower(d.Name())
 		if strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown") {

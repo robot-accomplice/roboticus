@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"path/filepath"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
 	"strings"
 	"testing"
 	"time"
@@ -337,5 +337,90 @@ func TestFormatExercisePreviewRendersChatRoleTokenAsLabel(t *testing.T) {
 	preview := formatExercisePreview("<|assistant|>Hey there!", 80)
 	if preview != "assistant: Hey there!" {
 		t.Fatalf("preview = %q, want role label", preview)
+	}
+}
+
+// #9: the exercise buffer must flush not only by COUNT (16, for db-contention) but
+// also by TIME, so a crash during a slow local run (rows ~30-60s apart) loses ~one
+// row, not a full 15-row batch — without per-row locking on a fast cloud burst.
+func TestShouldFlushExerciseBuf(t *testing.T) {
+	cases := []struct {
+		name  string
+		n     int
+		since time.Duration
+		want  bool
+	}{
+		{"empty never flushes", 0, time.Hour, false},
+		{"count trigger regardless of time", exerciseResultBatchSize, 0, true},
+		{"over count", exerciseResultBatchSize + 5, 0, true},
+		{"time trigger under count", 1, exerciseResultFlushInterval, true},
+		{"fresh partial batch waits", 3, exerciseResultFlushInterval / 2, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldFlushExerciseBuf(tc.n, tc.since); got != tc.want {
+				t.Fatalf("shouldFlushExerciseBuf(%d, %v) = %v, want %v", tc.n, tc.since, got, tc.want)
+			}
+		})
+	}
+}
+
+// churn: multi-pass ReAct turns (calls>1, no retries) are legitimate reasoning and
+// must NOT count as wasted; only guard/verifier/fallback/replay re-calls are churn.
+func TestComputeChurn(t *testing.T) {
+	rows := []churnTurnRow{
+		{turnID: "aaaa1111", modelCalls: 3},                                            // 3 legit passes, 0 wasted
+		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},             // 2 wasted
+		{turnID: "cccc3333", modelCalls: 2, verifierRetries: 1, replaySuppressions: 2}, // 3 wasted
+	}
+	r := computeChurn("sess-1", rows)
+	if r.turns != 3 || r.totalCalls != 9 {
+		t.Fatalf("turns/totalCalls = %d/%d, want 3/9", r.turns, r.totalCalls)
+	}
+	if r.wastedCalls != 5 {
+		t.Fatalf("wastedCalls = %d, want 5 (0+2+3); legit multi-pass must not count", r.wastedCalls)
+	}
+	if r.guardRetries != 1 || r.verifierRt != 1 || r.fallbacks != 1 || r.replaySupp != 2 {
+		t.Fatalf("cause breakdown wrong: %+v", r)
+	}
+	if got := r.churnRatio(); got < 0.55 || got > 0.56 {
+		t.Fatalf("churnRatio = %.4f, want 5/9 ~= 0.5556", got)
+	}
+	// A clean session (all legit passes) is 0% churn.
+	clean := computeChurn("s", []churnTurnRow{{modelCalls: 3}, {modelCalls: 1}})
+	if clean.wastedCalls != 0 || clean.churnRatio() != 0 {
+		t.Fatalf("clean session must be 0%% churn, got wasted=%d ratio=%.2f", clean.wastedCalls, clean.churnRatio())
+	}
+}
+
+// Rendering must be part of the run's recorded identity.
+//
+// Encodes WHY: a run drawing its progress table and 120ms activity line to a
+// terminal is doing work a redirected run is not, and on a loaded host that
+// drawing competes with the inference being timed. Two runs of the same model
+// under different display modes are NOT the same measurement, so they must not
+// share a config fingerprint and be compared as if they were. A co-resident
+// session hit the same class from the other side: an emulator that looked
+// memory-starved was bottlenecked on software rendering into a host window, and
+// going headless took a capture from over 90s to 1.95s on identical load.
+func TestExerciseConfigMap_RecordsRenderingMode(t *testing.T) {
+	cfg := core.DefaultConfig()
+	got := exerciseConfigMap(cfg)
+
+	val, ok := got["exercise_rendering_to_terminal"]
+	if !ok {
+		t.Fatal("the run config records no rendering mode; a drawn run and a piped run " +
+			"would be indistinguishable when their latencies are compared")
+	}
+	if _, isBool := val.(bool); !isBool {
+		t.Fatalf("rendering mode = %T, want bool", val)
+	}
+
+	// It must MOVE the fingerprint, or recording it changes nothing.
+	drawn := map[string]any{"exercise_rendering_to_terminal": true}
+	piped := map[string]any{"exercise_rendering_to_terminal": false}
+	if exerciseConfigFingerprint(drawn) == exerciseConfigFingerprint(piped) {
+		t.Fatal("display mode does not affect the config fingerprint, so an interactive run " +
+			"and a redirected one still compare as identical conditions")
 	}
 }

@@ -2,42 +2,61 @@ package pipeline
 
 import (
 	"encoding/json"
+	"kopos/internal/llm"
 	"sync"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 type TurnDiagnosticSummary struct {
-	TurnID                 string  `json:"turn_id"`
-	SessionID              string  `json:"session_id"`
-	Channel                string  `json:"channel"`
-	Status                 string  `json:"status"`
-	FinalModel             string  `json:"final_model,omitempty"`
-	FinalProvider          string  `json:"final_provider,omitempty"`
-	TotalMs                int64   `json:"total_ms"`
-	InferenceAttempts      int     `json:"inference_attempts"`
-	TotalInferenceMs       int64   `json:"total_inference_ms"`
-	MaxAttemptMs           int64   `json:"max_attempt_ms"`
-	PromptTokensTotal      int     `json:"prompt_tokens_total"`
-	DecodeTokensTotal      int     `json:"decode_tokens_total"`
-	FallbackCount          int     `json:"fallback_count"`
-	ToolCallCount          int     `json:"tool_call_count"`
-	GuardRetryCount        int     `json:"guard_retry_count"`
-	VerifierRetryCount     int     `json:"verifier_retry_count"`
-	ReplaySuppressionCount int     `json:"replay_suppression_count"`
-	RequestMessages        int     `json:"request_messages"`
-	RequestMessagesJSON    string  `json:"request_messages_json,omitempty"`
-	RequestTools           int     `json:"request_tools"`
-	RequestApproxTokens    int     `json:"request_approx_tokens"`
-	ContextPressure        string  `json:"context_pressure,omitempty"`
-	ResourcePressure       string  `json:"resource_pressure,omitempty"`
-	ResourceSnapshotJSON   string  `json:"resource_snapshot_json,omitempty"`
-	PrimaryDiagnosis       string  `json:"primary_diagnosis,omitempty"`
-	DiagnosisConfidence    float64 `json:"diagnosis_confidence,omitempty"`
-	UserNarrative          string  `json:"user_narrative,omitempty"`
-	OperatorNarrative      string  `json:"operator_narrative,omitempty"`
-	RecommendationsJSON    string  `json:"recommendations_json,omitempty"`
+	TurnID                 string `json:"turn_id"`
+	SessionID              string `json:"session_id"`
+	Channel                string `json:"channel"`
+	Status                 string `json:"status"`
+	FinalModel             string `json:"final_model,omitempty"`
+	FinalProvider          string `json:"final_provider,omitempty"`
+	TotalMs                int64  `json:"total_ms"`
+	InferenceAttempts      int    `json:"inference_attempts"`
+	TotalInferenceMs       int64  `json:"total_inference_ms"`
+	MaxAttemptMs           int64  `json:"max_attempt_ms"`
+	PromptTokensTotal      int    `json:"prompt_tokens_total"`
+	DecodeTokensTotal      int    `json:"decode_tokens_total"`
+	FallbackCount          int    `json:"fallback_count"`
+	ToolCallCount          int    `json:"tool_call_count"`
+	GuardRetryCount        int    `json:"guard_retry_count"`
+	VerifierRetryCount     int    `json:"verifier_retry_count"`
+	ReplaySuppressionCount int    `json:"replay_suppression_count"`
+	RequestMessages        int    `json:"request_messages"`
+	RequestMessagesJSON    string `json:"request_messages_json,omitempty"`
+	RequestTools           int    `json:"request_tools"`
+	RequestApproxTokens    int    `json:"request_approx_tokens"`
+	// RequestToolSchemaTokens and RequestAssembledTokens split the request estimate so an overflow
+	// dominated by the tool preamble is distinguishable from one dominated by the conversation.
+	RequestToolSchemaTokens int `json:"request_tool_schema_tokens"`
+	RequestAssembledTokens  int `json:"request_assembled_tokens"`
+	// RequestToolSchemasJSON is the bounded capture of the tool schemas actually offered. The token
+	// figures above are ESTIMATES from EstimateTokens; this is the payload they were estimated from,
+	// so an overflow blamed on the estimator under-counting dense JSON can be settled from bytes.
+	RequestToolSchemasJSON string `json:"request_tool_schemas_json,omitempty"`
+	// ProviderRateLimitJSON is the worst provider rate-limit observation seen across every
+	// provider call this turn made: remaining request/token headroom, any Retry-After, and
+	// whether the provider explicitly signalled throttling. Empty means the provider
+	// published nothing, which is UNKNOWN and must not be read as healthy.
+	//
+	// It exists so a cloud failure can be attributed to throttling rather than guessed at.
+	// Without it every provider failure collapsed into an unfalsifiable "provider
+	// degraded", which deferred the Kimi baselining for several releases on a cause the
+	// evidence later contradicted (KOP-191 (#439)).
+	ProviderRateLimitJSON string  `json:"provider_rate_limit_json,omitempty"`
+	ContextPressure       string  `json:"context_pressure,omitempty"`
+	ResourcePressure      string  `json:"resource_pressure,omitempty"`
+	ResourceSnapshotJSON  string  `json:"resource_snapshot_json,omitempty"`
+	PrimaryDiagnosis      string  `json:"primary_diagnosis,omitempty"`
+	DiagnosisConfidence   float64 `json:"diagnosis_confidence,omitempty"`
+	UserNarrative         string  `json:"user_narrative,omitempty"`
+	OperatorNarrative     string  `json:"operator_narrative,omitempty"`
+	RecommendationsJSON   string  `json:"recommendations_json,omitempty"`
 }
 
 type TurnDiagnosticEvent struct {
@@ -66,7 +85,13 @@ type TurnRecommendation struct {
 }
 
 type TurnDiagnosticsRecorder struct {
-	mu                sync.Mutex
+	mu sync.Mutex
+	// rateLimits is the turn's provider rate-limit collector. It lives on the RECORDER so
+	// the observation is folded in at the single diagnostics-flush chokepoint, which every
+	// turn reaches on every exit path -- including turns that fail before any post-inference
+	// stage runs. Attaching it at a stage instead meant the record existed only for turns
+	// that SUCCEEDED, i.e. never for the failures it was built to explain (KOP-191 (#439)).
+	rateLimits        *llm.RateLimitCollector
 	start             time.Time
 	seq               int
 	flushedEvents     int
@@ -85,21 +110,6 @@ type TurnDiagnosticsRecorder struct {
 	summary         TurnDiagnosticSummary
 	events          []TurnDiagnosticEvent
 	recommendations []TurnRecommendation
-}
-
-type diagnosticAttemptState struct {
-	Provider string
-	Model    string
-	Purpose  string
-	Started  time.Time
-}
-
-type LivenessSnapshot struct {
-	Scope    string
-	Phase    string
-	Message  string
-	Details  map[string]any
-	Severity string
 }
 
 func NewTurnDiagnosticsRecorder(sessionID, turnID, channel string) *TurnDiagnosticsRecorder {
@@ -124,12 +134,14 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	r.seq++
 	id := db.NewID()
 	details = r.annotateLifecycleDetails(eventType, details)
+	atMs := time.Since(r.start).Milliseconds()
 	r.events = append(r.events, TurnDiagnosticEvent{
 		EventID:         id,
 		TurnID:          r.summary.TurnID,
 		Seq:             r.seq,
 		Type:            eventType,
-		AtMs:            time.Since(r.start).Milliseconds(),
+		AtMs:            atMs,
+		DurationMs:      r.elapsedSincePreviousEvent(atMs),
 		Status:          status,
 		OperatorSummary: operatorSummary,
 		UserSummary:     userSummary,
@@ -138,6 +150,32 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	r.applyLifecycleEvent(eventType, status, details, time.Now())
 	r.dirty = true
 	return id
+}
+
+// elapsedSincePreviousEvent gives a MILESTONE event the cost of the work that produced it: the time
+// since the previous event ENDED. Caller must hold r.mu.
+//
+// WHY. RecordEvent left DurationMs at zero, so `SELECT event_type, SUM(duration_ms) ... GROUP BY 1`
+// -- the obvious way to ask where a turn's non-model time went -- returned nothing for every
+// framework stage, and the answer was recoverable only by differencing at_ms across rows. That is a
+// trick the reader has to already know, and not knowing it is why an investigation into framework
+// spend (2026-08-08) first concluded the data was missing when it was merely unsurfaced. Rule 13
+// asks for state you can root-cause FROM, which means the obvious query has to work.
+//
+// Measured from the PREVIOUS EVENT'S END, not its start: a timed event (model_attempt_finished)
+// carries AtMs = attempt start and DurationMs = the model's elapsed, so differencing from its start
+// would bill the model's 106s to whatever stage happened to follow it -- the exact misattribution
+// being fixed elsewhere in this release.
+func (r *TurnDiagnosticsRecorder) elapsedSincePreviousEvent(atMs int64) int64 {
+	prevEndMs := int64(0)
+	if n := len(r.events); n > 0 {
+		prev := r.events[n-1]
+		prevEndMs = prev.AtMs + prev.DurationMs
+	}
+	if atMs <= prevEndMs {
+		return 0
+	}
+	return atMs - prevEndMs
 }
 
 func (r *TurnDiagnosticsRecorder) RecordTimedEvent(eventType, status, operatorSummary, userSummary string, started time.Time, parentEventID string, details map[string]any) string {
@@ -217,6 +255,14 @@ func (r *TurnDiagnosticsRecorder) SetSummaryField(key string, value any) {
 		r.summary.RequestTools = diagnosticToInt(value)
 	case "request_approx_tokens":
 		r.summary.RequestApproxTokens = diagnosticToInt(value)
+	case "request_tool_schema_tokens":
+		r.summary.RequestToolSchemaTokens = diagnosticToInt(value)
+	case "request_assembled_tokens":
+		r.summary.RequestAssembledTokens = diagnosticToInt(value)
+	case "request_tool_schemas_json":
+		r.summary.RequestToolSchemasJSON = diagnosticToString(value)
+	case "provider_rate_limit_json":
+		r.summary.ProviderRateLimitJSON = diagnosticToString(value)
 	}
 	r.dirty = true
 }
@@ -304,6 +350,25 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 	}
 	summary := r.summary
 	summary.TotalMs = time.Since(r.start).Milliseconds()
+	// Rule 14: an attempt still ACTIVE at flush time never finished, so the
+	// "model_attempt_finished" branch never contributed its duration. That is exactly the
+	// attempt that killed the turn -- a call cut off by the local-call timeout, a cancelled
+	// context, a crash mid-inference -- and it is the one whose length explains the failure.
+	//
+	// Without this, such a turn records total_inference_ms=0 beside a total_ms of five minutes,
+	// which reads as "the time went somewhere other than the model" and is the opposite of the
+	// truth. That reading misdirected two triage passes on long_mixed_topic_continuity before a
+	// session-wide comparison established the turn had simply been killed mid-call.
+	//
+	// Folded into the SNAPSHOT rather than r.summary so a later flush of the same turn, or a
+	// finish event arriving afterwards, cannot double-count it.
+	if r.activeAttempt != nil {
+		inflightMs := time.Since(r.activeAttempt.Started).Milliseconds()
+		summary.TotalInferenceMs += inflightMs
+		if inflightMs > summary.MaxAttemptMs {
+			summary.MaxAttemptMs = inflightMs
+		}
+	}
 	if len(r.recommendations) > 0 {
 		if buf, err := json.Marshal(r.recommendations); err == nil {
 			summary.RecommendationsJSON = string(buf)
@@ -325,136 +390,5 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 	return summary, newEvents, true
 }
 
-func (r *TurnDiagnosticsRecorder) LivenessSnapshot(stage string, runningFor time.Duration) LivenessSnapshot {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	snap := LivenessSnapshot{
-		Scope:    "stage",
-		Phase:    "orchestration_wait",
-		Message:  "pipeline stage exceeded the liveness threshold",
-		Severity: "error",
-		Details: map[string]any{
-			"stage":          stage,
-			"running_for_ms": runningFor.Milliseconds(),
-		},
-	}
-
-	if r.activeAttempt != nil {
-		modelCallRunningFor := time.Since(r.activeAttempt.Started)
-		snap.Scope = "model_attempt"
-		snap.Details["running_for_ms"] = modelCallRunningFor.Milliseconds()
-		snap.Details["provider"] = r.activeAttempt.Provider
-		snap.Details["model"] = r.activeAttempt.Model
-		snap.Details["model_call_purpose"] = r.activeAttempt.Purpose
-		snap.Details["model_call_running_for_ms"] = modelCallRunningFor.Milliseconds()
-		if r.completedAttempts == 0 {
-			snap.Phase = "initial_model_call_wait"
-			snap.Message = "waiting on the first model call to return"
-		} else if r.lastRetryKind != "" {
-			snap.Phase = "retry_model_call_wait"
-			snap.Message = "waiting on the current retry model call after an earlier model call completed"
-			snap.Details["retry_kind"] = r.lastRetryKind
-		} else {
-			snap.Phase = "multi_step_model_call_wait"
-			snap.Message = "waiting on a later model call in the same turn"
-		}
-		return snap
-	}
-
-	if r.completedAttempts > 0 {
-		snap.Scope = "post_attempt_recovery"
-		snap.Phase = "verification_or_guard_recovery"
-		snap.Message = "the turn is still running after at least one model response"
-		if r.lastRetryKind != "" {
-			snap.Details["retry_kind"] = r.lastRetryKind
-		}
-		return snap
-	}
-
-	snap.Phase = "pre_attempt_orchestration"
-	snap.Message = "the inference stage is stalled before any model attempt completed"
-	return snap
-}
-
-func (r *TurnDiagnosticsRecorder) annotateLifecycleDetails(eventType string, details map[string]any) map[string]any {
-	if eventType != "model_attempt_started" {
-		return details
-	}
-	if _, ok := details["attempt_purpose"]; ok {
-		return details
-	}
-	if _, ok := details["model_call_purpose"]; ok {
-		return details
-	}
-	out := cloneDiagnosticMap(details)
-	if out == nil {
-		out = make(map[string]any)
-	}
-	out["model_call_purpose"] = r.nextModelCallPurpose()
-	return out
-}
-
-func (r *TurnDiagnosticsRecorder) nextModelCallPurpose() string {
-	switch r.lastRetryKind {
-	case "guard":
-		return "guard_repair"
-	case "verifier":
-		return "verifier_repair"
-	case "provider_fallback":
-		return "provider_fallback"
-	}
-	if r.completedAttempts == 0 {
-		return "initial_answer"
-	}
-	return "multi_step_followup"
-}
-
-func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, details map[string]any, started time.Time) {
-	switch eventType {
-	case "model_attempt_started":
-		r.activeAttempt = &diagnosticAttemptState{
-			Provider: diagnosticMapString(details, "provider"),
-			Model:    diagnosticMapString(details, "model"),
-			Purpose:  diagnosticMapString(details, "model_call_purpose"),
-			Started:  started,
-		}
-	case "model_attempt_finished":
-		// Accumulate retry token spend BEFORE clearing the active attempt: a
-		// repair-purpose attempt (guard/verifier repair or provider fallback) is a
-		// retry-cycle paid call, so its tokens count against the per-turn ceiling.
-		// initial_answer and multi_step_followup attempts are NOT retries and are
-		// excluded. The active attempt carries the purpose captured at start.
-		if r.activeAttempt != nil && modelCallPurposeIsRetry(r.activeAttempt.Purpose) {
-			r.retryTokenSpend += diagnosticToInt(details["tokens_in"]) + diagnosticToInt(details["tokens_out"])
-		}
-		if r.activeAttempt != nil {
-			r.activeAttempt = nil
-		}
-		r.completedAttempts++
-		// Rule-14: aggregate per-inference timing so a latency RCA is answerable
-		// from turn-level recorded state. Every finished attempt (ok or error) that
-		// re-prefills an uncached prompt shows up here as another high-latency,
-		// high-prompt-token slice — the KV-cache-miss fingerprint.
-		attemptMs := int64(diagnosticToInt(details["latency_ms"]))
-		r.summary.TotalInferenceMs += attemptMs
-		if attemptMs > r.summary.MaxAttemptMs {
-			r.summary.MaxAttemptMs = attemptMs
-		}
-		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
-		r.summary.DecodeTokensTotal += diagnosticToInt(details["tokens_out"])
-		if status == diagStatusOK {
-			r.lastRetryKind = ""
-		}
-	case "guard_retry_scheduled":
-		r.lastRetryKind = "guard"
-	case "verifier_retry_scheduled":
-		r.lastRetryKind = "verifier"
-	case "fallback_triggered":
-		r.lastRetryKind = "provider_fallback"
-	case "response_finalized":
-		r.lastRetryKind = ""
-	}
-}
-
 // coercion + map helpers moved to turn_diagnostics_coerce.go (500-line cap).
+// model-call attempt lifecycle moved to turn_diagnostics_lifecycle.go (same cap).

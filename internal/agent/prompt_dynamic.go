@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// hardcoded
+
 // This file holds the per-turn DYNAMIC system-prompt builders — the blocks whose
 // content varies turn to turn (selected-tool count, turn-targeted grounding and
 // steering, runtime metadata incl. local time, focused tool profiles, Obsidian).
@@ -48,6 +50,53 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
 	}
 
+	// Operator identity references for form-filling. NAMES ONLY (never values). Shapes the model to
+	// inject the operator's own PII via browser_type's identity_ref parameter — resolved to the real
+	// value at actuation, never seen by the model — instead of recall_memory-ing the values, which
+	// would ship the operator's PII into the cloud LLM context. This is the load-bearing anti-leak
+	// clause: without the explicit "do not recall_memory" instruction the model's default
+	// introspection habit pulls the PII into context.
+	if len(cfg.IdentityFields) > 0 {
+		sections = append(sections, "## Operator Identity References\n"+
+			"When filling a web form with the operator's OWN personal data, pass the matching reference to browser_type's `identity_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these values and do NOT type them literally; either would expose the operator's PII. The framework resolves the reference to the real value at actuation; you never see it. Available references: "+
+			strings.Join(cfg.IdentityFields, ", ")+
+			". If a required personal field has no matching reference, ask rather than inventing a value.\n")
+	}
+
+	// Operator credential references for authenticated flows. NAMES ONLY (never values). Same anti-leak
+	// mechanism as identity references, but scoped tighter: credentials are login secrets, so the model
+	// is told to use them ONLY on a sign-in form the workflow directs, never as a general form value.
+	//
+	// This instruction is NOT the boundary. It used to be the only thing standing between a hostile
+	// page and the operator's password, which is no boundary at all against an adversary whose entire
+	// capability is steering the model. Each credential is now bound to an origin in the keystore and
+	// browser_type REFUSES to fill it anywhere else (browser_native_actuation.go). The sentence below
+	// exists so the model does not waste turns attempting fills the sink will reject.
+	if len(cfg.CredentialFields) > 0 {
+		sections = append(sections, "## Operator Credential References\n"+
+			"On a sign-in form the operator asked you to authenticate, pass the matching reference to browser_type's `credential_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these and do NOT type them literally; either would expose the operator's login secret. The framework resolves the reference to the real value at actuation; you never see it. Use these ONLY to fill authentication fields (username/password) on a login the operator directed, never for any other field. Available references: "+
+			strings.Join(cfg.CredentialFields, ", ")+
+			".\n")
+	}
+
+	// Web Actuation. Shapes reliable browser navigation: read-first, act on real element refs, and
+	// never fabricate a selector or URL. Gated on the browser read tool being on the turn surface.
+	if promptHasTool(cfg.ToolNames, "browser_read_page") {
+		web := "## Web Actuation\n" +
+			"To click or type on a web page, FIRST call browser_read_page to get the current element refs, THEN act on a ref (e.g. browser_click {\"ref\":\"e12\"}). Do not author a CSS selector for an element you have not just read, and never use :contains() or :has-text() (they are not valid CSS and always fail). " +
+			"Navigate only to a URL you actually observed: a real link from a browser_read_page listing (act on its ref) or a URL the operator gave you. Do NOT construct, guess, or complete a URL from a pattern (e.g. inventing /listings/detail/<id>); if you cannot see a link to the destination, read the current page and follow the ref that leads there. " +
+			"Refs come only from the most recent browser_read_page on the current page and are invalidated by any navigation or click, so read the page again after you act. If an action fails, read the page again for fresh refs and retry; only if the element is still not listed may you fall back to a valid CSS selector; if neither works, report what you observed rather than inventing a selector or URL.\n"
+		if promptHasMCPBrowserTool(cfg.ToolNames) {
+			// Native-primary / MCP-fallback steering, added only when an MCP browser provider (e.g. the
+			// Playwright MCP) is ALSO on the surface and would otherwise shadow the native tools. The
+			// native tools are the governed path (identity/credential injection, secret redaction, one
+			// managed logged-in session, superseded-read purge); the MCP browser tools bypass all of that
+			// and, used as the default, flood the context with per-action snapshots.
+			web += "The native browser_* tools are your PRIMARY web-actuation path: they drive your one managed, already-logged-in browser session and are governed (they inject the operator's personal data and credentials at actuation without ever exposing the values, and redact secrets from page output). Treat the mcp__playwright__* browser tools as a FALLBACK: use them ONLY when a native browser tool genuinely cannot accomplish a step. Do not open a Playwright browser for work the native tools can do; it is a SEPARATE session that is not logged in and does not carry your identity/credential injection.\n"
+		}
+		sections = append(sections, web)
+	}
+
 	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely
 	// matches the turn, its body is injected here as model-facing guidance so the
 	// model produces the answer (e.g. actually fetches), informed by the skill —
@@ -70,6 +119,9 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	}
 	if strings.TrimSpace(cfg.FailedSources) != "" {
 		sections = append(sections, "## Previously Failed Sources\n"+cfg.FailedSources+"\n")
+	}
+	if strings.TrimSpace(cfg.PriorToolWork) != "" {
+		sections = append(sections, "## Work Already Done In This Session\n"+cfg.PriorToolWork+"\n")
 	}
 	if strings.TrimSpace(cfg.DestinationTarget) != "" {
 		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")
@@ -174,7 +226,7 @@ func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
 	return sb.String()
 }
 
-func buildSourceBackedCodeBlock(cfg PromptConfig) string {
+func buildSourceBackedCodeBlock(_ PromptConfig) string {
 	var sb strings.Builder
 	sb.WriteString("## Source-Backed Code Contract\n")
 	sb.WriteString("- This turn is about inspecting and modifying the current codebase, not inventing a detached greenfield design.\n")

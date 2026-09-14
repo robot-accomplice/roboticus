@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // chatDownloadStallTimeout bounds INACTIVITY, not total duration: a download is abandoned

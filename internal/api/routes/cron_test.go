@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 type stubCronRunner struct {

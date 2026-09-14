@@ -3,6 +3,8 @@ package channel
 import (
 	"container/heap"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,7 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // DeliveryStatus tracks the state of a queued message.
@@ -135,8 +137,8 @@ func (h *deliveryHeap) Pop() any {
 }
 
 // DeliveryQueue is a persistent outbound message queue with retry and dead-letter support.
-// Uses a heap for O(log n) next-ready scan (fixes roboticus O(n) VecDeque scan).
-// Backed by SQLite for crash recovery (fixes roboticus in-memory-only queue).
+// Uses a heap for O(log n) next-ready scan (fixes kopos O(n) VecDeque scan).
+// Backed by SQLite for crash recovery (fixes kopos in-memory-only queue).
 type DeliveryQueue struct {
 	mu          sync.Mutex
 	pending     deliveryHeap
@@ -165,13 +167,23 @@ func (dq *DeliveryQueue) EnqueueWithOptions(channel, recipientID, content, idemp
 	dq.mu.Lock()
 	defer dq.mu.Unlock()
 
-	// Idempotency dedup: skip if key already exists in pending queue.
+	// Idempotency dedup. The in-memory scan covers only what is STILL QUEUED, which is the smaller
+	// half of the problem: a message already delivered has left the heap, and a restart rebuilds the
+	// heap from pending rows only. So a key that dedupes against memory alone silently stops working
+	// at exactly the two moments duplicates actually happen -- after a successful send, and across a
+	// crash. The durable check is the one that matters; the memory scan stays because it is free and
+	// answers without touching a contended database. (KOP-110 (#344))
 	if idempotencyKey != "" {
 		for _, existing := range dq.pending {
 			if existing.IdempotencyKey == idempotencyKey {
-				log.Debug().Str("key", idempotencyKey).Msg("delivery enqueue skipped: duplicate idempotency key")
+				log.Debug().Str("key", idempotencyKey).Msg("delivery enqueue skipped: duplicate idempotency key (queued)")
 				return existing.ID
 			}
+		}
+		if id, found := dq.findDeliveredOrQueuedByKey(idempotencyKey); found {
+			log.Info().Str("key", idempotencyKey).Str("existing_id", id).
+				Msg("delivery enqueue skipped: this message was already enqueued or delivered under the same idempotency key")
+			return id
 		}
 	}
 
@@ -190,6 +202,32 @@ func (dq *DeliveryQueue) EnqueueWithOptions(channel, recipientID, content, idemp
 	heap.Push(&dq.pending, item)
 	dq.persistItem(item)
 	return item.ID
+}
+
+// findDeliveredOrQueuedByKey looks the key up in the DURABLE queue table, across every status.
+//
+// Deliberately not restricted to status='delivered': a row sitting in_flight or dead_letter under
+// this key is also a message the operator has already had (or has already been told about), and
+// re-enqueuing it would be the duplicate this exists to prevent. The caller holds dq.mu; this only
+// reads, so it cannot deadlock against the writers.
+func (dq *DeliveryQueue) findDeliveredOrQueuedByKey(idempotencyKey string) (string, bool) {
+	if dq.store == nil {
+		return "", false
+	}
+	var id string
+	err := dq.store.QueryRowContext(context.Background(),
+		`SELECT id FROM delivery_queue WHERE idempotency_key = ? LIMIT 1`, idempotencyKey).Scan(&id)
+	if err != nil {
+		// A lookup failure must not silently become "not a duplicate" -- but it must not block a
+		// legitimate send either. Enqueue and say so, so a duplicate that slips through here is
+		// explicable from the log rather than mysterious.
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Warn().Err(err).Str("key", idempotencyKey).
+				Msg("delivery: idempotency lookup failed; enqueueing anyway, so a duplicate is possible for this message")
+		}
+		return "", false
+	}
+	return id, true
 }
 
 // DrainReady returns all items whose NextRetryAt has passed.
@@ -467,6 +505,10 @@ func (dw *DeliveryWorker) drain(ctx context.Context) {
 			Content:     item.Content,
 			RecipientID: item.RecipientID,
 			Platform:    item.Channel,
+			// The queue's own key, handed to the adapter so the last mile can dedupe the
+			// at-least-once resend this worker documents two functions up. Without it the key
+			// protects the enqueue and nothing else.
+			IdempotencyKey: item.IdempotencyKey,
 		}
 
 		if err := adapter.Send(ctx, msg); err != nil {

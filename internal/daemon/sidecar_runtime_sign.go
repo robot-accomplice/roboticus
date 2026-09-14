@@ -5,7 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // ensureBundledRuntimeSigned self-heals the bundled llama.cpp runtime on macOS

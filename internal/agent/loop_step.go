@@ -5,13 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // finalizeOnDeadline terminates the loop on the wall-clock deadline and returns
@@ -22,7 +24,7 @@ import (
 func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDuration time.Duration) (string, error) {
 	l.terminate("wall-clock deadline exceeded")
 	log.Warn().Str("session", session.ID).Dur("limit", loopDuration).Msg("ReAct loop hit wall-clock deadline")
-	content := l.finalizeContent(session)
+	content := l.finalizeContent(ctx, session)
 	l.recordTerminalSelection(ctx, session, content, "deadline.finalizeContent")
 	if strings.TrimSpace(content) == "" {
 		return "", core.NewError(core.ErrLLM, "empty response")
@@ -58,7 +60,7 @@ func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, erro
 		// Hard max turn enforcement: return partial content + error.
 		if errors.Is(err, ErrMaxTurns) {
 			l.terminate("max turns exceeded")
-			content := l.finalizeContent(session)
+			content := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, content, "think_max_turns.finalizeContent")
 			return content, err, true
 		}
@@ -110,7 +112,30 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 		l.transition(ActionThink)
 		return
 	}
-	l.transition(ActionReflect)
+	// SHAPING (not a guard), generalizing the request_tools hydration precedent above: after a REAL
+	// tool observation, return to THINK with tools LIVE so the model can CHAIN the next tool call
+	// (navigate -> read -> fill -> submit) rather than reflect (which disables tools) and be forced
+	// into promissory narration that a brittle phrase-matcher then had to catch to continue. Reflect
+	// is now the FINALIZER, entered from think only when the model stops calling tools (loop_think.go),
+	// so its grounded synthesis + open-issue checks still fire exactly once, on the finalization turn.
+	// Bounded by MaxTurns + wall-clock deadline + detectLoop.
+	// Web-read grounding is now SHAPED here, not policed by a post-hoc guard (the literal-marker
+	// grounding check was culled after it destroyed correct concise answers). When the latest real
+	// observation is a web read, bind the answer to the fetched content and to honest "the page
+	// didn't say" replies, so the model stays grounded without an output-matching guard.
+	remainder := "You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned."
+	if lastToolObservationIsWebRead(session) {
+		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content; cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
+	}
+	artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
+	session.SetContinuationArtifact(&artifact)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("post_tool_continuation", "info",
+			"returned to think (tools live) after a tool observation",
+			"After a real tool result the framework returned to the think phase with tools live so the model can chain the next tool call, rather than reflecting (tools disabled) after every single tool.",
+			map[string]any{"source": "post_tool_think_continuation"})
+	}
+	l.transition(ActionThink)
 }
 
 // onlyRequestToolsHydratedThisCycle reports whether the most recent contiguous run of
@@ -124,14 +149,38 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 // hydration predicate keys off it in tool-result messages.
 const requestToolsName = "request_tools"
 
+// lastToolObservationIsWebRead reports whether the most recent tool observation in the session
+// was a web-read class tool (browser_navigate/read_page, http_fetch, etc.). Used to select the
+// web-read grounding continuation instruction — shaping the model toward the fetched content
+// rather than policing its output after the fact.
+func lastToolObservationIsWebRead(session *Session) bool {
+	msgs := session.Messages()
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
+			continue
+		}
+		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			return false
+		}
+		// Only shape toward "the page content you fetched" when the read actually SUCCEEDED with
+		// readable content — a failed or transport-only read has nothing to ground in, and telling
+		// the model to "cite the specific text you read" there would nudge fabrication. Mirrors the
+		// precision of the removed latestSuccessfulWebReadToolMessage filter.
+		return !toolMessageFailed(msg) &&
+			!agenttools.WebReadOutputHasOnlyTransportStatus(msg.Content) &&
+			strings.TrimSpace(msg.Content) != ""
+	}
+	return false
+}
+
 func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 	msgs := session.Messages()
 	sawHydration := false
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != "tool" {
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
 			break
 		}
-		if msgs[i].Name != requestToolsName {
+		if msg.Name != requestToolsName {
 			return false
 		}
 		sawHydration = true

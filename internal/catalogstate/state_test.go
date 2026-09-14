@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestReadSkillsCatalogReportsPluginCatalogFetchFailureSeparatelyFromFallback(t *testing.T) {

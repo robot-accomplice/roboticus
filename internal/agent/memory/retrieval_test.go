@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 func TestRetrieve_NilStore(t *testing.T) {

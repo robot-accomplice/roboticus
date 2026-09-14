@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial(t *testing.T) {
@@ -20,7 +20,7 @@ func TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial(t *t
 	})
 
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation.",
+		Content: "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation.",
 		AgentID: "test-agent",
 	})
 	// DE-FANGED (capability-denial termination pilot): the capability-denial guard
@@ -58,7 +58,7 @@ func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T)
 	})
 
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
+		Content: "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
 		AgentID: "test-agent",
 	})
 	// F25 + capability-denial de-fang: the turn is NO LONGER withheld behind a canned

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestRecentConversation_IncludesHistoryNotJustLastUser is the foundation for

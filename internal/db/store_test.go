@@ -8,7 +8,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func testStore(t *testing.T) *Store {

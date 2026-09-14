@@ -2,16 +2,17 @@ package admin
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/mechanic"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/mechanic"
+	"kopos/testutil"
 )
 
 // TestReportMechanicDomains_ReportsStaleSkillReadOnly pins that `check`'s shared
@@ -61,14 +62,19 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	viper.Set("color", "never")
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
+	// NAME the instance. An empty Config leaves Database.Path unset, core.InstanceDir
+	// then falls back to the operator's live ~/.kopos, and this test confirms
+	// every prompt, so the disk domain reclaimed real production model weights.
+	// The store below is already isolated; the INSTANCE has to be isolated too.
 	cfg := &core.Config{}
+	cfg.Database.Path = filepath.Join(t.TempDir(), "state.db")
 	cfg.Learning.StaleProceduralDays = 30
 
 	// Declined: nothing changes.
 	declined := staleSkillStoreAdmin(t)
 	getOut := captureStdout(t)
 	if err := repairMechanicDomains(context.Background(), mechanic.Deps{Store: declined, Config: cfg},
-		func(string, string) bool { return false }); err != nil {
+		func(string, int, int) mechanicDecision { return decideNo }); err != nil {
 		_ = getOut()
 		t.Fatalf("repairMechanicDomains (declined): %v", err)
 	}
@@ -81,7 +87,7 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	confirmed := staleSkillStoreAdmin(t)
 	getOut = captureStdout(t)
 	if err := repairMechanicDomains(context.Background(), mechanic.Deps{Store: confirmed, Config: cfg},
-		func(string, string) bool { return true }); err != nil {
+		func(string, int, int) mechanicDecision { return decideYes }); err != nil {
 		_ = getOut()
 		t.Fatalf("repairMechanicDomains (confirmed): %v", err)
 	}

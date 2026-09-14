@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/plugin"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/plugin"
+	"kopos/testutil"
 )
 
 func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {
@@ -46,7 +46,7 @@ func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {
 
 func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 	cfg := core.DefaultConfig()
 	cfg.Plugins.Dir = filepath.Join(tmp, "plugins")
 	sourceDir := filepath.Join(tmp, "source-plugin")
@@ -197,7 +197,7 @@ func TestWebSocketControl_ProvisionEmbedderUnavailable(t *testing.T) {
 
 func TestWebSocketControl_SkillInstallUsesCentralService(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 	cfg := core.DefaultConfig()
 	cfg.Skills.Directory = filepath.Join(tmp, "skills")
 	store := testutil.TempStore(t)

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/version"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/version"
 )
 
 // CommandFunc handles a bot command. Args is everything after the command name.
@@ -41,7 +41,7 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 		llmSvc:    llmSvc,
 		startTime: time.Now(),
 	}
-	// Commands matching Rust bot_commands.rs + Go-only additions.
+	// Commands matching the Rust implementation + Go-only additions.
 	h.Register("help", h.cmdHelp)
 	h.Register("status", h.cmdStatus)
 	h.Register("model", h.cmdModel)     // Rust parity
@@ -297,7 +297,7 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 	// configured identity (F10), or on a local-first box where a configured cloud
 	// primary is unreachable and turns run on the bundled local route — reporting
 	// only one misrepresents the other (status once showed deepseek while the
-	// live route was bundled-chat/bundled-local).
+	// live route was bundled-llama.cpp/<gguf>).
 	if h.llmSvc != nil {
 		modelLine := fmt.Sprintf("%s (configured)", h.llmSvc.Primary())
 		if execProvider, execModel := latestExecutedModel(ctx, h.store); execModel != "" {

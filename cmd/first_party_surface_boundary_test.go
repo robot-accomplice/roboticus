@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestFirstPartyCLIAndTUIDoNotUseRoboticusAPILoopback(t *testing.T) {
+func TestFirstPartyCLIAndTUIDoNotUseKoposAPILoopback(t *testing.T) {
 	roots := []string{"cmd", "internal/tui"}
 	for _, root := range roots {
 		err := filepath.WalkDir("../"+root, func(path string, entry os.DirEntry, err error) error {
@@ -28,9 +28,9 @@ func TestFirstPartyCLIAndTUIDoNotUseRoboticusAPILoopback(t *testing.T) {
 				return readErr
 			}
 			content := string(raw)
-			for _, banned := range roboticusAPILoopbackMarkers() {
+			for _, banned := range koposAPILoopbackMarkers() {
 				if strings.Contains(content, banned) {
-					t.Fatalf("first-party CLI/TUI code retained Roboticus API loopback marker %q in %s", banned, path)
+					t.Fatalf("first-party CLI/TUI code retained Kopos API loopback marker %q in %s", banned, path)
 				}
 			}
 			for _, banned := range []string{"APIGet(", "APIPost(", "APIPut(", "APIDelete(", "APIPatch(", "APIPostSlow("} {
@@ -77,7 +77,7 @@ func TestTUIUsesDirectLocalSeamNotBrowserTransport(t *testing.T) {
 	}
 }
 
-func roboticusAPILoopbackMarkers() []string {
+func koposAPILoopbackMarkers() []string {
 	return []string{
 		`"/api/agent`,
 		`'/api/agent`,

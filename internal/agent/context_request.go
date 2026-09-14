@@ -8,12 +8,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/memory"
+	"kopos/internal/llm"
 )
 
 // buildState threads the evolving request assembly across the phases of
-// buildRequestFromMessages. It is internal accounting only — the field set
+// buildRequestFromMessages. It is internal accounting only: the field set
 // mirrors the local variables the monolithic builder previously carried.
 type buildState struct {
 	result          []llm.Message
@@ -23,10 +23,75 @@ type buildState struct {
 	sysTokCount     int
 	memTokCount     int
 	toolTokCount    int
+	overlayTokCount int
 	digestConsumed  bool // a runtime compaction digest replaced the older history
 }
 
+// browserReadSupersededStub replaces the content of a browser page snapshot (native browser_read_page
+// or an MCP browser tool result) that a newer read has superseded. It keeps the message (and its
+// tool-call pairing) intact while dropping the stale page dump.
+const browserReadSupersededStub = "[previous browser page snapshot, superseded by a later one; its element refs are stale. Re-read the current page if you need fresh content or refs.]"
+
+// mcpBrowserSnapshotFloor is the content length above which an MCP browser tool result is treated as a
+// full page snapshot (dead weight once superseded) rather than a small action acknowledgement. The
+// native browser_read_page is always a snapshot regardless of size; MCP browser tools (e.g. the
+// Playwright fallback, which returns an accessibility snapshot after every action) are size-gated so a
+// short "clicked"/"closed" ack is not collapsed.
+const mcpBrowserSnapshotFloor = 1500
+
+// isBrowserPageSnapshot reports whether a tool result is a browser page dump that a later read
+// supersedes: the native browser_read_page, or a large MCP browser tool result (the Playwright
+// fallback path returns a full snapshot per action). Keeping only the latest such result is the
+// dominant context-growth control for multi-step web navigation on EITHER path: the native path was
+// covered before, but an agent that fell back to the MCP browser tools accumulated snapshots
+// uncollapsed and overflowed the context window.
+func isBrowserPageSnapshot(m llm.Message) bool {
+	if m.Role != "tool" {
+		return false
+	}
+	if m.Name == "browser_read_page" {
+		return true
+	}
+	return strings.HasPrefix(m.Name, "mcp__") &&
+		strings.Contains(strings.ToLower(m.Name), "browser") &&
+		len(m.Content) >= mcpBrowserSnapshotFloor
+}
+
+// dropSupersededBrowserReads returns a request-only copy of messages where every browser page snapshot
+// (native browser_read_page OR a large MCP browser result, e.g. the Playwright fallback) EXCEPT the
+// most recent is collapsed to browserReadSupersededStub. Only the latest read reflects the current
+// page; earlier ones are dead weight (their refs/snapshot are invalidated by any later action). The
+// assistant's tool calls between reads still record what was done. Does not mutate the session
+// history: it copies before editing.
+func dropSupersededBrowserReads(messages []llm.Message) []llm.Message {
+	last := -1
+	for i := range messages {
+		if isBrowserPageSnapshot(messages[i]) {
+			last = i
+		}
+	}
+	if last < 1 {
+		return messages
+	}
+	out := make([]llm.Message, len(messages))
+	copy(out, messages)
+	for i := 0; i < last; i++ {
+		if isBrowserPageSnapshot(out[i]) && out[i].Content != browserReadSupersededStub {
+			out[i].Content = browserReadSupersededStub
+			out[i].ContentParts = nil
+			out[i].Metadata = nil
+		}
+	}
+	return out
+}
+
 func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message, trailingSystemOverlay []string) *llm.Request {
+	// Purge superseded page reads: once a later browser_read_page exists, an earlier read's element
+	// refs are stale and its (large) page content is dead weight, so collapse it to a stub. The
+	// action trail (browser_click/type tool calls) already records what was done. This is the
+	// dominant context-growth source for multi-step web navigation. Request-only; does not mutate
+	// the session history.
+	messages = dropSupersededBrowserReads(messages)
 	st := cb.injectPreamble(session, trailingSystemOverlay)
 
 	// Runtime compaction digest consumption (intelligent-parallel-compaction-engine):
@@ -55,16 +120,34 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 // memory index, ambient notes, tool defs, tool catalog) and resolves the
 // trailing overlay, returning the seeded build state with budget accounting.
 func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay []string) *buildState {
+	// The input budget, whole. Tool schemas are NOT pre-deducted here: they are charged once, from
+	// st.toolTokCount, which is measured after hydration AND after eviction and therefore describes
+	// what actually ships. Pre-deducting as well charged them twice - see toolSchemaTokens.
 	st := &buildState{budget: cb.config.effectiveBudget()}
 
 	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
 	// ceiling so deep history is trimmed (uncached prefill dominates local latency). Only
 	// bites when the resolved budget is above the ceiling (high-tier turns with long
-	// history); the system prompt (soul cap below) and memory are protected — history,
+	// history); the system prompt (soul cap below) and memory are protected, history,
 	// selected last, absorbs the cut. Off on cloud routes and when nothing exceeds it.
 	if session != nil && session.SlowLocalRoute() && cb.config.BudgetConfig != nil {
 		if ceiling := cb.config.BudgetConfig.EffectiveSlowRouteBudget(); ceiling > 0 && ceiling < st.budget {
 			st.budget = ceiling
+		}
+	}
+
+	// The turn's own declared ceiling, stamped by the pipeline from its preset
+	// (Config.BudgetTierIsCeiling). It sits with the slow-route ceiling because it is the same kind
+	// of fact (a per-turn limit on a budget that otherwise follows the model) and separating the
+	// two would give "how big may this turn be" two owners again.
+	//
+	// A tier could not say this. The budget tracks the serving model's window precisely so a large
+	// model is not starved by a fixed tier, so a turn that must stay small had no way to say so:
+	// cron declared L0 and was handed the whole window anyway. This is the smaller-wins direction
+	// only; it can never raise a budget.
+	if session != nil {
+		if cap := session.ContextBudgetCap(); cap > 0 && cap < st.budget {
+			st.budget = cap
 		}
 	}
 
@@ -83,6 +166,13 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 				if needed > l3Max {
 					needed = l3Max
 				}
+				// ...and never above what the serving model can actually hold. L3 is a policy
+				// tier, not a capacity: clamping only to it lets a big soul raise the budget to
+				// 32000 on a 16384-token host, which does not buy history: it buys a rejected
+				// request. windowBudget is the single owner of the physical ceiling.
+				if window := cb.config.windowBudget(); window > 0 && needed > window {
+					needed = window
+				}
 				if needed > st.budget {
 					st.budget = needed
 				}
@@ -93,21 +183,21 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	}
 
 	// Inject memory (capped at 25% of budget, matching Rust: l0 / 4).
-	// Memory is always present — buildAgentContext guarantees at least an
+	// Memory is always present: buildAgentContext guarantees at least an
 	// orientation block even when retrieval returns empty.
 	//
 	// v1.0.6 SYS-01-003 remediation: over-budget memory is now compacted
 	// through memory.CompactText (Rust-parity port of compact_text in
-	// roboticus-agent/src/compaction.rs), which drops lowest-priority
+	// the Rust implementation), which drops lowest-priority
 	// bullets first and preserves section headers. Pre-v1.0.6 this path
-	// did `cb.memory[:maxChars] + "...[truncated]"` — a char-count cut
+	// did `cb.memory[:maxChars] + "...[truncated]"`, a char-count cut
 	// that silently discarded whatever happened to sit at the tail and
 	// could split multi-byte characters mid-rune.
 	//
 	// If CompactText returns an empty string for a non-empty input (the
 	// budget was too small for even one bullet + header), we skip
 	// injection entirely rather than emit an empty memory message. An
-	// empty system message is worse than no message — it tells the
+	// empty system message is worse than no message: it tells the
 	// model "memory is intentionally blank."
 	memCap := residentMemoryCap(st.budget)
 	if cb.memory != "" {
@@ -131,10 +221,8 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 
 	// Inject ambient system notes queued by pipeline stages
 	// (hippocampus summary, checkpoint restore, diagnostics). Each note
-	// goes in as its own system message — matches Rust's
-	// context_builder.rs:356-369 which emits the hippocampus summary
-	// as a separate UnifiedMessage rather than concatenating it to the
-	// main system prompt. Empty notes were rejected at AppendSystemNote
+	// goes in as its own system message rather than being concatenated onto the
+	// main system prompt, so a note can be attributed and dropped independently. Empty notes were rejected at AppendSystemNote
 	// time, so every surviving entry reaches the model.
 	for _, note := range cb.systemNotes {
 		st.memTokCount += cb.estimateTokens(note)
@@ -152,9 +240,39 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// every selected tool's FULL JSON schema into the system block, so the real cost
 	// is ~1-1.5K tokens per hydrated tool (not the ~100-200 an earlier comment
 	// assumed), and a hydration-heavy turn's tool preamble can dominate the budget.
+	//
+	// THIS IS THE ONLY PLACE TOOL COST IS CHARGED, and the lesson behind it outlives the mechanism
+	// that used to enforce it: the budget once counted MESSAGES only, while tool schemas ride on the
+	// request's separate Tools field and are serialized into the prompt by the provider, so they
+	// were invisible to the budget by construction. A MEMORY_RECALL turn against a 16,384-token
+	// sidecar budgeted 12,288 for messages, added the schema JSON on top, and the provider rejected
+	// the assembled 16,700-token request outright - no amount of trimming HISTORY could have
+	// prevented it, because history was never the part that overflowed. Everything that reaches the
+	// model must be counted by whatever decides how much fits, or the decision is about a different
+	// request than the one that is sent.
+	//
+	// A second mechanism (budgetAfterToolSchemas) used to pre-deduct the same cost from the budget.
+	// It is gone: two charges for one component is how remaining went negative. See
+	// TestToolSchemaCost_IsChargedExactlyOnce.
 	for _, td := range cb.toolDefs {
 		st.toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
 	}
+
+	// Account the remaining non-history components BEFORE bounding tools, because the tool
+	// backstop's reserve is what protects the conversation and it cannot protect what it cannot
+	// see. Both used to be accounted AFTER boundToolPreamble: the grounding tail was added to
+	// sysTokCount further down, and the overlay was resolved after that. The tool budget
+	// therefore reserved budget/toolPreambleReserveDivisor for "the catalog plus a minimum
+	// conversation/overlay floor" while blind to two components that then spent it. Recorded
+	// consequence (turn 3c28a7a0, 2026-08-10): 10,704 tokens of preamble against a 12,288
+	// budget left 1,584 for a turn needing 7,990.
+	//
+	// The grounding tail is COUNTED here and still INJECTED last (see the note at its injection
+	// site); moving the accounting does not move the message, so the KV-prefix property holds.
+	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
+		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
+	}
+	st.overlayTokCount = cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
 
 	// Backstop: cap the hydrated tool-schema preamble against the budget so the
 	// assembled prompt can never overflow the model's real n_ctx. Floor inviolable;
@@ -178,19 +296,19 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	}
 
 	// Per-turn dynamic grounding tail: token-accounted HERE (so the budget is unchanged) but
-	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest — NOT in
+	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest, NOT in
 	// this leading preamble. Its per-inference change (the local-time tick) must land after the
 	// cacheable, growing history, or it caps the llama.cpp KV prefix at the static preamble and
 	// forces the ENTIRE history to re-prefill on every ReAct inference (~200 tok/s on the local
 	// host = the dominant local latency). Moving it past the history lets [static prefix +
 	// history] reuse the KV cache; only the trailing grounding + current user re-prefill.
 	// (Recorded-state RCA: cache_n reuse stopped exactly at the static prefix with grounding here.)
-	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
-		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
-	}
+	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount
 
-	overlayTokCount := cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
-	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - overlayTokCount
+	// Publish the budget this assembly actually used, now that every adjustment to it has been
+	// made. The turn's context_budget_resolved event reads it here rather than recomputing the
+	// nominal value, so recorded state shows the number that governed the request.
+	cb.operativeBudget.Store(int64(st.budget))
 
 	// Rule-14 prompt-cache fingerprint: at debug level, emit a (kind, chars, hash) line per
 	// system message so a "why did the KV prefix not cache" RCA can diff two consecutive
@@ -227,7 +345,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 // token count exceeds half the resolved budget is compacted through
 // memory.CompactText (preserves bullets and section headers) so an extreme brief
 // cannot crowd out the entire conversation. Empty / whitespace-only entries are
-// dropped silently — upstream callers occasionally pass an empty instruction
+// dropped silently: upstream callers occasionally pass an empty instruction
 // string when the artifact has no finalization text.
 func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSystemOverlay []string, st *buildState) int {
 	overlayInputs := make([]string, 0, len(trailingSystemOverlay)+1)
@@ -238,14 +356,24 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 
 	st.resolvedOverlay = make([]string, 0, len(overlayInputs))
 	overlayTokCount := 0
-	overlayCap := st.budget / 2
+	// TOTAL allowance, not per-note. The cap was budget/2 applied to each note independently -
+	// twice the whole reserve the tool budget sets aside for catalog plus conversation, and
+	// unbounded across notes, so two briefs could claim the entire budget between them. The
+	// allowance is now what remains once the system prompt, memory and the conversation floor
+	// have been honoured, which is the most an overlay can take without starving the turn of
+	// its own evidence.
+	overlayCap := st.budget - st.sysTokCount - st.memTokCount - conversationFloor(st.budget)
 	for _, note := range overlayInputs {
 		if strings.TrimSpace(note) == "" {
 			continue
 		}
+		remainingCap := overlayCap - overlayTokCount
+		if remainingCap < 0 {
+			remainingCap = 0
+		}
 		noteTokens := cb.estimateTokens(note)
-		if overlayCap > 0 && noteTokens > overlayCap {
-			compacted := memory.CompactText(note, overlayCap)
+		if noteTokens > remainingCap {
+			compacted := memory.CompactText(note, remainingCap)
 			if compacted == "" {
 				log.Warn().
 					Int("note_tokens", noteTokens).

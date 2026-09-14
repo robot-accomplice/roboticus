@@ -4,10 +4,10 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/session"
 	"strings"
 	"testing"
 )
@@ -210,7 +210,7 @@ func TestPrunerAdapter_CurrentTurnExecutionContextPinsRegisteredWebTool(t *testi
 
 	sess := session.New("s1", "agent1", "Bot")
 	sess.AddUserMessage("give me the whole dataset")
-	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Springfield weather and Geneva to Dubai flight disruption data using live web evidence")
 
 	pruner := &prunerAdapter{
 		tools: reg,

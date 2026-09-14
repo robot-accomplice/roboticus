@@ -20,10 +20,10 @@ package pipeline
 import (
 	"context"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // InjectionChecker scores input text for prompt injection risk.
@@ -115,7 +115,7 @@ type StreamPreparer interface {
 }
 
 // ToolPruner selects the query-relevant tool set for a turn before
-// inference. Rust-parity seam: `core/tool_prune.rs::prune_tool_definitions`
+// inference
 // owns this in the Rust pipeline; Go runs it as a dedicated pipeline
 // stage (stageToolPruning) between memory retrieval and prepare-inference.
 //

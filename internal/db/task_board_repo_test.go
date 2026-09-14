@@ -149,16 +149,43 @@ func TestRecordWorkOutputTask_TerminalStatus(t *testing.T) {
 	repo := NewTaskBoardRepository(s)
 	ctx := context.Background()
 
-	doneID, err := repo.RecordWorkOutputTask(ctx, "sess-9", "wrote report", "✓ delivered via write_file: report.md", "done", 12)
+	doneSummary := `{"understood":"write a report","done":"wrote report.md","product":"report.md","location":"report.md"}`
+	doneID, err := repo.RecordWorkOutputTask(ctx, "sess-9", "wrote report", "✓ delivered via write_file: report.md", "done", "Duncan", doneSummary, 12)
 	if err != nil {
 		t.Fatal(err)
 	}
-	failID, err := repo.RecordWorkOutputTask(ctx, "sess-9", "could not write", "nothing confirmed written", "failed", 3)
+	failID, err := repo.RecordWorkOutputTask(ctx, "sess-9", "could not write", "nothing confirmed written", "failed", "Duncan", "", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if doneID == failID {
 		t.Fatal("each capture is a distinct terminal task")
+	}
+
+	// agent + summary round-trip through the board snapshot (the card fields).
+	snap, err := repo.BoardSnapshot(ctx, BoardFilters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *BoardTask
+	for li := range snap.Lanes {
+		for ci := range snap.Lanes[li].Columns {
+			for ti := range snap.Lanes[li].Columns[ci].Tasks {
+				tk := &snap.Lanes[li].Columns[ci].Tasks[ti]
+				if tk.ID == doneID {
+					found = tk
+				}
+			}
+		}
+	}
+	if found == nil {
+		t.Fatal("done task missing from board snapshot")
+	}
+	if found.Agent != "Duncan" {
+		t.Errorf("agent should round-trip, got %q", found.Agent)
+	}
+	if found.Summary != doneSummary {
+		t.Errorf("summary should round-trip, got %q", found.Summary)
 	}
 
 	var status string

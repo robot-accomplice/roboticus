@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/pipeline"
+	"kopos/internal/pipeline"
 )
 
 // ---------------------------------------------------------------------------
@@ -57,11 +57,11 @@ func TestFitness_DB_IsLowLevel(t *testing.T) {
 	assertNoForbiddenImports(t,
 		repoRootPath("internal", "db"),
 		[]string{
-			"roboticus/internal/api",
-			"roboticus/internal/pipeline",
-			"roboticus/internal/agent",
-			"roboticus/internal/agency",
-			"roboticus/internal/llm",
+			"kopos/internal/api",
+			"kopos/internal/pipeline",
+			"kopos/internal/agent",
+			"kopos/internal/agency",
+			"kopos/internal/llm",
 		},
 		"internal/db is a low-level layer and must not depend on higher layers",
 	)
@@ -71,10 +71,10 @@ func TestFitness_Core_IsLowestLayer(t *testing.T) {
 	assertNoForbiddenImports(t,
 		repoRootPath("internal", "core"),
 		[]string{
-			"roboticus/internal/api",
-			"roboticus/internal/pipeline",
-			"roboticus/internal/agent",
-			"roboticus/internal/llm",
+			"kopos/internal/api",
+			"kopos/internal/pipeline",
+			"kopos/internal/agent",
+			"kopos/internal/llm",
 		},
 		"internal/core is the lowest layer and must not depend on higher layers",
 	)
@@ -84,8 +84,8 @@ func TestFitness_LLM_DoesNotImportPipelineOrAPI(t *testing.T) {
 	assertNoForbiddenImports(t,
 		repoRootPath("internal", "llm"),
 		[]string{
-			"roboticus/internal/pipeline",
-			"roboticus/internal/api",
+			"kopos/internal/pipeline",
+			"kopos/internal/api",
 		},
 		"internal/llm must not depend on pipeline or API",
 	)
@@ -95,7 +95,7 @@ func TestFitness_Schedule_DoesNotImportAPI(t *testing.T) {
 	assertNoForbiddenImports(t,
 		repoRootPath("internal", "schedule"),
 		[]string{
-			"roboticus/internal/api",
+			"kopos/internal/api",
 		},
 		"internal/schedule must not depend on API",
 	)
@@ -127,7 +127,7 @@ func TestFitness_NoCyclicDependencies(t *testing.T) {
 	}
 	for _, pair := range pairs {
 		dirLower := repoRootPath(pair[0])
-		forbidden := "roboticus/" + pair[1]
+		forbidden := "kopos/" + pair[1]
 
 		for _, path := range walkGoFiles(t, dirLower) {
 			for _, imp := range importsOf(t, path) {
@@ -241,7 +241,7 @@ func TestFitness_Agent_DoesNotImportRoutes(t *testing.T) {
 	assertNoForbiddenImports(t,
 		repoRootPath("internal", "agent"),
 		[]string{
-			"roboticus/internal/api/routes",
+			"kopos/internal/api/routes",
 		},
 		"internal/agent must not import route handlers",
 	)
@@ -254,14 +254,14 @@ func TestFitness_TestUtil_LimitedInternalImports(t *testing.T) {
 	}
 
 	allowed := map[string]bool{
-		"roboticus/internal/db":   true,
-		"roboticus/internal/core": true,
-		"roboticus/internal/llm":  true, // test mocks for llm.Completer
+		"kopos/internal/db":   true,
+		"kopos/internal/core": true,
+		"kopos/internal/llm":  true, // test mocks for llm.Completer
 	}
 
 	for _, path := range walkGoFiles(t, testutilDir) {
 		for _, imp := range importsOf(t, path) {
-			if !strings.HasPrefix(imp, "roboticus/internal/") {
+			if !strings.HasPrefix(imp, "kopos/internal/") {
 				continue
 			}
 			if !allowed[imp] {
@@ -336,8 +336,8 @@ func TestFitness_Security_DoesNotImportAPIOrAgent(t *testing.T) {
 	assertNoForbiddenImports(t,
 		secDir,
 		[]string{
-			"roboticus/internal/api",
-			"roboticus/internal/agent",
+			"kopos/internal/api",
+			"kopos/internal/agent",
 		},
 		"internal/security must not depend on API or agent layers",
 	)
@@ -351,7 +351,7 @@ func TestFitness_Wallet_DoesNotImportAPI(t *testing.T) {
 	assertNoForbiddenImports(t,
 		walletDir,
 		[]string{
-			"roboticus/internal/api",
+			"kopos/internal/api",
 		},
 		"internal/wallet must not depend on API layer",
 	)

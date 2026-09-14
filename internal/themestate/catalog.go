@@ -3,12 +3,12 @@ package themestate
 import "sync"
 
 // ThemeRegistryBaseURL is the base URL used by hardcoded catalog texture URLs.
-var ThemeRegistryBaseURL = "https://roboticus.ai/registry/themes"
+var ThemeRegistryBaseURL = "https://kopos.ai/registry/themes"
 
 var catalogMu sync.RWMutex
 
 var builtinThemes = []ThemeManifest{
-	{ID: "ai-purple", Name: "AI Purple", Description: "Default: purple accent with lavender body text", Author: "roboticus", Swatch: "#6366f1",
+	{ID: "ai-purple", Name: "AI Purple", Description: "Default: purple accent with lavender body text", Author: "kopos", Swatch: "#6366f1",
 		Variables: map[string]string{
 			"--bg": "#0a0a0a", "--surface": "#1a1a2e", "--accent": "#6366f1",
 			"--text": "#e0e0e0", "--highlight": "#818cf8", "--secondary": "#a78bfa",
@@ -18,7 +18,7 @@ var builtinThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap"},
 		Version: "1.0.0", Source: "builtin"},
-	{ID: "crt-green", Name: "CRT Green", Description: "Phosphor green CRT terminal emulation", Author: "roboticus", Swatch: "#33ff33",
+	{ID: "crt-green", Name: "CRT Green", Description: "Phosphor green CRT terminal emulation", Author: "kopos", Swatch: "#33ff33",
 		Variables: map[string]string{
 			"--bg": "#0a0a0a", "--surface": "#0d1a0d", "--accent": "#33ff33",
 			"--text": "#b8ffb8", "--highlight": "#66ff66", "--secondary": "#1a3a1a",
@@ -29,7 +29,7 @@ var builtinThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
 		Version: "1.0.0", Source: "builtin"},
-	{ID: "crt-orange", Name: "CRT Orange", Description: "Amber phosphor CRT terminal emulation", Author: "roboticus", Swatch: "#ffb347",
+	{ID: "crt-orange", Name: "CRT Orange", Description: "Amber phosphor CRT terminal emulation", Author: "kopos", Swatch: "#ffb347",
 		Variables: map[string]string{
 			"--bg": "#0a0800", "--surface": "#1a1408", "--accent": "#ffb347",
 			"--text": "#ffd9a0", "--highlight": "#ffcc66", "--secondary": "#3a2a10",
@@ -40,7 +40,7 @@ var builtinThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
 		Version: "1.0.0", Source: "builtin"},
-	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "Mind-melting color cycling chaos, not for the faint of heart", Author: "roboticus", Swatch: "#ff00ff",
+	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "Mind-melting color cycling chaos, not for the faint of heart", Author: "kopos", Swatch: "#ff00ff",
 		Variables: map[string]string{
 			"--bg": "#0a0014", "--surface": "#1a0028", "--surface-2": "#2a0042",
 			"--accent": "#ff00ff", "--text": "#ff88ff", "--muted": "#cc66cc",
@@ -54,7 +54,7 @@ var builtinThemes = []ThemeManifest{
 }
 
 var catalogThemes = []ThemeManifest{
-	{ID: "parchment", Name: "Parchment", Description: "Warm parchment tones with elegant serif typography feel", Author: "Roboticus", Swatch: "#d4a574",
+	{ID: "parchment", Name: "Parchment", Description: "Warm parchment tones with elegant serif typography feel", Author: "Kopos", Swatch: "#d4a574",
 		Variables: map[string]string{
 			"--bg": "#2a2118", "--surface": "#352a1f", "--surface-2": "#3f3326",
 			"--accent": "#c17f3a", "--text": "#f5e6c8", "--muted": "#b8a080",
@@ -67,7 +67,7 @@ var catalogThemes = []ThemeManifest{
 			"body": {Kind: "url", Value: ThemeRegistryBaseURL + "/parchment/textures/parchment.jpg"},
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "midnight-ocean", Name: "Midnight Ocean", Description: "Deep navy depths with teal accents and wave-inspired separators", Author: "Roboticus", Swatch: "#0d9488",
+	{ID: "midnight-ocean", Name: "Midnight Ocean", Description: "Deep navy depths with teal accents and wave-inspired separators", Author: "Kopos", Swatch: "#0d9488",
 		Variables: map[string]string{
 			"--bg": "#0a1628", "--surface": "#0e1f3a", "--surface-2": "#132848",
 			"--accent": "#0d9488", "--text": "#c8e1f5", "--muted": "#6b8ab0",
@@ -81,14 +81,14 @@ var catalogThemes = []ThemeManifest{
 			"body": {Kind: "url", Value: ThemeRegistryBaseURL + "/midnight-ocean/textures/ocean.jpg"},
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "solarized-dark", Name: "Solarized Dark", Description: "Ethan Schoonover's precision-engineered dark palette for low-fatigue reading", Author: "Roboticus", Swatch: "#268bd2",
+	{ID: "solarized-dark", Name: "Solarized Dark", Description: "Ethan Schoonover's precision-engineered dark palette for low-fatigue reading", Author: "Kopos", Swatch: "#268bd2",
 		Variables: map[string]string{
 			"--bg": "#002b36", "--surface": "#073642", "--surface-2": "#0a4050",
 			"--accent": "#268bd2", "--text": "#93a1a1", "--muted": "#657b83",
 			"--border": "#2aa198",
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "dracula", Name: "Dracula", Description: "The beloved dark theme with purple, pink, and green highlights", Author: "Roboticus", Swatch: "#bd93f9",
+	{ID: "dracula", Name: "Dracula", Description: "The beloved dark theme with purple, pink, and green highlights", Author: "Kopos", Swatch: "#bd93f9",
 		Variables: map[string]string{
 			"--bg": "#282a36", "--surface": "#2d303e", "--surface-2": "#343746",
 			"--accent": "#bd93f9", "--text": "#f8f8f2", "--muted": "#6272a4",
@@ -96,14 +96,14 @@ var catalogThemes = []ThemeManifest{
 			"--theme-scrollbar": "rgba(189,147,249,0.25)",
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "nord", Name: "Nord", Description: "Arctic blue-gray palette inspired by the cold beauty of the Nordic wilderness", Author: "Roboticus", Swatch: "#88c0d0",
+	{ID: "nord", Name: "Nord", Description: "Arctic blue-gray palette inspired by the cold beauty of the Nordic wilderness", Author: "Kopos", Swatch: "#88c0d0",
 		Variables: map[string]string{
 			"--bg": "#2e3440", "--surface": "#3b4252", "--surface-2": "#434c5e",
 			"--accent": "#88c0d0", "--text": "#eceff4", "--muted": "#81a1c1",
 			"--border": "#4c566a",
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "psychedelic-freakout-marble", Name: "Psychedelic Freakout Marble", Description: "Optional upgrade for Psychedelic Freakout with a packaged liquid-marble background texture", Author: "Roboticus", Swatch: "#ff00ff",
+	{ID: "psychedelic-freakout-marble", Name: "Psychedelic Freakout Marble", Description: "Optional upgrade for Psychedelic Freakout with a packaged liquid-marble background texture", Author: "Kopos", Swatch: "#ff00ff",
 		Variables: map[string]string{
 			"--bg": "#14061d", "--surface": "#270d38", "--surface-2": "#3a1553",
 			"--accent": "#ff4ff8", "--text": "#fff4a8", "--muted": "#8fffe5",
@@ -114,7 +114,7 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Bungee+Shade&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "solarized-cyan", Name: "Solarized Cyan", Description: "Solarized variant with cyan accent and noise texture", Author: "Roboticus", Swatch: "#2aa198",
+	{ID: "solarized-cyan", Name: "Solarized Cyan", Description: "Solarized variant with cyan accent and noise texture", Author: "Kopos", Swatch: "#2aa198",
 		Variables: map[string]string{
 			"--bg": "#002b36", "--surface": "#073642", "--surface-2": "#0a4050",
 			"--accent": "#2aa198", "--text": "#839496", "--muted": "#657b83",
@@ -122,7 +122,7 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "cyberpunk", Name: "Cyberpunk", Description: "Neon-soaked dystopian interface with scanline overlay", Author: "Roboticus", Swatch: "#ff2a6d",
+	{ID: "cyberpunk", Name: "Cyberpunk", Description: "Neon-soaked dystopian interface with scanline overlay", Author: "Kopos", Swatch: "#ff2a6d",
 		Variables: map[string]string{
 			"--bg": "#0d0221", "--surface": "#1a0a2e", "--surface-2": "#240e3e",
 			"--accent": "#ff2a6d", "--text": "#05d9e8", "--muted": "#7b6b8a",
@@ -133,14 +133,14 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "minimal", Name: "Minimal", Description: "High-contrast grayscale with no distractions, accessibility focused", Author: "Roboticus", Swatch: "#ffffff",
+	{ID: "minimal", Name: "Minimal", Description: "High-contrast grayscale with no distractions, accessibility focused", Author: "Kopos", Swatch: "#ffffff",
 		Variables: map[string]string{
 			"--bg": "#1a1a1a", "--surface": "#2a2a2a", "--surface-2": "#333333",
 			"--accent": "#ffffff", "--text": "#cccccc", "--muted": "#888888",
 			"--border": "#444444", "--highlight": "#e0e0e0", "--secondary": "#999999",
 		},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "tokyo-night", Name: "Tokyo Night", Description: "Neon-soaked night palette inspired by Tokyo's glowing skyline", Author: "Roboticus", Swatch: "#7aa2f7",
+	{ID: "tokyo-night", Name: "Tokyo Night", Description: "Neon-soaked night palette inspired by Tokyo's glowing skyline", Author: "Kopos", Swatch: "#7aa2f7",
 		Variables: map[string]string{
 			"--bg": "#1a1b26", "--surface": "#24283b", "--surface-2": "#2a2e42",
 			"--accent": "#7aa2f7", "--text": "#c0caf5", "--muted": "#565f89",
@@ -151,7 +151,7 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "ancient-castle", Name: "Ancient Castle", Description: "Dark medieval fortress with stone and iron, for the keeper of secrets", Author: "Roboticus", Swatch: "#8b7355",
+	{ID: "ancient-castle", Name: "Ancient Castle", Description: "Dark medieval fortress with stone and iron, for the keeper of secrets", Author: "Kopos", Swatch: "#8b7355",
 		Variables: map[string]string{
 			"--bg": "#1a1510", "--surface": "#2a2318", "--surface-2": "#352d20",
 			"--accent": "#8b7355", "--text": "#d4c8a8", "--muted": "#9b8b6f",
@@ -167,7 +167,7 @@ var catalogThemes = []ThemeManifest{
 func BuiltinThemes() []ThemeManifest {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
-	return append([]ThemeManifest(nil), builtinThemes...)
+	return cloneManifests(builtinThemes)
 }
 
 // IsReservedThemeID reports whether id belongs to a builtin or catalog theme.
@@ -193,5 +193,44 @@ func IsReservedThemeID(id string) bool {
 func CatalogThemes() []ThemeManifest {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
-	return append([]ThemeManifest(nil), catalogThemes...)
+	return cloneManifests(catalogThemes)
+}
+
+// clone returns a manifest that shares NO mutable state with the receiver.
+//
+// A plain struct copy of a ThemeManifest is a TRAP: Variables, Textures, and Fonts are a map,
+// a map, and a slice, so the copy aliases all three. The catalog and builtin templates are
+// package globals, so anything that copies an entry out and writes to one of those fields rewrites
+// the GLOBAL for the life of the process -- which is exactly how installing a themed catalog entry
+// once made every later install of it silently ship without its texture.
+//
+// catalogMu does not help: it serialises access to the SLICES, not to the maps a caller carries
+// away, so a caller mutating an aliased map races every other reader holding the read lock.
+func (m ThemeManifest) clone() ThemeManifest {
+	out := m
+	if m.Variables != nil {
+		out.Variables = make(map[string]string, len(m.Variables))
+		for k, v := range m.Variables {
+			out.Variables[k] = v
+		}
+	}
+	if m.Textures != nil {
+		out.Textures = make(map[string]ThemeTexture, len(m.Textures))
+		for k, v := range m.Textures {
+			out.Textures[k] = v
+		}
+	}
+	if m.Fonts != nil {
+		out.Fonts = append([]string(nil), m.Fonts...)
+	}
+	return out
+}
+
+// cloneManifests deep-copies a template slice so callers cannot reach back into the globals.
+func cloneManifests(src []ThemeManifest) []ThemeManifest {
+	out := make([]ThemeManifest, 0, len(src))
+	for _, m := range src {
+		out = append(out, m.clone())
+	}
+	return out
 }

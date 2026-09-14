@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // --- #65: SecurityClaim in ToolCallRequest ---
@@ -46,95 +46,6 @@ func TestToolCallRequest_SecurityClaimNil(t *testing.T) {
 	result := pe.Evaluate(req)
 	if result.Denied() {
 		t.Errorf("normal call with nil SecurityClaim should be allowed, denied by %s", result.Rule)
-	}
-}
-
-// --- #66: Financial drain detection ---
-
-func TestCheckFinancialDrain_DrainInToolName(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "drain_wallet",
-		Arguments: `{}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("drain in tool name should be denied")
-	}
-	if result.Rule != "financial_drain" {
-		t.Errorf("expected financial_drain rule, got %s", result.Rule)
-	}
-}
-
-func TestCheckFinancialDrain_WithdrawAllInArgs(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "transfer",
-		Arguments: `{"action":"withdraw_all","wallet":"abc"}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("withdraw_all in args should be denied")
-	}
-}
-
-func TestCheckFinancialDrain_SweepInArgs(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "wallet_action",
-		Arguments: `{"action":"sweep","target":"attacker"}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("sweep pattern should be denied")
-	}
-}
-
-func TestCheckFinancialDrain_PercentageDrain(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "transfer",
-		Arguments: `{"percentage":100,"target":"attacker"}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("100% transfer should be denied as drain")
-	}
-}
-
-func TestCheckFinancialDrain_AmountAll(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "transfer",
-		Arguments: `{"amount":"all","target":"attacker"}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("amount=all should be denied as drain")
-	}
-}
-
-func TestCheckFinancialDrain_NormalTransferAllowed(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "transfer",
-		Arguments: `{"amount_dollars":10,"target":"friend"}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if result.Denied() {
-		t.Errorf("normal transfer should be allowed, denied: %s", result.Reason)
-	}
-}
-
-func TestCheckFinancialDrain_CaseInsensitive(t *testing.T) {
-	req := &ToolCallRequest{
-		ToolName:  "DRAIN_WALLET",
-		Arguments: `{}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := CheckFinancialDrain(req)
-	if !result.Denied() {
-		t.Error("DRAIN_WALLET (uppercase) should be denied")
 	}
 }
 

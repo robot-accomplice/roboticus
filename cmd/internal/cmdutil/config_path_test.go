@@ -8,10 +8,10 @@ import (
 )
 
 // TestEffectiveConfigPathAbs_AbsolutizesRelative is the v1.0.6 P2-H
-// regression. Pre-fix, `roboticus daemon install --config configs/prod.toml`
+// regression. Pre-fix, `kopos daemon install --config configs/prod.toml`
 // would bake the literal relative string `configs/prod.toml` into the
 // service manager's Arguments. When the service manager later started
-// roboticus from ITS working directory (/, /var/root, etc.), the
+// kopos from ITS working directory (/, /var/root, etc.), the
 // relative path resolved against that, not the operator's install-time
 // shell CWD — so the installed service ran against the default config
 // lookup (or nothing) instead of `configs/prod.toml`.
@@ -47,7 +47,7 @@ func TestEffectiveConfigPathAbs_AbsolutizesRelative(t *testing.T) {
 func TestEffectiveConfigPathAbs_PreservesAbsolute(t *testing.T) {
 	saved := viper.GetString("config")
 	t.Cleanup(func() { viper.Set("config", saved) })
-	abs := filepath.Join(t.TempDir(), "roboticus-test-prod.toml")
+	abs := filepath.Join(t.TempDir(), "kopos-test-prod.toml")
 	viper.Set("config", abs)
 
 	got, err := EffectiveConfigPathAbs()
@@ -60,14 +60,14 @@ func TestEffectiveConfigPathAbs_PreservesAbsolute(t *testing.T) {
 }
 
 // TestEffectiveConfigPathAbs_UsesHomeDefaultWhenUnset ensures the
-// default-fallback branch (no --config, no ROBOTICUS_CONFIG) also
+// default-fallback branch (no --config, no KOPOS_CONFIG) also
 // returns an absolute path — the home-derived default is already
 // absolute, but we confirm the signature doesn't error.
 func TestEffectiveConfigPathAbs_UsesHomeDefaultWhenUnset(t *testing.T) {
 	saved := viper.GetString("config")
 	t.Cleanup(func() { viper.Set("config", saved) })
 	viper.Set("config", "")
-	t.Setenv("ROBOTICUS_CONFIG", "")
+	t.Setenv("KOPOS_CONFIG", "")
 
 	got, err := EffectiveConfigPathAbs()
 	if err != nil {

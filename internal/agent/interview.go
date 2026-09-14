@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // InterviewCategory represents one of the 8 personality interview domains.

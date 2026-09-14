@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document defines how Roboticus soak tests should evolve from a small set
+This document defines how Kopos soak tests should evolve from a small set
 of live behavior checks into a release-grade behavioral stress discipline.
 
 Current-state release ownership is tracked separately in
@@ -20,7 +20,7 @@ coverage is already sufficient.
 
 ## Why This Needs To Exist
 
-Roboticus has enough historical evidence to say the current soak approach is
+Kopos has enough historical evidence to say the current soak approach is
 directionally useful but still incomplete.
 
 Observed failure classes have included:

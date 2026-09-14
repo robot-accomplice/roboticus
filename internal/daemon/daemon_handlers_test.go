@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 type daemonStubDeduper struct {
@@ -104,6 +104,12 @@ func TestHandleInbound_TelegramDeliversPipelineFinalContent(t *testing.T) {
 		result: "I could not retrieve route-specific details from the link, so I cannot make a grounded recommendation about this motorcycle ride yet. Check weather, daylight, road closures, and high passes before deciding.",
 	}
 	cfg := core.DefaultConfig()
+	// The allowlist is CONFIGURED here, and chat 111 is in it. This assertion used to
+	// pass with no allowlist at all, because the daemon's isSenderAllowed returned true
+	// unconditionally and its caller hardcoded AllowlistConfigured:true -- so the claim
+	// read as allowlisted for every sender on every channel. Configuring it makes the
+	// assertion below mean what it says.
+	cfg.Channels.Telegram = &core.TelegramConfig{AllowedChatIDs: []int64{111}}
 	d := &Daemon{
 		cfg:            &cfg,
 		pipe:           runner,

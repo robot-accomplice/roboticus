@@ -10,7 +10,7 @@
 // which must NOT displace) from topic shifts (which must displace), and logs the
 // affirmation/related margins so PendingActionAffirmationFloor and
 // PendingActionDivergenceMargin can be recalibrated. Skips if Ollama is
-// unreachable (provision with `roboticus models provision-embedder`).
+// unreachable (provision with `kopos models provision-embedder`).
 package pipeline
 
 import (
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestPendingActionTopicDivergenceSoak(t *testing.T) {
@@ -33,7 +33,7 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 	}
 	classifier := NewGuardSemanticClassifier(ec)
 
-	const subject = "navigate to MeteoSwiss for the Meyrin weather forecast"
+	const subject = "navigate to MeteoSwiss for the Springfield weather forecast"
 
 	type caseT struct {
 		message string
@@ -46,7 +46,7 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 		{"yes continue", false},
 		{"ok do it", false},
 		{"sounds good", false},
-		{"yes get the meyrin forecast", false},
+		{"yes get the springfield forecast", false},
 		{"what is the weather there right now", false},
 		// Topic shifts — must displace.
 		{"let's do the flight prep instead", true},

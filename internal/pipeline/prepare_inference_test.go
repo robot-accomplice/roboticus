@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {

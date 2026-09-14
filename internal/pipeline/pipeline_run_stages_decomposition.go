@@ -3,10 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
-	agentmemory "roboticus/internal/agent/memory"
+	agentmemory "kopos/internal/agent/memory"
 
 	"github.com/rs/zerolog/log"
 )
@@ -265,7 +264,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		pc.synthesis.PlannedAction,
 		verificationSubgoalsHint,
 	)
-	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
+	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurn(pc.policy, pc.synthesis))
 	// Proactive tool grounding (embedding turn classifier). When no structured
 	// action evidence already forces a tool call and the turn's truthful
 	// answer/action needs one (current/mutable/external state — scheduled jobs,
@@ -293,7 +292,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	}
 	if len(inspectionRoots) == 0 && len(previousInspectionRoots) == 1 && referencesPriorInspectionRoot(pc.content) {
 		inspectionRoots = previousInspectionRoots
-		inspectionSummary = fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", previousInspectionRoots[0])
+		inspectionSummary = inspectionShapingContinuation(previousInspectionRoots[0])
 		pc.session.SetInspectionTargetSummary(inspectionSummary)
 	}
 	pc.session.SetInspectionTargetRoots(inspectionRoots)

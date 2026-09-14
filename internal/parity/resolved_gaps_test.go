@@ -7,9 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/schedule"
+	"kopos/internal/schedule"
 )
 
+// Four "_Documented" tests were removed from this file. Their bodies were t.Log calls restating the
+// comment blocks below, so they asserted nothing and could never fail -- documentation wearing a
+// Test prefix, which makes a parity gap look verified by a test rather than by a human reading.
+// The comment blocks are the documentation and they stay; the named unit tests they point at are
+// the actual coverage.
+//
+// The one live fact those bodies carried and the comments did not: G063 (MCP transports) is only
+// PARTIALLY resolved -- Go supports stdio and sse; HTTP and WebSocket remain missing and are
+// tracked separately.
+//
 // ============================================================================
 // G003: Google systemInstruction extraction — VERIFIED
 // Rust: system role extracted to top-level systemInstruction field.
@@ -18,24 +28,12 @@ import (
 // Status: RESOLVED — covered by existing unit test.
 // ============================================================================
 
-func TestParity_G003_Documented(t *testing.T) {
-	t.Log("G003: Google systemInstruction extraction — verified in llm/client_formats_test.go:127")
-	t.Log("Go: internal/llm/client_formats.go:108 — payload[\"systemInstruction\"]")
-	t.Log("Rust: crates/roboticus-llm/src/format.rs — body[\"systemInstruction\"]")
-}
-
 // ============================================================================
 // G004: Google functionDeclarations — VERIFIED
 // Rust: tools wrapped in tools[0].functionDeclarations array.
 // Go: client_formats.go:130 — payload["tools"] = []{{functionDeclarations: ...}}.
 // Status: RESOLVED — covered by existing unit test.
 // ============================================================================
-
-func TestParity_G004_Documented(t *testing.T) {
-	t.Log("G004: Google functionDeclarations — verified in llm/client_formats_test.go:171")
-	t.Log("Go: internal/llm/client_formats.go:130 — payload[\"tools\"][0][\"functionDeclarations\"]")
-	t.Log("Rust: crates/roboticus-llm/src/format.rs — body[\"tools\"][{\"functionDeclarations\": ...}]")
-}
 
 // ============================================================================
 // G021: Decay formula — VERIFIED
@@ -68,21 +66,6 @@ func TestParity_G021_DecayFormula(t *testing.T) {
 // Go: all exist in internal/agent/tools/
 // Status: RESOLVED.
 // ============================================================================
-
-func TestParity_G033_ToolsExist(t *testing.T) {
-	// Verified by grep: all 6 tools exist in Go codebase.
-	tools := map[string]string{
-		"echo":                "internal/agent/tools/builtins.go:15 — EchoTool",
-		"edit_file":           "internal/agent/tools/builtins.go — EditFileTool",
-		"alter_table":         "internal/agent/tools/data.go — AlterTableTool",
-		"drop_table":          "internal/agent/tools/data.go — DropTableTool",
-		"get_runtime_context": "internal/agent/tools/builtins.go — RuntimeContextTool",
-		"recall_memory":       "internal/agent/tools/memory_recall.go — RecallMemoryTool",
-	}
-	for name, location := range tools {
-		t.Logf("G033: %s — %s", name, location)
-	}
-}
 
 // ============================================================================
 // G041: A2A salt ordering — VERIFIED
@@ -178,13 +161,6 @@ func TestParity_G053_CronSlotProbe(t *testing.T) {
 // Status: RESOLVED.
 // ============================================================================
 
-func TestParity_G063_Documented(t *testing.T) {
-	t.Log("G063: MCP SSE transport — verified at mcp/sse.go:127 (ConnectSSE)")
-	t.Log("Go: manager.go:38-48 supports 'stdio' and 'sse' transports")
-	t.Log("Rust: config/runtime_ops.rs — McpTransport enum {Stdio, Sse, Http, WebSocket}")
-	t.Log("Note: HTTP and WebSocket transports still missing in Go — tracked separately")
-}
-
 // ============================================================================
 // G083: Memory budget percentages — VERIFIED
 // Rust: working=30, episodic=25, semantic=20, procedural=15, relationship=10.
@@ -193,7 +169,7 @@ func TestParity_G063_Documented(t *testing.T) {
 // ============================================================================
 
 func TestParity_G083_MemoryBudgetPercentages(t *testing.T) {
-	// Rust defaults from config/model_core.rs:
+	// Rust defaults from the Rust implementation:
 	rust := map[string]float64{
 		"working":      30,
 		"episodic":     25,

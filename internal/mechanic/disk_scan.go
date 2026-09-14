@@ -15,6 +15,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"kopos/internal/browser"
+	"kopos/internal/browserruntime"
+	"kopos/internal/core"
+	"kopos/internal/osutil"
 )
 
 const (
@@ -197,7 +202,7 @@ func gatherRecoveryDirs(dir string) ([]reclaimEntry, error) {
 }
 
 // gatherConfigSiblings returns unpruned backup copies written NEXT TO a live
-// config file (e.g. roboticus.toml.duncan.bak, FIRMWARE.toml.bak.<stamp>). A
+// config file (e.g. kopos.toml.duncan.bak, FIRMWARE.toml.bak.<stamp>). A
 // sibling is any regular file in the config's directory whose name is strictly
 // prefixed by "<configbase>." — never the live config file itself, never an
 // unrelated file with a different base.
@@ -295,4 +300,148 @@ func dirSize(root string) int64 {
 		return nil
 	})
 	return total
+}
+
+// gatherStrandedCaptureDirs returns media-capture scratch directories in the
+// system temp area that outlived the capture that created them.
+//
+// These live OUTSIDE the instance tree, which is why nothing had ever seen them:
+// every other reclaim class scans a path the instance owns. camera, video and
+// voice each create one per capture via core.NewCaptureTempDir and remove it on
+// completion, so a directory older than minAge is one whose process died holding
+// it -- a crashed ffmpeg, a killed daemon, a cancelled turn.
+//
+// Only immediate children of tempDir carrying core.CaptureTempPrefix are
+// candidates, and only after minAge, so a capture running right now is never a
+// candidate. now is injected so the age boundary is testable without sleeping.
+func gatherStrandedCaptureDirs(tempDir string, minAge time.Duration, now time.Time) ([]reclaimEntry, error) {
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	cutoff := now.Add(-minAge)
+	var out []reclaimEntry
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), core.CaptureTempPrefix) {
+			continue
+		}
+		re := fileEntry(filepath.Join(tempDir, e.Name()), e)
+		if re == nil || !re.ModTime.Before(cutoff) {
+			continue
+		}
+		re.SizeBytes = dirSizeBytes(re.Path)
+		out = append(out, *re)
+	}
+	return out, nil
+}
+
+// dirSizeBytes sums a directory tree's file sizes for the reclaim report. A walk
+// error yields the bytes counted so far: a size is telemetry, and refusing to
+// report a reclaim candidate because one file inside it could not be stat'd would
+// hide the very artifact we are trying to surface.
+func dirSizeBytes(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil //nolint:nilerr // partial size is better than no candidate
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// chromeProfileMarkers are files Chrome writes at the root of every user-data-dir. A directory
+// carrying them IS a browser profile; a same-named directory that does not is something else and
+// must never be a reclaim candidate. Identity by content, not by name, because "browser-profile"
+// is a name anything could take.
+var chromeProfileMarkers = []string{"Local State", "Default"}
+
+// isChromeProfileDir reports whether dir looks like a real Chrome user-data-dir.
+func isChromeProfileDir(dir string) bool {
+	for _, marker := range chromeProfileMarkers {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// gatherOrphanedBrowserProfiles returns managed Chrome profiles that are not the one the browser
+// will actually use.
+//
+// The managed profile's default location has MOVED once (from beside the config file to inside the
+// agent workspace), and moving it left the old profile behind: a Chrome profile is hundreds of
+// megabytes and nothing reopens an abandoned one. The population is derived from DISK rather than
+// from a remembered list of previous defaults, so moving the default again cannot strand a profile
+// this sweep does not know to look for.
+//
+// Three independent conditions gate a candidate, because deleting the WRONG profile destroys the
+// agent's logged-in sessions:
+//   - it carries Chrome's own profile markers (identity, not name);
+//   - it is not liveProfile, the one browserruntime.ResolveProfileDir says will be used;
+//   - it has been idle for minIdle, so a profile a running browser is writing to is never a
+//     candidate even if the config points elsewhere;
+//   - the Chrome its own launch record names is not still running, which is the case the other two
+//     cannot see (a browser whose daemon died keeps the profile open while the directory sits
+//     untouched on disk, looking exactly like an abandoned one).
+//
+// roots are the shallow trees a managed profile can live in (instance dir, workspace). Search
+// depth is 1: a managed profile is always a direct child of one of those.
+func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle time.Duration, now time.Time) ([]reclaimEntry, error) {
+	live := cleanAbs(liveProfile)
+	cutoff := now.Add(-minIdle)
+	seen := map[string]bool{}
+	var out []reclaimEntry
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() != browserruntime.ManagedProfileDirName {
+				continue
+			}
+			path := filepath.Join(root, e.Name())
+			abs := cleanAbs(path)
+			if abs == live || seen[abs] || !isChromeProfileDir(path) {
+				continue
+			}
+			re := fileEntry(path, e)
+			if re == nil || !re.ModTime.Before(cutoff) {
+				continue
+			}
+			// Only a PROVEN-gone owner authorises deleting a profile. Unknown is not gone: the
+			// previous bool could not tell them apart and this path read "cannot tell" as
+			// "nobody home", which is how a live logged-in browser's profile became reclaimable.
+			// See browser.OwnerLiveness for why the third state exists.
+			if browser.ProfileOwnerLiveness(path) != browser.OwnerGone {
+				continue
+			}
+			seen[abs] = true
+			re.SizeBytes = dirSizeBytes(re.Path)
+			out = append(out, *re)
+		}
+	}
+	return out, nil
+}
+
+// cleanAbs normalizes a path for identity comparison. The comparison it feeds decides what is
+// NOT reclaimable, so an unresolvable path must stay distinguishable rather than collapse to ""
+// -- which is exactly osutil.CanonicalPath's contract, and canonicalization is an OS question
+// (Windows 8.3 short names included), so the mechanism lives there rather than here.
+func cleanAbs(p string) string {
+	return osutil.CanonicalPath(p)
 }

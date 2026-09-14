@@ -83,8 +83,17 @@ func TestMarshalOllama_UsesOllamaToolMessageContract(t *testing.T) {
 	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
 	// (client_url.go), whose tool-result shape is tool_call_id + name, NOT the
 	// ollama-native tool_name field.
-	if toolMsg["tool_call_id"] != "call_1" {
-		t.Fatalf("tool_call_id = %v, want call_1", toolMsg["tool_call_id"])
+	// Assert CORRELATION, not a literal id. Tool-call ids are conformed to 9-char alphanumeric at
+	// the provider boundary (Mistral's template rejects other shapes), so a fixture literal no
+	// longer survives -- and never carried meaning anyway. What must hold is that the tool result
+	// points at the assistant call it answers, which is the only thing an id means.
+	assistantCallID, _ := toolCalls[0].(map[string]any)["id"].(string)
+	if assistantCallID == "" {
+		t.Fatal("assistant tool_call has no id")
+	}
+	if toolMsg["tool_call_id"] != assistantCallID {
+		t.Fatalf("tool_call_id = %v, want it to match the assistant tool_call id %q",
+			toolMsg["tool_call_id"], assistantCallID)
 	}
 	if toolMsg["name"] != "search" {
 		t.Fatalf("name = %v, want search", toolMsg["name"])
@@ -397,8 +406,16 @@ func TestMarshalOllama_ToolResultShapeIsOpenAICompat(t *testing.T) {
 	if tool["role"] != "tool" {
 		t.Fatalf("ollama tool result role = %v, want tool", tool["role"])
 	}
-	if tool["tool_call_id"] != "call_1" {
-		t.Fatalf("ollama tool result tool_call_id = %v, want call_1", tool["tool_call_id"])
+	// Correlation, not a literal: ids are conformed at the provider boundary. This test is about the
+	// tool-result SHAPE (tool_call_id + name, never native tool_name), which is unaffected.
+	assistantCalls, _ := result.Messages[1]["tool_calls"].([]map[string]any)
+	if len(assistantCalls) == 0 {
+		t.Fatal("assistant message carries no tool_calls")
+	}
+	wantID, _ := assistantCalls[0]["id"].(string)
+	if tool["tool_call_id"] != wantID || wantID == "" {
+		t.Fatalf("ollama tool result tool_call_id = %v, want it to match the assistant call id %q",
+			tool["tool_call_id"], wantID)
 	}
 	if tool["name"] != "search" {
 		t.Fatalf("ollama tool result name = %v, want search", tool["name"])

@@ -2,7 +2,6 @@ package media
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
@@ -10,25 +9,25 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/camera"
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
-	"roboticus/internal/llm"
-	"roboticus/internal/mediadevices"
-	"roboticus/internal/pipeline"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/camera"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
+	"kopos/internal/llm"
+	"kopos/internal/mediadevices"
+	"kopos/internal/pipeline"
 )
 
 const (
 	defaultCameraProofTimeout = 30 * time.Second
-	defaultCameraOutputFile   = "roboticus-camera-frame.jpg"
+	defaultCameraOutputFile   = "kopos-camera-frame.jpg"
 	defaultCameraVisionPrompt = "Describe what is visible in this camera frame. Base the answer only on the image."
 )
 
 var cameraCmd = &cobra.Command{
 	Use:   "camera",
 	Short: "Exercise runtime-owned camera services",
-	Long:  "Exercise Roboticus camera capture through the central runtime camera package. These commands do not call the HTTP API or channel connectors.",
+	Long:  "Exercise Kopos camera capture through the central runtime camera package. These commands do not call the HTTP API or channel connectors.",
 }
 
 var cameraCaptureCmd = &cobra.Command{
@@ -159,15 +158,13 @@ var cameraDescribeCmd = &cobra.Command{
 		}
 		defer runtime.Close()
 
-		cameraPart := result.ContentPart
-		cameraPart.Data = base64.StdEncoding.EncodeToString(result.Frame.Data)
-		cameraPart.MediaType = result.Frame.ContentType
+		cameraPart := result.EmbeddedContentPart()
 		if err := llm.ValidateContentPart(cameraPart); err != nil {
 			return fmt.Errorf("validate camera frame content part: %w", err)
 		}
 		agentName := cfg.Agent.Name
 		if strings.TrimSpace(agentName) == "" {
-			agentName = "Roboticus"
+			agentName = "Kopos"
 		}
 		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
 			Content:       prompt,

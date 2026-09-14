@@ -3,8 +3,8 @@ package pipeline
 
 import (
 	"context"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 	"sort"
 	"strings"
 )
@@ -28,6 +28,30 @@ func mandatoryFloorDefs(pruner ToolPruner) []llm.ToolDef {
 		return fp.MandatoryFloorDefs()
 	}
 	return nil
+}
+
+// CohesionProvider is the optional interface a ToolPruner implements to supply capability-cohesion
+// additions: tool defs that MUST accompany a related tool already on the surface because the
+// capability is only coherent as a whole set. The native browser working set is the motivating case:
+// you cannot browser_click a page you were never given browser_read_page to observe, and navigate
+// alone forces URL-guessing. Applied past the MaxTools cap like the mandatory floor, so the framework
+// delivers a supplied capability whole rather than as a prunable fragment the model must reassemble
+// via request_tools (a call weaker local models do not reliably make).
+type CohesionProvider interface {
+	CohesionDefs(selectedNames []string) []llm.ToolDef
+}
+
+// cohesionDefs asks the pruner for cohesion additions given the currently-selected surface, or nil.
+func cohesionDefs(pruner ToolPruner, selected []llm.ToolDef) []llm.ToolDef {
+	cp, ok := pruner.(CohesionProvider)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(selected))
+	for _, d := range selected {
+		names = append(names, d.Function.Name)
+	}
+	return cp.CohesionDefs(names)
 }
 
 // ensureFloorPresent appends any floor tool def missing from defs. Runs as the
@@ -88,7 +112,7 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 
 	var filtered int
 	if p.ToolProfile == ToolProfileFocusedWebRead {
-		defs, filtered = filterToolDefsForFocusedWebRead(defs)
+		defs, filtered = filterToolDefsForFocusedWebRead(defs, pinSet)
 	} else {
 		defs, filtered = filterToolDefsForPolicy(defs, p, pinSet)
 	}
@@ -115,12 +139,17 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 	// shaped the surface. It overrides the MaxTools cap and read-only filter, the
 	// same way operator pins do.
 	defs = ensureFloorPresent(defs, floor)
+	// Capability cohesion: a framework-supplied capability that is only coherent as a set (the native
+	// browser working set) travels whole, past the MaxTools cap and the focused-web-read filter, so the
+	// model is never handed a fragment (navigate without read_page) it must reassemble via request_tools.
+	// Same append-if-missing, override-the-cap semantics as the mandatory floor.
+	defs = ensureFloorPresent(defs, cohesionDefs(pruner, defs))
 	stats.CandidatesSelected = len(defs)
 	session.SetSelectedToolDefs(defs)
 	return stats, nil
 }
 
-func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
+func filterToolDefsForFocusedWebRead(defs []llm.ToolDef, pinSet map[string]struct{}) ([]llm.ToolDef, int) {
 	if len(defs) == 0 {
 		return defs, 0
 	}
@@ -134,6 +163,15 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
 		// load the execution tools an interactive web task needs (browser_click is
 		// not web-read), since request_tools is the only path to them.
 		name := strings.ToLower(strings.TrimSpace(def.Function.Name))
+		// A PIN survives relevance filtering, which is the entire point of pinning: the caller has
+		// already decided this turn REQUIRES the capability. This filter took no pinSet while its
+		// sibling filterToolDefsForPolicy receives one from the same call site, so a pinned
+		// write_file was added by the pruner and stripped here moments later -- leaving a workflow
+		// surface of thirteen read/actuate tools with nothing able to persist (2026-08-10).
+		if _, pinned := pinSet[def.Function.Name]; pinned {
+			filtered = append(filtered, def)
+			continue
+		}
 		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
 			filtered = append(filtered, def)
 			continue

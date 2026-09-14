@@ -30,6 +30,10 @@ var (
 	ErrCreditExhausted  = errors.New("credit exhausted")
 	ErrContextCapacity  = errors.New("context capacity exceeded")
 	ErrGuardExhausted   = errors.New("guard retries exhausted")
+	// ErrTurnBudgetExhausted marks a run stopped by the framework's ReAct turn ceiling. It is a
+	// FRAMEWORK budget exhaustion, not a provider failure: reporting it as ErrLLM told operators
+	// (and RCA) that inference broke when in fact the run simply ran out of allotted turns.
+	ErrTurnBudgetExhausted = errors.New("turn budget exhausted")
 )
 
 // GobError wraps an error with a category and optional context.
@@ -83,6 +87,15 @@ func HTTPStatusForError(err error) int {
 		return 403 // Forbidden
 	case errors.Is(err, ErrNetwork):
 		return 503
+	case errors.Is(err, ErrNotFound):
+		// A missing resource is the CALLER's mistake, not a server fault, however deeply the
+		// not-found sits in the chain. Only a bare *GobError reached the 404 case below, so a
+		// wrapped one -- fmt.Errorf("%w: session not found", ErrNotFound), or a not-found rewrapped
+		// by an outer subsystem error -- fell through to 500. That is worse than a wrong number:
+		// writeError MASKS 5xx as "internal error", so the caller got a bare 500 with the reason
+		// stripped and had to read the daemon log to learn their session id did not exist.
+		// (Recorded live: POST /api/sessions/{id}/messages, 2026-07-16.)
+		return 404
 	}
 	lowerErr := strings.ToLower(err.Error())
 	if errors.Is(err, ErrLLM) && containsAny(lowerErr,
@@ -90,7 +103,7 @@ func HTTPStatusForError(err error) int {
 		"invalid request",
 		"returned 400",
 		"returned 422") {
-		return 502 // Bad Gateway: provider rejected Roboticus' request contract.
+		return 502 // Bad Gateway: provider rejected Kopos' request contract.
 	}
 	if errors.Is(err, ErrLLM) && containsAny(lowerErr,
 		"circuit breaker open",

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The dashboard is a Roboticus-owned product surface. It must not use
+The dashboard is a Kopos-owned product surface. It must not use
 externally-addressable `/api/**` routes as its internal transport. The permitted
 dashboard transports are WebSocket domain events, WebSocket topic snapshots,
 WebSocket control commands, and shared producer/service seams owned outside the
@@ -104,11 +104,11 @@ For every occurrence of `/api`, `api(`, `fetch(`, `XMLHttpRequest`,
 `EventSource`, `sendBeacon`, or `WebSocket`, classify the line as one of:
 
 - Runtime blocker or transport bootstrap guard.
-- External registry/network call that is not a Roboticus same-origin API.
+- External registry/network call that is not a Kopos same-origin API.
 - WebSocket connection/control/topic usage.
 - Defect requiring migration or explicit disabling.
 
-Any same-origin Roboticus API call from dashboard product code is a defect.
+Any same-origin Kopos API call from dashboard product code is a defect.
 Read defects must move to topic snapshots or shared producers. Mutation defects
 must move to WebSocket controls backed by connector-agnostic services, or the
 visible control must be disabled with explicit user-facing language until that

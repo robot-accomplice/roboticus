@@ -1,4 +1,4 @@
-# AGENTS.md — Roboticus
+# AGENTS.md — Kopos
 
 This file is a **stable entry path** for tools that expect `AGENTS.md` at the repository root.
 
@@ -8,9 +8,11 @@ This file is a **stable entry path** for tools that expect `AGENTS.md` at the re
 
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · [architecture_rules.md](architecture_rules.md) · [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md)
 
+<!-- SHARED-BODY: identical in AGENTS.md and CLAUDE.md; gated by TestAgentInstructionFiles_ShareOneBody -->
+
 ## Mission Statement
 
-Roboticus engineering work must make the system simpler, more coherent, and more reliable by default: start with architecture, document the intended boundary or behavior, drive meaningful changes with tests, centralize execution paths, keep domain logic out of connectors and UI surfaces, and apply clean-code, clean-architecture, domain-driven-design, and test-driven-development principles as the normal way of working rather than optional review passes.
+Kopos engineering work must make the system simpler, more coherent, and more reliable by default: start with architecture, document the intended boundary or behavior, drive meaningful changes with tests, centralize execution paths, keep domain logic out of connectors and UI surfaces, and apply clean-code, clean-architecture, domain-driven-design, and test-driven-development principles as the normal way of working rather than optional review passes.
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
@@ -77,10 +79,17 @@ Use me for: classification, drafting, summarization, extraction.
 Do NOT use me for: routing, retries, deterministic transforms.
 If code can answer, code answers.
 
-## Rule 6 — Token budgets are not advisory
-Per-task: 4,000 tokens. Per-session: 30,000 tokens.
-If approaching budget, summarize and start fresh.
-Surface the breach. Do not silently overrun.
+## Rule 6 — Token spend is surfaced, never silent
+No fixed per-session cap. One test suite, soak, or full sweep exceeds any small
+number, and a hard cap contradicts driving agreed work to completion.
+What binds instead:
+- Compact maximally every turn. Never pad, never restate settled context.
+- Bound retry loops. Batch repeated work rather than re-running it.
+- Flag unusually expensive work (wide fan-outs, repeat soaks) BEFORE incurring
+  it, not after.
+- When context degrades or the session has drifted well past a clean
+  checkpoint, say so and hand off at a green state. Never silently push on.
+Never cite session length or cost as grounds to narrow agreed scope.
 
 ## Rule 7 — Surface conflicts, don't average them
 If two patterns contradict, pick one (more recent / more tested).
@@ -145,6 +154,14 @@ deferrals, reprioritization, blockers, dependencies, and next actions belong in
 the release detail file, with `releases/index.json` refreshed from those facts.
 Keep Release Path labels concise and put long context in the selected release
 item's detail data.
+
+When `architext doctor` recovers a damaged or incomplete data file it backs up
+the original under a timestamped `.bak` name and records the recovery in
+`docs/architext/data/repair-advice.json`. Reconciling recovered content is the
+maintaining agent's responsibility: replace every backfilled placeholder with
+real facts from the backup, the source code, and git history; run `architext
+validate`; then delete the backup file and remove the resolved advice entry.
+Do not treat recovered placeholders as reviewed facts.
 
 When planning a future release, use `docs/architext/data/roadmap.json` as the
 roadmap source and Release Planning as the approval boundary. Selected roadmap
@@ -238,7 +255,9 @@ deterministic repairs. `architext sync [path]` runs the same doctor diagnostics
 before converging lifecycle state. Use `architext prompt [path]` to print the
 current agent build-out or maintenance instructions.
 Do not claim the architecture documentation is current if validation fails or
-was skipped.## Architext Project Rules
+was skipped.
+
+## Architext Project Rules
 
 Project rules are maintained in `docs/architext/data/rules.json`.
 Read that file before changing code, update it when project rules change, and run `architext validate [path]` after Architext data edits.

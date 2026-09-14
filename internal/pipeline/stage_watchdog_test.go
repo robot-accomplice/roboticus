@@ -7,7 +7,7 @@
 // fresh-state cold-start hang report ("first live pipeline turn
 // started, soak did not progress past the first scenario even after
 // extended wait"). With the watchdog in place, an operator running
-// `roboticus serve` and watching the daemon's log output sees:
+// `kopos serve` and watching the daemon's log output sees:
 //
 //   pipeline stage running longer than expected — possible
 //     cold-start latency or hang
@@ -117,4 +117,14 @@ func TestTraceRecorder_CurrentSpan_ConcurrentSafe(t *testing.T) {
 	}
 	close(stop)
 	<-readerDone
+
+	// -race is the primary signal, but a test whose only failure mode needs a flag passes silently
+	// in every run without it. After 100 begin/end cycles the recorder must hold 100 completed
+	// spans and no span in flight -- a torn read or a lost EndSpan shows up here in a plain run.
+	if in := tr.CurrentSpan(); in.Name != "" {
+		t.Errorf("a span is still in flight after every EndSpan: %q", in.Name)
+	}
+	if got := len(tr.Finish("t1", "api").Stages); got != 100 {
+		t.Errorf("recorded %d spans across 100 begin/end cycles, want 100: a span was lost under concurrent reads", got)
+	}
 }

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // agentProtectedConfigSections are top-level config sections the agent may NEVER mutate,
@@ -23,6 +23,7 @@ import (
 // write path ALSO refuses agency/authority mutations (AllowAuthorityMutation=false); this
 // is the belt to that suspenders, refusing whole sections before the write is attempted.
 var agentProtectedConfigSections = map[string]bool{
+	// --- fund / secret / authority (the original threat model) ---
 	"wallet":       true,
 	"treasury":     true, // autonomous-spend caps (daily/per-payment/transfer limits) — enforced in internal/wallet/treasury.go
 	"yield":        true, // pool_address is a live fund-destination the wallet supplies USDC to (internal/wallet/yield.go)
@@ -32,6 +33,44 @@ var agentProtectedConfigSections = map[string]bool{
 	"a2a":          true,
 	"security":     true,
 	"approvals":    true,
+
+	// --- CONTAINMENT, CAPABILITY and AUDIT-EVIDENCE boundaries ---
+	//
+	// Added v1.7.0 after an ABORT premortem found the dealbreaker: this map was authored
+	// against a FUND-SAFETY threat model, so a section that contains no money but does
+	// contain the agent's own restraints fell outside it. `browser` was unprotected, and
+	// browser.mode is what internal/browser/browser_mode.go calls a "CODE-ENFORCED safety
+	// boundary ... so a prompt-injection or a model slip cannot perform an irreversible
+	// real-world action" -- named there as the fix for the v1.6.0 premortem's convergent
+	// dealbreaker. The release shipped that fix in a form the contained actor could switch
+	// off, with one call, needing no injection leg: the shadow-mode refusal message hands
+	// the model the escape verbatim.
+	//
+	// The test is not "does this section move money". It is: does it define what the agent
+	// may DO, or what record survives of what it did. A contained actor must not hold the
+	// pen on its own containment, nor on the evidence.
+	"browser":   true, // actuation containment (mode), read-first contract, receipt retention
+	"camera":    true, // physical-world capture capability
+	"listen":    true, // ambient microphone capability
+	"sandbox":   true, // execution containment
+	"workspace": true, // filesystem path confinement
+	"plugins":   true, // code-execution surface
+	// skills holds the VALUES the script/plugin containment is actually built from, even though
+	// the sections NAMED after that boundary are the ones above. skills.sandbox_env feeds
+	// core.buildScriptEnvironment, where !sandbox returns os.Environ() VERBATIM to the script
+	// child instead of the PATH/HOME/LANG/TERM allowlist -- so one set_config call hands a
+	// model-authored script every provider API key the daemon holds. skills.workspace_dir
+	// replaces the script sandbox's writable root (core/config_sandbox.go), and
+	// skills.allowed_interpreters + script_max_memory_bytes are the rest of the same policy
+	// (pluginstate/registry.go reads them for plugin scripts). Protecting `sandbox`/`plugins` by
+	// NAME while leaving their values one section over is the same drift this map was amended to
+	// close for `browser`; the classification test below now makes the omission impossible rather
+	// than merely fixed.
+	"skills":    true,
+	"mcp":       true, // external tool surface
+	"devices":   true, // pairing, i.e. which principals are trusted
+	"update":    true, // self-update is code replacement
+	"retention": true, // the audit-evidence window
 }
 
 // agentMapTypedSections are top-level config sections backed by a Go map (not a struct).
@@ -57,7 +96,7 @@ var agentRefusedConfigKeys = map[string]bool{
 }
 
 // ConfigSetTool lets the agent update a SAFE operational config value at the operator's
-// request — the agent-side analog of `roboticus config set`, minus the danger surface.
+// request — the agent-side analog of `kopos config set`, minus the danger surface.
 // It routes through the same validated core write path (load -> type-enforce -> validate
 // -> audit) with AllowAuthorityMutation and ConfirmUnsafe hardwired false, so authority/
 // agency changes and unsafe filesystem changes are refused, and it additionally refuses
@@ -74,7 +113,7 @@ func (t *ConfigSetTool) Name() string { return "set_config" }
 
 func (t *ConfigSetTool) Description() string {
 	return "Update a SAFE operational configuration value at the operator's request (the agent-side " +
-		"equivalent of `roboticus config set`). Pass key (a dotted path, e.g. " +
+		"equivalent of `kopos config set`). Pass key (a dotted path, e.g. " +
 		"\"context_budget.slow_route_budget\") and value. The change is validated before it is written and " +
 		"an audit record is kept; some keys take effect only after a restart (say so). Refused (operator must " +
 		"use the CLI): the fund-config sections wallet, treasury, yield, revenue, self_funding; the " +
@@ -121,12 +160,12 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 	section := parts[0]
 	if agentProtectedConfigSections[section] {
 		return &Result{Output: fmt.Sprintf(
-			"Refused: the %q section stays operator-CLI-only (fund/secret/authority). Ask the operator to run `roboticus config set %s %s`.",
+			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `kopos config set %s %s`.",
 			section, key, args.Value), Source: "builtin"}, nil
 	}
 	if agentMapTypedSections[section] {
 		return &Result{Output: fmt.Sprintf(
-			"Refused: %q is a keyed section (e.g. per-provider entries); setting a single field through this tool would replace the whole section and drop the others. Ask the operator to edit it via `roboticus config` or the dashboard, which send the full object.",
+			"Refused: %q is a keyed section (e.g. per-provider entries); setting a single field through this tool would replace the whole section and drop the others. Ask the operator to edit it via `kopos config` or the dashboard, which send the full object.",
 			section), Source: "builtin"}, nil
 	}
 	if agentRefusedConfigKeys[key] {
@@ -156,7 +195,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 		var valErr *core.ConfigValidationError
 		switch {
 		case errors.As(err, &authErr):
-			return &Result{Output: "Refused: that changes the authority/agency model, which stays operator-CLI-only (`roboticus config set ... --confirm-authority`).", Source: "builtin"}, nil
+			return &Result{Output: "Refused: that changes the authority/agency model, which stays operator-CLI-only (`kopos config set ... --confirm-authority`).", Source: "builtin"}, nil
 		case errors.As(err, &unsafeErr):
 			return &Result{Output: "Refused: that is an unsafe filesystem change; the operator must apply it via the CLI.", Source: "builtin"}, nil
 		case errors.As(err, &valErr):
@@ -165,7 +204,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 			return nil, fmt.Errorf("set config %s: %w", key, err)
 		}
 	}
-	return &Result{Output: fmt.Sprintf("Set %s = %s (validated; audit recorded). Some keys take effect after roboticus restarts.", key, args.Value), Source: "builtin"}, nil
+	return &Result{Output: fmt.Sprintf("Set %s = %s (validated; audit recorded). Some keys take effect after kopos restarts.", key, args.Value), Source: "builtin"}, nil
 }
 
 // buildNested wraps value in nested maps for each remaining path segment, so a dotted

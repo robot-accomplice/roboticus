@@ -50,8 +50,8 @@ func TestOutputContractGuard_WrongCount(t *testing.T) {
 
 func TestOutputContractGuard_CountOnlyRejectsProseWrappedNumber(t *testing.T) {
 	g := &OutputContractGuard{}
-	ctx := &GuardContext{UserPrompt: "Count the markdown files under /Users/jmachen/code and return only the number."}
-	content := "There are 47 markdown files in the directory /Users/jmachen/code."
+	ctx := &GuardContext{UserPrompt: "Count the markdown files under /Users/operator/code and return only the number."}
+	content := "There are 47 markdown files in the directory /Users/operator/code."
 	result := g.CheckWithContext(content, ctx)
 	if result.Passed {
 		t.Fatal("count-only contract should reject prose-wrapped numeric answer")
@@ -73,7 +73,7 @@ func TestOutputContractGuard_CountOnlyAllowsBareDigits(t *testing.T) {
 func TestOutputContractGuard_FutureCountContractDoesNotApplyToSetupAcknowledgement(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+		UserPrompt: "For the rest of this session, 'target docs dir' means /Users/operator/code/kopos/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
 	}
 	result := g.CheckWithContext("Acknowledged.", ctx)
 	if !result.Passed {

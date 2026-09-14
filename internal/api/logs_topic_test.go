@@ -8,7 +8,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestLogsTopic_PopulatesFromLogger proves the END-TO-END path the dashboard log

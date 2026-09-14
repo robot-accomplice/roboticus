@@ -3,10 +3,10 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -27,107 +27,20 @@ const (
 	llConvoMaxPerMessage = 800
 )
 
-type textFallbackToolCall struct {
-	Name     string
-	Argument string
-	Selected bool
+func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) bool {
+	inadequate, _ := draftRouterGate(ctx, judge, session, request, content)
+	return inadequate
 }
 
-type textFallbackToolCallEnvelope struct {
-	ToolCall *struct {
-		Name      string          `json:"name"`
-		Params    json.RawMessage `json:"params"`
-		Arguments json.RawMessage `json:"arguments"`
-	} `json:"tool_call"`
-	ToolCalls []struct {
-		Name      string          `json:"name"`
-		Params    json.RawMessage `json:"params"`
-		Arguments json.RawMessage `json:"arguments"`
-	} `json:"tool_calls"`
-}
-
-func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request, resp *llm.Response) {
-	if resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
-		return
-	}
-	call, ok := parseTextFallbackToolCall(resp.Content, req.Tools)
-	if !ok {
-		return
-	}
-	resp.ToolCalls = []llm.ToolCall{{
-		ID:   fmt.Sprintf("text_fallback_tool_call_%d", l.TurnCount()),
-		Type: "function",
-		Function: llm.ToolCallFunc{
-			Name:      call.Name,
-			Arguments: call.Argument,
-		},
-	}}
-	resp.Content = ""
-	resp.FinishReason = "tool_calls"
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		status := "info"
-		reason := "text fallback tool call parsed"
-		if !call.Selected {
-			status = "warning"
-			reason = "text fallback tool call was not on selected tool surface"
-		}
-		obs.RecordEvent("text_fallback_tool_call_parsed", status,
-			reason,
-			"The model emitted the documented JSON fallback tool-call format. The framework converted it into the canonical tool-call path so selected-surface policy, execution, evidence, and diagnostics remain centralized.",
-			map[string]any{
-				"tool_name": call.Name,
-				"selected":  call.Selected,
-			},
-		)
-	}
-	log.Debug().
-		Str("tool", call.Name).
-		Bool("selected", call.Selected).
-		Msg("parsed text fallback tool call into canonical tool-call path")
-}
-
-// draftWarrantsConstrainedRouter reports whether the model's draft is INADEQUATE — empty, a
-// placeholder, promissory execution text on a direct-execution turn, or a false capability
-// denial ("I can't access that") — the "the model punted instead of answering" cases the
-// LittleLamb constrained caller exists to rescue. It gates applyLittleLambBackstop so a
-// SUBSTANTIVE direct answer is trusted and kept, never second-guessed into an over-fired
-// tool call (condition 6): the router's adequacy-first prompt is correct, but a weak local
-// model still force-tools a context-answerable turn (~50% DIRECT_ANSWER on a 3B in soak),
-// so the trigger is narrowed here rather than trusting the weak router to decline.
-//
-// It reuses the same placeholder/promissory predicates loop_think uses for nonTerminalFiller,
-// plus a focused inability check so LittleLamb keeps its core value (forcing the tool a
-// false-denial turn needed). A missed inability (false negative here) is safe: it degrades to
-// the existing WeakModelFloorGuard honest-failure path, never a wrong answer; a substantive
-// answer is trusted.
-func draftWarrantsConstrainedRouter(session *Session, content string) bool {
+// draftRouterGate is draftWarrantsConstrainedRouter plus the basis that decided it, so the skip
+// event can record WHY the router stood down instead of asserting an adequacy judgement that may
+// never have been made. See draftSupportBasis.
+func draftRouterGate(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) (bool, string) {
 	if strings.TrimSpace(content) == "" {
-		return true
+		return true, draftBasisEmpty
 	}
-	return isPlaceholderAssistantContent(content) ||
-		isInabilityAssistantContent(content) ||
-		(isPromissoryAssistantContent(content) && isDirectExecutionTurn(session))
-}
-
-// isInabilityAssistantContent matches a draft that DECLINES on a false capability denial —
-// the model claiming it cannot access/retrieve/read/reach/fetch something a tool could get.
-// Focused on tool-relevant inability (not a general "I can't help") to keep false positives
-// low: a genuine substantive answer does not contain these phrases, so gating LittleLamb to
-// fire on them rescues the false denial without re-opening the over-fire on good answers.
-func isInabilityAssistantContent(content string) bool {
-	t := strings.ToLower(content)
-	for _, m := range []string{
-		"can't access", "cannot access", "can not access", "don't have access", "do not have access",
-		"can't retrieve", "cannot retrieve", "can't read", "cannot read", "can't reach", "cannot reach",
-		"can't fetch", "cannot fetch", "unable to access", "unable to retrieve", "unable to read",
-		"unable to reach", "unable to fetch", "couldn't access", "could not access", "couldn't retrieve",
-		"could not retrieve", "wasn't able to access", "was not able to access", "don't have the ability to",
-	} {
-		if strings.Contains(t, m) {
-			return true
-		}
-	}
-	return false
+	supported, basis := draftSupportBasis(ctx, judge, session, request, content)
+	return !supported, basis
 }
 
 // applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic
@@ -140,17 +53,15 @@ func isInabilityAssistantContent(content string) bool {
 // turn needs:
 //   - DecisionToolCall: rewrite the response onto the canonical tool-call path so
 //     policy, execution, evidence, and diagnostics stay centralized (exactly as the
-//     text fallback does), letting the turn make grounded progress. When this fires,
-//     the WeakModelFloorGuard no longer trips, because the turn now carries real
-//     tool evidence instead of a tool_call_count=0 confabulation.
+//     text fallback does), letting the turn make grounded progress -- the turn ends up
+//     carrying real tool evidence instead of a tool_call_count=0 confabulation.
 //   - DecisionDirectAnswer: the router declined a tool, so the model's existing
 //     unconstrained answer is KEPT — this is what stops a conversational / no-tool
 //     turn from being force-tooled (the over-fire a tool-only backstop had).
 //
-// FAIL-OPEN: any router error is logged and swallowed so the turn falls through to
-// the existing honest-failure path (WeakModelFloorGuard converts a tool-required,
-// no-tool turn into an honest blocker). The router never blocks a turn.
-func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool) {
+// FAIL-OPEN: any router error is logged and swallowed so the turn falls through with the
+// model's own draft. The router never blocks a turn.
+func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool, adequacyBasis string) {
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
 	}
@@ -165,9 +76,15 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	if !draftInadequate {
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("littlelamb_skipped_adequate_draft", "info",
-				"constrained router skipped: the model already produced a substantive direct answer",
-				"The model produced a substantive direct answer (not a placeholder or a promise to act), so the framework kept it instead of running the constrained tool-caller, which on a weak local model could force an unneeded tool and degrade a correct answer.",
-				map[string]any{"draft_len": len(strings.TrimSpace(resp.Content))},
+				"constrained router skipped: draft treated as adequate (basis="+adequacyBasis+")",
+				"The framework kept the model's own draft instead of running the constrained tool-caller, which on a weak local model could force an unneeded tool and degrade a correct answer. The basis records what decided that: a judgement that the draft answers the request, or this turn's earlier tool evidence standing in for one.",
+				map[string]any{
+					"draft_len": len(strings.TrimSpace(resp.Content)),
+					// basis distinguishes an ADJUDICATED adequate draft from one trusted on
+					// evidence alone with the judge never asked (turn 8a121094). The evidence
+					// count itself is already on draft_rejected_as_answer.
+					"basis": adequacyBasis,
+				},
 			)
 		}
 		return
@@ -203,9 +120,7 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 			"router_conversation": llBoundedSnippet(convo, 1200),
 			"router_draft":        llBoundedSnippet(draft, 1200),
 		}
-		for k, v := range extra {
-			d[k] = v
-		}
+		maps.Copy(d, extra)
 		return d
 	}
 	switch decision {
@@ -253,7 +168,7 @@ func llBoundedSnippet(s string, max int) string {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
-	return s[:cut] + "…"
+	return textutil.TruncateBytes(s, cut) + "…"
 }
 
 // recentConversation renders the tail of the conversation for the constrained
@@ -268,10 +183,7 @@ func recentConversation(req *llm.Request) string {
 	if req == nil || len(req.Messages) == 0 {
 		return ""
 	}
-	start := len(req.Messages) - llConvoMaxMessages
-	if start < 0 {
-		start = 0
-	}
+	start := max(len(req.Messages)-llConvoMaxMessages, 0)
 	var b strings.Builder
 	for _, m := range req.Messages[start:] {
 		if m.Role == "system" {
@@ -297,176 +209,20 @@ func llTailSnippet(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	start := len(s) - max
-	for start < len(s) && !utf8.RuneStart(s[start]) {
-		start++
-	}
-	return "…" + s[start:]
+	// textutil.TailBytes owns rune-safe tail truncation; this adds only the elision mark. Keeping a
+	// second hand-rolled copy of the rune walk is how two implementations of one rule drift.
+	return "…" + textutil.TailBytes(s, max)
 }
 
-func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
-	for _, candidate := range fallbackJSONCandidates(content) {
-		call, ok := parseTextFallbackToolCallCandidate(candidate, selected)
-		if ok {
-			return call, true
-		}
+func (l *Loop) recordTextRecoveredToolCalls(ctx context.Context, resp *llm.Response) {
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil && resp != nil && len(resp.ToolCallRecoveryShapes) > 0 {
+		obs.RecordEvent("tool_call_recovered_from_text", "warning",
+			"tool call(s) recovered from assistant text; the native tool channel was empty",
+			"The model expressed a tool call as text instead of using the structured tool channel. The framework recovered it so the turn could still act, and recorded which text shape it matched so the prompt guidance for that shape can be judged on evidence.",
+			map[string]any{
+				"shapes": resp.ToolCallRecoveryShapes,
+				"count":  len(resp.ToolCalls),
+			})
 	}
-	return textFallbackToolCall{}, false
-}
 
-func parseTextFallbackToolCallCandidate(candidate string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
-	candidate = strings.TrimSpace(candidate)
-	if candidate == "" || !strings.Contains(candidate, "tool_call") {
-		return textFallbackToolCall{}, false
-	}
-	var env textFallbackToolCallEnvelope
-	if err := json.Unmarshal([]byte(candidate), &env); err != nil {
-		return textFallbackToolCall{}, false
-	}
-	if env.ToolCall != nil {
-		if call, ok := buildTextFallbackToolCall(env.ToolCall.Name, env.ToolCall.Params, env.ToolCall.Arguments, selected); ok {
-			return call, true
-		}
-	}
-	for _, item := range env.ToolCalls {
-		if call, ok := buildTextFallbackToolCall(item.Name, item.Params, item.Arguments, selected); ok {
-			return call, true
-		}
-	}
-	return textFallbackToolCall{}, false
-}
-
-func buildTextFallbackToolCall(name string, params, arguments json.RawMessage, selected []llm.ToolDef) (textFallbackToolCall, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return textFallbackToolCall{}, false
-	}
-	args := fallbackToolArguments(params, arguments)
-	return textFallbackToolCall{
-		Name:     name,
-		Argument: args,
-		Selected: fallbackToolNameSelected(name, selected),
-	}, true
-}
-
-func fallbackToolArguments(params, arguments json.RawMessage) string {
-	raw := params
-	if len(raw) == 0 {
-		raw = arguments
-	}
-	if len(raw) == 0 {
-		return "{}"
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return "{}"
-	}
-	if strings.HasPrefix(trimmed, "\"") {
-		var unquoted string
-		if err := json.Unmarshal(raw, &unquoted); err == nil && strings.TrimSpace(unquoted) != "" {
-			return unquoted
-		}
-	}
-	return trimmed
-}
-
-func fallbackToolNameSelected(name string, selected []llm.ToolDef) bool {
-	for _, def := range selected {
-		if strings.EqualFold(strings.TrimSpace(def.Function.Name), strings.TrimSpace(name)) {
-			return true
-		}
-	}
-	return false
-}
-
-func fallbackJSONCandidates(content string) []string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return nil
-	}
-	var candidates []string
-	for _, block := range fencedCodeBlocks(trimmed) {
-		if strings.Contains(block, "tool_call") {
-			candidates = append(candidates, block)
-		}
-	}
-	if strings.Contains(trimmed, "tool_call") {
-		candidates = append(candidates, balancedJSONObjectCandidates(trimmed)...)
-		if strings.HasPrefix(trimmed, "{") {
-			candidates = append(candidates, trimmed)
-		}
-	}
-	return candidates
-}
-
-func fencedCodeBlocks(content string) []string {
-	var blocks []string
-	remaining := content
-	for {
-		start := strings.Index(remaining, "```")
-		if start < 0 {
-			return blocks
-		}
-		afterStart := remaining[start+3:]
-		if newline := strings.Index(afterStart, "\n"); newline >= 0 {
-			afterStart = afterStart[newline+1:]
-		}
-		end := strings.Index(afterStart, "```")
-		if end < 0 {
-			return blocks
-		}
-		blocks = append(blocks, strings.TrimSpace(afterStart[:end]))
-		remaining = afterStart[end+3:]
-	}
-}
-
-func balancedJSONObjectCandidates(content string) []string {
-	var candidates []string
-	for idx := 0; idx < len(content); idx++ {
-		if content[idx] != '{' {
-			continue
-		}
-		if end, ok := balancedJSONObjectEnd(content[idx:]); ok {
-			candidate := strings.TrimSpace(content[idx : idx+end])
-			if strings.Contains(candidate, "tool_call") {
-				candidates = append(candidates, candidate)
-			}
-			idx += end - 1
-		}
-	}
-	return candidates
-}
-
-func balancedJSONObjectEnd(content string) (int, bool) {
-	depth := 0
-	inString := false
-	escaped := false
-	for idx, r := range content {
-		if inString {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if r == '\\' {
-				escaped = true
-				continue
-			}
-			if r == '"' {
-				inString = false
-			}
-			continue
-		}
-		switch r {
-		case '"':
-			inString = true
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return idx + 1, true
-			}
-		}
-	}
-	return 0, false
 }

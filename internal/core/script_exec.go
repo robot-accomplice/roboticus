@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"kopos/internal/osutil"
+	"kopos/internal/textutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,10 @@ type ScriptExecConfig struct {
 	SandboxEnv          bool
 	BaseEnv             map[string]string
 	Runner              ProcessRunner
+	// Sandbox confines the script child at the OS level, from Config.ScriptSandboxApplier.
+	// It applies only to the default runner: an injected Runner is a test fake that spawns
+	// no process, so there is nothing to confine.
+	Sandbox func(*exec.Cmd)
 }
 
 // ScriptExecResult captures the outcome of shared script execution.
@@ -54,11 +60,11 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		cfg.MaxOutputBytes = 10 * 1024 * 1024
 	}
 	if cfg.Runner == nil {
-		cfg.Runner = OSProcessRunner{}
+		cfg.Runner = OSProcessRunner{Sandbox: cfg.Sandbox}
 	}
 
 	execArgs := append([]string{resolved}, args...)
-	env := buildScriptEnvironment(cfg.RootDir, cfg.SandboxEnv, cfg.BaseEnv)
+	env := buildScriptEnvironment(cfg.SandboxEnv, cfg.BaseEnv)
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -94,7 +100,7 @@ func truncateScriptOutput(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:maxBytes] + "\n...[truncated]"
+	return textutil.TruncateBytes(s, maxBytes) + "\n...[truncated]"
 }
 
 func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, error) {
@@ -110,6 +116,11 @@ func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, e
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve script root symlinks: %w", err)
 	}
+	// EvalSymlinks does not expand Windows 8.3 short names, and root and candidate may arrive
+	// spelled in different equivalence classes (the root from config, an absolute request from a
+	// caller that resolved differently). The containment check below is a string prefix compare,
+	// so both sides must be the SAME canonical spelling or a legitimate path reads as an escape.
+	root = osutil.CanonicalPath(root)
 
 	var candidate string
 	switch {
@@ -125,6 +136,7 @@ func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, e
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve script path: %w", err)
 	}
+	resolved = osutil.CanonicalPath(resolved)
 	if !hasPathPrefix(resolved, root) {
 		return "", fmt.Errorf("script path escapes root: %s", requested)
 	}
@@ -218,7 +230,7 @@ func resolveInterpreterAbsolute(name string) (string, error) {
 	return filepath.Abs(path)
 }
 
-func buildScriptEnvironment(root string, sandbox bool, base map[string]string) []string {
+func buildScriptEnvironment(sandbox bool, base map[string]string) []string {
 	if !sandbox {
 		env := append([]string(nil), os.Environ()...)
 		return appendEnvMap(env, base)

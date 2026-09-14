@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"roboticus/internal/hostresources"
+	"kopos/internal/hostresources"
 )
 
 func TestServiceComplete_ObserverCapturesHostResourceSnapshots(t *testing.T) {
@@ -18,7 +18,7 @@ func TestServiceComplete_ObserverCapturesHostResourceSnapshots(t *testing.T) {
 				CPUPercent:           11.5,
 				MemoryAvailableBytes: 8_000_000_000,
 				OllamaRSSBytes:       2_000_000_000,
-				RoboticusRSSBytes:    250_000_000,
+				KoposRSSBytes:        250_000_000,
 			}
 		}
 		return hostresources.Snapshot{
@@ -26,7 +26,7 @@ func TestServiceComplete_ObserverCapturesHostResourceSnapshots(t *testing.T) {
 			CPUPercent:           64.25,
 			MemoryAvailableBytes: 5_500_000_000,
 			OllamaRSSBytes:       3_400_000_000,
-			RoboticusRSSBytes:    275_000_000,
+			KoposRSSBytes:        275_000_000,
 		}
 	})
 	t.Cleanup(restore)

@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var bgCtx = context.Background()

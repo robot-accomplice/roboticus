@@ -28,12 +28,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/tools/imports"
 )
 
 // CodingBenchmarkResult is the full outcome of one assignment evaluation.
 type CodingBenchmarkResult struct {
-	Score    float64
-	Evidence CodingArtifactEvidence
+	// ToolchainMissing propagates the environment fact to the caller so an exercise row can be
+	// classed as INFRA rather than as a model quality failure. Without it the 0.00 is
+	// indistinguishable from a real compile failure and lands in the scorecard the router reads.
+	ToolchainMissing bool
+	Score            float64
+	Evidence         CodingArtifactEvidence
 }
 
 // RunCodingBenchmark scores a model artifact against an assignment on the
@@ -49,6 +55,15 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 		VetCheck:    ArtifactEvidenceSkipped,
 	}
 
+	// The toolchain is checked BEFORE the artifact, because its absence is a fact about this machine
+	// and says nothing about the response. Deciding it later would already have produced a verdict
+	// ("does not compile") that the environment, not the model, earned.
+	if !codeArtifactToolAvailable("go") {
+		evidence.ToolchainMissing = true
+		evidence.QualitativeSummary = "Go toolchain unavailable on the grading host: coding axes ungradable (this is NOT a statement about the response)"
+		return CodingBenchmarkResult{Score: 0.0, Evidence: evidence, ToolchainMissing: true}
+	}
+
 	artifact := extractPrimaryCodeArtifact(content)
 	if artifact.Code == "" {
 		evidence.QualitativeSummary = "no code artifact found in the response"
@@ -58,7 +73,9 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 	evidence.Fenced = artifact.Fenced
 
 	src := normalizeGoArtifactSource(artifact.Code)
-	fnSource, ok := extractNamedGoStringFunction(src, asn.FuncName)
+	// Existence and signature only: the contract check stays, but what gets COMPILED is the
+	// whole artifact (below), because the contracted function is routinely not the whole answer.
+	_, ok := extractNamedGoStringFunction(src, asn.FuncName)
 	if !ok {
 		evidence.QualitativeSummary = fmt.Sprintf("no top-level %q matching the %s contract", asn.FuncName, asn.Signature)
 		evidence.SyntaxCheck = ArtifactEvidenceFailed
@@ -70,7 +87,9 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 	inputs := generateCodingInputs(asn, seed)
 
 	// axis 1 + axis 2: compile + drive in the sandbox.
-	runOut := runArtifactOverInputs(asn.FuncName, fnSource, inputs)
+	// The whole artifact minus its own main, not the contracted function alone: a model that
+	// factors its solution across declarations must not lose the rest of its own program.
+	runOut := runArtifactOverInputs(asn.FuncName, artifactSourceForHarness(src), inputs)
 	evidence.Compiled = runOut.compiled
 	if runOut.compiled {
 		evidence.SyntaxCheck = ArtifactEvidencePassed
@@ -91,7 +110,7 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 		}
 		// axis 3: gofmt + vet (only meaningful on compiling code).
 		evidence.GofmtClean = gofmtClean(src)
-		if runGoVetOnArtifact(src) {
+		if runGoVetOnArtifact(resolveGoImports(src)) {
 			evidence.VetCheck = ArtifactEvidencePassed
 		} else {
 			evidence.VetCheck = ArtifactEvidenceFailed
@@ -156,7 +175,7 @@ type artifactRunOutput struct {
 // it under the sandboxed command env. The driver isolates the model's function
 // behind base64 so arbitrary bytes (newlines, unicode) round-trip safely.
 func runArtifactOverInputs(fnName, fnSource string, inputs []string) artifactRunOutput {
-	dir, err := os.MkdirTemp("", "roboticus-coding-bench-*")
+	dir, err := os.MkdirTemp("", "kopos-coding-bench-*")
 	if err != nil {
 		return artifactRunOutput{}
 	}
@@ -172,7 +191,7 @@ func runArtifactOverInputs(fnName, fnSource string, inputs []string) artifactRun
 		return artifactRunOutput{}
 	}
 
-	program := buildDriverProgram(fnName, fnSource)
+	program := resolveGoImports(buildDriverProgram(fnName, fnSource))
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(program), 0o600); err != nil {
 		return artifactRunOutput{}
 	}
@@ -280,6 +299,22 @@ func main() {
 `, fnSource, fnName, outputLineMarker)
 }
 
+// resolveGoImports adds the standard-library imports a snippet references but
+// omits (and drops unused ones) via goimports. Chat-style inline code routinely
+// leaves out the import block — a model that writes `strings.Builder` inline
+// without `import "strings"` is producing a CORRECT algorithm, and the fixed
+// import list the driver wraps it in would otherwise fail the compile gate and
+// score the answer 0. Pure std-lib resolution is deterministic and needs no
+// network. On any error the original source is returned unchanged, so a
+// genuinely non-compiling artifact still fails the compile gate loudly.
+func resolveGoImports(src string) string {
+	out, err := imports.Process("artifact.go", []byte(src), nil)
+	if err != nil {
+		return src
+	}
+	return string(out)
+}
+
 // normalizeGoArtifactSource ensures a package clause for parsing/build and a
 // single trailing newline. The trailing newline matters for the format axis:
 // gofmt treats a file with no final newline as unformatted, and the fenced
@@ -323,7 +358,7 @@ func extractNamedGoStringFunction(src, name string) (string, bool) {
 // gofmtClean reports whether `gofmt -l` lists the artifact (a listed file is
 // NOT gofmt-clean). Decided by the gofmt tool, not a heuristic.
 func gofmtClean(src string) bool {
-	dir, err := os.MkdirTemp("", "roboticus-gofmt-*")
+	dir, err := os.MkdirTemp("", "kopos-gofmt-*")
 	if err != nil {
 		return false
 	}
@@ -343,4 +378,53 @@ func gofmtClean(src string) bool {
 	// gofmt -l prints the path of any file that is NOT formatted; empty output
 	// means clean.
 	return strings.TrimSpace(stdout.String()) == ""
+}
+
+// artifactSourceForHarness returns the model's artifact with its own `func main` removed, keeping
+// every other top-level declaration.
+//
+// THE DEFECT THIS CLOSES: the harness compiled ONLY the contracted function, extracted on its own.
+// A model that factored its solution across declarations, which is ordinary Go, lost the rest of
+// its own program. Measured: Qwen2.5-Coder-7B answered the to_upper assignment with
+//
+//	func Upper(s string) string { return strings.Map(toUpper, s) }
+//	func toUpper(r rune) rune   { ... }
+//
+// which is idiomatic and correct. Extracting Upper alone dropped toUpper, the build failed on
+// `undefined: toUpper`, and a right answer scored 0.00 "correctness ungradable". The benchmark was
+// rewarding models that inline everything into one function and punishing ones that factor, which
+// is the opposite of what it claims to measure and invisible in the score.
+//
+// Only `func main` is dropped, because the driver supplies its own and two would collide. Its
+// removal also disposes of the demo code models like to print usage examples, which is where an
+// unimported fmt tends to appear; goimports then resolves what the surviving declarations actually
+// need. A parse failure returns the input unchanged so a syntactically broken artifact still fails
+// the compile gate on its own merits rather than being silently rewritten.
+func artifactSourceForHarness(src string) string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "artifact.go", src, parser.ParseComments)
+	if err != nil {
+		return src
+	}
+	// Declarations only: no package clause and no import block. buildDriverProgram supplies
+	// its own header and inlines this verbatim, so passing a whole file yields TWO package
+	// clauses and a duplicate import set, which does not parse. goimports runs over the
+	// assembled program afterwards and adds exactly what the surviving declarations need.
+	var buf bytes.Buffer
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name != nil && fn.Name.Name == "main" {
+			continue
+		}
+		if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
+			continue
+		}
+		if err := printer.Fprint(&buf, fset, decl); err != nil {
+			return src
+		}
+		buf.WriteString("\n\n")
+	}
+	if strings.TrimSpace(buf.String()) == "" {
+		return src
+	}
+	return buf.String()
 }

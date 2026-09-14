@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answers in available evidence.\n" +
@@ -32,20 +32,24 @@ type PromptConfig struct {
 	SkillDescriptions       map[string]string    // optional: skill name -> description
 	IsSubagent              bool                 // include orchestration workflow block
 	BoundaryKey             []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
-	ToolNames               []string             // registered tool names for introspection block
+	ToolNames               []string             // the per-turn SELECTED tool surface (overwritten on the daemon turn path; despite historical naming, not the registry)
 	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
-	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools); used for STABLE capability checks in the byte-stable prompt prefix, not the per-turn selected surface
+	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools) — the bounded ranked tail of a per-turn query, NOT a stable surface
+	RegisteredToolNames     []string             // the full boot-stable tool registry; the ONLY valid source for capability facts in the byte-stable prompt prefix (selected/catalog bands both vary per turn — a prod recording caught the shell phrase flipping mid-session off the bands and busting the KV prefix)
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
 	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
 	OnboardingGuidance      string               // one-time runtime-owned onboarding nudge (e.g. offer a hardware-suitable local model); steers the model, never the user answer
 	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
 	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
+	PriorToolWork           string               // actions already performed in this session; model-facing "do not redo" grounding rebuilt from tool_calls
 	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
 	ToolProfile             string               // pipeline-selected focused tool profile for the active turn
 	ProofObligations        string               // compact pipeline-owned finalization criteria for the active turn
 	BudgetTier              int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
 	Obsidian                *core.ObsidianConfig // optional Obsidian config for vault directive
+	IdentityFields          []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
+	CredentialFields        []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.
@@ -94,7 +98,6 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 	stable = append(stable, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
 
 	// 3. Personality/identity.
-	// Rust parity: prompt.rs lines 25-27 — personality is section 3 ("## Identity").
 	if !isSubagent && cfg.Personality != "" {
 		stable = append(stable, "## Identity\n"+cfg.Personality+"\n")
 	}
@@ -109,19 +112,30 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 		stable = append(stable, "## Active Directives\n"+cfg.Directives+"\n")
 	}
 
-	// 4. Active skills — Rust parity: prompt.rs lines 29-33.
-	// Rust uses nested subsections: "### Skill N\n{instruction}\n".
+	// 4. Active skills, as a flat list of NAMES.
+	//
+	// This used to render "### Skill N\n{name}\n\n" per skill, mirroring the Rust nested-subsection
+	// form. That inverts the useful part: the H3 title is an ordinal identifying nothing, and the
+	// skill's own name is demoted into the body. Measured on turn 3c28a7a0's recorded prompt, 32
+	// skills whose bodies totalled 588 chars carried 471 chars of "### Skill N" scaffolding - 44% of
+	// the block spent on headers.
+	//
+	// The ordinal is unusable, not merely wasteful: nothing in the prompt, the tool surface, or the
+	// model's vocabulary refers to a skill as "Skill 17", so the number cannot be cited or matched.
+	// A name can. This is a deliberate divergence from the Rust rendering, which is why the parity
+	// note above it is gone rather than silently contradicted.
 	if len(cfg.Skills) > 0 {
-		skillBlock := "## Active Skills\n"
-		for i, name := range cfg.Skills {
-			desc := cfg.SkillDescriptions[name]
-			if desc != "" {
-				skillBlock += fmt.Sprintf("### Skill %d\n%s\n\n", i+1, desc)
+		var b strings.Builder
+		b.WriteString("## Active Skills\n")
+		for _, name := range cfg.Skills {
+			if desc := cfg.SkillDescriptions[name]; desc != "" {
+				fmt.Fprintf(&b, "- %s: %s\n", name, desc)
 			} else {
-				skillBlock += fmt.Sprintf("### Skill %d\n%s\n\n", i+1, name)
+				fmt.Fprintf(&b, "- %s\n", name)
 			}
 		}
-		stable = append(stable, skillBlock)
+		b.WriteString("\n")
+		stable = append(stable, b.String())
 	}
 
 	// 5. Behavioral contract (Rust parity: behavioral_contract_block).
@@ -321,12 +335,16 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	if len(cfg.ToolDescs) == 0 && len(cfg.ToolNames) == 0 {
 		return ""
 	}
-	// "real shell access" is a STABLE agent capability, so key it on whether bash is AVAILABLE to
-	// this agent (selected this turn OR hydratable from the catalog band) — NOT on the per-turn
-	// pruned selection. Keying on the selected set alone made this stable-prefix block change
-	// whenever bash entered/left the turn's surface (e.g. when tool_search.top_k is raised),
-	// busting the KV-cache prefix this release is built to preserve (ABORT resource-auditor finding).
-	hasBash := promptHasTool(cfg.ToolNames, "bash") || promptHasTool(cfg.CatalogToolNames, "bash")
+	// "real shell access" is a STABLE agent capability, so key it on the boot-stable REGISTRY.
+	// The previous keying (selected OR catalog band) was meant to be stable but is not: the
+	// catalog is the bounded ranked tail of a per-turn query, so bash can drop out of BOTH
+	// bands on some turns — recorded in prod 2026-07-17 as ## Tool Use flipping by exactly the
+	// 19-char phrase mid-session, busting the KV-cache prefix this block exists to preserve.
+	// Band fallback kept for callers that never populate RegisteredToolNames.
+	hasBash := promptHasTool(cfg.RegisteredToolNames, "bash")
+	if len(cfg.RegisteredToolNames) == 0 {
+		hasBash = promptHasTool(cfg.ToolNames, "bash") || promptHasTool(cfg.CatalogToolNames, "bash")
+	}
 
 	var sb strings.Builder
 	sb.WriteString("---\n## Tool Use\n")
@@ -410,6 +428,20 @@ func promptHasTool(toolNames []string, want string) bool {
 	}
 	for _, name := range toolNames {
 		if strings.TrimSpace(strings.ToLower(name)) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// promptHasMCPBrowserTool reports whether the toolset includes an MCP-provided browser tool (e.g. the
+// Playwright MCP registers mcp__playwright__browser_*). Such tools shadow the native browser_* tools;
+// this gates the native-primary / MCP-fallback steering so it is emitted only when both paths are on
+// the surface.
+func promptHasMCPBrowserTool(toolNames []string) bool {
+	for _, name := range toolNames {
+		n := strings.ToLower(strings.TrimSpace(name))
+		if strings.HasPrefix(n, "mcp__") && strings.Contains(n, "browser") {
 			return true
 		}
 	}

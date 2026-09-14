@@ -189,6 +189,18 @@ func FromDollars(dollars float64) Money {
 	return m
 }
 
+// ZeroizeBytes overwrites a transient secret buffer in place.
+//
+// Every caller here holds raw key material for a few statements and then lets it fall out of scope
+// onto the heap: the 32 random bytes a new wallet is built from, the plaintext an encrypted keystore
+// decrypts to, and the AES keys derived from the passphrase. None of it was being cleared, which is
+// the gap ZeroizePrivateKey was written for and never wired to.
+func ZeroizeBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
 // ZeroizePrivateKey overwrites the private key's secret scalar with zeros.
 // This provides defense-in-depth for key material cleanup, matching the Rust
 // reference's Zeroizing<Vec<u8>> pattern. After calling this, the key is

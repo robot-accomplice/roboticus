@@ -1,12 +1,13 @@
 package core
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -14,10 +15,10 @@ import (
 )
 
 // DaemonLogFileName is the operational log file the daemon writes inside
-// Server.LogDir. The `roboticus logs` command reads *.log files from that same
+// Server.LogDir. The `kopos logs` command reads *.log files from that same
 // directory, so the producer (this sink) and the consumer (the logs command)
 // agree on one location.
-const DaemonLogFileName = "roboticus.log"
+const DaemonLogFileName = "kopos.log"
 
 // logging.go centralizes logger construction, level management, and contextual
 // correlation so logging configuration is homogenous: every surface shares ONE
@@ -45,13 +46,15 @@ const (
 // dashboard LogRingBuffer is created later in boot) without losing the original
 // file/console output.
 var (
-	logOut         io.Writer = os.Stderr
-	logFormat      string
-	logSink        io.Writer
-	currentLogFile *os.File
+	logOut    io.Writer = os.Stderr
+	logFormat string
+	logSink   io.Writer
+	// currentLogWriter is the rotating file sink, held so reconfiguring the logger
+	// closes the file it owns instead of leaking the descriptor.
+	currentLogWriter *dailyLogWriter
 )
 
-// ConfigureLogger installs the canonical roboticus logger as the global logger.
+// ConfigureLogger installs the canonical kopos logger as the global logger.
 // This is the only place the logger is constructed. Pass nil for the default
 // destination (os.Stderr). format selects the encoding: LogFormatJSON emits
 // structured JSON; anything else (the default) emits the human-readable console
@@ -61,9 +64,9 @@ func ConfigureLogger(out io.Writer, format string) {
 	if out == nil {
 		out = os.Stderr
 	}
-	if currentLogFile != nil && out != io.Writer(currentLogFile) {
-		_ = currentLogFile.Close()
-		currentLogFile = nil
+	if currentLogWriter != nil && out != io.Writer(currentLogWriter) {
+		_ = currentLogWriter.Close()
+		currentLogWriter = nil
 	}
 	logOut = out
 	logFormat = format
@@ -93,18 +96,22 @@ func rebuildLogger() {
 	if logSink != nil {
 		w = zerolog.MultiLevelWriter(primary, logSink)
 	}
-	log.Logger = zerolog.New(w).With().Timestamp().Caller().Logger()
+	// Redaction sits BENEATH the logger and above every destination, so console, file and the
+	// in-memory sink are covered by one pass. See logging_redact.go for why this is not done at the
+	// call sites: a key travels in a URL inside a wrapped *url.Error, and is invisible from the
+	// line that logs it.
+	log.Logger = zerolog.New(newRedactingLogWriter(w)).With().Timestamp().Caller().Logger()
 }
 
 // ResolveDaemonLogFilePath returns the absolute path the daemon should write its
 // operational log to. logDir is the raw Server.LogDir value (which may be empty,
 // or tilde-prefixed). Empty falls back to the same default as DefaultConfig
 // (<dataDir>/logs); a leading ~ is expanded. The file name is DaemonLogFileName,
-// matching what the `roboticus logs` command reads back.
+// matching what the `kopos logs` command reads back.
 func ResolveDaemonLogFilePath(logDir string) string {
 	dir := strings.TrimSpace(logDir)
 	if dir == "" {
-		dir = filepath.Join(homeDir(), ".roboticus", "logs")
+		dir = filepath.Join(homeDir(), ".kopos", "logs")
 	} else {
 		dir = expandTilde(dir)
 	}
@@ -118,23 +125,23 @@ func ResolveDaemonLogFilePath(logDir string) string {
 // format selection as ConfigureLogger is honored for the file (LogFormatJSON
 // emits structured JSON; anything else emits the console format).
 //
+// Output goes to ONE FILE PER DAY, and maxDays is both the retention window and
+// the resulting file count. A single ever-growing file made a search return
+// five-week-old lines with nothing marking them stale.
+//
 // Fail-loud: if the directory or file cannot be created/opened, the logger is
 // left pointing at stderr (via ConfigureLogger) so logs are never silently
 // lost, and the open error is returned for the caller to surface as a single
 // clear warning.
-func ConfigureFileLogger(logFilePath, format string) error {
+func ConfigureFileLogger(logFilePath, format string, maxDays int) error {
 	dir := filepath.Dir(logFilePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		ConfigureLogger(nil, format)
-		return fmt.Errorf("create log dir %s: %w", dir, err)
-	}
-	f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	w, err := newDailyLogWriter(dir, maxDays, time.Now())
 	if err != nil {
 		ConfigureLogger(nil, format)
-		return fmt.Errorf("open log file %s: %w", logFilePath, err)
+		return err
 	}
-	ConfigureLogger(f, format)
-	currentLogFile = f
+	ConfigureLogger(w, format)
+	currentLogWriter = w
 	return nil
 }
 
@@ -175,4 +182,70 @@ func SuppressLogging() (restore func()) {
 	prev := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.Disabled)
 	return func() { zerolog.SetGlobalLevel(prev) }
+}
+
+// DivertLoggingToFile sends log output to path for the duration of a controlled-output phase,
+// returning a restore func and a counter of ERROR-or-worse lines captured while diverted.
+//
+// THE DEFECT THIS CLOSES, repeatedly. A CLI command that renders a table writes to stdout while
+// the global logger writes to stderr, and the two interleave: a benchmark run had an ERR line
+// land inside its own results table, and before that a wall of red mid-table from a per-row
+// diagnostic. The reader sees a structured report shot through with log lines, which does not read
+// as "a warning occurred", it reads as the application failing.
+//
+// SuppressLogging is the wrong instrument for this. It sets the global level to Disabled, so a
+// genuine error that happens during the phase is destroyed rather than relocated, and the operator
+// is left with a clean table and no idea anything went wrong. Diverting keeps every line, in a file
+// the operator can read, and the count lets the caller say "N errors were logged" once, in the
+// structured output, instead of N times through the middle of it.
+//
+// Restore is safe to call once; the file is closed with it.
+func DivertLoggingToFile(path string) (restore func(), errorCount func() int) {
+	noop := func() {}
+	zero := func() int { return 0 }
+	if strings.TrimSpace(path) == "" {
+		return noop, zero
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return noop, zero
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		// Diverting is an output-hygiene improvement, never a reason to fail the command that
+		// asked for it. Unable to divert means logs keep going where they were going.
+		return noop, zero
+	}
+	prevOut, prevFormat := logOut, logFormat
+	counter := &errorLineCounter{}
+	prevSink := logSink
+	logSink = counter
+	ConfigureLogger(f, prevFormat)
+	return func() {
+		logSink = prevSink
+		ConfigureLogger(prevOut, prevFormat)
+		_ = f.Close()
+	}, counter.Count
+}
+
+// errorLineCounter counts log lines at ERROR level or worse. It reads the level out of the JSON
+// the sink receives rather than being told by the caller, so it cannot drift from what was
+// actually logged.
+type errorLineCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *errorLineCounter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"level":"error"`)) || bytes.Contains(p, []byte(`"level":"fatal"`)) {
+		c.mu.Lock()
+		c.n++
+		c.mu.Unlock()
+	}
+	return len(p), nil
+}
+
+func (c *errorLineCounter) Count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }

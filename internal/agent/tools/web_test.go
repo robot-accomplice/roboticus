@@ -18,7 +18,7 @@ func TestWebSearchToolReturnsErrorForCAPTCHAChallenge(t *testing.T) {
 	defer server.Close()
 
 	tool := NewWebSearchTool(server.URL, "")
-	_, err := tool.Execute(context.Background(), `{"query":"weather in Meyrin Switzerland"}`, nil)
+	_, err := tool.Execute(context.Background(), `{"query":"weather in Springfield Switzerland"}`, nil)
 	if err == nil {
 		t.Fatal("Execute returned nil error for CAPTCHA challenge")
 	}

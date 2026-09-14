@@ -1,7 +1,7 @@
-# Roboticus Ubiquitous Language
+# Kopos Ubiquitous Language
 
 This document defines the shared product and architecture vocabulary for
-Roboticus. Use these terms consistently in architecture docs, code comments,
+Kopos. Use these terms consistently in architecture docs, code comments,
 logs, CLI help, API descriptions, dashboard labels, release notes, tests, and
 operator-facing diagnostics.
 
@@ -36,7 +36,7 @@ create compatibility churn. New prose should still use the terms below.
 
 | Term | Meaning | Avoid Using As |
 | --- | --- | --- |
-| **Operator** | The human directing Roboticus. | Do not call the operator a user in architecture docs when authority matters. |
+| **Operator** | The human directing Kopos. | Do not call the operator a user in architecture docs when authority matters. |
 | **Orchestrator** | Operator-facing agent persona that interprets tasks, delegates bounded work, and packages results. | Do not use for execution-only workers. |
 | **Subagent** | Non-operator-facing execution worker with bounded task scope and minimal/no personality. | Do not let subagents report directly to operators. |
 | **Taskable Agent** | Any agent that can receive work: orchestrator or subagent. | Do not use when only subagents are meant. |
@@ -65,7 +65,7 @@ create compatibility churn. New prose should still use the terms below.
 | **Message** | Stored user/assistant/tool content inside a session. | Do not use message ID where canonical turn ID is required. |
 | **Canonical Turn ID** | Stable ID established before execution and used across traces, tool calls, RCA, benchmark rows, and UI drill-down. | Do not derive only after a successful turn. |
 | **Execution-Only Context** | Framework scaffolding used for current-turn model/tool execution but not persisted as user transcript or mined as memory. | Do not store it in `session_messages` as operator-authored text. |
-| **Context-as-Environment Mode** | RLM-supported name for the existing Roboticus pattern where large or dense corpora, including long-term memory, are kept outside the prompt as inspectable tool-addressable environments with typed intermediate evidence. | Do not use as a synonym for recursive subagent/model calls, generic summarization, or forced long-term memory injection. |
+| **Context-as-Environment Mode** | RLM-supported name for the existing Kopos pattern where large or dense corpora, including long-term memory, are kept outside the prompt as inspectable tool-addressable environments with typed intermediate evidence. | Do not use as a synonym for recursive subagent/model calls, generic summarization, or forced long-term memory injection. |
 | **Pending Action** | Typed state that the assistant left a concrete unresolved next action. Short follow-ups bind to this state. | Do not make exact phrases such as `please do` the owner of continuation. |
 | **Continuation** | Resuming an unresolved current task/action from state and recent context. | Do not use for arbitrary retries or social chat. |
 | **Correction Turn** | Operator disputes, corrects, or redirects a prior answer. | Do not treat as praise or confirmation. |
@@ -195,7 +195,7 @@ create compatibility churn. New prose should still use the terms below.
 ## Compatibility Notes
 
 - `ConsolidationPipeline`, `RunMemoryConsolidation`,
-  `roboticus memory consolidate`, and `/api/memory/consolidate` are legacy
+  `kopos memory consolidate`, and `/api/memory/consolidate` are legacy
   compatibility names. Their operator-facing descriptions should call the
   operation **Memory Curation**.
 - Existing public command and API paths should keep backward-compatible aliases

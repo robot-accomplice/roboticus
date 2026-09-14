@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"roboticus/internal/db"
-	"roboticus/internal/themestate"
+	"kopos/internal/db"
+	"kopos/internal/themestate"
 )
 
 type ThemeTexture = themestate.ThemeTexture

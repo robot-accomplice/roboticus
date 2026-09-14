@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/mechanic"
+	"kopos/internal/mechanic"
 )
 
 // countingJudge records how many times the real (LLM-backed) classifier is invoked,

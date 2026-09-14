@@ -1,11 +1,12 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	sessionpkg "roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	sessionpkg "kopos/internal/session"
 )
 
 // VerificationIssue captures one reason a response should be revised.
@@ -115,7 +116,13 @@ type VerificationContext struct {
 	CertaintyClassifier *llm.SemanticClassifier
 }
 
-func BuildVerificationContext(session *Session) VerificationContext {
+// BuildVerificationContext builds the guard-facing verification context. It takes the semantic
+// classifier because ctx.Intent FEEDS THE GUARDS: this site used to derive it from substring
+// matching alone, so "what model of laptop" could land as model_identity and "balance" as
+// financial_action -- deciding a gating intent by keyword, exactly what the semantic classifier
+// was made authoritative to prevent. nil semantic degrades to the keyword fallback inside
+// ClassifyIntentSemanticFirst.
+func BuildVerificationContext(session *Session, semantic *SemanticIntentClassifier) VerificationContext {
 	ctx := VerificationContext{}
 	if session == nil {
 		return ctx
@@ -132,8 +139,7 @@ func BuildVerificationContext(session *Session) VerificationContext {
 	ctx.Complexity = session.TaskComplexity()
 	ctx.PlannedAction = session.TaskPlannedAction()
 	if ctx.Intent == "" && ctx.UserPrompt != "" {
-		reg := NewIntentRegistry()
-		intent, _ := reg.Classify(ctx.UserPrompt)
+		intent, _ := ClassifyIntentSemanticFirst(context.Background(), semantic, ctx.UserPrompt)
 		ctx.Intent = string(intent)
 	}
 	if ctx.Intent != "" {

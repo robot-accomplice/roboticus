@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	mcpHelperProcessEnv = "ROBOTICUS_MCP_HELPER_PROCESS"
-	mcpHelperModeEnv    = "ROBOTICUS_MCP_HELPER_MODE"
+	mcpHelperProcessEnv = "KOPOS_MCP_HELPER_PROCESS"
+	mcpHelperModeEnv    = "KOPOS_MCP_HELPER_MODE"
 )
 
 func mcpHelperCommand(t *testing.T, mode string) (string, []string, map[string]string) {

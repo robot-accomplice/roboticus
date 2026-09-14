@@ -5,7 +5,6 @@ import (
 )
 
 // --- Routing Cost Estimation Tests ---
-// Ported from Rust: crates/roboticus-api/src/api/routes/agent/tests/routing_tests.rs
 // Verifies behavioral properties of cost estimation.
 
 func TestCost_NonNegative(t *testing.T) {

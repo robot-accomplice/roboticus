@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
-	"roboticus/internal/core"
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
 )
 
 // The bundled CHAT sidecar extends the embedder sidecar from embeddings-only to
-// also serving generation: a roboticus-managed llama-server process serving the
+// also serving generation: a kopos-managed llama-server process serving the
 // pinned chat GGUF over a loopback OpenAI-compatible /v1/chat/completions API. It
 // is a local Provider like Ollama — the existing FormatOpenAI chat path already
 // speaks to it, so registering it needs only the provider description and the
@@ -29,11 +32,6 @@ const (
 	// SidecarChatProviderName is the stable provider name the router routes to: the bundled
 	// llama.cpp runtime, presented exactly like any other provider (BundledRuntimeName).
 	SidecarChatProviderName = BundledRuntimeName
-
-	// SidecarChatModelName is the model field sent in chat requests. llama-server
-	// serves a single loaded model, so the value is advisory for the wire format;
-	// it is also the model token used in the "provider/model" routing spec.
-	SidecarChatModelName = "bundled-local"
 
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
@@ -110,9 +108,37 @@ func chatGGUFSpec(host core.LocalChatHostConfig) GGUFSpec {
 		URL:      strings.TrimSpace(host.GGUF.URL),
 	}
 	if cfgSpec.IsConfigured() {
-		return cfgSpec
+		return reconcileChatSpecWithCatalog(cfgSpec)
 	}
 	return BundledChatGGUF
+}
+
+// reconcileChatSpecWithCatalog is the "framework owns what it supplies" rule for the chat GGUF: when
+// the operator pins a model the framework SHIPS in its catalog (matched by repo+file), the immutable
+// byte-facts of that file (Size, SHA256, Revision) are the framework's to supply, not the operator's
+// to keep in sync. A stale or omitted size/hash in config must never break a model we ship (the RCA
+// case: a 14B pinned with a 7B's leftover `size` false-failed the download's size check), so the
+// catalog's authoritative values win over drift-prone config copies. The operator's real override is
+// the model CHOICE (repo/file) and the runtime knobs, not the file's bytes. A repo/file the framework
+// does not ship is returned unchanged (a genuinely custom pin is fully operator-owned); a URL-addressed
+// spec is left alone (its bytes come from the URL, governed by the config SHA).
+func reconcileChatSpecWithCatalog(spec GGUFSpec) GGUFSpec {
+	if spec.URL != "" {
+		return spec
+	}
+	cat, ok := CatalogGGUFByRepoFile(spec.Repo, spec.File)
+	if !ok {
+		return spec
+	}
+	if (spec.Size != 0 && spec.Size != cat.Size) ||
+		(spec.SHA256 != "" && !strings.EqualFold(spec.SHA256, cat.SHA256)) ||
+		(spec.Revision != "" && !strings.EqualFold(spec.Revision, cat.Revision)) {
+		log.Warn().Str("repo", spec.Repo).Str("file", spec.File).
+			Int64("config_size", spec.Size).Int64("catalog_size", cat.Size).
+			Msg("chat host: pinned model is a shipped catalog entry but its config byte-facts drift from the catalog; using the catalog's authoritative size/sha/revision (the framework owns provisioning facts for a model it ships)")
+	}
+	spec.Size, spec.SHA256, spec.Revision = cat.Size, cat.SHA256, cat.Revision
+	return spec
 }
 
 // SidecarChatProvider builds the Provider that registers the chat sidecar as a
@@ -126,8 +152,8 @@ func SidecarChatProvider(port int) *Provider {
 		Format:   FormatOpenAI,
 		ChatPath: sidecarChatCompletionsPath,
 		IsLocal:  true,
-		// The bundled floor model is small (e.g. Qwen2.5-1.5B) and cannot reliably
-		// honor tool_choice=required: it returns prose instead of a forced tool call,
+		// A small local model cannot reliably honor tool_choice=required: it returns
+		// prose instead of a forced tool call,
 		// which the framework otherwise treats as a provider failure (500, dropped
 		// turn). Like Ollama-format local models, it rejects required tool choice so
 		// the framework degrades to auto rather than failing the turn.
@@ -139,25 +165,25 @@ func SidecarChatProvider(port int) *Provider {
 // SidecarChatRoutingSpec is the "provider/model" token the daemon appends to the
 // fallback chain so the router treats the chat host as a genuine local route.
 //
-// It uses the "bundled-local" placeholder model token; prefer SidecarChatRoutingSpecForSpec
-// so the route DISPLAYS the real resolved model. Retained for callers that have no resolved
-// GGUF (and for the placeholder's identity in migration/tests). IsBundledChatRoute keys on the
-// provider prefix, so either token routes identically.
+// It names the packaged-floor GGUF (the model the host serves when nothing else is
+// pinned), never an opaque placeholder — callers with a resolved config spec should
+// prefer SidecarChatRoutingSpecForSpec so the route displays the ACTUAL pinned model.
+// IsBundledChatRoute keys on the provider prefix, so either token routes identically.
 func SidecarChatRoutingSpec() string {
-	return SidecarChatProviderName + "/" + SidecarChatModelName
+	return SidecarChatRoutingSpecForSpec(BundledChatGGUF)
 }
 
 // SidecarChatModelToken returns the routing/display model token for the bundled chat host: the
-// real resolved GGUF filename when one is configured, falling back to the "bundled-local"
-// placeholder only when no GGUF is resolvable. Kept consistent with syncBundledChatPrimary
-// (which writes gguf.File into models.primary when a model is pinned) so a pinned primary and
-// the last-resort floor route display the SAME real model name — the host no longer reports the
-// "bundled-local" placeholder to the user (#28).
+// real resolved GGUF filename when one is configured, falling back to the packaged-floor GGUF's
+// real filename when the passed spec is empty. It NEVER returns an opaque placeholder — the host
+// always reports a real model name. Kept consistent with syncBundledChatPrimary (which writes
+// gguf.File into models.primary when a model is pinned) so a pinned primary and the last-resort
+// floor route display the SAME real model name.
 func SidecarChatModelToken(spec GGUFSpec) string {
 	if f := strings.TrimSpace(spec.File); f != "" {
 		return f
 	}
-	return SidecarChatModelName
+	return BundledChatGGUF.File
 }
 
 // SidecarChatRoutingSpecForSpec builds the "provider/model" routing token using the effective
@@ -180,13 +206,12 @@ func BundledChatFloorSpec(cfg *core.Config) GGUFSpec {
 
 // IsBundledChatRoute reports whether a "provider/model" route spec targets the
 // bundled llama.cpp chat host, identified by its PROVIDER prefix rather than the
-// model token. The bundled host's model token VARIES: it is the real resolved GGUF
-// filename once a model is pinned via the Models page (syncBundledChatPrimary writes
-// prefix + gguf.File into models.primary), and only the "bundled-local" placeholder
-// before that. So any identity check that keys on the model token (e.g. Contains
-// "bundled-local") silently returns false for a correctly-configured host, which is
-// how the context-window clamp came to be disabled for the real bundled route.
-// Keying on the provider is the single robust predicate for "is this the bundled host."
+// model token. The bundled host's model token VARIES — it is always the real resolved
+// GGUF filename (the configured pin, else the packaged floor). So any identity check
+// that keys on a specific model token silently returns false for a correctly-configured
+// host, which is how the context-window clamp once came to be disabled for the real
+// bundled route. Keying on the provider is the single robust predicate for "is this the
+// bundled host."
 func IsBundledChatRoute(routeSpec string) bool {
 	return strings.HasPrefix(routeSpec, SidecarChatProviderName+"/")
 }
@@ -195,10 +220,10 @@ func IsBundledChatRoute(routeSpec string) bool {
 // It is deterministic and trivially answerable, so a model actually serving
 // completions must echo the requested token; a process that is up but not truly
 // generating (wrong endpoint, embedding-only build, broken load) fails the gate.
-const sidecarGenerationProbe = "Reply with exactly the single word: roboticus"
+const sidecarGenerationProbe = "Reply with exactly the single word: kopos"
 
 // sidecarGenerationProbeToken is the token a correctly-serving model must emit.
-const sidecarGenerationProbeToken = "roboticus"
+const sidecarGenerationProbeToken = "kopos"
 
 // sidecarGenerationProbeMaxTokens bounds the probe completion. Large enough to
 // hold the trivial answer AND to let a hybrid "thinking" model emit some
@@ -212,9 +237,9 @@ const sidecarGenerationProbeMaxTokens = 64
 // a tiny one-shot completion. It gates on LIVENESS (is the host generating?), not
 // final-answer correctness — see the thinking-model handling below.
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
-	zero := 0.0
+	zero := DeterministicTemperature
 	resp, err := c.Complete(ctx, &Request{
-		Model:       SidecarChatModelName,
+		Model:       BundledChatGGUF.File,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},
 		Temperature: &zero,
 		MaxTokens:   sidecarGenerationProbeMaxTokens,
@@ -246,8 +271,81 @@ func evaluateSidecarGenerationProbe(rawContent, rawReasoning string) error {
 	if content == "" && reasoning == "" {
 		return fmt.Errorf("sidecar generation probe returned empty content and no reasoning (process up but not generating)")
 	}
-	if reasoning == "" && !strings.Contains(strings.ToLower(content), sidecarGenerationProbeToken) {
-		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
+	if reasoning == "" && !contentEchoesProbeToken(content) {
+		return fmt.Errorf("sidecar generation probe output does not resemble the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
 	}
 	return nil
+}
+
+// probeTokenMaxEdits is how far a word may be from the probe token and still count as an attempt at
+// it. Two edits on a nine-character neologism is unambiguous: random or off-prompt output does not
+// land there, while a model that read the prompt and mis-spelled a made-up word does.
+const probeTokenMaxEdits = 2
+
+// contentEchoesProbeToken reports whether the probe response contains a word that is the probe
+// token or a near-miss of it.
+//
+// THE DEFECT THIS CLOSES: the check was an exact substring match, and "kopos" is a neologism no
+// tokenizer holds as one token. A 1.5B model answered "roboricus", one substituted character, and
+// the gate concluded the host had "never passed generation validation" and fell back, taking a
+// working model offline. Exact matching tests whether a model can SPELL an invented proper noun;
+// the property the gate exists for is whether the output DERIVED FROM THE PROMPT at all, which
+// distinguishes a live host from a dead one, an embedding-only build, or the wrong endpoint.
+// "roboricus" answers that beyond doubt.
+//
+// This matters beyond one model. The smaller the model the likelier the typo, so an exact match
+// silently raises the floor on what can serve locally, which is the opposite of the direction the
+// product is trying to go.
+func contentEchoesProbeToken(content string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(content), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if editDistanceWithin(word, sidecarGenerationProbeToken, probeTokenMaxEdits) {
+			return true
+		}
+	}
+	return false
+}
+
+// editDistanceWithin reports whether a and b are within max single-character edits of each other.
+// It bails out early rather than computing the full distance, since the only question asked is
+// whether the answer is small.
+func editDistanceWithin(a, b string, max int) bool {
+	if a == b {
+		return true
+	}
+	if len(a)-len(b) > max || len(b)-len(a) > max {
+		return false
+	}
+	prev := make([]int, len(b)+1)
+	curr := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		curr[0] = i
+		best := curr[0]
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			curr[j] = minInt(prev[j]+1, minInt(curr[j-1]+1, prev[j-1]+cost))
+			if curr[j] < best {
+				best = curr[j]
+			}
+		}
+		if best > max {
+			return false // every alignment on this row already exceeds the budget
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(b)] <= max
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // TestBlockToolNotOnSurface_SignalsWidenForRealRegisteredTool is the RED-first
@@ -20,7 +20,7 @@ import (
 func TestBlockToolNotOnSurface_SignalsWidenForRealRegisteredTool(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(&replayProtectedTestTool{}) // registers "obsidian_write"
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg})
 
 	session := NewSession("sess-real-block", "agent-1", "TestBot")
 	// Selected surface deliberately EXCLUDES obsidian_write (it was pruned).
@@ -49,7 +49,7 @@ func TestBlockToolNotOnSurface_SignalsWidenForRealRegisteredTool(t *testing.T) {
 // the spurious call keeps only the plain block + available-tools enumeration.
 func TestBlockToolNotOnSurface_DoesNotSignalForUnknownTool(t *testing.T) {
 	reg := NewToolRegistry() // empty: "ghost_tool" is unknown
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg})
 
 	session := NewSession("sess-unknown-block", "agent-1", "TestBot")
 	session.SetSelectedToolDefs([]llm.ToolDef{
@@ -81,7 +81,7 @@ func TestBlockToolNotOnSurface_DoesNotSignalForUnknownTool(t *testing.T) {
 func TestBlockToolNotOnSurface_AutoHydratesCatalogTool(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(&replayProtectedTestTool{}) // registers "obsidian_write"
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg})
 
 	session := NewSession("sess-catalog", "agent-1", "TestBot")
 	session.SetSelectedToolDefs([]llm.ToolDef{

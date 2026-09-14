@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/modelstate"
+	"kopos/internal/hostresources"
+	"kopos/internal/modelstate"
 	"strings"
 	"time"
 )
@@ -143,7 +143,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	resourceStart := hostresources.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
-	dispatch, err = req.SendPrompt(ctx, model, ep.Prompt, promptTimeout)
+	dispatch, err = req.SendPrompt(ctx, model, ModelFacingPrompt(ep), promptTimeout)
 	resourceEnd := hostresources.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
@@ -160,30 +160,42 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	intent := ep.Intent.String()
 	mr.IntentAttempts[intent]++
 	outcome := PromptOutcome{
-		PromptIndex:     promptNum,
-		TotalPrompts:    totalPrompts,
-		Prompt:          ep,
-		Model:           model,
-		Iteration:       iter,
-		TotalIterations: req.Iterations,
-		LatencyMs:       dispatch.LatencyMs,
-		ModelLatencyMs:  modelLatencyMs,
-		TokensPerSec:    EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
-		PromptTimeoutMs: promptTimeout.Milliseconds(),
-		TurnID:          dispatch.TurnID,
-		PhaseTimings:    dispatch.PhaseTimings,
-		ResourceStart:   &resourceStart,
-		ResourceEnd:     &resourceEnd,
-		ModelStateStart: modelStateStart,
-		ModelStateEnd:   modelStateEnd,
+		PromptIndex:        promptNum,
+		TotalPrompts:       totalPrompts,
+		Prompt:             ep,
+		Model:              model,
+		Iteration:          iter,
+		TotalIterations:    req.Iterations,
+		LatencyMs:          dispatch.LatencyMs,
+		ModelLatencyMs:     modelLatencyMs,
+		TokensPerSec:       EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
+		DecodeTokensPerSec: dispatch.DecodeTokensPerSec,
+		PromptTimeoutMs:    promptTimeout.Milliseconds(),
+		TurnID:             dispatch.TurnID,
+		PhaseTimings:       dispatch.PhaseTimings,
+		ResourceStart:      &resourceStart,
+		ResourceEnd:        &resourceEnd,
+		ModelStateStart:    modelStateStart,
+		ModelStateEnd:      modelStateEnd,
+		// Carried here rather than in the scored branch below: a row that timed out or errored
+		// can still have a failed tool behind it, and that is exactly the row where knowing
+		// whether the framework caused the outcome matters most.
+		ToolFaults: dispatch.ToolFaults,
 	}
+	// Attributed once, here, so every branch below reports the same thing: a row whose tool calls
+	// the FRAMEWORK refused is not a measurement of the model, whatever it scored.
+	outcome.FrameworkFault = FrameworkFaultReason(dispatch.ToolFaults)
 
 	switch {
 	case err != nil:
 		mr.Fail++
 		outcome.Err = err
 		outcome.OutcomeClass = classifyExerciseFailure(err, dispatch.LatencyMs, promptTimeout, outcome.ModelStateStart, outcome.ModelStateEnd)
-	case dispatch.ResponseRejected || ExerciseContentIsFrameworkWithheld(dispatch.ResponseText):
+	// ResponseRejected alone: it now covers every framework-authored answer, including the loop's
+	// honest-limitation fallbacks, which is what the prose matcher here was standing in for. That
+	// matcher reconstructed a fact the framework already knew by grepping English, and it had rotted
+	// besides -- the two phrasings it looked for are emitted nowhere in the product.
+	case dispatch.ResponseRejected:
 		mr.Fail++
 		outcome.Content = dispatch.ResponseText
 		outcome.OutcomeClass = ExerciseOutcomeResponseRejected
@@ -194,13 +206,15 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// caller can differentiate via outcome.Err==nil
 		// && !outcome.Passed.
 	default:
-		quality, artifactEvidence := ScoreExerciseResponseWithEvidence(ep, dispatch.ResponseText)
+		quality, artifactEvidence, gradingReasons := ScoreExerciseResponseWithReasons(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted, LedgerFault: dispatch.LedgerFault, LedgerConsulted: dispatch.LedgerConsulted, FrameworkFault: outcome.FrameworkFault})
 		if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
 			quality = minFloat(quality, 0.49)
 		}
 		outcome.Content = dispatch.ResponseText
 		outcome.Quality = quality
 		outcome.ArtifactEvidence = artifactEvidence
+		outcome.GradingReasons = gradingReasons
+		outcome.LedgerFault = dispatch.LedgerFault
 		outcome.Passed = quality >= DefaultExercisePassQualityFloor
 		if outcome.Passed {
 			mr.Pass++
@@ -257,6 +271,9 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	}
 
 	report := ExerciseReport{}
+	// Asked at most once for the whole run. A framework fault is a property of the environment,
+	// so re-asking for every row it touches would train the operator to dismiss the prompt.
+	faultAlreadyRaised := false
 	unreachableLocalProviders := req.UnreachableLocalProviders
 	if unreachableLocalProviders == nil {
 		unreachableLocalProviders = make(map[string]struct{})
@@ -331,6 +348,18 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 
 				if req.OnPrompt != nil {
 					req.OnPrompt(outcome)
+				}
+				// PAUSE IMMEDIATELY on a framework fault, before the next row runs. Finishing the
+				// run and reporting a number would defeat the purpose: a completed run REPLACES
+				// the stored baseline, so continuing through a known-faulty run destroys the last
+				// good evidence rather than merely adding an unreliable figure.
+				if !faultAlreadyRaised && outcome.FrameworkFault != "" {
+					faultAlreadyRaised = true // once per RUN, never once per row or per model
+					if !authorizeFaultedBenchmarkRun(ctx, req, model, outcome.FrameworkFault) {
+						acc.finalize(&mr)
+						report.Models = append(report.Models, mr)
+						return report, ErrBenchmarkAbandoned
+					}
 				}
 				if warmLocal && ExerciseOutcomeIndicatesModelUnreachable(outcome.OutcomeClass) {
 					consecutiveUnreachableFailures++

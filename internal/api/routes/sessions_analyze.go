@@ -3,20 +3,29 @@ package routes
 import (
 	"context"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // loadSessionTurnsForAnalysis loads each turn for a session together with its
 // context snapshot and tool-call counts, shaped for context analysis.
+// loadSessionTurnsForAnalysis loads a session's turns with their context snapshots and
+// tool-call counts.
+//
+// THREE queries total, regardless of session length. It was 2N+1: a per-turn snapshot query and
+// a per-turn tool-count query, both issued from INSIDE the open turns cursor. That is worse than
+// a plain N+1 -- the inner reads ran while the outer cursor was still held, on a store whose
+// writer is serialized, so analysing one long session held read work proportional to its own
+// length. The cursor is now drained first, then the two side tables are fetched in one query
+// each and joined in memory by turn id.
 func loadSessionTurnsForAnalysis(ctx context.Context, store *db.Store, sessionID string) ([]pipeline.TurnData, error) {
-	turnRows, err := db.NewRouteQueries(store).ListTurnsForAnalysis(ctx, sessionID)
+	rq := db.NewRouteQueries(store)
+
+	turnRows, err := rq.ListTurnsForAnalysis(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = turnRows.Close() }()
-
 	var turns []pipeline.TurnData
 	for turnRows.Next() {
 		var turnID, model string
@@ -26,27 +35,87 @@ func loadSessionTurnsForAnalysis(ctx context.Context, store *db.Store, sessionID
 		if err := turnRows.Scan(&turnID, &model, &tokIn, &tokOut, &cost, &cached); err != nil {
 			continue
 		}
-
-		td := pipeline.TurnData{
+		turns = append(turns, pipeline.TurnData{
 			TurnID:    turnID,
 			Model:     model,
 			TokensIn:  tokIn,
 			TokensOut: tokOut,
 			Cost:      cost,
 			Cached:    cached == 1,
+		})
+	}
+	// Close before the next queries: the cursor's work is done, and holding it open across
+	// further reads is the shape this function exists to stop doing.
+	_ = turnRows.Close()
+	if len(turns) == 0 {
+		return turns, nil
+	}
+
+	snapshots, err := loadSessionSnapshots(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	toolCounts, err := loadSessionToolCounts(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range turns {
+		if s, ok := snapshots[turns[i].TurnID]; ok {
+			turns[i].TokenBudget = s.tokenBudget
+			turns[i].SystemPromptTokens = s.systemPromptTokens
+			turns[i].MemoryTokens = s.memoryTokens
+			turns[i].HistoryTokens = s.historyTokens
+			turns[i].HistoryDepth = s.historyDepth
 		}
-
-		// Load context snapshot for this turn.
-		snapRow := db.NewRouteQueries(store).ContextSnapshotForTurn(ctx, turnID)
-		_ = snapRow.Scan(&td.TokenBudget, &td.SystemPromptTokens, &td.MemoryTokens, &td.HistoryTokens, &td.HistoryDepth)
-
-		// Count tool calls.
-		_ = db.NewRouteQueries(store).ToolCallCountsForTurn(ctx, turnID).
-			Scan(&td.ToolCallCount, &td.ToolFailureCount)
-
-		turns = append(turns, td)
+		if c, ok := toolCounts[turns[i].TurnID]; ok {
+			turns[i].ToolCallCount = c.calls
+			turns[i].ToolFailureCount = c.failures
+		}
 	}
 	return turns, nil
+}
+
+type turnSnapshot struct {
+	tokenBudget, systemPromptTokens, memoryTokens, historyTokens, historyDepth int64
+}
+
+func loadSessionSnapshots(ctx context.Context, rq *db.RouteQueries, sessionID string) (map[string]turnSnapshot, error) {
+	rows, err := rq.SessionContextSnapshots(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]turnSnapshot)
+	for rows.Next() {
+		var turnID string
+		var s turnSnapshot
+		if rows.Scan(&turnID, &s.tokenBudget, &s.systemPromptTokens, &s.memoryTokens,
+			&s.historyTokens, &s.historyDepth) == nil {
+			out[turnID] = s
+		}
+	}
+	return out, rows.Err()
+}
+
+type turnToolCounts struct{ calls, failures int64 }
+
+func loadSessionToolCounts(ctx context.Context, rq *db.RouteQueries, sessionID string) (map[string]turnToolCounts, error) {
+	rows, err := rq.SessionToolCallCounts(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]turnToolCounts)
+	for rows.Next() {
+		var turnID string
+		var c turnToolCounts
+		if rows.Scan(&turnID, &c.calls, &c.failures) == nil {
+			out[turnID] = c
+		}
+	}
+	return out, rows.Err()
 }
 
 // loadSessionGrades loads feedback grades for a session. Missing or

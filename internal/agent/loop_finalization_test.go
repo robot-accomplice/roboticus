@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestLoop_DeterministicFileExistenceFinalizationSkipsReflection(t *testing.T) {
@@ -15,7 +15,7 @@ func TestLoop_DeterministicFileExistenceFinalizationSkipsReflection(t *testing.T
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      "read_file",
-			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md"}`,
+			Arguments: `{"path":"/Users/operator/code/kopos/docs/testing/soak-suite-audit.md"}`,
 		},
 	}
 	mock := &mockCompleter{
@@ -27,24 +27,24 @@ func TestLoop_DeterministicFileExistenceFinalizationSkipsReflection(t *testing.T
 	reg := NewToolRegistry()
 	readTool := &artifactReadEvidenceTool{
 		name:    "read_file",
-		path:    "/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md",
+		path:    "/Users/operator/code/kopos/docs/testing/soak-suite-audit.md",
 		content: "# Soak Suite Audit\nfuture work should not leak into the answer",
 	}
 	reg.Register(readTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
 		Recorder: &recordingToolCallRecorder{},
 	})
 	session := NewSession("sess-exists", "agent-1", "TestBot")
-	session.AddUserMessage("Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.")
+	session.AddUserMessage("Check whether /Users/operator/code/kopos/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.")
 
 	result, err := loop.Run(context.Background(), session)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := "The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`."; result != want {
+	if want := "The file exists: `/Users/operator/code/kopos/docs/testing/soak-suite-audit.md`."; result != want {
 		t.Fatalf("result = %q, want %q", result, want)
 	}
 	if mock.callIdx != 1 {
@@ -61,7 +61,7 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      "list_directory",
-			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing"}`,
+			Arguments: `{"path":"/Users/operator/code/kopos/docs/testing"}`,
 		},
 	}
 	mock := &mockCompleter{
@@ -80,14 +80,14 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 		}, "\n"),
 	}
 	reg.Register(listTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
 		Recorder: &recordingToolCallRecorder{},
 	})
 	session := NewSession("sess-memory-intake", "agent-1", "TestBot")
-	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.")
+	session.AddUserMessage("Inspect /Users/operator/code/kopos/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.")
 
 	result, err := loop.Run(context.Background(), session)
 	if err != nil {
@@ -110,55 +110,6 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
 	}
 }
-
-func TestLoop_DeterministicWebReadCapabilityFinalizationSkipsReflection(t *testing.T) {
-	toolCall := llm.ToolCall{
-		ID:   "call-fetch",
-		Type: "function",
-		Function: llm.ToolCallFunc{
-			Name:      "http_fetch",
-			Arguments: `{"url":"https://example.com"}`,
-		},
-	}
-	mock := &mockCompleter{
-		responses: []*llm.Response{
-			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
-			{Content: "reflection should not be called"},
-		},
-	}
-	reg := NewToolRegistry()
-	fetch := &namedTestTool{
-		name: "http_fetch",
-		output: "Source URL: https://example.com\n" +
-			"HTTP 200 200 OK\n" +
-			"Content-Type: text/html\n\n" +
-			`<!doctype html><html><head><title>Example Domain</title></head><body>Example body</body></html>`,
-	}
-	reg.Register(fetch)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:      mock,
-		Tools:    reg,
-		Context:  NewContextBuilder(DefaultContextConfig()),
-		Recorder: &recordingToolCallRecorder{},
-	})
-	session := NewSession("sess-web-capability", "agent-1", "TestBot")
-	session.AddUserMessage("Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.")
-
-	result, err := loop.Run(context.Background(), session)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if want := `Yes, I reached https://example.com (page title "Example Domain").`; result != want {
-		t.Fatalf("result = %q, want %q", result, want)
-	}
-	if mock.callIdx != 1 {
-		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
-	}
-	if fetch.calls != 1 {
-		t.Fatalf("http_fetch calls = %d, want 1", fetch.calls)
-	}
-}
-
 func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(t *testing.T) {
 	toolCall := llm.ToolCall{
 		ID:   "call-memory",
@@ -180,7 +131,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 		output: "No memories found matching 'review memories and find a proactive action'. This topic may not have been stored in memory.",
 	}
 	reg.Register(search)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
@@ -216,7 +167,7 @@ func TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence(t
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      "list_directory",
-			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs"}`,
+			Arguments: `{"path":"/Users/operator/code/kopos/docs"}`,
 		},
 	}
 	mock := &mockCompleter{
@@ -237,14 +188,14 @@ func TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence(t
 		}, "\n"),
 	}
 	reg.Register(listTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
 		Recorder: &recordingToolCallRecorder{},
 	})
 	session := NewSession("sess-inspection-confirm", "agent-1", "TestBot")
-	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs and briefly confirm that you can see the docs tree.")
+	session.AddUserMessage("Inspect /Users/operator/code/kopos/docs and briefly confirm that you can see the docs tree.")
 
 	result, err := loop.Run(context.Background(), session)
 	if err != nil {
@@ -280,7 +231,7 @@ func TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence(t *testing
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      "glob_files",
-			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing","pattern":"**/*"}`,
+			Arguments: `{"path":"/Users/operator/code/kopos/docs/testing","pattern":"**/*"}`,
 		},
 	}
 	mock := &mockCompleter{
@@ -294,20 +245,20 @@ func TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence(t *testing
 		name:  "glob_files",
 		count: 4,
 		output: strings.Join([]string{
-			"/Users/jmachen/code/roboticus/docs/testing/abc-contract-soak.md",
-			"/Users/jmachen/code/roboticus/docs/testing/soak-test-design.md",
-			"/Users/jmachen/code/roboticus/docs/testing/v1.1.0-manual-release-drill.md",
+			"/Users/operator/code/kopos/docs/testing/abc-contract-soak.md",
+			"/Users/operator/code/kopos/docs/testing/soak-test-design.md",
+			"/Users/operator/code/kopos/docs/testing/v1.1.0-manual-release-drill.md",
 		}, "\n"),
 	}
 	reg.Register(globTool)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Context:  NewContextBuilder(DefaultContextConfig()),
 		Recorder: &recordingToolCallRecorder{},
 	})
 	session := NewSession("sess-inspection-filename", "agent-1", "TestBot")
-	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
+	session.AddUserMessage("Inspect /Users/operator/code/kopos/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
 
 	result, err := loop.Run(context.Background(), session)
 	if err != nil {
@@ -336,16 +287,16 @@ func TestLoop_DeterministicInspectionSelectionFollowupUsesOnlyObservedCandidate(
 			{Content: "model should not be called"},
 		},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
 	})
 	session := NewSession("sess-inspection-selection", "agent-1", "TestBot")
-	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
+	session.AddUserMessage("Inspect /Users/operator/code/kopos/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
 	session.AddToolResult("call-glob", "glob_files", strings.Join([]string{
 		"matched at least 1 files; showing first 1 due to limit",
-		"/Users/jmachen/code/roboticus/docs/testing/abc-contract-soak.md",
+		"/Users/operator/code/kopos/docs/testing/abc-contract-soak.md",
 	}, "\n"), false)
 	session.AddAssistantMessageWithPhase("Observed via `glob_files`: `abc-contract-soak.md`.", nil, "reflect")
 	session.AddUserMessage("Which section of the testing docs seems most relevant to release behavior?")

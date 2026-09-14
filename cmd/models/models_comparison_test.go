@@ -3,9 +3,9 @@ package models
 // Code organization: test file split by responsibility (~500-line cap).
 
 import (
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 	"testing"
 
@@ -355,5 +355,42 @@ func TestRenderExerciseReport_DistinguishesUnattemptedAndExcludedIntentSlices(t 
 	}
 	if !strings.Contains(out, "TOOL_USE") || !strings.Contains(out, "0.86") {
 		t.Fatalf("evaluable intent quality was not rendered:\n%s", out)
+	}
+}
+
+// TestTruncateBenchmarkModel_KeepsRowsDistinguishable encodes what the comparison
+// table is FOR (Rule 9): telling models apart. A model identifier carries its
+// identity in the SUFFIX -- size, variant, quantisation -- while the head is a
+// provider prefix shared across every row from that provider. Tail-truncating it
+// therefore collapses precisely the rows an operator opened the table to compare;
+// measured as "bundled-llama.cpp/Qwen2.5-C..." against "Qwen2.5-3...", which name
+// different models and read the same.
+//
+// The assertions are on the PROPERTY (distinct in, distinct out; suffix survives;
+// fits the column), not on an exact rendering, so the test still fails if the
+// elision strategy changes but stops distinguishing.
+func TestTruncateBenchmarkModel_KeepsRowsDistinguishable(t *testing.T) {
+	const small = "bundled-llama.cpp/Qwen2.5-Coder-7B-Instruct"
+	const large = "bundled-llama.cpp/Qwen2.5-Coder-32B-Instruct"
+
+	gotSmall := truncateBenchmarkModel(small, benchmarkModelColumnWidth)
+	gotLarge := truncateBenchmarkModel(large, benchmarkModelColumnWidth)
+
+	if gotSmall == gotLarge {
+		t.Fatalf("a 7B and a 32B both render as %q; the table cannot tell them apart", gotSmall)
+	}
+	if !strings.HasSuffix(gotSmall, "7B-Instruct") {
+		t.Errorf("gotSmall = %q, want the distinguishing suffix 7B-Instruct preserved", gotSmall)
+	}
+	if !strings.HasSuffix(gotLarge, "32B-Instruct") {
+		t.Errorf("gotLarge = %q, want the distinguishing suffix 32B-Instruct preserved", gotLarge)
+	}
+	for _, got := range []string{gotSmall, gotLarge} {
+		if n := len([]rune(got)); n > benchmarkModelColumnWidth {
+			t.Errorf("%q is %d runes, over the %d-rune MODEL column", got, n, benchmarkModelColumnWidth)
+		}
+	}
+	if got := truncateBenchmarkModel("mlx/Qwen3-30B", benchmarkModelColumnWidth); got != "mlx/Qwen3-30B" {
+		t.Errorf("a name that already fits must pass through unchanged, got %q", got)
 	}
 }

@@ -6,11 +6,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"os"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
 	"strings"
 )
 
@@ -164,7 +164,7 @@ func formatExerciseModelPlanLine(cfg *core.Config, plan exerciseModelPlan) strin
 		"%s%-*s  %-*s  %*d  %s",
 		benchmarkFieldIndent,
 		benchmarkPlanModelWidth,
-		truncateBenchmarkField(plan.Model, benchmarkPlanModelWidth),
+		truncateBenchmarkModel(plan.Model, benchmarkPlanModelWidth),
 		benchmarkPlanRouteWidth,
 		label,
 		benchmarkPlanRowsWidth,

@@ -3,8 +3,8 @@
 ## Status: PROFILED (Wave 1)
 
 ## Files Covered
-- roboticus-pipeline/src/tool_parsing.rs (215 lines)
-- roboticus-llm/src/format.rs (tool-call-related response parsing)
+- kopos-pipeline/src/tool_parsing.rs (215 lines)
+- kopos-llm/src/format.rs (tool-call-related response parsing)
 
 ## Functions
 

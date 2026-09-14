@@ -2,7 +2,7 @@
   "views": [
     {
       "id": "system-map",
-      "name": "Roboticus System Map",
+      "name": "Kopos System Map",
       "type": "system-map",
       "summary": "High-level map of operators, first-party surfaces, adapters, runtime services, persistence, external providers, and release validation.",
       "lanes": [
@@ -115,10 +115,10 @@
       ]
     },
     {
-      "id": "c4-context-roboticus",
-      "name": "Roboticus C4 Context",
+      "id": "c4-context-kopos",
+      "name": "Kopos C4 Context",
       "type": "c4-context",
-      "summary": "Shows Roboticus as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
+      "summary": "Shows Kopos as the local-first software system boundary, the people/API clients that use it, and model-provider dependencies outside the system.",
       "lanes": [
         {
           "id": "people-and-external-clients",
@@ -130,9 +130,9 @@
         },
         {
           "id": "system-boundary",
-          "name": "Roboticus System",
+          "name": "Kopos System",
           "nodeIds": [
-            "roboticus-system"
+            "kopos-system"
           ]
         },
         {
@@ -184,7 +184,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-container-dashboard-control",
@@ -223,7 +223,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-container-public-api",
@@ -264,7 +264,7 @@
           ]
         }
       ],
-      "scopeNodeId": "roboticus-system"
+      "scopeNodeId": "kopos-system"
     },
     {
       "id": "c4-component-unified-pipeline-entry-and-policy",
@@ -419,8 +419,10 @@
           "nodeIds": [
             "media-device-inventory",
             "stt-service",
+            "macos-speech-backend",
             "tts-service",
-            "camera-capture-service"
+            "camera-capture-service",
+            "audio-capture-service"
           ]
         }
       ],
@@ -560,7 +562,7 @@
       "id": "deployment-local",
       "name": "Local Deployment Topology",
       "type": "deployment",
-      "summary": "Shows local process/service deployment and external dependencies for a typical Roboticus install.",
+      "summary": "Shows local process/service deployment and external dependencies for a typical Kopos install.",
       "lanes": [
         {
           "id": "operator-host",
@@ -845,7 +847,8 @@
           "name": "HTTP Boundary",
           "nodeIds": [
             "api-public-routes",
-            "api-ws-upgrader"
+            "api-ws-upgrader",
+            "device-pairing-registry"
           ]
         },
         {
@@ -874,6 +877,27 @@
           ]
         }
       ]
+    },
+    {
+      "id": "c4-code-macos-speech-backend",
+      "name": "macOS on-device Speech Backend Code Scope",
+      "type": "c4-code",
+      "summary": "Drills into the macOS on-device Speech backend at code level: the Go transcriber and its TCC-disclaiming spawn, the no-prompt status probe behind readiness, the Swift helper over SFSpeechRecognizer, the packaging that puts the helper where the resolver looks, and the operator-facing capability finding and one-time permission notice.",
+      "lanes": [
+        {
+          "id": "macos-speech-code",
+          "name": "macOS Speech Backend",
+          "nodeIds": [
+            "macos-speech-transcriber",
+            "macos-speech-helper-spawn",
+            "macos-speech-status-probe",
+            "kopos-speech-swift-helper",
+            "speech-helper-packaging",
+            "speech-capability-finding"
+          ]
+        }
+      ],
+      "scopeNodeId": "macos-speech-backend"
     }
   ]
 }

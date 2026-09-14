@@ -49,6 +49,7 @@ func AnalyzeEpisode(input EpisodeInput) *EpisodeSummary {
 	summary.ReactTurns = input.ReactTurns
 	summary.EvidenceRefs = evidencePreviews(input.EvidenceItems, 3)
 	summary.FixPatterns = extractFixPatterns(input.ToolEvents)
+	summary.ToolOutcomes = toolOutcomes(input.ToolEvents)
 	summary.FailedHypotheses = extractFailedHypotheses(input.AssistantAnswer)
 	summary.ErrorsSeen = dedupeAndTrim(input.ErrorMessages, 3, 200)
 	summary.GuardViolations = dedupeAndTrim(input.GuardViolations, 3, 120)
@@ -324,93 +325,6 @@ func extractFailedHypotheses(answer string) []string {
 	return dedupeStrings(out)
 }
 
-func evidencePreviews(items []string, max int) []string {
-	if len(items) == 0 {
-		return nil
-	}
-	var out []string
-	for _, item := range items {
-		trimmed := strings.TrimSpace(item)
-		if trimmed == "" {
-			continue
-		}
-		if len(trimmed) > 120 {
-			trimmed = safeUTF8Truncate(trimmed, 120) + "…"
-		}
-		out = append(out, trimmed)
-		if len(out) >= max {
-			break
-		}
-	}
-	return out
-}
-
-func dedupeStrings(items []string) []string {
-	seen := make(map[string]struct{}, len(items))
-	var out []string
-	for _, item := range items {
-		key := strings.ToLower(strings.TrimSpace(item))
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, item)
-	}
-	return out
-}
-
-func dedupeAndTrim(items []string, max, maxChars int) []string {
-	trimmed := dedupeStrings(items)
-	if max > 0 && len(trimmed) > max {
-		trimmed = trimmed[:max]
-	}
-	for i, item := range trimmed {
-		if maxChars > 0 && len(item) > maxChars {
-			trimmed[i] = item[:maxChars]
-		}
-	}
-	return trimmed
-}
-
-func dedupeOutcomePatterns(items []EpisodeOutcomePattern) []EpisodeOutcomePattern {
-	seen := make(map[string]struct{}, len(items))
-	var out []EpisodeOutcomePattern
-	for _, item := range items {
-		outcome := strings.TrimSpace(item.Outcome)
-		kind := strings.TrimSpace(item.Kind)
-		value := strings.TrimSpace(item.Value)
-		if outcome == "" || kind == "" || value == "" {
-			continue
-		}
-		key := strings.ToLower(outcome) + "|" + strings.ToLower(kind) + "|" + strings.ToLower(value)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, EpisodeOutcomePattern{
-			Outcome: outcome,
-			Kind:    kind,
-			Value:   value,
-		})
-	}
-	return out
-}
-
-func formatQuality(q float64) string {
-	switch {
-	case q >= 0.85:
-		return "high"
-	case q >= 0.60:
-		return "medium"
-	case q > 0:
-		return "low"
-	}
-	return "unknown"
-}
-
 // extractGoal gets the first sentence of user content as the goal.
 func extractGoal(content string) string {
 	if content == "" {
@@ -481,4 +395,25 @@ func extractLearnings(events []ToolEvent) []string {
 	}
 
 	return learnings
+}
+
+// toolOutcomes carries each tool call's observed result onto the summary. It is a direct copy
+// rather than an aggregate on purpose: aggregating here is what lost the per-tool pairing that the
+// efficacy distillation needs (see EpisodeSummary.ToolOutcomes).
+func toolOutcomes(events []ToolEvent) []EpisodeToolOutcome {
+	if len(events) == 0 {
+		return nil
+	}
+	out := make([]EpisodeToolOutcome, 0, len(events))
+	for _, ev := range events {
+		if strings.TrimSpace(ev.ToolName) == "" {
+			continue
+		}
+		out = append(out, EpisodeToolOutcome{
+			ToolName:   ev.ToolName,
+			Success:    ev.Success,
+			DurationMs: ev.Duration.Milliseconds(),
+		})
+	}
+	return out
 }

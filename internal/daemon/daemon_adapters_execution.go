@@ -11,17 +11,19 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/browser"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 )
 
 // executorAdapter wraps the full agent loop deps → pipeline.ToolExecutor.
@@ -35,22 +37,54 @@ import (
 // agenttools.SelectToolDefs instead of bulk-injecting the full
 // registry.
 type executorAdapter struct {
-	llmSvc          *llm.Service
-	store           *db.Store
-	tools           *agent.ToolRegistry
-	policy          *policy.Engine
-	approvals       *policy.ApprovalManager
-	injection       *agent.InjectionDetector
-	memMgr          *memory.Manager
-	embedClient     *llm.EmbeddingClient
-	toolSearchCfg   agenttools.ToolSearchConfig
-	promptConfig    agent.PromptConfig
-	budgetCfg       *core.ContextBudgetConfig
-	cacheCfg        *core.CacheConfig
-	useDigest       bool
-	maxTurnDuration time.Duration
-	toolRecorder    agent.ToolCallRecorder
-	skillNames      func() []string
+	llmSvc    *llm.Service
+	store     *db.Store
+	tools     *agent.ToolRegistry
+	policy    *policy.Engine
+	approvals *policy.ApprovalManager
+	injection *agent.InjectionDetector
+	memMgr    *memory.Manager
+	// draftJudge answers "does this draft answer the request" for the loop. Required: buildPipeline
+	// refuses to boot without it, because an absent judge fails closed on every turn rather than
+	// disabling the check.
+	draftJudge agent.DraftAnswerJudge
+	// judgeIndependentlyRouted is true only when agent.grounding_judge_model is PINNED. Unpinned,
+	// the judge takes the router's default -- the same route that produced the draft -- so it marks
+	// its own work and the loop must not let that verdict destroy the turn's only answer.
+	judgeIndependentlyRouted bool
+	embedClient              *llm.EmbeddingClient
+	toolSearchCfg            agenttools.ToolSearchConfig
+	promptConfig             agent.PromptConfig
+	budgetCfg                *core.ContextBudgetConfig
+	cacheCfg                 *core.CacheConfig
+	useDigest                bool
+	maxTurnDuration          time.Duration
+	maxReactTurns            int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
+	// maxTurnContinuations bounds operator-granted extensions past the turn ceiling
+	// (agent.autonomy_max_turn_continuations; 0 = auto).
+	maxTurnContinuations int
+	// toolResultContextBytes bounds what one tool result may inject into context
+	// (agent.tool_result_context_bytes; 0 = auto, negative disables).
+	toolResultContextBytes int
+	// router backs the per-run UserInformer: the loop's channel back to the user for the
+	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
+	router *channel.Router
+	// overflowParker stores oversized tool output so it is retrievable instead of lost.
+	overflowParker agent.OverflowParker
+	// threatCautionCeiling is the configured authority cap applied when injection is
+	// detected. The pipeline caps hostile INBOUND text at it; the loop caps a turn at
+	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
+	// core.ClaimSecurityConfigFromConfig so both paths honour one configured value.
+	threatCautionCeiling core.AuthorityLevel
+	// receiptRetentionMaxCount bounds actuation-receipt retention (0 = default, negative = keep all).
+	// Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	receiptRetentionMaxCount int
+	// browserActuation is the effective browser posture string handed to each turn's ToolContext, so
+	// the agent can see whether a click will execute or be staged before it plans around it (KOP-154 (#391)).
+	browserActuation string
+
+	toolRecorder agent.ToolCallRecorder
+	skillNames   func() []string
 	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
 	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
 	// SHARED with streamAdapter so both paths of a session sign with the same key.
@@ -61,13 +95,36 @@ type executorAdapter struct {
 	littleLamb *littlelamb.ConstrainedCaller
 	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar
 	// (resolveChatTuning). It clamps the context budget when the primary is the
-	// bundled-local route, whose dynamic window is absent from the static model
+	// bundled chat route, whose dynamic window is absent from the static model
 	// table; 0 when not applicable.
 	bundledChatCtxSize int
+	// browser is the shared managed browser injected into each turn's ToolContext
+	// to back the native browser_* web-actuation tools. nil (browser runtime
+	// disabled) leaves those tools gracefully unavailable.
+	browser *browser.Browser
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil (no unlocked keystore) leaves identity_ref gracefully unavailable.
+	identity agenttools.IdentityResolver
+}
+
+// plannedModel is the model this turn will actually be routed to, and it is what the context
+// window must be sized from. It used to be a.llmSvc.Primary(), which names the CONFIGURED primary
+// and says nothing about routing: on turn 3c28a7a0 (2026-08-10) all 73 pipeline attempts went to
+// deepseek-v4-flash (65k window) with zero fallbacks, while the budget was built for the bundled
+// 3B's 16,384 - so a 10,704-token preamble that should have been 22% of the budget was 87% of it,
+// and the turn was left 1,584 tokens for evidence it needed 7,990 for.
+//
+// Falls back to the configured primary when routing has nothing to say, which is exactly the old
+// behaviour, so an unrouted service is budgeted as before rather than at an unknown window.
+func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) string {
+	if planned := svc.PlannedModel(ctx, tools); planned != "" {
+		return planned
+	}
+	return svc.Primary()
 }
 
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
-// static model window wins; otherwise, when the primary is the bundled-local
+// static model window wins; otherwise, when the serving model is the bundled chat
 // sidecar (its window is the operator-configurable --ctx-size, absent from the
 // static table), clamp to that real ctx-size so heavy turns do not build requests
 // the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
@@ -120,24 +177,29 @@ func sessionBoundaryKey(sess *session.Session) ([]byte, error) {
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
-	if a.skillNames != nil {
-		promptCfg.Skills = a.skillNames()
-	}
+	promptCfg.Skills = skillNamesForPrompt(sess, a.skillNames)
 	key, err := a.boundaryKeys.keyFor(sess)
 	if err != nil {
 		return "", 0, err
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
+	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
+	loopCfg.MaxTurnContinuations = a.maxTurnContinuations
+	loopCfg.ToolResultContextBytes = a.toolResultContextBytes
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
-	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
+	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
+	loopCfg.JudgeIndependentlyRouted = a.judgeIndependentlyRouted
+	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
+	loopCfg.BrowserActuation = a.browserActuation
+	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,
 		Recorder:   a.toolRecorder,
@@ -148,8 +210,22 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Context:    ctxBuilder,
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
+		DraftJudge: a.draftJudge,
 		FetchAsset: fetchAssetProvider,
-	})
+	}
+	// Inject the managed browser only when one exists: assigning a typed-nil
+	// *browser.Browser into the BrowserActuator interface would make the interface
+	// non-nil and defeat the tools' nil-actuator graceful degrade.
+	if a.browser != nil {
+		deps.Browser = a.browser
+	}
+	// a.identity is a real nil interface when no keystore, so a direct assign is safe (no typed-nil).
+	deps.Identity = a.identity
+	// informerForSession returns a real nil interface for a run with no channel scope, so the
+	// loop correctly reads it as unattended (no typed-nil).
+	deps.Informer = informerForSession(a.router, sess)
+	deps.OverflowParker = a.overflowParker
+	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
@@ -161,7 +237,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 // ConstrainedCallerActive gates it), suppressed only by an explicit opt-out — it
 // routes through the bundled chat sidecar's /completion grammar endpoint, so it is
 // meaningless without that sidecar. The base URL is the same loopback host/port the
-// chat sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
+// chat sidecar provider uses (honoring the KOPOS_CHAT_SIDECAR_PORT override).
 func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	if cfg == nil {
 		return nil
@@ -172,6 +248,17 @@ func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	}
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
 	return littlelamb.New(llm.SidecarBaseURL(port), true)
+}
+
+// effectiveMaxTurns resolves the ReAct turn ceiling for one run. agent.autonomy_max_react_turns is
+// the operator's lever on run length; it was VALIDATED but never consumed while the loop used a
+// hardcoded ceiling, so an operator who raised or lowered it saw no effect. 0 (and any non-positive
+// leftover) means AUTO: keep the built-in default rather than collapsing the run to zero turns.
+func effectiveMaxTurns(configured, fallback int) int {
+	if configured > 0 {
+		return configured
+	}
+	return fallback
 }
 
 func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {
@@ -210,87 +297,6 @@ func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
 		return 300 * time.Second
 	default:
 		return 0
-	}
-}
-
-type toolCallRecorderAdapter struct {
-	store *db.Store
-}
-
-func (a *toolCallRecorderAdapter) RecordToolExecution(ctx context.Context, rec agent.ToolExecutionRecord) error {
-	if a == nil || a.store == nil || rec.TurnID == "" {
-		return nil
-	}
-	repo := db.NewToolsRepository(a.store)
-	return repo.Record(ctx, db.ToolCallRow{
-		ID:         rec.TurnID + ":" + rec.ToolCallID,
-		TurnID:     rec.TurnID,
-		ToolName:   rec.ToolName,
-		Input:      rec.Input,
-		Output:     rec.Output,
-		Status:     rec.Status,
-		DurationMs: rec.DurationMs,
-	})
-}
-
-// nicknameAdapter wraps *llm.Service + *db.Store → pipeline.NicknameRefiner.
-//
-// APPROVED OFF-PIPELINE LLM CALLER: although this adapter is registered as a
-// pipeline refiner, its Refine call reaches llm.Complete DIRECTLY, bypassing
-// the guarded inference path — hence the exemption. Nickname refinement is a
-// cosmetic post-turn decoration (a short session title from the first user
-// message): not agent inference, no behavioral effect, no policy or guard-chain
-// requirements, and the direct call avoids guard overhead for a trivial
-// 20-token generation. See the off-pipeline LLM caller registry in ARCHITECTURE.md.
-type nicknameAdapter struct {
-	llm   *llm.Service
-	store *db.Store
-}
-
-func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) {
-	// Find first user message to use as basis for title generation.
-	var firstUserMsg string
-	for _, m := range session.Messages() {
-		if m.Role == "user" {
-			firstUserMsg = m.Content
-			break
-		}
-	}
-	if firstUserMsg == "" {
-		return
-	}
-
-	// Truncate long messages for the prompt.
-	snippet := firstUserMsg
-	if len(snippet) > 200 {
-		snippet = snippet[:200]
-	}
-
-	req := &llm.Request{
-		Messages: []llm.Message{
-			{Role: "system", Content: "Generate a concise 2-4 word title for a conversation that starts with the following message. Respond with ONLY the title, no quotes or punctuation."},
-			{Role: "user", Content: snippet},
-		},
-		MaxTokens: 20,
-	}
-
-	resp, err := a.llm.Complete(ctx, req)
-	if err != nil {
-		log.Warn().Err(err).Str("session", session.ID).Msg("nickname refinement LLM call failed")
-		return
-	}
-
-	title := strings.TrimSpace(resp.Content)
-	if title == "" || len(title) > 60 {
-		return
-	}
-
-	_, err = a.store.ExecContext(ctx,
-		`UPDATE sessions SET nickname = ? WHERE id = ?`,
-		title, session.ID,
-	)
-	if err != nil {
-		log.Warn().Err(err).Str("session", session.ID).Msg("failed to update session nickname")
 	}
 }
 
@@ -369,6 +375,27 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 			}
 		}
 
+		// This sink has NO policy engine, NO approval manager and NO policy_decisions audit
+		// record -- unlike the agent Loop, where every tool call passes enforceToolPolicy. So it
+		// may only run tools that need no policing. Without this, a structured skill's chain could
+		// execute any registered tool, including `bash` (RiskDangerous, whose only stated gate IS
+		// the policy engine), with authority, command-safety, path-protection, financial,
+		// rate-limit and RBAC rules all skipped and nothing written to the accountability trail --
+		// and the chain manifest is model-writable via compose-skill, which the skill watcher
+		// hot-reloads. Refusing above RiskSafe here keeps the unpoliced path harmless; routing the
+		// chain through policy.Engine properly is tracked separately (GH KOP-200 (#448)), and until then no
+		// capability is lost that was ever exercised, because no shipped skill declares a chain.
+		if tool.Risk() > agenttools.RiskSafe {
+			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).
+				Str("risk", tool.Risk().String()).
+				Msg("skill tool chain refused a non-safe tool: this path has no policy engine, approvals or audit trail")
+			return &pipeline.Outcome{
+				SessionID: sess.ID,
+				Content: fmt.Sprintf("Skill %q refused at step %d: %q requires policy review, which the skill "+
+					"tool-chain path cannot perform.", skill.Name(), i+1, step.ToolName),
+			}
+		}
+
 		// Build params JSON: merge default params with dynamic substitutions.
 		params := a.buildParams(step.Params, userInput, lastOutput)
 
@@ -433,7 +460,7 @@ func (a *skillAdapter) buildParams(defaults map[string]string, userInput, previo
 //
 // v1.0.6: retriever and store were removed. See executorAdapter note.
 // Also carries embedClient + toolSearchCfg for query-time tool
-// pruning (Rust parity: tool_search.rs).
+// pruning (
 type streamAdapter struct {
 	llmSvc        *llm.Service
 	store         *db.Store
@@ -446,7 +473,7 @@ type streamAdapter struct {
 	useDigest     bool
 	skillNames    func() []string
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
-	// bundled-local route (see effectiveContextWindow).
+	// bundled chat route (see effectiveContextWindow).
 	bundledChatCtxSize int
 	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
 	boundaryKeys *boundaryKeyRegistry
@@ -463,7 +490,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

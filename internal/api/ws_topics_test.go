@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agencystate"
-	"roboticus/internal/core"
-	"roboticus/internal/plugin"
-	"roboticus/internal/skillstate"
-	"roboticus/testutil"
+	"kopos/internal/agencystate"
+	"kopos/internal/core"
+	"kopos/internal/plugin"
+	"kopos/internal/skillstate"
+	"kopos/testutil"
 )
 
 type topicStubPlugin struct{}
@@ -102,7 +102,7 @@ func TestBuildTopicSnapshots_CoreOperatorTopicsUseSharedProducers(t *testing.T) 
 	cfg.MCP.Servers = []core.MCPServerEntry{{
 		Name:      "local-tools",
 		Transport: "stdio",
-		Command:   "roboticus-tools",
+		Command:   "kopos-tools",
 		Enabled:   true,
 	}}
 	if _, err := store.ExecContext(context.Background(),

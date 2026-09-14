@@ -3,9 +3,10 @@ package agent
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // compact applies the compaction stage to a message.
@@ -61,12 +62,7 @@ func isSocialFiller(content string) bool {
 	}
 	lower := strings.ToLower(strings.TrimSpace(content))
 	fillers := []string{"hello", "hi", "hey", "thanks", "thank you", "ok", "okay", "got it", "sure", "yes", "no", "ack", "np"}
-	for _, f := range fillers {
-		if lower == f {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(fillers, lower)
 }
 
 // topicExtractCap is the rune cap applied when reducing a message to its topic.

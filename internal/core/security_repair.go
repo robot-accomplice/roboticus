@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -31,10 +32,24 @@ type SecurityRepair struct {
 }
 
 // SecurityRepair kinds. normalize = remove a meaningless (blank) entry; tighten
-// = move to a stricter (fail-closed) posture. There is deliberately no "loosen".
+// = move to a stricter (fail-closed) posture on an EXISTING key; enable = turn a
+// safety subsystem ON (set a protection bool true, inserting the key/table if the
+// operator never wrote it). All three only ever hold or raise posture — there is
+// deliberately no "loosen".
 const (
 	SecurityRepairNormalize = "normalize"
 	SecurityRepairTighten   = "tighten"
+	SecurityRepairEnable    = "enable"
+)
+
+// Seed values for a from-scratch rate-limit enable. The per-IP HTTP limiter
+// (internal/api/ratelimit.go) treats requests_per_window <= 0 as OFF, so enabling
+// the flag without a positive limit would be silent theater; when the operator
+// never set a limit we seed these canonical defaults (matching defaultServerConfig)
+// so "enabled" actually enforces. An explicit operator value is never overwritten.
+const (
+	defaultRateLimitRequestsPerWindow = 100
+	defaultRateLimitWindowSeconds     = 60
 )
 
 // ProposedSecurityRepairs inspects the config persisted at path and returns the
@@ -96,6 +111,38 @@ func proposedSecurityRepairsFor(cfg Config) []SecurityRepair {
 			Kind:   SecurityRepairTighten,
 		})
 	}
+
+	// Disabled OS process sandbox: enabling it is a strict TIGHTEN. On Linux the
+	// landlock shim confines spawned children to read+execute everywhere but write
+	// only to /tmp, the workspace, and the allowlist — so an empty allowlist never
+	// bricks them; on macOS/Windows it is a documented no-op. Off -> on only ever
+	// adds confinement, never removes access.
+	if !cfg.Sandbox.Enabled {
+		repairs = append(repairs, SecurityRepair{
+			Field:  "sandbox.enabled",
+			Detail: "enable OS process sandboxing (confine spawned child processes)",
+			Kind:   SecurityRepairEnable,
+		})
+	}
+
+	// Disabled per-IP HTTP rate limiting: enabling it is a TIGHTEN. The apply seeds
+	// a positive limit when unset so the flag actually enforces (see the seed consts).
+	if !cfg.RateLimit.Enabled {
+		repairs = append(repairs, SecurityRepair{
+			Field:  "rate_limit.enabled",
+			Detail: "enable per-IP HTTP rate limiting (seeds a default limit if unset)",
+			Kind:   SecurityRepairEnable,
+		})
+	}
+
+	// NO dkim.require_valid REPAIR. It used to be offered here with the detail
+	// "require valid DKIM signatures (reject unsigned/invalid mail)", which told the
+	// operator that confirming it closed the inbound-mail authentication hole.
+	// Nothing rejected anything: internal/channel/dkim.go's verifier has no
+	// production caller, and its canonicalization is self-admittedly wrong anyway.
+	// A repair that claims a fix it does not perform is worse than no repair, because
+	// the operator stops looking. Restore it when dkim.go is actually wired; the
+	// posture report names the gap in the meantime.
 
 	return repairs
 }
@@ -165,15 +212,18 @@ func ApplySecurityRepairs(path string, confirmed bool) (applied []SecurityRepair
 	// (SET deny_on_empty_allowlist=true) — preserving comments + unrelated keys.
 	// These mirror exactly what proposedSecurityRepairsFor detected; nothing here
 	// can loosen posture.
-	pathListTables := map[string]struct{ table, key string }{
+	fieldTables := map[string]struct{ table, key string }{
 		"security.protected_paths":                    {"security", "protected_paths"},
 		"security.filesystem.script_allowed_paths":    {"security.filesystem", "script_allowed_paths"},
 		"security.filesystem.tool_allowed_paths":      {"security.filesystem", "tool_allowed_paths"},
 		"security.filesystem.deny_on_empty_allowlist": {"security.filesystem", "deny_on_empty_allowlist"},
+		"sandbox.enabled":                             {"sandbox", "enabled"},
+		"rate_limit.enabled":                          {"rate_limit", "enabled"},
+		"dkim.require_valid":                          {"dkim", "require_valid"},
 	}
 	edit := func(lines []string) ([]string, error) {
 		for _, r := range repairs {
-			loc, ok := pathListTables[r.Field]
+			loc, ok := fieldTables[r.Field]
 			if !ok {
 				return nil, fmt.Errorf("security_repair: no surgical edit for field %q", r.Field)
 			}
@@ -182,6 +232,13 @@ func ApplySecurityRepairs(path string, confirmed bool) (applied []SecurityRepair
 				lines, err = removeBlankArrayElements(lines, loc.table, loc.key)
 			case SecurityRepairTighten:
 				lines, err = setScalarValue(lines, loc.table, loc.key, "true")
+			case SecurityRepairEnable:
+				// Insert the key/table when the operator never wrote it (a disabled
+				// subsystem is often simply absent from the TOML).
+				lines, err = setOrInsertScalarValue(lines, loc.table, loc.key, "true")
+				if err == nil && r.Field == "rate_limit.enabled" {
+					lines, err = seedRateLimitDefaults(lines, cfg)
+				}
 			default:
 				return nil, fmt.Errorf("security_repair: unexpected kind %q for %q", r.Kind, r.Field)
 			}
@@ -207,4 +264,24 @@ func ApplySecurityRepairs(path string, confirmed bool) (applied []SecurityRepair
 		Msg("security_repair: confirmed; backed up original and surgically rewrote tightened/normalized config (comments preserved)")
 
 	return repairs, backupPath, nil
+}
+
+// seedRateLimitDefaults inserts positive requests_per_window / window_seconds into
+// [rate_limit] when the operator never set them, so that enabling the flag actually
+// enforces (the HTTP limiter no-ops on a non-positive request budget). An explicit
+// operator value is preserved — only an unset (0) field is seeded, so this never
+// loosens an existing, tighter limit.
+func seedRateLimitDefaults(lines []string, cfg Config) ([]string, error) {
+	var err error
+	if cfg.RateLimit.RequestsPerWindow <= 0 {
+		if lines, err = setOrInsertScalarValue(lines, "rate_limit", "requests_per_window", strconv.Itoa(defaultRateLimitRequestsPerWindow)); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.RateLimit.WindowSeconds <= 0 {
+		if lines, err = setOrInsertScalarValue(lines, "rate_limit", "window_seconds", strconv.Itoa(defaultRateLimitWindowSeconds)); err != nil {
+			return nil, err
+		}
+	}
+	return lines, nil
 }

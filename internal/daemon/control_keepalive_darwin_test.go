@@ -3,13 +3,14 @@
 package daemon
 
 import (
+	"kopos/testutil"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestControlStop_BootsOutInstalledLaunchAgent pins the fix for the operator-
@@ -20,7 +21,7 @@ import (
 // not signal the PID.
 func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	// Install a LaunchAgent plist so launchAgentInstalled() returns true.
 	plistPath, err := macOSUserLaunchAgentPath(ServiceConfig().Name)
@@ -44,7 +45,7 @@ func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 	t.Cleanup(func() { runLaunchctl = orig })
 
 	cfg := &core.Config{}
-	cfg.Database.Path = filepath.Join(home, ".roboticus", "state.db")
+	cfg.Database.Path = filepath.Join(home, ".kopos", "state.db")
 
 	// Record a LIVE pid in the pid file — this is the case the old code got
 	// wrong: a running launchd daemon took the SIGTERM-by-PID path and never
@@ -85,7 +86,7 @@ func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 // with no plist installed, controlStop must NOT route to bootout (the signal
 // path is correct there — no launchd to relaunch).
 func TestLaunchAgentInstalled_FalseWhenAbsent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if launchAgentInstalled() {
 		t.Fatal("no LaunchAgent plist installed; launchAgentInstalled must be false")
 	}

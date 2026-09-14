@@ -14,8 +14,8 @@ package agent
 import (
 	"github.com/rs/zerolog/log"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // toolPreambleReserveDivisor reserves budget/N of the input budget for the bounded
@@ -32,12 +32,22 @@ const toolPreambleReserveDivisor = 4
 // bounded catalog and a minimum conversation/overlay floor. Floors at 0 so a host
 // too small even for the reserves collapses tools to the mandatory floor rather
 // than computing a negative budget.
-func toolPreambleBudget(budget, sysTokens, memTokens int) int {
-	if b := budget - sysTokens - memTokens - budget/toolPreambleReserveDivisor; b > 0 {
+// overlayTokens is counted alongside the system prompt and memory because it is preamble too: a
+// trailing brief the turn did not choose. Omitting it (as this function did until turn 3c28a7a0)
+// left the reserve nominally intact while the overlay spent it, so tools were never evicted and
+// the conversation floor was breached silently.
+func toolPreambleBudget(budget, sysTokens, memTokens, overlayTokens int) int {
+	if b := budget - sysTokens - memTokens - overlayTokens - conversationFloor(budget); b > 0 {
 		return b
 	}
 	return 0
 }
+
+// conversationFloor is the share of the input budget reserved for the turn's OWN history and
+// current-turn evidence, and the one quantity every preamble component is measured against. It is
+// named rather than inlined because three call sites need the same number, and three call sites
+// each deriving "how much room is there" independently is exactly how the floor was lost.
+func conversationFloor(budget int) int { return budget / toolPreambleReserveDivisor }
 
 // boundToolDefsToBudget caps the tool-definition set so its rendered schemas fit
 // tokenBudget, evicting non-floor tools that do not fit while keeping the mandatory
@@ -111,7 +121,7 @@ func (cb *ContextBuilder) rawToolSchemaTokens(td llm.ToolDef) int {
 // tool token count from the kept set, and logs any eviction (fail-loud). No-op when
 // the tools already fit.
 func (cb *ContextBuilder) boundToolPreamble(st *buildState) {
-	toolBudget := toolPreambleBudget(st.budget, st.sysTokCount, st.memTokCount)
+	toolBudget := toolPreambleBudget(st.budget, st.sysTokCount, st.memTokCount, st.overlayTokCount)
 	// The eviction DECISION uses the fudged estimate (template-overhead margin); the
 	// accounting stays raw. Sum the fudged tool cost — injectPreamble's loop totalled
 	// the raw estimate, which undercounts the on-the-wire schemas.

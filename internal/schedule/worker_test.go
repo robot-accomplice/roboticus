@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 func TestCronExecutorFunc(t *testing.T) {

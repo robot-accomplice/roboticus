@@ -3,14 +3,12 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCalls(t *testing.T) {
@@ -47,7 +45,7 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCalls(t *testing.T) {
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -99,82 +97,11 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCalls(t *testing.T) {
 	}
 }
 
-func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
-	mock := &mockCompleter{
-		responses: []*llm.Response{
-			{
-				Model:    "gemma3",
-				Provider: "ollama",
-				Content:  "```json\n{\"tool_call\":{\"name\":\"recall_memory\",\"params\":{}}}\n```",
-			},
-			{Model: "gemma3", Provider: "ollama", Content: "Found release checklist notes."},
-		},
-	}
-	reg := NewToolRegistry()
-	tool := &readOnlySearchTool{}
-	reg.Register(tool)
-	recorder := &recordingToolCallRecorder{}
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	contextBuilder.SetTools([]llm.ToolDef{{
-		Type: "function",
-		Function: llm.ToolFuncDef{
-			Name:        "recall_memory",
-			Description: "Search memories",
-			Parameters:  json.RawMessage(`{"type":"object"}`),
-		},
-	}})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:      mock,
-		Tools:    reg,
-		Recorder: recorder,
-		Context:  contextBuilder,
-	})
-
-	session := NewSession("sess-1", "agent-1", "TestBot")
-	session.SetSelectedToolDefs([]llm.ToolDef{{
-		Type: "function",
-		Function: llm.ToolFuncDef{
-			Name:        "recall_memory",
-			Description: "Search memories",
-			Parameters:  json.RawMessage(`{"type":"object"}`),
-		},
-	}})
-	session.AddUserMessage("review your memories for something proactive")
-	obs := &recordingObserver{}
-	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-text-fallback-tool"), obs)
-
-	result, err := loop.Run(ctx, session)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result != "Found release checklist notes." {
-		t.Fatalf("result = %q", result)
-	}
-	if tool.calls != 1 {
-		t.Fatalf("tool Execute called %d times, want 1", tool.calls)
-	}
-	if !strings.Contains(tool.lastArgs, "review your memories for something proactive") {
-		t.Fatalf("tool args = %q, want query normalized from current user request", tool.lastArgs)
-	}
-	if len(recorder.records) != 1 || recorder.records[0].ToolName != "recall_memory" {
-		t.Fatalf("expected one recorded recall_memory call, got %+v", recorder.records)
-	}
-	found := false
-	for _, ev := range obs.events {
-		if ev.eventType == "text_fallback_tool_call_parsed" {
-			found = true
-			if got := ev.details["tool_name"]; got != "recall_memory" {
-				t.Fatalf("tool_name = %v, want recall_memory", got)
-			}
-			if got := ev.details["selected"]; got != true {
-				t.Fatalf("selected = %v, want true", got)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("expected text_fallback_tool_call_parsed event")
-	}
-}
+// The agent-layer text-fallback path this test covered is GONE (2026-08-10). It was a dead
+// duplicate: the LLM CLIENT layer recovers text tool calls first (ParseToolCallsFromText),
+// so the agent helper always returned early. Recorded proof: 33 client-layer recoveries
+// (tool_call_id "text_<name>") against ZERO agent-layer ones ("text_fallback_tool_call_N").
+// Shape coverage now lives in TestTextFallbackParity_SharedParserCoversOldShapes.
 
 func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCallsByProtectedResource(t *testing.T) {
 	mock := &mockCompleter{
@@ -210,7 +137,7 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCallsByProtectedResou
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -275,7 +202,7 @@ func TestLoop_SuppressesReplayFromSessionHistoryAcrossFreshLoop(t *testing.T) {
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -344,7 +271,7 @@ func TestLoop_ApprovalManagerBlocksToolBeforeRegistry(t *testing.T) {
 		Enabled:      true,
 		BlockedTools: []string{"bash"},
 	})
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:       mock,
 		Tools:     reg,
 		Recorder:  recorder,
@@ -380,67 +307,5 @@ func TestLoop_ApprovalManagerBlocksToolBeforeRegistry(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected tool_call_blocked_by_approval event, got %+v", obs.events)
-	}
-}
-
-// TestLoop_ApprovalManagerGatedToolStillExecutes verifies the
-// transitional gating contract: until the human-in-the-loop approval
-// path is wired through the API layer, gated tools execute with a
-// warning observer event so operators can see the call in audit logs.
-func TestLoop_ApprovalManagerGatedToolStillExecutes(t *testing.T) {
-	mock := &mockCompleter{
-		responses: []*llm.Response{
-			{
-				Model:    "kimi-k2-turbo-preview",
-				Provider: "moonshot",
-				ToolCalls: []llm.ToolCall{{
-					ID:   "call-gated",
-					Type: "function",
-					Function: llm.ToolCallFunc{
-						Name:      "bash",
-						Arguments: `{"command":"echo hi"}`,
-					},
-				}},
-			},
-			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "ok"},
-		},
-	}
-	reg := NewToolRegistry()
-	bash := &bashTestTool{}
-	reg.Register(bash)
-	approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:    true,
-		GatedTools: []string{"bash"},
-	})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:       mock,
-		Tools:     reg,
-		Approvals: approvals,
-		Context:   NewContextBuilder(DefaultContextConfig()),
-	})
-
-	sess := NewSession("sess-gated", "agent-1", "TestBot")
-	sess.SetSelectedToolDefs([]llm.ToolDef{
-		{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}},
-	})
-	sess.AddUserMessage("run a command")
-	obs := &recordingObserver{}
-	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-gated"), obs)
-
-	if _, err := loop.Run(ctx, sess); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if bash.calls != 1 {
-		t.Fatalf("gated tool calls = %d, want 1", bash.calls)
-	}
-	found := false
-	for _, ev := range obs.events {
-		if ev.eventType == "tool_call_gated" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("expected tool_call_gated event, got %+v", obs.events)
 	}
 }

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestAssembleContext_FullStructure(t *testing.T) {

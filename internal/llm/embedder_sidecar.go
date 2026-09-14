@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // EnvEmbedderPort / EnvChatSidecarPort override the bundled sidecar loopback ports
@@ -17,8 +17,8 @@ import (
 // sidecars do not collide with a production instance's (which keep the defaults).
 // Production never sets them. See SidecarPortFromEnv.
 const (
-	EnvEmbedderPort    = "ROBOTICUS_EMBEDDER_PORT"
-	EnvChatSidecarPort = "ROBOTICUS_CHAT_SIDECAR_PORT"
+	EnvEmbedderPort    = "KOPOS_EMBEDDER_PORT"
+	EnvChatSidecarPort = "KOPOS_CHAT_SIDECAR_PORT"
 )
 
 // SidecarPortFromEnv returns the port named by env, or defaultPort when it is unset,
@@ -35,7 +35,7 @@ func SidecarPortFromEnv(env string, defaultPort int) int {
 	return defaultPort
 }
 
-// The bundled embedder sidecar is a roboticus-managed llama-server process
+// The bundled embedder sidecar is a kopos-managed llama-server process
 // serving the pinned nomic GGUF over a loopback OpenAI-compatible API. It is a
 // local Provider like Ollama — the Embed FormatOpenAI path (with the nomic task
 // prefix) already speaks to it, so binding the sidecar needs no new request
@@ -59,12 +59,19 @@ const (
 type EngineKind string
 
 const (
-	// EngineBundled: the roboticus-managed llama-server sidecar over the pinned
-	// nomic GGUF.
-	EngineBundled EngineKind = "bundled"
-	// EngineProvider: a config-resolved provider (local Ollama or a cloud
-	// embedder) via the legacy local-first selection.
+	// EngineBundled: the kopos-managed llama-server sidecar over the pinned
+	// nomic GGUF. Its value IS the canonical runtime name, bundled-llama.cpp
+	// (core.BundledRuntimeName) -- there is exactly one bundled sidecar provider and
+	// the bare token "bundled" is retired terminology (see legacyEngineBundledValue).
+	EngineBundled EngineKind = EngineKind(core.BundledRuntimeName)
+	// EngineProvider: a config-resolved provider (a turnkey local option like Ollama
+	// or a cloud embedder) via the legacy local-first selection.
 	EngineProvider EngineKind = "provider"
+	// legacyEngineBundledValue is the retired bare token some installs still carry in
+	// memory.embedding_engine. It is accepted on read; the prompt-first mechanic config
+	// repair (core.proposedConfigRepairsFor) offers to rewrite a config still carrying it
+	// to the canonical name. New writes use the canonical name only.
+	legacyEngineBundledValue EngineKind = "bundled"
 )
 
 // EffectiveEmbeddingEngine resolves which embedder backend cfg selects, applying
@@ -81,7 +88,7 @@ func EffectiveEmbeddingEngine(cfg *core.Config) EngineKind {
 		return EngineBundled
 	}
 	if e := EngineKind(strings.TrimSpace(cfg.Memory.EmbeddingEngine)); e != "" {
-		if e == EngineBundled {
+		if e == EngineBundled || e == legacyEngineBundledValue {
 			return EngineBundled
 		}
 		return EngineProvider

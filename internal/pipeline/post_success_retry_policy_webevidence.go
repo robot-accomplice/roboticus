@@ -4,7 +4,8 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/textutil"
 )
 
 type webReadEvidence struct {
@@ -35,6 +36,28 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
+		// A structured browser reader narrates the PAGE, never an answer: read_page emits
+		// "url: ... title: ... N interactive elements ... e20 combobox", navigate and click emit
+		// "Clicked ref e23 -> now at ...". The line-oriented hygiene above cannot recognise any of
+		// that, because every filter there names a known TEXT artifact.
+		//
+		// Keying on the payload's SHAPE was the first attempt and it was wrong: the same reader has
+		// shipped both a JSON envelope and the text form above, so a brace check caught one and let
+		// the other straight through, where it again became a turn's final answer (KOP-150 (#387)). The tool is
+		// the stable signal; its serialization is not.
+		//
+		// This is not cosmetic. webReadOutcomeFromEvidence produces a FINAL answer, so a page dump
+		// accepted here ENDS the turn: a run that had searched example-target.test and reached a results page was
+		// cut off and handed back "From <url>: 132 interactive elements". Dropping the summary leaves
+		// only the typed url and title, and where those are absent the projection declines entirely -
+		// which is the repair, because this path only ever REPLACES the model's answer, so refusing to
+		// speak leaves the model's own words and lets the turn continue.
+		//
+		// Fetchers (ghola, http_fetch) are untouched: a small JSON body is often the answer itself
+		// (a price, a rate), which the projector is meant to surface and a test pins.
+		if isStructuredBrowserReader(evidence.ToolName) {
+			evidence.Summary = ""
+		}
 		if webReadEvidenceNeedsValue(ctx) && evidence.Summary == "" {
 			continue
 		}
@@ -108,7 +131,7 @@ func firstWebEvidenceSummaryLine(output string) string {
 			continue
 		}
 		if len(line) > 220 {
-			line = line[:220] + "..."
+			line = textutil.TruncateBytes(line, 220) + "..."
 		}
 		return line
 	}
@@ -261,4 +284,16 @@ func parseWebReadEvidence(output string) webReadEvidence {
 	// an embedded sign-in beacon) — those are not the source we fetched, and
 	// attributing one produces a false "source evidence from <url>" claim.
 	return evidence
+}
+
+// isStructuredBrowserReader reports whether a web-read tool's output describes the PAGE rather than
+// saying anything a person would read as an answer.
+//
+// Every browser tool classified OperationWebRead is structural: navigate, read_page, screenshot,
+// snapshot, wait_for, tabs, switch_tab, console_messages, network_requests, get_source. They narrate
+// structure ("url: ... title: ... N interactive elements ... e20 combobox") or the framework's own
+// action ("Clicked ref e23 -> now at ..."). browser_read_text, which returns the page's visible
+// text, is deliberately NOT in that class and so never reaches this path.
+func isStructuredBrowserReader(toolName string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(toolName)), "browser_")
 }

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Roboticus Dashboard</title>
+  <title>Kopos Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <!-- Self-hosted favicon: the roboticus-site mascot mark, recolored from site
+  <!-- Self-hosted favicon: the kopos-site mascot mark, recolored from site
        green to the ai-purple accent (#c180ff) so a self-hosted instance is
        visually distinct from the public website. -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23060e20'/%3E%3Cg fill='%23c180ff' stroke='%23c180ff'%3E%3Ccircle cx='256' cy='80' r='30' stroke='none'/%3E%3Crect x='250' y='96' width='12' height='40' rx='6' stroke='none'/%3E%3Crect x='120' y='120' width='272' height='224' rx='46' fill='none' stroke-width='30'/%3E%3Crect x='178' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='282' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='196' y='286' width='120' height='20' rx='10' stroke='none'/%3E%3Crect x='150' y='372' width='212' height='40' rx='18' stroke='none'/%3E%3C/g%3E%3C/svg%3E">
@@ -1061,19 +1061,28 @@
     .task-col-head { display: flex; justify-content: space-between; align-items: center; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border-ghost); position: sticky; top: 0; background: var(--surface-2); }
     .task-col-name { font-size: 0.74rem; font-weight: 600; color: var(--text); }
     .task-col-count { font-size: 0.7rem; color: var(--muted); }
-    .task-col-body { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; min-height: 56px; flex: 1; }
+    .task-col-body { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; overflow-x: hidden; min-height: 56px; flex: 1; }
+    /* An empty column has nothing to scroll — suppress the phantom scrollbar the placeholder's height would otherwise trigger. */
+    .task-col-body.is-empty { overflow: hidden; }
     .task-col-empty { color: var(--border-ghost); text-align: center; padding: 0.9rem 0; font-size: 1rem; user-select: none; }
     .task-card { background: var(--bg); border: 1px solid var(--border-ghost); border-radius: var(--radius); padding: 0.55rem 0.6rem; }
     .task-card-title .status-dot { margin-right: 0.4rem; vertical-align: middle; }
     .task-card-count { font-size: 0.62rem; font-weight: 700; color: var(--accent); background: var(--accent-dim); border-radius: 3px; padding: 1px 5px; margin-left: 0.4rem; vertical-align: middle; }
-    .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; }
-    .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; }
+    .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+    .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; overflow-wrap: anywhere; }
+    .task-card-product { font-size: 0.68rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.3; word-break: break-word; }
+    .task-card-product-name { color: var(--text); }
+    .task-card-product-loc a { color: var(--accent); text-decoration: none; }
+    .task-card-product-loc a:hover { text-decoration: underline; }
     .task-card-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; }
     .task-src-badge { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--surface-3); padding: 1px 6px; border-radius: 3px; }
     .task-card-time { font-size: 0.66rem; color: var(--muted); }
     .task-list-wrap { overflow-x: auto; border: 1px solid var(--border-ghost); border-radius: var(--radius); }
     .task-list-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
     .task-list-table th { text-align: left; padding: 0.5rem 0.7rem; color: var(--muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border-ghost); }
+    .task-sort-th { cursor: pointer; user-select: none; white-space: nowrap; transition: color 0.15s; }
+    .task-sort-th:hover { color: var(--text); }
+    .task-sort-ind { color: var(--accent); font-size: 0.65rem; }
     .task-list-table td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border-ghost); color: var(--text); }
     .task-list-title { font-weight: 500; }
     .task-list-summary { color: var(--muted); max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1131,7 +1140,7 @@
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
-        <!-- Roboticus mascot mark (matches the favicon / roboticus-site logo), themed
+        <!-- Kopos mascot mark (matches the favicon / kopos-site logo), themed
              via --robot-color so it tracks the active accent. -->
         <svg class="robot-icon" viewBox="0 0 512 512" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="512" height="512" rx="112" fill="var(--surface-4, #142449)"/>
@@ -1146,7 +1155,7 @@
           </g>
         </svg>
         <div class="sidebar-brand">
-          <div class="sidebar-title glow-text">ROBOTICUS</div>
+          <div class="sidebar-title glow-text">KOPOS</div>
           <div class="sidebar-subtitle">AI MANAGEMENT</div>
         </div>
       </div>
@@ -1208,7 +1217,7 @@
       <h2 id="sidebar-help-title" class="hint-pref-title">Help &amp; hints</h2>
       <div class="hint-help-wiki-block">
         <p class="hint-help-wiki-desc">Guides and reference material are maintained in the project wiki.</p>
-        <a id="sidebar-help-wiki-link" href="https://github.com/robot-accomplice/roboticus/wiki" target="_blank" rel="noopener noreferrer">Open Roboticus wiki →</a>
+        <a id="sidebar-help-wiki-link" href="https://github.com/Outrider-Labs/kopos-engine/wiki" target="_blank" rel="noopener noreferrer">Open Kopos wiki →</a>
       </div>
       <div class="hint-help-toggle-row">
         <span class="hint-help-toggle-label" id="modal-hints-label">Show contextual hints</span>
@@ -1308,7 +1317,7 @@
       + resultBadge
       + '</div>';
   }
-  // On-design subagent avatar (replaces the robot emoji): the Roboticus robot mark
+  // On-design subagent avatar (replaces the robot emoji): the Kopos robot mark
   // in the accent palette, sized in px. Status/identity is never an emoji (§08/§12).
   function robotAvatar(px) {
     var s = px || 20;
@@ -2359,7 +2368,7 @@
       ['Mem used', formatResourceBytes(snapshot.memory_used_bytes) + ' (' + formatResourcePercent(snapshot.memory_used_percent) + ')'],
       ['Swap used', formatResourceBytes(snapshot.swap_used_bytes) + ' (' + formatResourcePercent(snapshot.swap_used_percent) + ')'],
       ['Ollama RSS', formatResourceBytes(snapshot.ollama_rss_bytes)],
-      ['Roboticus RSS', formatResourceBytes(snapshot.roboticus_rss_bytes)]
+      ['Kopos RSS', formatResourceBytes(snapshot.kopos_rss_bytes)]
     ];
   }
   function renderHostResourceMiniGrid(snapshot) {
@@ -2407,7 +2416,7 @@
       + '<span class="badge muted" style="font-size:0.6rem">diagnostic trust</span>'
       + '</div>';
     if (!usable.length) {
-      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">roboticus models exercise</code> to capture resource evidence.</div></div>';
+      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">kopos models exercise</code> to capture resource evidence.</div></div>';
     }
     usable.forEach(function(run) {
       var models = Array.isArray(run.models) ? run.models : [];
@@ -3076,7 +3085,7 @@
   var HINTS_PROMPTED_KEY = 'ic_hints_prompted';
   var HINTS_DISMISSED_KEY = 'ic_hints_dismissed';
   /** Dashboard “Open wiki” target; keep in sync with repo docs. */
-  var HELP_WIKI_URL = 'https://github.com/robot-accomplice/roboticus/wiki';
+  var HELP_WIKI_URL = 'https://github.com/Outrider-Labs/kopos-engine/wiki';
   function hintsEnabled() {
     try {
       var v = window.localStorage.getItem(HINTS_ENABLED_KEY);
@@ -3367,10 +3376,10 @@
     setTimeout(function() { el.remove(); }, duration);
   }
 
-  var INTERNAL_API_BLOCKED_MESSAGE = 'Roboticus dashboard API loopback is disabled. Use websocket topic/control seams instead.';
+  var INTERNAL_API_BLOCKED_MESSAGE = 'Kopos dashboard API loopback is disabled. Use websocket topic/control seams instead.';
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
 
-  function isRoboticusInternalAPIURL(input) {
+  function isKoposInternalAPIURL(input) {
     var raw = (typeof input === 'string') ? input : (input && input.url) || '';
     if (!raw) return false;
     try {
@@ -3383,7 +3392,7 @@
 
   if (nativeFetch) {
     window.fetch = function(input, init) {
-      if (isRoboticusInternalAPIURL(input)) {
+      if (isKoposInternalAPIURL(input)) {
         return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
       }
       return nativeFetch(input, init);
@@ -3602,7 +3611,7 @@
     var pts = []; for (var i = 0; i < count; i++) pts.push(value); return pts;
   }
 
-  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-chat': '#a855f7', 'bundled-embedder': '#c084fc' };
+  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-llama.cpp': '#a855f7', 'bundled-embedder': '#c084fc' };
   var PROVIDERS = ['anthropic', 'openai', 'google'];
 
   var sparklineId = 0;
@@ -4523,7 +4532,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'roboticus models provision-embedder' });
+        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'kopos models provision-embedder' });
 
         return {
           cost: cardCost,
@@ -4548,7 +4557,7 @@
     _sessionsTab: 'list',
     _sessionMessages: [],
     _sessionDraftKey: function(sessionID) {
-      return 'roboticus.sessionDraft.' + String(sessionID || '');
+      return 'kopos.sessionDraft.' + String(sessionID || '');
     },
     _saveActiveSessionDraft: function(value) {
       if (!this._activeSession || !this._activeSession.id) return;
@@ -4750,7 +4759,7 @@
       var header = '<div style="font-size:0.78rem;color:var(--muted);margin:0.6rem 0 0.4rem">What the agent knows, grouped by topic (embedding similarity). Bar = relative cluster size.</div>';
       var body;
       if (!clusters.length) {
-        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>roboticus memory cluster</code>.</div>';
+        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>kopos memory cluster</code>.</div>';
       } else {
         var maxSize = clusters.reduce(function(m, c) { return Math.max(m, c.size || 0); }, 1);
         body = '<div style="display:flex;flex-direction:column;gap:8px;padding-top:0.3rem">'
@@ -5157,7 +5166,7 @@
             + '    <div><div class="card-title">plugins</div><div style="font-size:0.75rem;color:var(--muted)">0 plugins installed</div></div>'
             + '  </div>'
             + pluginCatalogNotice
-            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">roboticus plugins install &lt;name&gt;</code></div>'
+            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">kopos plugins install &lt;name&gt;</code></div>'
             + '</div>';
         }
 
@@ -5926,6 +5935,29 @@
       this._tasksListLimit += 50;
       this.navigate('tasks');
     },
+    _tasksListSort: { col: 'updated', dir: 'desc' },
+    // _setTasksListSort toggles/sets the List-view sort. Clicking the active column flips asc<->desc;
+    // clicking a new column sorts it (text ascending, numeric/time descending by default).
+    _setTasksListSort: function(col) {
+      var s = this._tasksListSort || { col: 'updated', dir: 'desc' };
+      if (s.col === col) { s.dir = (s.dir === 'asc') ? 'desc' : 'asc'; }
+      else { s.col = col; s.dir = (col === 'updated' || col === 'priority') ? 'desc' : 'asc'; }
+      this._tasksListSort = s;
+      this.navigate('tasks');
+    },
+    // _taskSortValue returns a task's comparable value for a column (number for priority/updated,
+    // lower-cased string otherwise), using the structured summary where the card does.
+    _taskSortValue: function(t, col) {
+      switch (col) {
+        case 'title': return (this._taskSummary(t).understood || this._taskTitle(t) || '').toLowerCase();
+        case 'actor': return (((t && t.agent) || this._taskActor(t)) || '').toLowerCase();
+        case 'summary': return (this._taskSummary(t).done || (t && t.description) || '').toLowerCase();
+        case 'status': return ((t && t.status) || '').toLowerCase();
+        case 'priority': return (t && t.priority) || 0;
+        case 'updated': return this._taskParseTime(t && t.updated_at);
+        default: return 0;
+      }
+    },
 
     _setTasksLaneState: function(key, state) {
       this._tasksLaneState[key] = state;
@@ -6086,14 +6118,53 @@
       if (c === 'pending') return 'task-status-pending';
       return ''; // in_progress / unknown → neutral base color
     },
+    // _taskSummary parses the background-LLM card summary JSON ({understood,done,product,location})
+    // attached to a work-output task. Returns {} when absent or unparseable, so the card falls back to
+    // the raw title/description.
+    _taskSummary: function(t) {
+      if (!t || !t.summary) return {};
+      try { var s = JSON.parse(t.summary); return (s && typeof s === 'object') ? s : {}; }
+      catch (e) { return {}; }
+    },
+
+    // _taskLocation renders the product location as a link when it is an http(s) URL, else plain text.
+    _taskLocation: function(loc) {
+      loc = String(loc || '').trim();
+      if (!loc) return '';
+      if (/^https?:\/\//i.test(loc)) {
+        return '<a href="' + esc(loc) + '" target="_blank" rel="noopener noreferrer">' + esc(loc) + '</a>';
+      }
+      return esc(loc);
+    },
+
     _taskCard: function(t, count) {
-      var src = this._taskActor(t);
-      var desc = t.description ? '<div class="task-card-desc">' + esc(String(t.description).slice(0, 140)) + '</div>' : '';
+      var sum = this._taskSummary(t);
+      var agent = String((t && t.agent) || '').trim() || this._taskActor(t);
+      var title = String(sum.understood || '').trim() || this._taskTitle(t);
       var countBadge = (count && count > 1) ? '<span class="task-card-count" title="' + count + ' identical tasks">' + count + '×</span>' : '';
+
+      // "done": what the agent did. Prefer the summary; fall back to the raw description.
+      var doneText = String(sum.done || '').trim();
+      if (!doneText && t.description) doneText = String(t.description).slice(0, 140);
+      var done = doneText ? '<div class="task-card-desc">' + esc(doneText) + '</div>' : '';
+
+      // "product + where it can be found".
+      var product = '';
+      var prodText = String(sum.product || '').trim();
+      var locHTML = this._taskLocation(sum.location);
+      if (prodText || locHTML) {
+        product = '<div class="task-card-product">' + esc('📦') + ' '
+          + (prodText ? '<span class="task-card-product-name">' + esc(prodText) + '</span>' : '')
+          + (prodText && locHTML ? ' · ' : '')
+          + (locHTML ? '<span class="task-card-product-loc">' + locHTML + '</span>' : '')
+          + '</div>';
+      }
+
       return '<div class="task-card task-status-' + esc((t.status || '').toLowerCase()) + '">'
-        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(this._taskTitle(t)) + countBadge + '</div>'
-        + desc
-        + '<div class="task-card-meta"><span class="task-src-badge">' + esc(src) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
+        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(title) + countBadge + '</div>'
+        + done
+        + product
+        + '<div class="task-card-meta"><span class="task-src-badge" title="Performed by">' + esc(agent) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
         + '</div>';
     },
 
@@ -6173,7 +6244,7 @@
             ? grouped.map(function(g) { return self._taskCard(g.task, g.count); }).join('')
             : '<div class="task-col-empty">—</div>';
           var dotCls = c === 'failed' ? 'error' : (c === 'in_progress' ? 'live' : (c === 'done' ? 'success' : 'neutral'));
-          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span style="display:inline-flex;align-items:center"><span class="status-dot ' + dotCls + '"></span><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span></span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body">' + cards + '</div></div>';
+          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span style="display:inline-flex;align-items:center"><span class="status-dot ' + dotCls + '"></span><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span></span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body' + (grouped.length ? '' : ' is-empty') + '">' + cards + '</div></div>';
         }).join('');
         var state = (self._tasksLaneState && self._tasksLaneState[lane[0]]) || 'normal';
         var minimized = state === 'minimized';
@@ -6199,7 +6270,7 @@
       // unbounded dump. The filter input mirrors the file's existing filter pattern
       // (mem-filter-input / wallet-tx-filter): inline oninput → state → re-render.
       var q = (self._tasksListFilter || '').toLowerCase().trim();
-      var filterBar = '<div class="task-list-filterbar" style="margin-bottom:0.6rem"><input type="text" class="task-list-filter" placeholder="Filter tasks…" value="' + esc(self._tasksListFilter || '') + '" oninput="App._setTasksListFilter(this.value)" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>';
+      var filterBar = '<div class="task-list-filterbar" style="margin-bottom:0.6rem"><input type="text" class="task-list-filter" data-tasks-filter="1" placeholder="Filter tasks…" value="' + esc(self._tasksListFilter || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>';
 
       var matched = tasks;
       if (q) {
@@ -6208,7 +6279,12 @@
           return hay.indexOf(q) !== -1;
         });
       }
-      var sorted = matched.slice().sort(function(a, b) { return self._taskParseTime(b.updated_at) - self._taskParseTime(a.updated_at); });
+      var sc = self._tasksListSort || { col: 'updated', dir: 'desc' };
+      var sorted = matched.slice().sort(function(a, b) {
+        var av = self._taskSortValue(a, sc.col), bv = self._taskSortValue(b, sc.col);
+        var cmp = (typeof av === 'number' && typeof bv === 'number') ? (av - bv) : String(av).localeCompare(String(bv));
+        return sc.dir === 'asc' ? cmp : -cmp;
+      });
 
       // A5: empty must read distinctly. With a filter active, say so calmly; otherwise
       // fall back to the shared empty state. (Loading/error are handled in renderTasks.)
@@ -6222,9 +6298,11 @@
       var limit = self._tasksListLimit || 50;
       var page = sorted.slice(0, limit);
       var rows = page.map(function(t) {
-        var actor = self._taskActor(t);
-        var summary = t.description ? String(t.description).slice(0, 90) : '';
-        return '<tr><td class="task-list-title">' + esc(self._taskTitle(t)) + '</td>'
+        var sum = self._taskSummary(t);
+        var actor = (t.agent || self._taskActor(t));
+        var title = sum.understood || self._taskTitle(t);
+        var summary = sum.done || (t.description ? String(t.description).slice(0, 90) : '');
+        return '<tr><td class="task-list-title">' + esc(title) + '</td>'
           + '<td>' + esc(actor) + '</td>'
           + '<td class="task-list-summary">' + esc(summary) + '</td>'
           + '<td>' + self._taskStatusBadge(t.status) + '</td>'
@@ -6232,11 +6310,17 @@
           + '<td>' + esc(self._taskTimeAgo(t.updated_at)) + '</td></tr>';
       }).join('');
       var more = sorted.length > limit
-        ? '<div class="task-list-more" style="text-align:center;padding:0.6rem 0"><button class="btn secondary" style="font-size:0.7rem;padding:0.3rem 0.7rem" onclick="App._showMoreTasksList()">Show more (' + (sorted.length - limit) + ')</button></div>'
+        ? '<div class="task-list-more" style="text-align:center;padding:0.6rem 0"><button class="btn secondary" style="font-size:0.7rem;padding:0.3rem 0.7rem" data-tasks-showmore="1">Show more (' + (sorted.length - limit) + ')</button></div>'
         : '';
       var countNote = '<div class="task-list-countnote" style="font-size:0.66rem;color:var(--muted);padding:0.3rem 0 0.4rem">Showing ' + Math.min(limit, sorted.length) + ' of ' + sorted.length + (q ? ' matching' : '') + '</div>';
       // T8: header reads "Actor" to match the cell value (was "Source", a label/value mismatch).
-      return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table"><thead><tr><th>Title</th><th>Actor</th><th>Summary</th><th>Status</th><th class="task-num">Priority</th><th>Updated</th></tr></thead><tbody>' + rows + '</tbody></table>' + more + '</div>';
+      // Headers are click-to-sort: the active column shows a ▲/▼ direction indicator.
+      function sortTh(col, label, cls) {
+        var ind = sc.col === col ? ' <span class="task-sort-ind">' + (sc.dir === 'asc' ? '▲' : '▼') + '</span>' : '';
+        return '<th class="task-sort-th' + (cls ? ' ' + cls : '') + '" data-tasks-sort="' + col + '" title="Sort by ' + label + '">' + esc(label) + ind + '</th>';
+      }
+      var thead = '<thead><tr>' + sortTh('title', 'Title') + sortTh('actor', 'Actor') + sortTh('summary', 'Summary') + sortTh('status', 'Status') + sortTh('priority', 'Priority', 'task-num') + sortTh('updated', 'Updated') + '</tr></thead>';
+      return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table">' + thead + '<tbody>' + rows + '</tbody></table>' + more + '</div>';
     },
 
     _renderTasksTimeline: function(tasks) {
@@ -7395,7 +7479,7 @@
     _mcpStartOAuth: function(name) {
       // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
       // + starts the flow and returns the authorize URL; it completes the localhost callback
-      // and stores the token in the background (equivalent to `roboticus mcp auth <name>`).
+      // and stores the token in the background (equivalent to `kopos mcp auth <name>`).
       // Targets the RUNNING config, so the server must already be saved+applied.
       toast('Starting OAuth for "' + name + '"...');
       App._wsControlRequest('mcp.oauth.start', { name: name }, 60000).then(function(r) {
@@ -8276,6 +8360,20 @@
       // Per-use-case recommendation: for each intent class, the highest-grade measured
       // model on that axis. Derived from real axis grades, never invented.
       function gradeRank(g) { if (!g) return -1; var ord = { A: 4, B: 3, C: 2, D: 1, F: 0 }; return (ord[String(g).charAt(0)] != null ? ord[String(g).charAt(0)] : 0) + (String(g).indexOf('+') >= 0 ? 0.3 : String(g).indexOf('-') >= 0 ? -0.3 : 0); }
+      // The local recommendation is DERIVED, never a literal. It used to read
+      // a hardcoded retired placeholder rather than a model: it could not be
+      // attributed, compared, or acted on, and it stayed wrong no matter which
+      // weights were actually pinned.
+      function bestLocal() {
+        var best = null, bestR = -1;
+        measured.forEach(function(m) {
+          if (!m || typeof m.model !== 'string') { return; }
+          if (m.model.indexOf('bundled-llama.cpp/') !== 0 && m.model.indexOf('ollama/') !== 0) { return; }
+          var r = gradeRank(m.grade);
+          if (r > bestR) { bestR = r; best = m; }
+        });
+        return best;
+      }
       function bestFor(intent) {
         var best = null, bestR = -1;
         measured.forEach(function(m) {
@@ -8296,7 +8394,13 @@
       var anyRunning = (c.running || []).some(function(r) { return r && r.status === 'running'; });
       var recCard = '<div class="card" style="padding:18px"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Recommended per use case</div>'
         + useRow('Coding', 'CODING') + useRow('Tool use', 'TOOL_USE') + useRow('Conversation', 'CONVERSATION')
-        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-chat/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
+        + (function() {
+            var bl = bestLocal();
+            var val = bl
+              ? '<span style="font-family:var(--font-mono);font-size:0.74rem">' + esc(bl.model) + '</span> ' + self._gradeChip(bl.grade)
+              : '<span style="color:var(--outline);font-size:0.74rem">no local model measured yet</span>';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="display:flex;align-items:center;gap:7px">' + val + '</span></div>';
+          })() + '</div>';
       var refreshCard = '<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:9px;justify-content:center"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase">Refresh evidence</div>'
         + '<p style="font-size:0.8rem;color:var(--muted);margin:0">Exercise the routing-chain models through the real pipeline to regenerate measured grades. Host-disruptive and inference-costly: it runs in the background and grades update when each finishes.</p>'
         + '<button class="btn" id="models-exercise-all" style="align-self:flex-start;margin-top:4px;font-size:0.64rem;letter-spacing:0.08em;text-transform:uppercase"' + (anyRunning ? ' disabled' : '') + '>' + (anyRunning ? '<span class="mini-spin"></span> Exercising…' : 'Run exercise') + '</button></div>';
@@ -8311,22 +8415,28 @@
           var total = run.total || 0, done = run.done || 0;
           var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
           var lbl = total > 0 ? ('exercising… ' + done + '/' + total) : 'starting…';
-          action = '<div style="min-width:140px">'
+          action = '<div style="flex:1;min-width:180px">'
             + '<div style="font-size:0.62rem;color:var(--accent);margin-bottom:3px;display:flex;align-items:center;gap:5px"><span class="mini-spin"></span>' + lbl + '</div>'
             + '<div style="height:5px;background:var(--surface-2);border-radius:3px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent);transition:width 0.3s ease"></div></div></div>';
         } else if (run && run.status === 'failed') {
-          action = '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;max-width:220px">'
+          action = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1">'
             + statusBadgeHTML('error', '✕ exercise failed')
-            + '<span style="font-size:0.6rem;color:var(--muted);text-align:right;word-break:break-word" title="' + esc(run.error || '') + '">' + esc((run.error || '').slice(0, 80)) + '</span>'
+            + '<span style="font-size:0.6rem;color:var(--muted);word-break:break-word;flex:1;min-width:140px" title="' + esc(run.error || '') + '">' + esc((run.error || '').slice(0, 160)) + '</span>'
             + '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Retry</button></div>';
         } else {
           action = '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
         }
+        // The action (progress bar, retry block, or Exercise button) gets its OWN
+        // row beneath the metrics. Inlined beside overall/quality/evidence/latency
+        // it crowded them on every card and squeezed a running model's progress bar
+        // and a failed model's error text into whatever space was left over.
+        var actionRow = '<div style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + action + '</div>';
         if (!m) {
           return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
             + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
             + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + esc(name) + '</span>'
-            + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--outline)"><span>not measured yet</span>' + action + '</span></div></div>';
+            + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--outline)"><span>not measured yet</span></span></div>'
+            + actionRow + '</div>';
         }
         var axisChips = (m.axes || []).map(function(a) {
           return '<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' ' + self._gradeChip(a.grade) + '</span>';
@@ -8339,8 +8449,8 @@
           + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
           + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
           + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + self._fmtDuration(m.avg_latency_ms) + '</b></span>'
-          + action
           + '</span></div>'
+          + actionRow
           + (axisChips ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
           + '</div>';
       }
@@ -8558,7 +8668,7 @@
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
           + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">Runs on the bundled sidecar</span>'
           + '<span class="badge success" style="font-size:0.6rem">no Ollama required</span></div>'
-          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Roboticus still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
+          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Kopos still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
@@ -8935,7 +9045,7 @@
       var proxy = this._availableModelsProxyRuntime || {};
       var alerts = [];
       if (proxy.mode === 'in_process') {
-        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Roboticus backend APIs.</div></div>');
+        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Kopos backend APIs.</div></div>');
       }
       if (proxy.legacy_loopback_support === 'removed_v0_8') {
         alerts.push('<div class="card" style="border-color:var(--warning);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--warning);font-weight:600">Legacy loopback provider URLs are unsupported</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">localhost:8788 provider URLs are not supported in v1.0.7+. Update providers.*.url to direct upstream provider base URLs.</div></div>');
@@ -9348,7 +9458,7 @@
         if (specialists.length === 0) {
           html += '<div class="card" style="text-align:center;padding:3rem"><div style="margin-bottom:0.5rem">' + robotAvatar(34) + '</div>';
           html += '<div style="color:var(--muted)">No taskable sub-agents configured</div>';
-          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">roboticus migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
+          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">kopos migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
           html += '</div>';
         }
 
@@ -10141,7 +10251,6 @@
             'sandbox_env': 'Run scripts in a sandboxed environment with restricted syscalls.',
             'hot_reload': 'Automatically reload scripts when files change on disk.',
             'script_max_memory_bytes': 'Maximum memory a script process may consume.',
-            'network_allowed': 'Allow scripts to make outbound network requests.',
             'workspace_dir': 'Override workspace directory for script file access.',
             // --- Channels (legacy flat fields) ---
             'telegram_token_env': 'Env var holding the Telegram bot token.',
@@ -10185,7 +10294,7 @@
             'stt_model': 'Speech-to-text model for voice input transcription.',
             'tts_model': 'Text-to-speech model for voice output synthesis.',
             'tts_voice': 'Voice preset for TTS output.',
-            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
+            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Kopos discovers whisper-cli or whisper on PATH.',
             'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
             'input_device_id': 'Preferred microphone/input device ID. Use the media device inventory before setting this.',
             'output_device_id': 'Preferred audio output route ID. Use the media device inventory before setting this.',
@@ -10296,7 +10405,7 @@
             'sandbox.enabled': 'Enable OS-level sandbox confinement for tool execution.',
             'self_funding.enabled': 'Enable self-funding via on-chain revenue.',
             'tier_adapt.enabled': 'Enable adaptive tier adjustment based on query complexity.',
-            'update.enabled': 'Check for roboticus updates on startup.',
+            'update.enabled': 'Check for kopos updates on startup.',
             'yield.enabled': 'Enable DeFi yield strategies for idle treasury funds.',
             'classifier.enabled': 'Enable intent classification for routing decisions.',
             'devices.pairing_enabled': 'Enable device pairing for cross-device session sync.',
@@ -10637,7 +10746,7 @@
           if (isImmutableSection) {
             var immSectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : prettyLabel(section));
             html += '<div class="settings-section"><div class="settings-section-title">' + esc(immSectionTitle) + ' <span class="badge muted" style="font-size:0.6rem">restart required</span></div>'
-              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;roboticus.toml&#96; and restart.</div>';
+              + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;kopos.toml&#96; and restart.</div>';
             // Render as editable fields — changes save to TOML but require restart.
             Object.keys(sectionData).forEach(function(key) {
               var val = sectionData[key];
@@ -10872,7 +10981,7 @@
             _renderFieldsInOrder('skills', [
               'directory', 'script_timeout_seconds', 'script_max_output_bytes',
               'allowed_interpreters', 'sandbox_env', 'hot_reload',
-              'script_max_memory_bytes', 'network_allowed', 'workspace_dir',
+              'script_max_memory_bytes', 'workspace_dir',
               'watch_mode'
             ], 'Script Runtime');
             return;
@@ -11385,8 +11494,8 @@
     {
       id: 'ai-purple',
       name: 'AI Purple (Default)',
-      description: 'The original Roboticus control-room palette with cool blues, violet accents, and a crisp operator feel.',
-      author: 'Roboticus',
+      description: 'The original Kopos control-room palette with cool blues, violet accents, and a crisp operator feel.',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#c180ff',
       variables: {
@@ -11403,7 +11512,7 @@
       id: 'crt-orange',
       name: 'CRT Orange',
       description: 'A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#ff8c00',
       variables: {
@@ -11420,7 +11529,7 @@
       id: 'crt-green',
       name: 'CRT Green',
       description: 'Classic monochrome terminal phosphor with green glow, dense contrast, and old-school ops-room restraint.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: '#00ff41',
       variables: {
@@ -11437,7 +11546,7 @@
       id: 'psychedelic-freakout',
       name: 'Psychedelic Freakout',
       description: 'A maximalist neon chaos mode with saturated gradients and unmistakably unserious operator vibes.',
-      author: 'Roboticus',
+      author: 'Kopos',
       source: 'builtin',
       swatch: 'linear-gradient(135deg,#ff00ff,#00ffcc,#ffff00)',
       variables: {
@@ -11697,11 +11806,11 @@
       }
     });
     // Re-apply active theme so updated textures take effect immediately.
-    var saved = localStorage.getItem('roboticus-theme');
+    var saved = localStorage.getItem('kopos-theme');
     if (saved && loadedThemes[saved]) applyTheme(saved);
   }
 
-  var savedTheme = localStorage.getItem('roboticus-theme');
+  var savedTheme = localStorage.getItem('kopos-theme');
   if (savedTheme && themeNames[savedTheme]) applyTheme(savedTheme);
 
   // External themes are loaded via the WebSocket themes topic; the dashboard
@@ -11716,7 +11825,7 @@
       var opt = e.target.closest('[data-theme-set]'); if (!opt) return;
       var theme = opt.getAttribute('data-theme-set');
       applyTheme(theme);
-      localStorage.setItem('roboticus-theme', theme);
+      localStorage.setItem('kopos-theme', theme);
       themeDropdown.classList.remove('open');
       if (App.page === 'overview') App.navigate('overview');
     });
@@ -12079,7 +12188,7 @@
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
           ensureAssistantPendingBubble();
-          var errorHtml = '<div class="message-role">roboticus <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
+          var errorHtml = '<div class="message-role">kopos <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
             + '<div><em style="color:var(--error)">' + esc(errMsg2) + '</em></div>';
           if (asstBubble) setHtml(asstBubble, errorHtml);
           toast(errMsg2);
@@ -12907,6 +13016,10 @@
     if (laneMin) { var lk = laneMin.getAttribute('data-tasks-lane-min'); App._setTasksLaneState(lk, App._tasksLaneState[lk] === 'minimized' ? 'normal' : 'minimized'); return; }
     var laneMax = e.target.closest('[data-tasks-lane-max]');
     if (laneMax) { var lk2 = laneMax.getAttribute('data-tasks-lane-max'); App._setTasksLaneState(lk2, App._tasksLaneState[lk2] === 'maximized' ? 'normal' : 'maximized'); return; }
+    var tasksSort = e.target.closest('[data-tasks-sort]');
+    if (tasksSort) { App._setTasksListSort(tasksSort.getAttribute('data-tasks-sort')); return; }
+    var tasksMore = e.target.closest('[data-tasks-showmore]');
+    if (tasksMore) { App._showMoreTasksList(); return; }
 
     var skillsTab = e.target.closest('[data-skills-tab]');
     if (skillsTab) { setActiveTab('skills', skillsTab.getAttribute('data-skills-tab') || 'installed'); return; }
@@ -13884,7 +13997,7 @@
       var sched = App._readSchedFromUI(); var cron = App._schedToCron(sched);
       var descEl = document.getElementById('cal-job-description'); var intent = (descEl && descEl.value || '').trim();
       var payloadObj = intent ? { action: 'agent_task', task: intent } : { action: 'log', message: ('scheduled job: ' + name) };
-      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'roboticus' };
+      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'kopos' };
       if (App._calModalMode === 'add') {
         App._wsControlRequest('cron.create', jobData).then(function() { toast('Added "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Add failed'); });
       } else {
@@ -14271,6 +14384,18 @@
     if (e.target.id === 'mem-filter-input') { App._memoryFilter = e.target.value; App._memoryPage = 0; App.navigate('memory'); return; }
   });
   document.addEventListener('input', function(e) {
+    var tasksFilter = e.target && e.target.closest && e.target.closest('[data-tasks-filter]');
+    if (tasksFilter) {
+      // The filter re-renders the tasks view; the input node is replaced, so save the caret and
+      // re-focus the fresh input after the (async) render so typing is not interrupted.
+      var pos = tasksFilter.selectionStart;
+      App._setTasksListFilter(tasksFilter.value || '');
+      requestAnimationFrame(function() {
+        var ni = document.querySelector('[data-tasks-filter]');
+        if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+      return;
+    }
     if (!e.target || e.target.id !== 'session-msg-input') return;
     App._saveActiveSessionDraft(e.target.value || '');
   });

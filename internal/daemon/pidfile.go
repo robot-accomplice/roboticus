@@ -1,31 +1,31 @@
-// pidfile.go is the v1.0.6 PID-file surface: roboticus daemon control
+// pidfile.go is the v1.0.6 PID-file surface: kopos daemon control
 // verbs (stop, status, restart) need a way to find a running daemon
 // without re-booting the entire 12-step subsystem stack just to query
 // state. The pre-v1.0.6 path went through kardianos/service →
 // `launchctl unload` (or systemctl) which has three problems:
 //
-//   1. Only finds launchd-managed instances. A `roboticus serve`
+//   1. Only finds launchd-managed instances. A `kopos serve`
 //      foreground process is invisible to `launchctl print`, so
-//      `roboticus daemon stop` returns the legacy and unhelpful
+//      `kopos daemon stop` returns the legacy and unhelpful
 //      "Failed to stop ... launchctl ... Input/output error" instead
 //      of actually stopping the running daemon.
 //   2. Requires sudo on macOS even when the user just wants to
 //      manage their own runtime. The user mental model is that
-//      `roboticus daemon stop` is THEIR tool — only OS service
+//      `kopos daemon stop` is THEIR tool — only OS service
 //      management (launchctl bootstrap / systemctl) needs root.
 //   3. The pre-v1.0.6 Control() implementation runs the entire
 //      daemon boot just to construct a service object, which under
-//      sudo creates root-owned files in ~/.roboticus that lock the
+//      sudo creates root-owned files in ~/.kopos that lock the
 //      user out of subsequent unprivileged invocations.
 //
-// The PID file fixes all three. `roboticus serve` writes the PID
-// file at the moment the HTTP server is ready; `roboticus daemon
+// The PID file fixes all three. `kopos serve` writes the PID
+// file at the moment the HTTP server is ready; `kopos daemon
 // stop` reads it, sends SIGTERM, waits for graceful shutdown, and
 // returns idempotent success when the daemon was already stopped.
 // No sudo, no full boot, no chown side effects.
 //
 // The PID file lives at DaemonConfig.PIDFile when set, otherwise at
-// `<roboticus-home>/roboticus.pid`. The `roboticus.pid` default sits
+// `<kopos-home>/kopos.pid`. The `kopos.pid` default sits
 // alongside the DB and shares its 0o600-on-write tightening so the
 // PID is not exposed to other accounts on the host (a PID leak isn't
 // catastrophic on its own, but advertising the daemon's existence
@@ -45,18 +45,19 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/proc"
 )
 
 // DefaultPIDFileName is the basename used when DaemonConfig.PIDFile is
-// empty. Lives next to the DB under the roboticus home directory.
-const DefaultPIDFileName = "roboticus.pid"
+// empty. Lives next to the DB under the kopos home directory.
+const DefaultPIDFileName = "kopos.pid"
 
 // PIDFilePath resolves the configured (or default) PID file path. When
 // the configured path is relative or unset, it's resolved against the
 // runtime instance home implied by the loaded config. That keeps
 // explicit --config test instances from writing control-plane files into
-// the operator's production ~/.roboticus directory.
+// the operator's production ~/.kopos directory.
 func PIDFilePath(cfg *core.Config) string {
 	if cfg != nil && cfg.Daemon.PIDFile != "" {
 		if filepath.IsAbs(cfg.Daemon.PIDFile) {
@@ -85,7 +86,7 @@ func WritePIDFile(path string) error {
 	}
 
 	if existing, err := readPIDFromFile(path); err == nil && existing > 0 && existing != os.Getpid() {
-		if processIsAlive(existing) {
+		if proc.IsAlive(existing) {
 			return fmt.Errorf("pid file %s already records live PID %d; refusing to overwrite (is another daemon running?)", path, existing)
 		}
 		// Existing PID is dead — treat as stale and overwrite.
@@ -101,7 +102,7 @@ func WritePIDFile(path string) error {
 
 	// Write to a temp file in the same directory then rename so the
 	// PID file appears atomically — readers never see a partial PID.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".roboticus.pid.*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".kopos.pid.*")
 	if err != nil {
 		return fmt.Errorf("create pid temp file: %w", err)
 	}
@@ -175,7 +176,9 @@ func ReadPIDFile(path string) (int, bool, error) {
 // as "alive" — the daemon is running, we just can't signal it from
 // here, which is itself meaningful state).
 func ProcessIsAlive(pid int) bool {
-	return processIsAlive(pid)
+	// One implementation, in the neutral package: the mechanic needs the same answer and
+	// cannot import daemon (daemon imports mechanic), and a second copy would drift.
+	return proc.IsAlive(pid)
 }
 
 // SignalProcess sends a Unix signal to the given PID. Wraps the
@@ -206,7 +209,7 @@ func WaitForExit(pid int, timeout, pollInterval time.Duration) bool {
 		pollInterval = 100 * time.Millisecond
 	}
 	for {
-		if !processIsAlive(pid) {
+		if !proc.IsAlive(pid) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -236,8 +239,3 @@ func readPIDFromFile(path string) (int, error) {
 	}
 	return pid, nil
 }
-
-// processIsAlive reports whether a process with the given PID is currently
-// running. Its implementation is platform-specific (kill(pid, 0) on Unix, an
-// OpenProcess exit-code probe on Windows) and lives in pidfile_liveness_unix.go
-// and pidfile_liveness_windows.go.

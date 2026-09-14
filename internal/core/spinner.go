@@ -39,7 +39,7 @@ import (
 // flicker and excessive terminal write volume.
 const (
 	spinnerTickInterval = 120 * time.Millisecond
-	spinnerColorEnv     = "ROBOTICUS_SPINNER_COLOR"
+	spinnerColorEnv     = "KOPOS_SPINNER_COLOR"
 )
 
 // SpinStop is returned by SpinWhileBlocking. Calling it stops the
@@ -59,7 +59,19 @@ type SpinStop func()
 // to call from any goroutine. The spinner writes are serialized
 // internally so callers don't need to lock w themselves.
 func SpinWhileBlocking(w io.Writer) SpinStop {
-	if !isTerminalWriter(w) {
+	return spinWhileBlocking(w, IsTerminalWriter(w))
+}
+
+// spinWhileBlocking is the real implementation, with the terminal decision passed in.
+//
+// The seam exists because the concurrency contract below -- one sync.Once guarding the stop, a mutex
+// serialising every write -- was UNTESTABLE without it. A test can only hand this function a
+// bytes.Buffer, which is not a *os.File, so IsTerminalWriter said false and the exported function
+// returned a no-op closure before reaching any of it. Two tests named for that contract
+// (TestSpinStopIsIdempotent, TestSpinWhileBlocking_ConcurrentStop) therefore raced ten goroutines
+// against `func(){}` and would have stayed green with the sync.Once deleted outright.
+func spinWhileBlocking(w io.Writer, isTerminal bool) SpinStop {
+	if !isTerminal {
 		return func() {}
 	}
 
@@ -67,7 +79,7 @@ func SpinWhileBlocking(w io.Writer) SpinStop {
 	// braille spinner is visually richer but some terminals (older
 	// Windows console, SSH with limited fonts) render it as boxes.
 	// The ASCII form is universal and still conveys activity.
-	useASCII := os.Getenv("ROBOTICUS_SPINNER_ASCII") == "1"
+	useASCII := os.Getenv("KOPOS_SPINNER_ASCII") == "1"
 	frames := SpinnerFrames
 	if useASCII {
 		frames = []rune{'|', '/', '-', '\\'}
@@ -192,11 +204,14 @@ func RunWithSpinner(w io.Writer, prefix string, fn func()) {
 	fn()
 }
 
-// isTerminalWriter reports whether w is a terminal (stdout/stderr on
+// IsTerminalWriter reports whether w is a terminal (stdout/stderr on
 // a tty). Falls back to "not a terminal" for anything we can't stat
 // — the conservative answer, since writing spinner escape sequences
-// to a file is ugly.
-func isTerminalWriter(w io.Writer) bool {
+// to a file is ugly. Exported so callers that emit companion output
+// alongside a spinner (labels, progress lines that clear themselves)
+// gate on the SAME TTY check the spinner uses, keeping piped/CI/file
+// capture clean.
+func IsTerminalWriter(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false

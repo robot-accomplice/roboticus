@@ -1,6 +1,6 @@
 # Voice, Multimodal, And Camera
 
-Roboticus tracks voice, multimodal input, and optional camera use as shared
+Kopos tracks voice, multimodal input, and optional camera use as shared
 runtime capabilities. These features are not meant to be one-off web UI
 shortcuts.
 
@@ -13,6 +13,53 @@ audio after the normal response exists.
 The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
 runtime interface. It is not the only possible STT backend.
 
+whisper.cpp can run two ways. The original is exec-per-call: Kopos runs the
+operator's own `whisper-cli` binary once per audio clip, using
+`voice.whisper_path` and `voice.whisper_model_path`. The second is the **bundled
+whisper sidecar**, described next, which is a daemon-owned long-running
+`whisper-server` process instead of a subprocess per clip, and needs no
+operator-installed binary or model.
+
+### Bundled whisper sidecar
+
+Turn it on with `voice.whisper_sidecar_enable = true` (it also requires
+`voice.enabled = true`; `kopos config validate` rejects the combination
+otherwise). The daemon then provisions a SHA-pinned ggml model, launches
+`whisper-server`, and fronts it with a loopback endpoint that Kopos owns.
+
+The model is pinned by the same fail-closed fields the chat GGUF uses:
+`whisper_sidecar_repo`, `whisper_sidecar_revision` (or `whisper_sidecar_url`),
+`whisper_sidecar_file`, `whisper_sidecar_sha256`, and
+`whisper_sidecar_model_name` - the name every transcript is attributed to. The
+download is verified against the SHA-256 before `whisper-server` is allowed to
+load it, and the daemon-owned endpoint ATTESTS the digest it measured off the
+file on disk. The transcriber refuses to send audio to an endpoint that cannot
+produce that attestation, so a stock `whisper-server` or any other listener that
+happens to hold the port receives nothing.
+
+Two things to know before enabling it:
+
+- **It overrides `stt_backend` and it does not fall back.** With the sidecar
+  enabled it IS the transcriber, whatever `voice.stt_backend` names. If it
+  cannot run - the binary is missing, the model failed to provision, the
+  endpoint is not serving, or it attests a different artifact - transcription
+  REFUSES rather than quietly switching to the exec-per-call binary or to a
+  cloud backend. `kopos mechanic` reports the reason and states that nothing
+  takes over.
+- **Platform support.** whisper.cpp publishes prebuilt `whisper-server` binaries
+  for Linux (x64, arm64) and Windows x64 only, so the release ships a
+  `kopos-whisper-*` asset for exactly those platforms and `kopos
+  upgrade` installs it. On macOS there is no upstream binary to package, so
+  `kopos config validate` refuses `whisper_sidecar_enable` unless you have
+  built `whisper-server` yourself and installed it at
+  `<instance dir>/whisper/bin/whisper-server`.
+
+Channel audio is prepared identically on both paths: Telegram, Signal and
+WhatsApp voice notes arrive as ogg/opus, and Kopos transcodes ogg, opus, mp3
+and webm to 16 kHz mono PCM16 through `ffmpeg` (`voice.ffmpeg_path`, or `ffmpeg`
+on PATH) before transcription. A container with no transcode rule is refused as
+unsupported rather than handed to whisper.cpp.
+
 The first local cross-platform text-to-speech candidate is `piper`, behind the
 same runtime synthesis interface. `macos_say` is allowed as a Darwin-only
 convenience proof, but it is not sufficient evidence for platform-agnostic
@@ -24,21 +71,21 @@ example `en_US-lessac-low`, `en_US-lessac-medium`, or
 `en_US-norman-medium`. Each installed voice requires both files below:
 
 ```text
-~/.roboticus/models/piper/<voice-id>.onnx
-~/.roboticus/models/piper/<voice-id>.onnx.json
+~/.kopos/models/piper/<voice-id>.onnx
+~/.kopos/models/piper/<voice-id>.onnx.json
 ```
 
 Friendly descriptions such as "robotic" or "warm" are selection guidance, not
 runtime voice IDs. The UI, CLI, and docs should use installed voice names so the
 operator can choose the exact voice they prefer. If an operator requests an
-unknown voice ID, Roboticus should fail clearly and explain which files to
+unknown voice ID, Kopos should fail clearly and explain which files to
 install or how to pass an explicit `--tts-model`.
 
 Installable local candidates include `en_US-lessac-low`,
 `en_US-lessac-medium`, `en_US-ryan-medium`, and `en_US-norman-medium`. These
 are examples of concrete Piper model IDs, not personas or demographic labels.
 
-For the default Roboticus voice, use a concrete Piper voice that is acceptable
+For the default Kopos voice, use a concrete Piper voice that is acceptable
 as a robotic/thematic product default without pretending Piper voice IDs encode
 personas. `en_US-lessac-low` is the current preferred default candidate because
 the operator heard it and accepted it for that role. When a deeper or more
@@ -47,7 +94,7 @@ ear. `en_US-ryan-medium` proved audible but light; `en_US-norman-medium` is the
 current preferred local Piper candidate because the operator heard it and judged
 it a better fit.
 
-Audio playback is separate from synthesis. Roboticus should route local
+Audio playback is separate from synthesis. Kopos should route local
 playback through a runtime-owned playback seam rather than embedding one
 platform player in CLI proof commands.
 
@@ -59,15 +106,21 @@ internal scaffolding, metadata sections, or role labels.
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
 
-Longer term, voice is expected to move toward an always-listening, fluidly
-conversant experience: the user can address an agent by name, the runtime
-recognizes that the agent is being addressed, and the agent can engage without a
-manual push-to-record ceremony. That target must still remain runtime-owned.
-Wake-word/address detection, streaming capture, interruption handling,
-barge-in, consent, quiet hours, notification policy, retention, and transcript
-creation belong in central voice/session services, not in individual channel
-connectors. The shipped release proof remains the narrower foundation: explicit
-consented capture, STT, canonical pipeline execution, TTS, and audible playback.
+As of v1.7.0 the always-listening experience ships. The runtime captures audio
+continuously, gates transcription behind voice-activity detection, and starts a
+turn when it hears the wake phrase, with no manual push-to-record ceremony. A
+new utterance cancels the turn already in flight, so you can interrupt the agent
+mid-answer. It is off until you turn it on: `listen.enabled` is the single
+switch, and the rest of the `[listen]` section has working defaults. See
+[Always-On Listening](#always-on-listening) below for the settings and the
+security posture, and the `[listen]` section of `docs/configuration.md` for the
+full field list.
+
+Ownership did not move to the connectors to make that work. Wake-phrase
+detection, streaming capture, interruption handling, barge-in, consent, quiet
+hours, notification policy, retention, and transcript creation all live in
+central voice/session services; channels still only transport audio and declare
+what they support.
 
 Video has the same long-term direction. The eventual target is uninterrupted,
 consented visual monitoring and fluid interaction: an agent can observe a
@@ -79,10 +132,69 @@ attention policy, redaction, retention, quiet hours, and notification behavior.
 Those controls belong in central runtime media/session services, not in a
 camera provider or channel connector.
 
+## Always-On Listening
+
+Shipped in v1.7.0. The listen loop captures from a microphone continuously,
+decides which audio is speech before transcribing any of it, and starts a turn
+when the wake phrase appears in the transcript.
+
+It is **off until you turn it on**. One switch enables it:
+
+```toml
+[listen]
+enabled = true
+```
+
+Everything else has a working default:
+
+Every field below is left unset (`0` / empty) in a fresh config and resolves to
+the value shown, which is why `enabled = true` is all you need. `docs/configuration.md`
+lists the literal struct defaults; this column is what you actually get.
+
+| Setting | Resolves to | What it does |
+| --- | --- | --- |
+| `wake_phrase` | `hey robot` | The phrase that starts a turn |
+| `stt_backend` | `local` | On-device transcription |
+| `device_id` | (empty) | Capture provider's own default input |
+| `energy_floor` | `500` | Amplitude a frame must reach to count as voiced |
+| `min_zero_crossings` | `5` | Rejects loud non-speech |
+| `hangover_frames` | `10` | Silent frames tolerated inside one utterance |
+| `max_segment_seconds` | `30` | Force-closes a runaway voiced segment |
+| `handle_timeout_seconds` | `300` | Bounds transcribe-plus-dispatch for one segment |
+| `retry_backoff_seconds` | `2` | Idle wait after a capture failure |
+| `sample_rate` / `channels` | voice default / `1` | Capture format |
+
+Two of those defaults are deliberate rather than arbitrary. `stt_backend`
+defaults to `local` even though the `[voice]` section defaults to a cloud
+engine: an always-on microphone transcribes on-device so ambient audio does not
+leave the machine as a side effect of enabling the feature. Set it to `openai`
+or `cloud` only if you actively want that. And the VAD thresholds exist so the
+loop is not transcribing your room continuously; audio that never clears them is
+never sent anywhere.
+
+**Authority posture.** A listen turn runs the full channel pipeline (guards,
+injection defense, session resolution) but resolves authority as *ambient*: it
+is pinned to the lowest authority the system has and cannot escalate to
+operator, peer, fund, or secret capability, regardless of what the transcript
+says or who is speaking. A wake phrase from a recording, a television, or a
+bystander therefore cannot reach a consequential tool. This is set explicitly by
+the listen preset rather than inherited from an identity-less channel claim, so
+it does not depend on an accident of claim resolution.
+
+**Interruption.** A new utterance cancels the turn in flight, so you can talk
+over an answer. Cancellation is token-scoped: a stale caller cannot cancel a
+turn that has since been replaced, and the capture loop waits for the prior turn
+to quiesce before dispatching the next. Because a cancelled turn may already
+have done something irreversible, each interruption writes a `turn_interruptions`
+record naming what committed before the cancel landed.
+
+The full field list, including types and validation, is in the `[listen]`
+section of `docs/configuration.md`.
+
 ## Device Selection
 
 Hosts often expose multiple microphones, speakers, cameras, and capture
-sources. Roboticus must not make users guess opaque provider IDs.
+sources. Kopos must not make users guess opaque provider IDs.
 
 The runtime media service owns device discovery and selection. CLI and Web UI
 surfaces should show:
@@ -102,22 +214,22 @@ escape hatch, but it is not sufficient user experience by itself.
 Expected CLI surfaces:
 
 ```bash
-roboticus voice devices
-roboticus voice record --input-device <device-id>
-roboticus camera devices
+kopos voice devices
+kopos voice record --input-device <device-id>
+kopos camera devices
 ```
 
 The Web UI should present the same inventory and selected defaults through
 runtime-owned controls, not by scraping provider output in the browser.
 
-Local `whisper.cpp` verification should exercise the Roboticus voice service,
+Local `whisper.cpp` verification should exercise the Kopos voice service,
 not only the external executable. The opt-in smoke test is:
 
 ```bash
-ROBOTICUS_WHISPERCPP_SMOKE=1 \
-ROBOTICUS_WHISPERCPP_BIN=/path/to/whisper-cli \
-ROBOTICUS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
-ROBOTICUS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
+KOPOS_WHISPERCPP_SMOKE=1 \
+KOPOS_WHISPERCPP_BIN=/path/to/whisper-cli \
+KOPOS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
+KOPOS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
 go test ./internal/voice -run TestWhisperCPPSmoke_Env -count=1
 ```
 
@@ -125,24 +237,24 @@ Use a real Whisper model for this smoke. Tiny test fixtures bundled by package
 managers can prove executable availability but may not prove transcription.
 
 The local CLI proof surface exercises the same runtime voice service without
-using Roboticus' HTTP API or a channel connector:
+using Kopos' HTTP API or a channel connector:
 
 ```bash
-roboticus voice transcribe ./sample.wav \
+kopos voice transcribe ./sample.wav \
   --enable-for-drill \
   --backend whisper.cpp \
   --whisper-bin /opt/homebrew/bin/whisper-cli \
   --whisper-model /path/to/ggml-model.bin
 
-roboticus voice synthesize "Roboticus voice proof" \
+kopos voice synthesize "Kopos voice proof" \
   --enable-for-drill \
   --backend piper \
   --tts-bin /path/to/piper \
   --tts-model /path/to/voice.onnx \
-  --out /tmp/roboticus-voice-proof.wav \
+  --out /tmp/kopos-voice-proof.wav \
   --play
 
-roboticus voice converse ./spoken-prompt.wav \
+kopos voice converse ./spoken-prompt.wav \
   --enable-for-drill \
   --stt-backend whisper.cpp \
   --tts-backend piper \
@@ -151,7 +263,7 @@ roboticus voice converse ./spoken-prompt.wav \
   --tts-bin /path/to/piper \
   --tts-model /path/to/voice.onnx \
   --model ollama/phi4-mini:latest \
-  --out /tmp/roboticus-agent-response.wav \
+  --out /tmp/kopos-agent-response.wav \
   --play
 ```
 
@@ -176,7 +288,7 @@ media from being silently flattened into ambiguous text.
 
 ## Camera
 
-Camera access is sensitive. Roboticus should never silently enable it.
+Camera access is sensitive. Kopos should never silently enable it.
 
 The agent may request camera use, but capture requires explicit consent or a
 previously configured policy grant. Captured frames go through the same
@@ -184,21 +296,21 @@ canonical multimodal message path as other media.
 
 On macOS, `ffmpeg_avfoundation` can enumerate cameras and capture screens, but
 some real-camera still captures hang in ffmpeg even when the camera is
-available. Roboticus therefore also supports `imagesnap` as a local still-camera
+available. Kopos therefore also supports `imagesnap` as a local still-camera
 provider. If `imagesnap` reports `Camera access not granted`, grant camera
 permission to the launching application and retry.
 
 On macOS, Camera permission is not granted to a shell command in isolation. It
-is attributed to the application that launched the command. If Roboticus is run
+is attributed to the application that launched the command. If Kopos is run
 from Terminal, iTerm, VS Code, Codex, or another agent host, that parent
 application needs Camera permission in System Settings. Verify the permission
-with the same parent application before rerunning Roboticus:
+with the same parent application before rerunning Kopos:
 
 ```bash
 /opt/homebrew/bin/imagesnap -d "MacBook Air Camera" /tmp/imagesnap-proof.jpg
 ```
 
-If this direct command fails, Roboticus camera capture will fail from the same
+If this direct command fails, Kopos camera capture will fail from the same
 launcher as well.
 
 Camera diagnostics should show:
@@ -214,24 +326,24 @@ The local CLI proof surface exercises the runtime camera service and a concrete
 provider without moving camera policy into the CLI:
 
 ```bash
-roboticus camera capture \
+kopos camera capture \
   --enable-for-drill \
   --consent \
   --provider ffmpeg_avfoundation \
   --device 0:none \
-  --out /tmp/roboticus-camera-proof.jpg
+  --out /tmp/kopos-camera-proof.jpg
 ```
 
 macOS still-camera proof:
 
 ```bash
-roboticus camera capture \
+kopos camera capture \
   --enable-for-drill \
   --consent \
   --provider imagesnap \
   --device "MacBook Air Camera" \
   --imagesnap-bin /opt/homebrew/bin/imagesnap \
-  --out /tmp/roboticus-camera-proof.jpg
+  --out /tmp/kopos-camera-proof.jpg
 ```
 
 This proves permissioned frame capture through `internal/camera`. It does not
@@ -242,12 +354,12 @@ the agent's response or action.
 The shipped video claim is bounded: representative frames from a provided video
 or consented camera frame can be routed through the canonical multimodal
 pipeline and grounded in a response. It is the foundation for continuous video
-monitoring, not a claim that Roboticus already performs always-on visual
+monitoring, not a claim that Kopos already performs always-on visual
 awareness or arbitrary temporal video reasoning.
 
 ## Expected Failures
 
-Roboticus should fail visibly when:
+Kopos should fail visibly when:
 
 - a channel does not support audio or media transport
 - `whisper.cpp` or another STT backend is unavailable

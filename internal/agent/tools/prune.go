@@ -23,39 +23,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
-
-// SelectToolDefs runs the query-time ranking pipeline and returns
-// the selected []llm.ToolDef plus telemetry stats. Intended caller:
-// daemon context-builder wiring (daemon_adapters.go), which
-// previously injected every tool via Registry.ToolDefs().
-//
-// Zero-arg semantics:
-//   - If registry is nil or has no tools, returns an empty slice +
-//     zero stats.
-//   - If query is empty (no user message yet — e.g., a turn-zero
-//     warm-up with nothing but system context), skip embedding and
-//     select AlwaysInclude only. This is the cheapest possible
-//     tool payload while still giving the model memory + delegation
-//     reach.
-//   - If ec is nil or fails, proceed with zero-scored descriptors.
-//     AlwaysInclude still works; non-essential tools score equally
-//     and fall out by token budget.
-func SelectToolDefs(ctx context.Context, registry *Registry, ec *llm.EmbeddingClient, query string, config ToolSearchConfig) ([]llm.ToolDef, ToolSearchStats) {
-	if registry == nil {
-		return nil, ToolSearchStats{}
-	}
-
-	descriptors := registry.Descriptors()
-	if len(descriptors) == 0 {
-		return nil, ToolSearchStats{}
-	}
-
-	queryEmbedding := embedQuery(ctx, ec, query)
-	selected, stats := SearchAndPrune(descriptors, queryEmbedding, config)
-	return defsFromRanked(registry, selected), stats
-}
 
 // SelectToolDefsWithCatalog is SelectToolDefs plus the catalog band: native
 // defs are full-schema and directly callable; the catalog is the embedder-ranked

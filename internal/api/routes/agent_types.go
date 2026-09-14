@@ -1,6 +1,6 @@
 package routes
 
-import "roboticus/internal/llm"
+import "kopos/internal/llm"
 
 // agentMessageRequest is the JSON body for POST /api/agent/message.
 // Fields align with the Rust reference request schema.
@@ -42,4 +42,10 @@ type agentMessageResponse struct {
 	ModelShiftDegraded bool    `json:"model_shift_degraded,omitempty"`
 	UserMessageID      string  `json:"user_message_id,omitempty"`
 	AssistantMessageID string  `json:"assistant_message_id,omitempty"`
+	// ContentOrigin is empty for a normal model answer and set when Content was
+	// written by the framework instead of the model (see
+	// pipeline.ContentOriginFrameworkFailureNotice). Consumers that grade response
+	// text must refuse to grade a turn that carries this, because the text is ours,
+	// not the model's (KOP-189 (#437)).
+	ContentOrigin string `json:"content_origin,omitempty"`
 }

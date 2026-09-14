@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/core"
-	"roboticus/internal/plugin"
-	"roboticus/internal/pluginstate"
+	"kopos/cmd/internal/testhelp"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/core"
+	"kopos/internal/plugin"
+	"kopos/internal/pluginstate"
 
 	"github.com/spf13/viper"
 )
@@ -87,18 +87,18 @@ func TestPluginsReadCmds_LocalRegistry(t *testing.T) {
 }
 
 func TestPluginsSearchCmd_RemoteCatalog(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ROBOTICUS_CONFIG", configPath)
+	t.Setenv("KOPOS_CONFIG", configPath)
 
 	manifest := updatecmd.RegistryManifest{
 		Version: "v2026.04.10",
 		Packs: updatecmd.RegistryPacks{
 			Plugins: &updatecmd.PluginCatalog{
 				Catalog: []updatecmd.PluginCatalogEntry{
-					{Name: "claude-code", Version: "0.1.0", Description: "Delegate coding tasks", Author: "Roboticus", Tier: "official"},
+					{Name: "claude-code", Version: "0.1.0", Description: "Delegate coding tasks", Author: "Kopos", Tier: "official"},
 					{Name: "weather", Version: "1.0.0", Description: "Forecast lookup", Author: "Community", Tier: "community"},
 				},
 			},
@@ -129,11 +129,11 @@ func TestPluginsSearchCmd_RemoteCatalog(t *testing.T) {
 }
 
 func TestPluginsSearchCmd_NoCatalog(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ROBOTICUS_CONFIG", configPath)
+	t.Setenv("KOPOS_CONFIG", configPath)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -169,7 +169,7 @@ func configurePluginsTestDir(t *testing.T, dir string) {
 
 func configurePluginsTestConfig(t *testing.T, dir string) string {
 	t.Helper()
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	content := fmt.Sprintf("[plugins]\ndir = %q\n", dir)
 	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)

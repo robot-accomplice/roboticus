@@ -6,7 +6,7 @@ package mechanic
 import (
 	"fmt"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Autonomic self-healing thresholds. Central named constants (no magic numbers), tuned

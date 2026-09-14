@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────
-# run-embedder-soak.sh — Bundled-embedder behavioral soak for Roboticus
+# run-embedder-soak.sh — Bundled-embedder behavioral soak for Kopos
 #
 # The behavioral-correction guards depend on a working SEMANTIC embedder. Their
 # soaks (TestGuardEmbedderSoak, the guard-margin gates, the pending-action
 # divergence calibration) are build-tagged `soak` and SKIP when the embedder is
 # unreachable — so a plain `go test -tags soak` exits 0 with everything skipped, a
 # false green. This runner boots the BUNDLED llama.cpp embedder sidecar (the
-# in-binary nomic embedder roboticus ships) and treats a SKIP as a FAILURE, so an
+# in-binary nomic embedder kopos ships) and treats a SKIP as a FAILURE, so an
 # embedder regression is caught.
 #
-# Ollama-free by design: roboticus has NO Ollama dependency, so neither does its
+# Ollama-free by design: kopos has NO Ollama dependency, so neither does its
 # embedder gate. The sidecar binds the pinned nomic GGUF via the bundled
 # llama-server; the soak fails loud if that runtime is missing. (The old version
 # required a running Ollama at :11434 — a dependency the product does not have.)
@@ -22,9 +22,13 @@ set -uo pipefail
 
 PORT="${EMBEDDER_SOAK_PORT:-18797}"
 SIDECAR_PORT=11435   # llm.DefaultSidecarPort — the soak tests probe this loopback sidecar
-SOURCE="${EMBEDDER_SOAK_SOURCE:-$HOME/.roboticus-dev}"   # supplies the embedder binary + nomic gguf
-INST_ROOT="${EMBEDDER_SOAK_INSTANCE:-/tmp/roboticus-embedder-soak}"
-INST="$INST_ROOT/.roboticus"
+SOURCE="${EMBEDDER_SOAK_SOURCE:-$HOME/.kopos-dev}"   # supplies the embedder binary + nomic gguf
+# Working dirs live under ~/kopos-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
+# its own and it took a release-gate failure's evidence on 2026-08-14 and again on 2026-08-19.
+SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/kopos-tests/work}"
+mkdir -p "$SOAK_WORK_ROOT"
+INST_ROOT="${EMBEDDER_SOAK_INSTANCE:-$SOAK_WORK_ROOT/kopos-embedder-soak}"
+INST="$INST_ROOT/.kopos"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -46,17 +50,17 @@ echo ""
 echo "0) Preflight"
 [ -d "$SOURCE/embedder/bin" ] || fail "bundled embedder runtime not found at $SOURCE/embedder (set EMBEDDER_SOAK_SOURCE)"
 pid="$(lsof -nP -iTCP:"$SIDECAR_PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
-[ -n "${pid:-}" ] && fail "sidecar port $SIDECAR_PORT held by pid $pid — another roboticus instance is likely running. Stop it and re-run (this soak will not kill it)."
+[ -n "${pid:-}" ] && fail "sidecar port $SIDECAR_PORT held by pid $pid — another kopos instance is likely running. Stop it and re-run (this soak will not kill it)."
 echo "  - bundled embedder runtime present; sidecar port free"
 
 # ── 1) Build + isolated bundled-embedder instance ────────────────
 echo ""
 echo "1) Build + provision isolated bundled-embedder instance"
-BIN=/tmp/roboticus-embedder-soak-bin
+BIN="$SOAK_WORK_ROOT/kopos-embedder-soak-bin"
 go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
 rm -rf "$INST_ROOT"; mkdir -p "$INST/workspace"
 cp -R "$SOURCE/embedder" "$INST/embedder" || fail "could not copy embedder runtime"
-cat > "$INST/roboticus.toml" <<TOML
+cat > "$INST/kopos.toml" <<TOML
 [agent]
 name = "EmbedderSoak"
 workspace = "$INST/workspace"
@@ -85,7 +89,7 @@ cleanup() {
   rm -f "$LOG"; rm -rf "$INST_ROOT"
 }
 trap cleanup EXIT
-"$BIN" serve --config "$INST/roboticus.toml" > "$LOG" 2>&1 &
+"$BIN" serve --config "$INST/kopos.toml" > "$LOG" 2>&1 &
 SERVE_PID=$!
 
 wait_for() { # pattern timeout_s

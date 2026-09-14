@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/mcp"
+	"kopos/internal/mcp"
 )
 
 // =============================================================================

@@ -5,12 +5,12 @@ package models
 import (
 	"context"
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
 	"sort"
 	"strings"
 	"time"
@@ -38,13 +38,13 @@ func renderModelsListReport(cfg core.Config, rows []comparisonRow, includeInacti
 	if len(rows) == 0 {
 		fmt.Println()
 		fmt.Println("No local model exercise scorecard data found.")
-		fmt.Println("Run `roboticus models exercise` to establish comparative model evidence.")
+		fmt.Println("Run `kopos models exercise` to establish comparative model evidence.")
 		return
 	}
 	if includeInactive {
 		fmt.Println()
-		fmt.Println("ROUTE=yes models are in configured routing and can be removed with `roboticus models remove`.")
-		fmt.Println("ROUTE=no rows are scorecard history only; clear them with `roboticus models reset <model>`.")
+		fmt.Println("ROUTE=yes models are in configured routing and can be removed with `kopos models remove`.")
+		fmt.Println("ROUTE=no rows are scorecard history only; clear them with `kopos models reset <model>`.")
 		fmt.Println("Inactive scorecard rows are included (--include-inactive).")
 	}
 	printModelComparisonRows("Model Comparison (ranked by quality; local scorecard)", rows, false, includeInactive)

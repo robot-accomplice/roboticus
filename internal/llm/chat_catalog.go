@@ -1,7 +1,33 @@
 package llm
 
+import (
+	"strings"
+
+	"kopos/internal/core"
+)
+
+// CatalogGGUFByRepoFile returns the authoritative GGUFSpec the framework SHIPS for a (repo, file)
+// pair, searching the hardware catalog and the eval candidates. Match is case-insensitive on
+// repo+file (the model identity). ok=false for a repo/file the framework does not ship (a genuinely
+// custom operator pin). This is the source of truth for provisioning byte-facts of a supplied model,
+// so a drift-prone config copy never has to be kept in sync by hand.
+func CatalogGGUFByRepoFile(repo, file string) (GGUFSpec, bool) {
+	repo, file = strings.TrimSpace(repo), strings.TrimSpace(file)
+	if repo == "" || file == "" {
+		return GGUFSpec{}, false
+	}
+	for _, set := range [][]ChatModel{chatModelCatalog, chatModelEvalCandidates} {
+		for _, m := range set {
+			if strings.EqualFold(m.GGUF.Repo, repo) && strings.EqualFold(m.GGUF.File, file) {
+				return m.GGUF, true
+			}
+		}
+	}
+	return GGUFSpec{}, false
+}
+
 // The local-chat-model catalog backs a HARDWARE-AWARE suggestion: rather than
-// pinning one arbitrary default, `roboticus setup` detects the machine's RAM and
+// pinning one arbitrary default, `kopos setup` detects the machine's RAM and
 // suggests the largest catalog model that comfortably fits. Every entry is a real
 // SHA-pinned GGUF (immutable commit revision + Git-LFS content SHA256, resolved
 // from the HF API and validated against the same method that reproduces the
@@ -25,21 +51,68 @@ type ChatModel struct {
 	MinRAMBytes uint64
 	// GGUF is the SHA-pinned model file.
 	GGUF GGUFSpec
+	// ActiveParamsBillions is how many parameters actually run per token, which for a
+	// mixture-of-experts model is FAR fewer than the weights on disk. Zero means dense: active equals
+	// total, and speed is derived from the file size exactly as before.
+	//
+	// It exists because footprint and speed are different axes and a MoE separates them (KOP-18 (#249)). The
+	// selector's prior is "bigger file = slower", which is true of dense models and wrong for a MoE:
+	// Qwen3-30B-A3B is 17.3 GB on disk yet measurably outruns the 4.4 GB 7B (23.9 vs 12.5 tok/s on
+	// the M4/32GB host), because only ~3B of its 30B parameters run per token. Without this field,
+	// adding the MoE to the catalog would rank it as the slowest option available.
+	//
+	// The MoE now IS in chatModelCatalog (qwen3-30b-a3b), so this field is set on that entry and the
+	// KOP-18 (#249) speed ranking finally reaches a real subject. It is a mixture-of-experts marker as well as
+	// a speed input: isMoE() keys off it, because the MoE's speed advantage is real only where its
+	// full weights are resident in fast shared memory (Metal/Vulkan-iGPU/CPU). See eligibleForBackend.
+	ActiveParamsBillions float64
 }
 
 // chatModelCatalog is ordered ascending by MinRAMBytes (floor first). SelectChatModel
 // relies on that ordering.
 var chatModelCatalog = []ChatModel{
 	{
-		ID:          "qwen2.5-1.5b",
-		Label:       "Qwen2.5 1.5B Instruct (Apache-2.0)",
-		MinRAMBytes: 4 * GiB,
+		// THE FLOOR IS A 3B, and 3B is the absolute floor for every activity on this hardware and
+		// likely any other (operator, 2026-08-13). The 1.5B held this slot and was measured unfit
+		// in five independent places recorded in this repo: 0/3 on multi-step tool turns (the
+		// evaluation directly below this catalog's sibling list), 23 of 23 broken verdict contracts
+		// as an answer judge (grounding_judge_verdict.go), "roboricus" when asked its own name
+		// (chat_sidecar.go), and as a self-judging primary it rejects correct answers incoherently
+		// and churns the loop (recorded in testdata/soak/baseline.toml).
+		//
+		// That mattered because the floor is not a theoretical entry. It is what the provisioner
+		// installs as the bootstrap, what SelectChatModel falls back to (the floor always "fits"),
+		// and what config repair HEALS a stale bundled pin onto via BundledChatCanonicalPrimary --
+		// so a real install could be actively moved onto a model measured 0/3.
+		//
+		// The 3B was already validated (2026-07-07, M4-base + LittleLamb) as the capability/speed
+		// sweet spot for local tool-use at 3/3, and was kept out of this catalog ONLY because its
+		// licence is non-commercial. Model licence is irrelevant to model choice here by standing
+		// operator direction, and Release Truth already records that same argument as VOID where it
+		// appeared in a blocker. So the exclusion never had a live rationale.
+		//
+		// THE TIER TRAVELS WITH THE WEIGHTS, not with the catalog slot. 4GiB was the retired
+		// 1.5B's tier and the promotion inherited it, which left the same GGUF -- same repo,
+		// revision, sha256 and size -- claiming 4GiB here and 8GiB where it sat as an eval
+		// candidate. 8GiB is the honest number and the one already recorded for these weights:
+		// it puts the entry at 3.6x its ~2.4GB resident footprint, inside the 2.9-3.1x band every
+		// other dense tier sits in, where 4GiB was 1.78x and left a 4GiB shared host a 2.4GiB
+		// budget for a 2.25GiB resident model. Sharing phi-3.5-mini's 8GiB tier is fine: the
+		// catalog is non-decreasing, not strictly ascending, and the floor is always eligible
+		// regardless of tier, so nothing about the fallback or the bootstrap changes.
+		ID:          "qwen2.5-3b",
+		Label:       "Qwen2.5 3B Instruct",
+		MinRAMBytes: 8 * GiB,
 		GGUF: GGUFSpec{
-			Repo:     "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
-			Revision: "9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
-			File:     "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-			SHA256:   "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
-			Size:     986048768,
+			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
+			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
+			// The floor's filename is declared in core, not here: core cannot import llm, and
+			// config repair heals stale bundled routing pins onto a route naming THIS file. One
+			// declaration means changing the floor cannot leave config repair healing installs
+			// onto a GGUF the catalog no longer references.
+			File:   core.BundledChatFloorGGUFFile,
+			SHA256: "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+			Size:   1929903264,
 		},
 	},
 	{
@@ -78,76 +151,26 @@ var chatModelCatalog = []ChatModel{
 			Size:     8988110976,
 		},
 	},
-}
-
-// chatModelEvalCandidates are SHA-pinned models under active comparative evaluation
-// (the model-eval wave), provisionable BY ID via ChatModelByID so the eval can swap the
-// bundled host to each one. They are deliberately NOT in chatModelCatalog (the hardware
-// auto-pick) for two reasons:
-//
-//  1. Invariant: chatModelCatalog is one-model-per-RAM-tier, size-ascending, and
-//     SelectChatModel/SelectChatModelWeighted rely on that ordering. Four ~8-9B models at
-//     the 16GiB tier would break the size-ascending math and silently hijack the
-//     cold-start nudge from the validated qwen2.5-7b.
-//  2. License: chatModelCatalog promises Apache-2.0/MIT (an unrestricted bundled
-//     default). NONE of these clear that bar — Ministral-8B is Mistral Research License
-//     (NON-COMMERCIAL, ineligible as a bundled default), Llama-3.1 is the Llama 3.1
-//     Community License, Gemma-2 is the Gemma Terms of Use (both commercial-OK but
-//     custom-restricted). Promotion of an eval winner into chatModelCatalog therefore
-//     requires an explicit operator license decision, not just a quality verdict.
-var chatModelEvalCandidates = []ChatModel{
 	{
-		// Validated (2026-07-07, M4-base + LittleLamb) as the capability/speed sweet spot for
-		// local tool-use: 3/3 correct multi-step tool turns that complete, where the 7B is too
-		// slow (deadline) and the 1.5B too weak (0/3). NOT in chatModelCatalog because the Qwen
-		// Research License is non-commercial (ineligible as a bundled default — Phi-3.5-mini is
-		// the license-clean equivalent). Kept here so it is provisionable BY ID for a personal
-		// instance without leaking into the hardware auto-pick.
-		ID:          "qwen2.5-3b",
-		Label:       "Qwen2.5 3B Instruct (Qwen Research License, non-commercial)",
-		MinRAMBytes: 8 * GiB,
+		// A mixture-of-experts: 30B total weights but only ~3B active per token, so it OUTRUNS
+		// every dense entry (23.9 tok/s on the M4/32GB host vs 12.5 for the 7B and 6.5 for the
+		// 14B) while carrying a 30B model's quality. It shares the 14B's 32GiB RAM TIER because
+		// its 18.75GB steady resident footprint needs the same class of box to fit, but it is a
+		// far better use of that box. ActiveParamsBillions makes the KOP-18 (#249) speed axis rank it by
+		// its active params, not its file size. It is auto-selected only on a shared-memory
+		// backend (fraction < 1.0), where its full weights sit in the fast pool its measured speed
+		// depends on; on a discrete GPU the dense pick stands (eligibleForBackend). Pin sourced
+		// from the soak baseline (testdata/soak/baseline.toml), the same digest the release soaks.
+		ID:                   "qwen3-30b-a3b",
+		Label:                "Qwen3 30B-A3B Instruct 2507 (Apache-2.0)",
+		MinRAMBytes:          32 * GiB,
+		ActiveParamsBillions: 3,
 		GGUF: GGUFSpec{
-			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
-			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
-			File:     "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
-			SHA256:   "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
-			Size:     1929903264,
-		},
-	},
-	{
-		ID:          "llama-3.1-8b",
-		Label:       "Llama 3.1 8B Instruct (Llama 3.1 Community License)",
-		MinRAMBytes: 16 * GiB,
-		GGUF: GGUFSpec{
-			Repo:     "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
-			Revision: "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
-			File:     "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
-			SHA256:   "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
-			Size:     4920739232,
-		},
-	},
-	{
-		ID:          "ministral-8b",
-		Label:       "Ministral 8B Instruct 2410 (Mistral Research License, non-commercial)",
-		MinRAMBytes: 16 * GiB,
-		GGUF: GGUFSpec{
-			Repo:     "bartowski/Ministral-8B-Instruct-2410-GGUF",
-			Revision: "b4e2ea74eb4eecb178aa88d482c3126b34ad0157",
-			File:     "Ministral-8B-Instruct-2410-Q4_K_M.gguf",
-			SHA256:   "bbe8d91c196491b1802b20aba121d2ef38945a8e6c6c6a8710bfd2ef393fe73f",
-			Size:     4911500096,
-		},
-	},
-	{
-		ID:          "gemma-2-9b",
-		Label:       "Gemma 2 9B Instruct (Gemma Terms of Use)",
-		MinRAMBytes: 16 * GiB,
-		GGUF: GGUFSpec{
-			Repo:     "bartowski/gemma-2-9b-it-GGUF",
-			Revision: "d731033f3dc4018261fd39896e50984d398b4ac5",
-			File:     "gemma-2-9b-it-Q4_K_M.gguf",
-			SHA256:   "13b2a7b4115bbd0900162edcebe476da1ba1fc24e718e8b40d32f6e300f56dfe",
-			Size:     5761057728,
+			Repo:     "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
+			Revision: "eea7b2be5805a5f151f8847ede8e5f9a9284bf77",
+			File:     "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf",
+			SHA256:   "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0",
+			Size:     18556686752,
 		},
 	},
 }
@@ -234,15 +257,6 @@ func (m ChatModel) FitsBudget(availableBytes uint64) bool {
 	return m.EstimatedFootprintBytes() <= availableBytes || m.ID == chatModelCatalog[0].ID
 }
 
-// ChatModelFit is a catalog model annotated with its estimated footprint and whether it fits a
-// given available-RAM budget — the shape the setup/mechanic surfaces render ("these fit; these
-// are too large for how this box is actually used").
-type ChatModelFit struct {
-	Model     ChatModel
-	Footprint uint64
-	Fits      bool
-}
-
 // SelectChatModelForAvailableRAM returns the largest catalog model whose ESTIMATED FOOTPRINT
 // fits within availableBytes (the measured/contended available RAM), falling back to the floor.
 // It is the measured-footprint counterpart to SelectChatModelContended's total-RAM tier pick —
@@ -259,25 +273,40 @@ func SelectChatModelForAvailableRAM(availableBytes uint64) ChatModel {
 	return choice
 }
 
-// RankChatModelsForBudget annotates every catalog model with its footprint and whether it fits
-// availableBytes, floor first (size-ascending). The surfaces render it to show the fitting set
-// and, advisory, the models too large for the measured budget.
-func RankChatModelsForBudget(availableBytes uint64) []ChatModelFit {
-	out := make([]ChatModelFit, 0, len(chatModelCatalog))
+// isMoE reports whether this entry is a mixture-of-experts model -- one that declares fewer
+// active parameters than its file size implies. It is the marker the backend-aware auto-pick
+// keys off: a MoE's speed advantage holds only where its full weights are resident in fast
+// shared memory, so it is auto-selected differently from a dense model of the same footprint.
+func (m ChatModel) isMoE() bool { return m.ActiveParamsBillions > 0 }
+
+// denseChatModels is the catalog restricted to dense entries, floor first. The backend-UNAWARE
+// selectors (the coarse RAM-tier picks) use it so a MoE is never auto-selected without a
+// backend confirmation that its shared-memory speed profile actually applies -- a MoE shares a
+// dense model's RAM tier but not its speed characteristics, and only eligibleForBackend, which
+// knows the backend, may reason about that difference. The floor is always dense, so the slice
+// is never empty.
+func denseChatModels() []ChatModel {
+	out := make([]ChatModel, 0, len(chatModelCatalog))
 	for _, m := range chatModelCatalog {
-		out = append(out, ChatModelFit{Model: m, Footprint: m.EstimatedFootprintBytes(), Fits: m.FitsBudget(availableBytes)})
+		if !m.isMoE() {
+			out = append(out, m)
+		}
 	}
 	return out
 }
 
-// SelectChatModel returns the largest catalog model whose MinRAMBytes fits the
-// given total system RAM. It always returns a usable model: if the machine has
-// less RAM than even the floor requires, or detection failed (totalRAMBytes == 0),
-// it returns the floor — something runnable beats nothing, and the operator can
-// still decline the suggestion.
+// SelectChatModel returns the largest DENSE catalog model whose MinRAMBytes fits the given total
+// system RAM. It always returns a usable model: if the machine has less RAM than even the floor
+// requires, or detection failed (totalRAMBytes == 0), it returns the floor -- something runnable
+// beats nothing, and the operator can still decline the suggestion.
+//
+// It is dense-only by design: this is the backend-UNAWARE tier primitive, and a MoE's suitability
+// depends on the backend (see eligibleForBackend), so a MoE is auto-selected only through the
+// throughput-aware selectors that know the backend.
 func SelectChatModel(totalRAMBytes uint64) ChatModel {
-	choice := chatModelCatalog[0]
-	for _, m := range chatModelCatalog[1:] {
+	dense := denseChatModels()
+	choice := dense[0]
+	for _, m := range dense[1:] {
 		if totalRAMBytes >= m.MinRAMBytes {
 			choice = m
 		}
@@ -328,51 +357,9 @@ func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) Ch
 	return SelectChatModel(contentionAwareRAM(totalRAMBytes, profile))
 }
 
-// SelectChatModelContendedWeighted is the setup pick: it fits the contention-aware RAM budget
-// (from the resource-sharing answer -> profile) AND applies the quality-vs-speed weighting (from
-// the preference answer). Among the models that fit how the box is actually used, a quality-leaning
-// weight picks the largest fitting tier and a speed-leaning weight a smaller, faster one — so the
-// two jargon-free setup levers jointly determine the recommendation.
-func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights) ChatModel {
-	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
-}
-
-// throughputContendedRAM converts total RAM into the budget the model auto-pick may fit
-// within, applying the MORE CONSERVATIVE of two independent discounts: the contention headroom
-// (don't swap under a shared desktop) and the backend throughput fraction (don't pick a model
-// the backend can't run at interactive speed). It takes the min rather than the product so the
-// two never double-discount into the floor: on a fast discrete GPU (throughput 1.0) it is
-// exactly the existing contention budget (no regression); on a slow backend the throughput
-// fraction caps it (an M4-base's Metal at 0.5 pins 16GB to the 8GB Phi tier regardless of the
-// contention profile — Metal is prefill-bound whether or not the box is shared).
-func throughputContendedRAM(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) uint64 {
-	frac := sharedHostRAMFraction
-	if profile == HostProfileDedicated {
-		frac = dedicatedHostRAMFraction
-	}
-	if throughputFraction > 0 && throughputFraction < frac {
-		frac = throughputFraction
-	}
-	return uint64(float64(totalRAMBytes) * frac)
-}
-
-// SelectChatModelContendedThroughput is the hardware-SPEED-aware pick used by the runtime
-// hardware assessment: a model that merely FITS RAM is only auto-selected when the machine can
-// run it at INTERACTIVE speed — the throughput signal the RAM tier alone lacked. Cross-platform
-// measurement (2026-07-08): a discrete GPU (NVIDIA CUDA RTX 3080) runs the 7B at ~5-9s/turn ->
-// fraction 1.0 (RAM is the real constraint, contention governs); an M4-base (Apple Metal, 16GB)
-// runs the SAME 7B at ~50s/turn deadline-failing but Phi-3.5-mini at ~22s -> fraction ~0.5 pins
-// 16GB to the 8GB Phi tier. Callers derive the fraction from hardware.BackendThroughputFraction.
-func SelectChatModelContendedThroughput(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) ChatModel {
-	return SelectChatModel(throughputContendedRAM(totalRAMBytes, profile, throughputFraction))
-}
-
-// SelectChatModelContendedWeightedThroughput is the SETUP pick: contention- + speed- + weight-
-// aware. It fits the throughput-and-contention budget (above) and applies the operator's
-// quality-vs-speed weighting.
-func SelectChatModelContendedWeightedThroughput(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights, throughputFraction float64) ChatModel {
-	return SelectChatModelWeighted(throughputContendedRAM(totalRAMBytes, profile, throughputFraction), weights)
-}
+// The hardware-SPEED-aware picks (SelectChatModelContendedThroughput and its weighted sibling)
+// live in chat_catalog_backend_select.go: they are where the backend fraction enters and the
+// only place a MoE may be auto-selected.
 
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring
 // the operator's metascore weights — that is the point of the weighting. Among the tiers
@@ -384,30 +371,53 @@ func SelectChatModelContendedWeightedThroughput(totalRAMBytes uint64, profile Ho
 // Availability/locality/confidence are equal across local tiers and never differentiate the
 // pick. Falls back to the hardware-max when there is no weighting signal or only one fits.
 func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatModel {
-	var fitting []ChatModel
-	for _, m := range chatModelCatalog {
-		if totalRAMBytes >= m.MinRAMBytes {
-			fitting = append(fitting, m)
+	return selectWeightedFrom(fittingModels(denseChatModels(), totalRAMBytes), weights)
+}
+
+// fittingModels filters pool to the entries whose MinRAMBytes tier is met by budget, preserving
+// pool's (size-ascending) order. pool is a catalog view -- denseChatModels() for the backend-unaware
+// weighted pick, or the eligible set for the backend-aware one.
+func fittingModels(pool []ChatModel, budget uint64) []ChatModel {
+	out := make([]ChatModel, 0, len(pool))
+	for _, m := range pool {
+		if budget >= m.MinRAMBytes {
+			out = append(out, m)
 		}
 	}
+	return out
+}
+
+// selectWeightedFrom scores an already-fit, size-ascending candidate set by the routing metascore
+// and returns the winner, falling back to the floor when nothing fits. Extracted so the
+// backend-aware setup pick can score the eligible-on-this-backend set (which may include a MoE)
+// through the exact same KOP-18 (#249) speed-by-active-params logic the RAM-tier pick uses.
+func selectWeightedFrom(fitting []ChatModel, weights RoutingWeights) ChatModel {
 	if len(fitting) == 0 {
 		return chatModelCatalog[0]
 	}
-	// catalog is size-ascending, so the last fitting tier is the largest that fits.
+	// candidates are size-ascending, so the last is the largest that fits.
 	if len(fitting) == 1 || weights == (RoutingWeights{}) {
 		return fitting[len(fitting)-1]
 	}
 	minSize, maxSize := fitting[0].GGUF.Size, fitting[len(fitting)-1].GGUF.Size
+	minActive, maxActive := activeParamsRange(fitting)
 	best, bestScore := fitting[len(fitting)-1], -1.0
 	for _, m := range fitting {
 		var sizeNorm float64
 		if maxSize > minSize {
 			sizeNorm = float64(m.GGUF.Size-minSize) / float64(maxSize-minSize)
 		}
+		// Speed is normalised over ACTIVE parameters, not file size. For every dense entry the two
+		// are the same ordering, so this changes nothing for them; for a MoE it is the difference
+		// between "largest file, therefore slowest" and the truth (KOP-18 (#249)).
+		speedNorm := sizeNorm
+		if a := activeParamsOf(m); a > 0 && maxActive > minActive {
+			speedNorm = (a - minActive) / (maxActive - minActive)
+		}
 		p := ModelProfile{
-			Quality:      sizeNorm,     // efficacy scales with size
-			Speed:        1 - sizeNorm, // smaller models are faster
-			Cost:         sizeNorm,     // larger models cost more compute; metascore uses (1-Cost)
+			Quality:      sizeNorm,      // efficacy scales with total size
+			Speed:        1 - speedNorm, // fewer ACTIVE params is faster
+			Cost:         sizeNorm,      // larger models cost more compute; metascore uses (1-Cost)
 			Availability: 1,
 			Locality:     1,
 			Confidence:   1,
@@ -417,4 +427,35 @@ func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatM
 		}
 	}
 	return best
+}
+
+// activeParamsOf returns a model's active parameter count in billions, estimating it from the file
+// size for dense entries that do not declare one.
+//
+// The dense estimate is deliberately crude (a Q4_K_M file is roughly 0.6 GB per billion parameters)
+// because it only has to preserve the EXISTING ordering among dense tiers, which is by size. It is
+// never used for a model that declares its active count.
+func activeParamsOf(m ChatModel) float64 {
+	if m.ActiveParamsBillions > 0 {
+		return m.ActiveParamsBillions
+	}
+	if m.GGUF.Size <= 0 {
+		return 0
+	}
+	return float64(m.GGUF.Size) / float64(GiB) / 0.6
+}
+
+// activeParamsRange returns the min and max active-parameter counts across the fitting set, used to
+// normalise the speed axis.
+func activeParamsRange(fitting []ChatModel) (minActive, maxActive float64) {
+	for i, m := range fitting {
+		a := activeParamsOf(m)
+		if i == 0 || a < minActive {
+			minActive = a
+		}
+		if i == 0 || a > maxActive {
+			maxActive = a
+		}
+	}
+	return minActive, maxActive
 }

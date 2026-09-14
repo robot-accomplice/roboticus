@@ -2,8 +2,7 @@
 package pipeline
 
 import (
-	"net/url"
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
 
@@ -91,54 +90,6 @@ func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
 	return false
 }
 
-func successfulWebReadEvidenceMarkers(results []ToolResultEntry) []string {
-	var markers []string
-	for _, tr := range results {
-		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
-			toolResultSignalsFailure(tr) {
-			continue
-		}
-		output := strings.TrimSpace(tr.Output)
-		if output == "" || webReadEvidenceLacksUsableContent(output) {
-			continue
-		}
-		for _, line := range strings.Split(output, "\n") {
-			key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-			if !ok {
-				continue
-			}
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "page url", "url", "source url":
-				markers = appendWebEvidenceURLMarkers(markers, value)
-			case "page title", "title":
-				markers = appendMeaningfulMarker(markers, value)
-			}
-		}
-		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
-			markers = appendWebEvidenceURLMarkers(markers, rawURL)
-		}
-	}
-	return uniqueMeaningfulMarkers(markers)
-}
-
-func successfulWebReadEvidenceGroundingMarkers(ctx *GuardContext) []string {
-	if ctx == nil {
-		return nil
-	}
-	markers := successfulWebReadEvidenceValueMarkers(ctx.ToolResults)
-	if len(markers) > 0 {
-		return markers
-	}
-	markers = successfulWebReadEvidenceContextMarkers(ctx.ToolResults)
-	if len(markers) > 0 {
-		return markers
-	}
-	if currentInfoWebReadValueGroundingRequired(ctx) {
-		return nil
-	}
-	return successfulWebReadEvidenceMarkers(ctx.ToolResults)
-}
-
 func currentInfoWebReadValueGroundingRequired(ctx *GuardContext) bool {
 	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
 		return false
@@ -209,67 +160,6 @@ func webEvidenceScalarKeyUseful(key string) bool {
 	}
 }
 
-func successfulWebReadEvidenceContextMarkers(results []ToolResultEntry) []string {
-	var markers []string
-	for _, tr := range results {
-		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
-			toolResultSignalsFailure(tr) {
-			continue
-		}
-		output := strings.TrimSpace(tr.Output)
-		if output == "" {
-			continue
-		}
-		for _, line := range strings.Split(output, "\n") {
-			key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
-			if !ok {
-				continue
-			}
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "page title", "title":
-				markers = appendEvidencePhraseMarkers(markers, value)
-			case "page url", "url", "source url":
-				markers = appendURLPhraseMarkers(markers, value)
-			}
-		}
-		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
-			markers = appendURLPhraseMarkers(markers, rawURL)
-		}
-	}
-	return uniqueMeaningfulMarkers(markers)
-}
-
-func appendWebEvidenceURLMarkers(markers []string, raw string) []string {
-	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
-	if raw == "" {
-		return markers
-	}
-	markers = appendMeaningfulMarker(markers, raw)
-	markers = appendMeaningfulMarker(markers, strings.TrimRight(raw, "/"))
-	if host := hostFromHTTPURL(raw); host != "" {
-		markers = appendMeaningfulMarker(markers, host)
-		markers = appendMeaningfulMarker(markers, strings.TrimPrefix(host, "www."))
-	}
-	return markers
-}
-
-func appendURLPhraseMarkers(markers []string, raw string) []string {
-	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
-	if raw == "" {
-		return markers
-	}
-	parsed, err := url.Parse(raw)
-	if err == nil {
-		markers = appendEvidencePhraseMarkers(markers, parsed.Path)
-		markers = appendEvidencePhraseMarkers(markers, parsed.RawQuery)
-	}
-	decoded, err := url.QueryUnescape(raw)
-	if err == nil {
-		markers = appendEvidencePhraseMarkers(markers, decoded)
-	}
-	return markers
-}
-
 func appendEvidencePhraseMarkers(markers []string, text string) []string {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -319,16 +209,6 @@ func evidenceContextStopWord(token string) bool {
 	}
 }
 
-func hostFromHTTPURL(raw string) string {
-	trimmed := strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
-	host := strings.SplitN(trimmed, "/", 2)[0]
-	host = strings.TrimSpace(host)
-	if host == "" || strings.Contains(host, " ") {
-		return ""
-	}
-	return host
-}
-
 func appendMeaningfulMarker(markers []string, marker string) []string {
 	marker = strings.TrimSpace(marker)
 	if len(marker) < 4 {
@@ -349,14 +229,4 @@ func uniqueMeaningfulMarkers(markers []string) []string {
 		unique = append(unique, marker)
 	}
 	return unique
-}
-
-func contentMentionsAnyMarker(content string, markers []string) bool {
-	lower := strings.ToLower(content)
-	for _, marker := range markers {
-		if strings.Contains(lower, strings.ToLower(marker)) {
-			return true
-		}
-	}
-	return false
 }

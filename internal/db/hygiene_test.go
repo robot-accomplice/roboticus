@@ -324,7 +324,7 @@ func TestRunHygiene_Aggregates(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	// A healthy fresh store: RunHygiene must succeed and report zeroes.
-	rep, err := store.RunHygiene(ctx, 0, time.Now())
+	rep, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 0}, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}
@@ -378,7 +378,7 @@ INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, di
 		t.Fatalf("seed aged decisions: %v", err)
 	}
 
-	report, err := store.RunHygiene(ctx, 30, now)
+	report, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, now)
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}

@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 )
 
 // exerciseModelParams holds the validated inputs for a single-model exercise run.
@@ -185,30 +185,7 @@ func (c *exerciseResultCollector) onPrompt(o llm.PromptOutcome) {
 	if c.Err != nil {
 		return
 	}
-	errMsg := ""
-	if o.Err != nil {
-		errMsg = o.Err.Error()
-	}
-	c.resultBuf = append(c.resultBuf, db.ExerciseResultRow{
-		ID:              db.NewID(),
-		RunID:           c.runID,
-		TurnID:          o.TurnID,
-		Model:           c.model,
-		IntentClass:     o.Prompt.Intent.String(),
-		Complexity:      o.Prompt.Complexity.String(),
-		Prompt:          o.Prompt.Prompt,
-		Content:         o.Content,
-		Quality:         o.Quality,
-		LatencyMs:       o.LatencyMs,
-		PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
-		Passed:          o.Passed,
-		ResultClass:     string(o.OutcomeClass),
-		ErrorMsg:        errMsg,
-		ResourceStart:   o.ResourceStart,
-		ResourceEnd:     o.ResourceEnd,
-		ModelStateStart: o.ModelStateStart,
-		ModelStateEnd:   o.ModelStateEnd,
-	})
+	c.resultBuf = append(c.resultBuf, modelbench.ExerciseResultRowFrom(c.runID, c.model, o))
 	if len(c.resultBuf) >= apiExerciseResultBatchSize {
 		c.Flush()
 	}

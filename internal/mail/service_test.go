@@ -131,10 +131,10 @@ func TestIMAPScannerSupportsLargeSearchResponses(t *testing.T) {
 }
 
 func TestSubjectMatches(t *testing.T) {
-	if !subjectMatches("Roboticus Test", "roboticus") {
+	if !subjectMatches("Kopos Test", "kopos") {
 		t.Fatalf("expected case-insensitive subject match")
 	}
-	if subjectMatches("Other", "roboticus") {
+	if subjectMatches("Other", "kopos") {
 		t.Fatalf("expected non-matching subject to be skipped")
 	}
 }

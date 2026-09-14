@@ -60,17 +60,47 @@ func TestTelegramAdapter_Send_WithMock(t *testing.T) {
 }
 
 func TestTelegramAdapter_Send_NonOK(t *testing.T) {
+	// THREE 400s, because a single Send makes three HTTP calls and the mock serves a default 200
+	// once its canned responses run out:
+	//   1. sendChatAction  -- the best-effort "typing" indicator, fired before anything is sent
+	//   2. postMessage     -- the MarkdownV2 attempt
+	//   3. postMessage     -- the plain-text fallback, which sendMessage tries on ANY error
+	//
+	// With one canned response the fallback met that default 200 and Send returned nil, so this test
+	// reported success for a message Telegram had rejected. That is a fixture artefact rather than a
+	// product defect -- but it is precisely the artefact that let "may or may not error depending on
+	// response parsing" stand in place of a contract.
 	mock := &telegramMockHTTP{
-		responses: []mockResponse{{400, `{"ok":false,"description":"Bad Request"}`}},
+		responses: []mockResponse{
+			{400, `{"ok":false,"description":"Bad Request"}`},
+			{400, `{"ok":false,"description":"Bad Request"}`},
+			{400, `{"ok":false,"description":"Bad Request"}`},
+		},
 	}
 	adapter := NewTelegramAdapterWithHTTP(TelegramConfig{Token: "test-token"}, mock)
 
-	// Send may or may not error depending on response parsing.
-	// The key goal is exercising the code path.
-	_ = adapter.Send(context.Background(), OutboundMessage{
+	// A 400 from Telegram must SURFACE as an error. The delivery queue decides whether to retry or
+	// dead-letter from this return value, so a swallowed failure marks the message delivered and the
+	// operator never learns it was rejected -- the silent-failure class this project treats as a
+	// defect in its own right. "May or may not error depending on response parsing" was not a
+	// contract; it was an unexamined outcome.
+	err := adapter.Send(context.Background(), OutboundMessage{
 		Content:     "hello",
 		RecipientID: "12345",
 	})
+
+	if err == nil {
+		t.Fatal("Telegram returned 400 Bad Request and Send reported success: the delivery queue will mark this message delivered")
+	}
+	if !strings.Contains(err.Error(), "Bad Request") && !strings.Contains(err.Error(), "400") {
+		t.Errorf("the error does not carry what Telegram said (%q): an operator cannot tell a bad chat id from an auth failure", err)
+	}
+	// Pin the call count so the fixture's three-response assumption is visible. If Send stops
+	// sending the typing indicator, or stops falling back to plain text, this says so instead of
+	// silently consuming a different response and changing what the test proves.
+	if got := len(mock.paths); got != 3 {
+		t.Errorf("Send made %d HTTP call(s) (%v), want 3: the canned-response fixture above assumes that shape", got, mock.paths)
+	}
 }
 
 func TestTelegramAdapter_Recv_WithMock(t *testing.T) {

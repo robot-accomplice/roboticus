@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // AgentMessageStream handles SSE streaming inference requests.

@@ -102,6 +102,15 @@ func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	// sum, balance RPC) are short and individually bounded (the balance RPC has
 	// its own timeout), so a background context is acceptable here.
 	ctx := context.Background()
+
+	// Serialize check -> authorize -> record for this wallet. Without it, two concurrent
+	// authorizations both read the same pre-update ledger totals, both pass the hourly/daily gates,
+	// and together exceed the cap -- the exact hazard the fail-closed policy check above claims to
+	// prevent, and one the ledger cannot catch afterwards because the money is already authorized.
+	// See spend_serialization.go for what this lock does and does not cover. (KOP-102 (#336))
+	release := lockWalletSpend(h.wallet.Address())
+	defer release()
+
 	if err := h.checkBudget(ctx, amount); err != nil {
 		return "", err
 	}
@@ -166,6 +175,23 @@ func (h *X402Handler) ParsePaymentRequirements(body []byte) (*PaymentRequirement
 	if reqs.Amount <= 0 {
 		return nil, fmt.Errorf("x402: invalid amount: %f", reqs.Amount)
 	}
+	// NEVER SIGN VALUE THE LEDGER CANNOT ACCOUNT FOR.
+	//
+	// The gate quantizes to CENTS (MoneyFromDollars rounds dollars*100) while the signature
+	// carries USDC's SIX decimals (amount*1e6). Below half a cent the two disagree
+	// completely: $0.004 accounted as 0, signed as 4000 base units of real, irreversible
+	// on-chain value. At zero the per-payment cap passes, the hourly and daily totals add
+	// nothing and never move off zero however many payments occur, the reserve check is
+	// handed balance.Sub(0), and RecordPayment writes $0.00 into the trail that exists to
+	// make money movement auditable. That is unbounded autonomous spend reporting as free.
+	//
+	// Refused at parse, before any policy check or signature, because every downstream
+	// guard is denominated in the units that lose the value.
+	if accountable, err := MoneyFromDollars(reqs.Amount); err != nil || accountable.Cents() == 0 {
+		return nil, fmt.Errorf("x402: amount %v is below the one-cent accounting resolution; "+
+			"it would be signed for %v token base units while every treasury cap and the spend "+
+			"ledger recorded zero", reqs.Amount, math.Round(reqs.Amount*1e6))
+	}
 	if reqs.Recipient == "" {
 		return nil, fmt.Errorf("x402: missing recipient")
 	}
@@ -192,8 +218,15 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 
 	// Convert amount to token base units (6 decimals for USDC). Round rather than
 	// truncate so float representation error can't silently drop sub-unit value.
+	// The signed authorization must carry the amount that was PARSED. An unguarded conversion here
+	// saturated instead of failing, so an out-of-range amount would be signed for a different value
+	// than the payment requirements stated (KOP-145 (#382)).
+	baseUnits, err := int64FromRoundedFloat(math.Round(reqs.Amount*1e6), "payment amount in base units")
+	if err != nil {
+		return "", err
+	}
 	amountWei := new(big.Int)
-	amountWei.SetInt64(int64(math.Round(reqs.Amount * 1e6)))
+	amountWei.SetInt64(baseUnits)
 
 	nonce, err := resolveX402Nonce(reqs.Nonce)
 	if err != nil {

@@ -3,7 +3,7 @@ package channel
 import (
 	"context"
 
-	"roboticus/internal/mail"
+	"kopos/internal/mail"
 )
 
 type EmailConfig struct {
@@ -61,6 +61,13 @@ func NewEmailAdapterFromMailConfig(cfg mail.Config) *EmailAdapter {
 
 func (e *EmailAdapter) PlatformName() string { return mail.PlatformEmail }
 
+// SetSendLedger wires durable outbound dedup. Without it email is send-unconditionally, which is
+// what it always was (KOP-110 (#344)): a retry of a turn that already sent mail produced a second, fully
+// distinct message with a fresh random Message-ID and nothing in the framework could tell.
+func (e *EmailAdapter) SetSendLedger(ledger mail.SendLedger) {
+	e.service.SetSendLedger(ledger)
+}
+
 func (e *EmailAdapter) PushMessage(msg InboundMessage) {
 	e.service.PushMessage(mail.InboundMessage{
 		ID:        msg.ID,
@@ -90,9 +97,10 @@ func (e *EmailAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 
 func (e *EmailAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	return e.service.Send(ctx, mail.OutboundMessage{
-		To:       msg.RecipientID,
-		Body:     msg.Content,
-		Metadata: msg.Metadata,
+		To:             msg.RecipientID,
+		Body:           msg.Content,
+		Metadata:       msg.Metadata,
+		IdempotencyKey: msg.IdempotencyKey,
 	})
 }
 
@@ -114,10 +122,6 @@ func (e *EmailAdapter) smtpDomain() string {
 
 func (e *EmailAdapter) isSenderAllowed(sender string) bool {
 	return e.service.SenderAllowed(sender)
-}
-
-func BuildXOAuth2Token(username, accessToken string) string {
-	return mail.BuildXOAuth2Token(username, accessToken)
 }
 
 func mailConfig(cfg EmailConfig) mail.Config {

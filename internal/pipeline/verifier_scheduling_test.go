@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 func TestVerifyResponse_PassesWhenScheduledOutputSatisfiesScheduleGoal(t *testing.T) {
@@ -83,7 +83,7 @@ func TestBuildVerificationContext_PromotesArtifactProofIntoEvidence(t *testing.T
 	proof := agenttools.NewArtifactProof("workspace_file", "tmp/out.txt", "hello", false)
 	sess.AddToolResultWithMetadata("call-1", "write_file", proof.Output(), proof.Metadata(), false)
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.ArtifactProofs) != 1 {
 		t.Fatalf("artifact proofs = %d, want 1", len(ctx.ArtifactProofs))
 	}
@@ -101,7 +101,7 @@ func TestBuildVerificationContext_PromotesSourceArtifactReadProofIntoEvidence(t 
 	proof := agenttools.NewArtifactReadProof("workspace_file", "tmp/in.txt", "source-data")
 	sess.AddToolResultWithMetadata("call-1", "read_file", "source-data", proof.Metadata(), false)
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.SourceArtifactProofs) != 1 {
 		t.Fatalf("source artifact proofs = %d, want 1", len(ctx.SourceArtifactProofs))
 	}
@@ -341,13 +341,13 @@ func TestVerifyResponse_AllowsCodeFolderInspectionListingWithInspectionEvidence(
 		UserPrompt:       "What are the ten most recently updated projects in my code folder?",
 		Intent:           "task",
 		PlannedAction:    "execute_directly",
-		InspectionProofs: []agenttools.InspectionProof{agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 10)},
-		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "claude/\nroboticus/\nroboticus-site/\n", Inspection: func() *agenttools.InspectionProof {
-			p := agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 3)
+		InspectionProofs: []agenttools.InspectionProof{agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10)},
+		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "claude/\nkopos/\nkopos-site/\n", Inspection: func() *agenttools.InspectionProof {
+			p := agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 3)
 			return &p
 		}()}},
 	}
-	result := VerifyResponse("The ten most recently updated projects include `claude/`, `roboticus/`, and `roboticus-site/`.", ctx)
+	result := VerifyResponse("The ten most recently updated projects include `claude/`, `kopos/`, and `kopos-site/`.", ctx)
 	if result.HasIssue("artifact_set_overclaim") {
 		t.Fatalf("issues = %+v, did not expect artifact_set_overclaim", result.Issues)
 	}

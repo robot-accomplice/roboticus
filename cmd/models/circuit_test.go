@@ -12,7 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/api"
+	"kopos/internal/api"
 )
 
 func TestCircuitStatusCmd_UsesDaemonControlWebSocket(t *testing.T) {
@@ -37,7 +37,7 @@ func TestCircuitResetCmd_UsesDaemonControlWebSocket(t *testing.T) {
 	}
 }
 
-func TestCircuitCmds_DoNotUseRoboticusAPILoopback(t *testing.T) {
+func TestCircuitCmds_DoNotUseKoposAPILoopback(t *testing.T) {
 	raw, err := os.ReadFile("circuit.go")
 	if err != nil {
 		t.Fatalf("read circuit.go: %v", err)

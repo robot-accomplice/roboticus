@@ -34,61 +34,24 @@ func TestToolDef_EstimateTokens(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// normalization.go — NormalizationPattern.String() and intToStr coverage
-// ---------------------------------------------------------------------------
-
-func TestNormalizationPattern_String(t *testing.T) {
-	tests := []struct {
-		p    NormalizationPattern
-		want string
-	}{
-		{PatternNone, "none"},
-		{PatternMalformedToolCall, "malformed_tool_call"},
-		{PatternNarratedToolUse, "narrated_tool_use"},
-		{PatternEmptyAction, "empty_action"},
-	}
-	for _, tt := range tests {
-		if got := tt.p.String(); got != tt.want {
-			t.Errorf("NormalizationPattern(%d).String() = %q, want %q", tt.p, got, tt.want)
-		}
-	}
-}
-
-func TestIntToStr(t *testing.T) {
-	tests := []struct {
-		n    int
-		want string
-	}{
-		{0, "0"},
-		{1, "1"},
-		{9, "9"},
-		{10, "10"},
-		{42, "42"},
-		{100, "100"},
-		{999, "999"},
-	}
-	for _, tt := range tests {
-		if got := intToStr(tt.n); got != tt.want {
-			t.Errorf("intToStr(%d) = %q, want %q", tt.n, got, tt.want)
-		}
-	}
-}
-
-func TestNormalizationRetryPrompt_None(t *testing.T) {
-	p := NormalizationRetryPrompt(PatternNone, 5)
-	if p != "" {
-		t.Errorf("PatternNone should return empty, got %q", p)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // trace.go — Annotate on nil span, Finish with active span, EndSpan no-op
 // ---------------------------------------------------------------------------
 
 func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
 	tr := NewTraceRecorder()
-	// No span active — Annotate should not panic.
+
+	// With no span open there is nothing to annotate, and the annotation must be DROPPED rather than
+	// attached to whatever span opens next -- a note filed against the wrong span is worse for RCA
+	// than a missing one, because it reads as evidence.
 	tr.Annotate("key", "val")
+
+	tr.BeginSpan("later")
+	tr.EndSpan("ok")
+	for _, sp := range tr.Finish("t1", "api").Stages {
+		if _, found := sp.Metadata["key"]; found {
+			t.Errorf("an annotation made with no span open was attached to %q: RCA would read it as evidence from that span", sp.Name)
+		}
+	}
 }
 
 func TestTraceRecorder_EndSpanNoOp(t *testing.T) {

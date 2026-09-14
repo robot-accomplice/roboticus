@@ -4,19 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
+	"slices"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/littlelamb"
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/agent/littlelamb"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // ErrMaxTurns is returned when the ReAct loop exceeds the configured turn limit.
@@ -33,6 +33,7 @@ const (
 	StateReflecting                  // Interpreting observed results without reopening tools
 	StateIdle                        // No progress detected
 	StateDone                        // Terminal state
+	StateSuspended                   // Terminal for THIS run: turn yielded awaiting async approval; a reconciler resumes it
 )
 
 func (s LoopState) String() string {
@@ -51,6 +52,8 @@ func (s LoopState) String() string {
 		return "idle"
 	case StateDone:
 		return "done"
+	case StateSuspended:
+		return "suspended"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(s))
 	}
@@ -69,95 +72,44 @@ const (
 	ActionFinish                // Terminate loop
 )
 
-const (
-	reflectContinuePrefix = "CONTINUE_EXECUTION"
-)
-
-const reflectInstruction = "Post-observation reflection mode: tools are disabled. The full conversation above (the user's task and every tool result) is your source of truth; the brief overlay below lists only any open issues and your finalization instruction. Write the final answer to the user's task now, directly and in your own words, using the tool results and observations in the conversation above as your facts. Give only the answer itself: do not restate the task, do not mention these instructions, and do not say whether the results are sufficient or whether further action is needed. Only if more execution is strictly required, instead make the first line CONTINUE_EXECUTION and then briefly explain what remains to be done."
-const continuationInstruction = "Post-observation continuation mode: you are resuming execution. The conversation above (including every prior tool result) is your source of truth; the brief overlay below lists only the open issues and the explicit remaining work. Use the tool results in the conversation above plus that remaining-work summary to decide the next bounded execution step. Continue execution only as far as needed to close the named remaining work, then return to observation/reflection."
-
-// continueSentinelSpan finds a discrete CONTINUE_EXECUTION control token in
-// model output. The token may appear at the start of a line or inline after
-// prose; either way it is framework control text, not user-visible prose.
-func continueSentinelSpan(content string) (start int, end int, ok bool) {
-	offset := 0
-	for {
-		idx := strings.Index(content[offset:], reflectContinuePrefix)
-		if idx < 0 {
-			return 0, 0, false
-		}
-		start = offset + idx
-		end = start + len(reflectContinuePrefix)
-		beforeOK := start == 0
-		if !beforeOK {
-			r, _ := utf8.DecodeLastRuneInString(content[:start])
-			beforeOK = unicode.IsSpace(r) || unicode.IsPunct(r)
-		}
-		afterOK := end == len(content)
-		if !afterOK {
-			r, _ := utf8.DecodeRuneInString(content[end:])
-			afterOK = unicode.IsSpace(r) || unicode.IsPunct(r)
-		}
-		if beforeOK && afterOK {
-			return start, end, true
-		}
-		offset = end
-	}
-}
-
-// detectContinueExecution scans response content for a discrete
-// CONTINUE_EXECUTION control sentinel. When found, the function returns
-// taken=true and the response remainder after the sentinel marker.
-//
-// Leading prose and the sentinel token are consumed by the framework as
-// control text and must NEVER be persisted via session.AddAssistantMessage*.
-// See R-AGENT-197 / R-AGENT-198 for the regression contract.
-func detectContinueExecution(content string) (taken bool, remainder string) {
-	if content == "" {
-		return false, ""
-	}
-	_, end, ok := continueSentinelSpan(content)
-	if !ok {
-		return false, ""
-	}
-	return true, strings.TrimLeftFunc(content[end:], func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsPunct(r)
-	})
-}
-
-// scrubControlSentinels removes any stray CONTINUE_EXECUTION sentinel and
-// the line it appears on from content destined for user-visible
-// persistence. This is a belt-and-braces guard so a future model behavior
-// change cannot leak the framework control token into chat — even if the
-// upstream line-aware detector is bypassed by a code path that does not
-// route through reflect.
-//
-// Returning an empty string is acceptable: callers downstream of this
-// function are expected to treat empty content as "nothing to persist"
-// rather than "persist a blank assistant turn."
-func scrubControlSentinels(content string) string {
-	if !strings.Contains(content, reflectContinuePrefix) {
-		return content
-	}
-	start, _, ok := continueSentinelSpan(content)
-	if !ok {
-		return content
-	}
-	log.Warn().
-		Str("sentinel", reflectContinuePrefix).
-		Int("content_len", len(content)).
-		Msg("scrubbing CONTINUE_EXECUTION sentinel from user-visible assistant content; the control-token detector should have caught this earlier; investigate the upstream call path")
-	return strings.TrimSpace(content[:start])
-}
-
 // LoopConfig controls the ReAct loop behavior.
 type LoopConfig struct {
-	MaxTurns               int           // Maximum thinking iterations before forced stop
+	MaxTurns int // Maximum thinking iterations before forced stop
+	// MaxTurnContinuations bounds how many times the operator may extend this run past MaxTurns.
+	// 0 = auto (core.DefaultMaxTurnContinuations). Only the operator can spend it; the agent has
+	// no path to extend its own budget.
+	MaxTurnContinuations int
+	// ToolResultContextBytes bounds what one tool result may inject into context (0 = auto,
+	// negative disables). agent.tool_result_context_bytes.
+	ToolResultContextBytes int
 	IdleThreshold          int           // Consecutive NoOps before entering Idle state
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
+	// JudgeIndependentlyRouted states whether the answer judge runs on a route of its OWN
+	// (agent.grounding_judge_model is pinned). When it is false the judge takes the router's
+	// default -- the same route that produced the draft -- so the model marks its own work and its
+	// rejection is not an independent check. See rememberRejectedDraft.
+	//
+	// The zero value is the SAFE direction for answer fidelity here: an unstated route is assumed
+	// non-independent, so a rejected draft is retained as a candidate rather than destroyed on an
+	// unverified verdict. It does not weaken any other gate; the draft still only ships when there
+	// is nothing whatever to replace it with.
+	JudgeIndependentlyRouted bool
+	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
+	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
+	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
+	// same content pasted into the request. Zero value (External) is the fail-closed default.
+	ThreatCautionCeiling core.AuthorityLevel
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention, passed into each turn's ToolContext
+	// (0 = default, negative = keep all). Sourced from BrowserConfig so the audit-evidence window is
+	// operator-configured rather than a hardcoded ~4-day default.
+	ReceiptRetentionMaxCount int
+	// BrowserActuation is the effective browser posture, passed into each turn's ToolContext so the
+	// agent can see whether actuation really executes before it plans around it.
+	BrowserActuation string
+
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes
 	// boundary tags forgeable, defeating injection-boundary detection.
@@ -167,8 +119,8 @@ type LoopConfig struct {
 // DefaultLoopConfig returns sensible defaults.
 func DefaultLoopConfig() LoopConfig {
 	return LoopConfig{
-		MaxTurns:               25,
-		MaxLoopDuration:        300 * time.Second, // 5 min — local models need 60-80s per call
+		MaxTurns:               core.DefaultMaxReactTurns, // single source; operator override is agent.autonomy_max_react_turns
+		MaxLoopDuration:        300 * time.Second,         // 5 min — local models need 60-80s per call
 		IdleThreshold:          3,
 		LoopWindow:             3,
 		MaxSameRouteNoProgress: 2,
@@ -201,11 +153,11 @@ func lastRoleSnippet(messages []llm.Message, role string, maxLen int) string {
 	if maxLen <= 0 {
 		maxLen = 200
 	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == role {
-			content := messages[i].Content
+	for _, message := range slices.Backward(messages) {
+		if message.Role == role {
+			content := message.Content
 			if len(content) > maxLen {
-				return content[:maxLen] + "…"
+				return textutil.TruncateBytes(content, maxLen) + "…"
 			}
 			return content
 		}
@@ -233,6 +185,8 @@ type Loop struct {
 	state  LoopState
 
 	turnCount                 int
+	grantedTurns              int // extra turns granted by operator continuations (see loop_turn_ceiling.go)
+	continuations             int // how many continuations the operator has granted this run
 	noOpCount                 int
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
@@ -243,19 +197,25 @@ type Loop struct {
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
-	promptInventoryRecorded   bool // one-shot guard: the assembled-prompt inventory is recorded once per turn (the system prompt is stable across ReAct iterations)
+	promptInventoryRecorded   bool   // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
+	dynamicTailHash           string // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
+	rejectedDraft             string // this turn's last QUALITY-rejected draft, kept so a terminal path can still decide (see rememberRejectedDraft)
+	selfAdjudicatedRetries    int    // recovery passes spent on a self-adjudicating judge's rejection (see selfAdjudicatedRetryUsed)
 
 	// Dependencies injected at construction.
-	llm        llm.Completer
-	tools      *ToolRegistry
-	recorder   ToolCallRecorder
-	policy     *policy.Engine
-	approvals  *policy.ApprovalManager
-	injection  *InjectionDetector
-	memory     TurnIngestor
-	context    *ContextBuilder
-	normalizer *agenttools.NormalizationFactory
-	store      *db.Store
+	llm            llm.Completer
+	draftJudge     *memoizingJudge
+	tools          *ToolRegistry
+	recorder       ToolCallRecorder
+	policy         *policy.Engine
+	approvals      *policy.ApprovalManager
+	informer       UserInformer
+	overflowParker OverflowParker
+	injection      *InjectionDetector
+	memory         TurnIngestor
+	context        *ContextBuilder
+	normalizer     *agenttools.NormalizationFactory
+	store          *db.Store
 	// littleLamb is the optional constrained-call BACKSTOP. nil = disabled (no
 	// behavior change). When non-nil and a think turn produces no tool call after
 	// native + text-fallback, it grammar-forces one via the bundled sidecar.
@@ -263,6 +223,18 @@ type Loop struct {
 	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
 	// tool; nil = fetch_asset degrades gracefully.
 	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// browser is the shared managed browser injected into each turn's ToolContext,
+	// backing the native browser_* web-actuation tools. nil disables those tools
+	// gracefully (a clear message, not an error).
+	browser agenttools.BrowserActuator
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil disables identity_ref gracefully.
+	identity agenttools.IdentityResolver
+	// suspended is set (async approval mode only) when a gated tool call yielded the turn
+	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
+	// reconciler later re-runs the turn, which resumes from the persisted session.
+	// See loop_suspend.go for the suspend/resume mechanism.
+	suspended *suspendInfo
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -286,9 +258,27 @@ type LoopDeps struct {
 	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
 	// behavior unchanged.
 	LittleLamb *littlelamb.ConstrainedCaller
+	// DraftJudge answers "is this draft a substantive answer to the request, given this turn's
+	// evidence" -- the question three phrase-matchers used to approximate by enumerating
+	// vocabulary. nil makes an unevidenced draft unsupported (fails closed); see
+	// draft_answer_judge.go.
+	DraftJudge DraftAnswerJudge
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// Browser is the shared managed browser backing the native browser_* tools;
+	// nil disables them gracefully.
+	Browser agenttools.BrowserActuator
+	// Identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection; nil disables identity_ref gracefully.
+	Identity agenttools.IdentityResolver
+	// Informer delivers a proactive in-flight message to the user. It backs the turn-ceiling
+	// continuation ask; nil marks the run unattended, so the ceiling is enforced without asking.
+	Informer UserInformer
+	// OverflowParker stores the part of an oversized tool result that will not fit the per-result
+	// context budget. nil still bounds the result, but the notice says the remainder is
+	// unavailable rather than pointing at a retrieval path that does not exist.
+	OverflowParker OverflowParker
 }
 
 type ToolExecutionRecord struct {
@@ -313,10 +303,13 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		failedCalls:     make(map[string]int),
 		successfulCalls: make(map[string]int),
 		llm:             deps.LLM,
+		draftJudge:      newMemoizingJudge(deps.DraftJudge),
 		tools:           deps.Tools,
 		recorder:        deps.Recorder,
 		policy:          deps.Policy,
 		approvals:       deps.Approvals,
+		informer:        deps.Informer,
+		overflowParker:  deps.OverflowParker,
 		injection:       deps.Injection,
 		memory:          deps.Memory,
 		context:         deps.Context,
@@ -324,6 +317,8 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		store:           deps.Store,
 		littleLamb:      deps.LittleLamb,
 		fetchAsset:      deps.FetchAsset,
+		browser:         deps.Browser,
+		identity:        deps.Identity,
 	}
 }
 
@@ -354,6 +349,11 @@ const maxLoopDurationFallback = 300 * time.Second
 // Run executes the ReAct loop until completion or context cancellation.
 // It returns the final assistant response content and any error.
 func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
+	// Install this run's spend-decision channel for every inference it makes. It goes on the
+	// context rather than the Service because the Service is process-wide and outlives the run,
+	// while "who can be asked" is a property of the run.
+	ctx = llm.WithSpendAuthorizer(ctx, &spendCeilingAuthorizer{loop: l, session: session})
+
 	loopDuration := l.config.MaxLoopDuration
 	if loopDuration == 0 {
 		loopDuration = maxLoopDurationFallback
@@ -367,7 +367,19 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	deadline := time.Now().Add(loopDuration)
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
+	l.draftJudge.forget() // per-turn: a verdict about a draft in an earlier turn says nothing about this one
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
+	// Resume entry (async approval only): when the resume driver has seeded a previously-
+	// yielded tool call onto the session, start in StateActing so we dispatch it directly from
+	// the message history instead of re-calling the LLM (which could emit a different call).
+	// Gated on Async(): in the synchronous model (and thus all current prod turns) a leftover
+	// unresolved pending call — e.g. one dropped by loop detection — must NOT hijack a
+	// guard-retry / delegation / verifier re-run of the same in-memory session into replaying
+	// the stale call and skipping inference. A fresh turn has no pending calls anyway.
+	// (3b replaces this pendingCalls inference with an explicit reconciler-set resume marker.)
+	if l.approvals != nil && l.approvals.Async() && len(session.PendingToolCalls()) > 0 {
+		l.state = StateActing
+	}
 	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
@@ -375,9 +387,14 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		l.mu.Lock()
 		if l.state == StateDone {
 			l.mu.Unlock()
-			final := l.finalizeContent(session)
+			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
 			return final, nil
+		}
+		if l.suspended != nil {
+			l.state = StateSuspended
+			l.mu.Unlock()
+			return l.finalizeSuspend(ctx, session)
 		}
 		state := l.state
 		l.mu.Unlock()
@@ -422,7 +439,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			if err != nil {
 				if errors.Is(err, ErrMaxTurns) {
 					l.terminate("max turns exceeded")
-					content := l.finalizeContent(session)
+					content := l.finalizeContent(ctx, session)
 					l.recordTerminalSelection(ctx, session, content, "max_turns.finalizeContent")
 					return content, err
 				}
@@ -433,7 +450,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StateIdle:
 			l.terminate("idle: no progress")
-			final := l.finalizeContent(session)
+			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "idle.finalizeContent")
 			return final, nil
 		}

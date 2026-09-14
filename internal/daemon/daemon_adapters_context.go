@@ -9,12 +9,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *session.Session, cfg agent.PromptConfig) (agent.PromptConfig, string) {
@@ -52,7 +53,7 @@ func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *se
 //
 // v1.0.6 Rust-parity (tool_search port): the tool set injected into the
 // LLM request is SEMANTICALLY PRUNED against the current user query,
-// not bulk-injected. Matches Rust's roboticus-agent/src/tool_search.rs.
+// not bulk-injected. Matches the Rust implementation.
 // Pruning is done ONCE per user request and cached on the
 // ContextBuilder; the ReAct loop reuses the same pruned set for every
 // iteration of that user request.
@@ -99,6 +100,13 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
 
+	// The boot-stable registry roster: the only valid source for capability facts in the
+	// byte-stable prompt prefix. The selected/catalog bands both vary with the turn's query,
+	// and keying the shell-access phrase on them flipped ## Tool Use mid-session in prod
+	// (recorded 2026-07-17), busting the KV prefix. Same value every turn => byte-stable.
+	if tools != nil {
+		promptCfg.RegisteredToolNames = tools.Names()
+	}
 	cfg, promptProfile, systemPrompt, dynamicTail := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
 	ctxBuilder.SetSystemPrompt(systemPrompt)
 	ctxBuilder.SetDynamicGroundingTail(dynamicTail)
@@ -116,6 +124,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		Int("fallback_tool_token_savings", searchStats.TokenSavings).
 		Str("fallback_tool_search_status", searchStats.EmbeddingStatus).
 		Int("tool_names_in_prompt", len(cfg.ToolNames)).
+		Strs("tool_names", cfg.ToolNames). // the actual selected surface, so a tool-selection failure is diagnosable from the log (not only the buried turn diagnostic)
 		Int("tool_catalog_size", len(sess.ToolCatalog())).
 		Bool("memory_ctx_present", sess.MemoryContext() != "").
 		Bool("memory_idx_present", sess.MemoryIndex() != "").
@@ -210,6 +219,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	}
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
 	cfg.FailedSources = sess.PriorFailedSourcesSummary()
+	cfg.PriorToolWork = sess.PriorToolWorkSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
@@ -269,7 +279,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 // pipeline. The fix is to trust the pipeline's output verbatim and serve
 // whatever it prepared (including empty).
 //
-// Rust architecture (retrieval.rs lines 235-258):
+// Rust architecture (the Rust implementation lines 235-258):
 //
 //	"Memory = index, not storage. Only working memory and recent activity
 //	are injected directly (cheap, session-scoped, always relevant).
@@ -285,7 +295,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 // it joins the assembled system-prompt stream as an additional ambient note so
 // the model knows which agent-owned tables, knowledge sources, and system
 // tables are available without having to call get_memory_stats or a registry
-// tool every turn. Matches Rust parity (context_builder.rs:356-369). Consumers
+// tool every turn. Matches Consumers
 // that bypass the pipeline (non-pipeline test paths) will see an empty summary
 // here; injection is gated on non-empty so there's no risk of an empty system
 // message reaching the model.
@@ -353,7 +363,7 @@ func truncateForNote(s string, max int) string {
 		return s
 	}
 	if max <= 3 {
-		return s[:max]
+		return textutil.TruncateBytes(s, max)
 	}
-	return s[:max-3] + "..."
+	return textutil.TruncateBytesWithSuffix(s, max, "...")
 }

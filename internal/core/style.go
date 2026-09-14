@@ -9,7 +9,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Terminal theme system — mirrors Rust's crates/roboticus-core/src/style.rs.
+// Terminal theme system — mirrors the Rust implementation.
 // Provides color codes, icons, and typewriter effects for user-facing output.
 // ---------------------------------------------------------------------------
 
@@ -118,14 +118,8 @@ func (t *Theme) WithNerdMode(nerd bool) *Theme {
 	return t
 }
 
-// ColorsEnabled reports whether ANSI color codes are active.
-func (t *Theme) ColorsEnabled() bool { return t.enabled }
-
 // DrawEnabled reports whether typewriter effects are active.
 func (t *Theme) DrawEnabled() bool { return t.draw }
-
-// Variant returns the active color palette.
-func (t *Theme) Variant() ThemeVariant { return t.variant }
 
 // ---------------------------------------------------------------------------
 // Icons — Rust parity: nerdmode gives ASCII, default gives unicode/emoji.
@@ -364,11 +358,6 @@ func flush(w io.Writer) {
 
 // SpinnerFrames is the braille spinner animation sequence.
 var SpinnerFrames = []rune{'⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'}
-
-// SpinnerFrame returns the spinner character for the given tick.
-func SpinnerFrame(tick int) rune {
-	return SpinnerFrames[tick%len(SpinnerFrames)]
-}
 
 // ---------------------------------------------------------------------------
 // ParseThemeVariant resolves a string flag to a ThemeVariant.

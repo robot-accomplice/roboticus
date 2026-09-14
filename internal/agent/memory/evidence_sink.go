@@ -24,7 +24,7 @@ package memory
 import (
 	"context"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // EvidenceSink is a single-slot holder for the structured verification

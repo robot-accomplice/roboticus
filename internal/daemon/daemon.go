@@ -7,29 +7,41 @@ import (
 	"sync/atomic"
 	"time"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/api"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/proc"
+	"kopos/internal/agency"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	"kopos/internal/api"
+	"kopos/internal/audiocapture"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/proc"
+	"kopos/internal/voice"
 )
 
-// Daemon manages the lifecycle of all roboticus subsystems.
+// Daemon manages the lifecycle of all kopos subsystems.
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg            *core.Config
-	configPath     string
-	store          *db.Store
-	llm            *llm.Service
-	pipe           pipeline.Runner
-	router         *channel.Router
-	appState       *api.AppState
+	cfg        *core.Config
+	configPath string
+	store      *db.Store
+	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
+	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the
+	// agent reaches for that server's tool mid-task (KOP-94 (#328)).
+	ks       *core.Keystore
+	llm      *llm.Service
+	pipe     pipeline.Runner
+	router   *channel.Router
+	appState *api.AppState
+	// approvalMgr is the shared approval manager (also held by the executor and API routes).
+	// The yield-resume reconciler uses it to restore a persisted approval into memory before
+	// re-running a suspended turn after a restart. nil outside the daemon build.
+	approvalMgr    *policy.ApprovalManager
 	eventBus       *api.EventBus
 	bgWorker       *core.BackgroundWorker
 	errBus         *core.ErrorBus
@@ -54,6 +66,13 @@ type Daemon struct {
 	inFlightTurns   atomic.Int64
 	embedderSidecar atomic.Pointer[proc.Supervisor]
 	chatSidecar     atomic.Pointer[proc.Supervisor]
+	// whisperSidecar supervises the bundled whisper.cpp speech-to-text process;
+	// whisperSidecarStatus records why an ENABLED sidecar is not being supervised at
+	// all (artifacts missing, endpoint held by another process), so readiness can say
+	// which of the two it is instead of reporting one empty string for both. See
+	// WhisperSidecarState.
+	whisperSidecar       atomic.Pointer[proc.Supervisor]
+	whisperSidecarStatus atomic.Pointer[string]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
 	// stopped-and-waited before relaunching (RestartChatSidecar) — activating an
 	// installed/enabled model without a daemon restart. chatSidecarMu guards the two
@@ -100,6 +119,10 @@ type Daemon struct {
 	agencyLoopID       int64
 	standingBlockState *standingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
+	// tools is the fully registered tool surface. Retained so maintenance can check the operator's
+	// approval gates against the REAL tool set: a gated_tools entry naming a tool that does not
+	// exist reads as protection while gating nothing, and only the live registry can reveal that.
+	tools *agent.ToolRegistry
 	// stopping is set true at the very start of Stop(), before wg.Wait(). The
 	// agency evaluation loop can be (re)started at any time by a WebSocket
 	// control message (applyAgencyRuntimeConfig -> wg.Add), so the Add site
@@ -107,11 +130,20 @@ type Daemon struct {
 	// setting it — together preventing a wg.Add after wg.Wait (which panics).
 	stopping atomic.Bool
 
+	// listenProviderOverride and listenTranscriberOverride inject fakes so
+	// startListenSession's real wiring (the Enabled gate, provider/transcriber
+	// resolution, the runListenSession call, and the capture-gated start log) runs
+	// end to end in tests without opening the physical microphone or a real speech
+	// backend. Both are nil in production, where the OS-gated ffmpeg provider and the
+	// configured transcriber are built instead.
+	listenProviderOverride    audiocapture.Provider
+	listenTranscriberOverride voice.Transcriber
+
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
 	// returned by PIDFilePath). Daemon.Start writes os.Getpid() here
 	// after the HTTP server is ready; Daemon.Stop removes it as the
-	// last cleanup step. The PID file is what `roboticus daemon
+	// last cleanup step. The PID file is what `kopos daemon
 	// stop` reads to find a running daemon without re-booting the
 	// 12-step subsystem stack.
 	pidFilePath string

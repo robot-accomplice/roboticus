@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {

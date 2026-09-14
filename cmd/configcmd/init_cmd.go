@@ -7,13 +7,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Initialize a new roboticus workspace",
-	Long:  `Creates the ~/.roboticus/ directory, a default config file, and standard subdirectories.`,
+	Short: "Initialize a new kopos workspace",
+	Long:  `Creates the ~/.kopos/ directory, a default config file, and standard subdirectories.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		configDir := core.ConfigDir()
 
@@ -86,16 +86,16 @@ var initCmd = &cobra.Command{
 			}
 		}
 
-		fmt.Println("\nroboticus workspace initialized successfully.")
+		fmt.Println("\nkopos workspace initialized successfully.")
 		return nil
 	},
 }
 
-const defaultConfigTOML = `# Roboticus configuration file
+const defaultConfigTOML = `# Kopos configuration file
 
 [agent]
-name = "roboticus"
-workspace = "~/.roboticus/workspace"
+name = "kopos"
+workspace = "~/.kopos/workspace"
 autonomy_max_react_turns = 10
 autonomy_max_turn_duration_seconds = 90
 
@@ -104,7 +104,7 @@ port = 18789
 bind = "localhost"
 
 [database]
-path = "~/.roboticus/roboticus.db"
+path = "~/.kopos/kopos.db"
 
 [models]
 primary = "claude-sonnet-4-20250514"

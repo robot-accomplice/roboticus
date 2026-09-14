@@ -10,7 +10,7 @@ func isTelegramUsernameChar(b byte) bool {
 }
 
 // containsBotMention reports whether text @-mentions the bot by its username, e.g.
-// "@roboticus_bot", case-insensitively and as a WHOLE handle token. Unlike a display-
+// "@kopos_bot", case-insensitively and as a WHOLE handle token. Unlike a display-
 // name substring — which false-positives on merely TALKING ABOUT the bot ("is Neufreund
 // online?") — an @handle is an explicit address, and the boundary checks stop it from
 // matching another bot's handle (multi-bot disambiguation) or an email-like "x@handle".

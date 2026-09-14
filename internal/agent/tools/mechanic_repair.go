@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"roboticus/internal/db"
-	"roboticus/internal/mechanic"
+	"kopos/internal/db"
+	"kopos/internal/mechanic"
 )
 
 // MechanicRepairTool lets the agent run the mechanic database-repair routine at
 // the user's direction — only when the user explicitly asks it to repair or fix
 // its database/state. It calls the same shared mechanic.RunDatabaseRepair core
-// the `roboticus mechanic --repair` CLI uses, so neither surface duplicates the
+// the `kopos mechanic --repair` CLI uses, so neither surface duplicates the
 // repair logic.
 //
 // It runs inside the daemon against the live store's own connection, so it uses
@@ -21,12 +21,19 @@ import (
 type MechanicRepairTool struct {
 	store                   *db.Store
 	quarantineRetentionDays int
+	sessionRetentionDays    int
 }
 
 // NewMechanicRepairTool creates a mechanic self-repair tool bound to the live
-// store and the configured quarantine-retention window.
-func NewMechanicRepairTool(store *db.Store, quarantineRetentionDays int) *MechanicRepairTool {
-	return &MechanicRepairTool{store: store, quarantineRetentionDays: quarantineRetentionDays}
+// store and the configured quarantine- and session-retention windows. Both are
+// passed rather than defaulted so an agent-initiated repair reclaims on exactly
+// the operator's windows, not a second set the operator never configured.
+func NewMechanicRepairTool(store *db.Store, quarantineRetentionDays, sessionRetentionDays int) *MechanicRepairTool {
+	return &MechanicRepairTool{
+		store:                   store,
+		quarantineRetentionDays: quarantineRetentionDays,
+		sessionRetentionDays:    sessionRetentionDays,
+	}
 }
 
 func (t *MechanicRepairTool) Name() string { return "mechanic_repair" }
@@ -72,6 +79,7 @@ func (t *MechanicRepairTool) Execute(ctx context.Context, params string, _ *Cont
 		Prune:                   prune,
 		FullVacuum:              false, // daemon-resident: online-safe incremental vacuum only
 		QuarantineRetentionDays: t.quarantineRetentionDays,
+		SessionRetentionDays:    t.sessionRetentionDays,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mechanic repair failed: %w", err)

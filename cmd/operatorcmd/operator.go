@@ -1,4 +1,4 @@
-// Package operatorcmd provides the `roboticus operator` command group for
+// Package operatorcmd provides the `kopos operator` command group for
 // managing the operator identity (security.operator_sender_ids). `operator
 // claim` is the host-anchored onboarding capture: the person running the CLI is
 // the operator, so it detects their channel identities from session history and
@@ -14,9 +14,9 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/operator"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/operator"
 )
 
 // Commands returns the operator command group for registration in root.
@@ -73,7 +73,7 @@ func runOperatorClaim(ctx context.Context, explicitID string) error {
 		return err
 	}
 	fmt.Printf("Recorded operator identity %q (security.operator_sender_ids).\n", claimID)
-	fmt.Println("Restart the daemon for it to take effect: roboticus service restart")
+	fmt.Println("Restart the daemon for it to take effect: kopos service restart")
 	return nil
 }
 

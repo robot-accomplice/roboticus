@@ -88,26 +88,28 @@ const AgencyVaultCandidateLimit = 20
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
-	dataDir := filepath.Join(home, ".roboticus")
+	dataDir := filepath.Join(home, ".kopos")
 
 	return Config{
-		Agent:          defaultAgentConfig(dataDir),
-		Server:         defaultServerConfig(dataDir),
-		Database:       DatabaseConfig{Path: filepath.Join(dataDir, "roboticus.db")},
-		Models:         defaultModelsConfig(),
-		Providers:      make(map[string]ProviderConfig),
-		ProvidersFile:  filepath.Join(dataDir, "providers.toml"),
-		Memory:         defaultMemoryConfig(),
-		Cache:          CacheConfig{CompressionTargetRatio: 0.5},
-		Treasury:       defaultTreasuryConfig(),
-		Session:        SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
-		Wallet:         defaultWalletConfig(dataDir),
-		Plugins:        defaultPluginsConfig(dataDir),
-		Apps:           defaultAppsConfig(),
-		Security:       defaultSecurityConfig(),
-		Skills:         defaultSkillsConfig(),
-		CORS:           CORSConfig{AllowedOrigins: []string{"*"}, MaxAgeSeconds: 3600},
-		Themes:         ThemesConfig{CatalogURL: "https://roboticus.ai/registry/themes.json"},
+		Agent:         defaultAgentConfig(dataDir),
+		Server:        defaultServerConfig(dataDir),
+		Database:      DatabaseConfig{Path: filepath.Join(dataDir, "kopos.db")},
+		Models:        defaultModelsConfig(),
+		Providers:     make(map[string]ProviderConfig),
+		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
+		Memory:        defaultMemoryConfig(),
+		Cache:         CacheConfig{CompressionTargetRatio: 0.5},
+		Treasury:      defaultTreasuryConfig(),
+		Session:       SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
+		Wallet:        defaultWalletConfig(dataDir),
+		Plugins:       defaultPluginsConfig(dataDir),
+		Apps:          defaultAppsConfig(),
+		Security:      defaultSecurityConfig(),
+		Skills:        defaultSkillsConfig(),
+		// Same-origin only. "*" here, combined with APIKeyAuth treating any loopback RemoteAddr as
+		// authorized when no key is set, let any website the operator had open drive the daemon.
+		CORS:           CORSConfig{AllowedOrigins: []string{}, MaxAgeSeconds: 3600},
+		Themes:         ThemesConfig{CatalogURL: "https://kopos.ai/registry/themes.json"},
 		Approvals:      ApprovalsConfig{TimeoutSeconds: 300},
 		Agency:         defaultAgencyConfig(),
 		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60, CooldownSeconds: 60, MaxCooldownSeconds: 900},
@@ -115,7 +117,7 @@ func DefaultConfig() Config {
 		Yield:          defaultYieldConfig(),
 		A2A:            defaultA2AConfig(),
 		Context:        defaultContextConfig(),
-		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true},
+		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
 		WebTools:       WebToolsConfig{WebSearchEnabled: false, WebSearchURL: DefaultWebSearchURL, HTTPFetchEnabled: false, GholaEnabled: false},
 		Daemon:         DaemonConfig{AutoRestart: false},
 		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
@@ -123,17 +125,25 @@ func DefaultConfig() Config {
 		Digest:         DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
 		Compaction:     CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
-		Learning:      defaultLearningConfig(),
-		Multimodal:    defaultMultimodalConfig(),
-		Voice:         defaultVoiceConfig(),
-		Camera:        defaultCameraConfig(),
-		Knowledge:     KnowledgeConfig{Enabled: false},
-		Workspace:     WorkspaceCfg{IndexingEnabled: false},
-		Devices:       DeviceConfig{PairingEnabled: false},
-		Discovery:     DiscoveryConfig{MDNSEnabled: false},
-		Obsidian:      ObsidianConfig{Enabled: false},
-		Backups:       defaultBackupsConfig(),
-		Mechanic:      MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
+		Learning:   defaultLearningConfig(),
+		Multimodal: defaultMultimodalConfig(),
+		Voice:      defaultVoiceConfig(),
+		Listen:     defaultListenConfig(),
+		Camera:     defaultCameraConfig(),
+		Knowledge:  KnowledgeConfig{Enabled: false},
+		Workspace:  WorkspaceCfg{IndexingEnabled: false},
+		Devices:    DeviceConfig{PairingEnabled: false},
+		Discovery:  DiscoveryConfig{MDNSEnabled: false},
+		Obsidian:   ObsidianConfig{Enabled: false},
+		Backups:    defaultBackupsConfig(),
+		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
+		Sessions:   SessionsConfig{RetentionDays: DefaultSessionRetentionDays},
+		Retention: RetentionConfig{
+			FinancialDays:         DefaultFinancialRetentionDays,
+			AuditDays:             DefaultAuditRetentionDays,
+			SecurityDays:          DefaultSecurityRetentionDays,
+			ScratchpadArchiveDays: DefaultScratchpadArchiveRetentionDays,
+		},
 		Heartbeat:     defaultHeartbeatConfig(),
 		ContextBudget: defaultContextBudgetConfig(),
 		ToolSearch:    defaultToolSearchConfig(),
@@ -143,10 +153,10 @@ func DefaultConfig() Config {
 // defaultAgentConfig returns the default AgentConfig sub-struct.
 func defaultAgentConfig(dataDir string) AgentConfig {
 	return AgentConfig{
-		Name:                        "roboticus",
-		ID:                          "roboticus-default",
+		Name:                        "kopos",
+		ID:                          "kopos-default",
 		Workspace:                   filepath.Join(dataDir, "workspace"),
-		AutonomyMaxReactTurns:       10, // Rust parity: 10 turns (was 25)
+		AutonomyMaxReactTurns:       0,  // 0 = auto -> DefaultMaxReactTurns
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)
 		LogLevel:                    "info",
 		LogFormat:                   LogFormatConsole,
@@ -162,12 +172,12 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		RetirementSuccessThreshold:  0.7,        // Rust parity
 		RetirementMinDelegations:    10,         // Rust parity
 		GroundingJudgeEnabled:       true,
-		// 15s, not 6s: the judge is forgive-only and fail-closed, so a judge
-		// timeout converts a guard over-fire into a hard turn failure. Live
-		// soak fact (2026-06-10): two consecutive judge calls timed out at 6s
-		// while the same provider's main-turn calls measured 3-11s, so every
-		// adjudication the turn needed was lost to the deadline.
-		GroundingJudgeTimeoutMs: 15000,
+		// The judge's per-call budget is deliberately NOT a knob: it is the budget of
+		// the model the call lands on (pipeline.JudgeBudgetFromService ->
+		// llm.Service.ModelCallTimeout). A constant here failed three times -- raised
+		// 6s -> 15s in 2026-06-10, named an inference-storm driver in the 2026-06-26
+		// RCA, and 6074ms-vs-6000ms on the 2026-08-10 gate turn -- because the call's
+		// cost scales with the evidence it reads and a constant scales with nothing.
 	}
 }
 
@@ -271,14 +281,14 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 	return PluginsConfig{
 		Dir:               filepath.Join(dataDir, "plugins"),
 		StrictPermissions: true,
-		CatalogURL:        "https://roboticus.ai/registry/plugins.json",
+		CatalogURL:        "https://kopos.ai/registry/plugins.json",
 	}
 }
 
 // DefaultAppsSourceURL is the default source archive for installable app packages
-// (the roboticus-apps collection). Operators can override Apps.Source with another
+// (the kopos-apps collection). Operators can override Apps.Source with another
 // archive URL or a local checkout directory.
-const DefaultAppsSourceURL = "https://github.com/robot-accomplice/roboticus-apps/archive/refs/heads/main.tar.gz"
+const DefaultAppsSourceURL = "https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"
 
 // defaultAppsConfig returns the default AppsConfig sub-struct.
 func defaultAppsConfig() AppsConfig {
@@ -290,7 +300,17 @@ func defaultSecurityConfig() SecurityConfig {
 	return SecurityConfig{
 		AllowlistAuthority: "Peer",
 		TrustedAuthority:   "Operator",
-		APIAuthority:       "Operator",
+		// The HTTP API is the least-authenticated surface the product exposes: it cannot be
+		// authenticated at all today (KOP-202 (#450)), it admits any loopback caller, and it is reachable
+		// by anything on the network whenever server.bind is widened. Shipping it at Operator
+		// gave the weakest surface the strongest authority, so a package postinstall script or a
+		// compromised local process reached bash, config_set and wallet spend with no credential
+		// and no approval. Peer keeps read and reasoning work intact while dangerous tools
+		// require a surface that actually establishes who is asking -- the CLI, TUI and the
+		// dashboard's control channel all resolve through AuthorityControlSurface and are
+		// unaffected. An operator who wants the old behavior sets security.api_authority
+		// explicitly; the default no longer decides it for them.
+		APIAuthority: "Peer",
 		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,
@@ -308,7 +328,6 @@ func defaultSkillsConfig() SkillsConfig {
 		SandboxEnv:           true,
 		HotReload:            true,
 		ScriptMaxMemoryBytes: 256 << 20, // 256 MiB
-		NetworkAllowed:       false,
 	}
 }
 
@@ -406,12 +425,22 @@ func defaultVoiceConfig() VoiceRuntimeConfig {
 		STTBackend:    DefaultVoiceSTTBackend,
 		TTSBackend:    DefaultVoiceTTSBackend,
 		STTModel:      DefaultVoiceSTTModel,
+		STTLocale:     DefaultVoiceSTTLocale,
 		TTSModel:      DefaultVoiceTTSModel,
 		TTSVoice:      DefaultVoiceTTSVoice,
 		APIBaseURL:    DefaultVoiceAPIBaseURL,
 		SampleRate:    DefaultVoiceSampleRate,
 		MinConfidence: DefaultVoiceMinConfidence,
 	}
+}
+
+// defaultListenConfig returns the default ListenConfig sub-struct. Off by
+// default; the tuning fields are left zero so the Effective accessors resolve
+// them to the shipped defaults, keeping one source of truth for each value.
+func defaultListenConfig() ListenConfig {
+	// Every field left zero so its Effective accessor is the ONE source of each default (WakePhrase
+	// included: EffectiveWakePhrase resolves empty to DefaultListenWakePhrase). No second source.
+	return ListenConfig{Enabled: false}
 }
 
 // defaultCameraConfig returns the default CameraConfig sub-struct.
@@ -473,7 +502,7 @@ const LeanToolSearchTopK = 3
 // (top_k=15, token_budget=4000, mcp_penalty=0.05). AlwaysInclude is
 // Go-native: it names tools that exist in Go's registry and are the
 // functional analogue of Rust's always_include_operational_tools
-// (crates/roboticus-pipeline/src/core/tool_prune.rs). See System 02
+// (the Rust implementation). See System 02
 // Intentional Deviations for the mapping rationale.
 func defaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{

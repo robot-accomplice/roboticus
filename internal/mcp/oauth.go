@@ -13,9 +13,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/netguard"
-	"roboticus/internal/oauth"
+	"kopos/internal/core"
+	"kopos/internal/netguard"
+	"kopos/internal/oauth"
+	"kopos/internal/textutil"
 )
 
 // MCP OAuth turnkey discovery + registration.
@@ -153,7 +154,7 @@ func fetchAuthServerMetadata(ctx context.Context, issuer string) (authServerMeta
 // (no-secret) PKCE client bound to redirectURI, and returns the minted client_id.
 func registerClient(ctx context.Context, registrationEndpoint, redirectURI string) (string, error) {
 	body, err := json.Marshal(map[string]any{
-		"client_name":                "Roboticus",
+		"client_name":                "Kopos",
 		"redirect_uris":              []string{redirectURI},
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},
@@ -229,7 +230,7 @@ func snippet(b []byte, max int) string {
 	s := strings.TrimSpace(string(b))
 	s = strings.ReplaceAll(s, "\n", " ")
 	if len(s) > max {
-		return s[:max] + "…"
+		return textutil.TruncateBytes(s, max) + "…"
 	}
 	return s
 }
@@ -280,6 +281,16 @@ func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntr
 	return entry, nil
 }
 
+// PersistOAuthEntry is a deliberate, reviewed exception to "a domain package does not know about
+// TOML" (the mail/mailruntime boundary this codebase follows elsewhere). Managing MCP server
+// entries IS this subsystem's job -- the entries are config -- so relocating this one function
+// behind an injected persist-callback would buy indirection, not clarity. Reviewed 2026-07-16
+// during the H2 config-boundary work and left as-is on purpose.
+//
+// What keeps it honest: the write is serialized against every other config writer (no lost
+// updates), and the SECRET never lands here -- the OAuth token goes to the keystore
+// (storeMCPOAuthToken); only non-secret pointers reach the config file.
+//
 // PersistOAuthEntry writes one MCP server's updated OAuth fields (OAuth/OAuthClientID/
 // OAuthTokenURL) back to the config file after AuthorizeMCPServer succeeds, so a later
 // connect can auto-refresh without re-authorizing. It loads fresh from disk (never mutating

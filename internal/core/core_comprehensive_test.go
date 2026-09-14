@@ -96,11 +96,13 @@ func TestValidate_EmptyAgentName(t *testing.T) {
 	}
 }
 
-func TestValidate_ZeroAutonomyTurns(t *testing.T) {
+// 0 no longer means "invalid", it means AUTO (core.DefaultMaxReactTurns). The rejected value is a
+// NEGATIVE turn count, which cannot express any ceiling. See TestConfig_Validate_AutonomyMaxReactTurns_ZeroIsAuto.
+func TestValidate_NegativeAutonomyTurns(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Agent.AutonomyMaxReactTurns = 0
+	cfg.Agent.AutonomyMaxReactTurns = -1
 	if err := cfg.Validate(); err == nil {
-		t.Error("zero autonomy turns should be invalid")
+		t.Error("negative autonomy turns should be invalid")
 	}
 }
 

@@ -11,10 +11,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/modelbench"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/modelbench"
 )
 
 // recommend flag state (see init below). The single "what should I run?" surface:
@@ -120,7 +120,7 @@ func printRecommendationClass(label string, recs []modelbench.Recommendation) {
 		grade := strings.TrimSpace(modelbench.FormatGradeAligned(r.Grade))
 		rows = append(rows, []string{
 			fmt.Sprintf("#%d", i+1),
-			truncateBenchmarkField(r.Model, benchmarkModelColumnWidth),
+			truncateBenchmarkModel(r.Model, benchmarkModelColumnWidth),
 			fmt.Sprintf("%.0f%%", r.Composite*100),
 			fmt.Sprintf("%.0f%%", r.WeightedQuality*100),
 			grade,

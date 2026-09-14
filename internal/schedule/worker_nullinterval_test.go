@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // Cron-expression jobs persist NULL schedule_every_ms (only interval jobs set

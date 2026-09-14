@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 
 	"github.com/rs/zerolog/log"
 )
@@ -35,7 +35,9 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 	// Fallback: if no structured tool calls found but content contains
 	// tool-call markers, parse them from text (Rust: parse_tool_calls).
 	if len(resp.ToolCalls) == 0 && containsTextToolCallMarker(resp.Content) {
-		resp.ToolCalls = ParseToolCallsFromText(resp.Content)
+		var shapes []string
+		resp.ToolCalls, shapes = ParseToolCallsFromTextWithShapes(resp.Content)
+		resp.ToolCallRecoveryShapes = shapes
 		if len(resp.ToolCalls) > 0 {
 			resp.Content = StripToolCallsFromText(resp.Content)
 			// RCA instrumentation (Rule 14): the text-fallback path is a lower-trust
@@ -47,6 +49,7 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 			}
 			log.Info().
 				Strs("recovered_tools", names).
+				Strs("recovery_shapes", shapes).
 				Int("count", len(resp.ToolCalls)).
 				Str("category", "tool_call_recovery").
 				Msg("recovered inline tool call(s) from assistant text (native channel empty)")
@@ -80,6 +83,13 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
 		} `json:"usage"`
+		// llama.cpp reports prompt evaluation and generation SEPARATELY, which is the only
+		// place the real decode rate exists: it cannot be derived from total latency without
+		// folding prefill into it. Absent from providers that do not send it, which leaves
+		// DecodeTokensPerSec zero rather than estimated.
+		Timings struct {
+			PredictedPerSecond float64 `json:"predicted_per_second"`
+		} `json:"timings"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, core.WrapError(core.ErrLLM, "failed to parse OpenAI response", err)
@@ -88,13 +98,14 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		return nil, core.NewError(core.ErrLLM, "empty choices in OpenAI response")
 	}
 	return &Response{
-		ID:               raw.ID,
-		Model:            raw.Model,
-		Content:          raw.Choices[0].Message.Content,
-		ReasoningContent: raw.Choices[0].Message.ReasoningContent,
-		ToolCalls:        raw.Choices[0].Message.ToolCalls,
-		FinishReason:     normalizeFinishReason(c.provider.Format, raw.Choices[0].FinishReason),
-		Usage:            Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
+		ID:                 raw.ID,
+		Model:              raw.Model,
+		Content:            raw.Choices[0].Message.Content,
+		ReasoningContent:   raw.Choices[0].Message.ReasoningContent,
+		ToolCalls:          raw.Choices[0].Message.ToolCalls,
+		FinishReason:       normalizeFinishReason(c.provider.Format, raw.Choices[0].FinishReason),
+		Usage:              Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
+		DecodeTokensPerSec: raw.Timings.PredictedPerSecond,
 	}, nil
 }
 

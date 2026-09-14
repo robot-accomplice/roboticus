@@ -10,8 +10,8 @@ import (
 // displacement gate is live.
 func pendingActionSession(id string) *Session {
 	sess := newTestSession(id)
-	sess.AddUserMessage("What's the weather at home in Meyrin?")
-	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Meyrin forecast. Please confirm if you would like me to proceed.", nil)
+	sess.AddUserMessage("What's the weather at home in Springfield?")
+	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Springfield forecast. Please confirm if you would like me to proceed.", nil)
 	return sess
 }
 

@@ -149,15 +149,3 @@ func (r *AgentsRepository) PruneOld(ctx context.Context, olderThanDays int) (int
 	}
 	return res.RowsAffected()
 }
-
-// Insert creates a new sub-agent with the given fields.
-func (r *AgentsRepository) Insert(ctx context.Context, id, name, model, skillsJSON string, enabled bool) error {
-	e := 0
-	if enabled {
-		e = 1
-	}
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO sub_agents (id, name, model, skills_json, enabled) VALUES (?, ?, ?, ?, ?)`,
-		id, name, model, skillsJSON, e)
-	return err
-}

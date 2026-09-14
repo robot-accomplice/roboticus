@@ -9,14 +9,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/agentstate"
-	"roboticus/internal/breakerview"
-	"roboticus/internal/channelstate"
-	"roboticus/internal/configstate"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/providerview"
+	"kopos/internal/agentstate"
+	"kopos/internal/breakerview"
+	"kopos/internal/channelstate"
+	"kopos/internal/configstate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/providerview"
 )
 
 // --- Models ---

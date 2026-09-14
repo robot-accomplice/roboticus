@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestContextBuilder_TagsFinalRequestFootprintCategories(t *testing.T) {

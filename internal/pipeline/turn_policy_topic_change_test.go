@@ -24,7 +24,7 @@ func TestLooksLikeFreshExternalInfoContinuation_TopicChangeBreaksInheritance(t *
 
 	// Genuine corrections/continuations (no topic switch) must still be preserved.
 	continuations := []string{
-		"Actually, I meant Meyrin, not Mayran",
+		"Actually, I meant Springfield, not Mayran",
 		"no, I said Acme",
 		"show me the sources you used",
 	}

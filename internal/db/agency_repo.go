@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // AgencyDecisionRecord represents one durable agency policy decision.

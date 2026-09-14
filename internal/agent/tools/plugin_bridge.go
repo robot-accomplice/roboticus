@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/plugin"
+	"kopos/internal/plugin"
 )
 
 // PluginBridgeTool exposes a plugin-backed tool through the agent Tool registry.

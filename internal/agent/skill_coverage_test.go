@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/agent/skills"
+	"kopos/internal/agent/skills"
 )
 
 func TestSkillLoader_EmptyDir(t *testing.T) {

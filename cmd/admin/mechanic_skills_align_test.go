@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestDetectSkillsAlignment_MisalignedWhenConfigPointsAway(t *testing.T) {

@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // taskBoardChangedEvent is the WS change-notification published when a
@@ -250,10 +251,20 @@ func (p *Pipeline) maybeCaptureWorkOutputTask(session *Session, result string, s
 		description = withDeliveryProof(description, outcome.toolName, outcome.proof)
 	}
 	sessionID := session.ID
+	// Capture the summary material SYNCHRONOUSLY — a later turn may mutate the session before the
+	// background worker runs. agent (structural) names who performed the work; request + delivery feed
+	// the background summary that answers "what did the agent understand it was asked to do".
+	agent := strings.TrimSpace(session.AgentName)
+	request := taskRequestTitle(session)
+	delivery := ""
+	if outcome.delivered {
+		delivery = "delivered via " + outcome.toolName + ": " + truncateRunes(outcome.proof, workOutputProofMaxLen)
+	}
 
 	p.bgWorker.Submit("captureWorkOutputTask", func(bgCtx context.Context) {
+		summary := p.summarizeWorkOutputTask(bgCtx, request, result, delivery)
 		repo := db.NewTaskBoardRepository(p.store)
-		if _, err := repo.RecordWorkOutputTask(bgCtx, sessionID, title, description, status, durSec); err != nil {
+		if _, err := repo.RecordWorkOutputTask(bgCtx, sessionID, title, description, status, agent, summary, durSec); err != nil {
 			p.errBus.ReportIfErr(err, "pipeline", "capture_work_output_task", core.SevWarning)
 			return
 		}
@@ -261,4 +272,63 @@ func (p *Pipeline) maybeCaptureWorkOutputTask(session *Session, result string, s
 			p.dashboard.PublishEvent(taskBoardChangedEvent, nil)
 		}
 	})
+}
+
+// summarizeWorkOutputTask produces the board card's structured summary as a JSON object
+// {"understood","done","product","location"} via a small background LLM call, framed to capture what
+// the AGENT understood its task to be (a diagnostic window, not an external re-description). It runs on
+// the background worker (off the response path) and fails soft: any error or unparseable reply returns
+// "" so the card falls back to the raw title/description. Kept short (MaxTokens) to bound cost.
+func (p *Pipeline) summarizeWorkOutputTask(ctx context.Context, request, result, delivery string) string {
+	if p.llmSvc == nil {
+		return ""
+	}
+	prompt := "A background agent just finished a unit of work. From the material below, write a SHORT JSON object for a task-tracking card. Use exactly these keys:\n" +
+		"- \"understood\": what the agent understood it was asked to do, as a concise phrase describing the WORK (not a copy of the literal prompt)\n" +
+		"- \"done\": what it actually did, in one sentence\n" +
+		"- \"product\": the concrete end product or artifact, if any (e.g. a filled application, a filed entry, a written file); else \"\"\n" +
+		"- \"location\": where the product can be found (a URL, file path, or id); else \"\"\n" +
+		"Reply with ONLY the JSON object and nothing else.\n\n" +
+		"REQUEST:\n" + truncateRunes(request, 800) + "\n\nAGENT RESULT:\n" + truncateRunes(result, 1200)
+	if delivery != "" {
+		prompt += "\n\nDELIVERY: " + delivery
+	}
+	resp, err := p.llmSvc.Complete(ctx, &llm.Request{
+		Messages:  []llm.Message{{Role: "user", Content: prompt}},
+		MaxTokens: 300,
+	})
+	if err != nil || resp == nil {
+		return ""
+	}
+	js := extractFirstJSONObject(resp.Content)
+	if js == "" {
+		return ""
+	}
+	var probe map[string]any
+	if json.Unmarshal([]byte(js), &probe) != nil {
+		return "" // not valid JSON — fall back to title/description in the UI
+	}
+	return js
+}
+
+// extractFirstJSONObject returns the first balanced {...} object substring in s, tolerating models
+// that wrap the JSON in prose or a markdown fence. Returns "" if no balanced object is found.
+func extractFirstJSONObject(s string) string {
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
+		return ""
+	}
+	depth := 0
+	for i := start; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[start : i+1]
+			}
+		}
+	}
+	return ""
 }

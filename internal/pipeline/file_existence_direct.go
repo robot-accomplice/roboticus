@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 var directFileExistenceRE = regexp.MustCompile(`(?i)\bcheck\s+whether\s+(.+?)\s+exists\b`)
@@ -89,14 +89,5 @@ func (p *Pipeline) finishDirectFileExistence(ctx context.Context, pc *pipelineCo
 			map[string]any{"target": target, "resolved": resolved, "success": success},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/filesystem",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
 }

@@ -14,8 +14,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/httpx"
+	"kopos/internal/core"
+	"kopos/internal/httpx"
 )
 
 type preparedRequest struct {
@@ -23,16 +23,25 @@ type preparedRequest struct {
 	messageNormalization ProviderMessageNormalizationResult
 }
 
-// MaxAutoPayUSDC is the safety rail for x402 micropayments. Any single payment
-// request exceeding this amount (in USDC) is rejected without user confirmation.
-const MaxAutoPayUSDC = 1.0
-
 // Per-provider call timeout defaults used when a provider does not specify its
 // own TimeoutSecs. Local providers get a longer budget because on-host models
 // can be substantially slower to first byte than remote APIs.
+//
+// The local default is 600s, not 300s, because 300s was a MARGIN failure, not a
+// sane bound. RCA 2026-08-03 (baseline-primary soak, long_mixed_topic_continuity):
+// turns that COMPLETE take 174-240s of real inference, so a 300s cap ran on a
+// 25-70% margin, and as the scenario's context grew the completing turns crept
+// across the line and were killed mid-call at exactly 300s -- on both an 8B dense
+// and a 3.7x-faster MoE, the identical ~301s being the tell that the cap, not the
+// model, was firing. The time varies with OUTPUT length, which is unknown at call
+// start, so no context-scaled formula predicts it; the honest fix is a bound with
+// real headroom over the observed band. 600s clears the 240s completing max ~2.5x
+// while staying well under the soak's 1200s per-turn budget, so a call still making
+// progress is not killed but a genuinely stuck one is. Operators tune per provider
+// via TimeoutSecs (config_models.go timeouts / provider timeout_seconds).
 const (
 	defaultRemoteCallTimeout = 120 * time.Second
-	defaultLocalCallTimeout  = 300 * time.Second
+	defaultLocalCallTimeout  = 600 * time.Second
 )
 
 // providerSlots bounds in-flight requests per provider that declares a
@@ -89,13 +98,9 @@ type Client struct {
 	paymentHandler PaymentHandler
 }
 
-// NewClient creates a Client for the given provider. It resolves the API key
-// from the environment at construction time, returning an error if the key
-// is required but missing.
-// KeyResolver resolves API keys from the keystore by key name.
-// This is the ONLY source for API keys — no environment variable fallback.
-var KeyResolver func(keystoreKey string) string
-
+// NewClient creates a Client for the given provider, resolving the API key at construction time.
+// Keys come from the keystore only, via the installed resolver (see key_resolver.go); there is no
+// environment variable fallback.
 func NewClient(p *Provider) (*Client, error) {
 	var apiKey string
 	if !p.IsLocal {
@@ -103,11 +108,10 @@ func NewClient(p *Provider) (*Client, error) {
 		// Priority:
 		// 1. Explicit api_key_ref (keystore reference or "keystore:name")
 		// 2. Conventional keystore name: {provider}_api_key
-		if KeyResolver != nil {
-			for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-				if apiKey = KeyResolver(ref); apiKey != "" {
-					break
-				}
+		resolve := keyResolverFor(p)
+		for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
+			if apiKey = resolve(ref); apiKey != "" {
+				break
 			}
 		}
 		// Non-local providers without a key will fail at request time,
@@ -119,7 +123,9 @@ func NewClient(p *Provider) (*Client, error) {
 
 	return &Client{
 		provider: p,
-		httpClient: &http.Client{
+		// Wrapped so EVERY provider response is observed for rate-limit signals (KOP-191 (#439)),
+		// including call sites added later.
+		httpClient: withRateLimitCapture(&http.Client{
 			// Per-call deadlines are carried by the request context. A fixed
 			// http.Client timeout would silently override longer baseline
 			// model-call budgets.
@@ -129,7 +135,7 @@ func NewClient(p *Provider) (*Client, error) {
 				MaxIdleConnsPerHost: 10,
 				IdleConnTimeout:     90 * time.Second,
 			},
-		},
+		}, p.Name),
 		defaultTimeout: providerTimeout,
 		apiKey:         apiKey,
 	}, nil
@@ -140,16 +146,17 @@ func NewClient(p *Provider) (*Client, error) {
 func NewClientWithHTTP(p *Provider, httpClient httpx.HTTPDoer) (*Client, error) {
 	var apiKey string
 	// Keys from keystore only — no env var lookup.
-	if KeyResolver != nil && !p.IsLocal {
+	if !p.IsLocal {
+		resolve := keyResolverFor(p)
 		for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-			if apiKey = KeyResolver(ref); apiKey != "" {
+			if apiKey = resolve(ref); apiKey != "" {
 				break
 			}
 		}
 	}
 	return &Client{
 		provider:       p,
-		httpClient:     httpClient,
+		httpClient:     withRateLimitCapture(httpClient, p.Name),
 		defaultTimeout: defaultProviderTimeout(p),
 		apiKey:         apiKey,
 	}, nil
@@ -194,6 +201,7 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	if err := c.validateContentCapabilities(req); err != nil {
 		return nil, err
 	}
+	c.conformSamplingParameters(req)
 	var (
 		body []byte
 		err  error

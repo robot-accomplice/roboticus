@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // AbuseSignalType classifies the kind of abuse signal detected.

@@ -1,6 +1,6 @@
 // Rule-14 instrumentation coverage for the assembled-prompt capture: the exact
 // messages array sent to the LLM is persisted (bounded) per turn so a stale-line
-// "history bleed" (e.g. a stale-topic line carried in via raw history vs recall)
+// "history bleed" (e.g. a stale leaseback line carried in via raw history vs recall)
 // can be byte-proven from recorded state after the fact. Pre-capture, only an INT
 // message COUNT (request_messages) and an approx-token NUMBER were persisted —
 // neither recorded the actual bytes, so the bleed was undiagnosable.
@@ -12,12 +12,12 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine builds a
-// known multi-message assembled prompt (including a distinctive stale-topic-style
+// known multi-message assembled prompt (including a distinctive stale-topic
 // line), records the capture into the recorder, flushes via the existing
 // storeTurnDiagnostics per-turn write, reads it back, and asserts the distinctive
 // line and the ordered roles survive in recorded state.
@@ -26,7 +26,7 @@ func TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine(t *testin
 	pipe := New(PipelineDeps{Store: store})
 	dr := NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
 
-	const distinctive = "The client is relocating to Northgate under a leaseback arrangement."
+	const distinctive = "The depot is transferring to Northgate under a leaseback arrangement."
 	msgs := []llm.Message{
 		{Role: "system", Content: "You are a helpful assistant."},
 		{Role: "user", Content: "What did we decide last time?"},
@@ -61,7 +61,7 @@ func TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine(t *testin
 			t.Fatalf("message[%d] role = %q, want %q (ordering lost)", i, cap.Messages[i].Role, want)
 		}
 	}
-	if !strings.Contains(cap.Messages[2].Content, "Dubai") || !strings.Contains(cap.Messages[2].Content, "leaseback") {
+	if !strings.Contains(cap.Messages[2].Content, "Northgate") || !strings.Contains(cap.Messages[2].Content, "leaseback") {
 		t.Fatalf("distinctive stale-topic line not persisted in assembled prompt: %q", cap.Messages[2].Content)
 	}
 	if cap.Messages[2].Truncated {
@@ -79,7 +79,7 @@ func TestCaptureAssembledPrompt_PreservesContextKindForBleedRCA(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: "system", Content: "preamble", ContextKind: llm.ContextKindSystem},
 		{Role: "system", Content: "[earlier topic summary]", ContextKind: llm.ContextKindTopicSummary},
-		{Role: "user", Content: "stale stale-topic line", ContextKind: llm.ContextKindHistory},
+		{Role: "user", Content: "stale leaseback line", ContextKind: llm.ContextKindHistory},
 		{Role: "user", Content: "current request", ContextKind: llm.ContextKindCurrentUser},
 	}
 
@@ -227,5 +227,48 @@ func TestPipelineRun_PersistsRequestMessagesJSONAlongsideCountAndTokens(t *testi
 	// RCA reader can correlate the bytes against the cardinal.
 	if cap.TotalMessages != requestMessages {
 		t.Fatalf("captured TotalMessages = %d, request_messages column = %d (inconsistent)", cap.TotalMessages, requestMessages)
+	}
+}
+
+// The capture must record the tool-call PAIRING, because that is what a malformed request is made
+// of and this capture is the only record of what was assembled.
+//
+// RECORDED (release soak 2026-08-15). A provider rejected an assembled request outright:
+// "an assistant message with 'tool_calls' must be followed by tool messages responding to each
+// 'tool_call_id'. The following tool_call_ids did not have response messages: request_tools:5".
+// The capture stored role and content only, so the malformed pairing -- the entire substance of the
+// failure -- was absent from recorded state. The RCA could establish THAT the request was malformed
+// only because the provider happened to name the id in its error, and could not establish WHICH
+// assembly step broke it. The next occurrence must be diagnosable from the trail alone.
+func TestCaptureAssembledPrompt_RecordsToolCallPairing(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "assistant", Content: "working", ToolCalls: []llm.ToolCall{{ID: "request_tools:5"}}},
+		{Role: "tool", ToolCallID: "request_tools:5", Content: "loaded"},
+	}
+
+	got := captureAssembledPrompt(msgs)
+
+	for _, want := range []string{`"tool_call_ids":["request_tools:5"]`, `"tool_call_id":"request_tools:5"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("capture cannot show the pairing (missing %s): %s", want, got)
+		}
+	}
+}
+
+// An ORPHANED call is exactly the shape the provider rejects, and it must be visible as such in the
+// trail: the call id present with no answering message carrying it.
+func TestCaptureAssembledPrompt_ShowsAnOrphanedToolCall(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "assistant", Content: "working", ToolCalls: []llm.ToolCall{{ID: "write_file:20"}}},
+		{Role: "user", Content: "next question"},
+	}
+
+	got := captureAssembledPrompt(msgs)
+
+	if !strings.Contains(got, `"tool_call_ids":["write_file:20"]`) {
+		t.Fatalf("the requesting call is not recorded: %s", got)
+	}
+	if strings.Contains(got, `"tool_call_id":"write_file:20"`) {
+		t.Fatalf("no message answered this call, so no tool_call_id should appear: %s", got)
 	}
 }

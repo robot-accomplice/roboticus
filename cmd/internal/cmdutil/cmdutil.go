@@ -3,6 +3,7 @@ package cmdutil
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,10 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	buildversion "roboticus/internal/version"
+	"kopos/internal/core"
+	buildversion "kopos/internal/version"
 )
 
 // CLITheme resolves the shared human-facing CLI theme from global flags/env.
@@ -159,6 +161,12 @@ func LoadConfig() (core.Config, error) {
 		return cfg, fmt.Errorf("failed to parse config: %w", err)
 	}
 	cfg.NormalizePaths()
+	// The daemon loads config HERE, not through core's parser, so it needs the same
+	// post-parse heal. Without it `kopos serve` ran with the treasury cap aliases
+	// unresolved: `kopos config init` writes only the aliases, so an operator who
+	// accepted the generated config believed $1/$5 applied while $500/$2000 was
+	// enforced on irreversible on-chain authorizations.
+	cfg.HealAliases()
 	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
 		return cfg, err
 	}
@@ -176,7 +184,7 @@ func EnsureParentDir(path string) error {
 }
 
 // Version mirrors the canonical runtime version. Release builds should stamp
-// roboticus/internal/version.Version; this symbol remains for compatibility
+// kopos/internal/version.Version; this symbol remains for compatibility
 // with older local build scripts and tests.
 var Version = buildversion.Version
 
@@ -194,29 +202,29 @@ func EffectiveConfigPath() string {
 	if cf := viper.GetString("config"); cf != "" {
 		return cf
 	}
-	if cf := os.Getenv("ROBOTICUS_CONFIG"); cf != "" {
+	if cf := os.Getenv("KOPOS_CONFIG"); cf != "" {
 		return cf
 	}
-	base := ".roboticus"
+	base := ".kopos"
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		base = filepath.Join(home, ".roboticus")
+		base = filepath.Join(home, ".kopos")
 	}
 	// A profile (installed via `apps install`) lives at its own config under
-	// <base>/profiles/<name>/roboticus.toml. Mirrors the --profile resolution in
+	// <base>/profiles/<name>/kopos.toml. Mirrors the --profile resolution in
 	// the root initConfig so derived paths (the hot-reload watcher, service-install
 	// args) match the config the daemon actually loads.
 	if p := profileFlag(); p != "" {
-		return filepath.Join(base, "profiles", p, "roboticus.toml")
+		return filepath.Join(base, "profiles", p, "kopos.toml")
 	}
-	return filepath.Join(base, "roboticus.toml")
+	return filepath.Join(base, "kopos.toml")
 }
 
-// profileFlag returns the selected profile name from --profile or ROBOTICUS_PROFILE.
+// profileFlag returns the selected profile name from --profile or KOPOS_PROFILE.
 func profileFlag() string {
 	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
 		return p
 	}
-	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
+	return strings.TrimSpace(os.Getenv("KOPOS_PROFILE"))
 }
 
 // EffectiveConfigPathAbs returns the config path absolutized against the
@@ -224,13 +232,13 @@ func profileFlag() string {
 // MUST be used when the resolved path will outlive the current shell
 // process — the canonical example is embedding `--config <path>` into
 // a service definition (systemd, launchd, Windows SCM). The service
-// manager's working directory when it later invokes roboticus is
+// manager's working directory when it later invokes kopos is
 // /, /var, or some other system-controlled location — a relative path
 // would resolve against that, NOT the operator's install-time CWD.
 //
 // v1.0.6 P2-H: audit flagged that daemon.Install embedded the raw
 // EffectiveConfigPath() into service args, so
-// `roboticus daemon install --config configs/prod.toml` would later
+// `kopos daemon install --config configs/prod.toml` would later
 // boot the service against whatever `configs/prod.toml` resolved to
 // from the service manager's working directory — typically nothing at
 // all. Absolutizing at install time freezes the intent.
@@ -245,4 +253,38 @@ func EffectiveConfigPathAbs() (string, error) {
 		return "", fmt.Errorf("resolve config path %q to absolute: %w", raw, err)
 	}
 	return abs, nil
+}
+
+// Context returns the command's context, never nil.
+//
+// cobra populates a command's context in Execute/ExecuteContext, so it is always present in
+// production. It is NOT present when a RunE is invoked directly, which the cmd fitness tests do --
+// and a nil context is not inert: core.RunSerializedConfigWrite selects on ctx.Done(), which panics
+// on a nil receiver. So a command whose RunE reaches a ctx-selecting callee must funnel through
+// here rather than pass cmd.Context() raw.
+//
+// This is the one place cmd/* handles that, so the `if ctx == nil` guard is not restated per call
+// site (where it is easy to omit, and its absence only shows up as a panic in whichever test
+// invokes RunE directly).
+func Context(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
+}
+
+// StdinIsInteractive reports whether stdin is a live terminal rather than a pipe or file.
+//
+// Interactive commands must not assume a human is present: `kopos setup < answers.txt`, a CI
+// step, or a provisioning script all reach the same RunE. A prompt in those contexts reads EOF and
+// silently takes the default, which is how a "confirm before overwriting" guard turns into no guard
+// at all. Callers that would prompt must instead refuse and name the explicit flag.
+//
+// Dependency-free isatty, matching cmd/root.go's stderrIsTerminal.
+func StdinIsInteractive() bool {
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
 }

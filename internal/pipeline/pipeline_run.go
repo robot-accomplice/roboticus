@@ -3,7 +3,10 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/core"
+	"fmt"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
 	"strings"
 	"time"
 
@@ -12,7 +15,15 @@ import (
 
 // Run executes the full pipeline with the given config and input.
 //
-// Stage order (matching Rust pipeline):
+// STAGE ORDER. This list is the authority. Three sources used to disagree -- the README said 12,
+// a dependency matrix in stage_deps.go said 17, and the inline markers said something else again --
+// so any reference to "stage 11" resolved differently depending on which one the reader trusted.
+// The matrix is gone (KOP-129 (#363)) and the README is generated against this list (KOP-134 (#368)).
+//
+// A stage NUMBER is a stable identifier, not a position. New work inserted between two stages takes
+// a decimal rather than renumbering its successors, because these numbers are cited in comments,
+// docs and issue threads, and renumbering silently invalidates every one of them. That is why the
+// sequence has 7.5 and 11.65 in it and why it should stay that way.
 //
 //  1. Input validation (addressability, bot command, delegation wrap, size)
 //  2. Injection defense (L1 score, L2 sanitize)
@@ -21,13 +32,20 @@ import (
 //  5. User message storage (with topic tag derivation)
 //  6. Turn creation (pre-create turn record in DB)
 //  7. Decomposition gate (classify + potentially delegate)
+//     7.5 Task synthesis
 //  8. Authority resolution (threat-aware RBAC)
+//     8.5 Memory retrieval
 //  9. Delegated execution (orchestrate-subagents if delegation decided)
 //  10. Skill-first fulfillment (Creator-only, channel-only)
 //  11. Shortcut dispatch (acknowledgements, identity, /help)
+//     11.5 Cache check
+//     11.6 Tool pruning (query-time semantic ranking + budget)
+//     11.65 Hippocampus summary (database surface ambient note)
+//     11.75 Prepare inference context
 //  12. Inference (standard ReAct or streaming)
+//     12.5 Post-inference (cache store, empty guard, trace, task complete)
 //  13. Guard chain → Post-turn ingest → Response
-func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, error) {
+func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *Outcome, err error) {
 	if p.store == nil {
 		return nil, core.NewError(core.ErrConfig, "pipeline requires a database store")
 	}
@@ -38,12 +56,65 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 
 	pc := &pipelineContext{
-		cfg:   cfg,
-		input: input,
-		start: time.Now(),
-		tr:    NewTraceRecorder(),
-		dr:    NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		cfg:        cfg,
+		input:      input,
+		start:      time.Now(),
+		tr:         NewTraceRecorder(),
+		dr:         NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		procGroup:  proc.NewTurnGroup(),
+		rateLimits: llm.NewRateLimitCollector(),
 	}
+	// Bind the turn's rate-limit collector so EVERY provider response this turn makes is
+	// observed, not just the one that failed. Throttling shows in the approach: providers
+	// degrade before they reject, so a failure-only record can report ample headroom at
+	// the instant things broke while missing that headroom had been falling for minutes
+	// (KOP-191 (#439)).
+	ctx = llm.WithRateLimitCollector(ctx, pc.rateLimits)
+	// Bind it to the DIAGNOSTICS RECORDER too: the flush is the one path every turn takes,
+	// including turns that fail before any post-inference stage runs.
+	pc.dr.AttachRateLimitCollector(pc.rateLimits)
+	// Bind the turn's process-group set to the context every stage and every tool runs under. This
+	// is the writer side of finalizeTurn's reap: a tool that spawns a subprocess registers it here
+	// (proc.RunInTurn) and the turn reaps the whole tree on exit, however the turn ends.
+	ctx = proc.WithTurnGroup(ctx, pc.procGroup)
+	// Derive the turn's OWN cancelable context so a co-located surface can stop it from outside via
+	// the TurnCanceller registry (an operator stop, or the listen session's barge-in). The cancel is
+	// registered under the turn id once stage 6 mints it, and cleared in finalizeTurn. The defer is
+	// the leak guard context.WithCancel requires: every path through Run releases the context, and it
+	// runs before finalizeTurn (LIFO) whose writes use an independent persistence context.
+	ctx, cancelRun := context.WithCancel(ctx)
+	pc.cancelRun = cancelRun
+	defer cancelRun()
+	// A failing run returns a nil Outcome, which discards the session and turn at exactly the moment
+	// a caller most needs them: to ask the database what the turn actually DID before it stopped.
+	// Wrapped once here rather than at each `return nil, err`, so a stage added later is covered
+	// without anyone remembering. See TurnError.
+	defer func() {
+		if pc.session != nil {
+			err = annotateTurnError(err, pc.session.ID, pc.turnID)
+		}
+	}()
+	// Every exit path ends the turn here: success, error and cancellation alike. See
+	// turn_finalize.go for why the closing calls cannot stay on the success path.
+	//
+	// A panicking stage never reaches its `outcome, err = ...` assignment, so the named err is
+	// still nil while the stack unwinds - and net/http recovers the handler goroutine at the
+	// request boundary, so the daemon survives and the deferred finalizeTurn would otherwise take
+	// the success branch and call tasks.Complete on a crash, the most abnormal ending there is.
+	// Recover here and finalize with a synthesized error instead. A panic is the turn's own crash,
+	// not a cancellation, so the synthesized error is deliberately NOT an interruption: it must
+	// record the turn FAILED. Then re-panic with the original value so the request-boundary
+	// recovery and its logging still see it - the panic is surfaced, never swallowed. finalizeTurn
+	// runs exactly once (it guards on pc.finalized). The session-lock, dedup and watchdog releases
+	// are deferred AFTER this one, so they have already run by the time this recover fires; the
+	// re-panic skips no release a normal return would have made.
+	defer func() {
+		if r := recover(); r != nil {
+			p.finalizeTurn(ctx, pc, fmt.Errorf("pipeline: recovered panic: %v", r))
+			panic(r)
+		}
+		p.finalizeTurn(ctx, pc, err)
+	}()
 	log.Info().Str("channel", pc.cfg.ChannelLabel).Str("agent", pc.input.AgentID).Msg("pipeline started")
 	p.dashNotify("agent_working", map[string]string{
 		"agent_id": pc.input.AgentID, "workstation": "llm", "skill": "inference",
@@ -98,6 +169,12 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 		return nil, err
 	}
 	p.stageTurnCreation(ctx, pc)
+	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
+	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
+	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
+	if pc.turnID != "" && p.turnCanceller != nil && pc.cancelRun != nil {
+		pc.cancelToken, _ = p.turnCanceller.Register(pc.turnID, pc.cancelRun)
+	}
 
 	// Stage 7 + 7.5: decomposition gate + task synthesis.
 	p.stageDecomposition(ctx, pc)
@@ -135,7 +212,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.stagePrepareInference(ctx, pc)
 
 	// Stage 12: inference.
-	outcome, err := p.stageInference(ctx, pc)
+	outcome, err = p.stageInference(ctx, pc)
 	if err != nil {
 		return nil, err
 	}
@@ -171,41 +248,27 @@ func (p *Pipeline) persistDirectStageReply(ctx context.Context, pc *pipelineCont
 // caller should return (out, err) immediately. Extracted verbatim from Run
 // (~120-line function cap).
 func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*Outcome, error, bool) {
-	if out, err := p.stageSkillFirst(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageToolActionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemCountDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArtifactBlockedDestinationDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArtifactWriteDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemListingDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageMemoryIntakeDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
-		return out, err, true
-	}
-	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {
-		return out, err, true
+	// ONE gate over every short-circuit stage. These reach persistence, the scheduler and the
+	// filesystem WITHOUT traversing the policy engine that governs the model's tool calls, so
+	// the authority rule is applied here against each stage's declared effect risk. See
+	// direct_stage_authority.go for why this is a table rather than a check inside the one
+	// stage a premortem happened to find.
+	for _, stage := range directStages() {
+		if !directStageAuthorized(pc.secClaim.Authority, stage.risk) {
+			// Skip rather than refuse: a stage that does not match its trigger returns
+			// (nil, nil) and the turn falls through to the model path, which then applies
+			// the SAME rule at loop_dispatch and produces a proper, explained denial. An
+			// unauthorized sender therefore gets the governed answer, not a second refusal
+			// vocabulary invented here.
+			log.Debug().
+				Str("stage", stage.name).
+				Str("authority", pc.secClaim.Authority.String()).
+				Msg("direct stage skipped: authority below the effect risk it performs")
+			continue
+		}
+		if out, err := stage.fn(p, ctx, pc); out != nil || err != nil {
+			return out, err, true
+		}
 	}
 	return nil, nil, false
 }

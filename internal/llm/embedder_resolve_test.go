@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // A reachable local embedder must be reported as semantic and run on the
@@ -21,6 +21,7 @@ func TestBuildEmbedder_LocalReachableIsSemantic(t *testing.T) {
 	defer ts.Close()
 
 	cfg := &core.Config{
+		Memory: core.MemoryConfig{EmbeddingProvider: "ollama"}, // explicit: turnkey providers are never auto-selected
 		Providers: map[string]core.ProviderConfig{
 			"ollama": {IsLocal: true, URL: ts.URL, Format: "openai", EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text"},
 		},
@@ -71,6 +72,7 @@ func TestBuildEmbedder_CloudNotProbed(t *testing.T) {
 	ts.Close()
 
 	cfg := &core.Config{
+		Memory: core.MemoryConfig{EmbeddingProvider: "openai"}, // explicit: cloud is a turnkey option, never auto-selected
 		Providers: map[string]core.ProviderConfig{
 			"openai": {IsLocal: false, URL: deadURL, Format: "openai", EmbeddingPath: "/v1/embeddings", EmbeddingModel: "text-embedding-3-small"},
 		},

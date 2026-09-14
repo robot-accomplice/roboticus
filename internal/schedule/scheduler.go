@@ -18,22 +18,27 @@ const (
 
 // CronJob represents a scheduled job definition.
 type CronJob struct {
-	ID                string       `json:"id"`
-	Name              string       `json:"name"`
-	AgentID           string       `json:"agent_id"`
-	Kind              ScheduleKind `json:"schedule_kind"`
-	Expression        string       `json:"schedule_expr"`     // cron expr or at timestamp
-	IntervalMs        int64        `json:"schedule_every_ms"` // for interval kind
-	PayloadJSON       string       `json:"payload_json"`
-	Enabled           bool         `json:"enabled"`
-	LastRunAt         *time.Time   `json:"last_run_at,omitempty"`
-	NextRunAt         *time.Time   `json:"next_run_at,omitempty"`
-	RetryCount        int          `json:"retry_count"`
-	MaxRetries        int          `json:"max_retries"`
-	RetryDelayMs      int64        `json:"retry_delay_ms"`
-	DeliveryMode      string       `json:"delivery_mode,omitempty"`    // "none", "push", "queue"
-	DeliveryChannel   string       `json:"delivery_channel,omitempty"` // e.g. "discord", "telegram", "email"
-	DeliveryRecipient string       `json:"delivery_recipient,omitempty"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	AgentID     string       `json:"agent_id"`
+	Kind        ScheduleKind `json:"schedule_kind"`
+	Expression  string       `json:"schedule_expr"`     // cron expr or at timestamp
+	IntervalMs  int64        `json:"schedule_every_ms"` // for interval kind
+	PayloadJSON string       `json:"payload_json"`
+	Enabled     bool         `json:"enabled"`
+	LastRunAt   *time.Time   `json:"last_run_at,omitempty"`
+	NextRunAt   *time.Time   `json:"next_run_at,omitempty"`
+	// RunOccurrenceID identifies this scheduled FIRING, not the attempt and not the job. Retries of
+	// one occurrence carry the same value; the next firing gets a new one. It is what lets an
+	// executor build a delivery idempotency key that survives a retry without suppressing
+	// tomorrow's run. Minted by the worker on first dispatch, cleared when the occurrence ends.
+	RunOccurrenceID   string `json:"run_occurrence_id,omitempty"`
+	RetryCount        int    `json:"retry_count"`
+	MaxRetries        int    `json:"max_retries"`
+	RetryDelayMs      int64  `json:"retry_delay_ms"`
+	DeliveryMode      string `json:"delivery_mode,omitempty"`    // "none", "push", "queue"
+	DeliveryChannel   string `json:"delivery_channel,omitempty"` // e.g. "discord", "telegram", "email"
+	DeliveryRecipient string `json:"delivery_recipient,omitempty"`
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).
@@ -369,6 +374,11 @@ type CronRunStatus string
 const (
 	CronRunSuccess CronRunStatus = "success"
 	CronRunFailed  CronRunStatus = "failed"
+	// CronRunDeadLettered: the attempt failed AFTER committing something the outside world saw, so
+	// it was ended terminally rather than retried. Distinct from "failed" because the operator needs
+	// to know the difference between "nothing happened, we will try again" and "something happened,
+	// and we stopped so it would not happen twice".
+	CronRunDeadLettered CronRunStatus = "dead_lettered"
 )
 
 // CronRun records a single execution of a cron job.
@@ -380,14 +390,10 @@ type CronRun struct {
 	Timestamp  time.Time     `json:"timestamp"`
 }
 
-// --- Lease-based distributed locking ---
-
-// CronLease represents a lock on a cron job for a specific instance.
-type CronLease struct {
-	JobID      string    `json:"job_id"`
-	InstanceID string    `json:"instance_id"`
-	AcquiredAt time.Time `json:"acquired_at"`
-}
+// Lease acquisition itself lives elsewhere: db.TryAcquireLease writes the row and
+// worker.acquireLease drives it. A CronLease type once sat under this header and was never used by
+// either -- the header announced a design the code took a different route on. Only the error type
+// belongs here.
 
 // LeaseError indicates a lease acquisition failure.
 type LeaseError struct {

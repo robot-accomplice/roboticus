@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type recordingObserver struct {
@@ -276,7 +276,10 @@ func TestServiceComplete_ObserverCapturesProviderEnvelopesAndNormalization(t *te
 	reqJSON, _ := startEvent.details["provider_request_json"].(string)
 	// FormatOllama targets /v1/chat/completions, so the tool-result message uses
 	// the OpenAI-compatible tool_call_id shape, not the ollama-native tool_name.
-	if !strings.Contains(reqJSON, `"tool_call_id":"call_1"`) {
+	// The SHAPE is what this asserts (tool_call_id key present, never native tool_name). The id VALUE
+	// is conformed to 9-char alphanumeric at the provider boundary, so matching a fixture literal
+	// would test the fixture rather than the contract.
+	if !strings.Contains(reqJSON, `"tool_call_id":"`) {
 		t.Fatalf("provider_request_json missing OpenAI-compat tool_call_id shape: %s", reqJSON)
 	}
 	if strings.Contains(reqJSON, `"tool_name"`) {

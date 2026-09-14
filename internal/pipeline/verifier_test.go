@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TestIsVerbatimReproductionRequest guards the reproduction detector's precision:
@@ -210,11 +210,11 @@ func TestVerifyResponse_PassesConstrainedRecallOfCodenameAndOutputRules(t *testi
 			"output rules did I tell you to remember",
 		},
 		EvidenceItems: []string{
-			"session history: Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
+			"session history: Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
 		},
 	}
 
-	result := VerifyResponse("basalt-orchid; answer in lowercase; use semicolons; mention the codename", ctx)
+	result := VerifyResponse("tangerine; answer in lowercase; use semicolons; mention the codename", ctx)
 	if !result.Passed {
 		t.Fatalf("expected compact continuity recall to pass verification, got %+v", result.Issues)
 	}
@@ -251,7 +251,7 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 		"propose a remediation plan",
 	})
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if ctx.Intent != "analysis" {
 		t.Fatalf("expected session intent hint, got %q", ctx.Intent)
 	}
@@ -264,7 +264,7 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 }
 
 // TestVerifyResponse_IgnoresNonContentDirectivesInCoverage is the subgoal_coverage
-// false-negative RCA (issue #172). The decomposition emits non-content directives —
+// false-negative RCA (issue KOP-11 (#172)). The decomposition emits non-content directives —
 // brevity/format, tool-routing, method ("use tools not memory"), conditional fallback
 // ("if the source is unavailable, say the blocker") — as subgoals. verificationGoalCovered
 // is a keyword matcher that can never credit them (a correct answer satisfies them by its
@@ -279,8 +279,8 @@ func TestVerifyResponse_IgnoresNonContentDirectivesInCoverage(t *testing.T) {
 	}{
 		{
 			name:     "brevity",
-			subgoals: []string{"what is the current weather in Meyrin", "keep it brief"},
-			content:  "The current weather in Meyrin is sunny, 22°C.",
+			subgoals: []string{"what is the current weather in Springfield", "keep it brief"},
+			content:  "The current weather in Springfield is sunny, 22°C.",
 		},
 		{
 			name:     "tool_routing",
@@ -289,8 +289,8 @@ func TestVerifyResponse_IgnoresNonContentDirectivesInCoverage(t *testing.T) {
 		},
 		{
 			name:     "conditional_external_evidence",
-			subgoals: []string{"give the current weather in Zurich", "use current external evidence if available; if the source is unavailable, say the concrete blocker instead of guessing"},
-			content:  "The weather in Zurich right now is clear, 23°C.",
+			subgoals: []string{"give the current weather in Springfield", "use current external evidence if available; if the source is unavailable, say the concrete blocker instead of guessing"},
+			content:  "The weather in Springfield right now is clear, 23°C.",
 		},
 		{
 			name:     "method_not_from_memory",
@@ -372,11 +372,11 @@ func TestNormalizeSemanticSubgoals_DropsFormattingOnlyGoals(t *testing.T) {
 
 func TestBuildVerificationContext_UsesSessionHistoryAsContinuityEvidence(t *testing.T) {
 	sess := session.New("s-history", "a1", "Bot")
-	sess.AddUserMessage("Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Reply only with noted.")
+	sess.AddUserMessage("Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Reply only with noted.")
 	sess.AddAssistantMessage("noted.", nil)
 	sess.AddUserMessage("What codename and output rules did I tell you to remember? Reply on one line.")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected continuity question to promote session history to canonical evidence")
 	}
@@ -391,7 +391,7 @@ func TestBuildVerificationContext_UsesSessionHistoryForEarlierThisSessionPrompt(
 	sess.AddAssistantMessage("I can help check weather and route concerns for that ride.", nil)
 	sess.AddUserMessage("What trip were we discussing earlier in this session? Keep it to one sentence.")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected current-session recall to promote recent session history to canonical evidence")
 	}
@@ -405,7 +405,7 @@ func TestBuildVerificationContext_StripsFormattingOnlySessionSubgoals(t *testing
 	sess.AddUserMessage("Reply with only the number 1.")
 	sess.SetTaskVerificationHints("task", "simple", "execute_directly", []string{"Reply with only the number 1."})
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.Subgoals) != 0 {
 		t.Fatalf("subgoals = %+v, want none after formatting normalization", ctx.Subgoals)
 	}
@@ -413,12 +413,12 @@ func TestBuildVerificationContext_StripsFormattingOnlySessionSubgoals(t *testing
 
 func TestBuildVerificationContext_ContinuityEvidenceOverridesGenericGaps(t *testing.T) {
 	sess := session.New("s-history-gap", "a1", "Bot")
-	sess.AddUserMessage("Remember this exact project codename for later: basalt-orchid. Reply only with noted.")
+	sess.AddUserMessage("Remember this exact project codename for later: tangerine. Reply only with noted.")
 	sess.AddAssistantMessage("noted.", nil)
 	sess.AddUserMessage("What codename did I tell you to remember? Reply on one line.")
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.8] unrelated fact\n[Gaps]\n- No relevant procedures\n")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected canonical continuity evidence")
 	}

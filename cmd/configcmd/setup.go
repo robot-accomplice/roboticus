@@ -2,6 +2,7 @@ package configcmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,9 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hardware"
-	"roboticus/internal/llm"
+	cmdutil "kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/hardware"
+	"kopos/internal/llm"
 )
 
 var setupCmd = &cobra.Command{
@@ -23,8 +25,8 @@ var setupCmd = &cobra.Command{
 		scanner := bufio.NewScanner(os.Stdin)
 
 		// 1. Agent name.
-		fmt.Print("Agent name [Roboticus]: ")
-		agentName := "Roboticus"
+		fmt.Print("Agent name [Kopos]: ")
+		agentName := "Kopos"
 		if scanner.Scan() {
 			if v := strings.TrimSpace(scanner.Text()); v != "" {
 				agentName = v
@@ -73,10 +75,18 @@ var setupCmd = &cobra.Command{
 			return fmt.Errorf("failed to create config dir: %w", err)
 		}
 
-		configPath := filepath.Join(configDir, "roboticus.toml")
+		configPath := filepath.Join(configDir, "kopos.toml")
 		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(chatChoice)
 
-		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		if err := confirmConfigReplacement(scanner, configPath, setupForce, cmdutil.StdinIsInteractive()); err != nil {
+			return err
+		}
+		// The canonical writer, not os.WriteFile: this REPLACES a possibly hand-tuned config, so it
+		// needs the backup, the atomic swap, 0600, and validation -- a wizard that writes an invalid
+		// config exit-0 just bricks the next load. BackupExisting is what makes the overwrite
+		// recoverable; confirmConfigReplacement above is what makes it intentional.
+		if _, err := core.WriteConfigRawToPathWithOptions(configPath, []byte(content),
+			core.ConfigPatchOptions{BackupExisting: true}); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
 		}
 		if apiKey != "" {
@@ -96,7 +106,7 @@ var setupCmd = &cobra.Command{
 			fmt.Printf("Local chat model: %s (downloads on first start)\n", chatChoice.File)
 			fmt.Println("Once running, ask the agent to recommend a local model for your hardware and it can switch for you.")
 		}
-		fmt.Println("Run 'roboticus serve' to start.")
+		fmt.Println("Run 'kopos serve' to start.")
 		return nil
 	},
 }
@@ -295,7 +305,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		// Local-first bundled llama.cpp chat sidecar: a synthetic loopback provider
 		// (no [providers.*] block, no API key). The router routes the primary to the
 		// bundled chat host, which serves the local_chat_host GGUF configured below.
-		// Name the real bundled floor model, never the "bundled-local" placeholder (#2):
+		// Name the real bundled floor model, never the an opaque placeholder (#2):
 		// IsBundledChatRoute keys on the provider prefix so routing is identical, and a
 		// fresh install's primary reads as the actual model. syncBundledChatPrimary keeps
 		// it in sync if the operator later pins a different local model.
@@ -391,8 +401,8 @@ var setupPersonalityCmd = &cobra.Command{
 		}
 
 		// Q1: Agent name.
-		fmt.Print("  Agent name [Roboticus]: ")
-		agentName := "Roboticus"
+		fmt.Print("  Agent name [Kopos]: ")
+		agentName := "Kopos"
 		if scanner.Scan() {
 			if v := strings.TrimSpace(scanner.Text()); v != "" {
 				agentName = v
@@ -471,11 +481,57 @@ var setupPersonalityCmd = &cobra.Command{
 		printConfigField("Personality", agentName)
 		printConfigField("OS.toml", osPath)
 		printConfigField("FIRMWARE.toml", fwPath)
-		fmt.Println("\n  Run 'roboticus serve' to start with this personality.")
+		fmt.Println("\n  Run 'kopos serve' to start with this personality.")
 		return nil
 	},
 }
 
 func init() {
+	setupCmd.Flags().BoolVar(&setupForce, "force", false,
+		"replace an existing config without prompting (a backup is saved first)")
 	setupCmd.AddCommand(setupPersonalityCmd)
+}
+
+// setupForce skips the existing-config confirmation. Required for a non-interactive run.
+var setupForce bool
+
+// confirmConfigReplacement stops `setup` from silently destroying a configured install.
+//
+// setup builds a fresh minimal config and writes it wholesale, so re-running it on a configured
+// machine -- to change one API key, or by simple mistake -- replaced a hand-tuned config with a
+// handful of sections. There was no existence check, no prompt, and no backup: the config was
+// simply gone. (The atomicWriteFile test guard does not help here; it only fires under `go test`.)
+//
+// First run stays frictionless: no file, no prompt. Otherwise the operator is told exactly what
+// exists and decides. Non-interactive callers cannot be asked, so they are refused and pointed at
+// --force rather than defaulted through, since a prompt reading EOF would silently proceed.
+func confirmConfigReplacement(scanner *bufio.Scanner, path string, force, interactive bool) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // first run: nothing to lose
+	}
+	if err != nil {
+		return fmt.Errorf("check existing config %s: %w", path, err)
+	}
+	if force {
+		fmt.Printf("Replacing existing config %s (%d bytes); a backup will be saved first.\n", path, info.Size())
+		return nil
+	}
+	if !interactive {
+		return fmt.Errorf("a config already exists at %s (%d bytes) and setup would replace it.\n"+
+			"Re-run with --force to replace it (a backup is saved first), or use `kopos config set <key> <value>` to change individual settings",
+			path, info.Size())
+	}
+
+	fmt.Printf("\nA config already exists at %s (%d bytes).\n", path, info.Size())
+	fmt.Println("setup writes a fresh config, so your current settings would be REPLACED (a backup is saved first).")
+	fmt.Println("To change individual settings instead, answer N and use: kopos config set <key> <value>")
+	fmt.Print("Replace it? [y/N]: ")
+	if !scanner.Scan() {
+		return fmt.Errorf("setup cancelled: existing config %s left unchanged", path)
+	}
+	if ans := strings.TrimSpace(strings.ToLower(scanner.Text())); ans != "y" && ans != "yes" {
+		return fmt.Errorf("setup cancelled: existing config %s left unchanged", path)
+	}
+	return nil
 }

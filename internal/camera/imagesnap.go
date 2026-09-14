@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "image/jpeg"
+
+	"kopos/internal/core"
 )
 
 const (
@@ -59,7 +61,7 @@ func (p *ImageSnapProvider) Capture(ctx context.Context, req CaptureRequest) (*F
 		return nil, fmt.Errorf("imagesnap provider is nil")
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-imagesnap-*")
+	dir, err := core.NewCaptureTempDir("imagesnap")
 	if err != nil {
 		return nil, fmt.Errorf("create imagesnap temp dir: %w", err)
 	}
@@ -79,7 +81,7 @@ func (p *ImageSnapProvider) Capture(ctx context.Context, req CaptureRequest) (*F
 			return nil, fmt.Errorf("imagesnap capture timed out or was cancelled; check camera permission and device availability: %w", ctx.Err())
 		}
 		if strings.Contains(strings.ToLower(text), imageSnapPermissionText) {
-			return nil, fmt.Errorf("imagesnap camera permission denied; macOS grants Camera permission to the launching application, so grant Camera access to the terminal, IDE, or agent app that started Roboticus and verify with %q -d %q <output.jpg>", p.executablePath, firstNonEmpty(req.DeviceID, "default"))
+			return nil, fmt.Errorf("imagesnap camera permission denied; macOS grants Camera permission to the launching application, so grant Camera access to the terminal, IDE, or agent app that started Kopos and verify with %q -d %q <output.jpg>", p.executablePath, firstNonEmpty(req.DeviceID, "default"))
 		}
 		return nil, fmt.Errorf("imagesnap capture failed: %w: %s", err, text)
 	}

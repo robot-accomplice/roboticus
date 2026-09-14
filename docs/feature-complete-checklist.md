@@ -1,6 +1,6 @@
 # Feature-Complete Checklist
 
-This document defines the minimum contract for calling Roboticus feature-complete
+This document defines the minimum contract for calling Kopos feature-complete
 for the frozen `v0.11.4` migration baseline and for any release that claims the
 post-parity feature wave is ready to ship.
 
@@ -28,7 +28,7 @@ If any item below is still open, the release is not feature-complete.
 
 ## Baseline Contract
 
-1. The frozen Rust baseline remains `roboticus v0.11.4`.
+1. The frozen Rust baseline remains `kopos v0.11.4`.
 2. No required baseline capability is omitted, silently degraded, or replaced
    by placeholder behavior.
 3. Any intentional deviation is explicitly documented and excluded from parity

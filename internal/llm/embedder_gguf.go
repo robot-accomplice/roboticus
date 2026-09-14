@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // GGUFSpec pins a single GGUF model file to an immutable HuggingFace revision
@@ -69,22 +69,25 @@ const embedderDirName = "embedder"
 //
 // The local file is stored under a CONTAINED basename: spec.File can originate from
 // an untrusted HuggingFace repo tree path (the recursive=true tree carries verbatim
-// paths), so a crafted "../../roboticus.toml" or an absolute path must never escape
-// the instance embedder dir as a write destination. safeEmbedderBasename collapses
+// paths), so a crafted "../../kopos.toml" or an absolute path must never escape
+// the instance embedder dir as a write destination. SafeArtifactBasename collapses
 // any directory/traversal segments to a single flat filename that filepath.Join
 // cannot climb out of. The download URL still uses the full spec.File (see
 // DownloadURL); only the on-disk destination is flattened. ProvisionGGUF fail-closes
 // the residual empty/traversal-only case.
 func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
-	return filepath.Join(core.InstanceDir(cfg), embedderDirName, safeEmbedderBasename(spec.File))
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, SafeArtifactBasename(spec.File))
 }
 
-// safeEmbedderBasename reduces an untrusted GGUF path to a single filename that
-// cannot escape the embedder dir. Anchoring with a leading "/" before Clean means
+// SafeArtifactBasename reduces an untrusted remote artifact path (a GGUF file, a
+// whisper ggml model) to a single filename that cannot escape the directory it is
+// joined onto. Exported because every caller that builds a ProvisionGGUF destination
+// needs the same containment, and a second copy of this rule is a traversal hole
+// waiting to be reintroduced. Anchoring with a leading "/" before Clean means
 // leading ".." segments are discarded (climb above root is a no-op) rather than
 // surviving as a ".." basename, so filepath.Base then yields a contained name for
 // every input; an empty/traversal-only path collapses to "/" (rejected on write).
-func safeEmbedderBasename(file string) string {
+func SafeArtifactBasename(file string) string {
 	return filepath.Base(filepath.Clean("/" + file))
 }
 
@@ -104,12 +107,12 @@ func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *
 	// flattens spec.File to a contained basename so the write cannot escape the
 	// embedder dir, but an empty/traversal-only path collapses to "/" or "." with no
 	// real filename — refuse rather than write to the embedder dir itself.
-	base := safeEmbedderBasename(spec.File)
+	base := SafeArtifactBasename(spec.File)
 	if base == "." || base == ".." || base == "" || base == string(filepath.Separator) {
 		return fmt.Errorf("refusing to provision GGUF with unsafe filename %q", spec.File)
 	}
 
-	if existing, err := fileSHA256(destPath); err == nil {
+	if existing, err := FileSHA256(destPath); err == nil {
 		if existing == spec.SHA256 {
 			emitStatus(onStatus, "already provisioned")
 			return nil
@@ -177,9 +180,12 @@ func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.
 	return nil
 }
 
-// fileSHA256 returns the lowercase-hex SHA256 of a file, or an error if it
-// cannot be read.
-func fileSHA256(path string) (string, error) {
+// FileSHA256 returns the lowercase-hex SHA256 of a file, or an error if it
+// cannot be read. It is exported because it is the MEASURED digest of the bytes
+// on disk: the whisper sidecar attests this value rather than echoing its own
+// configured pin, which is what makes the transcriber's comparison capable of
+// failing (see internal/daemon/whisper_attest.go).
+func FileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

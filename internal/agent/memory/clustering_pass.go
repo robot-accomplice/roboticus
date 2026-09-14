@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // phaseClustering rebuilds the knowledge-graph clusters over the freshly-backfilled embeddings as

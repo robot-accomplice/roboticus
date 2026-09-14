@@ -3,9 +3,9 @@ package modelbench
 import (
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // testConfig partitions one local provider and one cloud provider so the

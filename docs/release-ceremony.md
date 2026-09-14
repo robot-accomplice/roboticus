@@ -1,11 +1,11 @@
-# Roboticus Release Ceremony
+# Kopos Release Ceremony
 
 **Runbook (step order):** [docs/testing/release-procedure.md](testing/release-procedure.md) — follow that document for the exact sequence. **This file** explains objectives, invariants, and why the control plane is shaped the way it is.
 
 ---
 
-This document defines the mature release ceremony required before Roboticus can
-replace Roboticus in production.
+This document defines the mature release ceremony required before Kopos can
+replace Kopos in production.
 
 It covers:
 
@@ -18,9 +18,16 @@ It covers:
 This ceremony is normative for post-parity releases and for the final
 Rust-to-Go cutover release.
 
+
+> **The gate list lives in [`docs/release-runbook.md`](release-runbook.md), which is GENERATED from
+> `scripts/release_gates.py`.** Every gate is individually runnable with `just gate <id>`;
+> `just gates` lists them and `just gate-phase <phase>` runs a phase in ceremony order.
+> This file deliberately does not restate the commands: they lived in four places that
+> disagreed, and the disagreement reached a release candidate as a data race.
+
 ## Release Objectives
 
-Every Roboticus release must guarantee all of the following:
+Every Kopos release must guarantee all of the following:
 
 1. The shipped binaries match the version being announced.
 2. Release assets are complete across all required platforms.
@@ -31,13 +38,13 @@ Every Roboticus release must guarantee all of the following:
 
 ## Historical Constraint
 
-Roboticus historically treated the release ceremony as a multi-repo workflow:
+Kopos historically treated the release ceremony as a multi-repo workflow:
 
 - source repo publishes release artifacts and checksums
 - `roboticus.ai` syncs registry/docs/changelog/metrics from the tagged source
 - the site deploy is the public distribution and documentation surface
 
-Roboticus must preserve that operational maturity.
+Kopos must preserve that operational maturity.
 
 ## Release Control Plane Invariant
 
@@ -77,15 +84,15 @@ an operational footnote.
 
 For the Rust-to-Go transition release, the public operator contract remains:
 
-- binary name: `roboticus`
+- binary name: `kopos`
 - canonical website: `https://roboticus.ai`
 - install entrypoints:
   - `https://roboticus.ai/install.sh`
   - `https://roboticus.ai/install.ps1`
 - operator update flows:
-  - `roboticus update all`
-  - `roboticus upgrade all`
-  - `roboticus update binary`
+  - `kopos update all`
+  - `kopos upgrade all`
+  - `kopos update binary`
 
 If any of these change, the change must be explicitly versioned, documented,
 and migration-assisted. They may not drift accidentally during the cutover.
@@ -110,6 +117,17 @@ Before tagging:
 
 The release candidate must pass:
 
+- the **slop sweep** (the global `/slop-ferret` skill, operator-invoked) against `<last-release-tag>..HEAD`, run on the
+  frozen branch before the soak. It is a blocking gate because the defects it finds
+  ship as capability: a feature nothing calls, a test that cannot go red, a comment
+  claiming a guarantee the code does not provide, a guard whose condition is
+  unreachable. Every example in that skill is a real defect this project shipped.
+  Each class carries its own severity in that skill's lexicon (`~/.claude/skills/slop-ferret/references/ai-slop-lexicon.md`),
+  which is the single authority; this file deliberately does not restate it.
+  The mechanical half (`go test . -run TestSlopAudit`) is part of the normal suite and
+  covers unfinished-work markers and assertion-free tests only — it does not stand in
+  for the read.
+
 - `go test ./...`
 - `go test ./internal/api -run Architecture -count=1`
 - `go test ./internal/llm ./internal/db ./internal/api -count=1`
@@ -123,6 +141,12 @@ The release candidate must pass:
 - release-specific `roboticus.ai` sync dry run
 - live verification that the tagged release can become GitHub `latest` with the
   expected asset set
+
+The **mechanical slop gate** (`go test . -run TestSlopAudit -count=1`) runs LAST of the
+validation gates. It checks the release's own workmanship rather than the product --
+unfinished-work markers and tests that cannot fail -- and being last means it is the
+final thing that goes green before a release is declared ready. Raising one of its
+ratchets to pass it converts a finding into a permanent exemption and is not an option.
 
 No tag may be considered releasable if any of these fail.
 
@@ -155,8 +179,8 @@ Release automation must also verify, on the live published release object:
 
 For the transition release, the artifact set must support both:
 
-- Roboticus repository provenance
-- Roboticus-compatible consumer expectations
+- Kopos repository provenance
+- Kopos-compatible consumer expectations
 
 That means the release process must explicitly validate:
 
@@ -208,9 +232,9 @@ Immediately after release:
 
 1. Run a fresh install from `roboticus.ai/install.sh`.
 2. Run a Windows install from `roboticus.ai/install.ps1`.
-3. Run `roboticus update check`.
-4. Run `roboticus update all --yes`.
-5. Run `roboticus upgrade all --yes`.
+3. Run `kopos update check`.
+4. Run `kopos update all --yes`.
+5. Run `kopos upgrade all --yes`.
 6. Verify daemon restart and health after update.
 7. Verify registry/provider/skill content remains intact.
 8. Verify the site release-sync run and production deploy both succeeded.

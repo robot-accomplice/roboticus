@@ -7,7 +7,7 @@ import (
 )
 
 func newHydrationTestLoop() *Loop {
-	return NewLoop(DefaultLoopConfig(), LoopDeps{
+	return NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     &requestCapturingCompleter{},
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -32,7 +32,7 @@ func TestStepPersisting_BareHydrationRoutesToThink(t *testing.T) {
 }
 
 // The contrast case: once a real tool has run this cycle, the loop reflects normally.
-func TestStepPersisting_RealToolRoutesToReflect(t *testing.T) {
+func TestStepPersisting_RealToolRoutesToThink(t *testing.T) {
 	loop := newHydrationTestLoop()
 	session := NewSession("s", "a", "A")
 	session.AddUserMessage("read the files")
@@ -41,8 +41,14 @@ func TestStepPersisting_RealToolRoutesToReflect(t *testing.T) {
 
 	loop.stepPersisting(context.Background(), session)
 
-	if loop.state != StateReflecting {
-		t.Fatalf("a real tool call after hydration must route to reflect, got state %v", loop.state)
+	// After a REAL tool observation the loop returns to THINK with tools live so the model can chain
+	// the next tool (shaping), not reflect (tools disabled) which killed multi-step workflows. A
+	// post-tool continuation brief is set so the model chains-or-finalizes.
+	if loop.state != StateThinking {
+		t.Fatalf("a real tool call must route to think (tools live) for chaining, got state %v", loop.state)
+	}
+	if session.ContinuationArtifact() == nil {
+		t.Fatal("post-tool think must carry a continuation brief so the model chains or finalizes")
 	}
 }
 

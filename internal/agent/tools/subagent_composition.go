@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 var subagentNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`)

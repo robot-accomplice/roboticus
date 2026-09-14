@@ -8,49 +8,38 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/mail"
-	"roboticus/internal/mailruntime"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/mail"
+	"kopos/internal/mailruntime"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
 func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
-	// Single-source the config->routing-provider mapping (shared with the CLI
-	// mechanic workspace judge). Registers the bundled local chat host as a routing
-	// candidate when enabled; disabled-by-default, so a no-op for existing installs.
-	providers, fallbacks := llm.ProvidersFromConfig(cfg)
-	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
-		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
-	} else {
-		// Even when the host is disabled, register its route as a LAST-RESORT candidate in
-		// the ROUTER so it can be activated at runtime (RestartChatSidecar on install /
-		// enable) without rebuilding the boot-time router. The sidecar isn't running, so
-		// the route is down and the breaker skips it; appended last, it's only tried when
-		// every configured route is exhausted — a never-enabled host pays no routing cost
-		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
-		// doesn't pick up a disabled host.)
-		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-		// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
-		// not the "bundled-local" placeholder, so /status and /model report the actual model (#28).
-		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
-	}
+	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
+	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
+	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used
+	// only by the benchmark runtime, while claiming to pin the boot seam (KOP-99 (#333)).
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), bundledChatBootProbeTimeout)
+	providers, fallbacks := assembleChatProviders(cfg, func() bool { return bundledChatSidecarReachable(probeCtx) })
+	cancelProbe()
 
-	// Wire keystore into LLM key resolution.
-	// NewClient handles the resolution cascade (explicit ref → conventional
-	// name → env var); this closure is just the keystore lookup layer.
+	// The resolver this service authenticates through. It is passed on the ServiceConfig below so
+	// the service carries its own (KOP-120 (#354)); InstallKeystoreResolver additionally sets it process-wide
+	// for the paths that build providers outside a service. The nil/locked guard and the lookup
+	// closure live in one place -- this was four sites each carrying its own copy, which is a race
+	// on a credential path and four chances to diverge (KOP-107 (#341)).
+	resolveKey := llm.KeystoreResolver(ks)
 	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string {
-			return ks.GetOrEmpty(keystoreKey)
-		}
+		llm.InstallKeystoreResolver(ks)
 		// Warn about fallback entries that reference a provider with no key in the
 		// keystore: they will fail auth at request time and be silently skipped, so
 		// the fallback chain is shorter than it looks (e.g. a fresh local-first
@@ -58,16 +47,28 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// unlocked keystore so a locked-keystore boot doesn't flag every cloud
 		// provider. Keystore-only resolution matches NewClient exactly — no false
 		// positives from an env-var the client wouldn't actually read.
+		// bootAdvisory, NOT log.Warn: this runs inside core.SuppressLogging (daemon_init.go registers
+		// it before this phase), so a log.Warn here is written into a disabled logger and delivered to
+		// NOBODY -- the KOP-155 (#392) defect, reproduced in the warning that is KOP-65 (#298)'s entire fix.
 		for _, name := range llm.KeylessFallbackProviders(providers, fallbacks) {
-			log.Warn().Str("provider", name).Msg("configured fallback references a provider with no API key in the keystore; it will fail auth and be skipped; add a key or remove it from models.fallbacks")
+			provider := name
+			bootAdvisory(fmt.Sprintf("configured fallback %q references a provider with no API key in the keystore; "+
+				"it will fail auth and be skipped, so the fallback chain is shorter than it looks: add a key or "+
+				"remove it from models.fallbacks", provider), func() {
+				log.Warn().Str("provider", provider).Msg("configured fallback references a provider with no API key in the keystore; it will fail auth and be skipped; add a key or remove it from models.fallbacks")
+			})
 		}
 	}
 
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: fallbacks,
-		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		KeyResolver: resolveKey,
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   fallbacks,
+		// Every service in the process spends against the SAME daily total, so each one carries
+		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
+		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		Policies:             llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,
@@ -75,6 +76,8 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
 			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
 			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
+			Mode:                  cfg.Models.Routing.Mode,
+			Primary:               cfg.Models.Primary,
 		},
 		RoleEligibility: func() map[string]llm.RoleEligibility {
 			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
@@ -106,8 +109,50 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	} else {
 		bootDetail("fallbacks", "none")
 	}
+	reportPinBanConflicts(cfg)
 	log.Info().Str("primary", cfg.Models.Primary).Int("providers", len(providers)).Msg("[startup 4/12] LLM service ready")
 	return llmSvc, nil
+}
+
+// emitBootAdvisory is the seam over bootAdvisory. The real one writes straight to
+// stderr with theme escapes, which a test cannot read back, so the advisory this
+// phase exists to produce would otherwise be unverifiable.
+var emitBootAdvisory = bootAdvisory
+
+// reportPinBanConflicts surfaces every model this config both routes to and bans.
+//
+// It reports beside the route it contradicts rather than failing the boot: both
+// the pin and the ban are deliberate operator acts carrying recorded reasons, so
+// the daemon cannot know which is stale, and refusing to start would punish the
+// operator for a contradiction only they can resolve. Routing already survives
+// this by falling through to the next eligible model, which is precisely why it
+// must be announced: a silent fallthrough means the operator keeps believing the
+// pinned model is serving their turns.
+func reportPinBanConflicts(cfg *core.Config) {
+	if cfg == nil {
+		return
+	}
+	for _, c := range cfg.PinBanConflicts() {
+		detail := fmt.Sprintf("%s is set as %s but is banned by policy (%s); routing will fall through to the next eligible model",
+			c.Model, c.Role, c.State)
+		if c.Reason != "" {
+			// The operator's own recorded reason is what makes the conflict
+			// answerable instead of a bare contradiction they must go and look up.
+			detail += " -- recorded reason: " + c.Reason
+		}
+		conflict := c
+		// bootAdvisory, NOT log.Warn: this phase runs inside core.SuppressLogging,
+		// so a direct log.Warn here writes into a disabled logger and reaches nobody
+		// (the KOP-155 (#392) defect). The advisory prints now and re-logs once logging is live.
+		emitBootAdvisory(detail, func() {
+			log.Warn().
+				Str("model", conflict.Model).
+				Str("role", conflict.Role).
+				Str("state", conflict.State).
+				Str("reason", conflict.Reason).
+				Msg("configuration conflict: a routed model is banned by policy; routing falls through to the next eligible model")
+		})
+	}
 }
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
@@ -146,9 +191,9 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.FetchAssetTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
-	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
+	// database-repair routine as `kopos mechanic --repair`, online-safe on the
 	// daemon's own connection.
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
 
 	// Local-model concierge (grounded): recommend_local_model reports detected
 	// hardware + the catalog so advice about which local model to run is grounded,
@@ -159,7 +204,8 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewConfigSetTool(store))
 
 	// Memory tools.
-	tools.Register(agenttools.NewMemoryRecallTool(store))
+	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
+	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
@@ -170,7 +216,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// same config resolution as the email channel adapter (ConfigFromCore), and
 	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks); err == nil && emailCfg.IMAPHost != "" {
+		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
 			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
 		}
 	}
@@ -192,6 +238,43 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.DropTableTool{})
 
 	registerWebTools(tools, cfg.WebTools)
+
+	// Native web actuation: expose the managed browser as six first-class tools when
+	// the operator opts in. The browser runtime itself is injected per turn via the
+	// ToolContext (constructed in phasePipeline); these tool structs are stateless.
+	// Gated so a disabled runtime does not advertise tools that can only report
+	// "unavailable".
+	if cfg.Browser.Enabled {
+		tools.Register(&agenttools.BrowserNavigateTool{})
+		tools.Register(&agenttools.BrowserReadPageTool{})
+		tools.Register(&agenttools.BrowserReadTextTool{})
+		tools.Register(&agenttools.BrowserScreenshotTool{})
+		tools.Register(&agenttools.BrowserClickTool{})
+		tools.Register(&agenttools.BrowserTypeTool{})
+		tools.Register(&agenttools.BrowserSetFileInputTool{})
+		tools.Register(&agenttools.BrowserEvaluateTool{})
+		tools.Register(&agenttools.BrowserTabsTool{})
+		tools.Register(&agenttools.BrowserSwitchTabTool{})
+		tools.Register(&agenttools.BrowserCloseTabTool{})
+	}
+
+	// Camera capture: expose camera_capture only when the operator enables the runtime
+	// camera and its provider is available. Gated so a disabled camera advertises no
+	// tool, which is what makes "take a photo on user direction only" structural -- there
+	// is no other capture path in the request loop.
+	registerCameraTool(tools, buildCameraService(cfg.Camera))
+
+	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
+	// that leak into (a) browser read/eval OUTPUT a page echoes back, and (b) TOOL-INPUT persisted to a
+	// durable sink (state.db tool_calls, approval rows, diagnostics — the D2 redaction chokepoint). This
+	// is where the operator's own identity/PII (name/DOB/address stored in the keystore) is scrubbed from
+	// form-typed tool input before it persists (ABORT AD-8 / D2-source). Registered REGARDLESS of the
+	// browser feature, because tool-input redaction is not browser-specific. Values are read from the
+	// unlocked keystore at boot; harmless when nil.
+	if ks != nil {
+		// Same helper the runtime mutation sites call, so boot and runtime cannot drift.
+		agenttools.RefreshRedactionFromKeystore(ks)
+	}
 
 	bootStep(5, bootSteps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
@@ -257,7 +340,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 
 // buildSkillsAndPrompt loads the skill inventory and personality/operator/
 // directive configs, then assembles the shared base prompt config. (Boot phase 7.)
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
@@ -271,24 +354,28 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	// Load personality files from workspace.
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load OS personality, using defaults")
+		bootAdvisory("failed to load the OS personality file, so the agent is running with DEFAULT personality: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load OS personality, using defaults") })
 		osCfg = core.DefaultOsConfig()
 	}
 	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load firmware, using defaults")
+		bootAdvisory("failed to load FIRMWARE.toml, so the agent is running with DEFAULT firmware: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load firmware, using defaults") })
 		fwCfg = core.DefaultFirmwareConfig()
 	}
 
 	// Load optional OPERATOR.toml and DIRECTIVES.toml.
 	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load operator config")
+		bootAdvisory("failed to load the operator config, so the agent does not know who its operator is: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load operator config") })
 		opCfg = core.DefaultOperatorConfig()
 	}
 	dirCfg, err := core.LoadDirectivesConfig(cfg.Agent.Workspace, "DIRECTIVES.toml")
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to load directives config")
+		bootAdvisory("failed to load DIRECTIVES.toml, so the agent is running with DEFAULT directives: "+err.Error(),
+			func() { log.Warn().Err(err).Msg("failed to load directives config") })
 		dirCfg = core.DefaultDirectivesConfig()
 	}
 
@@ -306,17 +393,19 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:   cfg.Agent.Name,
-		Firmware:    core.FormatFirmwareRules(fwCfg),
-		Personality: core.FormatOsPersonality(osCfg),
-		Operator:    core.FormatOperatorContext(opCfg),
-		Directives:  core.FormatDirectives(dirCfg),
-		Workspace:   cfg.Agent.Workspace,
-		Skills:      skillNames,
-		Model:       cfg.Models.Primary,
-		ToolNames:   tools.Names(),
-		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: boundaryKey,
+		AgentName:        cfg.Agent.Name,
+		Firmware:         core.FormatFirmwareRules(fwCfg),
+		Personality:      core.FormatOsPersonality(osCfg),
+		Operator:         core.FormatOperatorContext(opCfg),
+		Directives:       core.FormatDirectives(dirCfg),
+		Workspace:        cfg.Agent.Workspace,
+		Skills:           skillNames,
+		Model:            cfg.Models.Primary,
+		ToolNames:        tools.Names(),
+		ToolDescs:        tools.NamesWithDescriptions(),
+		BoundaryKey:      boundaryKey,
+		IdentityFields:   identityFieldCatalog(ks),
+		CredentialFields: credentialFieldCatalog(ks),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")
@@ -360,7 +449,10 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
-		log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
+		bootAdvisory("embedder on n-gram fallback: behavioral correction is at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards ("+embedTier.Detail+")",
+			func() {
+				log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback: behavioral correction at lexical-floor strength; run `kopos models provision-embedder` for semantic-strength guards")
+			})
 	}
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.
@@ -381,3 +473,8 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	}
 	return embedClient, embedTier
 }
+
+// bundledChatBootProbeTimeout bounds the boot-time check for a sidecar on the chat port. Short on
+// purpose: this runs on the daemon's startup path, and the answer for a disabled host is almost
+// always "nothing there", which a connection-refused returns immediately.
+const bundledChatBootProbeTimeout = 750 * time.Millisecond

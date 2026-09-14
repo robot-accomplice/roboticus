@@ -7,7 +7,6 @@ import (
 )
 
 // --- DB Fault Injection Tests ---
-// Mirrors Rust's crates/roboticus-tests/src/fault_injection.rs db_fault module.
 
 // TestDBFault_OpenInvalidPath verifies that invalid paths return errors, not panics.
 func TestDBFault_OpenInvalidPath(t *testing.T) {

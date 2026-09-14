@@ -51,18 +51,6 @@ var ExecutiveEntryKinds = []string{
 	EntryStoppingCriteria,
 }
 
-// IsExecutiveEntryType returns true when the given entry_type belongs to the
-// executive-state set (as opposed to the legacy working-memory types like
-// turn_summary or note).
-func IsExecutiveEntryType(entryType string) bool {
-	for _, kind := range ExecutiveEntryKinds {
-		if entryType == kind {
-			return true
-		}
-	}
-	return false
-}
-
 // ExecutiveEntry is a single row in working_memory carrying structured state.
 type ExecutiveEntry struct {
 	ID         string

@@ -264,7 +264,7 @@ func (a *A2AAdapter) domainSalt(peerPubKey *ecdh.PublicKey) []byte {
 }
 
 func deriveKey(secret, salt []byte, length int) ([]byte, error) {
-	info := []byte("roboticus-a2a-session")
+	info := []byte("kopos-a2a-session")
 	reader := hkdf.New(sha256.New, secret, salt, info)
 	key := make([]byte, length)
 	if _, err := io.ReadFull(reader, key); err != nil {
@@ -344,17 +344,6 @@ func (a *A2AAdapter) evictOldestSession() {
 		delete(a.sessions, oldestID)
 		log.Debug().Str("peer", oldestID).Msg("a2a: evicted oldest session")
 	}
-}
-
-// ValidateTimestamp checks that a timestamp is within maxDrift seconds of now.
-// Used by A2A handshake handlers to reject stale or future-dated messages.
-func ValidateTimestamp(timestamp int64, maxDriftSeconds int) bool {
-	now := time.Now().Unix()
-	diff := now - timestamp
-	if diff < 0 {
-		diff = -diff
-	}
-	return diff <= int64(maxDriftSeconds)
 }
 
 // evictStaleNonces removes nonce entries older than NonceTTL and caps map at 1000.

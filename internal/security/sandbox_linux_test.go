@@ -48,10 +48,10 @@ func outsidePolicyDir(t *testing.T) string {
 // directing env var to become that child.
 
 const (
-	envProbeMode      = "ROBOTICUS_LANDLOCK_TEST_PROBE"
-	envProbeAllowed   = "ROBOTICUS_LANDLOCK_TEST_ALLOWED"
-	envProbeWrite     = "ROBOTICUS_LANDLOCK_TEST_WRITE_PATH"
-	envProbeReadBlock = "ROBOTICUS_LANDLOCK_TEST_BLOCKED_PATH"
+	envProbeMode      = "KOPOS_LANDLOCK_TEST_PROBE"
+	envProbeAllowed   = "KOPOS_LANDLOCK_TEST_ALLOWED"
+	envProbeWrite     = "KOPOS_LANDLOCK_TEST_WRITE_PATH"
+	envProbeReadBlock = "KOPOS_LANDLOCK_TEST_BLOCKED_PATH"
 
 	// Exit codes the probe child uses to report what it observed.
 	probeExitOK         = 0  // in-policy write succeeded AND out-of-policy write blocked
@@ -200,7 +200,7 @@ func TestApplyReexecShim(t *testing.T) {
 	}
 }
 
-const envShimMode = "ROBOTICUS_LANDLOCK_TEST_SHIM"
+const envShimMode = "KOPOS_LANDLOCK_TEST_SHIM"
 
 // init lets the re-executed test binary act as the Landlock shim when Apply has
 // rewritten a command to run it. TestMain handles the probe mode; this handles

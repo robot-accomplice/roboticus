@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // --- helpers to build chi-routed requests ---

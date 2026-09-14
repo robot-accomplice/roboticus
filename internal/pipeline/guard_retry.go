@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/agent"
+	"kopos/internal/core"
 )
 
 // RetryPolicy controls guard-triggered re-inference behavior.
@@ -168,6 +170,18 @@ type GuardRetryRun struct {
 	RetrySuppressReason string
 	InitialGuardResult  ApplyResult
 	FinalGuardResult    ApplyResult
+	// TurnCeilingHit marks a run that stopped at the ReAct turn ceiling. Its Content is the work
+	// the loop finalized before stopping, NOT a complete answer, and callers must not treat the
+	// absence of an error as proof the task finished.
+	TurnCeilingHit bool
+}
+
+// buildOptionalGuardContext calls the guard-context builder when one was supplied.
+func buildOptionalGuardContext(build func() *GuardContext) *GuardContext {
+	if build == nil {
+		return nil
+	}
+	return build()
 }
 
 // retryWithGuardsDetailed is the authoritative guard-triggered retry
@@ -209,6 +223,22 @@ func retryWithGuardsDetailed(
 		content, turns, err := executor.RunLoop(ctx, session)
 		run.Turns += turns
 		if err != nil {
+			// A turn-ceiling stop is a FRAMEWORK budget exhaustion, not a failure of the work:
+			// the loop already finalized everything the run produced, and the operator either
+			// declined to extend it or was not there to ask. Returning the bare error DISCARDED
+			// that finalized answer and reported the stop as an `llm error`. Keep the content and
+			// let it flow through the normal guard/projection path; do NOT retry, since another
+			// attempt runs into the same ceiling.
+			if errors.Is(err, agent.ErrMaxTurns) && strings.TrimSpace(content) != "" {
+				run.TurnCeilingHit = true
+				run.Content = content
+				run.FinalGuardResult = applyGuardChainWithOptionalContext(guards, content, buildOptionalGuardContext(buildGuardContext))
+				run.Content = run.FinalGuardResult.Content
+				if run.FinalGuardResult.Blocked {
+					return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
+				}
+				return run, nil
+			}
 			return run, err
 		}
 
@@ -226,14 +256,14 @@ func retryWithGuardsDetailed(
 		if guardResult.Blocked {
 			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
 		}
-		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok {
+		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
 			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err
 			}
 			guardResult = next
 		}
-		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok {
+		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
 			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err

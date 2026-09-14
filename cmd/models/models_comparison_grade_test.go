@@ -3,7 +3,7 @@ package models
 import (
 	"testing"
 
-	"roboticus/internal/modelbench"
+	"kopos/internal/modelbench"
 )
 
 // comparisonQualityCells must not present an UNMEASURED model as a failing one.

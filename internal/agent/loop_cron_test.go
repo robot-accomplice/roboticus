@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 func TestValidateMutationToolContract_BlocksUngroundedCronPayload(t *testing.T) {

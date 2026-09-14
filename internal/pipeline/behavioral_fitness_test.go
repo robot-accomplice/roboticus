@@ -8,7 +8,7 @@
 // Each test sends a message through the real pipeline with mocked inference
 // and inspects the pipeline_traces table to verify behavioral invariants.
 //
-// Rust reference: crates/roboticus-pipeline/src/core/ + context/
+// Rust reference: crates/kopos-pipeline/src/core/ + context/
 
 package pipeline
 
@@ -17,8 +17,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // ── Trace Extraction Helpers ──────────────────────────────────────────────
@@ -112,7 +112,7 @@ func TestFitness_StageOrderMatchesRust(t *testing.T) {
 	spans := extractSpans(t, trace.StagesJSON)
 	names := spanNames(spans)
 
-	// Rust's canonical stage order (from crates/roboticus-pipeline/src/core/pipeline.rs):
+	// The canonical stage order:
 	//   1. validation
 	//   2. injection_defense
 	//   3. dedup_check (if enabled)

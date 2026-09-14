@@ -4,18 +4,18 @@ import (
 	"context"
 	"sync/atomic"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/api/routes"
-	"roboticus/internal/browser"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/localruntimeview"
-	"roboticus/internal/mcp"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/plugin"
-	"roboticus/internal/workspacestate"
+	"kopos/internal/agent/tools"
+	"kopos/internal/api/routes"
+	"kopos/internal/browser"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/localruntimeview"
+	"kopos/internal/mcp"
+	"kopos/internal/pipeline"
+	"kopos/internal/plugin"
+	"kopos/internal/workspacestate"
 )
 
 // AppState holds all shared state for the API server.
@@ -43,6 +43,13 @@ type AppState struct {
 	TelegramWebhook          routesTelegramWebhook
 	WhatsAppWebhook          routesWhatsAppWebhook
 	InboundMessages          routesInboundMessageClaimer
+	// ClaimFacts answers the authority facts (allowlist membership, trusted/operator ids, RBAC
+	// principal) for an inbound sender. Only the daemon can: it holds the config and the store.
+	//
+	// It exists because the webhook routes used to hardcode `SenderInAllowlist: true` -- granting
+	// allowlist authority with no allowlist check -- and never set PreResolvedPrincipal, leaving the
+	// per-role tool policy inert on that path. A nil ClaimFacts fails CLOSED (anonymous/External).
+	ClaimFacts               routes.ClaimFactsFor
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon

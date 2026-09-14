@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // sessionWithToolResult builds a minimal session carrying one assistant

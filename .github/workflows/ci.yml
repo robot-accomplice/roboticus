@@ -1,10 +1,11 @@
 # ============================================================================
-# Roboticus CI Pipeline
+# Kopos CI Pipeline
 # ============================================================================
 # Multi-stage workflow: lint -> test/fuzz/integration (parallel) -> build/security
 # Pure-Go project with modernc.org/sqlite (no CGO required).
 #
-# Triggers on push/PR to develop and master.
+# Triggers on push/PR to develop and main, and on manual dispatch against any ref.
+# There is no master branch.
 # ============================================================================
 
 name: CI
@@ -15,6 +16,22 @@ on:
     branches: [develop, main]
   pull_request:
     branches: [develop, main]
+  # A release branch gets CI only while a pull request is open against develop or
+  # main, because those two events are the only automatic ones and a swarm branch
+  # matches neither. That is not theory: swarm/roboticus-v160/work ran the full
+  # matrix on pull_request events through 2026-07-21, and swarm/roboticus-v170/work
+  # has never had a pull request opened, so it has never once been through CI. The
+  # cycle that is about to be tagged has been validated on one developer's macOS
+  # only, with Linux and Windows entirely unmeasured.
+  #
+  # Depending on someone remembering to open a pull request is not a gate. This lets
+  # the full matrix be run against any ref on demand, so a release branch can be
+  # measured before it is frozen rather than at tag time, when it is too late to
+  # learn anything.
+  #
+  # GitHub only offers workflow_dispatch for workflows present on the DEFAULT
+  # branch, so this stanza has to reach main before it can be used anywhere.
+  workflow_dispatch:
 
 # Cancel in-progress runs for the same branch/PR to save runner minutes.
 concurrency:
@@ -103,7 +120,9 @@ jobs:
           echo "Reusing develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA}."
           required_jobs=(
             "Lint"
-            "Test (ubuntu-latest)"
+            "Test (ubuntu-latest, db)"
+            "Test (ubuntu-latest, rest-1)"
+            "Test (ubuntu-latest, rest-2)"
             "Test (macos-latest)"
             "Test (windows-latest)"
             "Integration (Smoke)"
@@ -246,10 +265,44 @@ jobs:
       - name: Flaky-test guard (no new test sleeps)
         run: bash scripts/check-test-sleeps.sh
 
+      # Guards for the soak HARNESS itself: they pin the grading rules the release gate
+      # depends on. Stdlib-only and seconds to run; no instance, no network.
+      #
+      # These existed unrun for weeks -- no CI step, no justfile recipe, no shell caller --
+      # which is how a KOP-189 (#437) grading defect was reported fixed while a sibling site kept it.
+      # The tests that would have caught it were never executed. Added here as well as to
+      # `just soak-guards` so the local recipe does not become stronger than CI.
+      # A guard marked `# soak-guard-scope: operator-host` validates the machine that will RUN
+      # the soak (fixture roots under $HOME/code, macOS-style /Users paths) and is meaningless
+      # here, where the checkout is /home/runner/work/... — it fails, and takes every job that
+      # needs `lint` with it. Skips are ANNOUNCED, and the marker lives in the guard rather than
+      # in a list here, so a new host-dependent guard declares itself instead of relying on
+      # someone remembering to edit this file. `just soak-guards` runs all of them locally.
+      - name: Soak-harness grading guards
+        run: bash scripts/run-soak-guards.sh
+
+      # The CI-parity ratchet, run HERE rather than left to the Go test.
+      #
+      # release_gates_drift_test.go lives in `package main` at the repo root, which the Test
+      # matrix runs on three OSes, and it drives the registry through `uv` -- absent on a
+      # runner. It now skips rather than failing with a message naming the wrong cause, but a
+      # skipped ratchet is a ratchet that does not run, which is the defect class this repo
+      # already tracks. scripts/release_gates.py is stdlib-only, so plain python3 drives it
+      # here with no toolchain to install, on one OS instead of three.
+      - name: Release-gate CI parity
+        run: python3 scripts/release_gates.py --parity
+
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12.2
+          # Pinned, and the pin is coupled to go.mod: golangci-lint refuses to load its
+          # config when the Go version it was BUILT with is lower than the version the
+          # module targets. 2.12.2 is built with go1.26 and stopped loading the moment
+          # go.mod moved to 1.27.0. 2.13.1 is built with go1.27.0.
+          #
+          # So this line has to move whenever the toolchain does. It is not decoration
+          # and it is not independent of go.mod.
+          version: v2.13.1
 
   # --------------------------------------------------------------------------
   # Stage 2a: Unit Tests (matrix: linux + macOS + Windows)
@@ -257,17 +310,48 @@ jobs:
   # platform compile and behavior drift is caught without requiring CGO/GCC.
   # --------------------------------------------------------------------------
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
       needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # SIZED FOR A COLD CACHE, which is the case this ceiling exists for.
+    #
+    # 45 minutes was calibrated against runs where Go's test cache served most
+    # packages instantly -- the 2026-07-30 Windows job reported `(cached)` for
+    # whole packages it never executed. A toolchain bump changes the build ID and
+    # invalidates every one of those entries, so the first run afterwards executes
+    # the entire surface for real. That is not a rare event: it happens on every
+    # Go release. The 1.27.0 bump produced exactly that run, and Linux was killed
+    # at 45m18s roughly halfway through, having spent 412s on internal/daemon
+    # alone under `-race` plus atomic coverage (2-10x per package). It had never
+    # been measured cold, so the ceiling had never been tested against the work.
+    #
+    # This is a CEILING, not a target: a job that finishes in 24 minutes still
+    # costs 24. The old value cost a full 45 minutes and taught nothing, because a
+    # timed-out matrix leg reports no result at all.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+          - os: windows-latest
+          # Ubuntu carries BOTH the race detector and atomic coverage, the most instrumented
+          # leg, and internal/db alone consumed 1707-1800s of the 30m per-package budget there
+          # (87 migrations replayed per fresh store, ~280 fresh stores) until 2026-08-25, when
+          # ordinary runner variance pushed it past the ceiling with no deadlock in the dump.
+          # Package-level sharding cannot split INSIDE one package, so db gets a runner to
+          # itself and the remaining packages split round-robin across two more. The shard
+          # names are load-bearing: promotion-control, ci-genuine-run.sh and the workflow
+          # contract tests pin the exact job names.
+          - os: ubuntu-latest
+            shard: db
+          - os: ubuntu-latest
+            shard: rest-1
+          - os: ubuntu-latest
+            shard: rest-2
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -277,8 +361,8 @@ jobs:
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
-      - name: Run unit tests with race detector and coverage
-        if: matrix.os == 'ubuntu-latest'
+      - name: Run unit tests with race detector and coverage (db shard)
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 'db'
         # -timeout bumped from 300s -> 20m in v1.0.6: race detector adds
         # 2-10x overhead per package, and the test surface grew (agentic
         # retrieval, memory consolidation, executive state, knowledge graph).
@@ -287,11 +371,31 @@ jobs:
         # atomic coverage adds enough overhead to exceed 20m without indicating
         # a deadlock. Keep this budget high enough to surface real assertions,
         # while macOS race-only remains at 20m.
-        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
+        # 2026-08-25: db moved to a dedicated shard after 1800s blew the 30m
+        # ceiling at 95% occupancy the run before. 45m is headroom for the
+        # cold-cache case, not a new budget to grow into.
+        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 45m ./internal/db/...
+
+      - name: Run unit tests with race detector and coverage (rest shard)
+        if: matrix.os == 'ubuntu-latest' && matrix.shard != 'db'
+        # Deterministic round-robin split of every package EXCEPT internal/db
+        # (the dedicated shard above). Sorting first keeps the assignment stable
+        # run-to-run, so a failure always lands in the same shard.
+        run: |
+          set -euo pipefail
+          packages="$(go list ./... | grep -v '^kopos/internal/db' | sort | awk -v s='${{ matrix.shard }}' '{ i++; if ((i % 2 == 1) == (s == "rest-1")) print }')"
+          echo "shard ${{ matrix.shard }}: $(printf '%s\n' "${packages}" | wc -l) packages"
+          # shellcheck disable=SC2086
+          go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ${packages}
 
       - name: Run unit tests with race detector
         if: matrix.os == 'macos-latest'
-        run: go test -race -timeout 20m ./...
+        # -timeout 30m to match the Linux race job. The internal/db suite creates many full temp
+        # SQLite stores; under -race on the macOS arm64 runner the package legitimately exceeds 20m
+        # WITHOUT a deadlock (observed 2026-07-20: internal/db hit the 20m0s per-package ceiling with
+        # goroutines still runnable and database/sql OpenDB churning, while ubuntu passed the same
+        # commit at its 30m budget). The old 20m was a false-red on that runner, not a real hang.
+        run: go test -race -timeout 30m ./...
 
       - name: Run unit tests
         if: matrix.os == 'windows-latest'
@@ -301,7 +405,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-report
+          name: coverage-report-${{ matrix.shard }}
           path: coverage.out
           retention-days: 14
 
@@ -437,7 +541,11 @@ jobs:
   # --------------------------------------------------------------------------
   build:
     name: Build
-    needs: [tree-reuse-gate, test, test-integration, fuzz, soak-fuzz, architecture]
+    # Build COMPILES; it asserts nothing about test outcomes, so waiting for the test matrix
+    # only delayed it by the length of the longest leg. It remains a required gate through
+    # promotion-control's required_jobs, which lists it by name -- moving it earlier changes
+    # when it runs, not whether it must pass.
+    needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
       needs.tree-reuse-gate.outputs.reuse != 'true'
@@ -461,8 +569,8 @@ jobs:
           GOARCH: amd64
         run: |
           go build -trimpath \
-            -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
-            -o roboticus .
+            -ldflags="-s -w -X kopos/internal/version.Version=ci-${COMMIT_SHA:0:8} -X kopos/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X kopos/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
+            -o kopos .
 
       - name: Cross-compile supported platforms
         env:
@@ -477,21 +585,21 @@ jobs:
             if [ "${goos}" = "windows" ]; then
               suffix=".exe"
             fi
-            output="build/ci/roboticus-${goos}-${goarch}${suffix}"
+            output="build/ci/kopos-${goos}-${goarch}${suffix}"
             echo "building ${target} -> ${output}"
             GOOS="${goos}" GOARCH="${goarch}" go build -trimpath \
-              -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
+              -ldflags="-s -w -X kopos/internal/version.Version=ci-${COMMIT_SHA:0:8} -X kopos/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X kopos/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
               -o "${output}" .
           done
 
       - name: Verify binary runs
-        run: ./roboticus version
+        run: ./kopos version
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
         with:
-          name: roboticus-linux-amd64
-          path: roboticus
+          name: kopos-linux-amd64
+          path: kopos
           retention-days: 30
 
   # --------------------------------------------------------------------------
@@ -514,7 +622,17 @@ jobs:
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
+      # go install compiles govulncheck from source on every run (~30s of a ~40s job). The
+      # binary depends only on the pinned version and the runner OS, so cache it.
+      - name: Cache govulncheck binary
+        id: govulncheck-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/govulncheck
+          key: govulncheck-${{ runner.os }}-${{ env.GOVULNCHECK_VERSION }}
+
       - name: Install govulncheck
+        if: steps.govulncheck-cache.outputs.cache-hit != 'true'
         run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
 
       - name: Run govulncheck

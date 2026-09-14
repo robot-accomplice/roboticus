@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestPresentRunnerError_UnconfiguredModelIsCleanNotBarf pins the operator-

@@ -2,22 +2,22 @@ package servecmd
 
 import (
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/daemon"
+	"kopos/internal/daemon"
 )
 
 var serveCmd = &cobra.Command{
 	Use:     "serve",
 	Aliases: []string{"start", "run"},
-	Short:   "Start the roboticus agent runtime",
-	Long: `Start the roboticus daemon in the foreground.
+	Short:   "Start the kopos agent runtime",
+	Long: `Start the kopos daemon in the foreground.
 
 On Linux this integrates with systemd, on macOS with launchd,
 and on Windows with the Service Control Manager.
-Use "roboticus service install" to register as a system service.`,
+Use "kopos service install" to register as a system service.`,
 	RunE: runServe,
 }
 

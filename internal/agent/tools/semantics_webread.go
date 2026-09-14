@@ -11,15 +11,6 @@ import (
 // refs (e.g. `[ref=e2]`). Such output is a machine accessibility tree, not prose.
 var browserAccessibilityRefRE = regexp.MustCompile(`(?i)\[ref=e\d+\]`)
 
-// ContainsBrowserAccessibilityRef reports whether s contains a Playwright
-// accessibility-snapshot element ref. It is the single source of truth for that
-// pattern: the synthesis-suitability predicate matches the raw string, while the
-// pipeline's prose-leak guard matches it after stripping fenced code blocks — the
-// fence behavior lives in the caller, the pattern lives here (DRY).
-func ContainsBrowserAccessibilityRef(s string) bool {
-	return browserAccessibilityRefRE.MatchString(s)
-}
-
 // ToolOutputLacksReadableContent reports whether a tool result is non-prose
 // machine noise unsuitable for synthesis into a user-facing answer: HTTP/browser
 // transport status, Playwright code/snapshot echoes, accessibility-tree refs, or
@@ -38,6 +29,14 @@ func ToolOutputLacksReadableContent(output string) bool {
 		return true
 	}
 	if browserAccessibilityRefRE.MatchString(trimmed) {
+		return true
+	}
+	// A Wikipedia-REST "no-extract" payload means the fetched page returned no prose
+	// body — content-less regardless of the JSON envelope's length. Rejecting it here
+	// (the kept finalization backstop) replaces the culled checkRawFetchArtifactEcho
+	// guard's unique catch of a >200-char no-extract echo shipped as the answer.
+	if strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`) {
 		return true
 	}
 	// `From <url>: <thin>` echo — a tool-step narration with no synthesized
@@ -163,4 +162,33 @@ func webReadTransportStatusLine(lower string) bool {
 		strings.Contains(lower, " ok") ||
 		strings.Contains(lower, " moved") ||
 		strings.Contains(lower, " found")
+}
+
+// discoveryScaffoldingTools are the framework's own tool-DISCOVERY tools. Their output describes
+// what the agent could do, never what it found, so it is never an answer to a user's question.
+var discoveryScaffoldingTools = map[string]bool{
+	"get_tool_list": true,
+	"request_tools": true,
+}
+
+// ToolIsDiscoveryScaffolding reports whether a tool's output is framework scaffolding rather than
+// evidence about the user's request.
+//
+// THE DEFECT THIS CLOSES, from a real turn. Asked to review a week of email, the agent called
+// get_tool_list three times across four react turns, never called read_inbox despite it appearing
+// in the second and third listings, and the answer-synthesis fallback then handed the user the tool
+// catalogue itself:
+//
+//	Available tools (73). Load the ones you need with request_tools:
+//	- echo: Echo the input message back as output. Useful for testing.
+//	...
+//
+// The existing filter asks whether output is READABLE, and a tool catalogue is perfectly readable
+// prose, so it passed. The question that filter cannot answer is whether the output is an ANSWER.
+// That is a property of which tool produced it, not of how the text looks, so this matches on the
+// tool's IDENTITY rather than its content: a name check cannot be defeated by a catalogue that
+// happens to read well, and does not accidentally suppress a genuine result that happens to
+// mention tools.
+func ToolIsDiscoveryScaffolding(toolName string) bool {
+	return discoveryScaffoldingTools[strings.ToLower(strings.TrimSpace(toolName))]
 }

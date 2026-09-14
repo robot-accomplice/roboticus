@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelsampler"
-	"roboticus/internal/modelstate"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelsampler"
+	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func stubResourceSamplerForTest(t *testing.T) {
@@ -24,7 +24,7 @@ func stubResourceSamplerForTest(t *testing.T) {
 			CPUPercent:           55.5,
 			MemoryAvailableBytes: 9_000_000_000,
 			OllamaRSSBytes:       3_000_000_000,
-			RoboticusRSSBytes:    200_000_000,
+			KoposRSSBytes:        200_000_000,
 		}
 	})
 	t.Cleanup(restore)

@@ -1,6 +1,5 @@
 // Efficiency tracking — per-model cost/quality analysis and user profile building.
 //
-// Ported from Rust: crates/roboticus-db/src/efficiency.rs
 
 package db
 

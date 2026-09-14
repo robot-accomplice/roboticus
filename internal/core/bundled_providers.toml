@@ -116,6 +116,44 @@ api_key_env = "MOONSHOT_API_KEY"
 cost_per_input_token = 0.000001
 cost_per_output_token = 0.000002
 
+# Models on THIS provider that accept exactly one temperature. Measured 2026-07-31
+# against https://api.moonshot.ai/v1: each of these returns HTTP 400 "invalid
+# temperature: only 1 is allowed for this model" for temperature 0 and HTTP 200 for
+# temperature 1, while moonshot-v1-8k, moonshot-v1-32k and moonshot-v1-auto on the
+# same provider and key accept temperature 0. The constraint is therefore per-model,
+# not provider-wide.
+#
+# Exact ids only. A glob such as "kimi-*" would assert compatibility with models
+# nobody has tested, and we control neither what Moonshot ships next nor how it
+# behaves. An undeclared model keeps the caller's temperature and fails loudly at
+# the provider, which is the honest outcome; add it here once measured.
+[providers.moonshot.behavior.fixed_temperature_models]
+"kimi-k3" = 1.0
+"kimi-k2.7-code" = 1.0
+"kimi-k2.6" = 1.0
+"kimi-k2.5" = 1.0
+
+# Kimi coding SUBSCRIPTION (Kimi Code / "Kimi for Coding"), distinct from the
+# pay-per-token moonshot API above: the subscription is billed as a flat monthly
+# membership and is served over an Anthropic-compatible endpoint (POST
+# <url>/v1/messages, x-api-key auth, anthropic-version header), not the OpenAI
+# /v1/chat/completions path. Models: k3, kimi-for-coding, kimi-for-coding-highspeed.
+# Per-token cost is 0 here because the subscription does not meter tokens; routing
+# treats it as free rather than burning the pay-per-token API budget.
+[providers.kimi]
+url = "https://api.kimi.com/coding"
+tier = "T2"
+format = "anthropic"
+chat_path = "/v1/messages"
+auth_header = "x-api-key"
+cost_per_input_token = 0.0
+cost_per_output_token = 0.0
+# Kimi bills a FLAT SUBSCRIPTION by plan tier, not per token, so the zero rates above are
+# correct rather than missing: there is no per-token price to record. Spend is bounded by the
+# plan itself. Without this declaration the provider is indistinguishable from one nobody
+# priced, and the daily inference ceiling would silently treat real spend as 0.00.
+unmetered_reason = "flat subscription billed by plan tier, not per token; spend is capped by the plan"
+
 [providers.deepseek]
 url = "https://api.deepseek.com"
 tier = "T3"

@@ -57,7 +57,7 @@ func ValidModelPolicyReasonCodes() []string {
 
 // Model-policy source values (C3 single source). These are the sources the
 // runtime actually WRITES onto a policy/decision: configured_policy (from
-// roboticus.toml policy map), persisted_policy (from the DB policy repo via
+// kopos.toml policy map), persisted_policy (from the DB policy repo via
 // MergeModelPolicies), and default (synthesized for a model with no policy in
 // EffectiveModelPolicy). This set is the single source for the UI/API schema
 // (configstate knownEnums models.policy source). It replaces the old configstate
@@ -106,6 +106,8 @@ type ModelPolicy struct {
 	HumanReason       string   `json:"human_reason,omitempty"`
 	EvidenceRefs      []string `json:"evidence_refs,omitempty"`
 	Source            string   `json:"source,omitempty"`
+	// Tier is the operator-declared routing tier, empty when undeclared. See core.ModelPolicyConfig.
+	Tier string `json:"tier,omitempty"`
 }
 
 type ModelPolicyDecision struct {

@@ -52,6 +52,10 @@ type OutboundMessage struct {
 	To       string
 	Body     string
 	Metadata map[string]any
+	// IdempotencyKey identifies this logical message. When set AND a send ledger is wired, Send
+	// claims it before dialing SMTP, so a resend of the same message is skipped rather than
+	// delivered a second time. Empty means no dedup: the message is sent unconditionally.
+	IdempotencyKey string
 }
 
 type PollOptions struct {

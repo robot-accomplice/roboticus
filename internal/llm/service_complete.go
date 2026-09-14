@@ -4,8 +4,9 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -31,7 +32,9 @@ func (s *Service) Complete(ctx context.Context, req *Request) (*Response, error)
 // SetPaymentHandler installs an x402 payment handler on every provider client,
 // enabling autonomous 402 micropayment retry across the whole service. Passing
 // nil disables it. The handler is expected to be treasury-gated (see
-// wallet.NewX402HandlerGated) — the Service does not itself enforce spend limits.
+// wallet.NewX402HandlerGated); that gating governs x402 micropayments specifically.
+// The Service separately enforces the DAILY INFERENCE BUDGET over provider spend: see
+// checkInferenceBudget, called on every completion.
 func (s *Service) SetPaymentHandler(h PaymentHandler) {
 	for _, c := range s.providers {
 		c.SetPaymentHandler(h)
@@ -138,6 +141,35 @@ func (s *Service) appendFallbackChain(req *Request, chain []providerModel, prima
 	return chain
 }
 
+// preferConfiguredPrimaryOverFloor honors an operator-configured, viable primary
+// when the metascore router would otherwise drop it to the bundled floor. The floor
+// is a last-resort safety net (used when no real model is reachable), not a metascore
+// competitor: an operator's explicit primary must not lose routing to it merely for
+// lacking efficacy evidence (unrated models default to a mid quality prior, which the
+// rated floor beats). This is the narrow "primary configured but never runs" fix — it
+// only fires when the router picked the floor AND a viable, non-floor primary exists;
+// it never overrides a real (non-floor) router choice, and never overrides when the
+// operator's primary is itself the local/bundled route (local-first stays intact).
+func preferConfiguredPrimaryOverFloor(routerPick, primary string, providerConfigured func(string) bool) string {
+	if primary == "" || routerPick == primary {
+		return routerPick
+	}
+	if !IsBundledChatRoute(routerPick) || IsBundledChatRoute(primary) {
+		return routerPick
+	}
+	if prov, model := splitModelSpec(primary); model != "" && providerConfigured(prov) {
+		return primary
+	}
+	return routerPick
+}
+
+// targetFromModelSpec parses a "provider/model" spec back into a RouteTarget for
+// routing-decision annotation.
+func targetFromModelSpec(spec string) RouteTarget {
+	prov, model := splitModelSpec(spec)
+	return RouteTarget{Provider: prov, Model: model}
+}
+
 // resolveRequestModel resolves req.Model in place before chain construction:
 // it honors the no-escalate context flag, applies a context-level model
 // override, runs session-aware escalation, falls back to router selection, and
@@ -166,15 +198,30 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 
 	// Route: select model if not explicitly set.
 	if req.Model == "" {
-		target := s.router.Select(req)
-		annotateRoutingDecision(ctx, s, req, target)
-		req.Model = ModelSpecForTarget(target)
+		picked := s.routeModelFor(req)
+		annotateRoutingDecision(ctx, s, req, targetFromModelSpec(picked))
+		req.Model = picked
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
 	}
 	// Fall back to configured primary if routing didn't produce a model.
 	if req.Model == "" && s.primary != "" {
 		req.Model = s.primary
 	}
+}
+
+// routeModelFor is the model-selection decision with no side effects: no routing annotation, no
+// selection record. resolveRequestModel adds those; PlannedModel deliberately does not, because
+// asking "what would this route to" must not look like a turn that routed.
+//
+// It exists so the two callers cannot drift. A second copy of this rule elsewhere would be the
+// same defect PlannedModel was added to fix: a consumer answering a routing question from
+// something other than the router.
+func (s *Service) routeModelFor(req *Request) string {
+	return preferConfiguredPrimaryOverFloor(
+		ModelSpecForTarget(s.router.Select(req)),
+		s.primary,
+		func(p string) bool { _, ok := s.providers[p]; return ok },
+	)
 }
 
 // filterAvoidedRoutes drops "provider/model" routes the caller excluded via req.AvoidRoutes
@@ -204,6 +251,12 @@ func filterAvoidedRoutes(req *Request, chain []providerModel) []providerModel {
 func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Response, error) {
 	s.resolveRequestModel(ctx, req)
 
+	// The spend ceiling is checked BEFORE the chain is attempted, so an exhausted budget cannot
+	// be spent by the first provider and only noticed on the second.
+	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
+		return nil, err
+	}
+
 	chain, err := s.buildProviderChain(req)
 	if err != nil {
 		return nil, err
@@ -230,6 +283,13 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	for i, pm := range chain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
+			continue
+		}
+
+		// Per candidate, not once per turn: measurability is a property of the provider, and a
+		// chain can fall from a priced one to an unpriced one. See refuseUnmeasurableSpend.
+		if err := s.refuseUnmeasurableSpend(ctx, client.provider, pm); err != nil {
+			lastErr = err
 			continue
 		}
 
@@ -322,6 +382,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
+		// RCA instrumentation (Rule 14): record a raw parser-rejected tool-call
+		// emission BEFORE the agent-layer LittleLamb backstop, so the malformed-
+		// emission rate is reconstructable and measurable from recorded state.
+		recordMalformedToolEmission(obs, resp, pm)
 		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
 		return resp, nil
 	}
@@ -336,6 +400,17 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			log.Debug().Err(lastErr).Msg("measured LLM provider failed")
 			return nil, lastErr
 		}
+		// A CANCELLED caller is not a failed provider. Shutdown, Ctrl-C and a finished
+		// benchmark run all cancel in-flight requests, and reporting that as "all LLM
+		// providers failed" is wrong twice over: no provider failed, and the line lands at
+		// ERROR on the operator's console at exactly the moment a run is printing its
+		// results. It also recorded a TERMINAL INFERENCE FAILURE, which puts shutdown noise
+		// into the recorded state that later analysis counts as real failures. Diagnosing
+		// from recorded state only works while the record means what it says.
+		if callerCancelled(lastErr) {
+			log.Debug().Err(lastErr).Msg("inference abandoned: caller cancelled")
+			return nil, lastErr
+		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
 		recordTerminalInferenceFailureCaller(ctx, lastErr)
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
@@ -343,71 +418,6 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	return nil, core.NewError(core.ErrLLM, "no providers available")
 }
 
-func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerModel) []providerModel {
-	if s == nil || s.router == nil || len(chain) <= 1 || req == nil || req.NoEscalate {
-		return chain
-	}
-	if normalizeAgentRole(req.AgentRole) != "orchestrator" {
-		return chain
-	}
-	switch requestTurnWeightOrStandard(req) {
-	case "light", "standard":
-	default:
-		return chain
-	}
-
-	targets := s.router.Targets()
-	assessments := assessTargetsForRequest(targets, req, s.toolAllowlist, s.toolBlocklist)
-	requestEligibility := make(map[string]bool, len(assessments)*3)
-	for _, assessment := range assessments {
-		keys := []string{
-			assessment.Target.Provider + "/" + assessment.Target.Model,
-			ModelSpecForTarget(assessment.Target),
-			assessment.Target.Model,
-			assessment.Model,
-		}
-		for _, key := range keys {
-			if key = canonicalModelKey(key); key != "" {
-				requestEligibility[key] = assessment.RequestEligible
-			}
-		}
-	}
-
-	allLatencyNonviable := true
-	for _, pm := range chain {
-		if !providerModelHasReasonCode(pm, targets, ReasonCodeLatencyNonviable) {
-			allLatencyNonviable = false
-			break
-		}
-	}
-	if allLatencyNonviable {
-		return chain
-	}
-
-	filtered := make([]providerModel, 0, len(chain))
-	for i, pm := range chain {
-		if i > 0 {
-			key := canonicalModelKey(pm.provider + "/" + pm.model)
-			if eligible, ok := requestEligibility[key]; ok && !eligible {
-				continue
-			}
-			if providerModelHasReasonCode(pm, targets, ReasonCodeLatencyNonviable) {
-				continue
-			}
-		}
-		filtered = append(filtered, pm)
-	}
-	if len(filtered) == 0 {
-		return chain
-	}
-	return filtered
-}
-
-func providerModelHasReasonCode(pm providerModel, targets []RouteTarget, code string) bool {
-	for _, target := range targets {
-		if target.Provider == pm.provider && target.Model == pm.model {
-			return modelHasReasonCode(ModelProfile{ReasonCodes: target.ReasonCodes}, code)
-		}
-	}
-	return false
+func callerCancelled(err error) bool {
+	return errors.Is(err, context.Canceled)
 }

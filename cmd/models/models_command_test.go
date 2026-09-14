@@ -5,10 +5,10 @@ package models
 import (
 	"bytes"
 	"context"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"path/filepath"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
 	"strings"
 	"testing"
 
@@ -194,7 +194,7 @@ func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
 		"camera",
 		"video",
 		"end_to_end_media_turn",
-		"roboticus media benchmark fixture transcript",
+		"kopos media benchmark fixture transcript",
 		"fixture/vision",
 	} {
 		if !strings.Contains(got, want) {

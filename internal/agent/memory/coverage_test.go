@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent/memory"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestManager_IngestTurn(t *testing.T) {

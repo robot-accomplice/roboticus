@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate proves the runner's
@@ -74,8 +74,10 @@ func TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate(t *testing.T) {
 func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "roboticus.toml")
-	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	path := filepath.Join(home, "kopos.toml")
+	// sandbox + rate limiting already enabled so the only safe repairs are the
+	// blank-entry normalize + fail-open-sandbox tighten this test targets.
+	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -85,6 +87,7 @@ func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
 	cfg.Security.Filesystem.ToolAllowedPaths = []string{"/"}
 	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
 
 	rep, err := RunMechanic(ctx, Deps{Config: cfg, ConfigPath: path}, Options{
 		Domains:   []string{DomainSecurity},
@@ -131,7 +134,7 @@ func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 func TestShell_Security_HeartbeatApplyFalseNeverMutates(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "roboticus.toml")
+	path := filepath.Join(home, "kopos.toml")
 	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)

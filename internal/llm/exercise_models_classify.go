@@ -6,8 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/modelstate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/modelstate"
 	"strings"
 	"time"
 )
@@ -52,6 +53,29 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+
+	// Framework-driving and precise provider failures FIRST — most specific, and
+	// each must beat a broader branch that would otherwise mislabel it (grader
+	// defect #6): a provider that RESPONDED is never transport_error, a 404
+	// wrong-model-id is not auth (its message says "permission denied"), and
+	// loop exhaustion is not a timeout (it burns the whole budget, tripping the
+	// latency heuristic below).
+	if strings.Contains(msg, "resource_not_found") ||
+		strings.Contains(msg, "model_not_found") ||
+		strings.Contains(msg, "not found the model") ||
+		strings.Contains(msg, "does not exist") && strings.Contains(msg, "model") {
+		return ExerciseOutcomeModelNotFound
+	}
+	if strings.Contains(msg, "ignored tool_choice") {
+		return ExerciseOutcomeForcedToolChoiceUnsupported
+	}
+	if strings.Contains(msg, "empty choices") {
+		return ExerciseOutcomeParseEmptyChoices
+	}
+	if strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns") {
+		return ExerciseOutcomeMaxTurnsExceeded
+	}
+
 	if errors.Is(err, core.ErrUnauthorized) ||
 		strings.Contains(msg, "unauthorized") ||
 		strings.Contains(msg, "authentication fails") ||
@@ -125,7 +149,7 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 }
 
 // ProviderContractErrorSignature reports provider-boundary request-shape
-// failures. These are Roboticus/provider-profile contract defects, not
+// failures. These are Kopos/provider-profile contract defects, not
 // availability or model-quality evidence.
 func ProviderContractErrorSignature(errorText string) bool {
 	msg := strings.ToLower(strings.TrimSpace(errorText))
@@ -159,25 +183,31 @@ func ProviderContractErrorSignature(errorText string) bool {
 		strings.Contains(msg, "allof")
 }
 
-func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
-	switch class {
-	case ExerciseOutcomeTransportError,
-		ExerciseOutcomeProviderTimeout,
-		ExerciseOutcomeProviderUnreachable,
-		ExerciseOutcomeModelUnavailable,
-		ExerciseOutcomeInvalidRequest,
-		ExerciseOutcomeAuthenticationFailure,
-		ExerciseOutcomeCreditExhausted,
-		ExerciseOutcomeCircuitOpen,
-		ExerciseOutcomeProviderServerError,
-		ExerciseOutcomeProviderSelection,
-		ExerciseOutcomeRunnerFailure,
-		ExerciseOutcomeValidityAmbiguous,
-		ExerciseOutcomeResponseRejected:
-		return false
-	default:
-		return true
+// ExerciseOutcomeCountsAsEfficacyEvidence is the SINGLE source of truth for whether
+// an exercise outcome class is model-quality evidence (vs an infra/framework failure
+// excluded from efficacy). Exported so the rescore path (internal/modelbench) delegates
+// to it instead of maintaining a second, drift-prone copy — the divergence between the
+// two lists is what let framework-driving failures be counted on one path (#13).
+func ExerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	return exerciseOutcomeCountsAsEfficacyEvidence(class)
+}
+
+// infraFailureClassSet is db.ExerciseInfraFailureClasses as a lookup set. DERIVED, never a
+// second list: this predicate and the SQL scorecard exclusion must agree exactly, and when they
+// were maintained separately they drifted by four classes -- excluded in memory while the SQL
+// scorecard averaged them in as quality 0, which silently deprioritised good models in the
+// router. Deriving makes drift impossible rather than merely discouraged.
+var infraFailureClassSet = func() map[string]struct{} {
+	s := make(map[string]struct{}, len(db.ExerciseInfraFailureClasses))
+	for _, c := range db.ExerciseInfraFailureClasses {
+		s[c] = struct{}{}
 	}
+	return s
+}()
+
+func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	_, infra := infraFailureClassSet[string(class)]
+	return !infra
 }
 
 func requiredToolPromptMissingExecution(prompt ExercisePrompt, timings *ExercisePhaseTimings) bool {
@@ -213,6 +243,17 @@ func runnerFailure(snapshot *modelstate.Snapshot) bool {
 
 // ExerciseContentIsFrameworkWithheld reports persisted exercise content that is
 // a known framework-authored withheld-response template rather than model output.
+//
+// LEGACY ROWS ONLY. Its sole caller is NormalizeExerciseResultClass, which runs when a persisted
+// row carries no result_class at all -- rows written before the class was recorded, alongside
+// classifyLegacyExerciseError and legacyBlankZeroFailure. It must NOT be used on the live path:
+// framework-authored answers now carry Outcome.ResponseRejected and ContentOrigin, so reconstructing
+// that fact by matching English is both the banned reconstruction and worse than the flag.
+//
+// It is retained rather than deleted because it is the only thing that can classify a historical
+// row, and it is deliberately frozen: the phrasings below are the ones those OLD rows contain.
+// Neither is emitted by the product today, so adding a new phrasing here would be reconstructing a
+// fact the flag already carries -- a live-path matcher wearing a legacy label.
 func ExerciseContentIsFrameworkWithheld(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {

@@ -3,12 +3,13 @@ package api
 
 import (
 	"context"
+	"kopos/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/pipeline"
 )
 
 type recordingRunner struct {
@@ -26,7 +27,7 @@ func (r *recordingRunner) Run(_ context.Context, cfg pipeline.Config, input pipe
 func writeDefaultConfigForWSControlTest(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 	path := core.ConfigFilePath()
 	writeDefaultConfigAtPathForWSControlTest(t, path)
 }

@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/voice"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/voice"
 )
 
 func TestPrepare_ImageAttachmentCreatesCanonicalImagePart(t *testing.T) {

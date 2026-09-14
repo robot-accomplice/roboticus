@@ -2,9 +2,12 @@ package productknowledge
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rs/zerolog/log"
 )
 
 const ManifestRelativePath = "docs/product-knowledge/manifest.json"
@@ -19,23 +22,39 @@ func NewService(root string) (*Service, error) {
 	if root == "" {
 		return nil, errors.New("product knowledge root is required")
 	}
-	manifest, err := LoadManifest(filepath.Join(root, ManifestRelativePath))
-	if err != nil {
-		return nil, err
-	}
-	index, err := BuildIndex(root, manifest)
-	if err != nil {
-		return nil, err
-	}
-	return &Service{root: root, index: index}, nil
+	return newServiceFromFS(os.DirFS(root), root)
 }
 
-func NewServiceFromCandidates(candidates []string) (*Service, error) {
-	root, err := FindRoot(candidates)
+func newServiceFromFS(fsys fs.FS, rootLabel string) (*Service, error) {
+	manifest, err := LoadManifestFS(fsys)
 	if err != nil {
 		return nil, err
 	}
-	return NewService(root)
+	index, err := BuildIndexFS(fsys, manifest, rootLabel)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{root: rootLabel, index: index}, nil
+}
+
+// NewServiceFromCandidates resolves the pack from a filesystem candidate root (a fetched pack
+// wins for freshness) and, failing that, falls back to the EMBEDDED pack compiled into the
+// binary. The embedded fallback guarantees a fresh, air-gapped install is never blind to its
+// own function/config/operations (KOP-92 (#325) offline-first) -- absence of a fetched pack is normal,
+// not an error.
+func NewServiceFromCandidates(candidates []string) (*Service, error) {
+	if root, err := FindRoot(candidates); err == nil {
+		svc, serr := NewService(root)
+		if serr == nil {
+			return svc, nil
+		}
+		// A fetched pack EXISTS on disk but failed to load (corrupt/truncated/tampered manifest
+		// or a missing source doc). Do NOT mask that as success behind the embedded floor -- surface
+		// it (no-silent-failures) so the operator learns their fetched pack is broken, then fall back
+		// so the agent is not left blind.
+		log.Warn().Err(serr).Str("root", root).Msg("fetched product-knowledge pack found but failed to load; falling back to the embedded pack")
+	}
+	return newServiceFromFS(EmbeddedPackFS(), "embedded")
 }
 
 func (s *Service) Root() string {
@@ -77,7 +96,7 @@ func FindRoot(candidates []string) (string, error) {
 
 func CandidateRoots(installedRoot string) []string {
 	var roots []string
-	if envRoot := strings.TrimSpace(os.Getenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
+	if envRoot := strings.TrimSpace(os.Getenv("KOPOS_PRODUCT_KNOWLEDGE_ROOT")); envRoot != "" {
 		roots = append(roots, envRoot)
 	}
 	if installedRoot != "" {

@@ -140,10 +140,10 @@ func TestInspectionReadTools_AnchorRelativePathsToActiveRoot(t *testing.T) {
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	homeProject := filepath.Join(home, "code", "roboticus-test-anchor")
+	homeProject := filepath.Join(home, "code", "kopos-test-anchor")
 	tctx.PathAnchor = homeProject
 	tctx.AllowedPaths = []string{filepath.Join(home, "code")}
-	resolved, err := tctx.ResolveReadPath("~/code/roboticus-test-anchor/docs")
+	resolved, err := tctx.ResolveReadPath("~/code/kopos-test-anchor/docs")
 	if err != nil {
 		t.Fatalf("ResolveReadPath should normalize tilde shorthand under active inspection root: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestFilesystemPathAliases_NormalizeAllowedTildeBeforePolicy(t *testing.T) {
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	root, err := os.MkdirTemp(home, ".roboticus-tilde-alias-*")
+	root, err := os.MkdirTemp(home, ".kopos-tilde-alias-*")
 	if err != nil {
 		t.Fatalf("create home temp dir: %v", err)
 	}

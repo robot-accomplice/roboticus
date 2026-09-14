@@ -91,7 +91,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set("Authorization", "Bearer "+t.apiKey)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Roboticus/1.0 (+https://roboticus.ai)")
+	req.Header.Set("User-Agent", "Kopos/1.0 (+https://kopos.ai)")
 
 	resp, err := t.httpClient.Do(req)
 	if err != nil {
@@ -187,7 +187,17 @@ type hostResolver interface {
 	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
-func (t *HTTPFetchTool) Name() string        { return "http_fetch" }
+func (t *HTTPFetchTool) Name() string { return "http_fetch" }
+
+// singleToolResultWindowShare caps ONE tool result at a fraction of the model's window, so a turn
+// can hold several results plus system, catalog, grounding and an answer. charsPerToken mirrors
+// llm.EstimateTokens' ratio, which is what the budget is counted in.
+const (
+	singleToolResultWindowShare   = 1 // numerator
+	singleToolResultWindowDivisor = 4 // -> 25% of the window
+	charsPerToken                 = 4
+)
+
 func (t *HTTPFetchTool) Description() string { return "Fetch content from a URL via HTTP GET." }
 func (t *HTTPFetchTool) Risk() RiskLevel     { return RiskCaution }
 func (t *HTTPFetchTool) ParameterSchema() json.RawMessage {
@@ -201,7 +211,7 @@ func (t *HTTPFetchTool) ParameterSchema() json.RawMessage {
 	}`)
 }
 
-func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
+func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
@@ -233,7 +243,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Roboticus/1.0")
+	req.Header.Set("User-Agent", "Kopos/1.0")
 	for k, v := range p.Headers {
 		req.Header.Set(k, v)
 	}
@@ -244,7 +254,15 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	// EXPERIMENT (KOP-174 (#422)): bound this result in the currency it SPENDS. 256KB is 65,536 tokens --
+	// measured at 5.6x an entire 11,785-token budget on the shipping 3B, from one call. Cap a single
+	// tool result at a fraction of the window so several can coexist; fall back to the old literal
+	// when the window is unknown.
+	maxFetchBytes := int64(256 * 1024)
+	if tctx != nil && tctx.ContextWindowTokens > 0 {
+		maxFetchBytes = int64(tctx.ContextWindowTokens) * singleToolResultWindowShare * charsPerToken / singleToolResultWindowDivisor
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes))
 	if err != nil {
 		return nil, fmt.Errorf("reading response: %w", err)
 	}

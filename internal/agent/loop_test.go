@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestLoop_SimpleResponse(t *testing.T) {
@@ -19,7 +19,7 @@ func TestLoop_SimpleResponse(t *testing.T) {
 		},
 	}
 
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -70,7 +70,7 @@ func TestLoop_MaxTurns(t *testing.T) {
 	reg := NewToolRegistry()
 	// Don't register echo — calls will fail with "unknown tool" but loop continues.
 
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -120,7 +120,7 @@ func TestLoop_DetectsRepeatedToolCalls(t *testing.T) {
 		LoopWindow:    3,
 	}
 
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -143,7 +143,7 @@ func TestLoop_DetectsRepeatedToolCalls(t *testing.T) {
 
 func TestLoop_ReturnsCompletedStateBeforeDeadlineCheck(t *testing.T) {
 	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
-	loop := NewLoop(cfg, LoopDeps{})
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
 	loop.state = StateDone
 
 	session := NewSession("sess-complete-before-deadline", "agent-1", "TestBot")
@@ -172,7 +172,7 @@ func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
 	// adjacent time.Now() reads can be equal, so the deadline branch is
 	// skipped and the loop dies on the unset max-turns limit instead.
 	cfg := LoopConfig{MaxLoopDuration: -time.Second}
-	loop := NewLoop(cfg, LoopDeps{})
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
@@ -193,7 +193,7 @@ func TestLoop_GenuinelyEmptyResponseReportedAsFailure(t *testing.T) {
 	// silently retries to exhaustion. (Operator directive: if there is an empty
 	// response, report it as a failure.)
 	cfg := LoopConfig{MaxLoopDuration: -time.Second} // expired by construction (see test above)
-	loop := NewLoop(cfg, LoopDeps{})
+	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-empty", "agent-1", "TestBot")
@@ -214,7 +214,7 @@ func TestLoop_ContextCancellation(t *testing.T) {
 	mock := &mockCompleter{
 		responses: []*llm.Response{{Content: "should not reach"}},
 	}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -248,7 +248,7 @@ func TestLoop_SuppressesPlaceholderContentForToolCalls(t *testing.T) {
 		},
 	}
 
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -273,11 +273,37 @@ func TestLoop_SuppressesPlaceholderContentForToolCalls(t *testing.T) {
 	if msgs[1].Role != "assistant" {
 		t.Fatalf("message[1].Role = %q, want assistant", msgs[1].Role)
 	}
-	if msgs[1].Content != "" {
-		t.Fatalf("placeholder assistant content leaked into history: %q", msgs[1].Content)
-	}
+	// The tool call itself must survive: it is what correlates the tool result that follows.
 	if len(msgs[1].ToolCalls) != 1 {
 		t.Fatalf("assistant tool call count = %d, want 1", len(msgs[1].ToolCalls))
+	}
+	// What must NOT happen is that narration becoming the turn's answer. This used to be enforced
+	// by blanking the content whenever it matched a placeholder list; it is now enforced where it
+	// actually matters, at the one point that chooses what the turn returns.
+	if result == "[assistant message]" {
+		t.Fatal("narration emitted alongside a tool call was returned as the turn's answer")
+	}
+}
+
+// The same shape as the test above, taken to the exit that actually shipped turn 054fe3b7: the
+// model narrates alongside a tool call and the loop then RUNS OUT before any phase produces a real
+// answer, so the terminal path returns the last assistant message it can find. That message was
+// never adjudicated by anything, which is why finalizeContent adjudicates it.
+func TestLoop_ToolCallNarrationIsNotReturnedWhenTheLoopRunsOut(t *testing.T) {
+	const narration = "Assistant content: [assistant message]\nAssistant requested tool browser_read_page with arguments {}."
+	session := NewSession("sess-narration-terminal", "agent-1", "TestBot")
+	session.AddUserMessage("read the page and tell me the job title")
+	session.AddToolResult("call-1", "browser_read_page", "Senior Platform Engineer, Zurich", false)
+	session.AddAssistantMessageWithPhase(narration, nil, "think")
+
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing()})
+	got := loop.finalizeContent(context.Background(), session)
+
+	if got == narration {
+		t.Fatal("the terminal path returned narration the judge rejected as an answer")
+	}
+	if !strings.Contains(got, "Senior Platform Engineer") {
+		t.Fatalf("rejected draft was not replaced by the turn's tool evidence: %q", got)
 	}
 }
 
@@ -302,7 +328,7 @@ func TestLoop_PersistsToolExecutionAndIncrementsRCACounter(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{
+	deps := LoopDeps{DraftJudge: answersEverything(),
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -372,7 +398,7 @@ func TestLoop_PassesDatabaseStoreIntoToolContext(t *testing.T) {
 		},
 	}}
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     completer,
 		Tools:   tools,
 		Store:   store,

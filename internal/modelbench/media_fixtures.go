@@ -5,17 +5,17 @@ import (
 	"context"
 	"time"
 
-	"roboticus/internal/camera"
-	"roboticus/internal/llm"
-	"roboticus/internal/video"
-	"roboticus/internal/voice"
+	"kopos/internal/camera"
+	"kopos/internal/llm"
+	"kopos/internal/video"
+	"kopos/internal/voice"
 )
 
 type fixtureTranscriber struct{}
 
 func (fixtureTranscriber) Transcribe(context.Context, voice.TranscriptionRequest) (*voice.TranscriptionResult, error) {
 	return &voice.TranscriptionResult{
-		Text:          "roboticus media benchmark fixture transcript",
+		Text:          "kopos media benchmark fixture transcript",
 		Language:      "en",
 		Confidence:    0.99,
 		Backend:       voice.BackendWhisperCPP,
@@ -69,7 +69,7 @@ type fixtureVisionPreprocessor struct{}
 
 func (fixtureVisionPreprocessor) PreprocessVision(context.Context, []llm.ContentPart) (*VisionPreprocessResult, error) {
 	return &VisionPreprocessResult{
-		Description: "fixture image contains a Roboticus benchmark marker",
+		Description: "fixture image contains a Kopos benchmark marker",
 		Route:       "fixture/vision",
 		Latency:     19 * time.Millisecond,
 	}, nil

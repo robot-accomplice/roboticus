@@ -10,7 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"roboticus/internal/api"
+	"kopos/internal/api"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 	breakerOpenCommand    = "routing.breaker.open"
 )
 
-// Client talks to a running Roboticus daemon through the non-REST control seam.
+// Client talks to a running Kopos daemon through the non-REST control seam.
 type Client struct {
 	Endpoint string
 	Timeout  time.Duration

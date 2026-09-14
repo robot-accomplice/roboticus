@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // --- Rule: Authority Level Gating ---
@@ -115,7 +115,7 @@ func (r *pathProtectionRule) Name() string  { return "path_protection" }
 func (r *pathProtectionRule) Priority() int { return 4 }
 
 var protectedPatterns = []string{
-	".env", ".ssh", "/etc/", "wallet.json", "roboticus.toml",
+	".env", ".ssh", "/etc/", "wallet.json", "kopos.toml",
 	"config-overrides.toml",
 }
 
@@ -288,7 +288,6 @@ func (r *validationRule) Priority() int { return 6 }
 var dangerousShellChainPattern = regexp.MustCompile(`(?i);\s*(?:[\w./-]*/)?(?:rm|curl|wget)(?:\s|$)`)
 
 // looksMalicious detects shell injection and path traversal patterns.
-// Rust parity: policy.rs ValidationRule::looks_malicious() — specific compound
 // checks, NOT blanket pattern matching. Allows legitimate pipe/redirect/chain usage.
 func looksMalicious(s string) bool {
 	// Shell injection: $ combined with ( or ` or ${ (command substitution).

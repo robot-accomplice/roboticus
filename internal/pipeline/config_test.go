@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestPresetBenchmark_NoDedup pins the fix for the parallel-exercise dedup
@@ -113,14 +113,14 @@ func TestPresetCron(t *testing.T) {
 	}
 }
 
-func TestResolveAuthority_APIKey(t *testing.T) {
-	auth := ResolveAuthority(AuthorityAPIKey, nil)
+func TestResolveSecurityClaim_APIKey(t *testing.T) {
+	auth := ResolveSecurityClaim(AuthorityAPIKey, nil, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityOperator {
 		t.Errorf("API key should resolve to Operator, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Allowlisted(t *testing.T) {
 	// Allowlisted sender gets Peer (DefaultClaimSecurityConfig.AllowlistAuthority).
 	// Rust default: allowlist → Peer, trusted → Operator.
 	claim := &ChannelClaimContext{
@@ -128,30 +128,39 @@ func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 		SenderInAllowlist:   true,
 		AllowlistConfigured: true,
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityPeer {
 		t.Errorf("allowlisted sender should be Peer, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Trusted(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Trusted(t *testing.T) {
 	// Trusted sender gets Operator (DefaultClaimSecurityConfig.TrustedAuthority).
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456", "user789"},
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityOperator {
 		t.Errorf("trusted sender should be Operator, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Unknown(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Unknown(t *testing.T) {
 	claim := &ChannelClaimContext{
 		SenderID: "stranger",
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityExternal {
 		t.Errorf("unknown sender should be External, got %v", auth)
+	}
+}
+
+func TestResolveSecurityClaim_SelfGen(t *testing.T) {
+	// A scheduled/internal turn authors itself: no sender to authenticate, so it gets its own
+	// level rather than inheriting an operator's. Claim is nil because there is no channel.
+	auth := ResolveSecurityClaim(AuthoritySelfGen, nil, core.DefaultClaimSecurityConfig()).Authority
+	if auth != core.AuthoritySelfGenerated {
+		t.Errorf("self-generated turn should be SelfGenerated, got %v", auth)
 	}
 }

@@ -14,10 +14,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/plugin"
-	"roboticus/internal/pluginstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/plugin"
+	"kopos/internal/pluginstate"
 )
 
 var pluginsCmd = &cobra.Command{
@@ -74,7 +74,7 @@ Otherwise, SOURCE is treated as a catalog name.`,
 
 		// Detect archive install (.tar.gz, .zip, .ic.zip).
 		if strings.HasSuffix(source, ".tar.gz") || strings.HasSuffix(source, ".zip") || strings.HasSuffix(source, ".ic.zip") {
-			tmpDir, err := os.MkdirTemp("", "roboticus-plugin-*")
+			tmpDir, err := os.MkdirTemp("", "kopos-plugin-*")
 			if err != nil {
 				return err
 			}
@@ -191,12 +191,12 @@ var pluginsUninstallCmd = &cobra.Command{
 		yes, _ := cmd.Flags().GetBool("yes")
 
 		// Remove the plugin directory. Runtime disable requires the future
-		// non-REST plugin-control seam; do not call the Roboticus API here.
+		// non-REST plugin-control seam; do not call the Kopos API here.
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return fmt.Errorf("failed to determine home directory: %w", err)
 		}
-		pluginDir := filepath.Join(home, ".roboticus", "plugins", name)
+		pluginDir := filepath.Join(home, ".kopos", "plugins", name)
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)
 			return nil
@@ -222,7 +222,7 @@ var pluginsUninstallCmd = &cobra.Command{
 		}
 
 		// Check for companion skills that reference this plugin.
-		skillsDir := filepath.Join(home, ".roboticus", "skills")
+		skillsDir := filepath.Join(home, ".kopos", "skills")
 		entries, _ := os.ReadDir(skillsDir)
 		var companions []string
 		for _, e := range entries {
@@ -249,7 +249,17 @@ var pluginsEnableCmd = &cobra.Command{
 	Short: "Enable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), true, args[0])
+		cfg, cfgErr := cmdutil.LoadConfig()
+		if cfgErr != nil {
+			return cfgErr
+		}
+		// Best-effort store: the plugin-policy write itself does not need the DB, and a machine
+		// with no state.db must still be able to toggle a plugin. It only carries the config
+		// patch's audit record. StoreExecer keeps a nil store a TRUE nil interface.
+		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+		defer closeStore()
+		result, err := pluginstate.SetPluginEnabled(cmdutil.Context(cmd), cmdutil.StoreExecer(store),
+			cmdutil.EffectiveConfigPath(), true, args[0])
 		if err != nil {
 			return err
 		}
@@ -265,7 +275,17 @@ var pluginsDisableCmd = &cobra.Command{
 	Short: "Disable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), false, args[0])
+		cfg, cfgErr := cmdutil.LoadConfig()
+		if cfgErr != nil {
+			return cfgErr
+		}
+		// Best-effort store: the plugin-policy write itself does not need the DB, and a machine
+		// with no state.db must still be able to toggle a plugin. It only carries the config
+		// patch's audit record. StoreExecer keeps a nil store a TRUE nil interface.
+		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+		defer closeStore()
+		result, err := pluginstate.SetPluginEnabled(cmdutil.Context(cmd), cmdutil.StoreExecer(store),
+			cmdutil.EffectiveConfigPath(), false, args[0])
 		if err != nil {
 			return err
 		}

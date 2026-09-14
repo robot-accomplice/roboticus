@@ -43,7 +43,7 @@ func TestRecoveredOutcomeForVerifierFailure_DeliversNonWebNonFilesystemEvidence(
 }
 
 // TestRecoveredOutcomeForVerifierFailure_AugmentsSubstantiveAnswerWithEvidence pins the
-// answer-fidelity fix (issue #173): when the model already produced a SUBSTANTIVE answer that
+// answer-fidelity fix (issue KOP-12 (#173)): when the model already produced a SUBSTANTIVE answer that
 // the verifier under-covered, evidence recovery must PRESERVE that cognition and append the
 // observed evidence — never overwrite a correct model answer with a raw tool-evidence dump.
 // Recorded regressions: a correct "no subagents configured" answer replaced by a raw
@@ -107,7 +107,7 @@ func TestRecoveredOutcomeForVerifierFailure_ReplacesNonAnswerWithEvidence(t *tes
 func TestRecoveredOutcomeForVerifierFailure_ReplacesFalseCapabilityDenial(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Inspect the docs tree and tell me what architecture files you see.",
-		InspectionRoots: []string{"/Users/jmachen/code/roboticus"},
+		InspectionRoots: []string{"/Users/operator/code/kopos"},
 		ToolResults: []ToolResultEntry{{
 			ToolName: "list_directory",
 			Output:   "ARCHITECTURE.md\narchitecture_rules.md\ndocs",
@@ -181,8 +181,9 @@ func TestRecoveredOutcomeForVerifierFailure_DeclinesWhenNoSuccessfulEvidence(t *
 	ctx := &GuardContext{
 		UserPrompt: "Run the query and report what you find.",
 		ToolResults: []ToolResultEntry{{
-			ToolName: "read_query",
-			Output:   "error: connection refused",
+			ToolName:   "read_query",
+			Output:     "error: connection refused",
+			CallFailed: true,
 		}},
 	}
 	result := VerificationResult{

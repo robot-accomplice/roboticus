@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -10,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // Service is the top-level LLM orchestrator. It composes caching, routing,
@@ -43,15 +44,25 @@ type Service struct {
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
-	visionMemo        *visionEvidenceMemo
-	fundingMu         sync.Mutex                         // serializes durable funding-state read-modify-write
-	fundingObserver   func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
-	chatHostBackend   atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
+	// Daily inference spend ceiling. 0 = unset/auto, i.e. no ceiling. spend memoizes
+	// today's total; spendAuth is nil on an unattended run, which enforces immediately.
+	dailyInferenceBudget float64
+	spend                spendMemo
+	spendAuth            SpendAuthorizer
+	visionMemo           *visionEvidenceMemo
+	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
+	fundingObserver      func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
+	chatHostBackend      atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
 }
 
 // ServiceConfig holds configuration for the LLM service.
 type ServiceConfig struct {
-	Providers       []Provider
+	Providers []Provider
+	// KeyResolver resolves API keys for THIS service's providers. When set it is stamped onto each
+	// provider at construction, so the service authenticates through its own keystore rather than a
+	// process-wide one -- which is what makes two services with different keystores expressible in
+	// one process (KOP-120 (#354)). Nil leaves each provider on the process-scoped fallback.
+	KeyResolver     KeyResolverFunc
 	Primary         string
 	Fallbacks       []string
 	Policies        map[string]ModelPolicy
@@ -64,6 +75,11 @@ type ServiceConfig struct {
 	ToolBlocklist   []string               // models that don't support tools (config override)
 	ToolAllowlist   []string               // force tool support (config override)
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
+	// DailyInferenceBudget is the daily LLM spend ceiling in USD (0 = unset, no ceiling).
+	DailyInferenceBudget float64
+	// SpendAuthorizer is asked what to do when the budget is reached. Nil = unattended:
+	// the ceiling is enforced without asking, because there is nobody to ask.
+	SpendAuthorizer SpendAuthorizer
 }
 
 // RoleEligibility controls whether a model is eligible for orchestrator and/or
@@ -92,6 +108,12 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 
 	for i := range cfg.Providers {
 		p := &cfg.Providers[i]
+		// Stamp the service's resolver onto the provider before any client is built. A provider that
+		// already carries one keeps it: a caller who set a resolver on a specific provider meant it,
+		// and a service-wide default must not overwrite a deliberate per-provider choice.
+		if cfg.KeyResolver != nil && p.resolveKey == nil {
+			p.resolveKey = cfg.KeyResolver
+		}
 		client, err := NewClient(p)
 		if err != nil {
 			log.Warn().Err(err).Str("provider", p.Name).Msg("skipping provider")
@@ -108,9 +130,9 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 			targets = append(targets, RouteTarget{
 				Model:                target,
 				Provider:             p.Name,
-				Tier:                 inferRouteTargetTier(target),
+				Tier:                 resolveRouteTargetTier(target, policy),
 				IsLocal:              p.IsLocal,
-				Cost:                 p.CostPerOutputTok,
+				Cost:                 routeTargetCost(p),
 				State:                policy.State,
 				PrimaryReasonCode:    policy.PrimaryReasonCode,
 				ReasonCodes:          append([]string(nil), policy.ReasonCodes...),
@@ -139,26 +161,28 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	svc := &Service{
-		providers:         clients,
-		router:            NewRouter(targets, cfg.Router),
-		breakers:          NewBreakerRegistry(cfg.Breaker),
-		dedup:             NewDedup(120 * time.Second), // Rust parity: 120s dedup window
-		transforms:        DefaultTransformPipeline(),
-		primary:           cfg.Primary,
-		fallbacks:         cfg.Fallbacks,
-		store:             store,
-		bgWorker:          bgw,
-		Confidence:        NewConfidenceEvaluator(floor),
-		Escalation:        NewEscalationTracker(),
-		SessionEscalation: NewSessionEscalationTracker(cfg.Fallbacks),
-		quality:           NewQualityTracker(100),
-		intentQuality:     NewIntentQualityTracker(100),
-		latency:           NewLatencyTracker(100),
-		errBus:            cfg.ErrBus,
-		toolBlocklist:     cfg.ToolBlocklist,
-		toolAllowlist:     cfg.ToolAllowlist,
-		multimodal:        cfg.Multimodal,
-		visionMemo:        newVisionEvidenceMemo(),
+		providers:            clients,
+		router:               NewRouter(targets, cfg.Router),
+		breakers:             NewBreakerRegistry(cfg.Breaker),
+		dedup:                NewDedup(120 * time.Second), // Rust parity: 120s dedup window
+		transforms:           DefaultTransformPipeline(),
+		primary:              cfg.Primary,
+		fallbacks:            cfg.Fallbacks,
+		store:                store,
+		dailyInferenceBudget: cfg.DailyInferenceBudget,
+		spendAuth:            cfg.SpendAuthorizer,
+		bgWorker:             bgw,
+		Confidence:           NewConfidenceEvaluator(floor),
+		Escalation:           NewEscalationTracker(),
+		SessionEscalation:    NewSessionEscalationTracker(cfg.Fallbacks),
+		quality:              NewQualityTracker(100),
+		intentQuality:        NewIntentQualityTracker(100),
+		latency:              NewLatencyTracker(100),
+		errBus:               cfg.ErrBus,
+		toolBlocklist:        cfg.ToolBlocklist,
+		toolAllowlist:        cfg.ToolAllowlist,
+		multimodal:           cfg.Multimodal,
+		visionMemo:           newVisionEvidenceMemo(),
 	}
 	svc.router.SetToolSupportPolicy(cfg.ToolAllowlist, cfg.ToolBlocklist)
 
@@ -179,6 +203,24 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	return svc, nil
+}
+
+// unmeasurableRouteCost is the cost-aware ranking value for a provider whose spend cannot be
+// measured. It is deliberately the largest representable cost rather than zero: cost-aware
+// selection picks the SMALLEST Cost, so an unpriced paid provider left at 0.0 does not merely
+// escape the spend ceiling, it OUTRANKS every correctly-priced provider and attracts the traffic
+// whose cost is invisible. Ranking it last means an unmeasurable route is a deliberate last
+// resort, never the default the router drifts toward.
+const unmeasurableRouteCost = math.MaxFloat64
+
+// routeTargetCost is the cost the router ranks this provider by. See unmeasurableRouteCost.
+// Measurability is asked of Provider.SpendMeasurable rather than re-derived here, so the router
+// and the spend ceiling can never disagree about which providers are accountable.
+func routeTargetCost(p *Provider) float64 {
+	if p.SpendMeasurable() {
+		return p.CostPerOutputTok
+	}
+	return unmeasurableRouteCost
 }
 
 func orderedRoutingSpecs(primary string, fallbacks []string) map[string][]string {

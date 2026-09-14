@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestAddAssistantMessage_SeparatesHistoryFromPendingToolCalls(t *testing.T) {
@@ -120,6 +120,37 @@ func TestAddToolResultWithMetadata_PreservesTypedToolMetadata(t *testing.T) {
 	}
 }
 
+func TestAddToolResultWithContentParts_CarriesMultimodalIntoContext(t *testing.T) {
+	s := New("sess-cam", "agent-1", "Duncan")
+	part := llm.ContentPart{
+		Type:       llm.ContentPartCameraFrame,
+		MediaType:  llm.MediaTypeImageJPEG,
+		Data:       "YmFzZTY0",
+		Provenance: llm.ProvenanceAgentCaptured,
+		Consent:    llm.ConsentGranted,
+		Retention:  llm.RetentionEphemeral,
+	}
+
+	s.AddToolResultWithContentParts("call-1", "camera_capture", "Captured a frame.", nil, []llm.ContentPart{part}, false)
+
+	msgs := s.Messages()
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %d, want 1", len(msgs))
+	}
+	if len(msgs[0].ContentParts) != 1 {
+		t.Fatalf("tool result must carry the content part into context, got %d parts", len(msgs[0].ContentParts))
+	}
+	if msgs[0].ContentParts[0].Data != "YmFzZTY0" || msgs[0].ContentParts[0].Type != llm.ContentPartCameraFrame {
+		t.Fatalf("content part not preserved: %#v", msgs[0].ContentParts[0])
+	}
+	if msgs[0].Role != "tool" || msgs[0].ToolCallID != "call-1" {
+		t.Fatalf("tool result message shape wrong: role=%q id=%q", msgs[0].Role, msgs[0].ToolCallID)
+	}
+	if strings.TrimSpace(msgs[0].Content) == "" {
+		t.Fatalf("text summary should accompany the image part")
+	}
+}
+
 func TestAddAssistantMessageWithPhase_TracksLatestAssistantProvenance(t *testing.T) {
 	s := New("sess-3b", "agent-1", "Duncan")
 
@@ -158,7 +189,7 @@ func TestPendingActionArtifact_DerivedFromAssistantProceedPrompt(t *testing.T) {
 
 func TestPendingActionArtifact_DerivedFromBlockedArtifactWrite(t *testing.T) {
 	s := New("sess-blocked-write", "agent-1", "Duncan")
-	s.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: /Users/jmachen/Desktop/My Vault. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
+	s.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: /Users/operator/Desktop/My Vault. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
 
 	artifact := s.PendingActionArtifact()
 	if artifact == nil {
@@ -249,12 +280,12 @@ func TestSession_ExpectedArtifactPathsDefensiveCopy(t *testing.T) {
 
 func TestSession_ExpectedSourceURLsDefensiveCopy(t *testing.T) {
 	s := New("sess-expected-source-urls", "agent-1", "Duncan")
-	source := []string{"https://example.com", "https://example.com", "https://roboticus.ai", " "}
+	source := []string{"https://example.com", "https://example.com", "https://kopos.ai", " "}
 	s.SetExpectedSourceURLs(source)
 	source[0] = "https://mutated.invalid"
 
 	got := s.ExpectedSourceURLs()
-	if len(got) != 2 || got[0] != "https://example.com" || got[1] != "https://roboticus.ai" {
+	if len(got) != 2 || got[0] != "https://example.com" || got[1] != "https://kopos.ai" {
 		t.Fatalf("expected source URLs = %#v", got)
 	}
 	got[0] = "https://mutated.invalid"

@@ -54,9 +54,9 @@ func TestBindLocationPlaceholders(t *testing.T) {
 		},
 		{
 			name:    "content without a placeholder is unchanged",
-			content: "current weather in Zurich",
+			content: "current weather in Springfield",
 			home:    home,
-			want:    "current weather in Zurich",
+			want:    "current weather in Springfield",
 		},
 		{
 			name:    "substring inside a larger word is not bound",

@@ -11,10 +11,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agent/skills"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
 )
 
 // skillInventory owns the live skill truth for the daemon. Files provide the
@@ -48,6 +48,10 @@ func (i *skillInventory) Reload(ctx context.Context) ([]*skills.Skill, error) {
 		loaded = mergeLoadedSkills(loaded, i.loader.LoadFromDir(dir))
 	}
 	loaded = mergeLoadedSkills(loaded, i.loader.LoadFromPaths(pipeline.EnabledSkillSourcePathsFromDB(i.store)))
+	// Framework-shipped builtin skills (embedded in the binary) are merged LAST so a user skill of the
+	// same name, loaded from the instance directory above, wins the first-wins dedupe below — builtins
+	// are the shipped default, overridable per instance, present in EVERY instance with no setup.
+	loaded = mergeLoadedSkills(loaded, skills.LoadBuiltin())
 	loaded = dedupeLoadedSkillsByName(loaded)
 
 	enabledByName, err := i.enabledPolicy(ctx)

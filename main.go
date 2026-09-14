@@ -1,8 +1,8 @@
 package main
 
 import (
-	"roboticus/cmd"
-	"roboticus/internal/security"
+	"kopos/cmd"
+	"kopos/internal/security"
 )
 
 func main() {

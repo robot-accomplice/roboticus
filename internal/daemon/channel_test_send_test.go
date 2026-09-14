@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
+	"kopos/internal/channel"
+	"kopos/internal/core"
 )
 
 // recordingAdapter is a fake channel adapter that records the last message it was

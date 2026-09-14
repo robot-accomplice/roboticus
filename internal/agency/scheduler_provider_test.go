@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func TestSchedulerProvider_CandidatesFromFailedAndDueCronJobs(t *testing.T) {
@@ -73,4 +73,47 @@ func testAgencyStore(t *testing.T) *db.Store {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	return store
+}
+
+// A broadly-failing scheduler must yield ONE triage action, not one per job.
+//
+// Encodes WHY: when the scheduler itself is down, every job fails at once. The
+// per-job branch then emits a diagnostic action for each failure, and each of those
+// needs the same broken scheduler to run, so the queue grows without bound while
+// burying the single finding that matters. It also emits queue_scheduler_job
+// actions (RequiresWrite, ExternalEffect) that push MORE work into the broken
+// runner. Triage first, and hold every other scheduler action until it is resolved.
+func TestSchedulerProvider_SystemicFailureYieldsSingleTriageNotPerJobFanout(t *testing.T) {
+	store := testAgencyStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `
+INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, next_run_at, last_error)
+VALUES
+  ('c1', 'job one',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, datetime('now', '+1 hour'), 'scheduler unavailable'),
+  ('c2', 'job two',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 3, datetime('now', '+1 hour'), 'scheduler unavailable'),
+  ('c3', 'job three', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'error',  1, datetime('now', '+1 hour'), 'scheduler unavailable'),
+  ('c4', 'job four',  1, 'cron', '0 6 * * *', 'agent-1', '{}', '',       0, datetime('now', '-1 hour'), '')`); err != nil {
+		t.Fatalf("seed cron jobs: %v", err)
+	}
+
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelBalanced
+	candidates, err := agency.NewSchedulerProvider(db.NewAgencyCandidateRepository(store)).Candidates(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Candidates: %v", err)
+	}
+
+	if len(candidates) != 1 {
+		t.Fatalf("candidates = %d, want exactly 1 triage action; per-job fan-out is the "+
+			"unbounded-accumulation defect: %#v", len(candidates), candidates)
+	}
+	triage := candidates[0]
+	if triage.ID != "scheduler-health-triage" {
+		t.Errorf("candidate id = %q, want scheduler-health-triage", triage.ID)
+	}
+	// Nothing may push more work into a scheduler that cannot run what it already has.
+	if triage.RequiresWrite || triage.ExternalEffect {
+		t.Errorf("triage must be read-only while the scheduler is suspect: %#v", triage)
+	}
 }

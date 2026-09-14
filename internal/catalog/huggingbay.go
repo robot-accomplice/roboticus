@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/hfcatalog"
+	"kopos/internal/hfcatalog"
 )
 
 // huggingBayBaseURL is the Hugging Bay origin. A var (not const) so tests can point

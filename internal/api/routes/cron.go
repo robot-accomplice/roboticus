@@ -8,8 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
 )
 
 // ListCronJobs returns all cron jobs.

@@ -15,7 +15,7 @@ import (
 	"math/rand"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // SlowPathInform carries one proactive in-flight notice destined for the user's

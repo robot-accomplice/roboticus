@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestService_Complete_AutoDescribesImagesBeforeTextOnlyRoute(t *testing.T) {

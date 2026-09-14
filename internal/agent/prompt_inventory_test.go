@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestBuildPromptInventory_DuplicateSectionSurfacesCount is the load-bearing
@@ -195,6 +195,63 @@ func TestRecordPromptInventory_EmitsEventOncePerTurn(t *testing.T) {
 			t.Fatalf("memory block leaked into prompt inventory: %v", s)
 		}
 	}
+}
+
+// TestRecordPromptInventory_CapturesDynamicSkillGuidance encodes WHY the dynamic-tail capture exists
+// (Rule 10): the matched instruction-skill body rides in the DYNAMIC grounding tail (its own
+// ContextKindDynamicGrounding message), NOT the stable prefix. Without capturing that band, an RCA
+// cannot confirm from recorded state whether the search-strategy skill guidance reached the model on a
+// flailing turn. The tail varies per turn, so it must re-record on change and dedup when unchanged.
+func TestRecordPromptInventory_CapturesDynamicSkillGuidance(t *testing.T) {
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+	l := &Loop{}
+
+	tail := "## Active Skill Guidance\nWhen searching within a site, read the page first, then act on a ref.\n## Proof Obligations\ncite sources\n"
+	req := &llm.Request{Messages: []llm.Message{
+		{Role: "system", Content: "## Identity\nself\n", ContextKind: llm.ContextKindSystem},
+		{Role: "system", Content: tail, ContextKind: llm.ContextKindDynamicGrounding},
+		{Role: "user", Content: "find a listing"},
+	}}
+
+	l.recordPromptInventory(ctx, req)
+	l.recordPromptInventory(ctx, req) // unchanged tail on the next think pass must NOT re-record
+
+	dyn := eventsOfType(obs, "dynamic_grounding_assembled")
+	if len(dyn) != 1 {
+		t.Fatalf("unchanged dynamic tail must record exactly once, got %d", len(dyn))
+	}
+	if !inventoryHasHeader(dyn[0], "## Active Skill Guidance") {
+		t.Fatalf("dynamic-tail inventory must surface '## Active Skill Guidance' so skill delivery is provable from recorded state; sections=%+v", dyn[0].details["sections"])
+	}
+
+	// A changed tail (skill guidance dropped this turn) must re-record, the very case an RCA needs to
+	// catch: the skill matched on turn 1 but not on turn 5.
+	req.Messages[1].Content = "## Proof Obligations\ncite sources\n"
+	l.recordPromptInventory(ctx, req)
+	if got := len(eventsOfType(obs, "dynamic_grounding_assembled")); got != 2 {
+		t.Fatalf("changed dynamic tail must re-record, want 2 events, got %d", got)
+	}
+}
+
+func eventsOfType(obs *recordingObserver, eventType string) []observerEvent {
+	var out []observerEvent
+	for i := range obs.events {
+		if obs.events[i].eventType == eventType {
+			out = append(out, obs.events[i])
+		}
+	}
+	return out
+}
+
+func inventoryHasHeader(ev observerEvent, header string) bool {
+	sections, _ := ev.details["sections"].([]map[string]any)
+	for _, s := range sections {
+		if h, _ := s["header"].(string); h == header {
+			return true
+		}
+	}
+	return false
 }
 
 func headerList(inv PromptInventory) []string {

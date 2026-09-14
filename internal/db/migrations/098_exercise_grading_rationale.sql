@@ -1,0 +1,22 @@
+-- Persist WHY a benchmark row scored what it did, and whether the grade was supported.
+--
+-- exercise_results recorded the score and the response but never the grader's own account of
+-- either. That account existed only for the duration of the render, so a stored row could say a
+-- TOOL_USE prompt scored 0.49 and nothing anywhere could say whether the deduction was a missing
+-- tool call, a phrase list that failed to match wording, or a ledger the grader could not read.
+--
+-- That gap has a measured cost. Diagnosing one such row took a manual join of exercise_results
+-- against tool_calls plus six instrumented probes, and the answer, that a query named a column the
+-- table does not have and every tool grade for months had been decided by chat phrasing alone, was
+-- only reachable because the ledger rows themselves survived. Had the defect been in the grader
+-- rather than the read, nothing recorded would have shown it.
+--
+-- grading_reasons_json is the rubric's account: the deductions, each naming its mechanism.
+--
+-- ledger_fault is the separate and more serious statement that the row's tool evidence could not
+-- be READ. It is not a deduction. Every other signal's zero value means "the model did not do
+-- this"; this column is the only way a stored row can say its signals were missing rather than
+-- absent, which is the distinction that made a broken read indistinguishable from a model that
+-- called no tools. A row carrying it must not be treated as a baseline.
+ALTER TABLE exercise_results ADD COLUMN grading_reasons_json TEXT;
+ALTER TABLE exercise_results ADD COLUMN ledger_fault TEXT;

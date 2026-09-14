@@ -85,7 +85,7 @@ func TestGateway_Initialize(t *testing.T) {
 	if !ok {
 		t.Fatal("missing serverInfo")
 	}
-	if serverInfo["name"] != "roboticus" {
+	if serverInfo["name"] != "kopos" {
 		t.Errorf("serverInfo.name = %v", serverInfo["name"])
 	}
 }

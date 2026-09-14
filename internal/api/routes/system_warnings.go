@@ -25,7 +25,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // SystemWarningsResponse is the wire shape returned by the endpoint.

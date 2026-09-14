@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -11,22 +12,39 @@ type Provider struct {
 	Name   string    `json:"name"`
 	URL    string    `json:"url"`
 	Format APIFormat `json:"format"`
+	// resolveKey resolves this provider's API key from the keystore.
+	//
+	// It lives HERE, on the provider whose key it resolves, rather than in a package-level variable
+	// (KOP-107 (#341), KOP-120 (#354)). A resolver is a property of the thing being authenticated, and putting it on the
+	// Provider threads it to every consumer for free: NewClient and NewEmbeddingClient already take
+	// a *Provider, so no constructor signature had to change and no caller had to be rewritten.
+	//
+	// Unexported and untagged, so it never serializes and a Provider literal built in a test gets
+	// nil -- meaning no key, which is what a test without a keystore should get.
+	resolveKey KeyResolverFunc
 	// APIKeyEnv removed — keys come from keystore via KeyResolver only.
-	ChatPath         string            `json:"chat_path,omitempty"`
-	EmbeddingPath    string            `json:"embedding_path,omitempty"`
-	EmbeddingModel   string            `json:"embedding_model,omitempty"`
-	IsLocal          bool              `json:"is_local,omitempty"`
-	CostPerInputTok  float64           `json:"cost_per_input_token,omitempty"`
-	CostPerOutputTok float64           `json:"cost_per_output_token,omitempty"`
-	AuthHeader       string            `json:"auth_header,omitempty"`
-	AuthMode         string            `json:"auth_mode,omitempty"`       // "bearer" (default), "query", "oauth"
-	APIKeyRef        string            `json:"api_key_ref,omitempty"`     // reference to keystore secret name
-	OAuthClientID    string            `json:"oauth_client_id,omitempty"` // for OAuth-based providers
-	ExtraHeaders     map[string]string `json:"extra_headers,omitempty"`
-	TPMLimit         uint64            `json:"tpm_limit,omitempty"`
-	RPMLimit         uint64            `json:"rpm_limit,omitempty"`
-	TimeoutSecs      int               `json:"timeout_seconds,omitempty"`
-	Behavior         ProviderBehavior  `json:"behavior,omitempty"`
+	ChatPath string `json:"chat_path,omitempty"`
+	// BalancePath is the provider-relative endpoint reporting remaining credit, empty when the
+	// provider offers none. Consulted on provider FAILURE so a cloud fault can be attributed to
+	// funding rather than guessed at (KOP-191 (#439)).
+	BalancePath      string  `json:"balance_path,omitempty"`
+	EmbeddingPath    string  `json:"embedding_path,omitempty"`
+	EmbeddingModel   string  `json:"embedding_model,omitempty"`
+	IsLocal          bool    `json:"is_local,omitempty"`
+	CostPerInputTok  float64 `json:"cost_per_input_token,omitempty"`
+	CostPerOutputTok float64 `json:"cost_per_output_token,omitempty"`
+	// UnmeteredReason records why a non-local provider has no per-token rate. See
+	// core.ProviderConfig.UnmeteredReason and SpendMeasurable below.
+	UnmeteredReason string            `json:"unmetered_reason,omitempty"`
+	AuthHeader      string            `json:"auth_header,omitempty"`
+	AuthMode        string            `json:"auth_mode,omitempty"`       // "bearer" (default), "query", "oauth"
+	APIKeyRef       string            `json:"api_key_ref,omitempty"`     // reference to keystore secret name
+	OAuthClientID   string            `json:"oauth_client_id,omitempty"` // for OAuth-based providers
+	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
+	TPMLimit        uint64            `json:"tpm_limit,omitempty"`
+	RPMLimit        uint64            `json:"rpm_limit,omitempty"`
+	TimeoutSecs     int               `json:"timeout_seconds,omitempty"`
+	Behavior        ProviderBehavior  `json:"behavior,omitempty"`
 	// MaxConcurrency bounds in-flight requests to this provider. 0 means unbounded
 	// (every cloud/remote provider). It is set for the bundled local chat host,
 	// whose llama-server has a fixed number of parallel slots: capping client-side
@@ -46,6 +64,21 @@ type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
 	RejectImageContent                  bool `json:"reject_image_content,omitempty"`
 	RejectRequiredToolChoice            bool `json:"reject_required_tool_choice,omitempty"`
+	// FixedTemperatureModels maps an exact model id to the only temperature it
+	// accepts. Per-model because the constraint is not provider-wide; see
+	// core.ProviderBehavior.FixedTemperatureModels for the measurement and for why
+	// glob patterns are refused.
+	FixedTemperatureModels map[string]float64 `json:"fixed_temperature_models,omitempty"`
+}
+
+// FixedTemperatureFor reports the only temperature the named model accepts, and
+// whether the model declares such a constraint. Exact match on the trimmed id.
+func (b ProviderBehavior) FixedTemperatureFor(model string) (float64, bool) {
+	if len(b.FixedTemperatureModels) == 0 {
+		return 0, false
+	}
+	t, ok := b.FixedTemperatureModels[strings.TrimSpace(model)]
+	return t, ok
 }
 
 // APIFormat identifies which wire format a provider speaks.
@@ -87,6 +120,17 @@ type Message struct {
 	Metadata         json.RawMessage `json:"metadata,omitempty"`
 	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
 	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
+	// ToolFailed carries the executor's own verdict on a tool result, so downstream
+	// consumers read the call outcome instead of re-deriving it from the output text.
+	// The model-facing rendering of that verdict is the "Error: " prefix
+	// Session.AddToolResultWithContentParts writes onto Content; this field is the
+	// same fact in a form the framework can trust. Not sent to the provider, and not
+	// serialized: the only reader is the current turn's in-memory message list.
+	ToolFailed bool `json:"-"`
+	// ToolStatus is the executor's TYPED outcome for a tool result (db.ToolCallStatus*), so a
+	// denial is distinguishable from a tool that broke without reading the output text. Not sent
+	// to the provider, and not serialized: the only reader is the current turn's message list.
+	ToolStatus string `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the model.
@@ -229,8 +273,34 @@ type Response struct {
 	Content          string     `json:"content"`
 	ReasoningContent string     `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason     string     `json:"finish_reason"`
-	Usage            Usage      `json:"usage"`
+	// ToolCallRecoveryShapes names the text matcher(s) that recovered ToolCalls from assistant
+	// TEXT when the native tool channel came back empty; empty when the model used the native
+	// channel properly.
+	//
+	// It rides on the Response because the recovery happens in unmarshalResponse, which has no
+	// context and so cannot reach the inference observer. The fact therefore travels to a layer
+	// that can record it, instead of being logged and lost: the recovery WAS instrumented, but only
+	// to a log line, so "does the documented {\"tool_call\"} format earn its place in the prompt?"
+	// could not be answered from recorded state at all. 12 recoveries sit in the production log
+	// with no shape attached, which is why this exists.
+	ToolCallRecoveryShapes []string `json:"tool_call_recovery_shapes,omitempty"`
+	FinishReason           string   `json:"finish_reason"`
+	Usage                  Usage    `json:"usage"`
+	// DecodeTokensPerSec is the model's real GENERATION rate, as reported by the runtime that
+	// produced the tokens. Zero when the provider does not report it.
+	//
+	// It exists because deriving it is not possible from the outside. Output tokens over total
+	// latency includes prompt evaluation, which for a short answer after a long prefill yields
+	// a number like 0.4 that is arithmetically true and, printed under a heading meaning decode
+	// speed, reads as the framework crippling the model. tok/s has one established meaning and
+	// only the runtime can measure it: llama.cpp reports prompt-eval and generation separately
+	// precisely because they are different quantities.
+	//
+	// Zero rather than a substituted estimate. A provider that does not report its decode rate
+	// leaves the question unanswered, and an unanswered question must not be filled in with a
+	// different measurement wearing the same name.
+	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
+
 	// Metadata set by the service — not from the provider wire format.
 	Provider  string `json:"-"` // provider name that produced this response
 	IsLocal   bool   `json:"-"` // whether the provider is local
@@ -246,6 +316,30 @@ type Usage struct {
 // Cost returns the estimated cost based on provider pricing.
 func (u Usage) Cost(p *Provider) float64 {
 	return float64(u.InputTokens)*p.CostPerInputTok + float64(u.OutputTokens)*p.CostPerOutputTok
+}
+
+// SpendMeasurable reports whether a call to this provider produces a cost figure that MEANS
+// something. It is the guard against the one arithmetic that silently disables the daily
+// inference ceiling: Cost above is the only term ever written to inference_costs.cost, there is
+// no provider-reported cost anywhere, so a paid provider with no configured rate makes every
+// call record 0.00 and `spent < budget` true forever.
+//
+// The distinction this draws is between a zero that is TRUE and a zero that is MISSING:
+//
+//   - a local provider bills nothing, so 0.00 is the correct cost;
+//   - a provider with a real rate is priced, so the arithmetic works;
+//   - a provider whose billing is not per-token at all (a flat subscription capped by plan) is
+//     declared with UnmeteredReason, which records that the zero was a decision and where the
+//     real bound lives;
+//   - anything else is a paid provider we cannot account for, and is NOT measurable.
+//
+// Callers must not read a false result as "free". It means "spend here is invisible to the
+// ceiling", which is why the unattended path refuses rather than proceeds.
+func (p *Provider) SpendMeasurable() bool {
+	if p == nil {
+		return false
+	}
+	return p.IsLocal || p.CostPerInputTok > 0 || p.CostPerOutputTok > 0 || p.UnmeteredReason != ""
 }
 
 // StreamChunk is a single piece of a streaming response.

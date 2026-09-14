@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
+	"kopos/internal/channel"
+	"kopos/internal/core"
 )
 
 // TestChannels_TelegramTokenFromDefaultKeystoreName pins #17: telegram's runtime token

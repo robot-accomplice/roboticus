@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func ReadCapabilities() map[string]any {

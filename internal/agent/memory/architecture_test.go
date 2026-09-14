@@ -4,60 +4,22 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // Architecture fitness functions — these tests enforce structural invariants
 // that prevent regression of the memory framework improvements.
-
-func TestArchitecture_ManagerHasEmbedClient(t *testing.T) {
-	// Ensures the Manager struct retains its embedding capability.
-	mgr := NewManager(DefaultConfig(), nil)
-	mgr.SetEmbeddingClient(nil) // Must compile — proves the field exists.
-	mgr.SetVectorIndex(nil)     // Must compile — proves the field exists.
-}
-
-func TestArchitecture_RetrieverHasCompleter(t *testing.T) {
-	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), nil)
-	retriever.SetCompleter(nil) // Must compile — proves the field exists.
-}
-
-func TestArchitecture_ConsolidationHasEmbedClient(t *testing.T) {
-	// Ensures the ConsolidationPipeline retains embedding backfill capability.
-	pipe := NewConsolidationPipeline()
-	pipe.EmbedClient = nil // Must compile — proves the field exists.
-}
-
-func TestArchitecture_ConsolidationHasDistiller(t *testing.T) {
-	// Ensures the ConsolidationPipeline retains LLM distillation capability.
-	pipe := NewConsolidationPipeline()
-	pipe.Distiller = nil      // Must compile — proves the field exists.
-	pipe.MaxDistillPerRun = 5 // Must compile — proves the field exists.
-}
-
-func TestArchitecture_RetrievalMetricsHasMode(t *testing.T) {
-	// Ensures retrieval metrics report the active retrieval mode.
-	var m RetrievalMetrics
-	_ = m.RetrievalMode // Must compile — proves the field exists.
-}
-
-func TestArchitecture_RetrievalMetricsHasCollapseSignals(t *testing.T) {
-	// Ensures collapse detection fields exist on RetrievalMetrics.
-	var m RetrievalMetrics
-	_ = m.ScoreSpread
-	_ = m.AvgFTSScore
-	_ = m.AvgVectorScore
-	_ = m.CorpusSize
-	_ = m.HybridWeight
-}
-
-func TestArchitecture_ConsolidationReportHasSuperseded(t *testing.T) {
-	// Ensures contradiction detection is tracked in reports.
-	var r ConsolidationReport
-	_ = r.Superseded         // Must compile — proves the field exists.
-	_ = r.EmbeddingsBackfill // Must compile — proves the field exists.
-}
+//
+// Seven "Must compile — proves the field exists" tests were removed here. Each constructed a value,
+// touched a field, and asserted nothing, so none could go red at runtime. They were also redundant:
+// every field they guarded (SetEmbeddingClient, SetCompleter, EmbedClient, Distiller, RetrievalMode,
+// ScoreSpread, Superseded and the rest) has between 3 and 36 references in production code, so the
+// COMPILER already fails the build if one is removed. A test that restates a compile error as
+// runtime coverage makes a path look tested that no test touches.
+//
+// If a field ever exists ONLY to satisfy a test like that, the finding is that the field is dead --
+// not that it needs a guard.
 
 func TestArchitecture_FTSHasUpdateTriggers(t *testing.T) {
 	store := testutil.TempStore(t)

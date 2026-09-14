@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestListServiceRequests_QueryError(t *testing.T) {

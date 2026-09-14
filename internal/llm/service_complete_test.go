@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type recordingHTTP struct {
@@ -343,5 +343,33 @@ func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
 	}
 	if len(moonshotHTTP.requests) != 0 {
 		t.Fatalf("moonshot requests = %d, want 0 fallback requests", len(moonshotHTTP.requests))
+	}
+}
+
+// Routing defect: a viable configured primary must not lose routing to the bundled
+// floor merely for lacking efficacy evidence (the "primary configured but never
+// runs" pattern). The floor is a last-resort safety net, not a metascore competitor.
+func TestPreferConfiguredPrimaryOverFloor(t *testing.T) {
+	configured := func(p string) bool { return p == "deepseek" || p == "moonshot" }
+
+	// Router picked the bundled floor, but a viable configured cloud primary exists -> use the primary.
+	if got := preferConfiguredPrimaryOverFloor("bundled-llama.cpp/Ministral-8B", "moonshot/kimi-k3", configured); got != "moonshot/kimi-k3" {
+		t.Fatalf("floor must lose to a viable configured primary; got %q", got)
+	}
+	// Router picked a real (rated) model, not the floor -> keep the router's pick.
+	if got := preferConfiguredPrimaryOverFloor("deepseek/deepseek-v4-flash", "moonshot/kimi-k3", configured); got != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("router's non-floor pick must stand; got %q", got)
+	}
+	// The primary IS itself a bundled/local route (operator wants local) -> don't override the floor pick.
+	if got := preferConfiguredPrimaryOverFloor("bundled-llama.cpp/Ministral-8B", "bundled-llama.cpp/Qwen2.5-7B", configured); got != "bundled-llama.cpp/Ministral-8B" {
+		t.Fatalf("a local/floor primary must not trigger the override; got %q", got)
+	}
+	// Primary's provider is not configured (no key) -> leave the router's pick (fallback chain handles it).
+	if got := preferConfiguredPrimaryOverFloor("bundled-llama.cpp/Ministral-8B", "xai/grok", configured); got != "bundled-llama.cpp/Ministral-8B" {
+		t.Fatalf("an unconfigured primary must not override; got %q", got)
+	}
+	// No primary configured -> unchanged.
+	if got := preferConfiguredPrimaryOverFloor("bundled-llama.cpp/Ministral-8B", "", configured); got != "bundled-llama.cpp/Ministral-8B" {
+		t.Fatalf("empty primary must be a no-op; got %q", got)
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // #28: the bundled chat host must report the REAL model, not the hardcoded "bundled-local"
@@ -20,17 +20,18 @@ func TestBundledChatModelToken_UsesRealGGUF(t *testing.T) {
 	if !strings.HasSuffix(routeSpec, "/"+spec.File) {
 		t.Errorf("routing spec should carry the real model, got %q", routeSpec)
 	}
-	if strings.Contains(routeSpec, SidecarChatModelName) {
-		t.Errorf("routing spec must not report the bundled-local placeholder when a model is resolved: %q", routeSpec)
+	if strings.Contains(routeSpec, "bundled-local") {
+		t.Errorf("routing spec must never report the retired bundled-local placeholder: %q", routeSpec)
 	}
 	// Provider prefix is preserved so IsBundledChatRoute still recognizes the route.
 	if !IsBundledChatRoute(routeSpec) {
 		t.Errorf("real-model routing spec must still be recognized as the bundled route: %q", routeSpec)
 	}
 
-	// No GGUF resolvable => fall back to the placeholder (honest degrade, not a crash).
-	if got := SidecarChatModelToken(GGUFSpec{}); got != SidecarChatModelName {
-		t.Errorf("empty spec should fall back to the placeholder, got %q", got)
+	// No GGUF resolvable => fall back to the packaged-floor GGUF's REAL filename, never a
+	// placeholder. The host always reports a real model name.
+	if got := SidecarChatModelToken(GGUFSpec{}); got != BundledChatGGUF.File {
+		t.Errorf("empty spec should fall back to the packaged-floor GGUF filename, got %q", got)
 	}
 }
 

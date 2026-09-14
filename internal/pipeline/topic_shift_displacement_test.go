@@ -11,8 +11,8 @@ import (
 // soak); here we verify the wiring deterministically.
 func TestContextualizeShortFollowup_TopicDivergenceDisplacesPendingAction(t *testing.T) {
 	sess := newTestSession("s-topic-shift")
-	sess.AddUserMessage("What's the weather at home in Meyrin?")
-	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Meyrin forecast. Please confirm if you would like me to proceed.", nil)
+	sess.AddUserMessage("What's the weather at home in Springfield?")
+	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Springfield forecast. Please confirm if you would like me to proceed.", nil)
 
 	diverges := func(content, pendingSubject string) bool { return true }
 	expanded, correction := contextualizeShortFollowup(sess, "let's do the flight stuff", diverges)
@@ -32,8 +32,8 @@ func TestContextualizeShortFollowup_TopicDivergenceDisplacesPendingAction(t *tes
 // divergence check says the topic did NOT shift (the conservative default).
 func TestContextualizeShortFollowup_NonDivergentStillResumes(t *testing.T) {
 	sess := newTestSession("s-on-topic")
-	sess.AddUserMessage("What's the weather at home in Meyrin?")
-	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Meyrin forecast. Please confirm if you would like me to proceed.", nil)
+	sess.AddUserMessage("What's the weather at home in Springfield?")
+	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Springfield forecast. Please confirm if you would like me to proceed.", nil)
 
 	diverges := func(content, pendingSubject string) bool { return false }
 	expanded, _ := contextualizeShortFollowup(sess, "Please do.", diverges)
@@ -48,8 +48,8 @@ func TestContextualizeShortFollowup_NonDivergentStillResumes(t *testing.T) {
 // blindly.
 func TestContextualizeShortFollowup_NilDivergenceCheckerPreservesResume(t *testing.T) {
 	sess := newTestSession("s-nil-checker")
-	sess.AddUserMessage("What's the weather at home in Meyrin?")
-	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Meyrin forecast. Please confirm if you would like me to proceed.", nil)
+	sess.AddUserMessage("What's the weather at home in Springfield?")
+	sess.AddAssistantMessage("I need to navigate to MeteoSwiss for the Springfield forecast. Please confirm if you would like me to proceed.", nil)
 
 	expanded, _ := contextualizeShortFollowup(sess, "Please do.", nil)
 	if !strings.Contains(expanded, "execute the resolved pending action now") {

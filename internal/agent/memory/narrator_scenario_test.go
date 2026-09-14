@@ -6,9 +6,9 @@ import (
 	"math/rand"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestNarratorScenario_RealisticBackfill simulates the narrator production database:

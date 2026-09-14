@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars turns. Calibrates the REQUIRES_TOOL
@@ -86,7 +86,7 @@ func TestTurnTopicShiftCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -203,7 +203,7 @@ func TestTurnIntentCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -280,7 +280,7 @@ var turnLiveWebHeldOut = []string{
 	"how hot is it in Lugano right now?",
 	"what's trending in the AI news cycle?",
 	"grab the latest release notes from the vendor site",
-	"are the trains out of Zurich running on time?",
+	"are the trains out of Springfield running on time?",
 	"what did the central bank announce this morning?",
 	"look for reviews of that new laptop",
 }
@@ -298,7 +298,7 @@ func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 
@@ -350,7 +350,7 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); run `kopos models provision-embedder`", err)
 	}
 	tc := NewTurnClassifier(ec)
 

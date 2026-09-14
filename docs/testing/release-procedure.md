@@ -4,7 +4,7 @@
 
 ---
 
-This is the canonical Roboticus release ceremony.
+This is the canonical Kopos release ceremony.
 
 Review this document every time a release is prepared. Do not improvise the
 sequence. Do not tag early. Do not create a GitHub release before `main` is
@@ -30,7 +30,14 @@ release branch:
    source-backed wiki/docs) are updated — the pack's `release` marker and any new
    user-facing capability/behavior must reflect this release. This is enforced,
    not just documented: the release workflow preflight fails the release if the
-   pack's `release` marker does not match the tag, so a stale pack cannot ship
+   pack's `release` marker does not match the tag, so a stale pack cannot ship.
+   Per the `self-knowledge-pack-current-and-complete` rule, the self-knowledge
+   substrate is kept current+complete on every change and is code-enforced: the
+   embedded offline mirror is drift-gated (`just gen-embedded-pack` /
+   `TestEmbeddedPackMatchesManifest`), release-pinned pack sources must reference
+   the current release (`TestPack_ReleasePinnedSourcesAreCurrent`), and `docs/CONFIG.md`
+   is regenerated from the `core.Config` doc-comments (`just gen-config-doc`) so a
+   config change without regeneration fails the build
 10. the release notes include the final successful full behavioral-soak
    scorecard, copied from the authoritative soak report rather than summarized
    from memory
@@ -41,6 +48,13 @@ release branch:
    `docs/releases/v{X.Y.Z}-abort.md`. See "ABORT premortem gate" below.
 
 If any of those are still open, stop. The ceremony has not started yet.
+
+Beyond the numbered preconditions, `release_preflight` refuses to tag while the
+version's Release Truth detail (`docs/architext/data/releases/`) lists any
+blocker not in a closed state. A release-defining gate — e.g. a functional bar
+the release is named for — is recorded there as a blocker, so it cannot be
+shipped past by ceremony; closing it requires recorded evidence in the detail
+file.
 
 ## ABORT premortem gate
 
@@ -72,9 +86,13 @@ correct-answer-discard, and a UTF-8 truncation bug, all caught before a single s
 
 Preconditions 4, 6, and 10 above are satisfied by the **full** behavioral soak
 suite, not a single runner. Every release runs the complete set below to green on
-the dedicated dev/test instance (`~/.roboticus-dev`), **never** production
-(`~/.roboticus`). These are local-only gates (CI has no Ollama), so they do not
-appear in CI and must be run by hand before the ceremony.
+the dedicated dev/test instance (`~/.kopos-dev`), **never** production
+(`~/.kopos`). These are local-only gates (CI has no Ollama), so the suite
+itself cannot run in CI and must be run by hand before the ceremony. The
+recorded EVIDENCE, however, is CI-enforced at tag time: `release_preflight`
+refuses to release unless the notes embed the real scorecard (precondition 10),
+this audit is refreshed for the version being released (4), and the ABORT
+premortem artifact exists (11 — its GO verdict stays a human judgment gate).
 
 **Run the whole suite with one command:** `just soak-suite` (or
 `scripts/run-release-soak-suite.py`) serializes every runner below, routes the

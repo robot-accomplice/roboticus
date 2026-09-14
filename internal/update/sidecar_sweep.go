@@ -1,5 +1,5 @@
 // Package update is the neutral home for update-related utilities that
-// need to be called from BOTH cmd/updatecmd (the user-facing `roboticus
+// need to be called from BOTH cmd/updatecmd (the user-facing `kopos
 // upgrade` command) and internal/daemon (boot-time sidecar sweep).
 // Putting the utility in cmd/updatecmd would require internal/daemon to
 // import cmd/*, which inverts the standard Go project layout (cmd/
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/osutil"
 )
 
 // sidecarSweepMinAge is how long a <exe>.old* sidecar must exist before
@@ -46,11 +48,9 @@ const sidecarSweepMinAge = 24 * time.Hour
 // Returns the number of files removed (useful for tests and metrics);
 // errors from individual removes are logged, not returned.
 func SweepStaleUpdateSidecars(execPath string) int {
-	// Be defensive against symlinks — resolve to the real path so the
-	// glob targets the dir the bytes actually live in.
-	if resolved, err := filepath.EvalSymlinks(execPath); err == nil {
-		execPath = resolved
-	}
+	// Canonicalize so the glob targets the dir the bytes actually live in, spelled the same
+	// way whatever spelling the caller was handed (symlink, Windows 8.3 short name).
+	execPath = osutil.CanonicalPath(execPath)
 
 	// Two glob patterns: canonical and timestamped fallback.
 	candidates := map[string]struct{}{}
@@ -113,9 +113,7 @@ func SweepStaleUpdateSidecarsAuto() {
 	// On Linux, os.Executable can return `/proc/self/exe` — resolve
 	// that to the real path so the glob matches installed binaries.
 	if strings.HasPrefix(execPath, "/proc/") {
-		if resolved, err := filepath.EvalSymlinks(execPath); err == nil {
-			execPath = resolved
-		}
+		execPath = osutil.CanonicalPath(execPath)
 	}
 	SweepStaleUpdateSidecars(execPath)
 }

@@ -1,7 +1,6 @@
 // Package agent: Document ingestion pipeline — file → parse → chunk → embed → store.
 //
-// Supports .md, .txt, .go, .rs, .py, .js, .ts, .pdf files.
-// Ported from Rust: crates/roboticus-agent/src/ingest.rs
+// Supports .md, .txt, .go, the Rust implementation, .py, .js, .ts, .pdf files.
 //
 // Pipeline:
 //  1. Detect file type by extension
@@ -22,8 +21,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // FileType represents a supported ingestion file type.
@@ -144,10 +144,7 @@ func ChunkText(text string, cfg ChunkConfig) []TextChunk {
 		}}
 	}
 
-	step := maxBytes - overlapBytes
-	if step < 1 {
-		step = 1
-	}
+	step := max(maxBytes-overlapBytes, 1)
 
 	var chunks []TextChunk
 	start := 0
@@ -338,12 +335,8 @@ func IngestDirectory(ctx context.Context, store *db.Store, embedClient *llm.Embe
 // safeUTF8Truncate is reused from memory/manager.go — truncates to maxBytes
 // while respecting UTF-8 boundaries. Defined here to avoid circular imports.
 func safeUTF8TruncateIngest(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	p := maxBytes
-	for p > 0 && s[p]>>6 == 0x2 {
-		p--
-	}
-	return s[:p]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See KOP-142 (#378).
+	return textutil.TruncateBytes(s, maxBytes)
 }

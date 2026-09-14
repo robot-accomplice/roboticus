@@ -29,9 +29,10 @@ Env (defaults chosen for the documented 2b soak; override as needed):
   MEM_SOAK_ARM            A|B label recorded in the report (default: unset->"?")
   BASE_URL                default http://localhost:18790 (NEVER prod :18789)
   SOAK_SERVER_MODE        clone|external (default: clone)
-  SOAK_SOURCE_ROOT        hydrated non-prod home (default: ~/.roboticus-dev)
+  SOAK_SOURCE_ROOT        hydrated non-prod home (default: ~/.kopos-dev)
   SOAK_LOCAL_MODEL        default ollama/qwen3:14b (operator's chosen model)
-  MEM_SOAK_REPORT_PATH    JSON report path (default: /tmp/roboticus-memgrounding-<arm>-<ts>.json)
+  MEM_SOAK_REPORT_PATH    JSON report path
+                          (default: ~/kopos-tests/kopos-memgrounding-<arm>-<ts>.json)
   MEM_SOAK_PERSIST_WAIT_S max seconds to wait for async ingest (default: 120)
   MEM_SOAK_DB_PATH        cloned state.db path for persistence verify in EXTERNAL mode
 """
@@ -46,7 +47,7 @@ from pathlib import Path
 # ── Defaults frozen by the harness AT IMPORT, so set them BEFORE importing. ──
 os.environ.setdefault("BASE_URL", "http://localhost:18790")
 os.environ.setdefault("SOAK_SERVER_MODE", "clone")
-os.environ.setdefault("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus-dev"))
+os.environ.setdefault("SOAK_SOURCE_ROOT", str(Path.home() / ".kopos-dev"))
 os.environ.setdefault("SOAK_LOCAL_MODEL", "ollama/qwen3:14b")
 os.environ.setdefault("SOAK_AGENT_ID", "duncan")
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")  # non-interactive bootstrap
@@ -56,7 +57,7 @@ os.environ.setdefault("SOAK_CLEAR_MEMORY", "1")     # measure recall of fresh se
 # instead of blind (Rule 14). Beside the report when set, else a stable /tmp path.
 os.environ.setdefault(
     "SOAK_DB_SNAPSHOT_PATH",
-    os.environ.get("MEM_SOAK_REPORT_PATH", "/tmp/roboticus-memgrounding-latest.json") + ".state.db",
+    os.environ.get("MEM_SOAK_REPORT_PATH", os.path.expanduser("~/kopos-tests/kopos-memgrounding-latest.json")) + ".state.db",
 )
 
 _HARNESS_PATH = Path(__file__).resolve().parent / "run-agent-behavior-soak.py"
@@ -102,9 +103,9 @@ _RESEED_TEMPLATES = [
 FACTS = [
     {
         "key": "home_city",
-        "fact": "my home city is Meyrin",
+        "fact": "my home city is Springfield",
         "recall_q": "What is my home city? Answer with just the city name.",
-        "answers": ["meyrin"],
+        "answers": ["springfield"],
     },
     {
         "key": "project_codename",
@@ -466,7 +467,7 @@ def run() -> int:
         "recall_results": recall,
     }
 
-    default_path = f"/tmp/roboticus-memgrounding-{ARM}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    default_path = os.path.expanduser(f"~/kopos-tests/kopos-memgrounding-{ARM}-{time.strftime('%Y%m%d-%H%M%S')}.json")
     report_path = Path(os.environ.get("MEM_SOAK_REPORT_PATH", default_path)).expanduser()
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 

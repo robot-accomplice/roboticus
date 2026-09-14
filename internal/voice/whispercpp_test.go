@@ -90,8 +90,11 @@ printf '{"text":"normalized telegram voice note","result":{"language":"en"}}' > 
 	if err != nil {
 		t.Fatalf("read whisper input path: %v", err)
 	}
-	if !strings.HasSuffix(string(whisperInput), "input-normalized.wav") {
-		t.Fatalf("whisper input = %q, want normalized wav", string(whisperInput))
+	// The ogg the channel delivered must never reach whisper.cpp: the file it is handed
+	// is the wav the shared normalizer produced (normalizeWhisperAudio), so a .wav
+	// extension on an ogg request is exactly the proof that the transcode happened.
+	if !strings.HasSuffix(string(whisperInput), "."+string(AudioWav)) {
+		t.Fatalf("whisper input = %q, want the normalized wav rather than the source ogg", string(whisperInput))
 	}
 	ffmpegArgs, err := os.ReadFile(ffmpegArgsPath)
 	if err != nil {
@@ -114,13 +117,13 @@ func writeExecutable(t *testing.T, path, body string) string {
 }
 
 func TestWhisperCPPSmoke_Env(t *testing.T) {
-	if os.Getenv("ROBOTICUS_WHISPERCPP_SMOKE") != "1" {
-		t.Skip("set ROBOTICUS_WHISPERCPP_SMOKE=1 with ROBOTICUS_WHISPERCPP_MODEL and ROBOTICUS_WHISPERCPP_AUDIO to run")
+	if os.Getenv("KOPOS_WHISPERCPP_SMOKE") != "1" {
+		t.Skip("set KOPOS_WHISPERCPP_SMOKE=1 with KOPOS_WHISPERCPP_MODEL and KOPOS_WHISPERCPP_AUDIO to run")
 	}
-	modelPath := os.Getenv("ROBOTICUS_WHISPERCPP_MODEL")
-	audioPath := os.Getenv("ROBOTICUS_WHISPERCPP_AUDIO")
+	modelPath := os.Getenv("KOPOS_WHISPERCPP_MODEL")
+	audioPath := os.Getenv("KOPOS_WHISPERCPP_AUDIO")
 	if modelPath == "" || audioPath == "" {
-		t.Fatal("ROBOTICUS_WHISPERCPP_MODEL and ROBOTICUS_WHISPERCPP_AUDIO are required for smoke test")
+		t.Fatal("KOPOS_WHISPERCPP_MODEL and KOPOS_WHISPERCPP_AUDIO are required for smoke test")
 	}
 	audio, err := os.ReadFile(audioPath)
 	if err != nil {
@@ -130,7 +133,7 @@ func TestWhisperCPPSmoke_Env(t *testing.T) {
 		Enabled:          true,
 		STTBackend:       BackendWhisperCPP,
 		TTSBackend:       BackendWhisperCPP,
-		WhisperPath:      os.Getenv("ROBOTICUS_WHISPERCPP_BIN"),
+		WhisperPath:      os.Getenv("KOPOS_WHISPERCPP_BIN"),
 		WhisperModelPath: modelPath,
 		MinConfidence:    0,
 	})

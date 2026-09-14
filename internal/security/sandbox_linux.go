@@ -27,13 +27,13 @@ import (
 
 // reexecSentinel is the first argument that marks a process as a Landlock
 // re-exec shim. It is intentionally unlikely to collide with a real subcommand.
-const reexecSentinel = "__roboticus_landlock_exec"
+const reexecSentinel = "__kopos_landlock_exec"
 
 // Env keys carrying the policy from the parent to the re-exec shim. The shim
 // reads these (not flags) so the policy never appears in the target's argv.
 const (
-	envSandboxWorkspace = "ROBOTICUS_SANDBOX_WORKSPACE"
-	envSandboxAllowed   = "ROBOTICUS_SANDBOX_ALLOWED" // newline-separated paths
+	envSandboxWorkspace = "KOPOS_SANDBOX_WORKSPACE"
+	envSandboxAllowed   = "KOPOS_SANDBOX_ALLOWED" // newline-separated paths
 )
 
 // pathSep separates allowed paths in envSandboxAllowed. Newline cannot appear in
@@ -112,7 +112,7 @@ func (s *linuxSandbox) Available() bool {
 	return err == nil && v > 0
 }
 
-// Apply rewrites cmd to run under the Landlock re-exec shim: the same roboticus
+// Apply rewrites cmd to run under the Landlock re-exec shim: the same kopos
 // binary is launched with the sentinel argument and the real command appended
 // after "--"; the policy travels in the environment. The shim (HandleLandlockReexec)
 // applies Landlock to itself and execs the real target, which inherits the

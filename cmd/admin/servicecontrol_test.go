@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // cfgWithPIDFile returns a config whose PID file resolves to an absolute path in a
@@ -16,7 +16,7 @@ import (
 // service manager, or global state involved.
 func cfgWithPIDFile(t *testing.T) (*core.Config, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "roboticus.pid")
+	path := filepath.Join(t.TempDir(), "kopos.pid")
 	cfg := &core.Config{}
 	cfg.Daemon.PIDFile = path
 	return cfg, path

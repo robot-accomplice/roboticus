@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 	"time"
 
@@ -66,7 +66,6 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 	ctx := &GuardContext{
 		AgentName:               session.AgentName,
-		Autonomous:              session.Autonomous(),
 		DestinationRoot:         session.DestinationTargetRoot(),
 		InspectionRoots:         session.InspectionTargetRoots(),
 		MemoryContext:           session.MemoryContext(),
@@ -173,12 +172,6 @@ func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
 	return p.embeddings
 }
 
-// storeTrace persists a pipeline trace to the database (best-effort).
-// If outcome is provided, also persists react_trace_json and inference_params_json.
-func (p *Pipeline) storeTrace(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string) {
-	p.storeTraceWithArtifacts(ctx, tr, sessionID, turnID, channel, nil)
-}
-
 // storeTraceWithArtifacts persists a pipeline trace along with optional
 // ReactTrace and InferenceParams artifacts from the inference stage.
 func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
@@ -233,18 +226,20 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 //
 // It delegates to llm.Service.EffectiveRouteIsLocal, which resolves the route the turn
 // ACTUALLY takes — honoring the per-turn model override (agency/prefer-local turns bind
-// to the bundled-local route) the same way Complete() routes. Re-deriving from Primary()
+// to the bundled chat route) the same way Complete() routes. Re-deriving from Primary()
 // here was the F28 blind spot: a cloud-primary host with a prefer-local override read
 // the cloud primary and let the slow-local re-runs storm the one slot.
-func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context) bool {
-	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx)
+func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context, tools []llm.ToolDef) bool {
+	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx, tools)
 }
 
 // groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
 // local route — skip it then: under all-in-on-shaping its forgiveness is redundant
 // (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
+// The judge's own call carries NO tools, so the tool-free routing question is the right one
+// here: it asks where the JUDGE would run, not where the turn's tool-bearing inference goes.
 func (p *Pipeline) groundingJudgeRouteSlow(ctx context.Context) bool {
-	return p.inferenceRouteIsLocal(ctx)
+	return p.inferenceRouteIsLocal(ctx, nil)
 }
 
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
@@ -341,4 +336,82 @@ func summarizeToolResultsForJudge(results []ToolResultEntry) string {
 		b.WriteString(tr.ToolName + ": " + out + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// guardDecisionInputs records WHAT A GUARD SAW when it acted, so a guard that rewrites the
+// user-visible answer can be held to account from recorded state.
+//
+// It exists because one did, and could not be. On the 2026-08-03 baseline-primary soak the
+// weak-model floor rewrote a turn's answer to "the web tool didn't run this turn" while
+// turn_diagnostic_events recorded http_fetch with status=success on that same turn. The guard
+// only rewrites when SuccessfulToolResults == 0, so its view disagreed with the diagnostics --
+// and which of the possible causes applied could not be determined afterwards, because nothing
+// recorded the guard's inputs. A framework that replaces a user's answer with a claim about its
+// own execution must record the basis for that claim.
+//
+// tool_messages_in_session is the discriminating field. ToolResults is derived by scanning the
+// session's messages after the last user message (currentTurnToolResults), so a turn whose tool
+// messages were compacted away, or which is evaluated against a rebuilt message list, yields
+// zero results even though the tools ran. Recording both counts separates "no tool ran" from
+// "the tool ran and the guard could not see it" without further inference.
+func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
+	out := map[string]any{}
+	if gc != nil {
+		names := make([]string, 0, len(gc.ToolResults))
+		for _, tr := range gc.ToolResults {
+			names = append(names, tr.ToolName)
+		}
+		progress := executionProgressFromGuardContext(gc)
+		out["tool_results_seen"] = len(gc.ToolResults)
+		out["tool_names_seen"] = names
+		out["successful_tool_results"] = progress.SuccessfulToolResults
+		out["required_action_evidence"] = gc.RequiredActionEvidence
+	}
+	if session != nil {
+		msgs := session.Messages()
+		toolMsgs := 0
+		for _, m := range msgs {
+			if m.Role == "tool" {
+				toolMsgs++
+			}
+		}
+		out["session_messages"] = len(msgs)
+		out["tool_messages_in_session"] = toolMsgs
+	}
+	return out
+}
+
+// withGuardDecisionInputs merges guardDecisionInputs into an event's details without letting a
+// diagnostic addition overwrite a field the event already reports.
+func withGuardDecisionInputs(details map[string]any, session *Session, gc *GuardContext) map[string]any {
+	for k, v := range guardDecisionInputs(session, gc) {
+		if _, exists := details[k]; !exists {
+			details[k] = v
+		}
+	}
+	return details
+}
+
+// executedRouteIsSlowLocal reports whether the model this turn ACTUALLY ran on is a slow local
+// route — the only basis on which a wedge-avoidance suppression may fire.
+//
+// WHY NOT inferenceRouteIsLocal. That answers "is the CONFIGURED primary local", which is a
+// different question and routinely a different answer: the router selects per turn, so a local
+// primary with a cloud-ranked chain executes on cloud while the config still says local. Turn
+// 054fe3b7 did exactly that (3/3 attempts deepseek, 1673ms, zero fallback events, primary
+// bundled-llama.cpp/Qwen2.5-3B) and had a correct verifier finding suppressed on a
+// single-slot-CPU-host rationale that could not apply to it.
+//
+// FAILS CLOSED. When the executed model is not yet recorded there is no basis to claim a slow
+// local route, so this returns false and the verifier retry proceeds. Suppression is the risky
+// direction — it delivers an answer the verifier rejected — so the unknown case must not take it.
+func (p *Pipeline) executedRouteIsSlowLocal(dr *TurnDiagnosticsRecorder) bool {
+	if dr == nil || p.llmSvc == nil {
+		return false
+	}
+	model := strings.TrimSpace(dr.SummarySnapshot().FinalModel)
+	if model == "" {
+		return false
+	}
+	return p.llmSvc.RouteIsLocal(model)
 }

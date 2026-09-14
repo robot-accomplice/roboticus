@@ -62,7 +62,7 @@ func tarGzAppFixture(t *testing.T, rootPrefix string) []byte {
 // TestInstallByName_RemoteArchive proves the remote path: fetch a .tar.gz over HTTP,
 // resolve the app subdir within the single-root wrapper, and materialize the profile.
 func TestInstallByName_RemoteArchive(t *testing.T) {
-	archive := tarGzAppFixture(t, "roboticus-apps-main")
+	archive := tarGzAppFixture(t, "kopos-apps-main")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(archive)
 	}))
@@ -71,7 +71,7 @@ func TestInstallByName_RemoteArchive(t *testing.T) {
 	profilesRoot := filepath.Join(t.TempDir(), "profiles")
 	res, err := InstallByName(context.Background(), InstallByNameOptions{
 		Name:         "test-app",
-		Source:       srv.URL + "/roboticus-apps.tar.gz",
+		Source:       srv.URL + "/kopos-apps.tar.gz",
 		ProfilesRoot: profilesRoot,
 	})
 	if err != nil {
@@ -80,13 +80,13 @@ func TestInstallByName_RemoteArchive(t *testing.T) {
 	if res.Name != "test-app" || res.SkillsCount != 2 || res.SubagentsCount != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if _, err := os.Stat(filepath.Join(res.ProfileDir, "roboticus.toml")); err != nil {
+	if _, err := os.Stat(filepath.Join(res.ProfileDir, "kopos.toml")); err != nil {
 		t.Errorf("profile config missing after remote install: %v", err)
 	}
 }
 
 // TestInstallByName_LocalCollection proves resolving a name against a local
-// roboticus-apps checkout directory.
+// kopos-apps checkout directory.
 func TestInstallByName_LocalCollection(t *testing.T) {
 	coll := t.TempDir()
 	writeFixtureApp(t, filepath.Join(coll, "test-app"))

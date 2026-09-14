@@ -1,7 +1,6 @@
 // Tool embedding cache — stores pre-computed tool description embeddings
 // keyed by (tool_name, description_hash) so re-embedding only happens on change.
 //
-// Ported from Rust: crates/roboticus-db/src/tool_embeddings.rs
 
 package db
 
@@ -58,7 +57,6 @@ func (r *ToolEmbeddingsRepository) GetToolEmbedding(
 }
 
 // EmbeddingToBlob serializes []float32 to compact little-endian bytes.
-// Rust parity: embeddings.rs embedding_to_blob() — 4-byte LE IEEE 754 per f32.
 func EmbeddingToBlob(embedding []float32) []byte {
 	buf := make([]byte, len(embedding)*4)
 	for i, v := range embedding {
@@ -68,7 +66,6 @@ func EmbeddingToBlob(embedding []float32) []byte {
 }
 
 // BlobToEmbedding deserializes a BLOB back to []float32.
-// Rust parity: embeddings.rs blob_to_embedding().
 func BlobToEmbedding(blob []byte) []float32 {
 	n := len(blob) / 4
 	result := make([]float32, n)

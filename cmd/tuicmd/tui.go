@@ -9,11 +9,11 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/daemon"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/tui"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/daemon"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
+	"kopos/internal/tui"
 )
 
 var tuiCmd = &cobra.Command{
@@ -58,7 +58,7 @@ func newLocalRunner(cmd *cobra.Command) (*localRunner, func(), error) {
 	}
 	agentName := strings.TrimSpace(cfg.Agent.Name)
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	closeRunner := func() {
 		runtime.Close()

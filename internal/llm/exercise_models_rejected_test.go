@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+// A framework-authored response is never quality-graded: it is not the model's work, and scoring it
+// measures the framework's prose.
+//
+// The dispatch states that as a FLAG. It used to arrive as prose alone, recognised by matching two
+// English phrases, and that is no longer a state the live path can produce: every framework-authored
+// answer now carries Outcome.ResponseRejected -- the guard-exhaustion path, the loop's
+// honest-limitation fallbacks, and the autonomous denial alike. The matcher survives for one job
+// only, classifying PERSISTED rows written before the class was recorded
+// (NormalizeExerciseResultClass); TestExerciseContentIsFrameworkWithheld below still covers it there.
+// Asserting the live path through prose would pin a reconstruction of a fact the framework states.
 func TestExerciseModels_FrameworkWithheldResponseIsNotQualityGraded(t *testing.T) {
 	withheld := "We held this back rather than send it — it repeatedly failed a required accuracy or safety check, so we won't present it as a finished answer. Nothing was fabricated. Try the request again, or rephrase what you need."
 	prompts := []ExercisePrompt{
@@ -26,7 +36,7 @@ func TestExerciseModels_FrameworkWithheldResponseIsNotQualityGraded(t *testing.T
 		Models:     []string{"test-model"},
 		Iterations: 1,
 		SendPrompt: func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
-			return PromptDispatch{ResponseText: withheld, LatencyMs: 1}, nil
+			return PromptDispatch{ResponseText: withheld, LatencyMs: 1, ResponseRejected: true}, nil
 		},
 		SendWarmup:   func(context.Context, string, time.Duration) WarmupResult { return WarmupResult{LatencyMs: 1} },
 		IsLocal:      func(string) bool { return false },

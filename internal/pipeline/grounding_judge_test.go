@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestGuardIsForgivable(t *testing.T) {
@@ -45,7 +45,7 @@ func (f fakeJudgeLLM) Complete(_ context.Context, _ *llm.Request) (*llm.Response
 }
 
 func newTestJudge(resp string, err error) *GroundingJudge {
-	return &GroundingJudge{llm: fakeJudgeLLM{resp: resp, err: err}, timeout: time.Second}
+	return &GroundingJudge{llm: fakeJudgeLLM{resp: resp, err: err}, budget: func(string) time.Duration { return time.Second }}
 }
 
 func TestGroundingJudge_ForgivesHonestGrounded(t *testing.T) {
@@ -82,7 +82,7 @@ func TestGroundingJudge_FailsToGuardOnUnparseable(t *testing.T) {
 }
 
 func TestGroundingJudge_NilLLMDoesNotForgive(t *testing.T) {
-	j := &GroundingJudge{llm: nil, timeout: time.Second}
+	j := &GroundingJudge{llm: nil, budget: func(string) time.Duration { return time.Second }}
 	if j.Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).HonestGrounded {
 		t.Fatal("nil LLM must fail to the guard verdict")
 	}
@@ -114,7 +114,7 @@ func TestGroundingJudge_VerdictOutcome(t *testing.T) {
 			}
 		})
 	}
-	if got := (&GroundingJudge{llm: nil, timeout: time.Second}).Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).Outcome; got != "error" {
+	if got := (&GroundingJudge{llm: nil, budget: func(string) time.Duration { return time.Second }}).Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).Outcome; got != "error" {
 		t.Errorf("nil-llm Outcome = %q, want error", got)
 	}
 }

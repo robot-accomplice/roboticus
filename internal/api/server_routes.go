@@ -7,8 +7,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/api/routes"
-	"roboticus/internal/llm"
+	"kopos/internal/api/routes"
+	"kopos/internal/llm"
 )
 
 // registerPublicRoutes registers the unauthenticated routes (health, agent
@@ -20,9 +20,9 @@ func registerPublicRoutes(r chi.Router, state *AppState) {
 		r.Get("/.well-known/agent.json", routes.AgentCard())
 		r.Get("/openapi.yaml", OpenAPIHandler())
 		r.Get("/api/docs", DocsHandler())
-		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages))
+		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages, state.ClaimFacts))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
-		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages))
+		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages, state.ClaimFacts))
 
 		// MCP gateway — external MCP clients authenticate via their own mechanism.
 		if state.MCPGateway != nil {
@@ -376,6 +376,11 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 		r.Get("/api/approvals/{id}", routes.GetApproval(state.Approvals))
 		r.Post("/api/approvals/{id}/approve", routes.ApproveRequest(state.Approvals))
 		r.Post("/api/approvals/{id}/deny", routes.DenyRequest(state.Approvals))
+		if state.Store != nil {
+			// Yield-resume dead-letter recovery (AD-15): inspect stranded resumes and re-open one.
+			r.Get("/api/approvals/stranded", routes.ListStrandedApprovals(state.Store))
+			r.Post("/api/approvals/{id}/reopen", routes.ReopenStrandedApproval(state.Store))
+		}
 	}
 }
 

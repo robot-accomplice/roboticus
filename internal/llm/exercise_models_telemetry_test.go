@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/modelstate"
+	"kopos/internal/modelstate"
 )
 
 func TestExerciseModels_CapturesModelStateSnapshots(t *testing.T) {

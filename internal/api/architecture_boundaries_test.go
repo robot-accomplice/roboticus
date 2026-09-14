@@ -22,8 +22,8 @@ func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "roboticus/internal/api" ||
-				strings.HasPrefix(importPath, "roboticus/internal/api/") {
+			if importPath == "kopos/internal/api" ||
+				strings.HasPrefix(importPath, "kopos/internal/api/") {
 				t.Errorf("%s imports %s — pipeline must not depend on API", path, importPath)
 			}
 		}
@@ -68,7 +68,7 @@ func TestArchitecture_PipelineHasNoAppStateReferences(t *testing.T) {
 }
 
 // TestArchitecture_ProductSurfacesDoNotUseInternalREST enforces the app
-// boundary: Roboticus-owned CLI and TUI code must not use /api/** as an
+// boundary: Kopos-owned CLI and TUI code must not use /api/** as an
 // internal bus. API routes remain for external integration only.
 func TestArchitecture_ProductSurfacesDoNotUseInternalREST(t *testing.T) {
 	var violations []string
@@ -110,7 +110,7 @@ func TestArchitecture_ProductSurfacesDoNotUseInternalREST(t *testing.T) {
 		}
 	}
 	if len(violations) > 0 {
-		t.Fatalf("Roboticus-owned product surfaces must not call internal /api/** seams: %s", strings.Join(violations, ", "))
+		t.Fatalf("Kopos-owned product surfaces must not call internal /api/** seams: %s", strings.Join(violations, ", "))
 	}
 
 	audit := readRepoFile(t, repoRootPath("docs", "testing", "application-api-boundary-audit.md"))
@@ -138,7 +138,7 @@ func hasProductRESTLoopbackUse(_ string, src string) bool {
 	for _, line := range strings.Split(src, "\n") {
 		// Ollama's management API (/api/tags, /api/pull) is an external provider
 		// surface used by `models` model discovery and embedder provisioning, not
-		// the roboticus internal REST bus this guard protects.
+		// the kopos internal REST bus this guard protects.
 		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) ||
 			strings.Contains(line, `"/api/pull"`) || strings.Contains(line, `'/api/pull'`) {
 			continue

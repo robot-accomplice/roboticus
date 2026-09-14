@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/mechanic"
 )
 
 // mechanicProposalIndent indents a proposal detail line under its domain row.
@@ -37,6 +37,26 @@ func printMechanicProposalTo(w io.Writer, a mechanic.Action) {
 	for _, line := range core.CLIWrapField(text, width) {
 		_, _ = fmt.Fprintf(w, "%s%s\n", mechanicProposalIndent, theme.CLIMuted(line))
 	}
+	// A manual finding the mechanic will not perform carries exact operator steps.
+	// Render them on their own indented, wrapped "To fix:" line so no finding
+	// dead-ends without telling the operator precisely how to act.
+	if rem := strings.TrimSpace(a.Remediation); rem != "" {
+		for i, line := range core.CLIWrapField("To fix: "+rem, width) {
+			prefix := mechanicProposalIndent
+			if i > 0 {
+				prefix += "        " // align continuation under the text after "To fix: "
+			}
+			_, _ = fmt.Fprintf(w, "%s%s\n", prefix, theme.CLIMuted(line))
+		}
+	}
+}
+
+// printMechanicNote prints one muted, indented note line under a domain row (for
+// example the collapsed "+ N more accepted" summary of an all/none decision). It
+// reuses the proposal indent so the note aligns with the proposals above it.
+func printMechanicNote(text string) {
+	theme := mechanicCLITheme()
+	fmt.Printf("%s%s\n", mechanicProposalIndent, theme.CLIMuted(strings.TrimSpace(text)))
 }
 
 // mechanicProposalWrapWidth resolves the column width for wrapped proposal detail. It

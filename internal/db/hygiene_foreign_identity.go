@@ -18,7 +18,7 @@ package db
 import (
 	"context"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const (

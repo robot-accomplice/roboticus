@@ -1,8 +1,8 @@
 package pipeline
 
 import (
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // filterReadOnlyToolDefs keeps only tools that are provably read-only, dropping

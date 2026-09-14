@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.
@@ -101,7 +101,7 @@ type falseArtifactWriteSuccessExecutor struct {
 
 func (e *falseArtifactWriteSuccessExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
 	e.calls++
-	content := "The dossier has been successfully created and written to your Obsidian vault at Jonathan Machen - Public Dossier.md."
+	content := "The dossier has been successfully created and written to your Obsidian vault at Jordan Kessler - Public Dossier.md."
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil
 }

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/cmd/updatecmd"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/testhelp"
+	"kopos/cmd/updatecmd"
+	"kopos/internal/db"
 
 	"github.com/spf13/viper"
 )
@@ -122,7 +122,7 @@ func TestSkillsCatalogInstallCmd_LocalRegistry(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv("ROBOTICUS_REGISTRY_URL", server.URL+"/manifest.json")
+	t.Setenv("KOPOS_REGISTRY_URL", server.URL+"/manifest.json")
 
 	result, err := installLocalCatalogSkills(t.Context(), []string{"web-research"})
 	if err != nil {

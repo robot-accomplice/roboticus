@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
-// completionBudget bounds max_tokens to the real answer headroom so a thinking model
-// cannot run generation to the full window before answering. Unknown window → no cap;
-// known window → window − input − margin; a tight window floors to a usable answer budget.
+// completionBudget returns the response-space headroom used to SHAPE generation length (not to
+// cap it). Unknown window → 0 (no hint); known window → window − input − margin; a tight window
+// floors to a usable answer budget.
 func TestCompletionBudget(t *testing.T) {
 	noWindow := NewContextBuilder(ContextConfig{CharsPerToken: 4})
 	if got := noWindow.completionBudget(nil); got != 0 {
@@ -54,27 +54,27 @@ func TestEffectiveBudget_DerivesFromModelWindow(t *testing.T) {
 			// A known large window drives the budget off the model, not the
 			// fixed tier — this is the fix for 8k-on-128k starvation.
 			name:     "large window overrides small tier",
-			cfg:      ContextConfig{BudgetConfig: tiers, BudgetTier: 1, ModelContextWindow: 128000, InputBudgetFraction: 0.75},
+			cfg:      ContextConfig{BudgetConfig: tiers, ModelContextWindow: 128000, InputBudgetFraction: 0.75},
 			wantBudg: 96000,
 		},
 		{
 			// Fraction defaults to 0.75 when unset.
 			name:     "fraction defaults",
-			cfg:      ContextConfig{BudgetConfig: tiers, BudgetTier: 1, ModelContextWindow: 65536},
+			cfg:      ContextConfig{BudgetConfig: tiers, ModelContextWindow: 65536},
 			wantBudg: 49152,
 		},
 		{
 			// Unknown window (0) falls back to the configured tier — backward
 			// compatible, never over-estimates.
 			name:     "unknown window falls back to tier",
-			cfg:      ContextConfig{BudgetConfig: tiers, BudgetTier: 1, ModelContextWindow: 0},
+			cfg:      ContextConfig{BudgetConfig: tiers, ModelContextWindow: 0},
 			wantBudg: 8000,
 		},
 		{
 			// A genuinely small model gets a budget below the old tier — correct,
 			// since 8000 input would leave no output headroom on an 8192 window.
 			name:     "small window is not floored up",
-			cfg:      ContextConfig{BudgetConfig: tiers, BudgetTier: 1, ModelContextWindow: 8192},
+			cfg:      ContextConfig{BudgetConfig: tiers, ModelContextWindow: 8192},
 			wantBudg: 6144,
 		},
 	}

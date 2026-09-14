@@ -16,7 +16,7 @@ type LogEntry struct {
 }
 
 // LogRingBuffer is a thread-safe fixed-size ring buffer for structured log capture.
-// Go improvement over roboticus: instead of reading log files from disk (fragile,
+// Go improvement over kopos: instead of reading log files from disk (fragile,
 // file rotation issues), we capture logs directly from the zerolog pipeline via
 // the io.Writer interface. This is simpler and more reliable.
 type LogRingBuffer struct {

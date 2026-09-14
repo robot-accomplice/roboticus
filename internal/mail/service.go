@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"fmt"
+	"kopos/internal/textutil"
 	netmail "net/mail"
 	"net/smtp"
 	"strings"
@@ -19,6 +20,8 @@ type Service struct {
 	buffer  []InboundMessage
 	threads map[string]string
 	seenPOP map[string]bool
+	// sendLedger, when wired, deduplicates outbound mail by idempotency key. See send_ledger.go.
+	sendLedger SendLedger
 }
 
 func NewService(cfg Config) *Service {
@@ -51,7 +54,13 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 	return &msg, nil
 }
 
-func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
+func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
+	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
+	// by a crash, so anything recorded after the send is written too late to help (KOP-110 (#344)).
+	if !s.claimSend(ctx, msg) {
+		return nil
+	}
+
 	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
 
 	var headers strings.Builder
@@ -78,7 +87,10 @@ func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
 	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	headers.WriteString("\r\n")
 
-	if err := s.smtpSend(msg.To, headers.String()+msg.Body); err != nil {
+	if err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body); err != nil {
+		// The send failed, so the claim must not outlive it: a retry of a message that never went
+		// out has to be allowed through, or one SMTP blip silently cancels the message for good.
+		s.releaseSend(ctx, msg)
 		return fmt.Errorf("email smtp send: %w", err)
 	}
 
@@ -91,8 +103,8 @@ func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
 // connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
 // directly by dialMailTransport. Authentication runs only over a secured
 // connection (after the STARTTLS upgrade or on an implicit-TLS dial).
-func (s *Service) smtpSend(to, payload string) error {
-	conn, err := dialMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+func (s *Service) smtpSend(ctx context.Context, to, payload string) error {
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
@@ -230,7 +242,7 @@ func (s *Service) SenderAllowed(sender string) bool {
 
 func truncateBody(body string) string {
 	if len(body) > MaxBodyBytes {
-		return body[:MaxBodyBytes]
+		return textutil.TruncateBytes(body, MaxBodyBytes)
 	}
 	return body
 }

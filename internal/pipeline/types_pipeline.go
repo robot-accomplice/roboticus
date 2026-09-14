@@ -1,9 +1,9 @@
 package pipeline
 
 import (
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // Session is an alias for the shared session type.
@@ -39,12 +39,4 @@ type ToolDef struct {
 // EstimateTokens returns a rough token count for this tool definition.
 func (td ToolDef) EstimateTokens() int {
 	return llm.EstimateTokens(td.Name + td.Description + td.ParametersJSON)
-}
-
-// MemoryFragment represents a single retrieved memory chunk.
-type MemoryFragment struct {
-	Tier      core.MemoryTier
-	Content   string
-	Score     float64
-	Timestamp int64
 }

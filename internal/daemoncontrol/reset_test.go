@@ -10,13 +10,13 @@ import (
 
 	"github.com/coder/websocket"
 
-	"roboticus/internal/api"
+	"kopos/internal/api"
 )
 
 // TestClientRunReset pins the daemon-routed reset round-trip: the client sends a
 // db.reset.run control command WITH ConfirmUnsafe (reset is destructive — the daemon
 // rejects an unconfirmed command), and surfaces the daemon's completed/error reply.
-// This is the path `roboticus reset` takes while the daemon is up, instead of opening
+// This is the path `kopos reset` takes while the daemon is up, instead of opening
 // the live DB from a second process.
 func TestClientRunReset(t *testing.T) {
 	var gotConfirmUnsafe bool

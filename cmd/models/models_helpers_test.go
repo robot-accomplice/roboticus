@@ -5,9 +5,9 @@ package models
 import (
 	"bytes"
 	"io"
+	"kopos/internal/core"
 	"os"
 	"path/filepath"
-	"roboticus/internal/core"
 	"strings"
 	"testing"
 

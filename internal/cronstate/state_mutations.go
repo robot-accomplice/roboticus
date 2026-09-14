@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
-	scheduler "roboticus/internal/schedule"
+	"kopos/internal/db"
+	scheduler "kopos/internal/schedule"
 )
 
 func CreateJob(ctx context.Context, store *db.Store, name, expr, configuredAgentID string) (map[string]any, error) {

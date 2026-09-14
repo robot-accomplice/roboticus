@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 type DigestGenerator struct {

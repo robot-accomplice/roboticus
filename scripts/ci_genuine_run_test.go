@@ -34,7 +34,9 @@ func runCIGenuineRun(t *testing.T, stdin string) (genuine bool) {
 // from this so a drift in the script's required set is caught.
 var allHeavyJobs = []string{
 	"Lint",
-	"Test (ubuntu-latest)",
+	"Test (ubuntu-latest, db)",
+	"Test (ubuntu-latest, rest-1)",
+	"Test (ubuntu-latest, rest-2)",
 	"Test (macos-latest)",
 	"Test (windows-latest)",
 	"Integration (Smoke)",

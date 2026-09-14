@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"kopos/cmd/internal/cmdutil"
+
 	"github.com/spf13/cobra"
-	"roboticus/cmd/internal/cmdutil"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 var logsCmd = &cobra.Command{
 	Use:   "logs",
 	Short: "Stream or fetch recent log entries",
-	Long:  `Fetch recent log entries without using Roboticus REST loopback. Live daemon log streaming requires a non-REST control seam.`,
+	Long:  `Fetch recent log entries without using Kopos REST loopback. Live daemon log streaming requires a non-REST control seam.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		lines, _ := cmd.Flags().GetInt("lines")
 		level, _ := cmd.Flags().GetString("level")

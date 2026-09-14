@@ -24,17 +24,17 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 		`[switch]$AllowSynthetic`,
 		`[switch]$KeepEvidenceDirectory`,
 		`This drill must run on Windows.`,
-		`roboticus-v1.1.0-windows-sidecar-evidence`,
-		`roboticus-upgrade-sidecar-before.txt`,
-		`roboticus-upgrade-sidecar-after-stop.txt`,
-		`roboticus-upgrade-sidecar-final-check.txt`,
-		`roboticus-windows-sidecar-summary.txt`,
+		`kopos-v1.1.0-windows-sidecar-evidence`,
+		`kopos-upgrade-sidecar-before.txt`,
+		`kopos-upgrade-sidecar-after-stop.txt`,
+		`kopos-upgrade-sidecar-final-check.txt`,
+		`kopos-windows-sidecar-summary.txt`,
 		`Compress-Archive -Path $EvidenceRoot -DestinationPath $zipPath -Force`,
 		`Remove-Item -LiteralPath $EvidenceRoot -Recurse -Force`,
-		`Resolve-RoboticusProofBinary`,
+		`Resolve-KoposProofBinary`,
 		`Resolve-RepoRoot`,
 		`Assert-SafeEvidenceRoot`,
-		`No repository root detected. Run this script from the Roboticus checkout or pass -RoboticusPath explicitly.`,
+		`No repository root detected. Run this script from the Kopos checkout or pass -KoposPath explicitly.`,
 		`Proof binary source: $($ProofBinary.Source)`,
 		`Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)`,
 		`Run ID: $RunId`,
@@ -45,9 +45,9 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 		`Source = "explicit"`,
 		`go build -o $proofBin $RepoRoot`,
 		`Repair: stale_sidecars needs manual action`,
-		"Stop Roboticus and rerun ``roboticus upgrade all``",
-		`Stop Roboticus, then run in an elevated PowerShell`,
-		`Repair command: Stop Roboticus, then run in an elevated PowerShell: Remove-Item`,
+		"Stop Kopos and rerun ``kopos upgrade all``",
+		`Stop Kopos, then run in an elevated PowerShell`,
+		`Repair command: Stop Kopos, then run in an elevated PowerShell: Remove-Item`,
 		`git -C $RepoRoot rev-parse HEAD`,
 		`Sidecar path: $Sidecar`,
 		`Final sidecar exists: $finalExists`,
@@ -57,7 +57,7 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 			t.Fatalf("Windows sidecar drill missing marker %q", marker)
 		}
 	}
-	if strings.Contains(text, "Get-Command roboticus") {
-		t.Fatalf("Windows sidecar drill must not fall back to an ambient roboticus binary")
+	if strings.Contains(text, "Get-Command kopos") {
+		t.Fatalf("Windows sidecar drill must not fall back to an ambient kopos binary")
 	}
 }

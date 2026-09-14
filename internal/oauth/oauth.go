@@ -16,7 +16,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/netguard"
+	"kopos/internal/netguard"
 )
 
 // tokenHTTPClient guards the token exchange/refresh POSTs against SSRF. tokenURL comes

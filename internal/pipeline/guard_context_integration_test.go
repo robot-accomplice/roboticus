@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestGuardContextRetry_StandardInference(t *testing.T) {

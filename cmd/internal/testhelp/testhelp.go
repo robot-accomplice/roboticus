@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// SetupForbiddenLoopbackTrap points the configured Roboticus port at a trap
+// SetupForbiddenLoopbackTrap points the configured Kopos port at a trap
 // listener. First-party command tests use it to prove commands do not call
 // internal HTTP routes.
 func SetupForbiddenLoopbackTrap(t *testing.T, handler http.Handler) func() {

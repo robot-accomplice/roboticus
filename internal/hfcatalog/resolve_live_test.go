@@ -13,7 +13,7 @@ func TestResolve_Live(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live HF resolve in -short mode")
 	}
-	r, err := Resolve(context.Background(), nil, "bartowski/Qwen2.5-1.5B-Instruct-GGUF")
+	r, err := Resolve(context.Background(), nil, "bartowski/Qwen2.5-3B-Instruct-GGUF")
 	if err != nil {
 		t.Skipf("HF unreachable or repo changed: %v", err)
 	}

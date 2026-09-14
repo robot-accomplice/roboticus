@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // The TestBlockedOutcomeForGuardExhaustion_* and the artifact-proof-gap canned
@@ -24,7 +24,7 @@ func TestTaskDeferralNeedsArtifactWriteRetry_RequiresArtifactIntent(t *testing.T
 	if taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
 		t.Fatal("taskDeferralNeedsArtifactWriteRetry = true, want false for non-artifact correction turn")
 	}
-	ctx.DestinationRoot = "/tmp/roboticus-soak"
+	ctx.DestinationRoot = "/tmp/kopos-soak"
 	if !taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
 		t.Fatal("taskDeferralNeedsArtifactWriteRetry = false, want true for destination-scoped artifact turn")
 	}
@@ -223,7 +223,7 @@ func TestWebReadOutcomeForGuardExhaustion_DoesNotAttributeBodyScrapedURL(t *test
 
 func TestRecoveredOutcomeForVerifierFailure_FailClosesFailedWebReadEvidence(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+		UserPrompt:             "What is the current weather in Springfield, Switzerland?",
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 		SelectedToolNames:      []string{"ghola", "http_fetch"},
 		ToolResults: []ToolResultEntry{{

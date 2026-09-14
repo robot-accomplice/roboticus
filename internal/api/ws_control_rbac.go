@@ -6,8 +6,8 @@ import (
 	"context"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // rbacDashboardActor is the audit actor recorded for RBAC writes issued from the

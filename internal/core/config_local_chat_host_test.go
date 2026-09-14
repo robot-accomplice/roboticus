@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestSetLocalChatHostModel_PreservesOtherModelsConfig is the load-bearing test:
@@ -16,7 +16,7 @@ import (
 // primary + fallbacks while enabling and pinning the local chat host.
 func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 	}
 
 	gguf := core.GGUFSpecConfig{Repo: "r/x", Revision: "rev", File: "m.gguf", SHA256: "abc", Size: 42}
-	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-chat"); err != nil {
+	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-llama.cpp"); err != nil {
 		t.Fatalf("set local chat host model: %v", err)
 	}
 
@@ -52,7 +52,7 @@ func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 // This proves disable actually persists enable=false through the enable->disable round-trip.
 func TestDisableLocalChatHost_PersistsDisabled(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDisableLocalChatHost_PersistsDisabled(t *testing.T) {
 	}
 
 	gguf := core.GGUFSpecConfig{Repo: "r/x", Revision: "rev", File: "m.gguf", SHA256: "abc", Size: 42}
-	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-chat"); err != nil {
+	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-llama.cpp"); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
 	if cfg, _ := core.LoadConfigFromFile(core.ConfigFilePath()); !cfg.Models.LocalChatHost.Enable {

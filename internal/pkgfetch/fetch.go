@@ -31,7 +31,7 @@ const (
 // manifestNames — resolving an optional subdir and GitHub's single-root wrapper.
 // The returned cleanup removes the temp directory; callers must call it.
 func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestNames []string) (string, func(), error) {
-	tmpDir, err := os.MkdirTemp("", "roboticus-pkg-source-*")
+	tmpDir, err := os.MkdirTemp("", "kopos-pkg-source-*")
 	if err != nil {
 		return "", func() {}, err
 	}

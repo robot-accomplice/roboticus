@@ -98,8 +98,18 @@ func TestSubagentManager_MarkError_NonRunning(t *testing.T) {
 
 func TestSubagentManager_MarkError_UnknownAgent(t *testing.T) {
 	mgr := NewSubagentManager(4, nil)
-	// Should not panic
+
+	// Marking an agent that does not exist must be a NO-OP, not an invented record. The failure
+	// worth catching is the opposite of a panic: a manager that helpfully creates the agent would
+	// let a typo'd id become a real subagent with an error state nobody can explain.
 	mgr.MarkError("ghost", "no-op")
+
+	if got := mgr.AgentCount(); got != 0 {
+		t.Errorf("MarkError on an unknown id produced %d agent(s): a typo'd id became a real subagent", got)
+	}
+	if _, ok := mgr.GetAgent("ghost"); ok {
+		t.Error("MarkError registered the unknown agent it was asked about")
+	}
 }
 
 func TestSubagentManager_UnregisterRunningAgent(t *testing.T) {

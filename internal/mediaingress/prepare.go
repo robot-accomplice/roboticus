@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/voice"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/voice"
 )
 
 // Result is the canonical pipeline-facing representation of a surface message.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // RegisteredPlugin tracks a plugin's state within the managed registry.

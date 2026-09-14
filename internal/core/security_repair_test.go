@@ -12,6 +12,10 @@ import (
 // overbroad "/" allowed path that is MANUAL (must NOT appear in the safe-repair
 // set). The mechanic security domain surfaces the manual one separately; the
 // core repairer here only proposes the safe normalize/tighten changes.
+// rate_limit is already enabled so this fixture isolates the normalize + tighten
+// behavior these tests target from the separate "enable a disabled subsystem"
+// repairs (sandbox is likewise already on); those enables are covered by their own
+// tests below.
 const fixableSecurityTOML = `
 [security]
 protected_paths = ["/etc/secrets", ""]
@@ -23,6 +27,11 @@ tool_allowed_paths = ["/"]
 [sandbox]
 enabled = true
 allowed_paths = []
+
+[rate_limit]
+enabled = true
+requests_per_window = 100
+window_seconds = 60
 `
 
 // TestProposedSecurityRepairs_DetectsSafeOnly proves the safe-repair detector
@@ -64,8 +73,8 @@ func TestProposedSecurityRepairs_DetectsSafeOnly(t *testing.T) {
 		if r.Field == "security.filesystem.tool_allowed_paths" {
 			t.Fatalf("overbroad allowlist must not be auto-repairable; got %+v", r)
 		}
-		if r.Kind != SecurityRepairNormalize && r.Kind != SecurityRepairTighten {
-			t.Fatalf("repair %+v has a non-normalize/non-tighten kind (would loosen posture)", r)
+		if r.Kind != SecurityRepairNormalize && r.Kind != SecurityRepairTighten && r.Kind != SecurityRepairEnable {
+			t.Fatalf("repair %+v has an unknown kind (only normalize/tighten/enable are safe; none loosen posture)", r)
 		}
 	}
 
@@ -134,6 +143,94 @@ func TestApplySecurityRepairs_ConfirmTightensAndNormalizes(t *testing.T) {
 	}
 }
 
+// TestSecurityRepairs_EnableDisabledSubsystems proves the mechanic OFFERS to turn
+// on the safety subsystems the posture audit flags as disabled (sandbox, rate
+// limiting) and to require valid DKIM — each a strict tighten — and that the apply
+// actually enables them, inserting the table/key the operator never wrote. This is
+// the charter fix: these findings are ACTED ON (behind confirm), not punted as
+// "needs your action".
+func TestSecurityRepairs_EnableDisabledSubsystems(t *testing.T) {
+	// DKIM on (which no longer proposes a repair); sandbox + rate limiting absent
+	// entirely (a disabled subsystem is usually simply not in the TOML).
+	toml := `
+[dkim]
+enabled = true
+`
+	path := writeTempConfig(t, toml)
+
+	repairs, err := ProposedSecurityRepairs(path)
+	if err != nil {
+		t.Fatalf("ProposedSecurityRepairs: %v", err)
+	}
+	byField := map[string]SecurityRepair{}
+	for _, r := range repairs {
+		byField[r.Field] = r
+	}
+	// dkim.require_valid is deliberately NOT in this list. It was removed as a repair
+	// because it claimed to "reject unsigned/invalid mail" while the verifier it would
+	// have gated has no production caller. See
+	// TestNoRepairClaimsToEnforceDKIMWhileTheVerifierIsUnwired.
+	for _, f := range []string{"sandbox.enabled", "rate_limit.enabled"} {
+		if r, ok := byField[f]; !ok {
+			t.Fatalf("expected an enable repair for %q; got %+v", f, repairs)
+		} else if r.Kind != SecurityRepairEnable {
+			t.Fatalf("%q must be an enable repair, got kind %q", f, r.Kind)
+		}
+	}
+
+	if _, _, err := ApplySecurityRepairs(path, true); err != nil {
+		t.Fatalf("ApplySecurityRepairs(confirmed): %v", err)
+	}
+	cfg, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if !cfg.Sandbox.Enabled {
+		t.Fatal("sandbox not enabled on disk after apply")
+	}
+	// Enabling rate limiting is meaningless unless a positive limit is seeded — the
+	// HTTP limiter treats requests_per_window<=0 as OFF, so a bare enable would be
+	// silent theater. The apply must seed a real limit.
+	if !cfg.RateLimit.Enabled {
+		t.Fatal("rate limiting not enabled on disk after apply")
+	}
+	if cfg.RateLimit.RequestsPerWindow <= 0 || cfg.RateLimit.WindowSeconds <= 0 {
+		t.Fatalf("rate limit enabled but not seeded with a positive limit (theater): %+v", cfg.RateLimit)
+	}
+
+	// Idempotent: nothing left to enable after apply.
+	repairs, err = ProposedSecurityRepairs(path)
+	if err != nil {
+		t.Fatalf("re-detect: %v", err)
+	}
+	for _, r := range repairs {
+		if r.Kind == SecurityRepairEnable {
+			t.Fatalf("enable repair still proposed after apply: %+v", r)
+		}
+	}
+}
+
+// TestSecurityRepairs_RateLimitEnablePreservesOperatorLimit proves the seed never
+// clobbers a limit the operator already tuned: enabling only flips the flag and
+// seeds a default when the value is unset.
+func TestSecurityRepairs_RateLimitEnablePreservesOperatorLimit(t *testing.T) {
+	path := writeTempConfig(t, "[rate_limit]\nenabled = false\nrequests_per_window = 7\nwindow_seconds = 30\n")
+
+	if _, _, err := ApplySecurityRepairs(path, true); err != nil {
+		t.Fatalf("ApplySecurityRepairs: %v", err)
+	}
+	cfg, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if !cfg.RateLimit.Enabled {
+		t.Fatal("rate limiting not enabled")
+	}
+	if cfg.RateLimit.RequestsPerWindow != 7 || cfg.RateLimit.WindowSeconds != 30 {
+		t.Fatalf("operator-tuned limit clobbered by seed: %+v", cfg.RateLimit)
+	}
+}
+
 // TestApplySecurityRepairs_DeclineIsNoOp proves a declined apply leaves the TOML
 // byte-for-byte unchanged and writes no backup.
 func TestApplySecurityRepairs_DeclineIsNoOp(t *testing.T) {
@@ -164,7 +261,9 @@ func TestApplySecurityRepairs_DeclineIsNoOp(t *testing.T) {
 // backup, no rewrite) when there is nothing safe to repair, even confirmed —
 // e.g. an overbroad allowlist alone is manual, not auto-fixable.
 func TestApplySecurityRepairs_SafeWhenNothingFixable(t *testing.T) {
-	path := writeTempConfig(t, "[security.filesystem]\ntool_allowed_paths = [\"/\"]\n")
+	// sandbox + rate limiting already enabled, so the ONLY finding is the overbroad
+	// "/" allowlist, which is manual (not safe-fixable) — nothing to apply.
+	path := writeTempConfig(t, "[security.filesystem]\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n")
 
 	applied, backupPath, err := ApplySecurityRepairs(path, true)
 	if err != nil {

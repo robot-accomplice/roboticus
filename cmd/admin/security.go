@@ -2,14 +2,14 @@ package admin
 
 import (
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"roboticus/internal/securityaudit"
+	"kopos/internal/securityaudit"
 )
 
 var securityCmd = &cobra.Command{
@@ -77,7 +77,7 @@ var securityAuditCmd = &cobra.Command{
 
 		configPath := viper.ConfigFileUsed()
 		if configPath == "" {
-			configPath = strings.Join([]string{os.Getenv("HOME"), ".roboticus", "roboticus.toml"}, "/")
+			configPath = strings.Join([]string{os.Getenv("HOME"), ".kopos", "kopos.toml"}, "/")
 		}
 
 		// Posture checks come from the shared auditor so this command and the mechanic

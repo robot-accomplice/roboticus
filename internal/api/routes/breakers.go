@@ -5,8 +5,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/breakerview"
-	"roboticus/internal/llm"
+	"kopos/internal/breakerview"
+	"kopos/internal/llm"
 )
 
 // GetBreakers returns the status of all circuit breakers.

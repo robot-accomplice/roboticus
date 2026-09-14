@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mail"
+	"kopos/internal/core"
+	"kopos/internal/mail"
 )
 
 const (
@@ -20,7 +20,26 @@ const (
 
 // ConfigFromCore is the single translation seam from operator config and
 // keystore-backed secrets into the runtime mail service configuration.
-func ConfigFromCore(emailCfg *core.EmailConfig, _ bool, ks *core.Keystore) (mail.Config, error) {
+// ConfigFromCore takes no deny-on-empty argument on purpose.
+//
+// It used to take one as `_ bool` and discard it while hardcoding DenyOnEmpty:false.
+// Callers passed security.filesystem.deny_on_empty_allowlist (default TRUE) and it was
+// thrown away, so an unset allowed_senders admitted EVERY sender -- mail.Service
+// .isSenderAllowed returns !DenyOnEmpty when the allowlist is empty. The assertion that
+// locked this in ("mail must not inherit filesystem deny-on-empty policy") and the
+// discard itself landed in the same commit, 11993833 "Fix mail smoke receive proof".
+//
+// That assertion had half a point: a FILESYSTEM path policy has no business governing
+// mail senders. The answer is mail's own policy, not the filesystem's, and it fails
+// CLOSED: an operator who has not said who may mail the agent has not authorised anyone.
+// Inbound mail is additionally capped below owner authority by
+// core.ChannelSenderIdentityIsUnauthenticated, because the From: header is unverified.
+//
+// FOLLOW-UP: there is deliberately no operator escape hatch for "accept mail from
+// anyone" -- that would need a mail-specific config key, and adding one to the schema
+// (with its CONFIG.md and embedded-pack regeneration) during a release freeze buys more
+// risk than it retires. Operators list senders in channels.email.allowed_senders.
+func ConfigFromCore(emailCfg *core.EmailConfig, ks *core.Keystore) (mail.Config, error) {
 	if emailCfg == nil {
 		return mail.Config{}, fmt.Errorf("channels.email is not configured")
 	}
@@ -37,7 +56,7 @@ func ConfigFromCore(emailCfg *core.EmailConfig, _ bool, ks *core.Keystore) (mail
 		Username:       emailCfg.Username,
 		Password:       secretFromKeystore(ks, SecretEmailPassword),
 		AllowedSenders: emailCfg.AllowedSenders,
-		DenyOnEmpty:    false,
+		DenyOnEmpty:    true,
 		PollInterval:   emailCfg.PollIntervalSecs,
 	}
 	if emailCfg.UseOAuth2 {

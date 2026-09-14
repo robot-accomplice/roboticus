@@ -4,7 +4,65 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"kopos/internal/core"
 )
+
+// TestRetention_PaidServiceRequestSurvivesTheOperationalSweep pins WHICH CLOCK owns the one
+// table that records a payment RECEIVED.
+//
+// WHY THIS MATTERS, not just what it does: service_requests carries payment_tx_hash,
+// paid_amount and payment_verified_at, and nothing else in the schema does --
+// RevenueAccountingRepository.RecordTransaction, the only writer of the `transactions` table
+// that looks like the books, has no production caller. So a row deleted here is a sale with no
+// surviving evidence that money changed hands, and no second copy to rebuild it from. The table
+// was classified as aged telemetry and swept by a bare `created_at < cutoff` on the 30-day
+// mechanic quarantine window with no status predicate, unattended, on a daily heartbeat: a
+// customer who paid on day 1 and was still awaiting fulfilment on day 31 lost both the
+// obligation and the proof of payment.
+//
+// The test therefore asserts the classification, not the SQL: a PAID, UNFULFILLED request
+// older than every operational window must survive a full hygiene pass, and one older than the
+// financial window must not -- because "keep the books" and "keep forever" are different
+// promises, and the second one is how state.db bloats.
+func TestRetention_PaidServiceRequestSurvivesTheOperationalSweep(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	ins := func(id, createdAt string) {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO service_requests
+			   (id, service_id, requester, parameters_json, status, quoted_amount, currency,
+			    recipient, quote_expires_at, payment_tx_hash, paid_amount, payment_verified_at, created_at)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, "svc-1", "customer-1", "{}", "payment_verified", 42.0, "USDC",
+			"0xrecipient", createdAt, "0xpaidtxhash", 42.0, createdAt, createdAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Past every operational window (quarantine is 30 days), far inside the financial one.
+	agedPastOperational := now.AddDate(0, 0, -(core.DefaultMechanicQuarantineRetentionDays + 400)).Format(dbTimeLayout)
+	// Past the financial window too: the books are bounded, not kept forever.
+	agedPastFinancial := now.AddDate(0, 0, -(core.DefaultFinancialRetentionDays + 400)).Format(dbTimeLayout)
+	ins("sr-paid-past-operational", agedPastOperational)
+	ins("sr-paid-past-financial", agedPastFinancial)
+
+	if _, err := store.RunHygiene(ctx, RetentionPolicy{
+		QuarantineDays:        core.DefaultMechanicQuarantineRetentionDays,
+		SessionDays:           core.DefaultSessionRetentionDays,
+		FinancialDays:         core.DefaultFinancialRetentionDays,
+		AuditDays:             core.DefaultAuditRetentionDays,
+		SecurityDays:          core.DefaultSecurityRetentionDays,
+		ScratchpadArchiveDays: core.DefaultScratchpadArchiveRetentionDays,
+	}, now); err != nil {
+		t.Fatalf("hygiene: %v", err)
+	}
+
+	assertExactSurvivors(t, store, ctx, "service_requests",
+		[]string{"sr-paid-past-operational"},
+		[]string{"sr-paid-past-financial"})
+}
 
 // retention_registry_boundary_test.go pins the EXACT age boundary of every
 // single-predicate age-DELETE that was migrated onto pruneByRetentionRule
@@ -63,7 +121,9 @@ func TestRetentionBoundary_AgedTurnDiagnostics(t *testing.T) {
 }
 
 // TestRetentionBoundary_AgedStaleMemory pins repairAgedStaleMemory to the exact
-// created_at boundary AND its ExtraWhere (memory_state='stale') on both tables.
+// demoted_at boundary AND its ExtraWhere (memory_state='stale') on both tables.
+// The cutoff is measured from DEMOTION, not creation: the window exists to make a demotion
+// reversible, so cutting on created_at made it zero days wide (see migration 099).
 func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -76,12 +136,12 @@ func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 		}
 	}
 	// stale tier: straddle the cutoff.
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-before", "x", "c", "stale", before)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-at", "x", "c", "stale", at)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-after", "x", "c", "stale", after)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-before", "x", "c", "stale", before, before)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-at", "x", "c", "stale", at, at)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-after", "x", "c", "stale", after, after)
 	// active row strictly before the cutoff must survive — the ExtraWhere gates the prune to the stale tier.
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-active", "x", "c", "active", before)
-	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at) VALUES (?,?,?,?,?,?)`, "sm-before", "c", "k", "v", "stale", before)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-active", "x", "c", "active", before, nil)
+	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?,?)`, "sm-before", "c", "k", "v", "stale", before, before)
 
 	removed, err := store.repairAgedStaleMemory(ctx, now)
 	if err != nil {

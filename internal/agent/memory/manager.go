@@ -3,14 +3,14 @@ package memory
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // TierBudget defines token allocation percentages per tier.
@@ -167,7 +167,9 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	}
 
 	summary := strings.Join(parts, "; ")
-	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary)
+	// Observed, not asserted: a session summary is the agent's record of a turn it conducted, and
+	// that turn may have handled untrusted material.
+	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary, ProvenanceObserved)
 }
 
 // derivableTools are tools whose output is ephemeral and should NOT be stored
@@ -295,7 +297,8 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	// Semantic: long reasoning/creative responses (confidence=0.6).
 	if (turnType == TurnReasoning || turnType == TurnCreative) && len(last.Content) >= 100 {
 		key := semanticKey(last.Content)
-		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500))
+		// Session message content: observed by the agent during a turn, not asserted by anyone.
+		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500), ProvenanceObserved)
 	}
 
 	// Procedural: tool success/failure tracking.
@@ -339,14 +342,10 @@ func (mm *Manager) episodicContentExists(ctx context.Context, content string) bo
 // safeUTF8Truncate truncates a string to maxBytes while respecting UTF-8
 // character boundaries. Matches Rust's floor_char_boundary approach.
 func safeUTF8Truncate(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	// Walk backward from maxBytes to find a valid UTF-8 boundary.
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See KOP-142 (#378).
+	return textutil.TruncateBytes(s, maxBytes)
 }
 
 // storeWorkingMemoryWithImportance writes to working_memory with explicit importance.

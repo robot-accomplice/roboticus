@@ -133,12 +133,12 @@ func TestExtractor_TarGz_Symlink(t *testing.T) {
 // TestExtractor_TarGz_RealEmbedderArchive extracts an actual published embedder
 // runtime archive end to end, proving the symlink fix handles the real 60+ entry
 // dylib tree (not just a synthetic one). It is env-guarded so CI without the
-// artifact skips it: point ROBOTICUS_TEST_RUNTIME_ARCHIVE at a downloaded
-// roboticus-embedder-*.tar.gz (or voice-piper-*.tar.gz) to run it.
+// artifact skips it: point KOPOS_TEST_RUNTIME_ARCHIVE at a downloaded
+// kopos-embedder-*.tar.gz (or voice-piper-*.tar.gz) to run it.
 func TestExtractor_TarGz_RealEmbedderArchive(t *testing.T) {
-	archive := os.Getenv("ROBOTICUS_TEST_RUNTIME_ARCHIVE")
+	archive := os.Getenv("KOPOS_TEST_RUNTIME_ARCHIVE")
 	if archive == "" {
-		t.Skip("set ROBOTICUS_TEST_RUNTIME_ARCHIVE to a real runtime tar.gz to run this")
+		t.Skip("set KOPOS_TEST_RUNTIME_ARCHIVE to a real runtime tar.gz to run this")
 	}
 	dest := filepath.Join(t.TempDir(), "out")
 	if err := voiceExtractor().TarGz(archive, dest); err != nil {

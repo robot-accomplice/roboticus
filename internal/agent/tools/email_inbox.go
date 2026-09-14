@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/mail"
+	"kopos/internal/mail"
 )
 
 // InboxReader is the read-only inbox seam EmailInboxTool needs. *mail.Service

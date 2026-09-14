@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestClassifyTurn_ToolUse(t *testing.T) {
@@ -283,7 +283,7 @@ func TestStoreSemanticMemory_ExtractsKnowledgeFacts(t *testing.T) {
 	mgr := NewManager(DefaultConfig(), store)
 	ctx := context.Background()
 
-	mgr.storeSemanticMemory(ctx, "architecture", "billing-service", "Billing Service depends on Ledger Service for invoice settlement.")
+	mgr.storeSemanticMemory(ctx, "architecture", "billing-service", "Billing Service depends on Ledger Service for invoice settlement.", ProvenanceAsserted)
 
 	var count int
 	err := store.QueryRowContext(ctx,

@@ -7,7 +7,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"roboticus/internal/api"
+	"kopos/internal/api"
 )
 
 const dbMaintenanceCommand = "db.maintenance.run"

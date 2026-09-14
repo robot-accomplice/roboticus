@@ -89,6 +89,43 @@ url = "https://example.test"
 	}
 }
 
+// TestDeadModelReferences_BundledChatHostLiveNotFlagged proves the false positive
+// is fixed: when the local chat host is ENABLED, the daemon-synthesized
+// "bundled-llama.cpp" provider is a live route (setup writes exactly this primary),
+// so it must NOT be reported as a dead reference. When the host is DISABLED the
+// same ref genuinely cannot route and IS flagged — the useful detection survives.
+func TestDeadModelReferences_BundledChatHostLiveNotFlagged(t *testing.T) {
+	enabled := `
+[models]
+primary = "bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+
+[models.local_chat_host]
+enable = true
+`
+	findings, err := DeadModelReferences(writeTempConfig(t, enabled))
+	if err != nil {
+		t.Fatalf("DeadModelReferences: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("live bundled chat host primary must not be flagged dead; got %+v", findings)
+	}
+
+	disabled := `
+[models]
+primary = "bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+
+[models.local_chat_host]
+enable = false
+`
+	findings, err = DeadModelReferences(writeTempConfig(t, disabled))
+	if err != nil {
+		t.Fatalf("DeadModelReferences (disabled): %v", err)
+	}
+	if len(findings) != 1 || findings[0].Field != "models.primary" || findings[0].Provider != "bundled-llama.cpp" {
+		t.Fatalf("bundled chat host primary must be flagged dead when the host is disabled; got %+v", findings)
+	}
+}
+
 // TestDeadModelReferences_ReportOnly proves the detector never mutates the file
 // and that the heal-detector (ProposedConfigRepairs) does NOT fold dead refs in
 // — dead refs are conservative report-only findings, not auto-applied heals.

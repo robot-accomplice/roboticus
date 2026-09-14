@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TOTOF section header labels — the exact line headers TOTOF.Render emits for each

@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/netguard"
-	"roboticus/internal/update"
+	"kopos/internal/netguard"
+	"kopos/internal/update"
 )
 
 // DefaultRepo is the GitHub repository whose pack-v* releases carry the product-knowledge
 // pack. Pack releases are cut on their OWN cadence (tag pack-v<pack_version>), independent
 // of the code release, so the agent's knowledge can be refreshed without a binary upgrade.
-const DefaultRepo = "robot-accomplice/roboticus"
+const DefaultRepo = "Outrider-Labs/kopos-engine"
 
 // Options configures a pack update.
 type Options struct {

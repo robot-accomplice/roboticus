@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // This file is an ADVERSARIAL point-test suite for the v1.4.0 mechanic-autonomic ACT guard:
@@ -48,7 +48,7 @@ func TestAdversarial_ProposeOnlyACT_NeverWritesWithoutConfirmation(t *testing.T)
 
 	// Config primes BOTH propose-only ACT domains: an explicit ctx window (memory-pressure
 	// reduction target) and an inflated tool_search.top_k (tool-bloat reduction target).
-	baseTOML := "[models]\nprimary = \"bundled-llama.cpp/qwen\"\n\n[models.local_chat_host]\nctx_size = 16384\n\n[tool_search]\ntop_k = 40\n"
+	baseTOML := "[models]\nprimary = \"bundled-llama.cpp/qwen\"\n\n[models.local_chat_host]\nenable = true\nctx_size = 16384\n\n[tool_search]\ntop_k = 40\n"
 
 	// Hostile Options: every combination the guard must reject as "do not write".
 	hostile := []struct {
@@ -79,7 +79,7 @@ func TestAdversarial_ProposeOnlyACT_NeverWritesWithoutConfirmation(t *testing.T)
 			cfg := core.DefaultConfig()
 			cfg.Models.LocalChatHost.CtxSize = 16384
 			cfg.ToolSearch.TopK = 40
-			path := filepath.Join(t.TempDir(), "roboticus.toml")
+			path := filepath.Join(t.TempDir(), "kopos.toml")
 			if err := os.WriteFile(path, []byte(baseTOML), 0o600); err != nil {
 				t.Fatalf("write config: %v", err)
 			}
@@ -123,8 +123,8 @@ func TestAdversarial_ProposeOnlyACT_WritesOnlyWhenConfirmed(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Models.LocalChatHost.CtxSize = 16384
 	cfg.ToolSearch.TopK = 40
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
-	toml := "[models]\nprimary = \"bundled-llama.cpp/qwen\"\n\n[models.local_chat_host]\nctx_size = 16384\n\n[tool_search]\ntop_k = 40\n"
+	path := filepath.Join(t.TempDir(), "kopos.toml")
+	toml := "[models]\nprimary = \"bundled-llama.cpp/qwen\"\n\n[models.local_chat_host]\nenable = true\nctx_size = 16384\n\n[tool_search]\ntop_k = 40\n"
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

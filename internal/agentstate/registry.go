@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // BuildRegistryView is the shared roster composition seam for operator agent
@@ -17,7 +17,7 @@ import (
 func BuildRegistryView(ctx context.Context, store *db.Store, cfg *core.Config) ([]map[string]any, error) {
 	rq := db.NewRouteQueries(store)
 
-	primaryName := "roboticus"
+	primaryName := "kopos"
 	primaryID := "default"
 	primaryModel := "auto"
 	if cfg != nil {
@@ -292,7 +292,7 @@ func primaryNameOrDefault(cfg *core.Config) string {
 	if cfg != nil && cfg.Agent.Name != "" {
 		return cfg.Agent.Name
 	}
-	return "roboticus"
+	return "kopos"
 }
 
 // BuildSubagentRosterCards returns the normalized subagent read model shared by

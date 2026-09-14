@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func toolDefs(names ...string) []llm.ToolDef {
@@ -20,30 +20,82 @@ func toolDefs(names ...string) []llm.ToolDef {
 	return defs
 }
 
-// (a) The schema's name enum must be EXACTLY the offered tool names PLUS the
-// DIRECT_ANSWER sentinel. The tool names are the load-bearing constraint that
-// stops the model naming an off-surface tool; DIRECT_ANSWER is what lets it
-// DECLINE a tool instead of being forced to fabricate one. If the tool portion
-// drifts the router could dispatch a tool the agent never offered; if the
-// sentinel is missing a conversational turn gets force-tooled.
+// (a) The discriminated union must pin EXACTLY the offered tool names PLUS the
+// DIRECT_ANSWER sentinel, one per branch. The tool names are the load-bearing
+// constraint that stops the model naming an off-surface tool; DIRECT_ANSWER is what
+// lets it DECLINE a tool instead of being forced to fabricate one. If the tool portion
+// drifts the router could dispatch a tool the agent never offered; if the sentinel is
+// missing a conversational turn gets force-tooled.
 func TestToolCallJSONSchema_EnumIsToolNamesPlusDirectAnswer(t *testing.T) {
 	tools := toolDefs("read_memory", "web_read", "execute_directly")
 	schema := toolCallJSONSchema(tools)
 
-	props, _ := schema["properties"].(map[string]any)
-	name, _ := props["name"].(map[string]any)
-	gotEnum, _ := name["enum"].([]any)
-
+	branches, _ := schema["oneOf"].([]any)
+	var got []any
+	for _, b := range branches {
+		bm, _ := b.(map[string]any)
+		props, _ := bm["properties"].(map[string]any)
+		name, _ := props["name"].(map[string]any)
+		enum, _ := name["enum"].([]any)
+		if len(enum) != 1 {
+			t.Fatalf("each branch must pin exactly one name, got %v", enum)
+		}
+		got = append(got, enum[0])
+		if name["type"] != "string" {
+			t.Errorf("branch name.type = %v, want string", name["type"])
+		}
+		if req, _ := bm["required"].([]any); !reflect.DeepEqual(req, []any{"name", "arguments"}) {
+			t.Errorf("branch required = %v, want [name arguments]", req)
+		}
+	}
 	want := []any{"read_memory", "web_read", "execute_directly", DirectAnswerAction}
-	if !reflect.DeepEqual(gotEnum, want) {
-		t.Fatalf("enum = %v, want %v", gotEnum, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("pinned names = %v, want %v", got, want)
 	}
-	if name["type"] != "string" {
-		t.Errorf("name.type = %v, want string", name["type"])
+}
+
+// (a2) Phase B: each branch constrains `arguments` to THAT tool's parameter schema,
+// so a forced call carries valid arguments (not just a valid name). A tool with no
+// schema falls open to {type:object} for its branch only (fail-open per branch — one
+// bad schema never disables the whole grammar).
+func TestToolCallJSONSchema_ConstrainsArgumentsPerTool(t *testing.T) {
+	tools := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{
+			Name:       "read_file",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
+		}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "web_read"}}, // no schema -> fail-open branch
 	}
-	req, _ := schema["required"].([]any)
-	if !reflect.DeepEqual(req, []any{"name", "arguments"}) {
-		t.Errorf("required = %v, want [name arguments]", req)
+	branches, _ := toolCallJSONSchema(tools)["oneOf"].([]any)
+	if len(branches) != 3 { // 2 tools + DIRECT_ANSWER
+		t.Fatalf("oneOf branches = %d, want 3", len(branches))
+	}
+
+	// read_file: its required-arg constraint must survive into the branch.
+	b0, _ := branches[0].(map[string]any)
+	p0, _ := b0["properties"].(map[string]any)
+	args0, _ := p0["arguments"].(map[string]any)
+	if req, _ := args0["required"].([]any); !reflect.DeepEqual(req, []any{"path"}) {
+		t.Fatalf("read_file arguments.required = %v, want [path] (per-tool arg constraint)", args0["required"])
+	}
+
+	// web_read: no schema -> open object, and must not invent properties.
+	b1, _ := branches[1].(map[string]any)
+	p1, _ := b1["properties"].(map[string]any)
+	args1, _ := p1["arguments"].(map[string]any)
+	if args1["type"] != "object" {
+		t.Fatalf("web_read arguments should fall open to {type:object}, got %v", args1)
+	}
+	if _, hasProps := args1["properties"]; hasProps {
+		t.Fatalf("web_read (no schema) must not invent properties: %v", args1)
+	}
+
+	// DIRECT_ANSWER: sentinel branch with open args.
+	last, _ := branches[2].(map[string]any)
+	lp, _ := last["properties"].(map[string]any)
+	ln, _ := lp["name"].(map[string]any)
+	if enum, _ := ln["enum"].([]any); !reflect.DeepEqual(enum, []any{DirectAnswerAction}) {
+		t.Fatalf("last branch must be DIRECT_ANSWER, got %v", ln["enum"])
 	}
 }
 

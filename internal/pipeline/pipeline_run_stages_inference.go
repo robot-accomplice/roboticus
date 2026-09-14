@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -16,10 +16,9 @@ import (
 // Produces a compact summary of the database surface (agent-owned
 // tables, knowledge sources, system-table count) and writes it onto the
 // session so buildAgentContext can append it as a system message after
-// the memory block. Matches Rust's
-// crates/roboticus-pipeline/src/core/context_builder.rs:356-369 which
-// calls roboticus_db::hippocampus::compact_summary at the same position
-// in request assembly.
+// the memory block. The position in request assembly -- after memory, before
+// inference -- was chosen to match the Rust implementation and is load-bearing:
+// the summary is ambient context, so it must not displace recalled memory.
 //
 // No-op when the store is missing (test contexts that skip registry
 // wiring) or when CompactSummary errors. Errors are logged at warn
@@ -77,7 +76,23 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// route, so the context builder caps history budget for it (uncached prefill dominates
 	// local latency). Set every turn from the resolved route so a prior local turn's flag
 	// never leaks onto a later cloud turn in the same session.
-	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx))
+	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx, pc.session.SelectedToolDefs()))
+
+	// The turn's explicit context-budget ceiling, when its preset declares one (cron does; the
+	// conversational presets deliberately do not). Set every turn for the same reason as the flag
+	// above: a dedicated cron session is one-shot, but the executor's builder is reused, and a
+	// ceiling that only ever gets set and never cleared would leak onto the next turn.
+	budgetCap := 0
+	if pc.cfg.BudgetTierIsCeiling {
+		budgetCap = pc.cfg.ResolveBudget()
+	}
+	pc.session.SetContextBudgetCap(budgetCap)
+
+	// Whether skills can be dispatched at all on this surface, so the prompt advertises only what
+	// this surface can do. SkillFirstEnabled is the one fact; the prompt used to derive its own
+	// answer from the skill inventory and reach the opposite conclusion on every surface except
+	// PresetChannel. Set every turn, like the flag above, so a preset's answer never leaks across.
+	pc.session.SetSkillsDispatchable(pc.cfg.SkillFirstEnabled)
 
 	// Annotate context budget allocation so the dashboard shows where tokens go.
 	{
@@ -227,7 +242,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 			pc.dr.AddRecommendation(rec)
 		}
 		summary, events := pc.dr.Finish(diagStatusDegraded)
-		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+		p.storeTurnTrace(ctx, pc, nil)
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		terminal := NewTerminalFailure(err, summary, events)
 		p.persistTerminalFailureMessage(ctx, pc, terminal)
@@ -267,12 +282,12 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 		log.Warn().Str("session", pc.session.ID).Msg("pipeline produced empty content")
 	}
 
-	p.storeTraceWithArtifacts(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel, outcome)
+	p.storeTurnTrace(ctx, pc, outcome)
 	pc.dr.SetSummaryField("session_id", pc.session.ID)
 	pc.dr.SetSummaryField("turn_id", pc.turnID)
 	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 
-	// Mark task completed.
-	p.tasks.Complete(pc.taskID)
+	// Mark task completed. Idempotent with the deferred finalizeTurn, which also ends the task.
+	p.endTurnTask(pc, nil)
 }

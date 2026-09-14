@@ -169,7 +169,7 @@ func TestRunHygiene_RepairOrphanedSessionRows(t *testing.T) {
 		t.Fatalf("seed working_memory orphan: %v", err)
 	}
 
-	report, err := store.RunHygiene(ctx, 30, time.Now())
+	report, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestRunHygiene_RepairStaleDeadTasks(t *testing.T) {
 		}
 	}
 
-	report, err := store.RunHygiene(ctx, 30, time.Now())
+	report, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestRunHygiene_AgedPipelineAndModelTraces(t *testing.T) {
 		return n
 	}
 
-	report, err := store.RunHygiene(ctx, 30, now)
+	report, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, now)
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}

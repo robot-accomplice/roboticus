@@ -2,7 +2,10 @@
 
 package llm
 
-import "strings"
+import (
+	"kopos/internal/textutil"
+	"strings"
+)
 
 type openAICompatibleMessageNormalizer struct{}
 
@@ -171,7 +174,7 @@ func compactProviderReplayText(s string) string {
 	if len(s) <= maxProviderReplayText {
 		return s
 	}
-	return s[:maxProviderReplayText-3] + "..."
+	return textutil.TruncateBytesWithSuffix(s, maxProviderReplayText, "...")
 }
 
 func openAICompatibleMessageContent(m Message) any {

@@ -7,10 +7,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/sessionstate"
-	"roboticus/internal/turnstate"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/sessionstate"
+	"kopos/internal/turnanalysis"
+	"kopos/internal/turnstate"
 )
 
 // GetTurnContext returns context window analysis for a turn from context_snapshots.
@@ -112,7 +113,7 @@ func GetTurnModelSelection(store *db.Store) http.HandlerFunc {
 func AnalyzeTurn(store *db.Store, llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		turnID := chi.URLParam(r, "id")
-		result, err := turnstate.Analyze(r.Context(), store, llmSvc, turnID)
+		result, err := turnanalysis.Analyze(r.Context(), store, llmSvc, turnID)
 		if errors.Is(err, turnstate.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "turn not found")
 			return

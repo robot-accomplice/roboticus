@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/httpx"
+	"kopos/internal/httpx"
 )
 
 // MatrixConfig holds Matrix homeserver connection settings.
@@ -40,6 +40,10 @@ type MatrixAdapter struct {
 	syncToken string
 	inbound   chan InboundMessage
 	Crypto    *MatrixCrypto
+	// isChatAdmitted, when set, is the live admission checker (F18): a room onboarded
+	// in-chat via /admit passes the gate even when it is not in the static config allowlist.
+	// nil outside the daemon (tests / pure config gating), where only the config allowlist applies.
+	isChatAdmitted func(scopeID string) bool
 }
 
 // NewMatrixAdapter creates a Matrix channel adapter.
@@ -88,6 +92,20 @@ func NewMatrixAdapterWithHTTP(cfg MatrixConfig, httpClient httpx.HTTPDoer) (*Mat
 }
 
 func (m *MatrixAdapter) PlatformName() string { return "matrix" }
+
+// isRoomAllowed reports whether messages from roomID may reach the agent. It fails CLOSED on an
+// empty allowlist: every other channel adapter (telegram, discord, signal, whatsapp) forces
+// deny-on-empty at construction, and Matrix was the lone fail-OPEN outlier -- an operator who
+// enabled Matrix without naming rooms silently exposed the agent to every joined room. Empty now
+// admits nothing, which is also what the generated config reference asserts to operators (KOP-92 (#325)).
+func (m *MatrixAdapter) isRoomAllowed(roomID string) bool {
+	if contains(m.cfg.AllowedRooms, roomID) {
+		return true
+	}
+	// Live in-chat admission (F18). Matrix fails CLOSED on an empty allowlist, so this check MUST
+	// precede that decision or /admit could never admit anything on this channel.
+	return admitted(m.isChatAdmitted, roomID)
+}
 
 func (m *MatrixAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	// Run a sync cycle to fetch new events.
@@ -196,7 +214,7 @@ func (m *MatrixAdapter) syncOnce(ctx context.Context) error {
 
 	// Process timeline events from joined rooms.
 	for roomID, room := range syncResp.Rooms.Join {
-		if len(m.cfg.AllowedRooms) > 0 && !contains(m.cfg.AllowedRooms, roomID) {
+		if !m.isRoomAllowed(roomID) {
 			continue
 		}
 		for _, event := range room.Timeline.Events {
@@ -350,4 +368,11 @@ func matrixDirectRooms(events []matrixAccountDataEvent) map[string]bool {
 		}
 	}
 	return rooms
+}
+
+// SetChatAdmissionChecker wires the live in-chat admission gate (F18): a room an operator
+// admitted with /admit is allowed even if it is not in matrix.allowed_rooms. The daemon supplies a checker
+// backed by the RBAC admitted-chats table, scoped by channel name.
+func (m *MatrixAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
+	m.isChatAdmitted = check
 }

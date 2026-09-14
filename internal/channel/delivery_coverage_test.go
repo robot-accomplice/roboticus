@@ -3,7 +3,7 @@ package channel
 import (
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestDeliveryQueue_EnqueueAndPending(t *testing.T) {

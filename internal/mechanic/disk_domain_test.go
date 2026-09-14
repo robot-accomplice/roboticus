@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // buildDiskInstance lays out a temp instance dir mirroring the real prod artifact
@@ -43,14 +43,14 @@ func buildDiskInstance(t *testing.T) (*core.Config, string) {
 		_ = os.Chtimes(d, mt, mt)
 	}
 
-	// Config siblings at instance root (live roboticus.toml + backups written next to it).
-	configPath := filepath.Join(inst, "roboticus.toml")
+	// Config siblings at instance root (live kopos.toml + backups written next to it).
+	configPath := filepath.Join(inst, "kopos.toml")
 	writeAged(t, configPath, "LIVE-CONFIG", time.Now()) // live config — must survive
 	for i, name := range []string{
-		"roboticus.toml.bak", "roboticus.toml.duncan.bak", "roboticus.toml.narrator-backup",
-		"roboticus.toml.backup.20260627-130459", "roboticus.toml.bak-vault-093053",
-		"roboticus.toml.pre-email.20260611.bak", "roboticus.toml.bak.pre-fallback",
-		"roboticus.toml.old-1",
+		"kopos.toml.bak", "kopos.toml.duncan.bak", "kopos.toml.narrator-backup",
+		"kopos.toml.backup.20260627-130459", "kopos.toml.bak-vault-093053",
+		"kopos.toml.pre-email.20260611.bak", "kopos.toml.bak.pre-fallback",
+		"kopos.toml.old-1",
 	} {
 		mt := time.Date(2026, 6, 1+i, 0, 0, 0, 0, time.UTC)
 		writeAged(t, filepath.Join(inst, name), "cfgbak", mt)
@@ -127,7 +127,7 @@ func TestDiskDomain_ApplyKeepsNewestAndSparesLiveFiles(t *testing.T) {
 	}
 
 	// Live files must survive.
-	for _, live := range []string{"state.db", "state.db-wal", "roboticus.toml"} {
+	for _, live := range []string{"state.db", "state.db-wal", "kopos.toml"} {
 		if _, err := os.Stat(filepath.Join(inst, live)); err != nil {
 			t.Fatalf("apply DESTROYED a live file %q: %v", live, err)
 		}

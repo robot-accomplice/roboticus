@@ -3,16 +3,19 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/skills"
+	"kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 	"net/http"
 	"net/http/httptest"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
 	"strings"
 	"testing"
 	"time"
@@ -35,10 +38,24 @@ func TestIngestorAdapter_IngestTurn(t *testing.T) {
 	a := &ingestorAdapter{m: mgr}
 
 	sess := session.New("s1", "agent1", "TestBot")
-	sess.AddUserMessage("test message")
+	sess.AddUserMessage("what is the deployment procedure for the billing service")
+	// An ASSISTANT reply is what makes this a turn. The fixture previously held a user message
+	// alone, so IngestTurn correctly recorded nothing and the test could only ever have asserted
+	// that it did not panic -- it was ingesting something that is not a turn.
+	sess.AddAssistantMessage("Deploy billing by promoting the release branch and running the migration first.", nil)
 
-	// Should not panic.
+	// Ingestion that records nothing is ingestion that did not happen, and "did not panic" cannot
+	// tell the two apart. The turn must leave a durable trace in working memory.
 	a.IngestTurn(context.Background(), sess)
+
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM working_memory WHERE session_id = ?`, "s1").Scan(&n); err != nil {
+		t.Fatalf("count working_memory: %v", err)
+	}
+	if n == 0 {
+		t.Error("IngestTurn recorded nothing for the session: the turn is invisible to every later recall")
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -422,9 +439,16 @@ func TestNicknameAdapter_Refine_EmptyResponse(t *testing.T) {
 	defer llmSvc.Drain(5 * time.Second)
 
 	a := &nicknameAdapter{llm: llmSvc, store: store}
+	seedSessionRow(t, store, "s3")
 	sess := session.New("s3", "a1", "Bot")
 	sess.AddUserMessage("test")
-	a.Refine(context.Background(), sess) // should not panic, empty response discarded
+	// An EMPTY title must be discarded, not written. The failure worth catching is a blank nickname
+	// overwriting a session's identity in the sidebar -- which a panic-only body cannot see.
+	a.Refine(context.Background(), sess)
+
+	if nick := sessionNickname(t, store, "s3"); nick != "" {
+		t.Errorf("an empty LLM response was written as the nickname: %q", nick)
+	}
 }
 
 func TestNicknameAdapter_Refine_TooLongTitle(t *testing.T) {
@@ -446,7 +470,45 @@ func TestNicknameAdapter_Refine_TooLongTitle(t *testing.T) {
 	defer llmSvc.Drain(5 * time.Second)
 
 	a := &nicknameAdapter{llm: llmSvc, store: store}
+	seedSessionRow(t, store, "s4")
 	sess := session.New("s4", "a1", "Bot")
 	sess.AddUserMessage("test")
-	a.Refine(context.Background(), sess) // title > 60 chars should be discarded
+	// A 100-character "title" is not a title. It must be discarded rather than truncated or stored:
+	// the nickname is rendered in a fixed-width sidebar, so writing it would corrupt the display
+	// for every later view of that session.
+	a.Refine(context.Background(), sess)
+
+	if nick := sessionNickname(t, store, "s4"); nick != "" {
+		t.Errorf("a %d-character title was written as the nickname: %q", len(nick), nick)
+	}
+}
+
+// seedSessionRow inserts the sessions row the nickname UPDATE targets.
+//
+// Without it the UPDATE matches zero rows and the read comes back empty no matter what the adapter
+// decided -- so an assertion on the nickname could never fail. Mutation caught exactly that: removing
+// the length guard entirely left these tests green.
+func seedSessionRow(t *testing.T, store *db.Store, sessionID string) {
+	t.Helper()
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES (?, 'a1', 'k', 'active', datetime('now'), datetime('now'))`, sessionID); err != nil {
+		t.Fatalf("seed session row: %v", err)
+	}
+}
+
+// sessionNickname reads a session's stored nickname. The nickname adapter's contract is entirely
+// about what does or does not reach this column, so every one of its tests asserts through here
+// rather than on the absence of a panic.
+func sessionNickname(t *testing.T, store *db.Store, sessionID string) string {
+	t.Helper()
+	var nick sql.NullString
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT nickname FROM sessions WHERE id = ?`, sessionID).Scan(&nick); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ""
+		}
+		t.Fatalf("read nickname: %v", err)
+	}
+	return nick.String
 }

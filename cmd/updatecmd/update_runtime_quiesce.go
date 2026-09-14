@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 )
 
 // embedderResumeTimeout bounds the resume control call. It uses a fresh context

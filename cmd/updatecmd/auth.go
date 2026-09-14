@@ -3,14 +3,14 @@ package updatecmd
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/oauth"
+	"kopos/internal/core"
+	"kopos/internal/oauth"
 )
 
 var authCmd = &cobra.Command{
@@ -68,8 +68,8 @@ var authLoginCmd = &cobra.Command{
               for authorization and stores the resulting tokens.
 
 Examples:
-  roboticus auth login openai          # API key prompt
-  roboticus auth login anthropic --oauth  # OAuth PKCE flow`,
+  kopos auth login openai          # API key prompt
+  kopos auth login anthropic --oauth  # OAuth PKCE flow`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]

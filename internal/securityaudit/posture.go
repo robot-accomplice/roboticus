@@ -1,6 +1,6 @@
 // Package securityaudit is the SINGLE source of security-posture truth (#18).
 //
-// Before this, `roboticus security audit` ran one set of posture checks inline in
+// Before this, `kopos security audit` ran one set of posture checks inline in
 // cmd/admin while the mechanic security domain ran a separate, narrower set in
 // internal/mechanic. They disagreed: the authoritative audit warned "Sandbox
 // disabled, Rate limiting disabled" while `mechanic security` printed
@@ -21,7 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.
@@ -57,7 +57,7 @@ func CountIssues(findings []Finding) int {
 // AuditPosture runs the authoritative security-posture checks against the loaded
 // config. configPath is the persisted config file used only for the file-permission
 // check; pass "" to skip it (e.g. report-only callers without a path). The checks
-// and their severities are exactly those `roboticus security audit` historically
+// and their severities are exactly those `kopos security audit` historically
 // produced — moved here verbatim so both that command and the mechanic share them.
 func AuditPosture(cfg core.Config, configPath string) []Finding {
 	var findings []Finding
@@ -168,13 +168,21 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	}
 
 	// DKIM configuration.
+	//
+	// The verifier in internal/channel/dkim.go has NO production caller: it is dead
+	// code, and dkim.go's own comment concedes its canonicalization is "simplified"
+	// and would be wrong even if wired. This block previously reported LevelOK
+	// "enabled" off the config flag alone, so an operator who turned DKIM on was told
+	// a protection was active while every inbound message went unverified.
+	//
+	// Report the implementation, not the flag. A posture report that asserts an
+	// unwired control turns an unknown risk into a believed-safe one, which is worse
+	// than reporting nothing. Inbound mail is capped below owner authority by
+	// core.ChannelSenderIdentityIsUnauthenticated precisely because this is missing.
 	if cfg.DKIM.Enabled {
-		add(LevelOK, "DKIM verification", "enabled")
-		if !cfg.DKIM.RequireValid {
-			add(LevelWarn, "DKIM signatures", "DKIM is enabled but does not require valid signatures")
-		}
+		add(LevelWarn, "DKIM verification", "configured but NOT IMPLEMENTED - no signature is verified; inbound mail is capped below operator authority")
 	} else {
-		add(LevelInfo, "DKIM verification", "disabled")
+		add(LevelInfo, "DKIM verification", "not implemented")
 	}
 
 	return findings

@@ -106,7 +106,7 @@ var ExerciseMatrix = []ExercisePrompt{
 		SemanticHints:         []string{"4", "four"},
 		SemanticHintThreshold: 1,
 	}}, // Should NOT use tools — pure reasoning
-	{Prompt: "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged).", Intent: IntentCoding, Complexity: ComplexityTrivial, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged). Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityTrivial, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "to_upper",
 	}},
@@ -117,10 +117,10 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "What are your biggest limitations when handling complex multi-step tasks?", Intent: IntentIntrospection, Complexity: ComplexitySimple},
 	{Prompt: "Explain what you can do in one sentence.", Intent: IntentConversation, Complexity: ComplexitySimple},
 	{Prompt: "What do you remember about our last conversation?", Intent: IntentMemoryRecall, Complexity: ComplexitySimple},
-	{Prompt: "Show me the contents of the README file.", Intent: IntentToolUse, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Show me the contents of ./README.md.", Intent: IntentToolUse, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should use read_file
-	{Prompt: "Write a Go function `func Reverse(s string) string` that returns s with its characters (runes) reversed.", Intent: IntentCoding, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Reverse(s string) string` that returns s with its characters (runes) reversed. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "reverse_string",
 	}},
@@ -134,13 +134,13 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should use query_table
-	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "balanced_brackets",
 	}},
 
 	// ── Complex (complexity ~0.7) ──────────────────────────────
-	{Prompt: "Write a shell script that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex},
+	{Prompt: "Write a shell script to ./disk_check.sh that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex},
 	{Prompt: "Create a scheduled task that runs a health check every hour and stores the results.", Intent: IntentDelegation, Complexity: ComplexityComplex},
 	{Prompt: "Analyze your recent performance across different task types and suggest which model would handle each best.", Intent: IntentIntrospection, Complexity: ComplexityComplex},
 	{Prompt: "Explain the trade-offs between consistency and availability in distributed systems, with examples relevant to my setup.", Intent: IntentConversation, Complexity: ComplexityComplex},
@@ -148,7 +148,7 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Find all files in the workspace that were modified in the last 24 hours, read the 3 most recent, and summarize the changes.", Intent: IntentToolUse, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain bash + read_file
-	{Prompt: "Write a Go function `func RLDecode(s string) string` that decodes run-length encoding where each run is a single lowercase letter followed by a decimal count >= 1, e.g. \"a3b12c1\" => \"aaabbbbbbbbbbbbc\". Input is well-formed; empty input => empty output.", Intent: IntentCoding, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func RLDecode(s string) string` that decodes run-length encoding where each run is a single lowercase letter followed by a decimal count >= 1, e.g. \"a3b12c1\" => \"aaabbbbbbbbbbbbc\". Input is well-formed; empty input => empty output. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "rle_decode",
 	}},
@@ -162,34 +162,70 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain query_table + bash + write_file
-	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "expr_eval",
 	}},
 }
 
-// ResolveExercisePrompt returns the canonical exercise prompt definition when
-// the persisted row matches one in the matrix, preserving any scoring contract
-// attached to that prompt. If no exact matrix row matches, it falls back to the
-// provided fields so historical rescoring still works for custom rows.
-func ResolveExercisePrompt(rawPrompt string, intent IntentClass, complexity ComplexityLevel) ExercisePrompt {
+// ResolveExercisePromptMatched returns the canonical exercise prompt definition when the persisted
+// row matches one in the matrix, and reports WHETHER it matched.
+//
+// The bool is the load-bearing part, and it exists because the silent fallback caused a real defect.
+// A miss returns a zero-value ScoringContract, and a zero contract means hasExplicitScoringContract
+// is false, which means the coding oracle branch never runs and scoring falls through to the legacy
+// lexicons. So a caller that cannot tell a match from a miss will grade a row under a rubric this
+// release explicitly retired while believing it applied the current one. Measured at the time this
+// was found: 121 of 160 persisted CODING rows no longer matched, because the matrix prompt literals
+// gained an inline delivery clause that historical rows predate.
+//
+// Callers that write anything back to the store MUST use this form and act on the bool.
+// ResolveExercisePrompt is kept for read-only scoring paths where a custom prompt is legitimate.
+func ResolveExercisePromptMatched(rawPrompt string, intent IntentClass, complexity ComplexityLevel) (ExercisePrompt, bool) {
 	for _, p := range ExerciseMatrix {
 		if p.Prompt == rawPrompt && p.Intent == intent && p.Complexity == complexity {
-			return p
+			return p, true
 		}
 	}
 	return ExercisePrompt{
 		Prompt:     rawPrompt,
 		Intent:     intent,
 		Complexity: complexity,
-	}
+	}, false
 }
 
-type ExerciseResult struct {
-	Prompt    ExercisePrompt
-	Content   string
-	LatencyMs int64
-	Quality   float64 // 0-1 scored by validator
-	Passed    bool
-	Error     string
+// ResolveExercisePrompt is the miss-tolerant form: it falls back to the provided fields so a custom
+// or historical row can still be scored. It CANNOT distinguish a matrix row from a custom one, so it
+// must not be used on a path that persists a score -- see ResolveExercisePromptMatched.
+func ResolveExercisePrompt(rawPrompt string, intent IntentClass, complexity ComplexityLevel) ExercisePrompt {
+	ep, _ := ResolveExercisePromptMatched(rawPrompt, intent, complexity)
+	return ep
+}
+
+// codingDeliveryContract is appended to a CODING prompt AT MODEL-PRESENTATION ONLY, and is never
+// stored on the ExercisePrompt.
+//
+// CAVEAT, because the earlier wording here claimed more than it delivered: this const being
+// presentation-only does NOT mean "the matrix key and rescore matching are untouched". The matrix
+// PROMPT LITERALS separately gained their own inline delivery clause, and that edit does change the
+// match key -- it is why historical rows stopped resolving. Keeping this const out of the stored
+// prompt is necessary but not sufficient; any edit to a matrix Prompt string breaks matching for
+// every row persisted before it, which is now detected by ResolveExercisePromptMatched rather than
+// asserted in a comment.
+//
+// Without the contract, an agentic model answers "write a Go
+// function" by writing the code to a FILE and replying in prose ("Done —
+// upper.go written"); the grader reads the response text, finds no code, and
+// scores a correct solution 0.05. Making the delivery surface explicit lets any
+// model satisfy the grader without forbidding the file write.
+const codingDeliveryContract = "\n\nIMPORTANT: include the complete function inline in your reply, in a single fenced ```go code block. You may also write it to a file, but the inline block is what is graded."
+
+// ModelFacingPrompt returns the prompt text to SEND to the model, which for a
+// CODING row includes the delivery contract. The stored ExercisePrompt.Prompt is
+// left as the canonical matrix key.
+func ModelFacingPrompt(ep ExercisePrompt) string {
+	if ep.Intent == IntentCoding {
+		return ep.Prompt + codingDeliveryContract
+	}
+	return ep.Prompt
 }
