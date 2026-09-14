@@ -50,6 +50,19 @@ func ValidateTreasuryConfig(cfg TreasuryConfig) error {
 		if f.value < 0 {
 			return fmt.Errorf("treasury: %s must not be negative (got %.2f)", f.name, f.value)
 		}
+		// A positive amount below half a cent rounds to 0 in moneyFromValidatedDollars,
+		// and 0 is this type's encoding for "no limit (disabled)". So the operator who
+		// sets the TIGHTEST cap expressible gets NO cap, on irreversible on-chain spend,
+		// and every Check* method short-circuits on IsZero() without a word. Reject it
+		// rather than silently rounding up: changing an operator's stated money limit to
+		// a different number is its own defect, and this is the load path, so the error
+		// is seen before anything can spend.
+		if f.value > 0 && int64(math.Round(f.value*100.0)) == 0 {
+			return fmt.Errorf(
+				"treasury: %s is %.6f, which rounds to 0 cents and would be read as "+
+					"\"no limit\"; use at least 0.01, or set 0 deliberately to disable the limit",
+				f.name, f.value)
+		}
 	}
 	return nil
 }
