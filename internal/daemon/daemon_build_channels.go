@@ -321,8 +321,13 @@ func (b *daemonBuilder) warnTelegramTokenWithoutFlag() {
 // recoverStrandedDeliveries returns in-flight rows from a previous unclean
 // shutdown to pending so they are retried rather than lost.
 func (b *daemonBuilder) recoverStrandedDeliveries() {
+	// strftime, not datetime: the reader parses next_retry_at with time.Parse(time.RFC3339)
+	// and DISCARDS the error, so a SQLite-format stamp ('2026-09-14 12:00:30') silently
+	// becomes the zero time, which DrainReady treats as already due. The 30 second cool-off
+	// this statement exists to impose was being dropped on the floor. Every other writer of
+	// this column uses RFC3339; this one did not.
 	recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`)
+		`UPDATE delivery_queue SET status = 'pending', next_retry_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+30 seconds') WHERE status = 'in_flight'`)
 	if err != nil {
 		bootAdvisory("delivery queue: failed to recover stranded in-flight messages", func() {
 			log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
