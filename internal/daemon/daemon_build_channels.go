@@ -320,6 +320,16 @@ func (b *daemonBuilder) warnTelegramTokenWithoutFlag() {
 
 // recoverStrandedDeliveries returns in-flight rows from a previous unclean
 // shutdown to pending so they are retried rather than lost.
+//
+// IT MUST RUN AFTER channel.NewDeliveryQueue, and the dependency is invisible at the
+// call site. That constructor is also the reader: recoverFromStore consumes one attempt
+// for every row still marked in_flight, which is the ONLY bound on a send that crashed
+// mid-flight. This statement erases exactly that marker, so running it first leaves the
+// reader unable to tell a crashed send from an ordinary pending one: the attempt is never
+// charged, max_attempts is never reached, and the recipient gets the message again on
+// every boot. v1.6.0 had the order right; e707b787 inverted it the day after that tag,
+// while extracting this statement into the method you are reading. Pinned by
+// TestPhaseChannels_ConstructsTheQueueBeforeRecoveringStrandedRows.
 func (b *daemonBuilder) recoverStrandedDeliveries() {
 	// strftime, not datetime: the reader parses next_retry_at with time.Parse(time.RFC3339)
 	// and DISCARDS the error, so a SQLite-format stamp ('2026-09-14 12:00:30') silently

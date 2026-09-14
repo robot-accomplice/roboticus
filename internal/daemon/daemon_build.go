@@ -36,13 +36,6 @@ import (
 // wiring, so a channel cannot be registered without the boot report knowing
 // whether it can deliver.
 func (b *daemonBuilder) phaseChannels() {
-	// ORDER IS LOAD-BEARING, and it was inverted between v1.6.0 and here. The queue's
-	// constructor reads delivery_queue and consumes one attempt for every row still
-	// marked in_flight, which is the ONLY bound on a send that crashes mid-flight
-	// (channel/delivery.go recoverFromStore). recoverStrandedDeliveries rewrites those
-	// rows to pending. Run it first and the marker is gone before the reader looks, so
-	// attempts are never consumed, max_attempts is never reached, and the recipient gets
-	// a duplicate on every boot forever. Construct, THEN normalise for the next boot.
 	b.router = channel.NewRouter(channel.NewDeliveryQueue(b.store))
 	b.recoverStrandedDeliveries()
 
