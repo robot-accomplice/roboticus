@@ -381,10 +381,6 @@ type AppsConfig struct {
 type SecurityConfig struct {
 	// AllowedPaths is filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`).
 	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
-	// ProtectedPaths is never-writable paths.
-	ProtectedPaths []string `json:"protected_paths" toml:"protected_paths" mapstructure:"protected_paths"`
-	// ExtraProtectedPaths is additional protected paths.
-	ExtraProtectedPaths []string `json:"extra_protected_paths,omitempty" toml:"extra_protected_paths" mapstructure:"extra_protected_paths"`
 	// InterpreterAllow is allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob))
 	InterpreterAllow []string `json:"interpreter_allow" toml:"interpreter_allow" mapstructure:"interpreter_allow"`
 	// ScriptAllowedPaths is paths scripts may access.

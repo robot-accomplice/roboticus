@@ -11,7 +11,7 @@ import (
 //   - an invalid threat_caution_ceiling (config repair: SET scalar)
 //   - an invalid allowlist_authority (config repair: SET scalar)
 //   - a fail-open sandbox (security repair: SET bool deny_on_empty_allowlist)
-//   - a blank protected_paths entry (security repair: REMOVE blank array element)
+//   - a blank script_allowed_paths entry (security repair: REMOVE blank array element)
 //
 // A struct-rewrite (MarshalTOML) drops every comment and reorders fields; the
 // surgical editor must leave all of these BYTE-IDENTICAL except the healed
@@ -25,9 +25,9 @@ const commentedInvalidTOML = `# Kopos operator config — DO NOT lose these note
 threat_caution_ceiling = "medium" # legacy UI value, must heal to External
 allowlist_authority = "None" # phantom value, heal to Peer
 trusted_authority = "Operator" # intentional, leave alone
-protected_paths = ["/etc/secrets", "", "/var/keys"] # blank entry is an accident
 
 [security.filesystem]
+script_allowed_paths = ["/etc/secrets", "", "/var/keys"] # blank entry is an accident
 deny_on_empty_allowlist = false # FAIL OPEN — must tighten to true
 tool_allowed_paths = ["/"] # overbroad but operator's call; leave it
 
@@ -124,15 +124,15 @@ func TestApplyConfigRepairs_PreservesComments(t *testing.T) {
 }
 
 // commentedSecurityTOML carries operator comments + unrelated keys alongside ONLY
-// security-repairable issues (a fail-open sandbox and a blank protected_paths
+// security-repairable issues (a fail-open sandbox and a blank script_allowed_paths
 // entry) and a VALID ceiling, so the security-repaired result must pass
 // Validate(). The overbroad "/" allowlist is a manual finding left untouched.
 const commentedSecurityTOML = `# Security posture — keep these notes.
 [security]
 threat_caution_ceiling = "Peer" # valid, leave alone
-protected_paths = ["/etc/secrets", "", "/var/keys"] # blank entry is an accident
 
 [security.filesystem]
+script_allowed_paths = ["/etc/secrets", "", "/var/keys"] # blank entry is an accident
 deny_on_empty_allowlist = false # FAIL OPEN — must tighten to true
 tool_allowed_paths = ["/"] # overbroad but operator's call; leave it
 
@@ -156,7 +156,7 @@ var securityPreservedComments = []string{
 }
 
 // TestApplySecurityRepairs_PreservesComments proves the security-repair apply
-// path tightens the fail-open sandbox + removes the blank protected_paths entry
+// path tightens the fail-open sandbox + removes the blank script_allowed_paths entry
 // while leaving every operator comment + unrelated key byte-preserved, with the
 // result passing Validate(). RED under a struct-rewrite.
 func TestApplySecurityRepairs_PreservesComments(t *testing.T) {
@@ -188,7 +188,7 @@ func TestApplySecurityRepairs_PreservesComments(t *testing.T) {
 		t.Fatalf("sandbox not failed closed on disk")
 	}
 	// Normalize applied: blank gone, real entries preserved in order.
-	got := cfg.Security.ProtectedPaths
+	got := cfg.Security.Filesystem.ScriptAllowedPaths
 	if len(got) != 2 || got[0] != "/etc/secrets" || got[1] != "/var/keys" {
 		t.Fatalf("blank entry not normalized (or real entries dropped/reordered): %+v", got)
 	}

@@ -35,13 +35,13 @@ func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 	// sandbox + rate limiting already enabled so the ONLY finding is the manual
 	// overbroad "/" path — this test isolates that the manual finding is never
 	// auto-applied (the enable repairs are covered by their own tests).
-	original := "[security]\nprotected_paths = [\"/\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
+	original := "[security.filesystem]\nscript_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{"/"}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{"/"}
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
 	cfg.Database.Path = filepath.Join(home, "state.db")
@@ -77,7 +77,7 @@ func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 	}
 }
 
-// TestSecurityDomain_RepairableAppliedOnConfirm seeds a blank protected_paths
+// TestSecurityDomain_RepairableAppliedOnConfirm seeds a blank script_allowed_paths
 // entry + a fail-open sandbox (both safe REPAIRABLE) and proves: propose mode
 // surfaces them as repairable with no write; confirmed apply removes the blank
 // entry and fails the sandbox closed (backup written; config still valid).
@@ -87,13 +87,13 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 	path := filepath.Join(home, "kopos.toml")
 	// rate limiting already enabled to isolate the normalize + tighten behavior this
 	// test targets from the separate enable repairs (sandbox is already on).
-	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
+	original := "[security.filesystem]\nscript_allowed_paths = [\"/etc/secrets\", \"\"]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{"/etc/secrets", ""}
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
 	cfg.Database.Path = filepath.Join(home, "state.db")
@@ -128,7 +128,7 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload repaired config: %v", err)
 	}
-	if got := reloaded.Security.ProtectedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
+	if got := reloaded.Security.Filesystem.ScriptAllowedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
 		t.Fatalf("blank entry not normalized on disk: %+v", got)
 	}
 	if !reloaded.Security.Filesystem.DenyOnEmptyAllowlist {
@@ -147,10 +147,10 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	// act on) those warnings. The persisted file must match cfg, because the
 	// repairable-enable detector reads the file (in prod cfg is loaded from it).
 	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n")
+	path := writeTempSecurityConfig(t, "[security.filesystem]\nscript_allowed_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n")
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
@@ -179,10 +179,10 @@ func TestSecurityDomain_SurfacesAndActsOnPostureWarnings(t *testing.T) {
 	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
 	// File and cfg both show sandbox + rate limiting disabled (in prod cfg is loaded
 	// from the file). Nothing else is degraded, so these are the only findings.
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = false\n\n[rate_limit]\nenabled = false\n")
+	path := writeTempSecurityConfig(t, "[security.filesystem]\nscript_allowed_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = false\n\n[rate_limit]\nenabled = false\n")
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
 	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
@@ -221,10 +221,10 @@ func TestSecurityDomain_ResidualManualCarriesRemediation(t *testing.T) {
 	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
 	// Sandbox + rate limiting on (so they don't add findings), DKIM on but not
 	// requiring valid, and NO provider key.
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n\n[dkim]\nenabled = true\n")
+	path := writeTempSecurityConfig(t, "[security.filesystem]\nscript_allowed_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n\n[dkim]\nenabled = true\n")
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
@@ -293,7 +293,7 @@ func TestSecurityDomain_ConfigPermsPerformedNotPunted(t *testing.T) {
 	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
 	path := filepath.Join(home, "kopos.toml")
 	// sandbox + rate limiting on so config-perms is the only finding of interest.
-	toml := "[security]\nprotected_paths = [\"" + secrets + "\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
+	toml := "[security.filesystem]\nscript_allowed_paths = [\"" + secrets + "\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestSecurityDomain_ConfigPermsPerformedNotPunted(t *testing.T) {
 	}
 
 	cfg := &core.Config{}
-	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true

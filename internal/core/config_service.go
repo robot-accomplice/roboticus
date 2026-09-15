@@ -283,8 +283,8 @@ func splitConfigArrayString(s string) []string {
 func coerceArrayFields(m map[string]any) {
 	// Known array field paths (section → field names).
 	arrayFields := map[string][]string{
-		"security": {"allowed_paths", "protected_paths", "extra_protected_paths",
-			"interpreter_allow", "script_allowed_paths", "trusted_sender_ids"},
+		"security": {"allowed_paths", "interpreter_allow", "script_allowed_paths",
+			"trusted_sender_ids"},
 		"skills": {"allowed_interpreters"},
 		"models": {"fallback", "fallbacks"},
 	}

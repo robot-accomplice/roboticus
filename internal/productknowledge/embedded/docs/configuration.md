@@ -635,7 +635,6 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `allowed_paths` | string[] | `[]` | Additional paths allowed for file operations (beyond workspace). |
-| `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
 | `threat_caution_ceiling` | string | `unset` (External) | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
