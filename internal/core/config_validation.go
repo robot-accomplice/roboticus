@@ -399,9 +399,6 @@ func (c *Config) NormalizePaths() {
 	for i, p := range c.Security.AllowedPaths {
 		c.Security.AllowedPaths[i] = expandTilde(p)
 	}
-	for i, p := range c.Security.ProtectedPaths {
-		c.Security.ProtectedPaths[i] = expandTilde(p)
-	}
 	for i, p := range c.Security.ScriptAllowedPaths {
 		c.Security.ScriptAllowedPaths[i] = expandTilde(p)
 	}

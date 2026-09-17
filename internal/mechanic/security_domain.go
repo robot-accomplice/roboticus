@@ -237,7 +237,6 @@ func (d securityDomain) configPermFinding() []SecurityFinding {
 func (d securityDomain) manualFindings(repairable []SecurityFinding) []SecurityFinding {
 	var findings []SecurityFinding
 	findings = append(findings, d.checkKeystore()...)
-	findings = append(findings, manualPathFindings("protected_path", d.cfg.Security.ProtectedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ScriptAllowedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ToolAllowedPaths)...)
 	findings = append(findings, d.postureFindings(coveredPostureChecks(repairable))...)

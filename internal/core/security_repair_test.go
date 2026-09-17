@@ -7,7 +7,7 @@ import (
 )
 
 // fixableSecurityTOML seeds a persisted config with TWO safe-repairable posture
-// issues — a blank protected_paths entry (normalize) and a fail-open sandbox:
+// issues — a blank script_allowed_paths entry (normalize) and a fail-open sandbox:
 // enabled, empty allowlist, deny_on_empty_allowlist=false (tighten) — plus an
 // overbroad "/" allowed path that is MANUAL (must NOT appear in the safe-repair
 // set). The mechanic security domain surfaces the manual one separately; the
@@ -17,10 +17,8 @@ import (
 // repairs (sandbox is likewise already on); those enables are covered by their own
 // tests below.
 const fixableSecurityTOML = `
-[security]
-protected_paths = ["/etc/secrets", ""]
-
 [security.filesystem]
+script_allowed_paths = ["/etc/secrets", ""]
 deny_on_empty_allowlist = false
 tool_allowed_paths = ["/"]
 
@@ -51,9 +49,9 @@ func TestProposedSecurityRepairs_DetectsSafeOnly(t *testing.T) {
 		byField[r.Field] = r
 	}
 
-	blank, ok := byField["security.protected_paths"]
+	blank, ok := byField["security.filesystem.script_allowed_paths"]
 	if !ok {
-		t.Fatalf("expected blank protected_paths repair; got %+v", repairs)
+		t.Fatalf("expected blank script_allowed_paths repair; got %+v", repairs)
 	}
 	if blank.Kind != SecurityRepairNormalize {
 		t.Fatalf("blank-entry repair must be a normalize, got %q", blank.Kind)
@@ -120,8 +118,8 @@ func TestApplySecurityRepairs_ConfirmTightensAndNormalizes(t *testing.T) {
 		t.Fatalf("reload repaired config: %v", err)
 	}
 
-	// Normalize: the blank protected_paths entry is gone, the real one remains.
-	if got := cfg.Security.ProtectedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
+	// Normalize: the blank script_allowed_paths entry is gone, the real one remains.
+	if got := cfg.Security.Filesystem.ScriptAllowedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
 		t.Fatalf("blank entry not normalized (or real entry dropped): %+v", got)
 	}
 	// Tighten: the sandbox now fails closed.

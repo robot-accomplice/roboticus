@@ -21,7 +21,7 @@ import (
 // enforces this invariant, so it cannot drift across callers.
 type SecurityRepair struct {
 	// Field is the dotted config path being normalized/tightened
-	// (e.g. "security.protected_paths" or
+	// (e.g. "security.filesystem.script_allowed_paths" or
 	// "security.filesystem.deny_on_empty_allowlist").
 	Field string `json:"field"`
 	// Detail describes the safe change in operator terms.
@@ -88,7 +88,6 @@ func proposedSecurityRepairsFor(cfg Config) []SecurityRepair {
 		field string
 		paths []string
 	}{
-		{"security.protected_paths", cfg.Security.ProtectedPaths},
 		{"security.filesystem.script_allowed_paths", cfg.Security.Filesystem.ScriptAllowedPaths},
 		{"security.filesystem.tool_allowed_paths", cfg.Security.Filesystem.ToolAllowedPaths},
 	}
@@ -213,7 +212,6 @@ func ApplySecurityRepairs(path string, confirmed bool) (applied []SecurityRepair
 	// These mirror exactly what proposedSecurityRepairsFor detected; nothing here
 	// can loosen posture.
 	fieldTables := map[string]struct{ table, key string }{
-		"security.protected_paths":                    {"security", "protected_paths"},
 		"security.filesystem.script_allowed_paths":    {"security.filesystem", "script_allowed_paths"},
 		"security.filesystem.tool_allowed_paths":      {"security.filesystem", "tool_allowed_paths"},
 		"security.filesystem.deny_on_empty_allowlist": {"security.filesystem", "deny_on_empty_allowlist"},

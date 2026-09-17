@@ -61,7 +61,7 @@ func TestLoadConfigOrSeed_NonexistentReturnsDefaults(t *testing.T) {
 func TestConfigRoundTrip_MissingPathCannotShredRealConfig(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "kopos.toml")
-	const operatorConfig = "[agent]\nname = \"kopos\"\n\n[security]\nprotected_paths = [\"/etc\"]\n"
+	const operatorConfig = "[agent]\nname = \"kopos\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"
 	if err := os.WriteFile(real, []byte(operatorConfig), ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,6 @@ func TestNormalizePaths_ExpandsTilde(t *testing.T) {
 	cfg.Obsidian.VaultPath = "~/vault"
 	cfg.Daemon.PIDFile = "~/daemon.pid"
 	cfg.Security.AllowedPaths = []string{"~/allowed"}
-	cfg.Security.ProtectedPaths = []string{"~/protected"}
 	cfg.Security.ScriptAllowedPaths = []string{"~/scripts"}
 
 	cfg.NormalizePaths()
@@ -230,7 +229,6 @@ func TestNormalizePaths_ExpandsTilde(t *testing.T) {
 	assertNoTilde("Obsidian.VaultPath", cfg.Obsidian.VaultPath)
 	assertNoTilde("Daemon.PIDFile", cfg.Daemon.PIDFile)
 	assertNoTilde("Security.AllowedPaths[0]", cfg.Security.AllowedPaths[0])
-	assertNoTilde("Security.ProtectedPaths[0]", cfg.Security.ProtectedPaths[0])
 	assertNoTilde("Security.ScriptAllowedPaths[0]", cfg.Security.ScriptAllowedPaths[0])
 }
 

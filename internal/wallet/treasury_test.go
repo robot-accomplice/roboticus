@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -136,5 +137,50 @@ func TestValidateTreasuryConfig_RejectsNonFinite(t *testing.T) {
 	}
 	if err := ValidateTreasuryConfig(TreasuryConfig{DailyTransferLimit: math.Inf(1)}); err == nil {
 		t.Error("Inf cap must be rejected by validation")
+	}
+}
+
+// A cap the operator states is the tightest one expressible must not become the
+// absence of a cap. Money is int64 cents and 0 encodes "no limit (disabled)", so
+// any positive dollar amount under half a cent quantizes to 0 and every Check*
+// method short-circuits on IsZero(). The failure is silent, it is on irreversible
+// on-chain spend, and it inverts the operator's intent completely: the tighter the
+// limit they ask for, the sooner it disappears.
+func TestValidateTreasuryConfig_RejectsACapThatQuantizesToNoLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cfg   TreasuryConfig
+		field string
+	}{
+		{"per payment", TreasuryConfig{PerPaymentCap: 0.004}, "per_payment_cap"},
+		{"hourly", TreasuryConfig{HourlyTransferLimit: 0.001}, "hourly_transfer_limit"},
+		{"daily", TreasuryConfig{DailyTransferLimit: 0.0049}, "daily_transfer_limit"},
+		{"reserve", TreasuryConfig{MinimumReserve: 0.002}, "minimum_reserve"},
+		{"inference budget", TreasuryConfig{DailyInferenceBudget: 0.003}, "daily_inference_budget"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateTreasuryConfig(tc.cfg)
+			if err == nil {
+				// Prove the claim rather than asserting it: show the value really does
+				// become the disabled sentinel, so a future reader can see why this
+				// rejection is not pedantry about rounding.
+				p := NewTreasuryPolicy(tc.cfg)
+				t.Fatalf("%s accepted a cap that becomes no cap; perPaymentCap.IsZero()=%v",
+					tc.field, p.perPaymentCap.IsZero())
+			}
+			if !strings.Contains(err.Error(), tc.field) {
+				t.Errorf("error must name the offending field, got: %v", err)
+			}
+		})
+	}
+
+	// The boundary is a real cap and must still be accepted: half a cent rounds UP
+	// to 1 cent, so it is expressible and is not the disabled sentinel.
+	if err := ValidateTreasuryConfig(TreasuryConfig{PerPaymentCap: 0.005}); err != nil {
+		t.Errorf("0.005 rounds to 1 cent and is a valid cap, got: %v", err)
+	}
+	// And an explicit zero stays the documented way to disable a limit.
+	if err := ValidateTreasuryConfig(TreasuryConfig{PerPaymentCap: 0}); err != nil {
+		t.Errorf("0 must remain the deliberate way to disable a limit, got: %v", err)
 	}
 }

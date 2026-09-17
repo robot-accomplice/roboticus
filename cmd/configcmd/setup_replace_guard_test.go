@@ -11,7 +11,7 @@ import (
 	"kopos/testutil"
 )
 
-const operatorConfigFixture = "[agent]\nname = \"hand-tuned\"\n\n[security]\nprotected_paths = [\"/etc\"]\n"
+const operatorConfigFixture = "[agent]\nname = \"hand-tuned\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"
 
 // A first run must stay frictionless: no config, no prompt, no ceremony.
 func TestConfirmConfigReplacement_FirstRunDoesNotPrompt(t *testing.T) {

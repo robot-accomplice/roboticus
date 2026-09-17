@@ -160,7 +160,14 @@ jobs:
         run: |
           set -euo pipefail
           ver="${TAG_NAME#v}"; ver="${ver%-rc*}"
-          uv run python scripts/release_gates.py --check-release-notes-anchor --version "$ver"
+          # python3, not `uv run python`: uv is NOT installed on a GitHub runner and no
+          # step here installs it, so under `set -euo pipefail` this line exited on
+          # `uv: command not found` and the anchor was never checked. The gate meant to
+          # stop a false claim would have failed the tag naming the wrong cause -- a gate
+          # that cannot run is the failure mode this step exists to prevent. ci.yml:287
+          # already recorded that uv is "absent on a runner" and drives this same
+          # stdlib-only script with python3; that decision simply never reached here.
+          python3 scripts/release_gates.py --check-release-notes-anchor --version "$ver"
 
   test:
     name: Pre-release Validation

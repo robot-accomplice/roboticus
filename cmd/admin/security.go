@@ -44,12 +44,6 @@ var securityShowCmd = &cobra.Command{
 			printSecurityField("Allowed paths", "none")
 		}
 
-		if len(cfg.Security.ProtectedPaths) > 0 {
-			printSecurityField("Protected paths", fmt.Sprintf("%d entries", len(cfg.Security.ProtectedPaths)))
-		} else {
-			printSecurityField("Protected paths", "none")
-		}
-
 		printSecurityField("Sandbox enabled", fmt.Sprint(cfg.Sandbox.Enabled))
 		printSecurityField("Classifier enabled", fmt.Sprint(cfg.Classifier.Enabled))
 		printSecurityField("Approvals enabled", fmt.Sprint(cfg.Approvals.Enabled))

@@ -36,8 +36,8 @@ import (
 // wiring, so a channel cannot be registered without the boot report knowing
 // whether it can deliver.
 func (b *daemonBuilder) phaseChannels() {
-	b.recoverStrandedDeliveries()
 	b.router = channel.NewRouter(channel.NewDeliveryQueue(b.store))
+	b.recoverStrandedDeliveries()
 
 	// Name the gap out loud rather than leaving the operator to infer it from a channel that
 	// silently never delivers: enabled-but-unwired is a configuration that cannot work.
