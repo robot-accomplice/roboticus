@@ -26,6 +26,27 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   atomically. `fromBytes` now refuses anything that is not a valid 32-byte scalar, so a
   non-key payload can never again become a plausible wallet.
 
+### Upgrading from Roboticus
+
+- **A keystore written before the rename is migrated automatically on first open.** The
+  machine-derived passphrase is a literal string containing the product name
+  (`kopos-machine-key:` + machine-id), so renaming the product renamed the key that opens
+  every keystore already on disk. `machine-id` and `keystore.enc` were both untouched; the
+  derivation moved. Kopos now retries the pre-rename derivation, re-encrypts under the
+  current one, and proves the result decrypts back with the same secret count before
+  accepting it, restoring the original file if it does not. It runs once per keystore.
+
+  **The symptom, if you hit this before upgrading, does not look like a keystore problem.**
+  A keystore that will not open resolves no API key, so requests go out unauthenticated and
+  the provider answers 401: you see `unauthorized: provider <name>: Authentication Fails`
+  against a key that is perfectly valid. If you have been chasing a provider credential
+  since upgrading, this is probably why.
+
+  The migration is skipped when `KOPOS_MASTER_KEY` is set, because an operator who names a
+  key must get that key or a loud failure. To do it by hand instead:
+  `export KOPOS_MASTER_KEY="roboticus-machine-key:$(cat <instance-dir>/machine-id)"` and run
+  `kopos keystore rekey` with `KOPOS_NEW_MASTER_KEY` set to the `kopos-machine-key:` form.
+
 ### Licence and project relocation
 
 **Roboticus is no longer distributed under Apache-2.0.** As of this release the licence is
