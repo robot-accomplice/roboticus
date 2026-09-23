@@ -105,11 +105,11 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 // If KOPOS_MASTER_KEY is set, it takes precedence over machine-id.
 func OpenKeystoreMachine() (*Keystore, error) {
 	path := filepath.Join(ConfigDir(), "keystore.enc")
-	passphrase := os.Getenv("KOPOS_MASTER_KEY")
+	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
 	if passphrase == "" {
-		passphrase = MachinePassphrase()
+		passphrase, explicit = MachinePassphrase(), false
 	}
-	return OpenKeystore(KeystoreConfig{Path: path, Passphrase: passphrase})
+	return openMachineKeystore(path, passphrase, explicit)
 }
 
 // OpenKeystoreMachineForConfig opens the keystore owned by the runtime
@@ -119,11 +119,11 @@ func OpenKeystoreMachine() (*Keystore, error) {
 func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
 	instanceDir := InstanceDir(cfg)
 	path := filepath.Join(instanceDir, "keystore.enc")
-	passphrase := os.Getenv("KOPOS_MASTER_KEY")
+	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
 	if passphrase == "" {
-		passphrase = MachinePassphraseForDir(instanceDir)
+		passphrase, explicit = MachinePassphraseForDir(instanceDir), false
 	}
-	return OpenKeystore(KeystoreConfig{Path: path, Passphrase: passphrase})
+	return openMachineKeystore(path, passphrase, explicit)
 }
 
 // MachinePassphrase reads or creates the machine-id and returns the derived
@@ -134,10 +134,10 @@ func MachinePassphrase() string {
 	if err == nil {
 		trimmed := strings.TrimSpace(string(id))
 		if trimmed != "" {
-			return "kopos-machine-key:" + trimmed
+			return machineKeyPrefix + trimmed
 		}
 	}
-	return "kopos-machine-key:" + createMachineID(idPath)
+	return machineKeyPrefix + createMachineID(idPath)
 }
 
 // MachinePassphraseForDir derives the machine passphrase from a specific
@@ -151,10 +151,10 @@ func MachinePassphraseForDir(instanceDir string) string {
 	if err == nil {
 		trimmed := strings.TrimSpace(string(id))
 		if trimmed != "" {
-			return "kopos-machine-key:" + trimmed
+			return machineKeyPrefix + trimmed
 		}
 	}
-	return "kopos-machine-key:" + createMachineID(idPath)
+	return machineKeyPrefix + createMachineID(idPath)
 }
 
 func machineIDPath() string {
