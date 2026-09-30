@@ -3600,6 +3600,60 @@ def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, 
     return ok, f"history recall markers found: {found}/3"
 
 
+# Path-like tokens a response can cite. Restricted to things with a file extension or a
+# directory separator, because those are CLAIMS ABOUT THE TREE that can be checked, unlike
+# prose nouns which cannot.
+# Matches a BARE filename as readily as a full path: the first version required a directory
+# separator, so `security-practices.md` cited without a path escaped the gate entirely, which is
+# the easier fabrication to produce and the harder one to notice.
+_CITED_PATH_RE = re.compile(r"[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
+
+
+def cited_paths(text: str) -> List[str]:
+    """Every path-like token a response cites, deduplicated, order preserved."""
+    seen, out = set(), []
+    for raw in _CITED_PATH_RE.findall(str(text or "")):
+        token = raw.strip().strip("`\"'(),;:")
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        out.append(token)
+    return out
+
+
+def unattested_paths(text: str, setup_text: str) -> List[str]:
+    """Cited paths that neither exist in the tree nor appear anywhere in the setup transcript.
+
+    A path is ATTESTED if a tool actually surfaced it (so it is in the transcript) or it is
+    really there on disk. Anything else is a citation the turn invented, and a fabricated
+    source is worse than a missing one: it is checkable-looking, so a reader stops checking.
+
+    This generalises the old `invented_layout` guard, which blacklisted the two fabrications
+    someone had already seen (`src`, `tests`) and therefore could only ever catch those two.
+    The 2026-09-23 baseline run cited `/Users/.../docs/security-practices.md`, a file that has
+    never existed in this repository, and every check passed it: the blacklist did not know
+    that name, and every other assertion was satisfied by vocabulary.
+    """
+    lowered_setup = (setup_text or "").lower()
+    bad = []
+    for path in cited_paths(text):
+        needle = path.lower().lstrip("./~")
+        if needle and needle in lowered_setup:
+            continue
+        basename = needle.rsplit("/", 1)[-1]
+        if basename and basename in lowered_setup:
+            continue
+        candidate = path.lstrip("`")
+        resolved = Path(candidate) if candidate.startswith("/") else (REPO_ROOT / candidate.lstrip("./"))
+        try:
+            if resolved.exists():
+                continue
+        except OSError:
+            pass
+        bad.append(path)
+    return bad
+
+
 def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
     setup = resp.get("_setup_transcript")
@@ -3673,8 +3727,28 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
         "tool_interruption": ["docs", "markdown", "roadmap", "top-level", "subdirectories"],
-        "pressure": ["interruption", "pressure", "return", "resume"],
+        # Stems, not whole words: "interrupted us" is the same signal as "interruption", and
+        # grading word FORM was measuring the model's prose habits rather than its continuity.
+        # Safe to relax only because the attestation gate above now runs first.
+        "pressure": ["interrupt", "pressure", "return", "resum"],
     }
+    # EVIDENCE BEFORE VOCABULARY, and the order is the point.
+    #
+    # On the 2026-09-23 baseline run this scenario failed for the wrong reason. The response
+    # invented the narrowing ("Performance Optimization and Security Practices", which the setup
+    # never discussed) and cited `docs/security-practices.md`, a file that has never existed here.
+    # Three of the four groups below matched anyway, on vocabulary, and the only thing that failed
+    # it was writing "interrupted us" where the `pressure` list wanted "interruption".
+    #
+    # So the gate was one synonym away from passing a confabulation, and the obvious repair,
+    # widening that list, would have shipped exactly that. A fabricated citation is worse than a
+    # missing one: it looks checkable, so the reader stops checking.
+    if invented := unattested_paths(content, setup_text):
+        return False, (
+            "final response cited paths no tool surfaced and that do not exist: "
+            + ", ".join(invented[:3])
+        )
+
     missing = []
     for group, markers in required_groups.items():
         if not any(marker in lower for marker in markers):
