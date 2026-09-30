@@ -3245,6 +3245,57 @@ SEVERITY_WEIGHTS = {
     "attribution_only": 1.0,
 }
 MIN_PASSING_QUALITATIVE_SCORE = 60.0
+DEFAULT_QUALITATIVE_FLOOR = MIN_PASSING_QUALITATIVE_SCORE
+
+
+@dataclass(frozen=True)
+class QualitativeFloor:
+    """A floor that differs from the default, and the reason it is allowed to.
+
+    MECHANISM, NOT POLICY. This file supplies the ability to hold different models to
+    different expectations; which expectations is the operator's call, informed by
+    measurement. So the table below ships EMPTY: every slice is judged at the default today,
+    exactly as before, and nothing is loosened by the act of making loosening possible.
+
+    `reason` and `evidence` are not documentation, they are the entry fee. A floor lowered
+    without a recorded measurement is a ratchet lowered without doing the work, which this
+    project already refuses in slop_ratchets_test.go: "Lowering a number without doing the
+    work is a lie in the same commit that claims progress." An override names the run that
+    measured it so a later reader can re-derive the number rather than inherit it.
+    """
+
+    value: float
+    reason: str
+    evidence: str
+
+
+# model class -> (slice label, slice value) -> floor.
+#
+# The classes are the two the suite actually routes to: a cloud strong model, and the seed
+# baseline's small local model. They exist because a scenario's qualitative score measures the
+# pair, not the framework alone, and holding a 3B to a 30B's bar records a model difference as
+# a framework regression.
+#
+# DELIBERATELY EMPTY. The only measurement available is one contended run, and calibrating from
+# it would bake a contention artifact into the gate. Populate a class from a clean suite run.
+QUALITATIVE_FLOOR_OVERRIDES: Dict[str, Dict[Tuple[str, str], QualitativeFloor]] = {
+    "strong": {},
+    "baseline": {},
+}
+
+
+def active_model_class() -> str:
+    """Which model class this route exercises. Same signal the lane scope uses."""
+    return "strong" if ALLOW_NONLOCAL_MODEL else "baseline"
+
+
+def qualitative_floor_for(label: str, value: object) -> Tuple[float, str, str]:
+    """The floor for one slice on this route, with the justification for any deviation."""
+    override = QUALITATIVE_FLOOR_OVERRIDES.get(active_model_class(), {}).get((label, str(value)))
+    if override is None:
+        return DEFAULT_QUALITATIVE_FLOOR, "", ""
+    return override.value, override.reason, override.evidence
+
 
 FAILURE_CATEGORY_BY_CHECK = {
     "check_ack": "output_contract",
@@ -5083,6 +5134,7 @@ def scenario_tool_stats(resp: Dict[str, object], setup_transcript: List[Dict[str
 
 
 def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) -> Dict[str, object]:
+    _slice_floor, _slice_floor_reason, _slice_floor_evidence = qualitative_floor_for(label, value)
     total = len(rows)
     passed = len([row for row in rows if row.get("passed")])
     failed = total - passed
@@ -5265,9 +5317,16 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         "proof_completion_rate": round(proof_met / proof_rows, 4) if proof_rows else None,
         "hard_fail_rate": round(hard_fail_rate, 4) if total else None,
         "qualitative_score": q_score,
-        "qualitative_floor": MIN_PASSING_QUALITATIVE_SCORE,
+        # Judged against THIS route's floor for THIS slice, and the card carries the floor and
+        # the model class that produced it. A scorecard recording only pass/fail cannot be
+        # attributed later: the same slice is green on a 30B and red on a 3B, and six months on
+        # nothing says which was measured or what it was held to.
+        "qualitative_floor": _slice_floor,
+        "qualitative_floor_model_class": active_model_class(),
+        "qualitative_floor_reason": _slice_floor_reason,
+        "qualitative_floor_evidence": _slice_floor_evidence,
         "qualitative_grade": qualitative_grade(q_score),
-        "qualitative_passing": bool(q_score is not None and q_score >= MIN_PASSING_QUALITATIVE_SCORE),
+        "qualitative_passing": bool(q_score is not None and q_score >= _slice_floor),
         "qualitative_label": label_name,
         "qualitative_note": qualitative_note(label_name, top_diagnoses),
         "top_models": top_counts(models, limit=5),
@@ -5337,6 +5396,8 @@ def build_scorecards(results: List[Dict[str, object]]) -> Dict[str, object]:
                     "value": card.get("value"),
                     "qualitative_score": card.get("qualitative_score"),
                     "qualitative_floor": card.get("qualitative_floor"),
+                    "qualitative_floor_model_class": card.get("qualitative_floor_model_class"),
+                    "qualitative_floor_reason": card.get("qualitative_floor_reason"),
                     "qualitative_grade": card.get("qualitative_grade"),
                     "qualitative_label": card.get("qualitative_label"),
                 })
@@ -7106,7 +7167,8 @@ def run() -> int:
         exit_code = 1
     if quality_failures:
         log_line(
-            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below {MIN_PASSING_QUALITATIVE_SCORE}",
+            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below "
+            f"their floor (model_class={active_model_class()}, default={DEFAULT_QUALITATIVE_FLOOR})",
             file=sys.stderr,
         )
         for failure in quality_failures:
