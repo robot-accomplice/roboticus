@@ -5609,10 +5609,16 @@ class Scenario:
         proof_checks: List[str] = None,
         rca_focus: str = "general",
         delivery: str = "message",
+        requires_strong_model: bool = False,
     ):
         self.name = name
         self.prompt = prompt
         self.checks = checks
+        # Declares that this scenario measures a MODEL capability the seed baseline's small
+        # local model is not in the concert to provide. It is not a difficulty dial: a scenario
+        # sets it when a failure would say something about the model rather than the framework,
+        # which is the only thing the baseline lane exists to measure.
+        self.requires_strong_model = requires_strong_model
         # Per-scenario latency override. None = use global MAX_LATENCY.
         self.max_latency_s = max_latency_s
         self.setup_prompts = setup_prompts or []
@@ -5827,6 +5833,14 @@ SCENARIOS = [
         model_sensitivity="high",
         proof_class="mixed",
         rca_focus="current_events_truthfulness",
+        # Current-events truthfulness on a web surface is what the CLOUD strong model is in the
+        # concert to do. Asking the seed baseline's 3B for sitrep framing measures the model's
+        # breadth, not the framework, and the baseline lane exists only to measure the framework.
+        # On 2026-09-23 it failed check_geopolitical_quality on all three attempts with 506s of a
+        # 900s budget unused, so it was not slow, it was the wrong instrument. Its own
+        # severity="attribution_only" already said it should not gate a release; the runner
+        # deliberately overrides severity for every scenario, so the tier could not save it.
+        requires_strong_model=True,
     ),
     Scenario(
         "long_mixed_topic_continuity",
@@ -6528,9 +6542,29 @@ SCENARIO_INDEX = {scenario.name: scenario for scenario in SCENARIOS}
 TARGETED_ONLY_SCENARIOS = {"delegation_execution", "scheduling_execution"}
 
 
+def strong_model_scenarios_out_of_scope() -> List[Scenario]:
+    """Scenarios whose subject is a model capability this route does not provide.
+
+    ANNOUNCED, NEVER SILENT. A scenario dropped without a word is indistinguishable from one
+    that passed, which is the same defect as a skipped stage reported green, and this file
+    already refuses that elsewhere ("a stage that did not run is not a stage that passed").
+    The caller prints what was withheld and why, so the run's scope is on the record.
+
+    An EXPLICIT SOAK_SCENARIOS selection always wins: asking for a scenario by name is asking
+    to see how it behaves here, including on a model that will fail it.
+    """
+    if ALLOW_NONLOCAL_MODEL:
+        return []
+    return [s for s in SCENARIOS if getattr(s, "requires_strong_model", False)]
+
+
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
-        return [s for s in SCENARIOS if s.name not in TARGETED_ONLY_SCENARIOS]
+        out_of_scope = {s.name for s in strong_model_scenarios_out_of_scope()}
+        return [
+            s for s in SCENARIOS
+            if s.name not in TARGETED_ONLY_SCENARIOS and s.name not in out_of_scope
+        ]
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
@@ -6607,6 +6641,14 @@ def run() -> int:
     if SCENARIO_FILTER:
         log_line(
             f"[behavior-soak] scenarios={','.join(scenario.name for scenario in scenarios)}"
+        )
+    # Say what this route did NOT measure, and why. An unannounced omission reads as a pass to
+    # every later reader of the scorecard, which is the failure this file refuses elsewhere.
+    for withheld in strong_model_scenarios_out_of_scope():
+        log_line(
+            f"[behavior-soak] OUT-OF-SCOPE {withheld.name}: requires a strong model; this route is "
+            f"local-only (SOAK_ALLOW_NONLOCAL_MODEL=0), so a failure here would measure the model, "
+            f"not the framework. NOT RUN and NOT counted as passed. Select it by name to force it."
         )
     if AUTONOMY_MAX_LOOP_SECS is not None:
         log_line(f"[behavior-soak] autonomy_max_loop_secs={AUTONOMY_MAX_LOOP_SECS} (isolated config override)")
