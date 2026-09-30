@@ -90,6 +90,10 @@ func TestWalkDomainUnits_YesNoAllNone(t *testing.T) {
 // every OTHER domain independently — declining those never blocks accepting a skill,
 // and accepting a skill never drags an unrelated domain along.
 func TestRepairMechanicDomains_AppliesAcceptedSubsetOnly(t *testing.T) {
+	// Isolate HOME: an empty core.Config resolves the default instance dir, which opened the
+	// operator's real ~/.kopos keystore until the pre-rename migration (fd1995e9) made that a write
+	// the guard stops.
+	testutil.SetHome(t, t.TempDir())
 	restore := quietColor(t)
 	defer restore()
 

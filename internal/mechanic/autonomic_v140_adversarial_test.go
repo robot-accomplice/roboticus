@@ -11,6 +11,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/hostresources"
 	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // This file is an ADVERSARIAL point-test suite for the v1.4.0 mechanic-autonomic ACT guard:
@@ -44,6 +45,9 @@ func seedAdvResourceDiag(t *testing.T, store *db.Store, id string, requestTools 
 // host state where BOTH autonomic and tool-bloat WANT to write, then runs the full mechanic
 // shell with hostile Options and asserts the config bytes are untouched unless Apply&&Confirmed.
 func TestAdversarial_ProposeOnlyACT_NeverWritesWithoutConfirmation(t *testing.T) {
+	// Isolate HOME: this test resolves the default instance dir, which opened the operator's real
+	// ~/.kopos keystore until the pre-rename migration (fd1995e9) made that a write the guard stops.
+	testutil.SetHome(t, t.TempDir())
 	ctx := context.Background()
 
 	// Config primes BOTH propose-only ACT domains: an explicit ctx window (memory-pressure
