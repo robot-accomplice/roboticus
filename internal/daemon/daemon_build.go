@@ -3,8 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -524,79 +522,4 @@ func browserActuationLabel(cfg core.BrowserConfig) string {
 	}
 	return "shadow (plan-only: clicks, typing and uploads are STAGED to a receipt and never executed; " +
 		"the operator must set browser.mode to \"autonomous\" to actuate)"
-}
-
-// warnUnsupportedConfigKeys tells the operator, at boot, when their config file contains keys the
-// runtime cannot read.
-//
-// toml.Unmarshal silently drops any key matching no struct field, so a typo, a key removed in an
-// earlier version, or one renamed under a new name looks configured and does nothing. Nothing said
-// so, which is why this exists: on the operator's own prod config the detector immediately found
-// planner.max_normalization_retries (zero occurrences anywhere in source) and skills.network_allowed
-// (KOP-85 (#318)'s removed phantom knob, whose dashboard control still advertises outbound network access for
-// plugin scripts with nothing behind it). A security-adjacent setting reading as configured while
-// having no reader is the worst version of this class.
-//
-// Reads the file rather than inspecting the parsed Config, because by the time Config exists the
-// unknown keys are already gone -- that is the defect. A read failure is SILENT here: boot has
-// already loaded this file successfully, so a failure now is a race or a permissions oddity rather
-// than an operator error, and an advisory about the advisory would be noise.
-//
-// ADVISES and does not restrict, per the same rule as its sibling: it never edits the operator's
-// config. Commenting out or stripping those keys is KOP-91 (#324)'s remaining half and needs a backup, a
-// BOM-free TOML-valid write and a config-load re-check before it can be safe.
-func warnUnsupportedConfigKeys(configPath string) {
-	if strings.TrimSpace(configPath) == "" {
-		return
-	}
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return
-	}
-	keys, err := core.UnsupportedConfigKeys(data)
-	if err != nil || len(keys) == 0 {
-		return
-	}
-	const msg = "the configuration file sets keys this version cannot read, so they have no effect: correct a typo, or remove the key if it belonged to an earlier version"
-	bootAdvisory(fmt.Sprintf("%s %v", msg, keys), func() {
-		log.Warn().
-			Strs("unsupported_keys", keys).
-			Int("count", len(keys)).
-			Str("config", configPath).
-			Msg(msg)
-	})
-}
-
-// warnPopulatedButDisabledSections tells the operator, at boot, when they have configured a subsystem
-// and left it switched off.
-//
-// The failure this surfaces is silent and reads as configured, which is the worst combination: a
-// [browser] section carrying backend, cdp_port, profile_dir, headless and timeout_seconds but no
-// `enabled` key registered ZERO browser tools, and nothing said so. The agent reported having no
-// browser, which invites diagnosing a broken tool or a bad model rather than one absent boolean
-// (KOP-148 (#385)).
-//
-// One aggregated line rather than one per section: with 31 sections carrying an enable flag, a line
-// each would be noise on a rich config, and noise is how a real warning gets scrolled past. It
-// ADVISES and does not restrict - staging configuration for later is legitimate, and enabling a
-// subsystem on the operator's behalf would be parenting.
-func warnPopulatedButDisabledSections(cfg *core.Config) {
-	if cfg == nil {
-		return
-	}
-	inert := core.PopulatedButDisabledSections(*cfg)
-	if len(inert) == 0 {
-		return
-	}
-	keys := make([]string, 0, len(inert))
-	for _, s := range inert {
-		keys = append(keys, s.EnableKey)
-	}
-	const msg = "some subsystems are configured but switched off, so their capabilities are absent even though the settings look complete: set the named key to true to activate one, or leave it if you are staging the configuration for later"
-	bootAdvisory(fmt.Sprintf("%s %v", msg, keys), func() {
-		log.Warn().
-			Strs("enable_keys", keys).
-			Int("sections", len(inert)).
-			Msg(msg)
-	})
 }

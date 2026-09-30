@@ -3,19 +3,13 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 	"time"
-
-	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent"
 	"kopos/internal/agent/littlelamb"
 	"kopos/internal/agent/memory"
 	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/browser"
 	"kopos/internal/channel"
@@ -304,162 +298,6 @@ func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
 	default:
 		return 0
 	}
-}
-
-// skillRelevanceEmbedder adapts *llm.EmbeddingClient to skills.RelevanceEmbedder
-// so the skills package can run its semantic activation gate without importing
-// internal/llm (which would risk an import cycle). It embeds with
-// TaskClassification — the same task the guard semantic classifier uses — so the
-// turn↔description comparison is symmetric and in-distribution for the pinned,
-// task-prefixed embedder (see internal/pipeline/semantic_classifier.go and
-// decisions.json "Embed nomic-embed-text in-distribution").
-type skillRelevanceEmbedder struct {
-	ec *llm.EmbeddingClient
-}
-
-func (e *skillRelevanceEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
-	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
-}
-
-// skillAdapter bridges skills.Matcher → pipeline.SkillMatcher.
-type skillAdapter struct {
-	matcher *skills.Matcher
-	tools   *agent.ToolRegistry
-	store   *db.Store
-}
-
-func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
-	skill := a.matcher.MatchContext(ctx, content)
-	if skill == nil {
-		return nil
-	}
-
-	switch skill.Type {
-	case skills.Instruction:
-		a.touchSkillUsage(ctx, skill.Name())
-		// Instruction skills STEER the model: their body becomes model-facing
-		// guidance for the turn, not the user-facing reply. The pipeline injects
-		// it into the prompt and still runs inference (design north-star: the
-		// framework preserves the model's cognition, it never replaces a correct
-		// answer with the skill's canned text — ghola Iran regression).
-		return &pipeline.SkillDispatch{Guidance: skill.Body}
-	case skills.Structured:
-		// Structured skills run a tool chain and return a real result; that
-		// short-circuit is legitimate (it is not canned prose replacing the model).
-		if outcome := a.executeToolChain(ctx, session, skill, content); outcome != nil {
-			return &pipeline.SkillDispatch{Outcome: outcome}
-		}
-		return nil
-	}
-	return nil
-}
-
-// executeToolChain runs each step in a structured skill's tool chain sequentially,
-// passing the previous step's output as context to the next step via a params
-// substitution variable. Returns nil to fall through to inference if the skill
-// has no tool chain or the tool registry is unavailable.
-func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Session, skill *skills.Skill, userInput string) *pipeline.Outcome {
-	chain := skill.Manifest.ToolChain
-	if len(chain) == 0 || a.tools == nil {
-		log.Debug().Str("skill", skill.Name()).Msg("structured skill has no tool chain or no tool registry; falling through to inference")
-		return nil
-	}
-
-	tctx := &agent.ToolContext{
-		SessionID: sess.ID,
-		AgentName: sess.AgentName,
-	}
-
-	var lastOutput string
-	for i, step := range chain {
-		tool := a.tools.Get(step.ToolName)
-		if tool == nil {
-			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool not found in registry; aborting skill chain")
-			return &pipeline.Outcome{
-				SessionID: sess.ID,
-				Content:   fmt.Sprintf("Skill %q failed: tool %q not found (step %d)", skill.Name(), step.ToolName, i+1),
-			}
-		}
-
-		// This sink has NO policy engine, NO approval manager and NO policy_decisions audit
-		// record -- unlike the agent Loop, where every tool call passes enforceToolPolicy. So it
-		// may only run tools that need no policing. Without this, a structured skill's chain could
-		// execute any registered tool, including `bash` (RiskDangerous, whose only stated gate IS
-		// the policy engine), with authority, command-safety, path-protection, financial,
-		// rate-limit and RBAC rules all skipped and nothing written to the accountability trail --
-		// and the chain manifest is model-writable via compose-skill, which the skill watcher
-		// hot-reloads. Refusing above RiskSafe here keeps the unpoliced path harmless; routing the
-		// chain through policy.Engine properly is tracked separately (GH KOP-200 (#448)), and until then no
-		// capability is lost that was ever exercised, because no shipped skill declares a chain.
-		if tool.Risk() > agenttools.RiskSafe {
-			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).
-				Str("risk", tool.Risk().String()).
-				Msg("skill tool chain refused a non-safe tool: this path has no policy engine, approvals or audit trail")
-			return &pipeline.Outcome{
-				SessionID: sess.ID,
-				Content: fmt.Sprintf("Skill %q refused at step %d: %q requires policy review, which the skill "+
-					"tool-chain path cannot perform.", skill.Name(), i+1, step.ToolName),
-			}
-		}
-
-		// Build params JSON: merge default params with dynamic substitutions.
-		params := a.buildParams(step.Params, userInput, lastOutput)
-
-		result, err := tool.Execute(ctx, params, tctx)
-		if err != nil {
-			log.Warn().Err(err).Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool chain step failed")
-			return &pipeline.Outcome{
-				SessionID: sess.ID,
-				Content:   fmt.Sprintf("Skill %q failed at step %d (%s): %v", skill.Name(), i+1, step.ToolName, err),
-			}
-		}
-
-		if result != nil {
-			lastOutput = result.Output
-		}
-	}
-
-	if lastOutput == "" {
-		lastOutput = fmt.Sprintf("Skill %q completed successfully.", skill.Name())
-	}
-	a.touchSkillUsage(ctx, skill.Name())
-
-	return &pipeline.Outcome{
-		SessionID: sess.ID,
-		Content:   lastOutput,
-	}
-}
-
-func (a *skillAdapter) touchSkillUsage(ctx context.Context, name string) {
-	if a == nil || a.store == nil || strings.TrimSpace(name) == "" {
-		return
-	}
-	if err := db.NewSkillsRepository(a.store).TouchSkillUsage(ctx, name); err != nil && !errors.Is(err, db.ErrNoRowsAffected) {
-		log.Debug().Err(err).Str("skill", name).Msg("skill usage touch failed")
-	}
-}
-
-// buildParams constructs a JSON params string for a tool invocation.
-// It substitutes {{input}} with the user's message and {{previous}} with the
-// output of the previous tool chain step.
-func (a *skillAdapter) buildParams(defaults map[string]string, userInput, previousOutput string) string {
-	if len(defaults) == 0 {
-		// No explicit params — pass the user input directly.
-		return userInput
-	}
-
-	resolved := make(map[string]string, len(defaults))
-	for k, v := range defaults {
-		v = strings.ReplaceAll(v, "{{input}}", userInput)
-		v = strings.ReplaceAll(v, "{{previous}}", previousOutput)
-		resolved[k] = v
-	}
-
-	data, err := json.Marshal(resolved)
-	if err != nil {
-		return userInput
-	}
-	return string(data)
 }
 
 // streamAdapter wraps agent context builder deps → pipeline.StreamPreparer.
