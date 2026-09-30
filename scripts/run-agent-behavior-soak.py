@@ -1717,6 +1717,100 @@ def set_failure_retain_reason(reason: str) -> None:
     _failure_retain_reason = reason
 
 
+def managed_server_log_path(isolated_root: Path) -> Path:
+    """Where the managed daemon's stdout/stderr goes: the run directory, NOT the instance home.
+
+    On 2026-09-30 (and 2026-08-27) something deleted every child of the isolated .kopos mid-run
+    while leaving the directory itself. The log lived inside it, so the one record of what the
+    server was doing when its home vanished was deleted by the thing it would have identified.
+    One level up it survives that wipe, and full-root retention (which keeps the parent) still
+    keeps it.
+    """
+    return isolated_root.parent / "behavior-soak-server.log"
+
+
+# The canary's verdict, read by the scenario loop and the exit-code block. An Event rather than a
+# bool because the canary runs on its own thread.
+INSTANCE_HOME_LOST = threading.Event()
+INSTANCE_HOME_EVIDENCE_NAME = "instance-home-lost.txt"
+_instance_home_lost_detail: Optional[str] = None
+
+
+def instance_home_lost_detail() -> Optional[str]:
+    return _instance_home_lost_detail if INSTANCE_HOME_LOST.is_set() else None
+
+
+def _server_process_tree(managed: ManagedServer) -> str:
+    """ps rows for the daemon's process group. The server runs under start_new_session, so its
+    pgid is its pid, and the group holds `go run`, `kopos serve`, the sidecars, and any child a
+    tool spawned. That is the candidate set for whatever deleted the home."""
+    if managed.process is None:
+        return "(no managed process)"
+    pgid = str(managed.process.pid)
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid,ppid,pgid,lstart,command"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout
+    except Exception as e:
+        return f"(ps failed: {e})"
+    lines = out.splitlines()
+    rows = [ln for ln in lines[1:] if ln.split()[2:3] == [pgid]]
+    return "\n".join(lines[:1] + rows)
+
+
+def start_instance_home_canary(managed: ManagedServer,
+                               interval_s: float = REQUEST_HEARTBEAT_SECONDS) -> threading.Thread:
+    """Poll for the isolated config; on the first miss, record evidence and stop the server.
+
+    A wiped home does not crash the server. It recreates machine-id and an empty state.db and
+    answers every later request with HTTP 500, so on 2026-09-30 the stage spent twenty more
+    minutes producing failures that measured nothing. The canary narrows the loss to one poll,
+    writes the process tree next to the server log (outside the wiped directory), and stops the
+    server so the in-flight turn ends now rather than at its 1800s timeout.
+    """
+    def watch() -> None:
+        global _instance_home_lost_detail
+        while not INSTANCE_HOME_LOST.is_set():
+            if managed.process is not None and managed.process.poll() is not None:
+                return
+            if not managed.config_path.exists():
+                try:
+                    survivors = sorted(p.name for p in managed.isolated_root.iterdir())
+                except OSError as e:
+                    survivors = [f"(cannot list: {e})"]
+                detail = (f"instance home lost: {managed.config_path} is missing; "
+                          f"{managed.isolated_root} holds {survivors}")
+                evidence = managed.isolated_root.parent / INSTANCE_HOME_EVIDENCE_NAME
+                try:
+                    evidence.write_text(
+                        f"detected_at={ts_now()}\n{detail}\n\n"
+                        f"server process group:\n{_server_process_tree(managed)}\n",
+                        encoding="utf-8",
+                    )
+                except OSError as e:
+                    detail += f"; could not write {evidence}: {e}"
+                _instance_home_lost_detail = detail
+                INSTANCE_HOME_LOST.set()
+                log_line(f"[behavior-soak] FATAL {detail}; evidence -> {evidence}; stopping server",
+                         file=sys.stderr)
+                stop_managed_server(managed)
+                return
+            time.sleep(interval_s)
+
+    thread = threading.Thread(target=watch, name="instance-home-canary", daemon=True)
+    thread.start()
+    return thread
+
+
+def log_health_failure(log_monitor: Dict[str, object], server_mode: str) -> Optional[str]:
+    """Why a blind log monitor fails the stage, or None. External mode never had a managed log,
+    so it is exempt; any managed run that could not read its own log was not observed."""
+    if server_mode == "external" or log_monitor.get("available"):
+        return None
+    return f"log monitor was blind: {log_monitor.get('reason') or 'unavailable'} ({log_monitor.get('path', '-')})"
+
+
 def cleanup_managed_server_at_exit(managed: ManagedServer) -> None:
     """atexit entry point: retains recorded state when the run recorded a failure reason."""
     cleanup_managed_server(managed, retain_reason=_failure_retain_reason)
@@ -1760,6 +1854,9 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
     # 210s turn, connection closed, then 404), and its RCA stalled here: the DB had the turn but
     # the server log that would explain the drop had already been rmtree'd. Retaining only half
     # the recorded state is how a transport failure looks unfalsifiable.
+    if retain_reason and snapshot_targets and managed.server_log and not managed.server_log.exists():
+        log_line(f"[behavior-soak] WARN server log missing at retention, nothing to copy: "
+                 f"{managed.server_log}", file=sys.stderr)
     if retain_reason and snapshot_targets and managed.server_log and managed.server_log.exists():
         server_log_dst = snapshot_targets[0].parent / managed.server_log.name
         try:
@@ -1977,7 +2074,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         wallet_path=isolated_root / "wallet.enc",
         backup_dir=backup_dir,
         before_hashes=before_hashes,
-        server_log=isolated_root / "behavior-soak-server.log",
+        server_log=managed_server_log_path(isolated_root),
     )
 
     assert managed.server_log is not None
@@ -2023,6 +2120,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         clear_response_cache(managed.db_path)
     if CLEAR_MEMORY:
         clear_conversation_memory(managed.db_path)
+    start_instance_home_canary(managed)
     return managed
 
 
@@ -6733,6 +6831,11 @@ def run() -> int:
     results: List[Dict[str, object]] = []
 
     for idx, scenario in enumerate(scenarios, start=1):
+        if INSTANCE_HOME_LOST.is_set():
+            log_line(f"[behavior-soak] STOP before {idx}/{len(scenarios)}: the server lost its "
+                     f"instance home, so the {len(scenarios) - idx + 1} remaining scenario(s) "
+                     f"would measure nothing. NOT RUN and NOT counted as passed.", file=sys.stderr)
+            break
         scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
         deliv_channel, deliv_sender = scenario_delivery_identity(scenario)
         log_line(
@@ -7221,6 +7324,14 @@ def run() -> int:
                 file=sys.stderr,
             )
         exit_code = 1
+    home_lost = instance_home_lost_detail()
+    if home_lost:
+        log_line(f"[behavior-soak] FAIL {home_lost}", file=sys.stderr)
+        exit_code = 1
+    blind = log_health_failure(report.get("log_monitor") or {}, SERVER_MODE)
+    if blind:
+        log_line(f"[behavior-soak] FAIL {blind}", file=sys.stderr)
+        exit_code = 1
     if exit_code != 0:
         # Record WHY before returning: the atexit teardown reads this to retain the state.db
         # snapshot and the server log for RCA. Without it a gate failure is diagnosed blind.
@@ -7228,6 +7339,8 @@ def run() -> int:
             f"{len(failed)} scenario failure(s), "
             f"{len(quality_failures)} quality slice(s), "
             f"{len(model_call_pressure_failures)} pressure gate(s)"
+            + (", instance home lost" if home_lost else "")
+            + (", log monitor blind" if blind else "")
         )
         return exit_code
     log_line("[behavior-soak] PASS all scenarios")
