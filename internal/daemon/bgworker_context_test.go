@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestBackgroundWorker_RootedInRuntimeContextIsCancellable pins that work submitted to the shared
@@ -58,6 +59,11 @@ func TestBackgroundWorker_RootedInRuntimeContextIsCancellable(t *testing.T) {
 // The test above proves NewBackgroundWorkerWithContext works; this proves the builder actually uses
 // it, which is the part that regressed.
 func TestPhaseInfra_RootsBackgroundWorkerInTheRuntimeContext(t *testing.T) {
+	// phaseInfra opens the keystore. With no config it resolves to the default instance dir, so
+	// without this the test opened the operator's real ~/.kopos/keystore.enc and machine-id. That
+	// was a silent read until the pre-rename keystore migration (fd1995e9) made it a re-encrypting
+	// write, which the real-file guard stopped with a panic that also hid every later test here.
+	testutil.SetHome(t, t.TempDir())
 	b := &daemonBuilder{}
 	b.phaseInfra()
 	t.Cleanup(func() {
