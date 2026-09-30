@@ -10233,7 +10233,6 @@
             'allowlist_authority': 'Authority granted to senders who pass a channel allow-list check: External, Peer, SelfGenerated, or Operator.',
             'trusted_authority': 'Authority level granted to trusted sender IDs.',
             'api_authority': 'Authority level granted to API key holders.',
-            'sandbox_required': 'Require sandboxed execution for all tool invocations.',
             'script_fs_confinement': 'Confine script file access to the workspace directory only.',
             'trusted_sender_ids': 'Sender/chat IDs that receive elevated trust via TrustedAuthority.',
             'tool_allowed_paths': 'Paths accessible to tool execution (filesystem security).',
@@ -11007,7 +11006,7 @@
             html += '<div style="font-size:0.72rem;color:var(--muted);margin-bottom:0.75rem">Core security policy. For the full authority matrix, see the <strong>Access Control</strong> tab.</div>';
             var secFields = [
               'threat_caution_ceiling', 'allowlist_authority', 'trusted_authority',
-              'api_authority', 'sandbox_required',
+              'api_authority',
               'trusted_sender_ids'
             ];
             var secRendered = {};
