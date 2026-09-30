@@ -109,6 +109,10 @@ type LoopConfig struct {
 	// BrowserActuation is the effective browser posture, passed into each turn's ToolContext so the
 	// agent can see whether actuation really executes before it plans around it.
 	BrowserActuation string
+	// BashUnconfined and BashExtraWritableRoots are passed into each turn's ToolContext; see
+	// tools.Context. The zero value is the confined default.
+	BashUnconfined         bool
+	BashExtraWritableRoots []string
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes

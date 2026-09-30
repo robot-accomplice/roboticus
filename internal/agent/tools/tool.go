@@ -82,6 +82,15 @@ type Context struct {
 	// config changes.
 	BrowserActuation string
 
+	// BashUnconfined is the operator's opt-out from bash confinement (sandbox.confine_bash = false).
+	// The zero value confines: every bash command can write only beneath Workspace, AllowedPaths and
+	// BashExtraWritableRoots, with a private TMPDIR, and bash refuses to run when it cannot confine.
+	// On 2026-09-30 a model-written rm run through bash deleted the agent's whole instance home,
+	// because only the cwd argument was checked, never the command text.
+	BashUnconfined bool
+	// BashExtraWritableRoots are sandbox.allowed_paths: roots bash may write that file tools may not.
+	BashExtraWritableRoots []string
+
 	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	ReceiptRetentionMaxCount int

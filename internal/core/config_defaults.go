@@ -138,6 +138,7 @@ func DefaultConfig() Config {
 		Backups:    defaultBackupsConfig(),
 		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
 		Sessions:   SessionsConfig{RetentionDays: DefaultSessionRetentionDays},
+		Sandbox:    SandboxCfg{ConfineBash: true},
 		Retention: RetentionConfig{
 			FinancialDays:         DefaultFinancialRetentionDays,
 			AuditDays:             DefaultAuditRetentionDays,

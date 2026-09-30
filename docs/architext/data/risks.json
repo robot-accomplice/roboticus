@@ -618,6 +618,29 @@
       "relatedFlows": [
         "device-pairing"
       ]
+    },
+    {
+      "id": "unconfined-model-written-commands",
+      "title": "Model-written shell commands destroy instance state or host files",
+      "category": "security",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "The model writes the text of every bash command, and cron turns run with self-generated authority, which permits RiskDangerous tools. Before 2026-09-30 only the cwd argument was checked. Soaks recorded a cron cleanup command deleting the agent instance home and rm -rf /tmp/* /var/tmp/* running on the host. Residual: supervised children stay unconfined on macOS and fail-open with /tmp writable on Linux; bash reads, exec and network are not confined; the operator can opt out.",
+      "mitigations": [
+        "security.ConfineCommand confines every bash command by default (sandbox.confine_bash), fail-closed: writable roots are the workspace, the file-tool allowed paths and sandbox.allowed_paths, with a private TMPDIR and no shared /tmp.",
+        "set_config refuses the sandbox section, so the agent cannot opt itself out.",
+        "Regression tests replay the 2026-09-30 incident (rm -rf ../* from the workspace) against the real macOS sandbox, and pin the default, the fail-closed path and the plumbing.",
+        "The release soak keeps its server log outside the instance home and stops on a canary when the home disappears, so a recurrence is recorded."
+      ],
+      "relatedNodes": [
+        "security-sandbox",
+        "tool-evidence-engine",
+        "scheduler"
+      ],
+      "relatedFlows": [
+        "tool-execution",
+        "scheduler-execution"
+      ]
     }
   ]
 }

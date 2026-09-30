@@ -64,7 +64,7 @@ func TestEditFileTool_RejectsMissingOldTextBeforeFilesystemRead(t *testing.T) {
 func TestBashTool_Execute(t *testing.T) {
 	mr := &mockRunner{stdout: []byte("hello from shell\n")}
 	tool := &BashTool{}
-	tctx := &Context{Workspace: "/workspace", Runner: mr}
+	tctx := &Context{Workspace: "/workspace", Runner: mr, BashUnconfined: true} // not a confinement test; see builtins_bash_confine_test.go
 	params := `{"command": "echo hello", "timeout_seconds": 5}`
 
 	result, err := tool.Execute(context.Background(), params, tctx)

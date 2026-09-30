@@ -326,6 +326,8 @@ func (b *daemonBuilder) phasePipeline() error {
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
 			browserActuation:         browserActuationLabel(b.cfg.Browser),
+			bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
+			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),

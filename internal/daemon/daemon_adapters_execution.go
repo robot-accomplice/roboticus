@@ -82,6 +82,10 @@ type executorAdapter struct {
 	// browserActuation is the effective browser posture string handed to each turn's ToolContext, so
 	// the agent can see whether a click will execute or be staged before it plans around it (KOP-154 (#391)).
 	browserActuation string
+	// bashUnconfined and bashExtraWritableRoots carry sandbox.confine_bash (inverted, so a site that
+	// forgets to set it gets the confined default) and sandbox.allowed_paths into each turn's bash.
+	bashUnconfined         bool
+	bashExtraWritableRoots []string
 
 	toolRecorder agent.ToolCallRecorder
 	skillNames   func() []string
@@ -199,6 +203,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.JudgeIndependentlyRouted = a.judgeIndependentlyRouted
 	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
 	loopCfg.BrowserActuation = a.browserActuation
+	loopCfg.BashUnconfined = a.bashUnconfined
+	loopCfg.BashExtraWritableRoots = a.bashExtraWritableRoots
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,
@@ -495,3 +501,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	req.Stream = true
 	return req, nil
 }
+
+// bashUnconfined maps sandbox.confine_bash onto the loop's opt-out flag. It is the one place the
+// negation lives, shared by every adapter construction site.
+func bashUnconfined(s core.SandboxCfg) bool { return !s.ConfineBash }

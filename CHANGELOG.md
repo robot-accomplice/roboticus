@@ -26,6 +26,26 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   atomically. `fromBytes` now refuses anything that is not a valid 32-byte scalar, so a
   non-key payload can never again become a plausible wallet.
 
+- **The agent's `bash` tool is now confined, and it can delete files only in its workspace.**
+  Before this release, `bash` checked only its `cwd` argument. The command text could name any
+  path, and no OS sandbox applied to it. Cron turns run with self-generated authority, which
+  allows `bash`. In release soaks, a model-written cleanup command deleted every file in the
+  agent's own instance home (config, keystore, `state.db`), and another ran
+  `rm -rf /tmp/* /var/tmp/*` on the host.
+
+  Every `bash` command can now write only beneath the agent workspace, the file-tool allowed
+  paths, and `sandbox.allowed_paths`. `TMPDIR` points to `<workspace>/.tmp`. The shared `/tmp`
+  is not writable. On macOS the confinement uses `sandbox-exec`; on Linux it uses Landlock.
+  If the confinement cannot be applied (for example, a Linux kernel without Landlock, or
+  Windows), `bash` refuses the command and does not run it.
+
+  **What you can see after the upgrade:** a `bash` command that writes outside those roots
+  fails with `Operation not permitted`. Build tools that write a cache in your home directory
+  are one example. Add the cache directory to `sandbox.allowed_paths`. On macOS, `mktemp` with
+  no template ignores `TMPDIR` and fails; use `mktemp "$TMPDIR/name.XXXXXX"`. To run `bash`
+  unconfined, set `sandbox.confine_bash = false`. This key is independent of
+  `sandbox.enabled`.
+
 ### Upgrading from Roboticus
 
 - **A keystore written before the rename is migrated automatically on first open.** The

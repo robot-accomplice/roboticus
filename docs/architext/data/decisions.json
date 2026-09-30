@@ -935,6 +935,31 @@
       ],
       "relatedNodes": [],
       "relatedFlows": []
+    },
+    {
+      "id": "bash-command-confinement",
+      "status": "accepted",
+      "title": "Confine agent bash commands by default, fail-closed, independent of sandbox.enabled",
+      "context": "The agent bash tool checked only its cwd argument through resolvePath. The command text, which the model writes, reached OSProcessRunner with no sandbox on any platform, and policy checks on the text were substring-only. Cron turns run with self-generated authority, which permits RiskDangerous tools. In release soaks a model-written cleanup command deleted every file in the agent instance home (2026-09-30; retained state.db rows record find <home> -type f -delete and rm -rf . with status success), and another ran rm -rf /tmp/* /var/tmp/* on the host (2026-09-15). The supervised-process-confinement decision did not cover this path: its consequence that the agent external subprocesses can no longer write outside their sanctioned roots applied to supervised children only.",
+      "decision": "Add security.ConfineCommand, a pure argv/env rewrite applied before the process runner so a failure stops the command. macOS uses /usr/bin/sandbox-exec with a Seatbelt profile that denies every file write except beneath the resolved roots; Linux uses the existing Landlock re-exec shim with no /tmp grant and refuses when Landlock is absent; other platforms refuse. The bash tool confines every command: writable roots are the workspace, the file-tool allowed paths and sandbox.allowed_paths, and TMPDIR is <workspace>/.tmp. New key sandbox.confine_bash, default true, independent of sandbox.enabled. Operator decisions 2026-09-30: macOS confinement for bash only, on by default, fail-closed, no shared /tmp.",
+      "consequences": [
+        "A bash command cannot delete the instance home, the operator config, or host temp files unless the operator names them as writable roots or sets sandbox.confine_bash = false.",
+        "bash refuses on Windows and on Linux kernels without Landlock until the operator opts out.",
+        "Commands that write outside the roots (for example a build cache in the home directory) fail with Operation not permitted; bare macOS mktemp ignores TMPDIR and fails.",
+        "Supervised children (MCP, browser, sidecars, scripts) are unchanged: still unconfined on macOS, still fail-open with /tmp and the whole instance dir writable on Linux.",
+        "The confinement covers writes only. Reads, exec and network are not confined.",
+        "The agent cannot switch it off: set_config refuses the sandbox section (agentProtectedConfigSections)."
+      ],
+      "relatedNodes": [
+        "security-sandbox",
+        "tool-evidence-engine",
+        "daemon-runtime",
+        "scheduler"
+      ],
+      "relatedFlows": [
+        "tool-execution",
+        "scheduler-execution"
+      ]
     }
   ]
 }

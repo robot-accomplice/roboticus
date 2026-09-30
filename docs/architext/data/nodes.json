@@ -417,7 +417,8 @@
         "Size the GPU offload to fit (resolveChatGpuLayers/fitGPULayers): AUTO gpu_layers computes a conservative VRAM-fitting partial offload from the GGUF model shape + measured free VRAM instead of a naive full offload that would OOM a large model on a small discrete GPU; operator gpu_layers override wins.",
         "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal — role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
         "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id.",
-        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids."
+        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids.",
+        "Plumb sandbox.confine_bash (inverted once, by bashUnconfined) and sandbox.allowed_paths into every executor adapter, then agent.LoopConfig, then each turn's tools.Context, so bash confinement is independent of sandbox.enabled."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
@@ -1903,14 +1904,17 @@
         "Preserve tool outputs and metadata.",
         "Attach artifact, read, inspection, and media proofs.",
         "Classify tool operation semantics (OperationClassForName): native browser_read_page/browser_screenshot are OperationWebRead (closing an OperationUnknown gap that had excluded the primary observation tool from web-cohesion), and BrowserCohesionSet names the native browser working set the surface must deliver whole.",
-        "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright)."
+        "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright).",
+        "Run bash only confined by default: confineBash rewrites every command through security.ConfineCommand, and the tool returns an error without running the command when confinement fails. sandbox.confine_bash = false is the only opt-out (tools.Context.BashUnconfined, zero value confined). Before 2026-09-30 only the cwd argument was checked and the command text ran unconfined."
       ],
       "owner": "internal/pipeline and internal/agent/tools",
       "sourcePaths": [
         "internal/pipeline/tool_result_evidence.go",
         "internal/agent/tools/",
         "internal/agent/tools/mcp_status.go",
-        "internal/agent/tools/config_set.go"
+        "internal/agent/tools/config_set.go",
+        "internal/agent/tools/builtins_search.go",
+        "internal/agent/tools/bash_confine.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -1924,7 +1928,8 @@
       "dependencies": [
         "mcp-system",
         "skill-plugin-system",
-        "sqlite-store"
+        "sqlite-store",
+        "security-sandbox"
       ],
       "dataHandled": [
         "tool-artifacts",
@@ -3522,7 +3527,8 @@
       ],
       "security": [
         "Every supervised child is confined through proc.Options.Sandbox (security.Applier); a nil hook (sandboxing disabled) leaves the child unconfined by operator choice.",
-        "Process-group kill reaps grandchildren (e.g. chromium renderers) so confined subtrees do not orphan."
+        "Process-group kill reaps grandchildren (e.g. chromium renderers) so confined subtrees do not orphan.",
+        "The agent bash tool does not use this seam. It is confined separately by security.ConfineCommand, independent of sandbox.enabled."
       ],
       "observability": [
         "Bounded stderr ring and exit status via Process.Diagnostic; Supervisor state transitions for the embedder sidecar."
@@ -3546,24 +3552,29 @@
       "id": "security-sandbox",
       "type": "service",
       "name": "Security sandbox",
-      "summary": "OS-level process confinement: Linux Landlock filesystem enforcement applied to supervised children via a re-exec shim, with graceful warn-UNCONFINED degradation on unsupported kernels and non-Linux platforms.",
+      "summary": "OS-level process confinement, on two paths. (1) Supervised children: Linux Landlock through a re-exec shim, fail-open (warn-UNCONFINED) on unsupported kernels and a no-op on non-Linux platforms. (2) Model-written commands (the agent bash tool): security.ConfineCommand, fail-closed, macOS Seatbelt through /usr/bin/sandbox-exec or Linux Landlock with no /tmp grant; it refuses on other platforms and on kernels without Landlock.",
       "responsibilities": [
         "Apply Landlock path-access restrictions on Linux through a re-exec shim that confines itself then execs the real target.",
         "Map operator sandbox config onto the writable workspace (kopos data dir) and allow-list.",
-        "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure."
+        "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure.",
+        "Confine agent bash commands, whose text the model writes: write only beneath the resolved writable roots, never grant the shared /tmp, and return an error instead of degrading so the caller does not run the command."
       ],
       "owner": "internal/security",
       "sourcePaths": [
         "internal/security/sandbox.go",
         "internal/security/sandbox_linux.go",
-        "internal/core/config_sandbox.go"
+        "internal/core/config_sandbox.go",
+        "internal/security/sandbox_command.go",
+        "internal/security/sandbox_command_darwin.go",
+        "internal/security/sandbox_command_unsupported.go"
       ],
-      "runtime": "In-process Linux LSM (no-op on other platforms)",
+      "runtime": "Linux Landlock LSM through a re-exec shim (both paths); macOS Seatbelt through sandbox-exec for ConfineCommand only. Sandbox.Apply for supervised children is still a no-op outside Linux.",
       "interfaces": [
         "security.NewSandbox",
         "security.Applier",
         "security.HandleLandlockReexec",
-        "core.Config.SandboxApplier"
+        "core.Config.SandboxApplier",
+        "security.ConfineCommand"
       ],
       "dependencies": [
         "config-keystore"
@@ -3572,25 +3583,34 @@
         "runtime-config"
       ],
       "security": [
-        "Landlock makes the whole filesystem read+execute and grants write only to /tmp, the kopos data dir, and the operator allow-list.",
-        "Confinement is fail-open: an Apply error or unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
-        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running kopos."
+        "Supervised children: Landlock makes the whole filesystem read+execute and grants write only to /tmp, the kopos data dir, and the operator allow-list.",
+        "Supervised children: confinement is fail-open. An Apply error or an unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
+        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running kopos.",
+        "bash (ConfineCommand): fail-closed. Writable roots are the agent workspace, the file-tool AllowedPaths and sandbox.allowed_paths; TMPDIR is <workspace>/.tmp; the shared /tmp is not writable. Seatbelt also denies unlinking each root itself (it checks the removed path, not its parent). KOPOS_SANDBOX_NO_SHARED_TMP makes the Linux shim exit 126/127 instead of falling back to an unconfined exec.",
+        "bash confinement covers file writes only. Reads, exec and network are not confined, and the command inherits os.Environ()."
       ],
       "observability": [
-        "Landlock ABI detection and re-exec configuration logged at debug; warn-UNCONFINED on degradation."
+        "Landlock ABI detection and re-exec configuration logged at debug; warn-UNCONFINED on degradation.",
+        "bash: `bash: refused, command could not be confined` (warn, with roots and session) and `bash: command confined` (debug)."
       ],
       "relatedFlows": [
         "tool-execution"
       ],
       "relatedDecisions": [
-        "supervised-process-confinement"
+        "supervised-process-confinement",
+        "bash-command-confinement"
       ],
       "knownRisks": [
-        "authority-escalation"
+        "authority-escalation",
+        "unconfined-model-written-commands"
       ],
       "verification": [
         "internal/security Landlock tests (Linux >= 5.13)",
-        "core SandboxConfig/SandboxApplier mapping tests"
+        "core SandboxConfig/SandboxApplier mapping tests",
+        "internal/security/sandbox_command_darwin_test.go (real Seatbelt: sibling delete denied, /tmp denied, symlinked roots, SBPL escaping, root not deletable)",
+        "internal/security/sandbox_linux_test.go ConfineCommand tests (no /tmp; refuses without Landlock)",
+        "internal/agent/tools/builtins_bash_confine_test.go and builtins_bash_confine_darwin_test.go (default-on, fail-closed, opt-out, private TMPDIR, the 2026-09-30 rm -rf ../* replay)",
+        "internal/agent/loop_bash_confine_test.go, internal/daemon/bash_confinement_test.go, internal/core/config_sandbox_test.go TestConfineBashDefaultsOn (plumbing and default)"
       ]
     },
     {
