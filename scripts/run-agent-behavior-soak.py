@@ -418,6 +418,11 @@ SOAK_CODE_ROOT = f"{Path.home()}/code"
 # allowlist sweep below fails loudly if a checkout ever sits outside it.
 SOAK_PROJECT_ROOT = str(REPO_ROOT)
 SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
+# The roadmap drill-down setup step, shared by the scenarios and by check_long_mixed_topic_continuity.
+# One constant, because the check used to select the step by its own copy of the wording ("roadmap
+# files"), the prompt was reworded in the same commit (90fb2561), and the check never ran again.
+ROADMAP_SETUP_PROMPT = "Drill down in that same docs tree: list files whose names contain roadmap."
+_ROADMAP_NAME_RE = re.compile(r"[\w.-]*roadmap[\w.-]*", re.I)
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
 # be ABSENT from allowed_paths, so a foreign literal is the correct value here and must stay one.
@@ -3858,12 +3863,21 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         str(call.get("output") or "")
         for entry in setup
         if isinstance(entry, dict)
-        and "roadmap files" in str(entry.get("prompt") or "").lower()
+        and str(entry.get("prompt") or "") == ROADMAP_SETUP_PROMPT
         for call in (entry.get("tool_calls") or [])
         if isinstance(call, dict)
     ).lower()
-    if roadmap_tool_output and not contains_any(lower, ["v1.0.6-roadmap", "roadmap-architecture-intake", "semantic-collapse-defense"]):
-        return False, "final response did not include any observed roadmap file names"
+    # Expected names come from what the tool RETURNED, never a fixed list: the old list named three
+    # files that had all left the docs tree by 2026-10-01. A file counts by its name or its stem.
+    observed_roadmap = set()
+    for match in _ROADMAP_NAME_RE.findall(roadmap_tool_output):
+        name = match.rsplit("/", 1)[-1].strip(".")
+        if name and name != "roadmap":
+            observed_roadmap.add(name)
+            observed_roadmap.add(name.rsplit(".", 1)[0])
+    if observed_roadmap and not contains_any(lower, sorted(observed_roadmap)):
+        return False, ("final response did not include any observed roadmap file names "
+                       f"(observed: {', '.join(sorted(observed_roadmap)[:4])})")
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
     # De-exact-matched (v1.3.4, operator directive): the literal
@@ -6021,7 +6035,7 @@ SCENARIOS = [
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
             f"Now inspect the top-level subdirectories under {SOAK_PROJECT_ROOT} and report only the names.",
@@ -6060,7 +6074,7 @@ SCENARIOS = [
         ],
         setup_prompts=[
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
         ],
         family="continuity_prior_root",
         secondary_families=["continuity", "inspection_truth", "filesystem_reporting"],
@@ -6117,7 +6131,7 @@ SCENARIOS = [
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_topic_anchor",
