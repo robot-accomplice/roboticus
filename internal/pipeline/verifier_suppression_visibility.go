@@ -26,10 +26,20 @@ const suppressedVerifierConcernPrefix = "Not fully verified:"
 // being measured destroying correct answers. The operator gets the answer AND the doubt, and
 // decides.
 //
+// THE LITERAL CONTRACT SETTLES A NARRATIVE-ONLY DOUBT. literal is the turn's reply-only literal
+// ("answer with only READY"), or empty. When the answer is exactly that literal and every finding is
+// about how the answer reads (none is on the blocking list), the user has already fixed the wording,
+// so there is no doubt about the answer to disclose, and a note would break the one thing the user
+// asked for. A correctness finding is still disclosed. Operator decision 2026-10-01, after the soak's
+// continuity_topic_anchor_ready turn shipped "READY" plus a contradictions note.
+//
 // It returns the answer unchanged when there is nothing to say, so callers can apply it
 // unconditionally rather than each re-deriving when the marking applies.
-func markSuppressedVerifierConcern(answer string, result VerificationResult, disposition RetryDisposition) string {
+func markSuppressedVerifierConcern(answer, literal string, result VerificationResult, disposition RetryDisposition) string {
 	if result.Passed || disposition.Allow || disposition.ConcernAdjudicated {
+		return answer
+	}
+	if literalContractSettlesConcern(answer, literal, result) {
 		return answer
 	}
 	concerns := operatorFacingConcerns(result)
@@ -44,6 +54,20 @@ func markSuppressedVerifierConcern(answer string, result VerificationResult, dis
 		return note
 	}
 	return strings.TrimSpace(answer) + "\n\n" + note
+}
+
+// literalContractSettlesConcern reports whether a reply-only literal contract settles every finding:
+// the answer is exactly the literal and no finding questions whether it is true.
+func literalContractSettlesConcern(answer, literal string, result VerificationResult) bool {
+	if literal == "" || strings.TrimSpace(answer) != literal || len(result.Issues) == 0 {
+		return false
+	}
+	for _, issue := range result.Issues {
+		if verifierRetryRemainsBlockingAfterProgress(issue.Code) {
+			return false
+		}
+	}
+	return true
 }
 
 // operatorFacingConcerns renders the verifier's findings for a person: the DETAIL of each issue,

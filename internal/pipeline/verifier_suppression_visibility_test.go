@@ -27,7 +27,7 @@ func TestMarkSuppressedVerifierConcern_DisclosesADeferredDoubt(t *testing.T) {
 	}
 
 	const answer = "The listing is open and the form is on screen."
-	got := markSuppressedVerifierConcern(answer, result, disposition)
+	got := markSuppressedVerifierConcern(answer, "", result, disposition)
 
 	// AUGMENT, NEVER REPLACE. A suppressed concern is a doubt about the answer, not a finding that
 	// it is wrong, and the guard that rewrote such turns into an honest blocker was removed after
@@ -66,13 +66,13 @@ func TestMarkSuppressedVerifierConcern_SaysNothingWhenTheDoubtWasSettled(t *test
 			Reason: "verifier finding resolved deterministically from typed runtime evidence"},
 		"retry is going to run anyway": {Allow: true, OperatorNote: "unused"},
 	} {
-		if got := markSuppressedVerifierConcern(answer, result, disposition); got != answer {
+		if got := markSuppressedVerifierConcern(answer, "", result, disposition); got != answer {
 			t.Errorf("%s: answer must be delivered unchanged, got %q", name, got)
 		}
 	}
 
 	// A passing verification never marks, whatever the disposition says.
-	if got := markSuppressedVerifierConcern(answer, VerificationResult{Passed: true},
+	if got := markSuppressedVerifierConcern(answer, "", VerificationResult{Passed: true},
 		RetryDisposition{Allow: false, OperatorNote: "should not appear"}); got != answer {
 		t.Errorf("a passing verification must not be marked, got %q", got)
 	}
