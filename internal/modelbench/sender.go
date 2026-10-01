@@ -2,6 +2,7 @@ package modelbench
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,10 @@ type TurnToolEvidence struct {
 	// ledger that found nothing is distinguishable from no ledger at all. See
 	// llm.ResponseEvidence.LedgerConsulted for why that distinction decides a grade.
 	LedgerConsulted bool
+	// LedgerReaped records that the turn's record no longer exists: retention deleted the session
+	// with its turns and tool_calls. That is missing evidence, not a turn without tools, so the
+	// ledger is NOT consulted and a rescore keeps the grade made while the evidence existed.
+	LedgerReaped bool
 	// Faults are the ledger's non-success calls, reported verbatim.
 	//
 	// A failed tool call used to leave no trace here: output was kept only from success rows and
@@ -74,6 +79,18 @@ type TurnToolEvidence struct {
 func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID string) TurnToolEvidence {
 	var ev TurnToolEvidence
 	if store == nil || strings.TrimSpace(turnID) == "" {
+		return ev
+	}
+	// A turn that no longer exists was reaped by retention with its whole ledger. Zero ledger rows
+	// then mean "the evidence is gone", not "the model called no tools" (v1.7.0 premortem,
+	// finding 4), so the ledger is not consulted.
+	var one int
+	switch err := store.QueryRowContext(ctx, `SELECT 1 FROM turns WHERE id = ?`, turnID).Scan(&one); {
+	case errors.Is(err, sql.ErrNoRows):
+		ev.LedgerReaped = true
+		return ev
+	case err != nil:
+		ev.LedgerFault = "turn record unreadable; graded on chat text alone"
 		return ev
 	}
 	// Consulted from here on: the query ran. A failure below is recorded as a FAULT, which is a
