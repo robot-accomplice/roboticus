@@ -19,6 +19,7 @@ import (
 	"kopos/internal/modelbench"
 	"kopos/internal/modelsampler"
 	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
 	"strings"
 	"sync"
 	"time"
@@ -326,8 +327,8 @@ scored latency averages. Cloud models skip warm-up.`,
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
-				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name),
-				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name),
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
 				OnPromptHeader: func(totalPrompts int) {
 					mu.Lock()
 					defer mu.Unlock()

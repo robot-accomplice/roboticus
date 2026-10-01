@@ -227,7 +227,8 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 		if !ok {
 			return
 		}
-		summary, err := runModelExerciseCore(r.Context(), p, store, cfg, agentName, params, notifier, nil)
+		// The HTTP route runs at the configured API authority: it cannot say who is calling.
+		summary, err := runModelExerciseCore(r.Context(), p, pipeline.PresetBenchmark(), store, cfg, agentName, params, notifier, nil)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -244,7 +245,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 // (the same path the CLI uses), records the baseline-run lifecycle + per-prompt
 // results, and returns the summary. Shared by the HTTP ExerciseModel route and the
 // dashboard's async run-exercise control so both go through one tested path.
-func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, params exerciseModelParams, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
+func runModelExerciseCore(ctx context.Context, p pipeline.Runner, preset pipeline.Config, store *db.Store, cfg *core.Config, agentName string, params exerciseModelParams, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
 	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
 		RunID:            params.RunID,
 		Initiator:        "api",
@@ -285,8 +286,8 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 		IntentFilter: params.IntentFilter,
 		PromptFilter: params.PromptRow,
 		Iterations:   params.Iterations,
-		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
-		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
+		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName, preset),
+		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName, preset),
 		OnPromptHeader: func(total int) {
 			promptsTotal = total
 			if onProgress != nil {
@@ -345,9 +346,10 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 // the comparison scorecard.
 // RunModelExercise exercises one model through the real pipeline. onProgress, if
 // non-nil, is called with (promptsDone, promptsTotal) as the matrix advances, so a
-// caller can render a live per-model progress bar.
-func RunModelExercise(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName, model string, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
-	return runModelExerciseCore(ctx, p, store, cfg, agentName, exerciseModelParams{
+// caller can render a live per-model progress bar. preset carries the starting surface's
+// authority (see pipeline.PresetBenchmarkControlSurface).
+func RunModelExercise(ctx context.Context, p pipeline.Runner, preset pipeline.Config, store *db.Store, cfg *core.Config, agentName, model string, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
+	return runModelExerciseCore(ctx, p, preset, store, cfg, agentName, exerciseModelParams{
 		Model:      model,
 		RunID:      db.NewID(),
 		Iterations: 1,

@@ -8,6 +8,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **An unset or invalid `security.api_authority` no longer gives the HTTP API Operator
+  authority.** The shipped default is Peer, but three fallbacks still said Operator: an empty
+  value, a value the config loader healed (for example the `"None"` that an older dashboard
+  offered), and the value `kopos mechanic` proposed as its repair. All three now use the shipped
+  default, and so do `allowlist_authority` and `trusted_authority`. A value you set explicitly
+  is unchanged. Model exercises now run at the authority of the surface that starts them: the
+  CLI and the dashboard's control channel run as the operator, and the HTTP route runs at
+  `security.api_authority`.
 - **The plaintext-wallet migration destroyed the private key it claimed to encrypt. If you
   ran v1.6.0 or earlier with a legacy plaintext `wallet.json`, CHECK YOUR WALLET ADDRESS
   NOW.** `MigratePlaintextWallet` encrypted the wallet file's JSON bytes instead of the

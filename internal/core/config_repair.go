@@ -171,14 +171,15 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 		})
 	}
 
+	shipped := defaultSecurityConfig()
 	authorityFields := []struct {
 		name string
 		val  string
 		def  string
 	}{
-		{"security.allowlist_authority", cfg.Security.AllowlistAuthority, "Peer"},
-		{"security.trusted_authority", cfg.Security.TrustedAuthority, "Operator"},
-		{"security.api_authority", cfg.Security.APIAuthority, "Operator"},
+		{"security.allowlist_authority", cfg.Security.AllowlistAuthority, shipped.AllowlistAuthority},
+		{"security.trusted_authority", cfg.Security.TrustedAuthority, shipped.TrustedAuthority},
+		{"security.api_authority", cfg.Security.APIAuthority, shipped.APIAuthority},
 	}
 	for _, f := range authorityFields {
 		if f.val == "" {

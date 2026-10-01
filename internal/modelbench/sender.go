@@ -242,14 +242,17 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	return timings
 }
 
-func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) llm.ModelSender {
+// PipelinePromptSender sends each exercise prompt through the pipeline with preset, which carries
+// the authority of the surface that started the exercise (PresetBenchmark for the HTTP route,
+// PresetBenchmarkControlSurface for the CLI and the dashboard control channel).
+func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.ModelSender {
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
 		turnID := db.NewID()
 		callCtx, cancel := context.WithTimeout(ctx, llm.ExerciseTurnTimeout(timeout))
 		defer cancel()
 		callCtx = core.WithModelCallTimeout(callCtx, timeout)
 		start := time.Now()
-		outcome, err := pipeline.RunPipeline(callCtx, p, pipeline.PresetBenchmark(), pipeline.Input{
+		outcome, err := pipeline.RunPipeline(callCtx, p, preset, pipeline.Input{
 			Content:       content,
 			TurnID:        turnID,
 			AgentID:       "default",
@@ -287,8 +290,8 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 	}
 }
 
-func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string) llm.WarmupSender {
-	sendPrompt := PipelinePromptSender(p, store, agentName)
+func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.WarmupSender {
+	sendPrompt := PipelinePromptSender(p, store, agentName, preset)
 	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
 		dispatch, err := sendPrompt(ctx, model, llm.WarmupPrompt, timeout)
 		res := llm.WarmupResult{LatencyMs: dispatch.LatencyMs}

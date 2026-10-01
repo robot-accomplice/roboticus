@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/core"
 	"kopos/testutil"
 )
 
@@ -49,15 +50,20 @@ func TestPipeline_Run_UnknownInferenceMode(t *testing.T) {
 
 func TestPipeline_Run_SkillMatch(t *testing.T) {
 	store := testutil.TempStore(t)
+	// Skill-first dispatch is Operator-only, so the API must be configured at Operator. It used to
+	// get there through the claim fallback, which granted the API Operator whatever it shipped at.
+	sec := core.DefaultClaimSecurityConfig()
+	sec.APIAuthority = core.AuthorityOperator
 	pipe := New(PipelineDeps{
 		Store: store,
 		Skills: &testSkillMatcher{
 			result: &SkillDispatch{Outcome: &Outcome{Content: "skill handled it"}},
 		},
+		SecurityClaimCfg: sec,
 	})
 	cfg := PresetAPI()
 	cfg.SkillFirstEnabled = true
-	cfg.AuthorityMode = AuthorityAPIKey // resolves to creator
+	cfg.AuthorityMode = AuthorityAPIKey
 
 	input := Input{
 		Content: "Use my skill",

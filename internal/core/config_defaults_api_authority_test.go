@@ -42,3 +42,66 @@ func TestDefaultAuthorities_ControlSurfacesAreUnaffected(t *testing.T) {
 		t.Errorf("allowlist_authority = %q, want \"Peer\"", sec.AllowlistAuthority)
 	}
 }
+
+// TestAPIAuthority_EveryFallbackIsTheShippedDefault closes the paths around the default above.
+//
+// Lowering the shipped default to Peer changed one of four places that decide the API's authority.
+// The other three still said Operator: the claim resolver's fallback for an UNSET field
+// (DefaultClaimSecurityConfig, which an explicit api_authority = "" or a nil config reaches), the
+// load-time heal of an unrecognised value, and the repair tool's proposal for that value. So an
+// operator who typed api_authority = "peer-only" to LOWER the API was healed UP to Operator, and an
+// empty field resolved to Operator. A fallback must never grant more than the shipped default.
+func TestAPIAuthority_EveryFallbackIsTheShippedDefault(t *testing.T) {
+	shipped, ok := ParseAuthorityLevel(DefaultConfig().Security.APIAuthority)
+	if !ok {
+		t.Fatalf("shipped api_authority %q does not parse", DefaultConfig().Security.APIAuthority)
+	}
+
+	if got := ClaimSecurityConfigFromConfig(nil).APIAuthority; got != shipped {
+		t.Errorf("nil config resolves the API to %v, want the shipped %v", got, shipped)
+	}
+	unset := DefaultConfig()
+	unset.Security.APIAuthority = ""
+	if got := ClaimSecurityConfigFromConfig(&unset).APIAuthority; got != shipped {
+		t.Errorf("api_authority = \"\" resolves the API to %v, want the shipped %v", got, shipped)
+	}
+
+	invalid := DefaultConfig()
+	invalid.Security.APIAuthority = "peer-only"
+	invalid.healSecurityAuthorities()
+	if invalid.Security.APIAuthority != DefaultConfig().Security.APIAuthority {
+		t.Errorf("an unrecognised api_authority heals to %q, want the shipped %q",
+			invalid.Security.APIAuthority, DefaultConfig().Security.APIAuthority)
+	}
+
+	broken := DefaultConfig()
+	broken.Security.APIAuthority = "peer-only"
+	for _, r := range proposedConfigRepairsFor(broken) {
+		if r.Field == "security.api_authority" && r.Proposed != DefaultConfig().Security.APIAuthority {
+			t.Errorf("repair proposes api_authority %q, want the shipped %q", r.Proposed, DefaultConfig().Security.APIAuthority)
+		}
+	}
+}
+
+// The same holds for the other two claim authorities: one table of shipped defaults, read by the
+// resolver, the heal and the repair alike, so a future change to a default cannot leave a fallback
+// behind as this one did.
+func TestClaimAuthorities_UnsetFieldsResolveToShippedDefaults(t *testing.T) {
+	shipped := DefaultConfig().Security
+	unset := DefaultConfig()
+	unset.Security.AllowlistAuthority, unset.Security.TrustedAuthority, unset.Security.APIAuthority = "", "", ""
+	got := ClaimSecurityConfigFromConfig(&unset)
+	for _, c := range []struct {
+		name string
+		want string
+		got  AuthorityLevel
+	}{
+		{"allowlist_authority", shipped.AllowlistAuthority, got.AllowlistAuthority},
+		{"trusted_authority", shipped.TrustedAuthority, got.TrustedAuthority},
+		{"api_authority", shipped.APIAuthority, got.APIAuthority},
+	} {
+		if want, _ := ParseAuthorityLevel(c.want); c.got != want {
+			t.Errorf("unset %s resolves to %v, want the shipped %v", c.name, c.got, want)
+		}
+	}
+}

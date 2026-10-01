@@ -155,14 +155,15 @@ func NormalizeThreatCautionCeiling(v string) (healed string, didHeal bool) {
 // not newly fail Validate() and brick every save. The heal logs loudly
 // (Rule 13/14) what it changed.
 func (c *Config) healSecurityAuthorities() {
+	shipped := defaultSecurityConfig()
 	fields := []struct {
 		name string
 		ptr  *string
 		def  string
 	}{
-		{"allowlist_authority", &c.Security.AllowlistAuthority, "Peer"},
-		{"trusted_authority", &c.Security.TrustedAuthority, "Operator"},
-		{"api_authority", &c.Security.APIAuthority, "Operator"},
+		{"allowlist_authority", &c.Security.AllowlistAuthority, shipped.AllowlistAuthority},
+		{"trusted_authority", &c.Security.TrustedAuthority, shipped.TrustedAuthority},
+		{"api_authority", &c.Security.APIAuthority, shipped.APIAuthority},
 	}
 	for _, f := range fields {
 		v := *f.ptr

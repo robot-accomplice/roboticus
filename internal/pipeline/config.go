@@ -167,6 +167,18 @@ func PresetBenchmark() Config {
 	return cfg
 }
 
+// PresetBenchmarkControlSurface is the benchmark preset for an exercise started from a control
+// surface: the CLI (`kopos models exercise`) or the dashboard's control channel. An exercise runs
+// at the authority of the surface that starts it, like every other turn. The control surfaces
+// act AS the operator, so they get Operator; the HTTP route keeps PresetBenchmark and the
+// configured API authority. The CLI used to reach Operator only through the claim fallback that
+// granted the API Operator, and the control channel ran at the API's Peer.
+func PresetBenchmarkControlSurface() Config {
+	cfg := PresetBenchmark()
+	cfg.AuthorityMode = AuthorityControlSurface
+	return cfg
+}
+
 // PresetCLI returns the in-process CLI/manual-operation preset. It mirrors the
 // standard pipeline path without implying an HTTP API loopback.
 func PresetCLI() Config {
