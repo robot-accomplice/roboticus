@@ -1753,10 +1753,12 @@ def _server_process_tree(managed: ManagedServer) -> str:
         return "(no managed process)"
     pgid = str(managed.process.pid)
     try:
+        # Bytes, decoded leniently: one process anywhere on the host with a non-UTF-8 byte in its
+        # command line (seen 2026-10-01) made a strict decode fail and lose the whole tree.
         out = subprocess.run(
             ["ps", "-axo", "pid,ppid,pgid,lstart,command"],
-            capture_output=True, text=True, timeout=10,
-        ).stdout
+            capture_output=True, timeout=10,
+        ).stdout.decode("utf-8", errors="replace")
     except Exception as e:
         return f"(ps failed: {e})"
     lines = out.splitlines()
