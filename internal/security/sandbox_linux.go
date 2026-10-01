@@ -34,6 +34,8 @@ const reexecSentinel = "__kopos_landlock_exec"
 const (
 	envSandboxWorkspace = "KOPOS_SANDBOX_WORKSPACE"
 	envSandboxAllowed   = "KOPOS_SANDBOX_ALLOWED" // newline-separated paths
+	// envSandboxNoSharedTmp marks a ConfineCommand child: no /tmp grant, and no unconfined fallback.
+	envSandboxNoSharedTmp = "KOPOS_SANDBOX_NO_SHARED_TMP"
 )
 
 // pathSep separates allowed paths in envSandboxAllowed. Newline cannot appear in
@@ -178,6 +180,19 @@ func HandleLandlockReexec() {
 		allowed = strings.Split(raw, pathSep)
 	}
 
+	// A ConfineCommand child gets exactly its roots and must never fall back to an unconfined exec:
+	// its parent already refused when Landlock was missing, so an error here is a real failure.
+	if os.Getenv(envSandboxNoSharedTmp) != "" {
+		if err := applyLandlockWritable(append(allowed, workspace)); err != nil {
+			fmt.Fprintf(os.Stderr, "landlock shim: %v\n", err)
+			os.Exit(126)
+		}
+		if err := unix.Exec(target, argv, os.Environ()); err != nil {
+			fmt.Fprintf(os.Stderr, "landlock shim: exec %s: %v\n", target, err)
+			os.Exit(127)
+		}
+	}
+
 	if err := ApplyLandlock(workspace, allowed); err != nil {
 		// ENOSYS / unsupported ABI: the kernel cannot enforce Landlock. Degrade
 		// to an unconfined exec rather than failing the child outright, matching
@@ -209,6 +224,48 @@ func HandleLandlockReexec() {
 // return ENOSYS; that errno is wrapped with %w so callers can errors.Is it and
 // degrade gracefully instead of treating "kernel too old" as a hard failure.
 func ApplyLandlock(workspace string, allowedPaths []string) error {
+	writable := append([]string{"/tmp"}, allowedPaths...)
+	if workspace != "" {
+		writable = append(writable, workspace)
+	}
+	return applyLandlockWritable(writable)
+}
+
+// ConfineCommand runs the command under the Landlock re-exec shim with exactly writableRoots
+// writable (no /tmp). Unlike Apply it refuses on a kernel without Landlock rather than letting the
+// shim degrade to an unconfined exec.
+func ConfineCommand(name string, args, env, writableRoots []string) (string, []string, []string, error) {
+	roots, err := resolveWritableRoots(writableRoots)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if v, err := landlockABIVersion(); err != nil || v < 1 {
+		return "", nil, nil, fmt.Errorf("confine: Landlock unavailable on this kernel (abi=%d): %w", v, err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("confine: resolve self executable: %w", err)
+	}
+	target, err := exec.LookPath(name)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("confine: resolve %s: %w", name, err)
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	// Shim layout, as Apply builds it: <self> <sentinel> -- <target> <args...>.
+	argv := append([]string{reexecSentinel, "--", target}, args...)
+	env = append(append([]string(nil), env...),
+		envSandboxWorkspace+"="+roots[0],
+		envSandboxAllowed+"="+strings.Join(roots[1:], pathSep),
+		envSandboxNoSharedTmp+"=1",
+	)
+	return self, argv, env, nil
+}
+
+// applyLandlockWritable installs Landlock on the current process: the whole filesystem read and
+// execute only, each path in writable read-write.
+func applyLandlockWritable(writable []string) error {
 	abi, err := landlockABIVersion()
 	if err != nil {
 		return err // wrapped; ENOSYS distinguishable via errors.Is
@@ -237,11 +294,6 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	// Whole filesystem: read + execute only.
 	if err := addPathRule(rulesetFd, "/", readAccess); err != nil {
 		log.Warn().Err(err).Msg("landlock: failed to add root read rule, continuing")
-	}
-	// Writable roots: /tmp, workspace, and configured allow-list.
-	writable := append([]string{"/tmp"}, allowedPaths...)
-	if workspace != "" {
-		writable = append(writable, workspace)
 	}
 	for _, p := range writable {
 		if p == "" {

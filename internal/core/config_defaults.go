@@ -138,6 +138,7 @@ func DefaultConfig() Config {
 		Backups:    defaultBackupsConfig(),
 		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
 		Sessions:   SessionsConfig{RetentionDays: DefaultSessionRetentionDays},
+		Sandbox:    defaultSandboxConfig(),
 		Retention: RetentionConfig{
 			FinancialDays:         DefaultFinancialRetentionDays,
 			AuditDays:             DefaultAuditRetentionDays,
@@ -293,29 +294,6 @@ const DefaultAppsSourceURL = "https://github.com/Outrider-Labs/kopos-apps/archiv
 // defaultAppsConfig returns the default AppsConfig sub-struct.
 func defaultAppsConfig() AppsConfig {
 	return AppsConfig{Source: DefaultAppsSourceURL}
-}
-
-// defaultSecurityConfig returns the default SecurityConfig sub-struct.
-func defaultSecurityConfig() SecurityConfig {
-	return SecurityConfig{
-		AllowlistAuthority: "Peer",
-		TrustedAuthority:   "Operator",
-		// The HTTP API is the least-authenticated surface the product exposes: it cannot be
-		// authenticated at all today (KOP-202 (#450)), it admits any loopback caller, and it is reachable
-		// by anything on the network whenever server.bind is widened. Shipping it at Operator
-		// gave the weakest surface the strongest authority, so a package postinstall script or a
-		// compromised local process reached bash, config_set and wallet spend with no credential
-		// and no approval. Peer keeps read and reasoning work intact while dangerous tools
-		// require a surface that actually establishes who is asking -- the CLI, TUI and the
-		// dashboard's control channel all resolve through AuthorityControlSurface and are
-		// unaffected. An operator who wants the old behavior sets security.api_authority
-		// explicitly; the default no longer decides it for them.
-		APIAuthority: "Peer",
-		Filesystem: FilesystemSecurityConfig{
-			WorkspaceOnly:        true,
-			DenyOnEmptyAllowlist: true,
-		},
-	}
 }
 
 // defaultSkillsConfig returns the default SkillsConfig sub-struct.

@@ -1519,7 +1519,8 @@
       "guarantees": [
         "No tool-call leakage as raw XML outside code blocks.",
         "Artifact write/read claims require typed evidence.",
-        "Tool availability is inherited across connectors through the pipeline."
+        "Tool availability is inherited across connectors through the pipeline.",
+        "Agent bash commands run confined: they can write only beneath the workspace, the file-tool allowed paths and sandbox.allowed_paths, with a private TMPDIR. A command that cannot be confined is refused and not run, unless the operator set sandbox.confine_bash = false."
       ],
       "failureBehavior": [
         "Missing proof produces guard retry or typed terminal failure."

@@ -278,7 +278,14 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	defer cancel()
 
 	shellName, shellArgs := shellCommand(args.Command)
-	stdout, stderr, err := tctx.GetRunner().Run(execCtx, shellName, shellArgs, resolved, nil)
+	var env []string
+	if !tctx.BashUnconfined {
+		shellName, shellArgs, env, err = confineBash(tctx, shellName, shellArgs)
+		if err != nil {
+			return nil, fmt.Errorf("bash refused: the command could not be confined, so it was not run: %w", err)
+		}
+	}
+	stdout, stderr, err := tctx.GetRunner().Run(execCtx, shellName, shellArgs, resolved, env)
 	combined := string(stdout) + string(stderr)
 	if err != nil {
 		// Keep the output text as-is (it is honest) and correct the STATUS: a subprocess killed by

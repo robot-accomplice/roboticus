@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
 
@@ -90,28 +91,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 			// before the operator log so a slow-but-not-failed turn is never silent
 			// to the user until it completes or times out.
 			p.slowPathInform(ctx, pc)
-			provider, _ := live.Details["provider"].(string)
-			model, _ := live.Details["model"].(string)
-			modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
-			retryKind, _ := live.Details["retry_kind"].(string)
-			llmRoute := model
-			if provider != "" && model != "" {
-				llmRoute = provider + "/" + model
-			}
-			if llmRoute == "" {
-				llmRoute = "unknown"
-			}
-			log.Warn().
-				Str("stage", cs.Name).
-				Str("scope", live.Scope).
-				Str("phase", live.Phase).
-				Str("llm", llmRoute).
-				Str("provider", provider).
-				Str("model", model).
-				Str("model_call_purpose", modelCallPurpose).
-				Str("retry_kind", retryKind).
-				Dur("running_for", runningFor).
-				Msg(live.Message)
+			logStageLiveness(&log.Logger, pc.turnID, cs.Name, live, runningFor)
 			if dr != nil {
 				dr.RecordEvent("stage_liveness_warning", "error",
 					live.Message,
@@ -159,4 +139,34 @@ func (p *Pipeline) dashNotify(eventType string, data any) {
 	if p.dashboard != nil {
 		p.dashboard.PublishEvent(eventType, data)
 	}
+}
+
+// logStageLiveness writes the operator line for a stalled stage. It names the turn: the slot is shared
+// (a cron turn and a user turn can wait on the same local model), and without turn_id the line
+// "waiting on a later model call in the same turn" was attributed to the wrong turn during the
+// 2026-09-30 RCA. The logger is a parameter so the line can be asserted without the 20s threshold.
+func logStageLiveness(logger *zerolog.Logger, turnID, stage string, live LivenessSnapshot, runningFor time.Duration) {
+	provider, _ := live.Details["provider"].(string)
+	model, _ := live.Details["model"].(string)
+	modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
+	retryKind, _ := live.Details["retry_kind"].(string)
+	llmRoute := model
+	if provider != "" && model != "" {
+		llmRoute = provider + "/" + model
+	}
+	if llmRoute == "" {
+		llmRoute = "unknown"
+	}
+	logger.Warn().
+		Str("turn_id", turnID).
+		Str("stage", stage).
+		Str("scope", live.Scope).
+		Str("phase", live.Phase).
+		Str("llm", llmRoute).
+		Str("provider", provider).
+		Str("model", model).
+		Str("model_call_purpose", modelCallPurpose).
+		Str("retry_kind", retryKind).
+		Dur("running_for", runningFor).
+		Msg(live.Message)
 }

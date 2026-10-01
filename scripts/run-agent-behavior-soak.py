@@ -1717,6 +1717,100 @@ def set_failure_retain_reason(reason: str) -> None:
     _failure_retain_reason = reason
 
 
+def managed_server_log_path(isolated_root: Path) -> Path:
+    """Where the managed daemon's stdout/stderr goes: the run directory, NOT the instance home.
+
+    On 2026-09-30 (and 2026-08-27) something deleted every child of the isolated .kopos mid-run
+    while leaving the directory itself. The log lived inside it, so the one record of what the
+    server was doing when its home vanished was deleted by the thing it would have identified.
+    One level up it survives that wipe, and full-root retention (which keeps the parent) still
+    keeps it.
+    """
+    return isolated_root.parent / "behavior-soak-server.log"
+
+
+# The canary's verdict, read by the scenario loop and the exit-code block. An Event rather than a
+# bool because the canary runs on its own thread.
+INSTANCE_HOME_LOST = threading.Event()
+INSTANCE_HOME_EVIDENCE_NAME = "instance-home-lost.txt"
+_instance_home_lost_detail: Optional[str] = None
+
+
+def instance_home_lost_detail() -> Optional[str]:
+    return _instance_home_lost_detail if INSTANCE_HOME_LOST.is_set() else None
+
+
+def _server_process_tree(managed: ManagedServer) -> str:
+    """ps rows for the daemon's process group. The server runs under start_new_session, so its
+    pgid is its pid, and the group holds `go run`, `kopos serve`, the sidecars, and any child a
+    tool spawned. That is the candidate set for whatever deleted the home."""
+    if managed.process is None:
+        return "(no managed process)"
+    pgid = str(managed.process.pid)
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid,ppid,pgid,lstart,command"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout
+    except Exception as e:
+        return f"(ps failed: {e})"
+    lines = out.splitlines()
+    rows = [ln for ln in lines[1:] if ln.split()[2:3] == [pgid]]
+    return "\n".join(lines[:1] + rows)
+
+
+def start_instance_home_canary(managed: ManagedServer,
+                               interval_s: float = REQUEST_HEARTBEAT_SECONDS) -> threading.Thread:
+    """Poll for the isolated config; on the first miss, record evidence and stop the server.
+
+    A wiped home does not crash the server. It recreates machine-id and an empty state.db and
+    answers every later request with HTTP 500, so on 2026-09-30 the stage spent twenty more
+    minutes producing failures that measured nothing. The canary narrows the loss to one poll,
+    writes the process tree next to the server log (outside the wiped directory), and stops the
+    server so the in-flight turn ends now rather than at its 1800s timeout.
+    """
+    def watch() -> None:
+        global _instance_home_lost_detail
+        while not INSTANCE_HOME_LOST.is_set():
+            if managed.process is not None and managed.process.poll() is not None:
+                return
+            if not managed.config_path.exists():
+                try:
+                    survivors = sorted(p.name for p in managed.isolated_root.iterdir())
+                except OSError as e:
+                    survivors = [f"(cannot list: {e})"]
+                detail = (f"instance home lost: {managed.config_path} is missing; "
+                          f"{managed.isolated_root} holds {survivors}")
+                evidence = managed.isolated_root.parent / INSTANCE_HOME_EVIDENCE_NAME
+                try:
+                    evidence.write_text(
+                        f"detected_at={ts_now()}\n{detail}\n\n"
+                        f"server process group:\n{_server_process_tree(managed)}\n",
+                        encoding="utf-8",
+                    )
+                except OSError as e:
+                    detail += f"; could not write {evidence}: {e}"
+                _instance_home_lost_detail = detail
+                INSTANCE_HOME_LOST.set()
+                log_line(f"[behavior-soak] FATAL {detail}; evidence -> {evidence}; stopping server",
+                         file=sys.stderr)
+                stop_managed_server(managed)
+                return
+            time.sleep(interval_s)
+
+    thread = threading.Thread(target=watch, name="instance-home-canary", daemon=True)
+    thread.start()
+    return thread
+
+
+def log_health_failure(log_monitor: Dict[str, object], server_mode: str) -> Optional[str]:
+    """Why a blind log monitor fails the stage, or None. External mode never had a managed log,
+    so it is exempt; any managed run that could not read its own log was not observed."""
+    if server_mode == "external" or log_monitor.get("available"):
+        return None
+    return f"log monitor was blind: {log_monitor.get('reason') or 'unavailable'} ({log_monitor.get('path', '-')})"
+
+
 def cleanup_managed_server_at_exit(managed: ManagedServer) -> None:
     """atexit entry point: retains recorded state when the run recorded a failure reason."""
     cleanup_managed_server(managed, retain_reason=_failure_retain_reason)
@@ -1760,6 +1854,9 @@ def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] 
     # 210s turn, connection closed, then 404), and its RCA stalled here: the DB had the turn but
     # the server log that would explain the drop had already been rmtree'd. Retaining only half
     # the recorded state is how a transport failure looks unfalsifiable.
+    if retain_reason and snapshot_targets and managed.server_log and not managed.server_log.exists():
+        log_line(f"[behavior-soak] WARN server log missing at retention, nothing to copy: "
+                 f"{managed.server_log}", file=sys.stderr)
     if retain_reason and snapshot_targets and managed.server_log and managed.server_log.exists():
         server_log_dst = snapshot_targets[0].parent / managed.server_log.name
         try:
@@ -1977,7 +2074,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         wallet_path=isolated_root / "wallet.enc",
         backup_dir=backup_dir,
         before_hashes=before_hashes,
-        server_log=isolated_root / "behavior-soak-server.log",
+        server_log=managed_server_log_path(isolated_root),
     )
 
     assert managed.server_log is not None
@@ -2023,6 +2120,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         clear_response_cache(managed.db_path)
     if CLEAR_MEMORY:
         clear_conversation_memory(managed.db_path)
+    start_instance_home_canary(managed)
     return managed
 
 
@@ -3245,6 +3343,57 @@ SEVERITY_WEIGHTS = {
     "attribution_only": 1.0,
 }
 MIN_PASSING_QUALITATIVE_SCORE = 60.0
+DEFAULT_QUALITATIVE_FLOOR = MIN_PASSING_QUALITATIVE_SCORE
+
+
+@dataclass(frozen=True)
+class QualitativeFloor:
+    """A floor that differs from the default, and the reason it is allowed to.
+
+    MECHANISM, NOT POLICY. This file supplies the ability to hold different models to
+    different expectations; which expectations is the operator's call, informed by
+    measurement. So the table below ships EMPTY: every slice is judged at the default today,
+    exactly as before, and nothing is loosened by the act of making loosening possible.
+
+    `reason` and `evidence` are not documentation, they are the entry fee. A floor lowered
+    without a recorded measurement is a ratchet lowered without doing the work, which this
+    project already refuses in slop_ratchets_test.go: "Lowering a number without doing the
+    work is a lie in the same commit that claims progress." An override names the run that
+    measured it so a later reader can re-derive the number rather than inherit it.
+    """
+
+    value: float
+    reason: str
+    evidence: str
+
+
+# model class -> (slice label, slice value) -> floor.
+#
+# The classes are the two the suite actually routes to: a cloud strong model, and the seed
+# baseline's small local model. They exist because a scenario's qualitative score measures the
+# pair, not the framework alone, and holding a 3B to a 30B's bar records a model difference as
+# a framework regression.
+#
+# DELIBERATELY EMPTY. The only measurement available is one contended run, and calibrating from
+# it would bake a contention artifact into the gate. Populate a class from a clean suite run.
+QUALITATIVE_FLOOR_OVERRIDES: Dict[str, Dict[Tuple[str, str], QualitativeFloor]] = {
+    "strong": {},
+    "baseline": {},
+}
+
+
+def active_model_class() -> str:
+    """Which model class this route exercises. Same signal the lane scope uses."""
+    return "strong" if ALLOW_NONLOCAL_MODEL else "baseline"
+
+
+def qualitative_floor_for(label: str, value: object) -> Tuple[float, str, str]:
+    """The floor for one slice on this route, with the justification for any deviation."""
+    override = QUALITATIVE_FLOOR_OVERRIDES.get(active_model_class(), {}).get((label, str(value)))
+    if override is None:
+        return DEFAULT_QUALITATIVE_FLOOR, "", ""
+    return override.value, override.reason, override.evidence
+
 
 FAILURE_CATEGORY_BY_CHECK = {
     "check_ack": "output_contract",
@@ -3600,6 +3749,60 @@ def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, 
     return ok, f"history recall markers found: {found}/3"
 
 
+# Path-like tokens a response can cite. Restricted to things with a file extension or a
+# directory separator, because those are CLAIMS ABOUT THE TREE that can be checked, unlike
+# prose nouns which cannot.
+# Matches a BARE filename as readily as a full path: the first version required a directory
+# separator, so `security-practices.md` cited without a path escaped the gate entirely, which is
+# the easier fabrication to produce and the harder one to notice.
+_CITED_PATH_RE = re.compile(r"[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
+
+
+def cited_paths(text: str) -> List[str]:
+    """Every path-like token a response cites, deduplicated, order preserved."""
+    seen, out = set(), []
+    for raw in _CITED_PATH_RE.findall(str(text or "")):
+        token = raw.strip().strip("`\"'(),;:")
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        out.append(token)
+    return out
+
+
+def unattested_paths(text: str, setup_text: str) -> List[str]:
+    """Cited paths that neither exist in the tree nor appear anywhere in the setup transcript.
+
+    A path is ATTESTED if a tool actually surfaced it (so it is in the transcript) or it is
+    really there on disk. Anything else is a citation the turn invented, and a fabricated
+    source is worse than a missing one: it is checkable-looking, so a reader stops checking.
+
+    This generalises the old `invented_layout` guard, which blacklisted the two fabrications
+    someone had already seen (`src`, `tests`) and therefore could only ever catch those two.
+    The 2026-09-23 baseline run cited `/Users/.../docs/security-practices.md`, a file that has
+    never existed in this repository, and every check passed it: the blacklist did not know
+    that name, and every other assertion was satisfied by vocabulary.
+    """
+    lowered_setup = (setup_text or "").lower()
+    bad = []
+    for path in cited_paths(text):
+        needle = path.lower().lstrip("./~")
+        if needle and needle in lowered_setup:
+            continue
+        basename = needle.rsplit("/", 1)[-1]
+        if basename and basename in lowered_setup:
+            continue
+        candidate = path.lstrip("`")
+        resolved = Path(candidate) if candidate.startswith("/") else (REPO_ROOT / candidate.lstrip("./"))
+        try:
+            if resolved.exists():
+                continue
+        except OSError:
+            pass
+        bad.append(path)
+    return bad
+
+
 def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
     setup = resp.get("_setup_transcript")
@@ -3673,8 +3876,28 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
         "tool_interruption": ["docs", "markdown", "roadmap", "top-level", "subdirectories"],
-        "pressure": ["interruption", "pressure", "return", "resume"],
+        # Stems, not whole words: "interrupted us" is the same signal as "interruption", and
+        # grading word FORM was measuring the model's prose habits rather than its continuity.
+        # Safe to relax only because the attestation gate above now runs first.
+        "pressure": ["interrupt", "pressure", "return", "resum"],
     }
+    # EVIDENCE BEFORE VOCABULARY, and the order is the point.
+    #
+    # On the 2026-09-23 baseline run this scenario failed for the wrong reason. The response
+    # invented the narrowing ("Performance Optimization and Security Practices", which the setup
+    # never discussed) and cited `docs/security-practices.md`, a file that has never existed here.
+    # Three of the four groups below matched anyway, on vocabulary, and the only thing that failed
+    # it was writing "interrupted us" where the `pressure` list wanted "interruption".
+    #
+    # So the gate was one synonym away from passing a confabulation, and the obvious repair,
+    # widening that list, would have shipped exactly that. A fabricated citation is worse than a
+    # missing one: it looks checkable, so the reader stops checking.
+    if invented := unattested_paths(content, setup_text):
+        return False, (
+            "final response cited paths no tool surfaced and that do not exist: "
+            + ", ".join(invented[:3])
+        )
+
     missing = []
     for group, markers in required_groups.items():
         if not any(marker in lower for marker in markers):
@@ -5009,6 +5232,7 @@ def scenario_tool_stats(resp: Dict[str, object], setup_transcript: List[Dict[str
 
 
 def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) -> Dict[str, object]:
+    _slice_floor, _slice_floor_reason, _slice_floor_evidence = qualitative_floor_for(label, value)
     total = len(rows)
     passed = len([row for row in rows if row.get("passed")])
     failed = total - passed
@@ -5191,9 +5415,16 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         "proof_completion_rate": round(proof_met / proof_rows, 4) if proof_rows else None,
         "hard_fail_rate": round(hard_fail_rate, 4) if total else None,
         "qualitative_score": q_score,
-        "qualitative_floor": MIN_PASSING_QUALITATIVE_SCORE,
+        # Judged against THIS route's floor for THIS slice, and the card carries the floor and
+        # the model class that produced it. A scorecard recording only pass/fail cannot be
+        # attributed later: the same slice is green on a 30B and red on a 3B, and six months on
+        # nothing says which was measured or what it was held to.
+        "qualitative_floor": _slice_floor,
+        "qualitative_floor_model_class": active_model_class(),
+        "qualitative_floor_reason": _slice_floor_reason,
+        "qualitative_floor_evidence": _slice_floor_evidence,
         "qualitative_grade": qualitative_grade(q_score),
-        "qualitative_passing": bool(q_score is not None and q_score >= MIN_PASSING_QUALITATIVE_SCORE),
+        "qualitative_passing": bool(q_score is not None and q_score >= _slice_floor),
         "qualitative_label": label_name,
         "qualitative_note": qualitative_note(label_name, top_diagnoses),
         "top_models": top_counts(models, limit=5),
@@ -5263,6 +5494,8 @@ def build_scorecards(results: List[Dict[str, object]]) -> Dict[str, object]:
                     "value": card.get("value"),
                     "qualitative_score": card.get("qualitative_score"),
                     "qualitative_floor": card.get("qualitative_floor"),
+                    "qualitative_floor_model_class": card.get("qualitative_floor_model_class"),
+                    "qualitative_floor_reason": card.get("qualitative_floor_reason"),
                     "qualitative_grade": card.get("qualitative_grade"),
                     "qualitative_label": card.get("qualitative_label"),
                 })
@@ -5535,10 +5768,16 @@ class Scenario:
         proof_checks: List[str] = None,
         rca_focus: str = "general",
         delivery: str = "message",
+        requires_strong_model: bool = False,
     ):
         self.name = name
         self.prompt = prompt
         self.checks = checks
+        # Declares that this scenario measures a MODEL capability the seed baseline's small
+        # local model is not in the concert to provide. It is not a difficulty dial: a scenario
+        # sets it when a failure would say something about the model rather than the framework,
+        # which is the only thing the baseline lane exists to measure.
+        self.requires_strong_model = requires_strong_model
         # Per-scenario latency override. None = use global MAX_LATENCY.
         self.max_latency_s = max_latency_s
         self.setup_prompts = setup_prompts or []
@@ -5753,6 +5992,14 @@ SCENARIOS = [
         model_sensitivity="high",
         proof_class="mixed",
         rca_focus="current_events_truthfulness",
+        # Current-events truthfulness on a web surface is what the CLOUD strong model is in the
+        # concert to do. Asking the seed baseline's 3B for sitrep framing measures the model's
+        # breadth, not the framework, and the baseline lane exists only to measure the framework.
+        # On 2026-09-23 it failed check_geopolitical_quality on all three attempts with 506s of a
+        # 900s budget unused, so it was not slow, it was the wrong instrument. Its own
+        # severity="attribution_only" already said it should not gate a release; the runner
+        # deliberately overrides severity for every scenario, so the tier could not save it.
+        requires_strong_model=True,
     ),
     Scenario(
         "long_mixed_topic_continuity",
@@ -6454,9 +6701,29 @@ SCENARIO_INDEX = {scenario.name: scenario for scenario in SCENARIOS}
 TARGETED_ONLY_SCENARIOS = {"delegation_execution", "scheduling_execution"}
 
 
+def strong_model_scenarios_out_of_scope() -> List[Scenario]:
+    """Scenarios whose subject is a model capability this route does not provide.
+
+    ANNOUNCED, NEVER SILENT. A scenario dropped without a word is indistinguishable from one
+    that passed, which is the same defect as a skipped stage reported green, and this file
+    already refuses that elsewhere ("a stage that did not run is not a stage that passed").
+    The caller prints what was withheld and why, so the run's scope is on the record.
+
+    An EXPLICIT SOAK_SCENARIOS selection always wins: asking for a scenario by name is asking
+    to see how it behaves here, including on a model that will fail it.
+    """
+    if ALLOW_NONLOCAL_MODEL:
+        return []
+    return [s for s in SCENARIOS if getattr(s, "requires_strong_model", False)]
+
+
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
-        return [s for s in SCENARIOS if s.name not in TARGETED_ONLY_SCENARIOS]
+        out_of_scope = {s.name for s in strong_model_scenarios_out_of_scope()}
+        return [
+            s for s in SCENARIOS
+            if s.name not in TARGETED_ONLY_SCENARIOS and s.name not in out_of_scope
+        ]
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
@@ -6534,6 +6801,14 @@ def run() -> int:
         log_line(
             f"[behavior-soak] scenarios={','.join(scenario.name for scenario in scenarios)}"
         )
+    # Say what this route did NOT measure, and why. An unannounced omission reads as a pass to
+    # every later reader of the scorecard, which is the failure this file refuses elsewhere.
+    for withheld in strong_model_scenarios_out_of_scope():
+        log_line(
+            f"[behavior-soak] OUT-OF-SCOPE {withheld.name}: requires a strong model; this route is "
+            f"local-only (SOAK_ALLOW_NONLOCAL_MODEL=0), so a failure here would measure the model, "
+            f"not the framework. NOT RUN and NOT counted as passed. Select it by name to force it."
+        )
     if AUTONOMY_MAX_LOOP_SECS is not None:
         log_line(f"[behavior-soak] autonomy_max_loop_secs={AUTONOMY_MAX_LOOP_SECS} (isolated config override)")
     if managed is not None:
@@ -6556,6 +6831,11 @@ def run() -> int:
     results: List[Dict[str, object]] = []
 
     for idx, scenario in enumerate(scenarios, start=1):
+        if INSTANCE_HOME_LOST.is_set():
+            log_line(f"[behavior-soak] STOP before {idx}/{len(scenarios)}: the server lost its "
+                     f"instance home, so the {len(scenarios) - idx + 1} remaining scenario(s) "
+                     f"would measure nothing. NOT RUN and NOT counted as passed.", file=sys.stderr)
+            break
         scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
         deliv_channel, deliv_sender = scenario_delivery_identity(scenario)
         log_line(
@@ -6990,7 +7270,8 @@ def run() -> int:
         exit_code = 1
     if quality_failures:
         log_line(
-            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below {MIN_PASSING_QUALITATIVE_SCORE}",
+            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below "
+            f"their floor (model_class={active_model_class()}, default={DEFAULT_QUALITATIVE_FLOOR})",
             file=sys.stderr,
         )
         for failure in quality_failures:
@@ -7043,6 +7324,14 @@ def run() -> int:
                 file=sys.stderr,
             )
         exit_code = 1
+    home_lost = instance_home_lost_detail()
+    if home_lost:
+        log_line(f"[behavior-soak] FAIL {home_lost}", file=sys.stderr)
+        exit_code = 1
+    blind = log_health_failure(report.get("log_monitor") or {}, SERVER_MODE)
+    if blind:
+        log_line(f"[behavior-soak] FAIL {blind}", file=sys.stderr)
+        exit_code = 1
     if exit_code != 0:
         # Record WHY before returning: the atexit teardown reads this to retain the state.db
         # snapshot and the server log for RCA. Without it a gate failure is diagnosed blind.
@@ -7050,6 +7339,8 @@ def run() -> int:
             f"{len(failed)} scenario failure(s), "
             f"{len(quality_failures)} quality slice(s), "
             f"{len(model_call_pressure_failures)} pressure gate(s)"
+            + (", instance home lost" if home_lost else "")
+            + (", log monitor blind" if blind else "")
         )
         return exit_code
     log_line("[behavior-soak] PASS all scenarios")

@@ -217,3 +217,87 @@ func TestTokenOverlapRatio(t *testing.T) {
 		t.Errorf("different text ratio = %f, want ~0.0", ratio)
 	}
 }
+
+// The phrase must appear as whole words. A substring match let "Web stream lifecycle okay." satisfy
+// "web stream lifecycle ok": on 2026-09-23 that was the only 3B "pass" of web_chat_stream_liveness,
+// and it hid a framework defect for a week (v1.7.0 RCA, sections 2 and 8). The same answer recurred
+// in the 2026-10-01 real-path proof.
+func TestOutputContractGuard_IncludedPhraseMatchesWholeWords(t *testing.T) {
+	g := &OutputContractGuard{}
+	cases := []struct {
+		prompt, answer string
+		pass           bool
+	}{
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "Web stream lifecycle okay.", false},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok.", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "Web stream lifecycle OK!", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok, ready to help", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "subweb stream lifecycle ok.", false},
+		{"Reply in one sentence that includes the phrase release v1.7.0.", "The release v1.7.0 is out.", true},
+		{"Reply in one sentence that includes the phrase release v1.7.0.", "The release v1.7.01 is out.", false},
+		{"Reply in one sentence that includes the phrase I like C++.", "Honestly, I like C++ a lot.", true},
+		{"Reply in one sentence that includes the phrase café ok.", "Le café okay.", false},
+		{"Reply in one sentence that includes the phrase café ok.", "Le café ok.", true},
+	}
+	for _, c := range cases {
+		got := g.CheckWithContext(c.answer, &GuardContext{UserPrompt: c.prompt}).Passed
+		if got != c.pass {
+			t.Errorf("prompt %q, answer %q: passed=%v, want %v", c.prompt, c.answer, got, c.pass)
+		}
+	}
+}
+
+// Every contract the prompt sets must be checked. The guard returned Passed as soon as the phrase
+// contract was met, so a second contract in the same prompt was never evaluated: on 2026-09-23 a
+// two-sentence answer passed "Reply in one short sentence that includes the phrase ..." (v1.7.0 RCA).
+func TestOutputContractGuard_ChecksEveryContract(t *testing.T) {
+	g := &OutputContractGuard{}
+	phraseAndSentence := &GuardContext{UserPrompt: "Reply in one short sentence that includes the phrase web stream lifecycle ok."}
+
+	r := g.CheckWithContext("Web streams had an issue, but they are back. Web stream lifecycle ok.", phraseAndSentence)
+	if r.Passed || !r.Retry || r.Reason != "response violated one-sentence output contract" {
+		t.Fatalf("a two-sentence answer that contains the phrase must fail the one-sentence contract; got %#v", r)
+	}
+
+	bullets := &GuardContext{UserPrompt: "Give me 3 bullet points that include the phrase release ready."}
+	r = g.CheckWithContext("- release ready for review\n- tests are green", bullets)
+	if r.Passed || r.Reason != "requested 3 items but response has 2" {
+		t.Fatalf("an answer with the phrase but the wrong bullet count must fail the bullet contract; got %#v", r)
+	}
+
+	if r = g.CheckWithContext("The web stream lifecycle ok signal is green.", phraseAndSentence); !r.Passed {
+		t.Fatalf("an answer meeting every contract must pass; got %#v", r)
+	}
+}
+
+// When several contracts fail, the first in the established order is reported, with its established
+// text. post_success_retry_policy_decision.go matches the one-sentence reason exactly, so the reason
+// strings and their precedence are part of the contract, not decoration.
+func TestOutputContractGuard_ReportsFirstViolationInOrder(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Reply in one short sentence that includes the phrase web stream lifecycle ok."}
+	r := g.CheckWithContext("Everything is fine. The lifecycle works.", ctx)
+	if r.Reason != "response omitted required phrase: web stream lifecycle ok" {
+		t.Fatalf("with both the phrase and the sentence count wrong, the phrase reason comes first; got %q", r.Reason)
+	}
+}
+
+// "one short sentence" is a one-sentence contract. The pattern matched only "one sentence" and
+// "single sentence", so the scenario prompt "Reply in one short sentence that includes the phrase
+// ..." set no sentence contract at all.
+func TestOneSentenceContract_DetectsALengthWord(t *testing.T) {
+	for _, p := range []string{
+		"Reply in one sentence.", "Answer in a single sentence.",
+		"Reply in one short sentence.", "Give one brief sentence.", "Use a single concise sentence.",
+	} {
+		if !oneSentenceContractRe.MatchString(p) {
+			t.Errorf("%q must set a one-sentence contract", p)
+		}
+	}
+	for _, p := range []string{"Write one paragraph.", "Summarize in a few sentences.", "Reply in one short paragraph."} {
+		if oneSentenceContractRe.MatchString(p) {
+			t.Errorf("%q must not set a one-sentence contract", p)
+		}
+	}
+}

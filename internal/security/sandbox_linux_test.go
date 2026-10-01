@@ -246,3 +246,44 @@ func TestApplyLandlockENOSYSContract(t *testing.T) {
 		t.Fatal("ApplyLandlock ENOSYS error must satisfy errors.Is(err, unix.ENOSYS)")
 	}
 }
+
+// ConfineCommand is the bash tool's confinement. It differs from Apply in two ways, and both are
+// pinned here: it does NOT grant the shared /tmp (a 2026-09-15 soak cron turn ran
+// `rm -rf /tmp/* /var/tmp/*` on the host), and it refuses outright on a kernel without Landlock
+// instead of degrading to an unconfined exec.
+func TestConfineCommand_LinuxDeniesSharedTmp(t *testing.T) {
+	landlockAvailableForTest(t)
+
+	root := t.TempDir()
+	if strings.HasPrefix(root, "/tmp/") {
+		root = outsidePolicyDir(t) // the root itself must not sit inside the path being denied
+	}
+	probe := filepath.Join("/tmp", "kopos-confine-probe-"+filepath.Base(root))
+	t.Cleanup(func() { _ = os.Remove(probe) })
+
+	name, args, env, err := ConfineCommand("/bin/sh",
+		[]string{"-c", "echo ok > " + filepath.Join(root, "in.txt") + " && echo x > " + probe},
+		os.Environ(), []string{root})
+	if err != nil {
+		t.Fatalf("ConfineCommand: %v", err)
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(env, envShimMode+"=1")
+	_ = cmd.Run()
+
+	if _, err := os.Stat(filepath.Join(root, "in.txt")); err != nil {
+		t.Errorf("a write inside the root must succeed: %v", err)
+	}
+	if _, err := os.Stat(probe); err == nil {
+		t.Errorf("a confined command wrote to the shared /tmp")
+	}
+}
+
+func TestConfineCommand_LinuxRefusesWithoutLandlock(t *testing.T) {
+	if v, err := landlockABIVersion(); err == nil && v > 0 {
+		t.Skip("Landlock is available here; the refusal path is exercised only on kernels without it")
+	}
+	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil, []string{t.TempDir()}); err == nil {
+		t.Fatal("ConfineCommand ran without Landlock; it must refuse rather than exec unconfined")
+	}
+}

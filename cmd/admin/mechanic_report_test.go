@@ -19,6 +19,7 @@ import (
 // maintenance report surfaces what `repair` would propose (here a stale skill) and
 // mutates NOTHING — the read-only contract that makes check safe to run anytime.
 func TestReportMechanicDomains_ReportsStaleSkillReadOnly(t *testing.T) {
+	testutil.SetHome(t, t.TempDir()) // keep the operator's real ~/.kopos keystore out of reach
 	oldColor := viper.GetString("color")
 	viper.Set("color", "never")
 	t.Cleanup(func() { viper.Set("color", oldColor) })

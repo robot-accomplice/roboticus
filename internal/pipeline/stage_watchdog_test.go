@@ -26,6 +26,9 @@
 //     unit test is fiddly and brittle relative to what it'd
 //     catch. The CurrentSpan + threshold logic is the part most
 //     likely to regress, so that's where the assertions live.
+//   * The log line's fields (turn_id included) are asserted in
+//     stage_watchdog_log_test.go through logStageLiveness, which takes
+//     the logger as a parameter.
 
 package pipeline
 

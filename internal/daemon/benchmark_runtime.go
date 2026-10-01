@@ -316,6 +316,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: cfg.Browser.ReceiptRetentionMaxCount,
 			browserActuation:         browserActuationLabel(cfg.Browser),
+			bashUnconfined:           bashUnconfined(cfg.Sandbox),
+			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
 			skillNames:               p.skillInv.Names,
 		},

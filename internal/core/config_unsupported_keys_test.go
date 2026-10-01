@@ -86,3 +86,20 @@ func TestUnsupportedConfigKeys_MalformedTOMLIsAnError(t *testing.T) {
 		t.Error("malformed TOML returned no error, so a syntax error would be reported as unsupported keys")
 	}
 }
+
+// security.sandbox_required was removed because nothing ever read it, while its schema and dashboard
+// text said it required sandboxing for all tools. An operator config that still sets it (both the
+// maintainer's live and dev configs did, as `true`) must now be REPORTED at boot, so a removed
+// safety knob cannot keep reading as configured.
+func TestUnsupportedConfigKeys_ReportsRemovedSandboxRequired(t *testing.T) {
+	got, err := UnsupportedConfigKeys([]byte("[security]\nsandbox_required = true\napi_authority = \"Peer\"\n"))
+	if err != nil {
+		t.Fatalf("UnsupportedConfigKeys: %v", err)
+	}
+	if !slices.Contains(got, "security.sandbox_required") {
+		t.Errorf("security.sandbox_required is not reported as unsupported; got %v", got)
+	}
+	if slices.Contains(got, "security.api_authority") {
+		t.Errorf("reported the SUPPORTED key security.api_authority; got %v", got)
+	}
+}

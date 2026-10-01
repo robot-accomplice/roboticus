@@ -1,0 +1,60 @@
+//go:build darwin
+
+package security
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// sandboxExecPath is the Seatbelt front end. It is deprecated in Apple's documentation but still
+// ships and still enforces; it is the only unprivileged way to confine a child on macOS.
+const sandboxExecPath = "/usr/bin/sandbox-exec"
+
+// ConfineCommand wraps the command in sandbox-exec with a profile that denies every file write
+// except beneath the resolved writable roots and the few device nodes a shell needs.
+func ConfineCommand(name string, args, env, writableRoots []string) (string, []string, []string, error) {
+	roots, err := resolveWritableRoots(writableRoots)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if _, err := os.Stat(sandboxExecPath); err != nil {
+		return "", nil, nil, fmt.Errorf("confine: %s unavailable: %w", sandboxExecPath, err)
+	}
+	// Resolve the target now, so sandbox-exec runs an explicit binary.
+	target, err := exec.LookPath(name)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("confine: resolve %s: %w", name, err)
+	}
+	// "--" ends sandbox-exec's own options, so an argument such as "-n" reaches the target.
+	argv := append([]string{"-p", seatbeltProfile(roots), "--", target}, args...)
+	return sandboxExecPath, argv, env, nil
+}
+
+// seatbeltProfile allows everything except file writes, then re-allows writes beneath each root.
+// In SBPL the later rule wins, so the allow list narrows the deny. Reads, exec and network are
+// untouched: this confinement is about what a command can destroy, not what it can see.
+func seatbeltProfile(roots []string) string {
+	var b strings.Builder
+	b.WriteString("(version 1)\n(allow default)\n(deny file-write* (subpath \"/\"))\n(allow file-write*\n")
+	for _, r := range roots {
+		fmt.Fprintf(&b, "  (subpath %s)\n", sbplString(r))
+	}
+	b.WriteString("  (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\")\n")
+	b.WriteString("  (subpath \"/dev/fd\") (regex #\"^/dev/ttys[0-9]+$\"))\n")
+	// Seatbelt checks an unlink against the path removed, not its parent, so `rm -rf ../ws` run
+	// inside ws would delete the root itself. Its contents stay deletable; the root does not.
+	// (Landlock checks the parent, so on Linux this holds without a rule.)
+	for _, r := range roots {
+		fmt.Fprintf(&b, "(deny file-write-unlink (literal %s))\n", sbplString(r))
+	}
+	return b.String()
+}
+
+// sbplString quotes a path as an SBPL string literal. Without escaping, a quote in a directory
+// name would end the literal and the rest of the name would be read as policy.
+func sbplString(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}

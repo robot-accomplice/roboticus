@@ -82,6 +82,17 @@ type Outcome struct {
 	streamDiagnostics *TurnDiagnosticsRecorder `json:"-"`
 }
 
+// StreamContext returns ctx carrying this turn's diagnostics recorder as the inference observer, so
+// the stream route's model call is recorded in the turn (attempts, final model, exact request body).
+// The route calls the model with its own HTTP context; without this, a streamed turn was stored with
+// inference_attempts=0 and no final_model (2026-09-30, v1.7.0 RCA). Nil-safe.
+func (o *Outcome) StreamContext(ctx context.Context) context.Context {
+	if o == nil || o.streamDiagnostics == nil {
+		return ctx
+	}
+	return llm.WithInferenceObserver(ctx, o.streamDiagnostics)
+}
+
 // Input is the raw request to the pipeline.
 type Input struct {
 	Content       string
@@ -160,6 +171,8 @@ type ConfiguredAccessSummarizer interface {
 // generation, observer dispatch, and assistant message storage.
 type StreamFinalizer interface {
 	FinalizeStream(ctx context.Context, outcome *Outcome, assembledContent string) error
+	// FailStream records a stream that failed before content and stores the turn's diagnostics.
+	FailStream(ctx context.Context, outcome *Outcome, streamErr error)
 }
 
 // Ensure *Pipeline satisfies Runner at compile time.
