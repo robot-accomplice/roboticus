@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -71,12 +72,18 @@ func ExecuteCronJobNow(
 	var outcome *pipeline.Outcome
 	worker := schedule.NewCronWorker(store, instanceID, 0,
 		schedule.CronExecutorFunc(func(ctx context.Context, job *schedule.CronJob) error {
+			creator := job.CreatorAuthority
 			input := pipeline.Input{
 				Content:   job.PayloadJSON,
 				AgentID:   job.AgentID,
 				AgentName: agentName,
 				Platform:  "cron",
+				// Cap the run at the authority of whoever created or last changed the job.
+				CronCreatorAuthority: &creator,
 			}
+			log.Info().Str("job", job.Name).Str("job_id", job.ID).
+				Str("creator_authority", core.AuthorityName(creator)).Str("instance", instanceID).
+				Msg("cron job executing on demand")
 			if input.AgentID == "" {
 				input.AgentID = "default"
 			}

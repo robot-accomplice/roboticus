@@ -364,6 +364,15 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 	return core.CapUnauthenticatedSenderChannel(resolveSecurityClaimUncapped(mode, claim, sec))
 }
 
+// SurfaceAuthority is the authority a turn on a surface resolves to when it carries no
+// per-sender claim: what the HTTP API (AuthorityAPIKey) or a local control surface
+// (AuthorityControlSurface) is worth. A writer that acts for a surface outside a turn, such as
+// a cron job created over REST or the dashboard, records this, so the stored authority is the
+// one that surface's own turns get and cannot drift from it.
+func SurfaceAuthority(mode AuthorityMode, sec core.ClaimSecurityConfig) core.AuthorityLevel {
+	return ResolveSecurityClaim(mode, nil, sec).Authority
+}
+
 // resolveSecurityClaimUncapped is the resolution itself. Call ResolveSecurityClaim, not
 // this: its result has not been capped.
 func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {

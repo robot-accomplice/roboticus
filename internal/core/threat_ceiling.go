@@ -41,6 +41,20 @@ func ParseAuthorityLevel(name string) (AuthorityLevel, bool) {
 	return level, ok
 }
 
+// AuthorityName is the inverse of ParseAuthorityLevel: the canonical config NAME for a level
+// (External, Peer, SelfGenerated, Operator). It is derived from SettableAuthorityNames, so a
+// stored name always parses back to the same level and never to a legacy alias. An unknown
+// level returns the External name, the lowest authority, so a bad value can only lose power.
+func AuthorityName(level AuthorityLevel) string {
+	names := SettableAuthorityNames() // authority order: names[0] is the lowest (External)
+	for _, name := range names {
+		if parsed, _ := ParseAuthorityLevel(name); parsed == level {
+			return name
+		}
+	}
+	return names[0]
+}
+
 // ValidAuthorityNames returns the authoritative, ordered list of authority names
 // that may be SET on the authority config fields (security.allowlist_authority,
 // trusted_authority, api_authority). It is derived from the SAME

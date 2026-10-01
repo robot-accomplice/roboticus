@@ -280,6 +280,8 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		DeliveryMode:      deliveryMode,
 		DeliveryChannel:   deliveryChannel,
 		DeliveryRecipient: deliveryRecipient,
+		// The job's runs are capped at the authority of the turn that wrote it.
+		CreatorAuthority: tctx.Authority,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create cron job: %w", err)

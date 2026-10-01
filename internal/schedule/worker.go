@@ -123,7 +123,7 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
-		        COALESCE(run_occurrence_id, '')
+		        COALESCE(run_occurrence_id, ''), creator_authority
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -133,16 +133,17 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 	var jobs []*CronJob
 	for rows.Next() {
 		var job CronJob
-		var lastRun, nextRun *string
+		var lastRun, nextRun, creatorAuthority *string
 		var intervalMs *int64
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
-			&job.RunOccurrenceID); err != nil {
+			&job.RunOccurrenceID, &creatorAuthority); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
+		job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 		if intervalMs != nil {
 			job.IntervalMs = *intervalMs
 		}
@@ -230,21 +231,23 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
+		        creator_authority
 		 FROM cron_jobs
 		 WHERE id = ? AND enabled = 1`,
 		jobID,
 	)
 
 	var job CronJob
-	var lastRun, nextRun *string
+	var lastRun, nextRun, creatorAuthority *string
 	var intervalMs *int64
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
+		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority); err != nil {
 		return nil, err
 	}
+	job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 	if intervalMs != nil {
 		job.IntervalMs = *intervalMs
 	}

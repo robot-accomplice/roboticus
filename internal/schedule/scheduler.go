@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"kopos/internal/core"
 )
 
 // ScheduleKind describes how a job is triggered.
@@ -39,6 +41,11 @@ type CronJob struct {
 	DeliveryMode      string `json:"delivery_mode,omitempty"`    // "none", "push", "queue"
 	DeliveryChannel   string `json:"delivery_channel,omitempty"` // e.g. "discord", "telegram", "email"
 	DeliveryRecipient string `json:"delivery_recipient,omitempty"`
+	// CreatorAuthority is the stored authority of whoever created or last changed the job
+	// (db.CronCreatorAuthorityFromColumn). Executors pass it to the pipeline, which caps the run
+	// at min(SelfGenerated, CreatorAuthority). The zero value is External: a CronJob built
+	// without loading it runs with the least authority, not the most.
+	CreatorAuthority core.AuthorityLevel `json:"creator_authority"`
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).

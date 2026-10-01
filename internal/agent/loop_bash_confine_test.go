@@ -3,6 +3,8 @@ package agent
 import (
 	"slices"
 	"testing"
+
+	"kopos/internal/core"
 )
 
 // The loop is the only hop between operator config and the bash tool. If it drops the fields,
@@ -19,5 +21,15 @@ func TestBuildToolContext_CarriesBashConfinement(t *testing.T) {
 	}
 	if (&Loop{}).buildToolContext(NewSession("s", "agent", "Agent")).BashUnconfined {
 		t.Error("a loop built without the field must confine bash")
+	}
+}
+
+// The loop is also the only hop between the turn's resolved authority and a tool that persists
+// work for later (the cron tool). Dropped, every agent-created cron job would record External.
+func TestBuildToolContext_CarriesTurnAuthority(t *testing.T) {
+	session := NewSession("s", "agent", "Agent")
+	session.Authority = core.AuthorityPeer
+	if got := (&Loop{}).buildToolContext(session).Authority; got != core.AuthorityPeer {
+		t.Fatalf("tool context authority = %v; want the session's Peer", got)
 	}
 }

@@ -103,6 +103,12 @@ type Context struct {
 	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
 	ConsentConfirmed bool
 
+	// Authority is the turn's resolved authority (the session's security claim, after any
+	// injection-caution downgrade). A tool that persists work to run LATER, such as the cron
+	// tool, records it so the deferred run cannot exceed the authority of the turn that wrote
+	// it. The zero value is core.AuthorityExternal, so a caller that never sets it fails safe.
+	Authority core.AuthorityLevel
+
 	// ContextWindowTokens is the resolved model's input context window, so a tool can bound its
 	// OWN contribution in the currency the context actually spends. A byte cap protects bandwidth
 	// and says nothing about tokens: http_fetch's 256KB limiter is 65,536 tokens, measured at 5.6x

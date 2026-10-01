@@ -125,6 +125,12 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// CronCreatorAuthority, when set, caps the turn's authority at the stored authority of
+	// whoever created or last changed the cron job being run (schedule.CronJob.CreatorAuthority).
+	// PresetCron alone resolves to SelfGenerated, which clears the RiskDangerous gate, so
+	// without this cap a Peer could write a job whose payload later ran with bash available.
+	// Every cron run path sets it; nil leaves other PresetCron users (agency) uncapped.
+	CronCreatorAuthority *core.AuthorityLevel
 	// ResumeApprovalID, when set, marks this as a yield-resume turn: after the session is
 	// loaded, the pipeline reconstructs the previously-suspended gated tool call from this
 	// approval row and seeds it onto the session so the loop dispatches it directly (the

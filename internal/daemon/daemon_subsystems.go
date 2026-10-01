@@ -356,8 +356,13 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 // and delivers the outcome to the job's configured channel. It is the
 // schedule.CronExecutorFunc body for the cron worker started in run.
 func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) error {
-	log.Info().Str("job", job.Name).Str("agent", job.AgentID).Msg("cron job executing")
+	creator := job.CreatorAuthority
+	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent", job.AgentID).
+		Str("creator_authority", core.AuthorityName(creator)).Msg("cron job executing")
 	input := pipeline.Input{
+		// Cap the run at the authority of whoever created or last changed the job, so a job a
+		// Peer wrote cannot run with the SelfGenerated authority PresetCron otherwise grants.
+		CronCreatorAuthority: &creator,
 		// Bind any unbound location placeholder ("current location") the task
 		// was authored with to the agent's configured home location, so a
 		// location-relative scheduled task (e.g. daily weather) targets the real

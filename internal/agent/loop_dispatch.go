@@ -356,6 +356,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		BrowserActuation:         l.config.BrowserActuation,
 		BashUnconfined:           l.config.BashUnconfined,
 		BashExtraWritableRoots:   l.config.BashExtraWritableRoots,
+		Authority:                session.Authority,
 	}
 }
 

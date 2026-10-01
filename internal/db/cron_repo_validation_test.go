@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"testing"
+
+	"kopos/internal/core"
 )
 
 func TestCreateJob_RejectsInertNoopPayload(t *testing.T) {
@@ -11,14 +13,14 @@ func TestCreateJob_RejectsInertNoopPayload(t *testing.T) {
 	ctx := context.Background()
 
 	err := r.CreateJob(ctx, "id1", "news", "", "cron", "0 6 * * *", nil, "duncan",
-		`{"action":"noop","task":"Monitor cybersecurity news and write a report"}`, "none", "", "")
+		`{"action":"noop","task":"Monitor cybersecurity news and write a report"}`, "none", "", "", core.AuthorityOperator)
 	if err == nil {
 		t.Fatal("expected an inert action:noop payload to be rejected")
 	}
 
 	// A job with a real task action is accepted.
 	if err := r.CreateJob(ctx, "id2", "briefing", "", "cron", "0 8 * * *", nil, "duncan",
-		`{"task":"Generate the daily security briefing"}`, "push", "telegram", "123"); err != nil {
+		`{"task":"Generate the daily security briefing"}`, "push", "telegram", "123", core.AuthorityOperator); err != nil {
 		t.Fatalf("valid job rejected: %v", err)
 	}
 }

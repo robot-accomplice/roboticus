@@ -7,6 +7,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/db"
+	"kopos/internal/pipeline"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -312,7 +313,9 @@ func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any,
 	if cfg, err := cmdutil.LoadConfig(); err == nil {
 		configuredAgentID = cfg.Agent.ID
 	}
-	return cronstate.CreateJob(ctx, store, name, expr, configuredAgentID)
+	// The CLI is a local operator control surface, so it records that surface's authority.
+	creator := pipeline.SurfaceAuthority(pipeline.AuthorityControlSurface, core.DefaultClaimSecurityConfig())
+	return cronstate.CreateJob(ctx, store, name, expr, configuredAgentID, creator)
 }
 
 func deleteLocalCronJob(ctx context.Context, id string) error {

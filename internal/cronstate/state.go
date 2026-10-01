@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -37,6 +38,11 @@ type JobCreate struct {
 	// unregistered or sentinel "default" agent_id is normalized to it; when empty
 	// (callers without config access, e.g. some tests) the agent_id is left as-is.
 	ConfiguredAgentID string
+	// CreatorAuthority is the authority of whoever is creating the job. Every run of the job is
+	// capped at min(SelfGenerated, CreatorAuthority), so a job can never do more than its author
+	// could. The zero value is core.AuthorityExternal, the lowest level: a caller that forgets to
+	// set it creates a job that can do almost nothing, rather than one that runs at SelfGenerated.
+	CreatorAuthority core.AuthorityLevel
 }
 
 type JobUpdate struct {
@@ -49,6 +55,10 @@ type JobUpdate struct {
 	DeliveryMode      *string
 	DeliveryChannel   *string
 	DeliveryRecipient *string
+	// UpdaterAuthority is the authority of whoever is changing the job. Any change lowers the
+	// stored creator authority to min(stored, UpdaterAuthority), so rewriting an operator job's
+	// payload cannot borrow the operator's authority. The zero value (External) fails safe.
+	UpdaterAuthority core.AuthorityLevel
 }
 
 func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {

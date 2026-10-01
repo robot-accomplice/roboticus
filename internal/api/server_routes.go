@@ -103,10 +103,10 @@ func registerRoutingRoutes(r chi.Router, state *AppState) {
 // registerCronRoutes registers cron job and run routes.
 func registerCronRoutes(r chi.Router, state *AppState, agentName string) {
 	r.Get("/api/cron/jobs", routes.ListCronJobs(state.Store))
-	r.Post("/api/cron/jobs", routes.CreateCronJob(state.Store, configuredAgentID(state)))
+	r.Post("/api/cron/jobs", routes.CreateCronJob(state.Store, configuredAgentID(state), apiAuthority(state)))
 	r.Get("/api/cron/runs", routes.ListCronRuns(state.Store))
 	r.Get("/api/cron/jobs/{id}", routes.GetCronJob(state.Store))
-	r.Put("/api/cron/jobs/{id}", routes.UpdateCronJob(state.Store))
+	r.Put("/api/cron/jobs/{id}", routes.UpdateCronJob(state.Store, apiAuthority(state)))
 	r.Delete("/api/cron/jobs/{id}", routes.DeleteCronJob(state.Store))
 	r.Post("/api/cron/jobs/{id}/run", routes.RunCronJobNow(state.Pipeline, state.Store, agentName))
 }

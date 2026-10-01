@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"testing"
+
+	"kopos/internal/core"
 )
 
 func TestCronRepository_TryAcquireLease(t *testing.T) {
@@ -11,7 +13,7 @@ func TestCronRepository_TryAcquireLease(t *testing.T) {
 	ctx := context.Background()
 
 	// Seed a cron job.
-	err := repo.CreateJob(ctx, "job-1", "test-job", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "")
+	err := repo.CreateJob(ctx, "job-1", "test-job", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "", core.AuthorityOperator)
 	if err != nil {
 		t.Fatalf("CreateJob: %v", err)
 	}
@@ -49,7 +51,7 @@ func TestCronRepository_ReleaseLease(t *testing.T) {
 	repo := NewCronRepository(store)
 	ctx := context.Background()
 
-	err := repo.CreateJob(ctx, "job-2", "test-job-2", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "")
+	err := repo.CreateJob(ctx, "job-2", "test-job-2", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "", core.AuthorityOperator)
 	if err != nil {
 		t.Fatalf("CreateJob: %v", err)
 	}
@@ -93,7 +95,7 @@ func TestCronRepository_TryAcquireLease_ExpiredLease(t *testing.T) {
 	repo := NewCronRepository(store)
 	ctx := context.Background()
 
-	err := repo.CreateJob(ctx, "job-3", "test-job-3", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "")
+	err := repo.CreateJob(ctx, "job-3", "test-job-3", "desc", "cron", "*/5 * * * *", nil, "agent-1", `{}`, "none", "", "", core.AuthorityOperator)
 	if err != nil {
 		t.Fatalf("CreateJob: %v", err)
 	}
@@ -129,7 +131,7 @@ func TestCronRepository_FindEquivalentJob(t *testing.T) {
 	repo := NewCronRepository(store)
 	ctx := context.Background()
 
-	if err := repo.CreateJob(ctx, "job-x", "nightly", "desc", "cron", "0 0 * * *", nil, "agent-1", `{}`, "none", "", ""); err != nil {
+	if err := repo.CreateJob(ctx, "job-x", "nightly", "desc", "cron", "0 0 * * *", nil, "agent-1", `{}`, "none", "", "", core.AuthorityOperator); err != nil {
 		t.Fatalf("CreateJob: %v", err)
 	}
 
