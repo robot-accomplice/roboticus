@@ -16,7 +16,10 @@ type OutputContractGuard struct{}
 
 var bulletCountRe = regexp.MustCompile(`(?i)(?:give me|list|provide|write)\s+(\d+)\s+(?:bullet|point|item|step|thing|reason|example)`)
 var countOnlyContractRe = regexp.MustCompile(`(?i)\b(?:return|respond|reply|answer|give me)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+)?(?:number|count|digits?)\b|\b(?:only|just)\s+(?:the\s+)?(?:number|count|digits?)\b`)
-var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+sentence\b|\bin\s+one\s+sentence\b`)
+
+// oneSentenceContractRe allows one length word between "one/single" and "sentence". Without it,
+// "one short sentence" set no contract at all (v1.7.0 RCA: a two-sentence answer passed that prompt).
+var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+(?:(?:short|brief|concise|quick|clear|simple)\s+)?sentence\b|\bin\s+one\s+sentence\b`)
 var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
 var includePhraseContractRe = regexp.MustCompile(`(?i)\b(?:include|includes|containing|contains)\s+the\s+phrase\s+(.+?)(?:[.!?]\s*)?$`)
 var bareDigitsRe = regexp.MustCompile(`^\d+$`)
@@ -45,30 +48,28 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			Reason: "blocked-interruption follow-up omitted the blocked execution impact",
 		}
 	}
-	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
-		if strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) && !strings.Contains(trimmed, "\n") {
-			return GuardResult{Passed: true}
-		}
+	// Each contract below either reports a violation or FALLS THROUGH to the next one. None returns a
+	// pass early: a prompt can set several contracts ("one short sentence that includes the phrase X"),
+	// and an early pass on the first left the rest unchecked -- on 2026-09-23 a two-sentence answer
+	// passed that exact prompt (v1.7.0 RCA). The first violation in this order is reported, with its
+	// established text, because post_success_retry_policy_decision.go matches one of them exactly.
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" &&
+		(!strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) || strings.Contains(trimmed, "\n")) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "response violated reply-only literal output contract",
 		}
 	}
-	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" {
-		if containsWholePhrase(trimmed, phrase) {
-			return GuardResult{Passed: true}
-		}
+	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" && !containsWholePhrase(trimmed, phrase) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "response omitted required phrase: " + phrase,
 		}
 	}
-	if countOnlyContractRequested(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) {
-		if bareDigitsRe.MatchString(trimmed) {
-			return GuardResult{Passed: true}
-		}
+	if countOnlyContractRequested(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) &&
+		!bareDigitsRe.MatchString(trimmed) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
