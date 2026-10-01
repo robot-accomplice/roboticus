@@ -374,7 +374,9 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 			}
 		}
 		if !found {
-			session.AddSystemMessage("[Memory Context]\n" + memoryBlock)
+			// In front of the turn's user message, not after it: the user's instruction must be the
+			// last thing the model reads (AddSystemMessageBeforeLatestUser).
+			session.AddSystemMessageBeforeLatestUser("[Memory Context]\n" + memoryBlock)
 		}
 	}
 
