@@ -46,6 +46,24 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unconfined, set `sandbox.confine_bash = false`. This key is independent of
   `sandbox.enabled`.
 
+- **A cron job can no longer run with more authority than the caller who created it.** Before
+  this release, every cron run had self-generated authority, which allows `bash`,
+  `config_set` and `browser_evaluate`. A Peer caller could create or rewrite a cron job and
+  get those tools when the job ran. Peer callers include the HTTP API at its default
+  `security.api_authority`, every allowlisted channel member, and any email sender. The cron
+  routes, the agent's `cron` tool and the scheduler shortcut all accepted a Peer.
+
+  Each job now stores the authority of whoever created it (migration 100). A run is capped at
+  the lower of self-generated and that stored authority. Any change to a job lowers the stored
+  authority to the authority of the caller who made the change. An operator who rewrites a Peer
+  job does not raise it.
+
+  **What you can see after the upgrade:** jobs that existed before the upgrade keep
+  self-generated authority. A new job created over the HTTP API, or by a Peer in a channel, can
+  no longer use `bash` or other dangerous tools when it runs. Create such a job from the
+  dashboard, which acts as the operator. The cron logs now show
+  `creator_authority` when a job is created or changed, and `run_authority` when it runs.
+
 ### Upgrading from Roboticus
 
 - **A keystore written before the rename is migrated automatically on first open.** The

@@ -1094,7 +1094,7 @@
           "from": "scheduler",
           "to": "unified-pipeline",
           "action": "run scheduled agent work",
-          "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic.",
+          "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic. The executor passes the job's stored creator_authority, and the pipeline's authority stage caps the cron claim at min(SelfGenerated, creator).",
           "data": [
             "operator-input",
             "scheduler-state",
@@ -1163,7 +1163,8 @@
       "guarantees": [
         "Scheduler does not own agent business logic.",
         "Missed jobs and manual run behavior are observable.",
-        "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage."
+        "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage.",
+        "A cron run never exceeds the authority of whoever created or last changed the job: every creation site records its caller's authority in cron_jobs.creator_authority, every update lowers it to min(stored, updater), and both run paths (durable worker and run-now) cap the claim with it. A legacy NULL value resolves to SelfGenerated; an unset value at creation stores External."
       ],
       "failureBehavior": [
         "Missed notifications, lease failures, and due-job execution errors must surface to logs/UI/scorecards."
@@ -1172,7 +1173,8 @@
         "cron state topics",
         "scheduler logs",
         "dead-letter queue",
-        "execution history"
+        "execution history",
+        "creator_authority on cron create/update/execute log lines; run_authority and the cron_creator_authority trace annotation on the authority_resolution span"
       ],
       "verification": [
         "Scheduler tests",

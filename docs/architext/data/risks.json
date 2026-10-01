@@ -241,18 +241,21 @@
         "Central config/policy service.",
         "Explicit confirmation phrase.",
         "Audit records.",
-        "No ordinary API mutation path for authority-bearing changes."
+        "No ordinary API mutation path for authority-bearing changes.",
+        "Deferred work cannot launder authority upward: a cron job records its creator's authority (HTTP API = security.api_authority, agent cron tool and scheduler shortcut = the turn's claim, dashboard control channel and CLI = control-surface authority), any update lowers it to the updater's, and every run is capped at min(SelfGenerated, creator). Before this, a Peer could create or rewrite a job whose payload then ran at SelfGenerated with RiskDangerous tools."
       ],
       "relatedNodes": [
         "agency-service",
         "config-keystore",
         "websocket-control-plane",
-        "wallet-service"
+        "wallet-service",
+        "scheduler"
       ],
       "relatedFlows": [
         "agency-execution",
         "dashboard-control",
-        "first-party-local-control"
+        "first-party-local-control",
+        "scheduler-execution"
       ]
     },
     {
@@ -625,10 +628,11 @@
       "category": "security",
       "severity": "critical",
       "status": "mitigating",
-      "summary": "The model writes the text of every bash command, and cron turns run with self-generated authority, which permits RiskDangerous tools. Before 2026-09-30 only the cwd argument was checked. Soaks recorded a cron cleanup command deleting the agent instance home and rm -rf /tmp/* /var/tmp/* running on the host. Residual: supervised children stay unconfined on macOS and fail-open with /tmp writable on Linux; bash reads, exec and network are not confined; the operator can opt out.",
+      "summary": "The model writes the text of every bash command, and cron turns run with self-generated authority, which permits RiskDangerous tools; since 2026-10-01 a cron run is capped at the authority of the job's creator, so only jobs written at SelfGenerated or above (an operator surface, or a pre-upgrade row) still reach bash. Before 2026-09-30 only the cwd argument was checked. Soaks recorded a cron cleanup command deleting the agent instance home and rm -rf /tmp/* /var/tmp/* running on the host. Residual: supervised children stay unconfined on macOS and fail-open with /tmp writable on Linux; bash reads, exec and network are not confined; the operator can opt out.",
       "mitigations": [
         "security.ConfineCommand confines every bash command by default (sandbox.confine_bash), fail-closed: writable roots are the workspace, the file-tool allowed paths and sandbox.allowed_paths, with a private TMPDIR and no shared /tmp.",
         "set_config refuses the sandbox section, so the agent cannot opt itself out.",
+        "Cron runs are capped at min(SelfGenerated, cron_jobs.creator_authority) (migration 100), so a Peer-written or Peer-rewritten job cannot reach bash when it runs.",
         "Regression tests replay the 2026-09-30 incident (rm -rf ../* from the workspace) against the real macOS sandbox, and pin the default, the fail-closed path and the plumbing.",
         "The release soak keeps its server log outside the instance home and stops on a canary when the home disappears, so a recurrence is recorded."
       ],
