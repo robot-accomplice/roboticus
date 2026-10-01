@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // --- OutputContractGuard ---
@@ -55,7 +56,7 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 		}
 	}
 	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" {
-		if strings.Contains(strings.ToLower(trimmed), phrase) {
+		if containsWholePhrase(trimmed, phrase) {
 			return GuardResult{Passed: true}
 		}
 		return GuardResult{
@@ -171,6 +172,29 @@ func isFutureScopedOutputContract(prompt string) bool {
 		"for future",
 		"next time",
 	})
+}
+
+// containsWholePhrase reports whether text contains phrase as whole words, case-insensitively. A
+// boundary is required only at an end of the phrase that is a letter or digit, so "ok" does not match
+// inside "okay" while a phrase ending in a symbol ("C++") still matches. Unicode letter classes are
+// used because Go's \b is ASCII-only.
+//
+// A substring match let "Web stream lifecycle okay." satisfy "web stream lifecycle ok"; that was the
+// only 3B pass of web_chat_stream_liveness on 2026-09-23 and it hid a framework defect (v1.7.0 RCA).
+func containsWholePhrase(text, phrase string) bool {
+	runes := []rune(phrase)
+	if len(runes) == 0 {
+		return false
+	}
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+	pattern := regexp.QuoteMeta(phrase)
+	if isWord(runes[0]) {
+		pattern = `(?:^|[^\p{L}\p{N}_])` + pattern
+	}
+	if isWord(runes[len(runes)-1]) {
+		pattern += `(?:$|[^\p{L}\p{N}_])`
+	}
+	return regexp.MustCompile(`(?i)` + pattern).MatchString(text) // QuoteMeta always yields a valid pattern
 }
 
 func includedPhraseContract(prompt string) string {

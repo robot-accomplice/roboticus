@@ -217,3 +217,33 @@ func TestTokenOverlapRatio(t *testing.T) {
 		t.Errorf("different text ratio = %f, want ~0.0", ratio)
 	}
 }
+
+// The phrase must appear as whole words. A substring match let "Web stream lifecycle okay." satisfy
+// "web stream lifecycle ok": on 2026-09-23 that was the only 3B "pass" of web_chat_stream_liveness,
+// and it hid a framework defect for a week (v1.7.0 RCA, sections 2 and 8). The same answer recurred
+// in the 2026-10-01 real-path proof.
+func TestOutputContractGuard_IncludedPhraseMatchesWholeWords(t *testing.T) {
+	g := &OutputContractGuard{}
+	cases := []struct {
+		prompt, answer string
+		pass           bool
+	}{
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "Web stream lifecycle okay.", false},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok.", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "Web stream lifecycle OK!", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok, ready to help", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "web stream lifecycle ok", true},
+		{"Reply in one short sentence that includes the phrase web stream lifecycle ok.", "subweb stream lifecycle ok.", false},
+		{"Reply in one sentence that includes the phrase release v1.7.0.", "The release v1.7.0 is out.", true},
+		{"Reply in one sentence that includes the phrase release v1.7.0.", "The release v1.7.01 is out.", false},
+		{"Reply in one sentence that includes the phrase I like C++.", "Honestly, I like C++ a lot.", true},
+		{"Reply in one sentence that includes the phrase café ok.", "Le café okay.", false},
+		{"Reply in one sentence that includes the phrase café ok.", "Le café ok.", true},
+	}
+	for _, c := range cases {
+		got := g.CheckWithContext(c.answer, &GuardContext{UserPrompt: c.prompt}).Passed
+		if got != c.pass {
+			t.Errorf("prompt %q, answer %q: passed=%v, want %v", c.prompt, c.answer, got, c.pass)
+		}
+	}
+}
