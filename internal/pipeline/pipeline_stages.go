@@ -141,6 +141,37 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 // to the turn_failed diagnostic event, which is the record an RCA reads.
 const rejectedStreamPreviewBytes = 300
 
+// streamRequestEvidence records the exact request a rejected stream answer was generated from:
+// every message's role and text, the tool names offered, and the sampling the caller set. The
+// answer alone cannot say why the model wrote it; the prompt can. Tool schemas are left out (names
+// identify them, and the catalog is large); message text is kept whole, because that is the part an
+// RCA has to read.
+func streamRequestEvidence(req *llm.Request) map[string]any {
+	if req == nil {
+		return nil
+	}
+	msgs := make([]map[string]string, 0, len(req.Messages))
+	chars := 0
+	for _, m := range req.Messages {
+		msgs = append(msgs, map[string]string{"role": m.Role, "content": m.Content})
+		chars += len(m.Content)
+	}
+	names := make([]string, 0, len(req.Tools))
+	for _, t := range req.Tools {
+		names = append(names, t.Function.Name)
+	}
+	ev := map[string]any{
+		"model":         req.Model,
+		"messages":      msgs,
+		"message_chars": chars,
+		"tool_names":    names,
+	}
+	if req.Temperature != nil {
+		ev["temperature"] = *req.Temperature
+	}
+	return ev
+}
+
 // finalizeStreamApplyGuards runs the central guard chain over the streamed
 // content. done=true means the caller must return err (a terminal failure or
 // empty-guarded rejection). done=false returns the guarded content to store.
@@ -186,6 +217,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 					"violations":    guardResult.Violations,
 					// The only copy: a rejected stream is never sent to the client nor stored as a message.
 					"rejected_content": assembledContent,
+					"request":          streamRequestEvidence(outcome.StreamRequest),
 				},
 			)
 			preSummary := dr.SummarySnapshot()

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"kopos/internal/llm"
 	"kopos/testutil"
 )
 
@@ -200,6 +201,14 @@ func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
 		streamSession:     sess,
 		streamConfig:      cfgPtr(PresetStreaming()),
 		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-contract", "streaming"),
+		StreamRequest: &llm.Request{
+			Model: "bundled-llama.cpp/test-3b",
+			Messages: []llm.Message{
+				{Role: "system", Content: "SYSTEM PROMPT UNDER TEST"},
+				{Role: "user", Content: "Reply in one short sentence that includes the phrase web stream lifecycle ok."},
+			},
+			Tools: []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}}},
+		},
 	}
 
 	if err := pipe.FinalizeStream(ctx, outcome, "The web stream lifecycle is healthy."); err == nil {
@@ -259,6 +268,28 @@ func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
 	}
 	if got := parsed["rejected_content"]; got != "The web stream lifecycle is healthy." {
 		t.Fatalf("rejected_content = %#v, want the exact rejected answer", got)
+	}
+
+	// The request that produced it must be recorded too. The answer alone cannot say WHY the model
+	// wrote it: on 2026-10-01 the bare 3B repeated the phrase 6 of 8 times with the repeat penalty off,
+	// and the framework path still failed 0 of 6, because the model was sent a 5,199-token prompt the
+	// context snapshot accounted for only ~1,750 tokens of, and nothing recorded the rest.
+	req, ok := parsed["request"].(map[string]any)
+	if !ok {
+		t.Fatalf("request = %#v, want the stream request that produced the rejected answer", parsed["request"])
+	}
+	if req["model"] != "bundled-llama.cpp/test-3b" {
+		t.Errorf("request.model = %#v", req["model"])
+	}
+	msgs, _ := req["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("request.messages = %#v, want both messages", req["messages"])
+	}
+	if sys, _ := msgs[0].(map[string]any); sys["role"] != "system" || sys["content"] != "SYSTEM PROMPT UNDER TEST" {
+		t.Errorf("request.messages[0] = %#v, want the exact system message", msgs[0])
+	}
+	if names, _ := req["tool_names"].([]any); len(names) != 1 || names[0] != "bash" {
+		t.Errorf("request.tool_names = %#v, want [bash]", req["tool_names"])
 	}
 }
 
