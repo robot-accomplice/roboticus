@@ -68,7 +68,13 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// system message so a strict template accepts the request; it is semantically safe (all system
 	// content is preserved, in order) and also stabilizes the cache_prompt prefix. Cloud providers keep
 	// their own templating and are untouched.
-	if c.provider != nil && c.provider.IsLocal {
+	//
+	// Only where the running template is NOT proven to accept a trailing system message. On a template
+	// that accepts it (Qwen), consolidation moves the trailing overlay -- the turn's restated
+	// instruction and its output contract -- in front of the user turn, and that was measured to cost
+	// the bundled 3B its literal output contracts (7/10 original order, 0/10 consolidated; v1.7.0 RCA
+	// section 8). "Semantically safe" held for the content, not for the model's behaviour.
+	if c.provider != nil && c.provider.IsLocal && !trailingSystemProven(c.provider.URL) {
 		msgs = consolidateSystemMessages(msgs)
 	}
 	payload := map[string]any{

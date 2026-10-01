@@ -330,6 +330,23 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 					}
 					return
 				}
+				// Ask the running template whether it accepts a system message after the user turn.
+				// Only a proven yes turns off system-message consolidation for this sidecar; a no or
+				// an unknown keeps the strict-template-safe shape (see llm.ProbeSidecarAcceptsTrailingSystem).
+				// Probed on every healthy start, so a restart onto another GGUF is re-measured.
+				baseURL := llm.SidecarBaseURL(port)
+				shapeCtx, shapeCancel := context.WithTimeout(ctx, embedderSidecarHealthTimeout)
+				accepts, shapeErr := llm.ProbeSidecarAcceptsTrailingSystem(shapeCtx, port)
+				shapeCancel()
+				if shapeErr != nil {
+					llm.ForgetTrailingSystemSupport(baseURL)
+					log.Warn().Str("model", spec.File).Err(shapeErr).
+						Msg("bundled chat host: could not probe whether the template accepts a trailing system message; keeping system-message consolidation")
+				} else {
+					llm.RecordTrailingSystemSupport(baseURL, accepts)
+					log.Info().Str("model", spec.File).Bool("template_accepts_trailing_system", accepts).Bool("system_consolidation", !accepts).
+						Msg("bundled chat host: probed chat-template message shape")
+				}
 				// A one-shot completion proves it actually GENERATES before we trust the
 				// route. The route is already a routing candidate, so this is a diagnostic
 				// gate, not a binding swap.

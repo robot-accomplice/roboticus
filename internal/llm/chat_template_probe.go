@@ -65,3 +65,48 @@ func ValidateSidecarChatTemplate(ctx context.Context, port int) error {
 	}
 	return nil
 }
+
+// sidecarApplyTemplatePath renders messages through the loaded model's chat template without
+// generating. A template that cannot render the given role sequence answers HTTP 400.
+const sidecarApplyTemplatePath = "/apply-template"
+
+// ProbeSidecarAcceptsTrailingSystem asks the running sidecar whether its chat template accepts the
+// shape the context builder emits: a system message AFTER the user turn (system, user, system).
+//
+// It decides whether consolidateSystemMessages must run for this provider. Consolidation exists
+// for strict templates (Mistral/Ministral raise "Only user and assistant roles are supported",
+// e6ce8b89), but on a template that accepts the order it moves the trailing overlay in front of the
+// user turn, and on 2026-10-01 that cost the bundled 3B its literal output contracts (7/10 in the
+// original order, 0/10 consolidated; v1.7.0 RCA section 8).
+//
+// A rendered prompt is a definite yes and an HTTP 400 is a definite no. Anything else (no such
+// endpoint on an older llama-server, a transport failure, another status) proves nothing about the
+// template, so it is an error, and the caller keeps consolidating.
+func ProbeSidecarAcceptsTrailingSystem(ctx context.Context, port int) (bool, error) {
+	payload := []byte(`{"messages":[{"role":"system","content":"s"},{"role":"user","content":"u"},{"role":"system","content":"s"}]}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, SidecarBaseURL(port)+sidecarApplyTemplatePath, strings.NewReader(string(payload)))
+	if err != nil {
+		return false, fmt.Errorf("build apply-template probe request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("apply-template probe request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var out struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil || strings.TrimSpace(out.Prompt) == "" {
+			return false, fmt.Errorf("apply-template probe returned 200 without a rendered prompt")
+		}
+		return true, nil
+	case http.StatusBadRequest:
+		return false, nil
+	default:
+		return false, fmt.Errorf("apply-template probe got HTTP %d from %s", resp.StatusCode, sidecarApplyTemplatePath)
+	}
+}
