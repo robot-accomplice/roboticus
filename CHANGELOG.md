@@ -16,6 +16,13 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is unchanged. Model exercises now run at the authority of the surface that starts them: the
   CLI and the dashboard's control channel run as the operator, and the HTTP route runs at
   `security.api_authority`.
+- **The HTTP API now runs at Peer by default, not Operator.** The HTTP API cannot say who is calling
+  (`server.api_key` is not enforced, see Known gaps), so its default no longer grants the authority
+  that reaches `bash`, `config_set` and wallet tools. The CLI, the TUI and the dashboard's control
+  channel are control surfaces and keep Operator. **An install that saved its config under v1.6.0
+  holds `api_authority = "Operator"` explicitly, because a config save writes every field, and an
+  explicit value is kept on upgrade.** Check `security.api_authority` in your `kopos.toml`; set it to
+  `"Peer"` to take the new default.
 - **The plaintext-wallet migration destroyed the private key it claimed to encrypt. If you
   ran v1.6.0 or earlier with a legacy plaintext `wallet.json`, CHECK YOUR WALLET ADDRESS
   NOW.** `MigratePlaintextWallet` encrypted the wallet file's JSON bytes instead of the
@@ -124,6 +131,24 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- On a local model whose chat template accepts a trailing system message (the bundled 3B), the
+  turn's retrieved memory and runtime grounding were placed after the user's message, so the model
+  read them after the instruction and ignored short literal instructions ("answer with only READY":
+  1 of 16 correct, 16 of 16 with the instruction last). Both now go before the current user message;
+  the instruction's restated contract still follows it.
+- A reply-only literal answer ("answer with only READY") could ship with a verifier note appended,
+  which broke the format the user asked for. A note about how the answer reads is no longer appended
+  to an exact literal; a doubt about whether it is true still is.
+- An artifact write whose path re-rooted the destination the user named (`/tmp/notes/a.md` for
+  `notes/a.md`) was refused by policy instead of written. It is now repaired to the user's
+  destination, and policy still checks the result.
+- During shutdown the channel pollers kept receiving for up to 5 seconds while the background worker
+  was draining, and the worker dropped those messages with a debug-level log. Pollers now stop
+  receiving once shutdown begins (an unreceived message is delivered on the next start), and a
+  dropped task is logged as a warning.
+- `models rescore` read a turn whose record retention had deleted as a turn that called no tools,
+  and regraded good tool-use rows down in place. Such rows now keep their original grade and are
+  counted as kept.
 - `service_requests`, the only record that a customer paid, was deleted at 30 days by an
   unattended sweep. Moved to the financial retention class with its own boundary guard.
 - Waited-on time (tool execution, operator approval) was billed to the framework in turn
