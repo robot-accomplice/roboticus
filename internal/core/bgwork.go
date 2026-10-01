@@ -103,7 +103,7 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	// orDone: reject immediately if context is already cancelled.
 	select {
 	case <-w.ctx.Done():
-		log.Debug().Str("task", name).Msg("background worker cancelled, dropping task")
+		log.Warn().Str("task", name).Msg("background worker cancelled, dropping task")
 		return
 	default:
 	}
@@ -111,7 +111,7 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	// purpose), so this is the only thing standing between Submit and an Add-after-Wait
 	// panic. See the field comment.
 	if w.draining.Load() {
-		log.Debug().Str("task", name).Msg("background worker draining, dropping task")
+		log.Warn().Str("task", name).Msg("background worker draining, dropping task")
 		return
 	}
 

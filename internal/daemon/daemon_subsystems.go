@@ -454,6 +454,12 @@ func (d *Daemon) runChannelListener(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// Stop takes no more messages off the wire once shutdown begins: the worker drains
+			// before the context is cancelled, and it drops what is submitted during the drain.
+			// A message left on the wire is delivered on the next start.
+			if d.stopping.Load() {
+				return
+			}
 			messages := d.router.PollAll(ctx)
 			for _, msg := range messages {
 				m := msg
