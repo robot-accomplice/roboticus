@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
+	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
 )
 
 // buildStreamChain assembles the provider/model fallback chain for a streaming
@@ -71,6 +73,7 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	}
 
 	streamChain := s.buildStreamChain(req)
+	obs := InferenceObserverFromContext(ctx)
 
 	var lastErr error
 	for _, pm := range streamChain {
@@ -90,24 +93,29 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if streamReq.ModelCallTimeout <= 0 {
 			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
+		start := time.Now()
+		parentEventID := recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
 		chunks, errs := client.Stream(ctx, &streamReq)
 
 		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
 		if preChunkErr != nil {
 			lastErr = preChunkErr
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, preChunkErr)
 			recordProviderAttemptFailure(cb, preChunkErr)
 			log.Warn().Err(preChunkErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
 			continue
 		}
 		if !ok {
 			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s stream closed without content", pm.provider))
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, lastErr)
 			recordProviderAttemptFailure(cb, lastErr)
 			log.Warn().Err(lastErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
 			continue
 		}
 
 		// Wrap to track circuit breaker state.
-		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider)
+		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider,
+			func(usage *Usage, err error) { recordStreamAttemptFinished(obs, pm, start, parentEventID, usage, err) })
 		return outChunks, outErrs
 	}
 
@@ -213,4 +221,53 @@ func closedStreamWithError(err error) (<-chan StreamChunk, <-chan error) {
 	errs <- err
 	close(errs)
 	return chunks, errs
+}
+
+// recordStreamAttemptStarted records a streamed model call the same way completeWithFallback records
+// a completed one, including the exact wire body. Before this the stream path recorded nothing: on
+// 2026-09-30 a 59-second streamed turn showed inference_attempts=0 and no final_model (v1.7.0 RCA).
+// The body is prepared from a copy because prepareRequest mutates its request; client.Stream
+// prepares its own.
+func recordStreamAttemptStarted(ctx context.Context, obs InferenceObserver, client *Client, pm providerModel, req Request) string {
+	if obs == nil {
+		return ""
+	}
+	rec := req
+	prepared, err := client.prepareRequest(&rec, true)
+	if err != nil {
+		prepared = &preparedRequest{}
+	}
+	return recordAttemptStarted(ctx, obs, pm, req, prepared)
+}
+
+// recordStreamAttemptFinished closes the attempt opened by recordStreamAttemptStarted. A failed
+// attempt leaves the turn's final model unset; a successful one sets it, as the completed path does.
+func recordStreamAttemptFinished(obs InferenceObserver, pm providerModel, start time.Time, parentEventID string, usage *Usage, err error) {
+	if obs == nil {
+		return
+	}
+	details := map[string]any{
+		"provider":   pm.provider,
+		"model":      pm.model,
+		"latency_ms": time.Since(start).Milliseconds(),
+		"stream":     true,
+	}
+	if usage != nil {
+		details["tokens_in"] = usage.InputTokens
+		details["tokens_out"] = usage.OutputTokens
+	}
+	if err != nil {
+		details["error"] = err.Error()
+		obs.RecordTimedEvent("model_attempt_finished", "error",
+			"streamed inference attempt failed",
+			"One model candidate failed while streaming.",
+			start, parentEventID, details)
+		return
+	}
+	obs.RecordTimedEvent("model_attempt_finished", "ok",
+		"streamed inference attempt succeeded",
+		"One model candidate streamed a response.",
+		start, parentEventID, details)
+	obs.SetSummaryField("final_model", pm.model)
+	obs.SetSummaryField("final_provider", pm.provider)
 }

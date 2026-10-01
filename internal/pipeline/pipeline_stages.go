@@ -104,6 +104,34 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	return nil
 }
 
+// FailStream records a stream that failed at the provider before producing an answer, and stores the
+// turn's diagnostics. Such a stream never reaches FinalizeStream (the route writes the error and
+// returns), so without this the failed model call, recorded in memory by the stream path, was lost
+// and the turn left no stored trace of what failed it.
+func (p *Pipeline) FailStream(ctx context.Context, outcome *Outcome, streamErr error) {
+	if outcome == nil || outcome.streamDiagnostics == nil || streamErr == nil {
+		return
+	}
+	dr := outcome.streamDiagnostics
+	dr.SetSummaryField("session_id", outcome.SessionID)
+	dr.SetSummaryField("turn_id", outcome.TurnID)
+	if cfg := outcome.streamConfig; cfg != nil {
+		dr.SetSummaryField("channel", cfg.ChannelLabel)
+	}
+	dr.SetSummaryField("status", diagStatusError)
+	dr.SetSummaryField("primary_diagnosis", "stream_provider_failure")
+	dr.SetSummaryField("user_narrative", "The model stream failed before it produced an answer.")
+	dr.SetSummaryField("operator_narrative", "Every streaming provider candidate failed before content; see the model_attempt_finished events.")
+	dr.RecordEvent("turn_failed", diagStatusError,
+		"stream failed before content",
+		"The model stream failed before it produced an answer.",
+		map[string]any{"failure_class": "stream_provider_failure", "error": streamErr.Error()},
+	)
+	log.Warn().Str("session", outcome.SessionID).Str("turn_id", outcome.TurnID).Err(streamErr).
+		Msg("stream failed before content")
+	p.storeTurnDiagnostics(ctx, dr)
+}
+
 // finalizeStreamRejectEmpty records the empty-stream terminal failure and
 // returns the appropriate error (a TerminalFailure when diagnostics are
 // attached). Extracted verbatim from FinalizeStream (~120-line function cap).

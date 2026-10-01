@@ -106,6 +106,8 @@ func (e erringStreamFinalizer) FinalizeStream(_ context.Context, _ *pipeline.Out
 	return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
 }
 
+func (e erringStreamFinalizer) FailStream(_ context.Context, _ *pipeline.Outcome, _ error) {}
+
 func TestAgentMessageIncludesModelShiftNotice(t *testing.T) {
 	runner := &captureRunner{outcome: &pipeline.Outcome{
 		SessionID:          "s1",

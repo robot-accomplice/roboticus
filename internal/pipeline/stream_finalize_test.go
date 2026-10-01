@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -365,4 +367,130 @@ func (ti *testIngestor) IngestTurn(_ context.Context, _ *Session) {
 
 func (ti *testIngestor) WasCalled() bool {
 	return ti.called.Load()
+}
+
+// The stream route calls the model with its own HTTP context. Unless the turn's diagnostics recorder
+// rides on that context, every streamed model call is invisible to the turn's record: on 2026-09-30 a
+// 59-second streamed turn was stored with inference_attempts=0 and no final_model.
+func TestOutcome_StreamContextCarriesTheTurnRecorder(t *testing.T) {
+	dr := NewTurnDiagnosticsRecorder("s", "t", "streaming")
+	o := &Outcome{streamDiagnostics: dr}
+	got := llm.InferenceObserverFromContext(o.StreamContext(context.Background()))
+	if got != dr {
+		t.Fatalf("StreamContext must attach the turn's recorder as the inference observer; got %#v", got)
+	}
+	if llm.InferenceObserverFromContext((&Outcome{}).StreamContext(context.Background())) != nil {
+		t.Fatal("an outcome without a recorder must leave the context unchanged")
+	}
+	var nilOutcome *Outcome
+	_ = nilOutcome.StreamContext(context.Background()) // must not panic
+}
+
+// End to end, in the route's order: stream through outcome.StreamContext, drain, FinalizeStream, then
+// read the STORED diagnostics. The 2026-09-30 failure was exactly this row saying 0 attempts and no
+// final model for a turn that streamed for 59 seconds.
+func TestStreamedTurn_StoresItsModelCall(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hello there\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary:   "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{Name: "stream-provider", URL: upstream.URL, Format: llm.FormatOpenAI}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	pipe := New(PipelineDeps{Store: store, Executor: &stubExecutor{response: "x"}, BGWorker: testutil.BGWorker(t, 4)})
+	_, _ = store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('stream-attempt-sess', 'agent-1', 'test:stream')`)
+	sess := NewSession("stream-attempt-sess", "agent-1", "TestBot")
+	sess.AddUserMessage("hello")
+	outcome := &Outcome{
+		SessionID: sess.ID, MessageID: "m1", Stream: true, TurnID: "turn-stream-attempt",
+		streamSession: sess, streamConfig: cfgPtr(PresetStreaming()),
+		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-attempt", "streaming"),
+		StreamRequest:     &llm.Request{Model: "stream-provider/gpt-stream", Messages: []llm.Message{{Role: "user", Content: "hello"}}},
+	}
+
+	chunks, errs := svc.Stream(outcome.StreamContext(ctx), outcome.StreamRequest)
+	content := ""
+	for c := range chunks {
+		content += c.Delta
+	}
+	if err := <-errs; err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	if err := pipe.FinalizeStream(ctx, outcome, content); err != nil {
+		t.Fatalf("FinalizeStream: %v", err)
+	}
+
+	var attempts int
+	var finalModel, finalProvider string
+	if err := store.QueryRowContext(ctx,
+		`SELECT inference_attempts, final_model, final_provider FROM turn_diagnostics WHERE turn_id = ?`, outcome.TurnID,
+	).Scan(&attempts, &finalModel, &finalProvider); err != nil {
+		t.Fatalf("query turn diagnostics: %v", err)
+	}
+	if attempts != 1 || finalModel != "gpt-stream" || finalProvider != "stream-provider" {
+		t.Fatalf("stored diagnostics: inference_attempts=%d final_model=%q final_provider=%q; want 1, gpt-stream, stream-provider",
+			attempts, finalModel, finalProvider)
+	}
+}
+
+// A stream that fails at the provider never reaches FinalizeStream: the route writes the error and
+// returns. The failed model call was recorded in memory and then lost, so the turn left no stored
+// trace of the call that failed it. FailStream stores it.
+func TestStreamedTurn_StoresAFailedModelCall(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	}))
+	defer upstream.Close()
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary:   "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{Name: "stream-provider", URL: upstream.URL, Format: llm.FormatOpenAI}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	pipe := New(PipelineDeps{Store: store, Executor: &stubExecutor{response: "x"}, BGWorker: testutil.BGWorker(t, 4)})
+	sess := NewSession("stream-fail-sess", "agent-1", "TestBot")
+	outcome := &Outcome{
+		SessionID: sess.ID, Stream: true, TurnID: "turn-stream-fail",
+		streamSession: sess, streamConfig: cfgPtr(PresetStreaming()),
+		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-fail", "streaming"),
+		StreamRequest:     &llm.Request{Model: "stream-provider/gpt-stream", Messages: []llm.Message{{Role: "user", Content: "hello"}}},
+	}
+
+	chunks, errs := svc.Stream(outcome.StreamContext(ctx), outcome.StreamRequest)
+	for range chunks {
+	}
+	streamErr := <-errs
+	if streamErr == nil {
+		t.Fatal("expected the provider failure to surface")
+	}
+	pipe.FailStream(ctx, outcome, streamErr)
+
+	var attempts int
+	var status, diagnosis string
+	if err := store.QueryRowContext(ctx,
+		`SELECT inference_attempts, status, primary_diagnosis FROM turn_diagnostics WHERE turn_id = ?`, outcome.TurnID,
+	).Scan(&attempts, &status, &diagnosis); err != nil {
+		t.Fatalf("a failed stream must store its diagnostics: %v", err)
+	}
+	if attempts != 1 || status != "error" || diagnosis != "stream_provider_failure" {
+		t.Fatalf("stored: attempts=%d status=%q diagnosis=%q; want 1, error, stream_provider_failure", attempts, status, diagnosis)
+	}
+	var failedAttempts int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = 'model_attempt_finished' AND status = 'error'`,
+		outcome.TurnID).Scan(&failedAttempts); err != nil || failedAttempts != 1 {
+		t.Fatalf("the failed model call must be stored as an event; got %d (%v)", failedAttempts, err)
+	}
 }
