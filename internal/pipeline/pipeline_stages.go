@@ -137,6 +137,10 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 	return err
 }
 
+// rejectedStreamPreviewBytes bounds the rejected-answer preview in the WARN log line. The full text goes
+// to the turn_failed diagnostic event, which is the record an RCA reads.
+const rejectedStreamPreviewBytes = 300
+
 // finalizeStreamApplyGuards runs the central guard chain over the streamed
 // content. done=true means the caller must return err (a terminal failure or
 // empty-guarded rejection). done=false returns the guarded content to store.
@@ -162,6 +166,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			Str("turn_id", turnID).
 			Strs("violations", guardResult.Violations).
 			Str("reason", reason).
+			Str("rejected_preview", truncatePreview(assembledContent, rejectedStreamPreviewBytes)).
 			Msg("stream finalization rejected assistant content")
 		if dr := outcome.streamDiagnostics; dr != nil {
 			dr.SetSummaryField("session_id", session.ID)
@@ -179,6 +184,8 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 					"failure_class": "stream_guard_rejected",
 					"guard_reason":  reason,
 					"violations":    guardResult.Violations,
+					// The only copy: a rejected stream is never sent to the client nor stored as a message.
+					"rejected_content": assembledContent,
 				},
 			)
 			preSummary := dr.SummarySnapshot()

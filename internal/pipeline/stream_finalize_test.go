@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -239,6 +240,25 @@ func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
 	}
 	if failedEvents != 1 {
 		t.Fatalf("turn_failed events = %d, want 1", failedEvents)
+	}
+
+	// The rejected answer must be recorded exactly. A rejected stream is never sent to the client
+	// and never stored as a message, so this event is the only copy. On 2026-09-30 the 3B failed
+	// this scenario 3 of 3 times and the RCA could not tell "the model omitted the phrase" from a
+	// framework defect, because only the guard's reason survived.
+	var details string
+	if err := store.QueryRowContext(ctx,
+		`SELECT details_json FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = 'turn_failed'`,
+		outcome.TurnID,
+	).Scan(&details); err != nil {
+		t.Fatalf("query turn_failed details: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(details), &parsed); err != nil {
+		t.Fatalf("details_json is not JSON: %v (%s)", err, details)
+	}
+	if got := parsed["rejected_content"]; got != "The web stream lifecycle is healthy." {
+		t.Fatalf("rejected_content = %#v, want the exact rejected answer", got)
 	}
 }
 
