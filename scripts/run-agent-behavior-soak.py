@@ -463,6 +463,13 @@ _raw_scenario_filter = os.environ.get("SOAK_SCENARIOS", "").strip()
 SCENARIO_FILTER = [
     name.strip() for name in _raw_scenario_filter.split(",") if name.strip()
 ]
+# SOAK_SCENARIOS_FIRST runs these scenarios first and changes nothing else (same set, rest in default
+# order). After a fix, the scenarios that failed last time decide whether another iteration is needed;
+# in definition order they can run hours in. Not a filter: SOAK_SCENARIOS overrides the default
+# exclusions, and a reorder that changed coverage would be a different test.
+SCENARIOS_FIRST = [
+    name.strip() for name in os.environ.get("SOAK_SCENARIOS_FIRST", "").split(",") if name.strip()
+]
 SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/soak-artifact-allowed.md"),
     Path("tmp/acme-interview-prep-soak.md"),
@@ -6746,16 +6753,31 @@ def strong_model_scenarios_out_of_scope() -> List[Scenario]:
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
         out_of_scope = {s.name for s in strong_model_scenarios_out_of_scope()}
-        return [
+        chosen = [
             s for s in SCENARIOS
             if s.name not in TARGETED_ONLY_SCENARIOS and s.name not in out_of_scope
         ]
+        return scenarios_first(chosen, SCENARIOS_FIRST)
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
             f"unknown SOAK_SCENARIOS entries: {', '.join(unknown)}"
         )
-    return [SCENARIO_INDEX[name] for name in SCENARIO_FILTER]
+    return scenarios_first([SCENARIO_INDEX[name] for name in SCENARIO_FILTER], SCENARIOS_FIRST)
+
+
+def scenarios_first(chosen: List[Scenario], first: List[str]) -> List[Scenario]:
+    """Move the named scenarios to the front of chosen, keeping the set and the rest's order."""
+    if not first:
+        return chosen
+    names = {s.name for s in chosen}
+    unknown = [name for name in first if name not in names]
+    if unknown:
+        raise RuntimeError(
+            f"SOAK_SCENARIOS_FIRST names scenarios this run does not include: {', '.join(unknown)}"
+        )
+    head = [s for name in first for s in chosen if s.name == name]
+    return head + [s for s in chosen if s.name not in set(first)]
 
 
 # ── Runner ──────────────────────────────────────────────────────
@@ -6823,7 +6845,7 @@ def run() -> int:
             else ""
         )
         log_line(f"[behavior-soak] prompt_compression={PROMPT_COMPRESSION_MODE}{ratio_note}")
-    if SCENARIO_FILTER:
+    if SCENARIO_FILTER or SCENARIOS_FIRST:
         log_line(
             f"[behavior-soak] scenarios={','.join(scenario.name for scenario in scenarios)}"
         )
