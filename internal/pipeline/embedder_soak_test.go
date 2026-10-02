@@ -146,7 +146,7 @@ func TestGuardEmbedderSoak(t *testing.T) {
 	// Semantic arm uses the bundled local llama.cpp embedder sidecar (no Ollama
 	// dependency). Skip the whole soak when it is unreachable — the soak runner
 	// boots it; there is no semantic tier to compare against otherwise.
-	semanticEC := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	semanticEC := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := semanticEC.Probe(ctx); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}

@@ -140,7 +140,7 @@ class SoakRunner:
 SUITE: List[SoakRunner] = [
     SoakRunner(
         name="embedder",
-        title="Embedder-dependent guards on the bundled nomic embedder (isolated bundled-embedder instance, no Ollama; n-gram floor is the failure floor; SKIP=FAIL)",
+        title="Embedder-dependent guards on the bundled nomic embedder (the live sidecar, else one started for the run; no Ollama; n-gram floor is the failure floor; SKIP=FAIL)",
         argv=["bash", os.path.join(SCRIPTS, "run-embedder-soak.sh")],
         env={},
     ),

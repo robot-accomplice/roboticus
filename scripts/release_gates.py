@@ -119,11 +119,16 @@ GATES = [
               "claim; the slop sweep does that and does not substitute for it."),
     dict(id="embedder-reachability", phase="local", title="embedder reachability",
          cmd="go run . models embedder-check", ci=False,
-         needs=["host"]),
+         needs=["host"],
+         note="Uses the configured embedder if it answers. With the bundled engine and nothing live, "
+              "it uses a live sidecar if one turns up, else starts the provisioned one, validates real "
+              "embeddings and stops it, so it passes with or without a daemon. Never downloads."),
     dict(id="embedder-soak", phase="local", title="embedder behavioral soak",
          cmd="bash scripts/run-embedder-soak.sh", ci=False, needs=["host"],
          note="Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass "
-              "silently. A bare `go test -tags soak` would skip to green."),
+              "silently. A bare `go test -tags soak` would skip to green. Runs the soaks under "
+              "`kopos models embedder-check --hold`: the live sidecar if there is one (a daemon's), "
+              "else one it starts and stops, so it shares the instance embedder-reachability used."),
 
     # ---- pre-soak: ordered, and two are the operator's ----------------------------------
     dict(id="premortem", phase="pre-soak", title="ABORT premortem (frozen branch)",
