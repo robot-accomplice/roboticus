@@ -172,6 +172,33 @@ func (s *Session) ExpectedArtifactPaths() []string {
 	return append([]string(nil), s.expectedArtifacts...)
 }
 
+// SetReplyOnlyLiteral records the literal the operator demanded as the whole reply on the current
+// turn ("Reply only READY."), or "" when the turn carries no such contract. The pipeline sets it
+// every turn, so a literal never carries over. The answer judge reads it: a draft that IS the
+// literal answers the request by definition and is not put to the judge.
+func (s *Session) SetReplyOnlyLiteral(literal string) {
+	s.replyOnlyLiteral = strings.TrimSpace(literal)
+}
+
+// ReplyOnlyLiteral returns the current turn's reply-only literal, or "".
+func (s *Session) ReplyOnlyLiteral() string { return s.replyOnlyLiteral }
+
+// replyOnlyLiteralTrim is the punctuation and quoting a reply may wrap around the literal and still
+// be the literal.
+const replyOnlyLiteralTrim = " \t\r\n.!,;:\"'`"
+
+// MatchesReplyOnlyLiteral reports whether reply IS literal: one line, equal ignoring case and the
+// wrapping in replyOnlyLiteralTrim. It is the one definition of compliance, shared by the output
+// guard that enforces the contract and the answer judge that must not overrule it, so the two can
+// never disagree about the same reply.
+func MatchesReplyOnlyLiteral(reply, literal string) bool {
+	literal = strings.TrimSpace(literal)
+	if literal == "" || strings.Contains(strings.TrimSpace(reply), "\n") {
+		return false
+	}
+	return strings.EqualFold(strings.Trim(reply, replyOnlyLiteralTrim), literal)
+}
+
 // SetExpectedSourceURLs records operator-specified source URLs for the current
 // turn. These are used only to ground source-read tool arguments; they do not
 // grant network authority outside the selected tool surface.

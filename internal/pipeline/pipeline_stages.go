@@ -365,6 +365,9 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 	// cleared every turn, so a note never outlives the turn it was made for.
 	if session != nil {
 		session.SetSessionNamesNote(sessionNamesNote(extractSessionNames(session.Messages()), latestUserMessageContentForPipeline(session)))
+		// The operator's reply-only literal, so the answer judge cannot overrule a draft that IS
+		// it (turn 47e6e5e5). Set or cleared every turn, like the note above.
+		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
 	}
 
 	// 1. Inject memory retrieval context as a system note.

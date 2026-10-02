@@ -55,6 +55,7 @@ type Session struct {
 	sourceArtifacts    []string
 	expectedArtifacts  []string
 	expectedSourceURLs []string
+	replyOnlyLiteral   string
 	inspectionTarget   string
 	inspectionRoots    []string
 	destinationTarget  string

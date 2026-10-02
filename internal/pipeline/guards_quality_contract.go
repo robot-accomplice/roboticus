@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"kopos/internal/session"
 )
 
 // --- OutputContractGuard ---
@@ -53,8 +55,7 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 	// and an early pass on the first left the rest unchecked -- on 2026-09-23 a two-sentence answer
 	// passed that exact prompt (v1.7.0 RCA). The first violation in this order is reported, with its
 	// established text, because post_success_retry_policy_decision.go matches one of them exactly.
-	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" &&
-		(!strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) || strings.Contains(trimmed, "\n")) {
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" && !session.MatchesReplyOnlyLiteral(trimmed, literal) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,

@@ -136,6 +136,11 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- When you ask for one word as the whole reply ("answer with only READY") and the agent gives exactly
+  that word, the reply now stands. The check that decides whether a draft answers your request could
+  reject it while reasoning about an earlier question, and the agent then drifted away from the word
+  you asked for. The output check and the answer check now share one rule for what counts as that
+  word. A reply that adds anything to the word is still checked as before.
 - In a long session, the names you give things now survive. The history digest that shortens older
   turns treated your own messages as filler and kept only their first few words ("Narrow it again to
   what happens after a user interrupts a topic with a tool request." became "Narrow it again to"),
