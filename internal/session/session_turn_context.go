@@ -14,6 +14,14 @@ func (s *Session) SetTurnExecutionNote(note string) {
 // TurnExecutionNote returns execution-only current-turn context, if present.
 func (s *Session) TurnExecutionNote() string { return s.turnExecutionNote }
 
+// SetSessionNamesNote stores the names the user gave things in this session, rendered for this turn,
+// or "" to clear it. Kept apart from the execution note on purpose: conversation mode and tool pruning
+// read the execution note, and this note must not change either.
+func (s *Session) SetSessionNamesNote(note string) { s.sessionNamesNote = note }
+
+// SessionNamesNote returns the note set for this turn, if any.
+func (s *Session) SessionNamesNote() string { return s.sessionNamesNote }
+
 // SetTaskVerificationHints stores pipeline-computed task state so later stages
 // can verify responses against structured intent/subgoals instead of re-deriving
 // everything from raw prompt text.

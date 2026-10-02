@@ -352,6 +352,10 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 	if note := session.TurnExecutionNote(); strings.TrimSpace(note) != "" {
 		overlayInputs = append(overlayInputs, note)
 	}
+	// The user's names for things, after the question (pipeline sessionNamesNote says why).
+	if note := session.SessionNamesNote(); strings.TrimSpace(note) != "" {
+		overlayInputs = append(overlayInputs, note)
+	}
 	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
 
 	st.resolvedOverlay = make([]string, 0, len(overlayInputs))

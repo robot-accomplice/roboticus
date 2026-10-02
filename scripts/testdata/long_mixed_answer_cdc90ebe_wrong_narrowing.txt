@@ -1,0 +1,4 @@
+To return to the original topic, let's address what we narrowed the technical debt discussion down to and identify any relevant docs or filesystem facts that might have interrupted our progress:
+
+### Narrowing Technical Debt Discussion
+We initially focused on **Code Architecture and Design Patterns**.

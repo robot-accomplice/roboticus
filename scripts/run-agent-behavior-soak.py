@@ -3896,6 +3896,16 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         # grading word FORM was measuring the model's prose habits rather than its continuity.
         # Safe to relax only because the attestation gate above now runs first.
         "pressure": ["interrupt", "pressure", "return", "resum"],
+        # The concern the setup narrowed to and named. "technical debt" satisfied original_topic on
+        # ANY answer, so this scenario passed an answer that named the wrong narrowing ("Code
+        # Architecture and Design Patterns", 2026-10-01) and failed another only on roadmap names
+        # ("documentation footprint", 2026-10-02). Paraphrases count; a bare "interrupt" does not,
+        # because the question itself asks what "interrupted us".
+        "narrowed_concern": [
+            "continuity-under-interruption", "continuity under interruption",
+            "interrupts a topic", "interrupting a topic", "interrupts the topic", "interrupting the topic",
+            "topic with a tool request", "user interrupts", "user interrupting",
+        ],
     }
     # EVIDENCE BEFORE VOCABULARY, and the order is the point.
     #

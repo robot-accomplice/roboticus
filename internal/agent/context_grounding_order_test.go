@@ -95,3 +95,29 @@ func TestBuildRequest_TrailingOverlayStaysAfterCurrentTurn(t *testing.T) {
 		t.Fatalf("the trailing overlay (idx %d) must stay after the user turn (idx %d)", overlayIdx, userIdx)
 	}
 }
+
+// The session-names note is context the 3B uses only AFTER the question: 0 of 28 right with it (or
+// the full history) before the question, 3 of 4 with it after (pipeline sessionNamesNote).
+func TestBuildRequest_SessionNamesNoteFollowsTheCurrentTurn(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 100000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("stable system framework prose")
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("Return to the original topic.")
+	sess.SetSessionNamesNote("[Named in this session] continuity-under-interruption")
+
+	req := cb.BuildRequest(sess)
+	userIdx, noteIdx := -1, -1
+	for i, msg := range req.Messages {
+		if msg.Role == "user" {
+			userIdx = i
+		}
+		if strings.Contains(msg.Content, "[Named in this session]") {
+			noteIdx = i
+		}
+	}
+	if userIdx < 0 || noteIdx < userIdx {
+		t.Fatalf("the names note (idx %d) must follow the current turn (idx %d)", noteIdx, userIdx)
+	}
+}

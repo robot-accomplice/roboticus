@@ -136,6 +136,14 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- In a long session, the names you give things now survive. The history digest that shortens older
+  turns treated your own messages as filler and kept only their first few words ("Narrow it again to
+  what happens after a user interrupts a topic with a tool request." became "Narrow it again to"),
+  or dropped them at a tight budget; it now keeps your messages verbatim. And when a turn refers back
+  ("return to the original topic", "what did we narrow it to") or uses a name you gave earlier
+  ("call that concern continuity-under-interruption", "'target docs dir' means ..."), the agent now
+  receives those names in your own words right after your question. On the bundled 3B, 24 turns into
+  a session, the right answer went from 0 of 28 replays to 5 of 6.
 - A question that discussed agent behaviour, such as "what happens after a user interrupts a topic
   with a tool request", could be classified as a scheduling task. The turn then had to prove it used
   the scheduler, which no answer to a discussion can do, so it looped until its budget ran out. A turn

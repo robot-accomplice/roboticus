@@ -361,6 +361,12 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
+	// The user's names for things, as a trailing note on a turn that refers back to them. Set or
+	// cleared every turn, so a note never outlives the turn it was made for.
+	if session != nil {
+		session.SetSessionNamesNote(sessionNamesNote(extractSessionNames(session.Messages()), latestUserMessageContentForPipeline(session)))
+	}
+
 	// 1. Inject memory retrieval context as a system note.
 	// This was already done in the memory retrieval stage (session.SetMemoryContext),
 	// but we ensure it's present in the messages.
