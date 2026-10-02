@@ -42,6 +42,13 @@ SOAK_TESTS=(
   TestPendingActionTopicDivergenceSoak
   TestGuardSemanticBenignNoFalsePositive
   TestFinancialGuardGroundingGate
+  # The turn classifier's calibrated thresholds, measured on the shipped embedder. They used to probe
+  # an Ollama the product does not depend on, so they skipped on every run; the scheduling head's
+  # threshold had drifted (a live-web turn and two discussion turns crossed it).
+  TestTurnTopicShiftCalibrationSoak
+  TestTurnIntentCalibrationSoak
+  TestTurnSchedulingVsWebCalibrationSoak
+  TestTurnClassifierCalibrationSoak
 )
 
 fail() { echo ""; echo "EMBEDDER SOAK: FAIL — $1" >&2; exit 1; }

@@ -136,6 +136,13 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- A question that discussed agent behaviour, such as "what happens after a user interrupts a topic
+  with a tool request", could be classified as a scheduling task. The turn then had to prove it used
+  the scheduler, which no answer to a discussion can do, so it looped until its budget ran out. A turn
+  now counts as a scheduling turn only if it is nearer the scheduler examples than both the live-web
+  and the self-contained examples, by a threshold measured on the bundled embedder. The turn
+  classifier's calibration soaks now run on that embedder in the embedder gate; before, they looked
+  for Ollama and skipped.
 - On a local model whose chat template accepts a trailing system message (the bundled 3B), the
   turn's retrieved memory and runtime grounding were placed after the user's message, so the model
   read them after the instruction and ignored short literal instructions ("answer with only READY":
