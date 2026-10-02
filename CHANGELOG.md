@@ -88,6 +88,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   derivation moved. Kopos now retries the pre-rename derivation, re-encrypts under the
   current one, and proves the result decrypts back with the same secret count before
   accepting it, restoring the original file if it does not. It runs once per keystore.
+  Before it rewrites anything it keeps the original, byte for byte, at
+  `keystore.enc.pre-rename` (mode 0600) beside the keystore; if that backup cannot be written,
+  the keystore is not rewritten, still opens for that run, and the migration is tried again at
+  the next start. The boot screen says what the migration did and where the backup is. Delete
+  the backup once you have confirmed your keys work.
 
   **The symptom, if you hit this before upgrading, does not look like a keystore problem.**
   A keystore that will not open resolves no API key, so requests go out unauthenticated and

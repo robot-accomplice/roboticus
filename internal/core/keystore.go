@@ -117,13 +117,21 @@ func OpenKeystoreMachine() (*Keystore, error) {
 // explicit --config must carry secrets with the same instance root instead of
 // falling back to the operator's default ~/.kopos keystore.
 func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
+	ks, _, err := OpenKeystoreMachineForConfigWithReport(cfg)
+	return ks, err
+}
+
+// OpenKeystoreMachineForConfigWithReport is OpenKeystoreMachineForConfig plus what the pre-rename
+// migration did on this open. The daemon's boot shows the report, because boot suppresses the
+// migration's own log lines.
+func OpenKeystoreMachineForConfigWithReport(cfg *Config) (*Keystore, KeystoreMigrationReport, error) {
 	instanceDir := InstanceDir(cfg)
 	path := filepath.Join(instanceDir, "keystore.enc")
 	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
 	if passphrase == "" {
 		passphrase, explicit = MachinePassphraseForDir(instanceDir), false
 	}
-	return openMachineKeystore(path, passphrase, explicit)
+	return openMachineKeystoreReport(path, passphrase, explicit)
 }
 
 // MachinePassphrase reads or creates the machine-id and returns the derived

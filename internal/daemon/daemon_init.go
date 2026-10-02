@@ -248,7 +248,8 @@ func (b *daemonBuilder) phaseInfra() {
 	b.errBusCancel = errBusCancel
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, ksErr := core.OpenKeystoreMachineForConfig(b.cfg)
+	ks, migration, ksErr := core.OpenKeystoreMachineForConfigWithReport(b.cfg)
+	adviseKeystoreMigration(migration)
 	if ksErr != nil {
 		bootAdvisory("keystore failed to open: provider key management unavailable, so API keys cannot be resolved", func() {
 			log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
