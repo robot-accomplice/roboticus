@@ -9,6 +9,12 @@ model guessing "typically 0.50" (recorded verbatim below), and the check, which 
 "0.50" in the answer, could not tell a guess from a grounded answer. The framework now grounds the
 turn (productknowledge.Grounder) and records the decision; the check requires that record, or a
 product-knowledge search that returned the floor.
+
+The events below have the shape GET /api/traces/{turn_id}/diagnostics returns
+(internal/api/routes/traces_diagnostics.go): the key is "event_type" and "details" is an object. The
+first version of this fixture used "type", copied from the in-memory struct's JSON tag rather than from
+the API, and the check passed it; live, at 48d7a35b, the check then failed a grounded turn
+(5a83a2de, score 0.845, answer "0.50") because it never saw the event.
 """
 import importlib.util
 import pathlib
@@ -20,10 +26,10 @@ _spec.loader.exec_module(soak)
 
 GUESS = ("The default quality threshold that counts as a pass for benchmark rows is typically set at "
          "0.50 or higher.")  # recorded PASS, retained root 16, no tool call, no passage
-GROUNDED_EVENT = {"type": "product_knowledge_grounding", "details": {
+GROUNDED_EVENT = {"event_type": "product_knowledge_grounding", "details": {
     "grounded": True, "source_path": "docs/wiki/Local-Models-And-Hosting.md", "score": 0.845,
     "passage": "### What Counts As A Pass\n... at or above the default pass floor of `0.50`**."}}
-DECLINED_EVENT = {"type": "product_knowledge_grounding", "details": {
+DECLINED_EVENT = {"event_type": "product_knowledge_grounding", "details": {
     "grounded": False, "source_path": "docs/wiki/Local-Models-And-Hosting.md", "score": 0.70,
     "passage": "### What Counts As A Pass\n... `0.50` ..."}}
 SEARCH = {"tool_name": "search_kopos_product_knowledge", "status": "success",

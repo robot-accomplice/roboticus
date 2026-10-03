@@ -4023,7 +4023,7 @@ def benchmark_floor_grounding(resp: Dict[str, object]) -> Tuple[bool, str]:
     diagnostic event), or a product-knowledge search returned it.
     """
     for event in resp.get("_diagnostic_events") or []:
-        if not isinstance(event, dict) or event.get("type") != "product_knowledge_grounding":
+        if not isinstance(event, dict) or event.get("event_type") != "product_knowledge_grounding":
             continue
         details = event.get("details") or {}
         if details.get("grounded") is True and "0.50" in str(details.get("passage") or ""):
