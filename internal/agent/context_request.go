@@ -357,6 +357,11 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 		overlayInputs = append(overlayInputs, note)
 	}
 	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
+	// The turn's output contracts, LAST: the position the replay measured (pipeline
+	// outputContractNote says why).
+	if note := session.OutputContractNote(); strings.TrimSpace(note) != "" {
+		overlayInputs = append(overlayInputs, note)
+	}
 
 	st.resolvedOverlay = make([]string, 0, len(overlayInputs))
 	overlayTokCount := 0

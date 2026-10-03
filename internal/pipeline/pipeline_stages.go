@@ -368,6 +368,8 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		// The operator's reply-only literal, so the answer judge cannot overrule a draft that IS
 		// it (turn 47e6e5e5). Set or cleared every turn, like the note above.
 		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
+		// The turn's output contracts, restated after the instruction (outputContractNote says why).
+		session.SetOutputContractNote(outputContractNote(latestUserMessageContentForPipeline(session)))
 	}
 
 	// 1. Inject memory retrieval context as a system note.

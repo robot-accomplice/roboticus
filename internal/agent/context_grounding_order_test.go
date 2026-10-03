@@ -121,3 +121,23 @@ func TestBuildRequest_SessionNamesNoteFollowsTheCurrentTurn(t *testing.T) {
 		t.Fatalf("the names note (idx %d) must follow the current turn (idx %d)", noteIdx, userIdx)
 	}
 }
+
+// The output-contract note is the LAST message, where the replay measured it: the recorded
+// web_chat_stream_liveness request went from 3/10 to 10/10 with the note appended after everything
+// else (pipeline outputContractNote). It must follow the names note and every other overlay entry.
+func TestBuildRequest_OutputContractNoteIsLast(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 100000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("stable system framework prose")
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("Reply in one short sentence that includes the phrase web stream lifecycle ok.")
+	sess.SetSessionNamesNote("[Named in this session] continuity-under-interruption")
+	sess.SetOutputContractNote("[Output contract for this reply]\n- Include this exact phrase, word for word: web stream lifecycle ok")
+
+	req := cb.BuildRequestWithTrailingSystemOverlay(sess, []string{"[reflect brief]"})
+	last := req.Messages[len(req.Messages)-1]
+	if last.Role != "system" || !strings.Contains(last.Content, "[Output contract for this reply]") {
+		t.Fatalf("the contract note must be the last message; last is %s: %.80q", last.Role, last.Content)
+	}
+}

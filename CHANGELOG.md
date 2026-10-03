@@ -136,6 +136,13 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- When you ask for a specific form of reply ("one short sentence that includes the phrase X",
+  "answer with only READY", "return only the number"), the agent now receives that requirement again
+  right after your message, in the same words the output check enforces. On the bundled 3B the reply
+  had drifted ("okay" for "ok", paraphrases) since the context order changed earlier in this
+  release; with the restatement the recorded failing request went from 3 of 10 to 10 of 10. A
+  required phrase that appears only inside text you quote (for example a customer comment you ask
+  the agent to summarize) is no longer treated as your requirement.
 - When you ask for one word as the whole reply ("answer with only READY") and the agent gives exactly
   that word, the reply now stands. The check that decides whether a draft answers your request could
   reject it while reasoning about an earlier question, and the agent then drifted away from the word

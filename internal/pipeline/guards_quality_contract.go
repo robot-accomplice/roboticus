@@ -200,7 +200,7 @@ func containsWholePhrase(text, phrase string) bool {
 }
 
 func includedPhraseContract(prompt string) string {
-	if isFutureScopedOutputContract(prompt) {
+	if isFutureScopedOutputContract(prompt) || promptDirectiveIsUntrusted(prompt, includePhraseContractRe) {
 		return ""
 	}
 	matches := includePhraseContractRe.FindStringSubmatch(prompt)

@@ -183,6 +183,16 @@ func (s *Session) SetReplyOnlyLiteral(literal string) {
 // ReplyOnlyLiteral returns the current turn's reply-only literal, or "".
 func (s *Session) ReplyOnlyLiteral() string { return s.replyOnlyLiteral }
 
+// SetOutputContractNote records the current turn's output contracts, restated for the model, or ""
+// when the turn has none. The pipeline sets it every turn; the context builder renders it as the
+// last message of the request.
+func (s *Session) SetOutputContractNote(note string) {
+	s.outputContractNote = strings.TrimSpace(note)
+}
+
+// OutputContractNote returns the current turn's output-contract note, or "".
+func (s *Session) OutputContractNote() string { return s.outputContractNote }
+
 // replyOnlyLiteralTrim is the punctuation and quoting a reply may wrap around the literal and still
 // be the literal.
 const replyOnlyLiteralTrim = " \t\r\n.!,;:\"'`"
