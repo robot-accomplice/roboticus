@@ -7,8 +7,8 @@
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
-  "lastUpdated": "2026-10-03T09:30:00.000Z",
-  "updateSource": "2026-10-03: product-knowledge grounding gate and output-contract note (suite at 15750958 RCA).",
+  "lastUpdated": "2026-10-03T15:10:00.000Z",
+  "updateSource": "2026-10-03: tool-work ledger states findings; findings note on refer-back turns (suite at c914f0db RCA).",
   "workstreams": [
     {
       "id": "dev-test-harness",
@@ -1159,6 +1159,17 @@
         "workstreamId": "agent-self-knowledge",
         "dependsOn": [],
         "summary": "web_chat_stream_liveness failed 3 of 3 at 15750958: b967f366 moved the memory block, whose Plan repeated the instruction, in front of the user turn, and nothing after the instruction said what the output guard enforces. outputContractNote restates the contracts OutputContractGuard enforces, from its own parsers, as the last message. Replay of the recorded request: 3/10 -> 10/10, all one sentence; the READY request is unchanged at 8/8. includedPhraseContract now ignores a directive inside quoted content."
+      },
+      {
+        "id": "ledger-states-findings",
+        "title": "Earlier file-search findings survive history compaction",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-knowledge",
+        "dependsOn": [],
+        "summary": "long_mixed_topic_continuity failed 3 of 3 at c914f0db: the roadmap search ~18 turns back had left the history window, and the tool-work ledger said only 'glob_files(path=.../docs) -> done'. In 10 recorded final requests the found names were in context once. The ledger now states what glob_files and list_directory found (bounded names, 'at least N' when cut; no other tool's output), and a turn that refers back gets those findings as a note after the question. Replay of the recorded request: 0/6 as recorded, 0/6 with the findings only in the ledger, 6/6 with the note; the real check passes all 6."
       }
     ],
     "planned": [
@@ -1301,10 +1312,10 @@
   },
   "counts": {
     "features": 43,
-    "bugFixes": 65,
+    "bugFixes": 66,
     "workstreams": 10,
     "blockers": 10,
-    "complete": 100,
+    "complete": 101,
     "inProgress": 0,
     "planned": 11,
     "stretch": 0
@@ -2175,6 +2186,17 @@
       "workstreamId": "agent-self-knowledge",
       "dependsOn": [],
       "summary": "web_chat_stream_liveness failed 3 of 3 at 15750958: b967f366 moved the memory block, whose Plan repeated the instruction, in front of the user turn, and nothing after the instruction said what the output guard enforces. outputContractNote restates the contracts OutputContractGuard enforces, from its own parsers, as the last message. Replay of the recorded request: 3/10 -> 10/10, all one sentence; the READY request is unchanged at 8/8. includedPhraseContract now ignores a directive inside quoted content."
+    },
+    {
+      "id": "ledger-states-findings",
+      "title": "Earlier file-search findings survive history compaction",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "agent-self-knowledge",
+      "dependsOn": [],
+      "summary": "long_mixed_topic_continuity failed 3 of 3 at c914f0db: the roadmap search ~18 turns back had left the history window, and the tool-work ledger said only 'glob_files(path=.../docs) -> done'. In 10 recorded final requests the found names were in context once. The ledger now states what glob_files and list_directory found (bounded names, 'at least N' when cut; no other tool's output), and a turn that refers back gets those findings as a note after the question. Replay of the recorded request: 0/6 as recorded, 0/6 with the findings only in the ledger, 6/6 with the note; the real check passes all 6."
     }
   ],
   "features": [

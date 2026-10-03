@@ -141,3 +141,32 @@ func TestBuildRequest_OutputContractNoteIsLast(t *testing.T) {
 		t.Fatalf("the contract note must be the last message; last is %s: %.80q", last.Role, last.Content)
 	}
 }
+
+// The findings note follows the current turn, after the names note: the position the replay
+// measured (6/6 after the question, 0/6 in front of it; pipeline findingsNote).
+func TestBuildRequest_FindingsNoteFollowsTheCurrentTurn(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 100000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("stable system framework prose")
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("Return to the original topic.")
+	sess.SetSessionNamesNote("[Named in this session] continuity-under-interruption")
+	sess.SetSessionFindingsNote("[Observed earlier in this session, with tools]\n- glob_files(...) -> done: found 2: roadmap.json, v1.0.7-roadmap.md")
+
+	req := cb.BuildRequest(sess)
+	userIdx, namesIdx, findIdx := -1, -1, -1
+	for i, msg := range req.Messages {
+		switch {
+		case msg.Role == "user":
+			userIdx = i
+		case strings.Contains(msg.Content, "[Named in this session]"):
+			namesIdx = i
+		case strings.Contains(msg.Content, "[Observed earlier in this session"):
+			findIdx = i
+		}
+	}
+	if userIdx < 0 || findIdx < userIdx || findIdx < namesIdx {
+		t.Fatalf("findings note (idx %d) must follow the user turn (idx %d) and the names note (idx %d)", findIdx, userIdx, namesIdx)
+	}
+}

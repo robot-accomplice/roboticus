@@ -356,6 +356,10 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 	if note := session.SessionNamesNote(); strings.TrimSpace(note) != "" {
 		overlayInputs = append(overlayInputs, note)
 	}
+	// What earlier file searches and listings found, after the names (pipeline findingsNote).
+	if note := session.SessionFindingsNote(); strings.TrimSpace(note) != "" {
+		overlayInputs = append(overlayInputs, note)
+	}
 	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
 	// The turn's output contracts, LAST: the position the replay measured (pipeline
 	// outputContractNote says why).

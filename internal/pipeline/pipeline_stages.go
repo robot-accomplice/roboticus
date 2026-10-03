@@ -370,6 +370,9 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
 		// The turn's output contracts, restated after the instruction (outputContractNote says why).
 		session.SetOutputContractNote(outputContractNote(latestUserMessageContentForPipeline(session)))
+		// What earlier file searches and listings found, after the question on a turn that refers
+		// back (findingsNote says why).
+		session.SetSessionFindingsNote(findingsNote(session.PriorFindings(), latestUserMessageContentForPipeline(session)))
 	}
 
 	// 1. Inject memory retrieval context as a system note.

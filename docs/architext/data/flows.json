@@ -472,7 +472,7 @@
         "Agent-turn business behavior is owned by internal/pipeline.",
         "Connectors parse, call, and format only.",
         "Session continuity and artifact proof obligations are enforced before finalization.",
-        "Session rebuild restores the record of prior tool actions from tool_calls (the tool-work ledger, session.tool_work_ledger_entries), so a turn resumed after a suspend, restart, or approval continues the workflow instead of redoing completed actions. The ledger carries actions and outcomes only, never tool OUTPUT, and renders arguments through an allowlist so credentials and page content cannot reach the rebuilt prompt."
+        "Session rebuild restores the record of prior tool actions from tool_calls (the tool-work ledger, session.tool_work_ledger_entries), so a turn resumed after a suspend, restart, or approval continues the workflow instead of redoing completed actions. The ledger carries actions and outcomes, and renders arguments through an allowlist so credentials and page content cannot reach the rebuilt prompt. It carries tool OUTPUT for glob_files and list_directory only, as a bounded list of the names found (2026-10-03); a turn that refers back receives those findings as a note after the question. Every other tool's output stays out."
       ],
       "failureBehavior": [
         "Pipeline errors should produce user-visible terminal failures instead of silent turn death.",

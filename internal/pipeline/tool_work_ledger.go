@@ -65,6 +65,7 @@ func (p *Pipeline) restoreToolWorkLedger(ctx context.Context, sess *Session) {
 		return
 	}
 	sess.SetPriorToolWorkSummary(summary)
+	sess.SetPriorFindings(ledgerFindings(rows))
 	log.Info().Str("session_id", sess.ID).Int("actions", len(rows)).
 		Msg("restored the prior tool-work ledger so this turn continues rather than restarts")
 }
@@ -102,8 +103,7 @@ func buildToolWorkLedger(rows []db.ToolWorkRow) string {
 		fmt.Fprintf(&b, "(%d earlier actions omitted.)\n", omitted)
 	}
 	for i, r := range shown {
-		fmt.Fprintf(&b, "%d. %s%s -> %s%s\n", i+1, r.ToolName, ledgerTarget(r.ToolName, r.Input), ledgerOutcome(r.Status),
-			ledgerObserved(r.ToolName, r.Status, r.Output, r.OutputTruncated))
+		fmt.Fprintf(&b, "%d. %s\n", i+1, ledgerLine(r))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -250,4 +250,36 @@ func ledgerObserved(toolName, status, output string, truncated bool) string {
 		return fmt.Sprintf(": found at least %d: %s", len(names), b.String())
 	}
 	return fmt.Sprintf(": found %d: %s", len(names), b.String())
+}
+
+// ledgerLine renders one action as the ledger shows it: tool, safe target, outcome, findings.
+func ledgerLine(r db.ToolWorkRow) string {
+	return r.ToolName + ledgerTarget(r.ToolName, r.Input) + " -> " + ledgerOutcome(r.Status) +
+		ledgerObserved(r.ToolName, r.Status, r.Output, r.OutputTruncated)
+}
+
+// ledgerFindings returns the ledger lines of the actions that found something, in execution order.
+func ledgerFindings(rows []db.ToolWorkRow) []string {
+	var out []string
+	for _, r := range rows {
+		if ledgerObserved(r.ToolName, r.Status, r.Output, r.OutputTruncated) != "" {
+			out = append(out, ledgerLine(r))
+		}
+	}
+	return out
+}
+
+// findingsNote renders the session's earlier findings as a trailing note for this turn, or "" when
+// the turn does not refer back.
+//
+// WHY AFTER THE QUESTION, AND ONLY HERE (the session-names note's rule, sessionNamesNote). Replay
+// of the recorded long_mixed_topic_continuity final request (suite at c914f0db): as recorded 0/6
+// named a roadmap file; with the findings in the ledger, in front of the question, 0/6; with this
+// note after the question 6/6. Context after the question also changes turns that need nothing
+// from it, so the note is never placed on a turn that does not refer back, nor on a literal-only turn.
+func findingsNote(findings []string, prompt string) string {
+	if len(findings) == 0 || replyOnlyLiteral(prompt) != "" || !returnToPriorTopicPrompt(prompt) {
+		return ""
+	}
+	return "[Observed earlier in this session, with tools]\n- " + strings.Join(findings, "\n- ")
 }

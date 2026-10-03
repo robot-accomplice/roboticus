@@ -141,7 +141,10 @@ it cannot raise, by construction rather than convention.
   already done used to say only "searched the docs folder: done". It now says what was searched for
   and what was found, as a short list of names, for example "pattern **/*roadmap*: found 2:
   roadmap.json, v1.0.7-roadmap.md". This applies only to file searches and directory listings; the
-  output of other tools, which can hold file contents or credentials, is still left out.
+  output of other tools, which can hold file contents or credentials, is still left out. When you
+  ask to return to an earlier topic, those findings are also given to the agent right after your
+  question, where the bundled 3B uses them: on the recorded failing request, answers that named the
+  files found went from 0 of 6 to 6 of 6.
 - The agent now answers questions about its own behaviour from its own documentation even when the
   question does not name Kopos. Example: "what default quality threshold should count as pass for
   benchmark rows?" (the documented answer is 0.50). Before, the documentation was reachable only

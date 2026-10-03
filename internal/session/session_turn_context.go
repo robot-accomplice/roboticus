@@ -342,3 +342,19 @@ func (s *Session) SetProductKnowledgeGrounding(text string) {
 
 // ProductKnowledgeGrounding returns the current turn's documentation passage, or "".
 func (s *Session) ProductKnowledgeGrounding() string { return s.productKnowledge }
+
+// SetPriorFindings records what this session's earlier read-only enumerations found, one rendered
+// line each (pipeline ledgerFindings). The pipeline turns them into a trailing note on a turn that
+// refers back.
+func (s *Session) SetPriorFindings(lines []string) { s.priorFindings = append([]string(nil), lines...) }
+
+// PriorFindings returns the recorded findings lines.
+func (s *Session) PriorFindings() []string { return append([]string(nil), s.priorFindings...) }
+
+// SetSessionFindingsNote records the trailing findings note for the current turn, or "".
+func (s *Session) SetSessionFindingsNote(note string) {
+	s.sessionFindingsNote = strings.TrimSpace(note)
+}
+
+// SessionFindingsNote returns the current turn's findings note, or "".
+func (s *Session) SessionFindingsNote() string { return s.sessionFindingsNote }

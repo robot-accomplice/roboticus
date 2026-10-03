@@ -42,25 +42,27 @@ type Session struct {
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk           string
-	taskSourceOfTruth  string
-	taskRequiredTiers  []string
-	taskFreshness      bool
-	agentRole          string
-	turnWeight         string
-	turnToolProfile    string
-	turnPolicyReason   string
-	turnRequiresTool   float64
-	turnTopicShift     float64
-	sourceArtifacts    []string
-	expectedArtifacts  []string
-	expectedSourceURLs []string
-	replyOnlyLiteral   string
-	outputContractNote string
-	productKnowledge   string
-	inspectionTarget   string
-	inspectionRoots    []string
-	destinationTarget  string
+	taskRisk            string
+	taskSourceOfTruth   string
+	taskRequiredTiers   []string
+	taskFreshness       bool
+	agentRole           string
+	turnWeight          string
+	turnToolProfile     string
+	turnPolicyReason    string
+	turnRequiresTool    float64
+	turnTopicShift      float64
+	sourceArtifacts     []string
+	expectedArtifacts   []string
+	expectedSourceURLs  []string
+	replyOnlyLiteral    string
+	outputContractNote  string
+	productKnowledge    string
+	priorFindings       []string
+	sessionFindingsNote string
+	inspectionTarget    string
+	inspectionRoots     []string
+	destinationTarget   string
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently

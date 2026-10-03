@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -95,5 +96,79 @@ func TestToolWorkLedger_TruncatedOutputCountIsAMinimum(t *testing.T) {
 		Input: `{"path":"/repo"}`, Output: "a.md\nb.md\nc.md", OutputTruncated: true}})
 	if !strings.Contains(ledger, "found at least 3") {
 		t.Errorf("a truncated listing must not state an exact count:\n%s", ledger)
+	}
+}
+
+// The findings must also reach the model AFTER the question on a turn that refers back. Replay of
+// the recorded final request (session e9e6bcb9): as recorded 0/6 named a roadmap file; with the
+// findings in the ledger, in front of the question, still 0/6; with them as a note after the question
+// 6/6, and 6/6 with both. The same placement rule as the session-names note.
+func TestFindingsNote_OnlyAfterARefersBackTurn(t *testing.T) {
+	findings := ledgerFindings(recordedEnumerations)
+	if len(findings) != 4 {
+		t.Fatalf("findings = %d, want 4 (every enumeration with a result): %q", len(findings), findings)
+	}
+	const back = "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	note := findingsNote(findings, back)
+	for _, want := range []string{"[Observed earlier in this session, with tools]", "roadmap.json", "v1.0.7-roadmap.md", "pattern=**/*roadmap*"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note lacks %q:\n%s", want, note)
+		}
+	}
+	for _, p := range []string{
+		"What would a regression look like?",
+		"Before the final question, answer with only READY if you still know the original narrowed topic.",
+	} {
+		if got := findingsNote(findings, p); got != "" {
+			t.Errorf("a turn that does not refer back (or is literal-only) got a findings note for %q", p)
+		}
+	}
+}
+
+// The pipeline renders the note from the session's findings every turn, and clears it otherwise.
+func TestPrepareForInference_SetsAndClearsTheFindingsNote(t *testing.T) {
+	p := New(PipelineDeps{})
+	s := NewSession("s-findings", "a1", "TestBot")
+	s.SetPriorFindings(ledgerFindings(recordedEnumerations))
+	s.AddUserMessage("Return to the original topic. What docs facts interrupted us?")
+	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	if !strings.Contains(s.SessionFindingsNote(), "v1.0.7-roadmap.md") {
+		t.Fatalf("refer-back turn lacks the findings note: %q", s.SessionFindingsNote())
+	}
+	s.AddAssistantMessage("ok", nil)
+	s.AddUserMessage("What would a regression look like?")
+	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	if s.SessionFindingsNote() != "" {
+		t.Fatalf("a turn that does not refer back kept the note: %q", s.SessionFindingsNote())
+	}
+}
+
+// Through the real store: a rebuilt session carries the findings of its recorded enumerations.
+func TestLoadSession_RestoresFindingsFromTheDurableRecord(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/work.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+	const sid, tid = "sess-findings", "turn-1"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES (?, 'a', 'api:1', 'active', datetime('now'), datetime('now'))`, sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx, `INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, tid, sid); err != nil {
+		t.Fatal(err)
+	}
+	r := recordedEnumerations[1] // the roadmap search, exact recorded input and output
+	if _, err := store.ExecContext(ctx, `INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status, created_at)
+		 VALUES (?, ?, ?, ?, ?, 'success', datetime('now'))`, db.NewID(), tid, r.ToolName, r.Input, r.Output); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := (&Pipeline{store: store}).loadSession(ctx, Input{SessionID: sid, AgentID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sess.PriorFindings(), "\n"); !strings.Contains(got, "v1.0.7-roadmap.md") {
+		t.Fatalf("restored findings lack the recorded result: %q", got)
 	}
 }
