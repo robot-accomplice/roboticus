@@ -136,6 +136,14 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- The agent now answers questions about its own behaviour from its own documentation even when the
+  question does not name Kopos. Example: "what default quality threshold should count as pass for
+  benchmark rows?" (the documented answer is 0.50). Before, the documentation was reachable only
+  through a search tool that a small local model did not use for such a question, so the answer was
+  a guess. Now, when one documentation passage is close enough in meaning to your question, it is
+  given to the model with its source. The bar is set high on purpose: across every soak prompt and
+  adversarial probe, only questions that the documentation answers directly clear it. Each decision
+  is recorded in the turn's diagnostics with its score.
 - When you ask for a specific form of reply ("one short sentence that includes the phrase X",
   "answer with only READY", "return only the number"), the agent now receives that requirement again
   right after your message, in the same words the output check enforces. On the bundled 3B the reply

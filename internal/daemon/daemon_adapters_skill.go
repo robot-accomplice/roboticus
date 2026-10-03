@@ -34,6 +34,22 @@ func (e *skillRelevanceEmbedder) Embed(ctx context.Context, text string) ([]floa
 	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
 }
 
+// productKnowledgeEmbedder adapts *llm.EmbeddingClient to productknowledge.Embedder. The grounding
+// gate is asymmetric retrieval (a question against documentation passages), so the two sides use
+// the search-query and search-document task prefixes its threshold was calibrated with
+// (TestProductKnowledgeGroundingCalibrationSoak).
+type productKnowledgeEmbedder struct {
+	ec *llm.EmbeddingClient
+}
+
+func (e *productKnowledgeEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskSearchQuery)
+}
+
+func (e *productKnowledgeEmbedder) EmbedDocument(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskSearchDocument)
+}
+
 // skillAdapter bridges skills.Matcher → pipeline.SkillMatcher.
 type skillAdapter struct {
 	matcher *skills.Matcher

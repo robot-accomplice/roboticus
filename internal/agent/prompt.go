@@ -20,36 +20,37 @@ const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answer
 
 // PromptConfig holds parameters for system prompt construction.
 type PromptConfig struct {
-	AgentName               string
-	Firmware                string               // custom immutable user-agent contract; defaults when empty
-	Personality             string               // optional OS personality/identity
-	Operator                string               // optional operator context (OPERATOR.toml)
-	Directives              string               // optional goals/missions (DIRECTIVES.toml)
-	Version                 string               // runtime version
-	Model                   string               // primary model name
-	Workspace               string               // workspace root path
-	Skills                  []string             // active skill names
-	SkillDescriptions       map[string]string    // optional: skill name -> description
-	IsSubagent              bool                 // include orchestration workflow block
-	BoundaryKey             []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
-	ToolNames               []string             // the per-turn SELECTED tool surface (overwritten on the daemon turn path; despite historical naming, not the registry)
-	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
-	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools) — the bounded ranked tail of a per-turn query, NOT a stable surface
-	RegisteredToolNames     []string             // the full boot-stable tool registry; the ONLY valid source for capability facts in the byte-stable prompt prefix (selected/catalog bands both vary per turn — a prod recording caught the shell phrase flipping mid-session off the bands and busting the KV prefix)
-	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
-	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
-	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
-	OnboardingGuidance      string               // one-time runtime-owned onboarding nudge (e.g. offer a hardware-suitable local model); steers the model, never the user answer
-	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
-	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
-	PriorToolWork           string               // actions already performed in this session; model-facing "do not redo" grounding rebuilt from tool_calls
-	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
-	ToolProfile             string               // pipeline-selected focused tool profile for the active turn
-	ProofObligations        string               // compact pipeline-owned finalization criteria for the active turn
-	BudgetTier              int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
-	Obsidian                *core.ObsidianConfig // optional Obsidian config for vault directive
-	IdentityFields          []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
-	CredentialFields        []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
+	AgentName                 string
+	Firmware                  string               // custom immutable user-agent contract; defaults when empty
+	Personality               string               // optional OS personality/identity
+	Operator                  string               // optional operator context (OPERATOR.toml)
+	Directives                string               // optional goals/missions (DIRECTIVES.toml)
+	Version                   string               // runtime version
+	Model                     string               // primary model name
+	Workspace                 string               // workspace root path
+	Skills                    []string             // active skill names
+	SkillDescriptions         map[string]string    // optional: skill name -> description
+	IsSubagent                bool                 // include orchestration workflow block
+	BoundaryKey               []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
+	ToolNames                 []string             // the per-turn SELECTED tool surface (overwritten on the daemon turn path; despite historical naming, not the registry)
+	ToolDescs                 [][2]string          // selected tool metadata used only for compact capability hints
+	CatalogToolNames          []string             // the on-demand catalog band (tools hydratable via request_tools) — the bounded ranked tail of a per-turn query, NOT a stable surface
+	RegisteredToolNames       []string             // the full boot-stable tool registry; the ONLY valid source for capability facts in the byte-stable prompt prefix (selected/catalog bands both vary per turn — a prod recording caught the shell phrase flipping mid-session off the bands and busting the KV prefix)
+	CapabilitySummary         string               // compact runtime-owned capability snapshot for introspection-shaped turns
+	ConfiguredAccessSummary   string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
+	ProductKnowledgeGrounding string               // source-backed documentation passage granted to this turn by the grounding gate (grounds the model; never the user answer)
+	SkillGuidance             string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
+	OnboardingGuidance        string               // one-time runtime-owned onboarding nudge (e.g. offer a hardware-suitable local model); steers the model, never the user answer
+	InspectionTarget          string               // authoritative inspection-target hint for focused inspection turns
+	FailedSources             string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
+	PriorToolWork             string               // actions already performed in this session; model-facing "do not redo" grounding rebuilt from tool_calls
+	DestinationTarget         string               // authoritative destination hint for focused filesystem authoring turns
+	ToolProfile               string               // pipeline-selected focused tool profile for the active turn
+	ProofObligations          string               // compact pipeline-owned finalization criteria for the active turn
+	BudgetTier                int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
+	Obsidian                  *core.ObsidianConfig // optional Obsidian config for vault directive
+	IdentityFields            []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
+	CredentialFields          []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.

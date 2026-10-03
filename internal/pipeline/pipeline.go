@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/productknowledge"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -171,6 +172,12 @@ type ConfiguredAccessSummarizer interface {
 	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
 }
 
+// ProductKnowledgeGrounder decides whether one source-backed documentation passage is about the
+// turn (productknowledge.Grounder). Every decision is recorded, granted or not.
+type ProductKnowledgeGrounder interface {
+	Ground(ctx context.Context, query string) productknowledge.Grounding
+}
+
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -233,6 +240,7 @@ type Pipeline struct {
 	toolWorkLedgerEntries int
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
+	productKnowledge      ProductKnowledgeGrounder
 	groundingJudge        *GroundingJudge
 	groundingJudgeEnabled bool
 	delegationDisabled    bool
@@ -292,6 +300,7 @@ type PipelineDeps struct {
 	ToolWorkLedgerEntries int
 	Capabilities          CapabilitySummarizer
 	Access                ConfiguredAccessSummarizer
+	ProductKnowledge      ProductKnowledgeGrounder
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -390,6 +399,7 @@ func New(deps PipelineDeps) *Pipeline {
 		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
+		productKnowledge:      deps.ProductKnowledge,
 		botCmds:               botCmds,
 		groundingJudge: NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)).
 			WithSlowRoute(routeSlowFromService(deps.LLM), SkipOnSlowRoute),

@@ -1934,7 +1934,7 @@
       "id": "product-knowledge-retrieval",
       "name": "Kopos product knowledge retrieval",
       "status": "partial",
-      "summary": "Kopos can answer product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts when the agent chooses the read-only product-knowledge tool.",
+      "summary": "Kopos answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts, by two paths: the agent can call the read-only product-knowledge tool, and on every turn a high-threshold semantic gate grants one source-backed passage to the prompt when it is about the turn (cosine >= 0.82 on the bundled nomic embedder).",
       "trigger": "A user asks how Kopos works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
       "actors": [
         "operator"
@@ -1948,6 +1948,18 @@
           "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Kopos product facts. Greetings and ordinary conversation continue through normal inference.",
           "data": [
             "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "pipeline-grounds-passage",
+          "from": "unified-pipeline",
+          "to": "product-knowledge-service",
+          "action": "ask the grounding gate for a passage",
+          "summary": "In stagePrepareInference the pipeline asks productknowledge.Grounder for candidate passages (excerpt windows of the top three lexical sources), embeds the question and each passage with the search_query and search_document tasks, and grants the best passage only when its cosine is at least 0.82. The passage is rendered as '## Source-Backed Documentation' in the dynamic grounding in front of the user turn. It never replaces inference. Below the threshold, or with no embedder, nothing is added and the tool path remains. Every decision is the turn diagnostic product_knowledge_grounding (score, threshold, candidates, source path, reason, passage).",
+          "data": [
+            "operator-input",
+            "public-metadata",
             "telemetry"
           ]
         },

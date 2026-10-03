@@ -57,6 +57,7 @@ type Session struct {
 	expectedSourceURLs []string
 	replyOnlyLiteral   string
 	outputContractNote string
+	productKnowledge   string
 	inspectionTarget   string
 	inspectionRoots    []string
 	destinationTarget  string

@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -24,7 +23,6 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
-	"kopos/internal/productknowledge"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
@@ -253,17 +251,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	}
 
 	b.eventBus = api.NewEventBus(256)
-	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
-		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
-	)
-	if productKnowledgeErr != nil {
-		bootAdvisory("product knowledge source unavailable: the agent cannot answer questions about itself from the embedded pack", func() {
-			log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
-		})
-	} else {
-		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
-		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
-	}
+	productKnowledgeGrounder := b.loadProductKnowledge()
 
 	// Upgrade skill activation from lexical-only to embedding-semantic: the
 	// matcher was built in phase 7 before the embedder existed (phase 9), so the
@@ -364,6 +352,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
 		},
+		ProductKnowledge: productKnowledgeGrounder,
 		BGWorker:         b.bgWorker,
 		Embeddings:       b.embedClient,
 		ErrBus:           b.errBus,

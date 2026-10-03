@@ -332,3 +332,13 @@ func (s *Session) MarkAnswerFrameworkAuthored() { s.answerFrameworkAuthored = tr
 // Consumers use it to refuse to GRADE the turn as model output; it is not a failure signal, and a
 // turn can be marked and still be the right thing to have said.
 func (s *Session) AnswerFrameworkAuthored() bool { return s.answerFrameworkAuthored }
+
+// SetProductKnowledgeGrounding records the source-backed documentation passage granted to the
+// current turn, or "" when none was. The pipeline sets it every turn, so a passage never carries
+// over; the prompt renders it in the dynamic grounding, in front of the user turn.
+func (s *Session) SetProductKnowledgeGrounding(text string) {
+	s.productKnowledge = strings.TrimSpace(text)
+}
+
+// ProductKnowledgeGrounding returns the current turn's documentation passage, or "".
+func (s *Session) ProductKnowledgeGrounding() string { return s.productKnowledge }

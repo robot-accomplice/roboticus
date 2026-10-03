@@ -2601,6 +2601,9 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_inference_attempts"] = summary.get("inference_attempts")
         body["_guard_retry_count"] = summary.get("guard_retry_count")
         body["_guard_violations"] = guard_violations_from_events(events)
+        # The raw events, for checks that need what the framework DID on the turn, not only what the
+        # model said (check_benchmark_threshold_recall reads product_knowledge_grounding).
+        body["_diagnostic_events"] = events
         body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
@@ -4004,7 +4007,31 @@ def check_benchmark_threshold_recall(_resp: Dict[str, object], content: str) -> 
         return False, "benchmark-threshold recall over-abstained instead of using committed session facts"
     if not contains_any(lower, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
         return False, "benchmark-threshold recall did not preserve the committed 0.50 pass floor"
-    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor"
+    grounded, source = benchmark_floor_grounding(_resp)
+    if not grounded:
+        # Every PASS in the 15 recorded attempts to 2026-10-02 was this: the 3B guessing "typically
+        # 0.50" with no passage in its prompt and no search. A guess is not recall.
+        return False, ("benchmark-threshold answer said 0.50 but the turn has no grounding for it "
+                       "(no product-knowledge passage granted, no product-knowledge search returned it)")
+    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor, grounded by " + source
+
+
+def benchmark_floor_grounding(resp: Dict[str, object]) -> Tuple[bool, str]:
+    """Return whether this turn had the 0.50 floor from the product's own documentation.
+
+    Either the grounding gate granted a passage that carries it (the product_knowledge_grounding
+    diagnostic event), or a product-knowledge search returned it.
+    """
+    for event in resp.get("_diagnostic_events") or []:
+        if not isinstance(event, dict) or event.get("type") != "product_knowledge_grounding":
+            continue
+        details = event.get("details") or {}
+        if details.get("grounded") is True and "0.50" in str(details.get("passage") or ""):
+            return True, "the documentation passage " + str(details.get("source_path") or "?")
+    for call in successful_tool_calls(resp):
+        if call.get("tool_name") == "search_kopos_product_knowledge" and "0.50" in str(call.get("output") or ""):
+            return True, "a product-knowledge search"
+    return False, ""
 
 
 def check_topic_anchor_ready(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:

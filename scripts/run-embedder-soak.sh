@@ -49,6 +49,10 @@ SOAK_TESTS=(
   TestTurnIntentCalibrationSoak
   TestTurnSchedulingVsWebCalibrationSoak
   TestTurnClassifierCalibrationSoak
+  # The product-knowledge grounding gate's threshold (internal/productknowledge): it decides whether a
+  # documentation passage goes into a turn's prompt, so a drift either starves the 3B of facts it
+  # needs or pushes documentation into turns that did not ask for it.
+  TestProductKnowledgeGroundingCalibrationSoak
 )
 
 fail() { echo ""; echo "EMBEDDER SOAK: FAIL — $1" >&2; exit 1; }
@@ -68,7 +72,7 @@ echo "2) Running embedder-dependent soaks (-tags soak) with the bundled embedder
 run_re="$(IFS='|'; echo "${SOAK_TESTS[*]}")"
 soak_log="$(mktemp)"
 (cd "$REPO_ROOT" && "$BIN" "${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"}" models embedder-check --hold -- \
-  go test -tags soak -count=1 -v -run "^(${run_re})$" ./internal/pipeline/) >"${soak_log}" 2>&1
+  go test -tags soak -count=1 -v -run "^(${run_re})$" ./internal/pipeline/ ./internal/productknowledge/) >"${soak_log}" 2>&1
 go_exit=$?
 cat "${soak_log}"
 
