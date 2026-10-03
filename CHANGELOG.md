@@ -136,6 +136,12 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- In a long session, what the agent found with a file search or a directory listing now stays
+  available after that part of the conversation scrolls out of its context. The record of work
+  already done used to say only "searched the docs folder: done". It now says what was searched for
+  and what was found, as a short list of names, for example "pattern **/*roadmap*: found 2:
+  roadmap.json, v1.0.7-roadmap.md". This applies only to file searches and directory listings; the
+  output of other tools, which can hold file contents or credentials, is still left out.
 - The agent now answers questions about its own behaviour from its own documentation even when the
   question does not name Kopos. Example: "what default quality threshold should count as pass for
   benchmark rows?" (the documented answer is 0.50). Before, the documentation was reachable only
