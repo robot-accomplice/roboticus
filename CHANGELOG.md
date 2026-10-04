@@ -136,6 +136,8 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- A one-sentence reply that contains a relative path (for example `../docs/testing/x.md`) is no
+  longer rejected as several sentences. The check counted each dot of the path as a sentence end.
 - In a long session, what the agent found with a file search or a directory listing now stays
   available after that part of the conversation scrolls out of its context. The record of work
   already done used to say only "searched the docs folder: done". It now says what was searched for

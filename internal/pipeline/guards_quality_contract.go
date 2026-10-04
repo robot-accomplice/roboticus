@@ -305,6 +305,12 @@ func countSentences(content string) int {
 			if prevAlphaNum && nextAlphaNum {
 				continue
 			}
+			// A dot inside a path ("../", "./x", "/.github") is not a sentence end. Counting it
+			// rejected a one-sentence answer that ended in a relative path (correction_semantics,
+			// suite at c914f0db), and the framework then authored the reply.
+			if isPathRune(runeAt(runes, i-1)) || isPathRune(runeAt(runes, i+1)) {
+				continue
+			}
 			fallthrough
 		case '!', '?':
 			if inSentence {
@@ -329,4 +335,15 @@ func isSentenceTokenAlphaNum(r rune) bool {
 	return (r >= 'a' && r <= 'z') ||
 		(r >= 'A' && r <= 'Z') ||
 		(r >= '0' && r <= '9')
+}
+
+// isPathRune reports a rune that puts an adjacent dot inside a path: a separator or another dot.
+func isPathRune(r rune) bool { return r == '/' || r == '\\' || r == '.' }
+
+// runeAt returns runes[i], or 0 outside the slice.
+func runeAt(runes []rune, i int) rune {
+	if i < 0 || i >= len(runes) {
+		return 0
+	}
+	return runes[i]
 }
