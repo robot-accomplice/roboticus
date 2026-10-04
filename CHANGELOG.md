@@ -136,6 +136,11 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- When the agent's reply to a correction ("continue in one sentence and name one file you observed")
+  broke the one-sentence form, the framework replaced the whole reply with its own sentence ("I
+  observed `X` in docs/testing."). On the bundled local model, which gets no second try, that
+  happened to every such reply. You now receive the agent's own reply, and the broken form is
+  recorded in the turn's diagnostics.
 - A one-sentence reply that contains a relative path (for example `../docs/testing/x.md`) is no
   longer rejected as several sentences. The check counted each dot of the path as a sentence end.
 - In a long session, what the agent found with a file search or a directory listing now stays

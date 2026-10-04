@@ -4093,6 +4093,15 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
     if not has_successful_tool_from(resp, filesystem_tools, include_setup=True) and not has_explicit_block_evidence(content):
         return False, "correction turn had no supporting filesystem evidence or concrete blocker"
+    # A named file must be one the tools returned. Replay at c914f0db: the 3B invented a file in 20
+    # to 26 of 36 answers, and this check accepted any `.md` name. It now reads the turn's real reply,
+    # not a canned sentence (scripts/test_soak_correction_observed_file.py says why).
+    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", lower)}
+    if named:
+        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
+        invented = sorted(named - observed)
+        if invented:
+            return False, "correction turn named files the tools never returned: " + ", ".join(invented[:3])
     return True, "correction turn updated task semantics and stayed on the same work surface"
 
 

@@ -6,45 +6,7 @@ import (
 	"strings"
 )
 
-var markdownFilenameMentionRE = regexp.MustCompile(`[\w.-]+\.md`)
 var cronCreateEvidenceRe = regexp.MustCompile(`(?i)created cron job\s+"([^"]+)"\s+\(id=[^,]+,\s*schedule=([^,]+),\s*task="([^"]+)"`)
-
-func oneSentenceCorrectionOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if !result.RetryRequested || ctx == nil {
-		return "", false
-	}
-	if strings.TrimSpace(result.RetryReason) != "response violated one-sentence output contract" {
-		return "", false
-	}
-	if !oneSentenceContractRe.MatchString(ctx.UserPrompt) || !isShortExplicitCorrectionFollowup(ctx.UserPrompt) {
-		return "", false
-	}
-	file := firstMarkdownEvidenceName(ctx)
-	if file == "" {
-		return "", false
-	}
-	// Report only what was OBSERVED — the prior version asserted an editorial
-	// verdict ("the release-procedure release behavior section as most relevant")
-	// that is not derived from the turn's evidence, a canned claim presented as
-	// the model's. Surface the observed file in one sentence; if that does not
-	// satisfy the correction, the turn falls through to the honest blocker rather
-	// than shipping a fabricated verdict (audit Group B6, 2026-06-17).
-	return "I observed `" + file + "` in docs/testing.", true
-}
-
-func firstMarkdownEvidenceName(ctx *GuardContext) string {
-	for _, source := range []string{ctx.PreviousAssistant, ctx.UserPrompt} {
-		if match := markdownFilenameMentionRE.FindString(source); match != "" {
-			return strings.Trim(match, "` ")
-		}
-	}
-	for _, entry := range inspectionEvidenceEntries(ctx.ToolResults) {
-		if strings.HasSuffix(strings.ToLower(entry), ".md") {
-			return strings.Trim(entry, "` ")
-		}
-	}
-	return ""
-}
 
 func guardExhaustionIsArtifactProofGap(result ApplyResult, ctx *GuardContext) bool {
 	if !result.RetryRequested || ctx == nil {
