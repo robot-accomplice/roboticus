@@ -169,11 +169,11 @@ type GlobFilesTool struct{}
 
 func (t *GlobFilesTool) Name() string { return "glob_files" }
 func (t *GlobFilesTool) Description() string {
-	return "Find files matching a wildcard pattern under the workspace or under an absolute path inside allowed_paths. Use actual filename extensions in patterns (for example `**/*.md`, `**/*.txt`, `**/*.go`)."
+	return "Find files whose path matches a wildcard pattern under the workspace or under an absolute path inside allowed_paths. Match by the real extension (`**/*.md` for markdown, `**/*.go`) or by part of the name (`**/*roadmap*` finds every file whose name contains \"roadmap\")."
 }
 func (t *GlobFilesTool) Risk() RiskLevel { return RiskCaution }
 func (t *GlobFilesTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern using actual filename extensions (e.g., **/*.md or **/*.go)"},"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"limit":{"type":"integer","default":50}},"required":["pattern"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern: by the real extension (e.g., **/*.md for markdown) or by part of the name (e.g., **/*roadmap*)"},"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"limit":{"type":"integer","default":50}},"required":["pattern"]}`)
 }
 func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {

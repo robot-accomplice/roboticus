@@ -136,6 +136,10 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- Asking for "files whose names contain roadmap" now finds them. The file-search tool's own text told
+  the agent to search by extension only, so the bundled local model searched every markdown file
+  instead (in replay, 0 of 10 searched by name). The text now shows both forms, by extension and by
+  part of the name; in replay, 10 of 10 searched by name.
 - When the agent's reply to a correction ("continue in one sentence and name one file you observed")
   broke the one-sentence form, the framework replaced the whole reply with its own sentence ("I
   observed `X` in docs/testing."). On the bundled local model, which gets no second try, that
