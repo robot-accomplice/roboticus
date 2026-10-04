@@ -172,3 +172,18 @@ func TestLoadSession_RestoresFindingsFromTheDurableRecord(t *testing.T) {
 		t.Fatalf("restored findings lack the recorded result: %q", got)
 	}
 }
+
+// RECORDED (suite at 19fcf9cb, session bd2d2ea1): a glob with a limit begins its output with
+// "matched at least 50 files; showing first 50 due to limit". That line is the tool's own note that
+// the list is incomplete, not a file name; it was rendered as one.
+func TestToolWorkLedger_LimitHeaderIsNotAFindingAndMakesTheCountAMinimum(t *testing.T) {
+	ledger := buildToolWorkLedger([]db.ToolWorkRow{{ToolName: "glob_files", Status: "success",
+		Input:  `{"pattern": "**/*.md", "limit": 50, "path": "/Users/jmachen/code/outrider/kopos-engine/docs"}`,
+		Output: "matched at least 50 files; showing first 50 due to limit\n../../../../../code/outrider/kopos-engine/docs/CONFIG.md\n../../../../../code/outrider/kopos-engine/docs/README.md"}})
+	if strings.Contains(ledger, "matched at least") {
+		t.Errorf("the limit header was rendered as a finding:\n%s", ledger)
+	}
+	if !strings.Contains(ledger, "found at least 2: CONFIG.md, README.md") {
+		t.Errorf("a limited listing must state a minimum count:\n%s", ledger)
+	}
+}

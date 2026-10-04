@@ -215,6 +215,10 @@ func ledgerObserved(toolName, status, output string, truncated bool) string {
 		if strings.HasPrefix(line, "count=") || line == "no files matched" {
 			return ": " + line
 		}
+		if strings.HasPrefix(line, "matched at least ") { // the tool's own note that it cut the list
+			truncated = true
+			continue
+		}
 		if i := strings.LastIndex(line, " ("); i > 0 && strings.HasSuffix(line, " bytes)") {
 			line = line[:i] // a directory entry's size is not a finding
 		}
