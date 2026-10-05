@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -147,7 +148,7 @@ func (c *Context) reRootedExpectedPathKey(fields map[string]json.RawMessage) (st
 		return "", false
 	}
 	expected := strings.TrimSpace(c.ExpectedArtifactPaths[0])
-	if expected == "" || filepath.IsAbs(expected) {
+	if expected == "" || isRootedArtifactPath(expected) {
 		return "", false
 	}
 	for _, key := range []string{"path", "file_path", "file", "target_path"} {
@@ -160,11 +161,18 @@ func (c *Context) reRootedExpectedPathKey(fields map[string]json.RawMessage) (st
 			continue
 		}
 		value = strings.TrimSpace(value)
-		if filepath.IsAbs(value) && strings.HasSuffix(value, "/"+expected) {
+		if isRootedArtifactPath(value) && strings.HasSuffix(filepath.ToSlash(value), "/"+filepath.ToSlash(expected)) {
 			return key, true
 		}
 	}
 	return "", false
+}
+
+// isRootedArtifactPath reports a path that is absolute on this host or written POSIX-style from the
+// root. A model writes "/tmp/x" on every host, and on Windows filepath.IsAbs rejects it for lacking a
+// drive letter, so the re-root repair never fired there (Test (windows-latest), PR #471).
+func isRootedArtifactPath(p string) bool {
+	return filepath.IsAbs(p) || path.IsAbs(filepath.ToSlash(p))
 }
 
 func artifactWriteArgsHavePath(fields map[string]json.RawMessage) bool {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -31,7 +32,9 @@ func TestMachineKeystoreMigration_BacksUpTheOriginalBeforeRewriting(t *testing.T
 	if readErr != nil || !bytes.Equal(backup, original) {
 		t.Fatalf("the pre-rename original must be kept byte for byte at %s (err %v)", path+keystorePreRenameSuffix, readErr)
 	}
-	if info, _ := os.Stat(path + keystorePreRenameSuffix); info == nil || info.Mode().Perm() != 0o600 {
+	// POSIX permission bits are not meaningful on Windows (ACL-based), as in TestConfigWrite_IsOwnerOnly;
+	// the byte-for-byte and report checks still run there.
+	if info, _ := os.Stat(path + keystorePreRenameSuffix); runtime.GOOS != "windows" && (info == nil || info.Mode().Perm() != 0o600) {
 		t.Fatalf("the backup holds every secret and must be mode 0600, got %v", info)
 	}
 	if !report.Attempted || !report.Migrated || report.BackupPath != path+keystorePreRenameSuffix {
