@@ -14,6 +14,14 @@ func (s *Session) SetTurnExecutionNote(note string) {
 // TurnExecutionNote returns execution-only current-turn context, if present.
 func (s *Session) TurnExecutionNote() string { return s.turnExecutionNote }
 
+// SetSessionNamesNote stores the names the user gave things in this session, rendered for this turn,
+// or "" to clear it. Kept apart from the execution note on purpose: conversation mode and tool pruning
+// read the execution note, and this note must not change either.
+func (s *Session) SetSessionNamesNote(note string) { s.sessionNamesNote = note }
+
+// SessionNamesNote returns the note set for this turn, if any.
+func (s *Session) SessionNamesNote() string { return s.sessionNamesNote }
+
 // SetTaskVerificationHints stores pipeline-computed task state so later stages
 // can verify responses against structured intent/subgoals instead of re-deriving
 // everything from raw prompt text.
@@ -164,6 +172,43 @@ func (s *Session) ExpectedArtifactPaths() []string {
 	return append([]string(nil), s.expectedArtifacts...)
 }
 
+// SetReplyOnlyLiteral records the literal the operator demanded as the whole reply on the current
+// turn ("Reply only READY."), or "" when the turn carries no such contract. The pipeline sets it
+// every turn, so a literal never carries over. The answer judge reads it: a draft that IS the
+// literal answers the request by definition and is not put to the judge.
+func (s *Session) SetReplyOnlyLiteral(literal string) {
+	s.replyOnlyLiteral = strings.TrimSpace(literal)
+}
+
+// ReplyOnlyLiteral returns the current turn's reply-only literal, or "".
+func (s *Session) ReplyOnlyLiteral() string { return s.replyOnlyLiteral }
+
+// SetOutputContractNote records the current turn's output contracts, restated for the model, or ""
+// when the turn has none. The pipeline sets it every turn; the context builder renders it as the
+// last message of the request.
+func (s *Session) SetOutputContractNote(note string) {
+	s.outputContractNote = strings.TrimSpace(note)
+}
+
+// OutputContractNote returns the current turn's output-contract note, or "".
+func (s *Session) OutputContractNote() string { return s.outputContractNote }
+
+// replyOnlyLiteralTrim is the punctuation and quoting a reply may wrap around the literal and still
+// be the literal.
+const replyOnlyLiteralTrim = " \t\r\n.!,;:\"'`"
+
+// MatchesReplyOnlyLiteral reports whether reply IS literal: one line, equal ignoring case and the
+// wrapping in replyOnlyLiteralTrim. It is the one definition of compliance, shared by the output
+// guard that enforces the contract and the answer judge that must not overrule it, so the two can
+// never disagree about the same reply.
+func MatchesReplyOnlyLiteral(reply, literal string) bool {
+	literal = strings.TrimSpace(literal)
+	if literal == "" || strings.Contains(strings.TrimSpace(reply), "\n") {
+		return false
+	}
+	return strings.EqualFold(strings.Trim(reply, replyOnlyLiteralTrim), literal)
+}
+
 // SetExpectedSourceURLs records operator-specified source URLs for the current
 // turn. These are used only to ground source-read tool arguments; they do not
 // grant network authority outside the selected tool surface.
@@ -287,3 +332,29 @@ func (s *Session) MarkAnswerFrameworkAuthored() { s.answerFrameworkAuthored = tr
 // Consumers use it to refuse to GRADE the turn as model output; it is not a failure signal, and a
 // turn can be marked and still be the right thing to have said.
 func (s *Session) AnswerFrameworkAuthored() bool { return s.answerFrameworkAuthored }
+
+// SetProductKnowledgeGrounding records the source-backed documentation passage granted to the
+// current turn, or "" when none was. The pipeline sets it every turn, so a passage never carries
+// over; the prompt renders it in the dynamic grounding, in front of the user turn.
+func (s *Session) SetProductKnowledgeGrounding(text string) {
+	s.productKnowledge = strings.TrimSpace(text)
+}
+
+// ProductKnowledgeGrounding returns the current turn's documentation passage, or "".
+func (s *Session) ProductKnowledgeGrounding() string { return s.productKnowledge }
+
+// SetPriorFindings records what this session's earlier read-only enumerations found, one rendered
+// line each (pipeline ledgerFindings). The pipeline turns them into a trailing note on a turn that
+// refers back.
+func (s *Session) SetPriorFindings(lines []string) { s.priorFindings = append([]string(nil), lines...) }
+
+// PriorFindings returns the recorded findings lines.
+func (s *Session) PriorFindings() []string { return append([]string(nil), s.priorFindings...) }
+
+// SetSessionFindingsNote records the trailing findings note for the current turn, or "".
+func (s *Session) SetSessionFindingsNote(note string) {
+	s.sessionFindingsNote = strings.TrimSpace(note)
+}
+
+// SessionFindingsNote returns the current turn's findings note, or "".
+func (s *Session) SessionFindingsNote() string { return s.sessionFindingsNote }

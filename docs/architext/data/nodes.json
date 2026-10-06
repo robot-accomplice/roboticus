@@ -1610,7 +1610,8 @@
         "Answer Kopos product questions through the pipeline with citations.",
         "Surface missing or stale documentation instead of hallucinating behavior.",
         "Serve product knowledge with NO remote dependency: fall back to the embedded pack when no fetched pack is present, and surface (never swallow) a fetched pack that exists but fails to load.",
-        "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install."
+        "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install.",
+        "Grant one source-backed passage to a turn's prompt when the semantic grounding gate judges it about the turn (productknowledge.Grounder, cosine >= 0.82, calibrated by TestProductKnowledgeGroundingCalibrationSoak); record every decision as the product_knowledge_grounding turn diagnostic."
       ],
       "owner": "internal/productknowledge and docs/wiki",
       "sourcePaths": [
@@ -1622,7 +1623,9 @@
         "docs/wiki/",
         "docs/configuration.md",
         "scripts/gen-embedded-pack.sh",
-        "cmd/"
+        "cmd/",
+        "internal/productknowledge/grounding.go",
+        "internal/pipeline/product_knowledge_grounding.go"
       ],
       "runtime": "Go service over an embedded or filesystem pack (io/fs), plus a rebuildable index",
       "interfaces": [
@@ -1847,12 +1850,17 @@
         "Assemble bounded context.",
         "Select and describe tools.",
         "Avoid irrelevant context inflation.",
-        "Preserve trust boundaries."
+        "Preserve trust boundaries.",
+        "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
+        "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
         "internal/daemon/daemon_adapters.go",
-        "internal/pipeline/pipeline_run_stages.go"
+        "internal/pipeline/pipeline_run_stages.go",
+        "internal/agent/context_request.go",
+        "internal/agent/prompt_dynamic.go",
+        "internal/pipeline/output_contract_note.go"
       ],
       "runtime": "Go module",
       "interfaces": [

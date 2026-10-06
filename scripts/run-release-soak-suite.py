@@ -96,6 +96,11 @@ SEED_BASELINE_ENV = {
     "SOAK_LOCAL_MODEL": "",
     "SOAK_ALLOW_NONLOCAL_MODEL": "0",
 }
+# SOAK_BASELINE_FIRST: scenarios baseline-primary runs first (same set; see SOAK_SCENARIOS_FIRST in
+# run-agent-behavior-soak.py). Passed to that runner only: battery runs the same script on another
+# route and keeps its own order.
+if os.environ.get("SOAK_BASELINE_FIRST", "").strip():
+    SEED_BASELINE_ENV["SOAK_SCENARIOS_FIRST"] = os.environ["SOAK_BASELINE_FIRST"].strip()
 
 
 # LANES. A stage's lane is the resource it CONTENDS FOR, and it is what decides which stages may
@@ -140,7 +145,7 @@ class SoakRunner:
 SUITE: List[SoakRunner] = [
     SoakRunner(
         name="embedder",
-        title="Embedder-dependent guards on the bundled nomic embedder (isolated bundled-embedder instance, no Ollama; n-gram floor is the failure floor; SKIP=FAIL)",
+        title="Embedder-dependent guards on the bundled nomic embedder (the live sidecar, else one started for the run; no Ollama; n-gram floor is the failure floor; SKIP=FAIL)",
         argv=["bash", os.path.join(SCRIPTS, "run-embedder-soak.sh")],
         env={},
     ),

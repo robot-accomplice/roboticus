@@ -82,7 +82,6 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
 	if obs != nil {
 		attemptEndResources := hostresources.Sample(ctx)
-		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
 		details := map[string]any{
 			"provider":       pm.provider,
 			"model":          resp.Model,
@@ -99,10 +98,7 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 			details["kv_prompt_n"] = promptN
 			details["kv_prompt_ms"] = promptMs
 		}
-		if responseJSON != "" {
-			details["provider_response_json"] = responseJSON
-			details["provider_response_truncated"] = responseTruncated
-		}
+		addTraceEnvelope(details, "provider_response", rawResponse)
 		obs.RecordTimedEvent("model_attempt_finished", "ok",
 			"inference attempt succeeded",
 			"One model candidate completed successfully.",
@@ -225,7 +221,6 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	}
 	if obs != nil {
 		reasonCode, pressure := classifyInferenceError(err)
-		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
 		details := map[string]any{
 			"provider":       pm.provider,
 			"model":          pm.model,
@@ -240,20 +235,14 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			details["timeout_stage"] = inferenceTimeoutStage(rawResponse)
 			details["elapsed_ms"] = time.Since(start).Milliseconds()
 		}
-		if responseJSON != "" {
-			details["provider_response_json"] = responseJSON
-			details["provider_response_truncated"] = responseTruncated
-		}
+		addTraceEnvelope(details, "provider_response", rawResponse)
 		// Attach the EXACT request bytes that failed so the failure record is
 		// self-contained for RCA (Rule 14): a framework-built invalid request
 		// (orphaned tool_calls, an un-normalized tool schema, an incompatible
 		// tool_choice) is provable from this one event without joining back to the
 		// model_attempt_started event — which, after a no-tools retry, holds the
 		// original request rather than the re-prepared one that actually failed.
-		if requestJSON, requestTruncated := traceEnvelopeValue(requestBody); requestJSON != "" {
-			details["provider_request_json"] = requestJSON
-			details["provider_request_truncated"] = requestTruncated
-		}
+		addTraceEnvelope(details, "provider_request", requestBody)
 		eventDescription := "One model attempt failed, so the system will try another option."
 		if req.NoEscalate {
 			eventDescription = "The directly measured model failed; fallback is disabled for this request."
@@ -357,7 +346,6 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		return ""
 	}
 	attemptStartResources := hostresources.Sample(ctx)
-	requestJSON, requestTruncated := traceEnvelopeValue(prepared.body)
 	details := map[string]any{
 		"provider":       pm.provider,
 		"model":          pm.model,
@@ -365,10 +353,7 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		"host_resources": attemptStartResources,
 		"llm_caller":     callerTag(ctx),
 	}
-	if requestJSON != "" {
-		details["provider_request_json"] = requestJSON
-		details["provider_request_truncated"] = requestTruncated
-	}
+	addTraceEnvelope(details, "provider_request", prepared.body)
 	if prepared.messageNormalization.Transformer != "" {
 		details["tool_message_transformer"] = prepared.messageNormalization.Transformer
 		details["tool_message_disposition"] = string(prepared.messageNormalization.Disposition)

@@ -28,6 +28,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// controlSurfaceAuthority is what the dashboard's control channel is worth: the same authority
+// its turns resolve to (pipeline.AuthorityControlSurface). Cron jobs written here record it.
+func controlSurfaceAuthority() core.AuthorityLevel {
+	return pipeline.SurfaceAuthority(pipeline.AuthorityControlSurface, core.DefaultClaimSecurityConfig())
+}
+
 func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	input := cronstate.JobCreate{
@@ -40,6 +46,7 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
+		CreatorAuthority:  controlSurfaceAuthority(),
 	}
 	if deps.Config != nil {
 		input.ConfiguredAgentID = deps.Config.Agent.ID
@@ -74,6 +81,7 @@ func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      optionalStringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   optionalStringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: optionalStringFromPatch(cmd.Patch, "delivery_recipient"),
+		UpdaterAuthority:  controlSurfaceAuthority(),
 	}
 	if err := cronstate.UpdateJobRecord(ctx, deps.Store, id, input); err != nil {
 		if errors.Is(err, cronstate.ErrNoChanges) {

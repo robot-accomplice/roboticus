@@ -27,7 +27,7 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 
 	// Bundled local llama.cpp embedder sidecar (no Ollama dependency). The soak
 	// runner boots it; skip if unreachable.
-	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := ec.Probe(ctx); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}

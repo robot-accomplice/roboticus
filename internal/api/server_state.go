@@ -112,3 +112,19 @@ func configuredAgentID(state *AppState) string {
 	}
 	return state.Config.Agent.ID
 }
+
+// apiAuthority is the authority an HTTP API turn resolves to (security.api_authority). REST
+// writers that persist work for later, such as cron jobs, record it so a job written over the
+// API runs with no more authority than an API turn has. Without config it uses the shipped
+// default (Peer), not core.DefaultClaimSecurityConfig's Operator, so missing config cannot raise it.
+func apiAuthority(state *AppState) core.AuthorityLevel {
+	var cfg *core.Config
+	if state != nil {
+		cfg = state.Config
+	}
+	if cfg == nil {
+		defaults := core.DefaultConfig()
+		cfg = &defaults
+	}
+	return pipeline.SurfaceAuthority(pipeline.AuthorityAPIKey, core.ClaimSecurityConfigFromConfig(cfg))
+}

@@ -472,7 +472,7 @@
         "Agent-turn business behavior is owned by internal/pipeline.",
         "Connectors parse, call, and format only.",
         "Session continuity and artifact proof obligations are enforced before finalization.",
-        "Session rebuild restores the record of prior tool actions from tool_calls (the tool-work ledger, session.tool_work_ledger_entries), so a turn resumed after a suspend, restart, or approval continues the workflow instead of redoing completed actions. The ledger carries actions and outcomes only, never tool OUTPUT, and renders arguments through an allowlist so credentials and page content cannot reach the rebuilt prompt."
+        "Session rebuild restores the record of prior tool actions from tool_calls (the tool-work ledger, session.tool_work_ledger_entries), so a turn resumed after a suspend, restart, or approval continues the workflow instead of redoing completed actions. The ledger carries actions and outcomes, and renders arguments through an allowlist so credentials and page content cannot reach the rebuilt prompt. It carries tool OUTPUT for glob_files and list_directory only, as a bounded list of the names found (2026-10-03); a turn that refers back receives those findings as a note after the question. Every other tool's output stays out."
       ],
       "failureBehavior": [
         "Pipeline errors should produce user-visible terminal failures instead of silent turn death.",
@@ -1094,7 +1094,7 @@
           "from": "scheduler",
           "to": "unified-pipeline",
           "action": "run scheduled agent work",
-          "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic.",
+          "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic. The executor passes the job's stored creator_authority, and the pipeline's authority stage caps the cron claim at min(SelfGenerated, creator).",
           "data": [
             "operator-input",
             "scheduler-state",
@@ -1163,7 +1163,8 @@
       "guarantees": [
         "Scheduler does not own agent business logic.",
         "Missed jobs and manual run behavior are observable.",
-        "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage."
+        "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage.",
+        "A cron run never exceeds the authority of whoever created or last changed the job: every creation site records its caller's authority in cron_jobs.creator_authority, every update lowers it to min(stored, updater), and both run paths (durable worker and run-now) cap the claim with it. A legacy NULL value resolves to SelfGenerated; an unset value at creation stores External."
       ],
       "failureBehavior": [
         "Missed notifications, lease failures, and due-job execution errors must surface to logs/UI/scorecards."
@@ -1172,7 +1173,8 @@
         "cron state topics",
         "scheduler logs",
         "dead-letter queue",
-        "execution history"
+        "execution history",
+        "creator_authority on cron create/update/execute log lines; run_authority and the cron_creator_authority trace annotation on the authority_resolution span"
       ],
       "verification": [
         "Scheduler tests",
@@ -1932,7 +1934,7 @@
       "id": "product-knowledge-retrieval",
       "name": "Kopos product knowledge retrieval",
       "status": "partial",
-      "summary": "Kopos can answer product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts when the agent chooses the read-only product-knowledge tool.",
+      "summary": "Kopos answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts, by two paths: the agent can call the read-only product-knowledge tool, and on every turn a high-threshold semantic gate grants one source-backed passage to the prompt when it is about the turn (cosine >= 0.82 on the bundled nomic embedder).",
       "trigger": "A user asks how Kopos works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
       "actors": [
         "operator"
@@ -1946,6 +1948,18 @@
           "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Kopos product facts. Greetings and ordinary conversation continue through normal inference.",
           "data": [
             "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "pipeline-grounds-passage",
+          "from": "unified-pipeline",
+          "to": "product-knowledge-service",
+          "action": "ask the grounding gate for a passage",
+          "summary": "In stagePrepareInference the pipeline asks productknowledge.Grounder for candidate passages (excerpt windows of the top three lexical sources), embeds the question and each passage with the search_query and search_document tasks, and grants the best passage only when its cosine is at least 0.82. The passage is rendered as '## Source-Backed Documentation' in the dynamic grounding in front of the user turn. It never replaces inference. Below the threshold, or with no embedder, nothing is added and the tool path remains. Every decision is the turn diagnostic product_knowledge_grounding (score, threshold, candidates, source path, reason, passage).",
+          "data": [
+            "operator-input",
+            "public-metadata",
             "telemetry"
           ]
         },

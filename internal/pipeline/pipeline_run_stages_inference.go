@@ -69,6 +69,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 			pc.tr.Annotate("configured_access.grounding_injected", true)
 		}
 	}
+	p.groundProductKnowledge(ctx, pc)
 
 	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
 

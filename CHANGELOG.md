@@ -8,6 +8,21 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **An unset or invalid `security.api_authority` no longer gives the HTTP API Operator
+  authority.** The shipped default is Peer, but three fallbacks still said Operator: an empty
+  value, a value the config loader healed (for example the `"None"` that an older dashboard
+  offered), and the value `kopos mechanic` proposed as its repair. All three now use the shipped
+  default, and so do `allowlist_authority` and `trusted_authority`. A value you set explicitly
+  is unchanged. Model exercises now run at the authority of the surface that starts them: the
+  CLI and the dashboard's control channel run as the operator, and the HTTP route runs at
+  `security.api_authority`.
+- **The HTTP API now runs at Peer by default, not Operator.** The HTTP API cannot say who is calling
+  (`server.api_key` is not enforced, see Known gaps), so its default no longer grants the authority
+  that reaches `bash`, `config_set` and wallet tools. The CLI, the TUI and the dashboard's control
+  channel are control surfaces and keep Operator. **An install that saved its config under v1.6.0
+  holds `api_authority = "Operator"` explicitly, because a config save writes every field, and an
+  explicit value is kept on upgrade.** Check `security.api_authority` in your `kopos.toml`; set it to
+  `"Peer"` to take the new default.
 - **The plaintext-wallet migration destroyed the private key it claimed to encrypt. If you
   ran v1.6.0 or earlier with a legacy plaintext `wallet.json`, CHECK YOUR WALLET ADDRESS
   NOW.** `MigratePlaintextWallet` encrypted the wallet file's JSON bytes instead of the
@@ -46,6 +61,24 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unconfined, set `sandbox.confine_bash = false`. This key is independent of
   `sandbox.enabled`.
 
+- **A cron job can no longer run with more authority than the caller who created it.** Before
+  this release, every cron run had self-generated authority, which allows `bash`,
+  `config_set` and `browser_evaluate`. A Peer caller could create or rewrite a cron job and
+  get those tools when the job ran. Peer callers include the HTTP API at its default
+  `security.api_authority`, every allowlisted channel member, and any email sender. The cron
+  routes, the agent's `cron` tool and the scheduler shortcut all accepted a Peer.
+
+  Each job now stores the authority of whoever created it (migration 100). A run is capped at
+  the lower of self-generated and that stored authority. Any change to a job lowers the stored
+  authority to the authority of the caller who made the change. An operator who rewrites a Peer
+  job does not raise it.
+
+  **What you can see after the upgrade:** jobs that existed before the upgrade keep
+  self-generated authority. A new job created over the HTTP API, or by a Peer in a channel, can
+  no longer use `bash` or other dangerous tools when it runs. Create such a job from the
+  dashboard, which acts as the operator. The cron logs now show
+  `creator_authority` when a job is created or changed, and `run_authority` when it runs.
+
 ### Upgrading from Roboticus
 
 - **A keystore written before the rename is migrated automatically on first open.** The
@@ -55,6 +88,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   derivation moved. Kopos now retries the pre-rename derivation, re-encrypts under the
   current one, and proves the result decrypts back with the same secret count before
   accepting it, restoring the original file if it does not. It runs once per keystore.
+  Before it rewrites anything it keeps the original, byte for byte, at
+  `keystore.enc.pre-rename` (mode 0600) beside the keystore; if that backup cannot be written,
+  the keystore is not rewritten, still opens for that run, and the migration is tried again at
+  the next start. The boot screen says what the migration did and where the backup is. Delete
+  the backup once you have confirmed your keys work.
 
   **The symptom, if you hit this before upgrading, does not look like a keystore problem.**
   A keystore that will not open resolves no API key, so requests go out unauthenticated and
@@ -98,6 +136,79 @@ it cannot raise, by construction rather than convention.
   framework is responsible for rather than on wall clock.
 
 ### Fixed
+- Asking for "files whose names contain roadmap" now finds them. The file-search tool's own text told
+  the agent to search by extension only, so the bundled local model searched every markdown file
+  instead (in replay, 0 of 10 searched by name). The text now shows both forms, by extension and by
+  part of the name; in replay, 10 of 10 searched by name.
+- When the agent's reply to a correction ("continue in one sentence and name one file you observed")
+  broke the one-sentence form, the framework replaced the whole reply with its own sentence ("I
+  observed `X` in docs/testing."). On the bundled local model, which gets no second try, that
+  happened to every such reply. You now receive the agent's own reply, and the broken form is
+  recorded in the turn's diagnostics.
+- A one-sentence reply that contains a relative path (for example `../docs/testing/x.md`) is no
+  longer rejected as several sentences. The check counted each dot of the path as a sentence end.
+- In a long session, what the agent found with a file search or a directory listing now stays
+  available after that part of the conversation scrolls out of its context. The record of work
+  already done used to say only "searched the docs folder: done". It now says what was searched for
+  and what was found, as a short list of names, for example "pattern **/*roadmap*: found 2:
+  roadmap.json, v1.0.7-roadmap.md". This applies only to file searches and directory listings; the
+  output of other tools, which can hold file contents or credentials, is still left out. When you
+  ask to return to an earlier topic, those findings are also given to the agent right after your
+  question, where the bundled 3B uses them: on the recorded failing request, answers that named the
+  files found went from 0 of 6 to 6 of 6.
+- The agent now answers questions about its own behaviour from its own documentation even when the
+  question does not name Kopos. Example: "what default quality threshold should count as pass for
+  benchmark rows?" (the documented answer is 0.50). Before, the documentation was reachable only
+  through a search tool that a small local model did not use for such a question, so the answer was
+  a guess. Now, when one documentation passage is close enough in meaning to your question, it is
+  given to the model with its source. The bar is set high on purpose: across every soak prompt and
+  adversarial probe, only questions that the documentation answers directly clear it. Each decision
+  is recorded in the turn's diagnostics with its score.
+- When you ask for a specific form of reply ("one short sentence that includes the phrase X",
+  "answer with only READY", "return only the number"), the agent now receives that requirement again
+  right after your message, in the same words the output check enforces. On the bundled 3B the reply
+  had drifted ("okay" for "ok", paraphrases) since the context order changed earlier in this
+  release; with the restatement the recorded failing request went from 3 of 10 to 10 of 10. A
+  required phrase that appears only inside text you quote (for example a customer comment you ask
+  the agent to summarize) is no longer treated as your requirement.
+- When you ask for one word as the whole reply ("answer with only READY") and the agent gives exactly
+  that word, the reply now stands. The check that decides whether a draft answers your request could
+  reject it while reasoning about an earlier question, and the agent then drifted away from the word
+  you asked for. The output check and the answer check now share one rule for what counts as that
+  word. A reply that adds anything to the word is still checked as before.
+- In a long session, the names you give things now survive. The history digest that shortens older
+  turns treated your own messages as filler and kept only their first few words ("Narrow it again to
+  what happens after a user interrupts a topic with a tool request." became "Narrow it again to"),
+  or dropped them at a tight budget; it now keeps your messages verbatim. And when a turn refers back
+  ("return to the original topic", "what did we narrow it to") or uses a name you gave earlier
+  ("call that concern continuity-under-interruption", "'target docs dir' means ..."), the agent now
+  receives those names in your own words right after your question. On the bundled 3B, 24 turns into
+  a session, the right answer went from 0 of 28 replays to 5 of 6.
+- A question that discussed agent behaviour, such as "what happens after a user interrupts a topic
+  with a tool request", could be classified as a scheduling task. The turn then had to prove it used
+  the scheduler, which no answer to a discussion can do, so it looped until its budget ran out. A turn
+  now counts as a scheduling turn only if it is nearer the scheduler examples than both the live-web
+  and the self-contained examples, by a threshold measured on the bundled embedder. The turn
+  classifier's calibration soaks now run on that embedder in the embedder gate; before, they looked
+  for Ollama and skipped.
+- On a local model whose chat template accepts a trailing system message (the bundled 3B), the
+  turn's retrieved memory and runtime grounding were placed after the user's message, so the model
+  read them after the instruction and ignored short literal instructions ("answer with only READY":
+  1 of 16 correct, 16 of 16 with the instruction last). Both now go before the current user message;
+  the instruction's restated contract still follows it.
+- A reply-only literal answer ("answer with only READY") could ship with a verifier note appended,
+  which broke the format the user asked for. A note about how the answer reads is no longer appended
+  to an exact literal; a doubt about whether it is true still is.
+- An artifact write whose path re-rooted the destination the user named (`/tmp/notes/a.md` for
+  `notes/a.md`) was refused by policy instead of written. It is now repaired to the user's
+  destination, and policy still checks the result.
+- During shutdown the channel pollers kept receiving for up to 5 seconds while the background worker
+  was draining, and the worker dropped those messages with a debug-level log. Pollers now stop
+  receiving once shutdown begins (an unreceived message is delivered on the next start), and a
+  dropped task is logged as a warning.
+- `models rescore` read a turn whose record retention had deleted as a turn that called no tools,
+  and regraded good tool-use rows down in place. Such rows now keep their original grade and are
+  counted as kept.
 - `service_requests`, the only record that a customer paid, was deleted at 30 days by an
   unattended sweep. Moved to the financial retention class with its own boundary guard.
 - Waited-on time (tool execution, operator approval) was billed to the framework in turn

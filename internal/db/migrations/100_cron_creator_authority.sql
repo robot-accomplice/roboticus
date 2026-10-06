@@ -1,0 +1,18 @@
+-- Who created a cron job, so the job can never run with more authority than its author had.
+--
+-- THE DEFECT. Every cron run resolved its claim through pipeline.PresetCron, whose authority mode
+-- (AuthoritySelfGen) produced SelfGenerated with no input from who wrote the job. SelfGenerated
+-- clears the RiskDangerous gate, so a Peer caller (the default HTTP API authority, any allowlisted
+-- channel member, any email sender) could write a payload that later ran with bash, config_set and
+-- browser_evaluate available. Rewriting the payload of an existing operator job did the same.
+--
+-- THE FIX. Store the creator's authority. A run resolves to min(SelfGenerated, creator_authority),
+-- and every update lowers the stored value to min(stored, updater). The value is the canonical
+-- authority name (External, Peer, SelfGenerated, Operator), the same names core.ParseAuthorityLevel
+-- accepts for the security.*_authority config fields.
+--
+-- NULL means the job existed before this column. It resolves to SelfGenerated, which is exactly
+-- today's behaviour, so existing operator jobs keep working after upgrade. That is safe because an
+-- attacker cannot produce a NULL: every new row records its creator, and an unrecognised value
+-- resolves to External, the lowest authority.
+ALTER TABLE cron_jobs ADD COLUMN creator_authority TEXT;

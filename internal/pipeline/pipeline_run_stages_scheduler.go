@@ -185,6 +185,8 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		DeliveryMode:      deliveryMode,
 		DeliveryChannel:   deliveryChannel,
 		DeliveryRecipient: deliveryRecipient,
+		// The job is written by this turn's sender, so its runs are capped at this turn's claim.
+		CreatorAuthority: pc.secClaim.Authority,
 	})
 	if err != nil {
 		// A creation-time validation rejection (an output job with no delivery

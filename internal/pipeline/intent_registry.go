@@ -15,14 +15,19 @@ const (
 	IntentChat     Intent = "chat"
 
 	// Expanded semantic intents (Wave 8, #70).
-	IntentModelIdentity    Intent = "model_identity"
-	IntentAcknowledgement  Intent = "acknowledgement"
-	IntentFinancialAction  Intent = "financial_action"
-	IntentCreativeWriting  Intent = "creative_writing"
-	IntentCodeGeneration   Intent = "code_generation"
-	IntentSystemAdmin      Intent = "system_admin"
-	IntentCurrentEvents    Intent = "current_events"
-	IntentDelegation       Intent = "delegation"
+	IntentModelIdentity   Intent = "model_identity"
+	IntentAcknowledgement Intent = "acknowledgement"
+	IntentFinancialAction Intent = "financial_action"
+	IntentCreativeWriting Intent = "creative_writing"
+	IntentCodeGeneration  Intent = "code_generation"
+	IntentSystemAdmin     Intent = "system_admin"
+	IntentCurrentEvents   Intent = "current_events"
+	IntentDelegation      Intent = "delegation"
+	// IntentSubagentQuery is a QUESTION about subagents (what exists, what they can do, how
+	// delegation works). It exists as its own centroid so command-versus-question decides the
+	// nearest exemplar: the embedder groups by topic, so without it every subagent question
+	// landed in IntentDelegation (2026-10-01, introspection_discovery).
+	IntentSubagentQuery    Intent = "subagent_query"
 	IntentMemoryQuery      Intent = "memory_query"
 	IntentFileOperation    Intent = "file_operation"
 	IntentWebSearch        Intent = "web_search"

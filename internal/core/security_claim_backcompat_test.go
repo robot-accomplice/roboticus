@@ -56,9 +56,13 @@ func TestBackCompat_TopAuthorityResolvesToOperator(t *testing.T) {
 		t.Errorf("trusted sender should resolve to Operator (top), got %v", trusted.Authority)
 	}
 
-	// API caller → top authority.
-	api := ResolveAPIClaim(false, "api", sec)
+	// API caller configured with the legacy top name → top authority. The API no longer ships at
+	// the top (its default is Peer), so the back-compat guarantee is about the legacy STRING: an
+	// install that wrote api_authority = "Creator" keeps Operator after the rename.
+	legacy := DefaultConfig()
+	legacy.Security.APIAuthority = "Creator"
+	api := ResolveAPIClaim(false, "api", ClaimSecurityConfigFromConfig(&legacy))
 	if api.Authority != AuthorityOperator {
-		t.Errorf("API caller should resolve to Operator (top), got %v", api.Authority)
+		t.Errorf("API caller configured as \"Creator\" should resolve to Operator (top), got %v", api.Authority)
 	}
 }

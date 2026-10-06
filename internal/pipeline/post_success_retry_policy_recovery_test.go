@@ -373,33 +373,6 @@ func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *tes
 	}
 }
 
-func TestRecoveredOutcomeForGuardExhaustion_ProjectsOneSentenceCorrection(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
-		PreviousAssistant: "**release-procedure.md** is the release behavior runbook.",
-	}
-	result := ApplyResult{
-		RetryRequested: true,
-		RetryReason:    "response violated one-sentence output contract",
-		Violations:     []string{"output_contract"},
-	}
-
-	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-	if !ok {
-		t.Fatal("expected one-sentence correction recovery outcome")
-	}
-	// Reports only the OBSERVED file — no fabricated editorial verdict about which
-	// section is "most relevant" (audit Group B6).
-	for _, want := range []string{"observed", "release-procedure.md", "docs/testing"} {
-		if !strings.Contains(recovered, want) {
-			t.Fatalf("recovered outcome %q missing %q", recovered, want)
-		}
-	}
-	if got := countSentences(recovered); got != 1 {
-		t.Fatalf("recovered outcome has %d sentences, want 1: %q", got, recovered)
-	}
-}
-
 func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifactIntent(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",

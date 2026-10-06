@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"os"
 	"sync"
+
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
 )
 
 // bootAdvisoryQueue holds the structured re-emission of advisories raised while logging is suppressed.
@@ -55,4 +59,17 @@ func flushBootAdvisories() {
 	for _, emit := range pending {
 		emit()
 	}
+}
+
+// adviseKeystoreMigration shows what the pre-rename keystore migration did on this boot. It is the one
+// unattended rewrite of every secret the agent holds, and it runs while boot suppresses structured
+// logging, so its own log lines reach no one (v1.7.0 premortem, finding 1). Silent when no migration
+// ran.
+func adviseKeystoreMigration(report core.KeystoreMigrationReport) {
+	if !report.Attempted {
+		return
+	}
+	bootAdvisory(report.Detail, func() {
+		log.Warn().Bool("migrated", report.Migrated).Str("backup", report.BackupPath).Msg("keystore: " + report.Detail)
+	})
 }

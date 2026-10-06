@@ -297,6 +297,9 @@ Examples:
 		} else {
 			_ = printBenchmarkField(os.Stdout, "Updated", fmt.Sprintf("%d quality change(s), %d pass flip(s), %d row(s) updated", result.QualityChanged, result.PassFlips, result.Updated))
 		}
+		if result.EvidenceReaped > 0 {
+			_ = printBenchmarkField(os.Stdout, "Kept", fmt.Sprintf("%d row(s) at their original grade: retention has deleted the turns they were graded on", result.EvidenceReaped))
+		}
 
 		if len(result.PreviewChanges) > 0 {
 			var rows [][]string

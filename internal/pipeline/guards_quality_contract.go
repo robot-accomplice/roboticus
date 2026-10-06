@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"kopos/internal/session"
 )
 
 // --- OutputContractGuard ---
@@ -53,8 +55,7 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 	// and an early pass on the first left the rest unchecked -- on 2026-09-23 a two-sentence answer
 	// passed that exact prompt (v1.7.0 RCA). The first violation in this order is reported, with its
 	// established text, because post_success_retry_policy_decision.go matches one of them exactly.
-	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" &&
-		(!strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) || strings.Contains(trimmed, "\n")) {
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" && !session.MatchesReplyOnlyLiteral(trimmed, literal) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -199,7 +200,7 @@ func containsWholePhrase(text, phrase string) bool {
 }
 
 func includedPhraseContract(prompt string) string {
-	if isFutureScopedOutputContract(prompt) {
+	if isFutureScopedOutputContract(prompt) || promptDirectiveIsUntrusted(prompt, includePhraseContractRe) {
 		return ""
 	}
 	matches := includePhraseContractRe.FindStringSubmatch(prompt)
@@ -304,6 +305,12 @@ func countSentences(content string) int {
 			if prevAlphaNum && nextAlphaNum {
 				continue
 			}
+			// A dot inside a path ("../", "./x", "/.github") is not a sentence end. Counting it
+			// rejected a one-sentence answer that ended in a relative path (correction_semantics,
+			// suite at c914f0db), and the framework then authored the reply.
+			if isPathRune(runeAt(runes, i-1)) || isPathRune(runeAt(runes, i+1)) {
+				continue
+			}
 			fallthrough
 		case '!', '?':
 			if inSentence {
@@ -328,4 +335,15 @@ func isSentenceTokenAlphaNum(r rune) bool {
 	return (r >= 'a' && r <= 'z') ||
 		(r >= 'A' && r <= 'Z') ||
 		(r >= '0' && r <= '9')
+}
+
+// isPathRune reports a rune that puts an adjacent dot inside a path: a separator or another dot.
+func isPathRune(r rune) bool { return r == '/' || r == '\\' || r == '.' }
+
+// runeAt returns runes[i], or 0 outside the slice.
+func runeAt(runes []rune, i int) rune {
+	if i < 0 || i >= len(runes) {
+		return 0
+	}
+	return runes[i]
 }

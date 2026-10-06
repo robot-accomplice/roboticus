@@ -127,6 +127,7 @@ func init() {
 	// Consolidated exercise command (v1.0.6). Formerly split into
 	// `exercise` and `baseline`; see the command Long description
 	// for the merge rationale.
+	modelsEmbedderCheckCmd.Flags().Bool("hold", false, "Run the command after -- with a validated bundled embedder live (reused if already live, else started and stopped afterwards)")
 	modelsExerciseCmd.Flags().IntP("iterations", "n", 1, "Number of iterations over the prompt matrix")
 	modelsExerciseCmd.Flags().String("intent", "", "Exercise only one canonical intent class from the matrix")
 	modelsExerciseCmd.Flags().String("prompt", "", "Exercise one exact canonical prompt row, e.g. TOOL_USE:C2")

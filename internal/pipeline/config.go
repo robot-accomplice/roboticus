@@ -167,6 +167,18 @@ func PresetBenchmark() Config {
 	return cfg
 }
 
+// PresetBenchmarkControlSurface is the benchmark preset for an exercise started from a control
+// surface: the CLI (`kopos models exercise`) or the dashboard's control channel. An exercise runs
+// at the authority of the surface that starts it, like every other turn. The control surfaces
+// act AS the operator, so they get Operator; the HTTP route keeps PresetBenchmark and the
+// configured API authority. The CLI used to reach Operator only through the claim fallback that
+// granted the API Operator, and the control channel ran at the API's Peer.
+func PresetBenchmarkControlSurface() Config {
+	cfg := PresetBenchmark()
+	cfg.AuthorityMode = AuthorityControlSurface
+	return cfg
+}
+
 // PresetCLI returns the in-process CLI/manual-operation preset. It mirrors the
 // standard pipeline path without implying an HTTP API loopback.
 func PresetCLI() Config {
@@ -362,6 +374,15 @@ func (c Config) ResolveBudget() int {
 // happens again.
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
 	return core.CapUnauthenticatedSenderChannel(resolveSecurityClaimUncapped(mode, claim, sec))
+}
+
+// SurfaceAuthority is the authority a turn on a surface resolves to when it carries no
+// per-sender claim: what the HTTP API (AuthorityAPIKey) or a local control surface
+// (AuthorityControlSurface) is worth. A writer that acts for a surface outside a turn, such as
+// a cron job created over REST or the dashboard, records this, so the stored authority is the
+// one that surface's own turns get and cannot drift from it.
+func SurfaceAuthority(mode AuthorityMode, sec core.ClaimSecurityConfig) core.AuthorityLevel {
+	return ResolveSecurityClaim(mode, nil, sec).Authority
 }
 
 // resolveSecurityClaimUncapped is the resolution itself. Call ResolveSecurityClaim, not

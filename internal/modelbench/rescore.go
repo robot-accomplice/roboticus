@@ -50,6 +50,10 @@ type RescoreResult struct {
 	// UnmatchedPrompts samples the offending prompts so the mismatch is diagnosable without a
 	// separate DB query. Capped: the count is the signal, the sample is the lead.
 	UnmatchedPrompts []string `json:"unmatched_prompts,omitempty"`
+	// EvidenceReaped counts rows kept at their original grade because retention has deleted the
+	// turn they were graded on. Regrading them would grade on less evidence than the original, and
+	// the write cannot be undone.
+	EvidenceReaped int `json:"evidence_reaped"`
 }
 
 // ErrRescoreMatrixMismatch is returned INSTEAD of writing when any row fails to match the current
@@ -140,6 +144,12 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			// missing to do this properly -- row.TurnID is on the row and the ledger reader lives in
 			// this package; it was just not wired.
 			ev := TurnToolEvidenceFromStore(ctx, store, row.TurnID)
+			if ev.LedgerReaped {
+				// Retention deleted the turn this row was graded on. Its grade was made with the
+				// evidence present; a regrade now would rest on less, and could not be undone.
+				result.EvidenceReaped++
+				continue
+			}
 			// Reasons are captured, not discarded. A rescored row carrying a fresh number and
 			// the old row's rationale would describe a grade it no longer holds.
 			var codingEv *llm.CodingArtifactEvidence

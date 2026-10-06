@@ -19,6 +19,14 @@ import (
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
 	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.securityClaimCfg)
+	// Cron creator cap: a cron run can never exceed the authority of whoever created or last
+	// changed the job. Applied to the RESOLVED claim, whatever path produced it, for the same
+	// reason the caution cap below is: a cap applied inside one resolution branch is bypassed
+	// by the next branch someone adds.
+	creator := pc.input.CronCreatorAuthority
+	if creator != nil {
+		pc.secClaim = capCronCreatorAuthority(pc.secClaim, *creator)
+	}
 	// Injection-caution downgrade: cap authority at the configured ThreatCautionCeiling
 	// (default External) regardless of HOW authority was resolved — config-based AND the
 	// RBAC pre-resolved path. Capping only Operator->Peer let an RBAC-bound Peer keep Peer
@@ -34,6 +42,14 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.session.Authority = pc.secClaim.Authority
 	pc.session.SecurityClaim = &pc.secClaim
 	pc.tr.Annotate("authority", pc.secClaim.Authority.String())
+	if creator != nil {
+		pc.tr.Annotate("cron_creator_authority", creator.String())
+		log.Info().Str("session", pc.session.ID).
+			Str("creator_authority", core.AuthorityName(*creator)).
+			Str("run_authority", core.AuthorityName(pc.secClaim.Authority)).
+			Bool("threat_downgraded", pc.secClaim.ThreatDowngraded).
+			Msg("cron run authority resolved; capped at the job creator's authority")
+	}
 	if len(pc.secClaim.Sources) > 0 {
 		sourceStrs := make([]string, len(pc.secClaim.Sources))
 		for i, s := range pc.secClaim.Sources {
@@ -42,6 +58,19 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 		pc.tr.Annotate("claim_sources", strings.Join(sourceStrs, ","))
 	}
 	pc.tr.EndSpan("ok")
+}
+
+// capCronCreatorAuthority lowers a cron run's authority and ceiling to the job creator's
+// authority. It only ever lowers: an Operator-created job still runs at the SelfGenerated that
+// PresetCron resolves to, never above it.
+func capCronCreatorAuthority(claim core.SecurityClaim, creator core.AuthorityLevel) core.SecurityClaim {
+	if claim.Authority > creator {
+		claim.Authority = creator
+	}
+	if claim.Ceiling > creator {
+		claim.Ceiling = creator
+	}
+	return claim
 }
 
 // applyThreatCautionCeiling caps an authority level at the caution ceiling (default

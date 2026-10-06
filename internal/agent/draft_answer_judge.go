@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // DraftAnswerJudge answers ONE question: is this draft a substantive answer to what was asked,
@@ -84,6 +85,8 @@ const (
 	draftBasisJudgeRejects   = "judge_rejects"   // judge said no
 	draftBasisJudgeUndecided = "judge_undecided" // judge had no basis, no evidence; fails closed
 	draftBasisNoJudge        = "no_judge"        // none wired, no evidence; fails closed
+	// The draft IS the operator's reply-only literal; no judge may overrule the contract.
+	draftBasisLiteralContract = "literal_contract"
 	// Evidence decides only where there is no verdict to defer to.
 	draftBasisEvidenceNoJudge   = "evidence_no_judge"
 	draftBasisEvidenceUndecided = "evidence_judge_undecided"
@@ -101,6 +104,9 @@ const (
 func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) (bool, string) {
 	if strings.TrimSpace(draft) == "" {
 		return false, draftBasisEmpty
+	}
+	if draftIsReplyOnlyLiteral(session, draft) {
+		return true, draftBasisLiteralContract
 	}
 	if judge == nil {
 		if toolResultCount(session) > 0 {
@@ -133,6 +139,16 @@ func draftSupportBasis(ctx context.Context, judge DraftAnswerJudge, session *Ses
 // successful tool calls behind a draft that described a tool call it never made, and reached the
 // operator through a terminal path.
 func draftMayStandAsAnswer(ctx context.Context, judge DraftAnswerJudge, session *Session, request, draft string) bool {
+	if draftIsReplyOnlyLiteral(session, draft) {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("draft_accepted_as_reply_only_literal", "info",
+				"draft accepted without the answer judge: it is the operator's reply-only literal",
+				"The operator asked for one literal as the whole reply and the draft is that literal, so it answers the request by definition. The judge was not asked; this event is how a reader tells that apart from a judged draft.",
+				map[string]any{"literal": session.ReplyOnlyLiteral()},
+			)
+		}
+		return true
+	}
 	if strings.TrimSpace(draft) == "" || judge == nil {
 		return false
 	}
@@ -406,4 +422,14 @@ func successfulToolOutputs(session *Session) []string {
 		out = append(out, m.Content)
 	}
 	return out
+}
+
+// draftIsReplyOnlyLiteral reports whether the draft IS the literal the operator demanded as the
+// whole reply on this turn. Such a draft answers the request by definition, so both compositions
+// accept it before the judge is asked. Turn 47e6e5e5 is why: the operator asked for only READY, the
+// first draft was READY, and the judge, reasoning about the previous turn's question, rejected it.
+// The model then drifted and the framework had to author the answer. A draft that only CONTAINS
+// the literal is not the literal and still goes to the judge.
+func draftIsReplyOnlyLiteral(sess *Session, draft string) bool {
+	return sess != nil && session.MatchesReplyOnlyLiteral(draft, sess.ReplyOnlyLiteral())
 }

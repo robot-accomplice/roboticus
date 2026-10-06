@@ -389,3 +389,28 @@ func TestBuildContinuationArtifact_PreservesCanonicalObservationState(t *testing
 		t.Fatalf("continuation artifact should be one-shot, got %#v", again)
 	}
 }
+
+// Context that is not an instruction goes in front of the turn's user message, so the user's
+// instruction stays the last thing the model reads (v1.7.0 RCA continuity_topic_anchor_ready:
+// 16/16 correct with the instruction last, 1/16 with context after it).
+func TestAddSystemMessageBeforeLatestUser(t *testing.T) {
+	s := New("s", "a", "n")
+	s.AddUserMessage("earlier question")
+	s.AddAssistantMessage("earlier answer", nil)
+	s.AddUserMessage("current question")
+	s.AddSystemMessageBeforeLatestUser("[Memory Context]\nfacts")
+
+	msgs := s.Messages()
+	if got := msgs[len(msgs)-1]; got.Role != "user" || got.Content != "current question" {
+		t.Fatalf("the current user message must stay last, got %+v", got)
+	}
+	if got := msgs[len(msgs)-2]; got.Role != "system" || !strings.HasPrefix(got.Content, "[Memory Context]") {
+		t.Fatalf("the memory block must sit directly before the current user message, got %+v", got)
+	}
+
+	empty := New("s", "a", "n")
+	empty.AddSystemMessageBeforeLatestUser("note")
+	if m := empty.Messages(); len(m) != 1 || m[0].Content != "note" {
+		t.Fatalf("with no user message the note is appended, got %+v", m)
+	}
+}

@@ -166,6 +166,32 @@ with tempfile.TemporaryDirectory() as _td:
     check("a missing server log at retention produces a WARN naming the path",
           "WARN" in err.getvalue() and str(gone.server_log) in err.getvalue())
 
+
+# 5. ONE ODD PROCESS NAME MUST NOT BLIND THE EVIDENCE. On 2026-10-01 a process on the maintainer's
+#    host had a non-UTF-8 byte (0xae) in its command line. ps output was decoded strictly, so the whole
+#    decode failed and instance-home-lost.txt would have said "(ps failed: ...)" instead of the tree.
+class _FakeCompleted:
+    def __init__(self, stdout):
+        self.stdout = stdout
+
+
+def _fake_ps(*_a, **kw):
+    raw = (b"  PID  PPID  PGID STARTED                      COMMAND\n"
+           b" 4242     1  4242 Wed Oct  1 14:00:00 2026     kopos serve --config x\n"
+           b"  777     1   777 Wed Oct  1 13:00:00 2026     /Applications/Some\xaeApp --flag\n")
+    # Behave like subprocess.run: text=True decodes strictly and raises on the bad byte.
+    return _FakeCompleted(raw.decode("utf-8") if kw.get("text") else raw)
+
+
+_orig_run = mod.subprocess.run
+mod.subprocess.run = _fake_ps
+try:
+    tree = mod._server_process_tree(type("M", (), {"process": type("P", (), {"pid": 4242})()})())
+finally:
+    mod.subprocess.run = _orig_run
+check("a non-UTF-8 byte elsewhere in ps output does not break the capture", "ps failed" not in tree)
+check("and the server's own row is still recorded", "kopos serve" in tree and "SomeApp" not in tree)
+
 if _failures:
     print(f"\n{len(_failures)} check(s) failed")
     sys.exit(1)

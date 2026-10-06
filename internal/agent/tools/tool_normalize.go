@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -110,6 +111,14 @@ normalizeFields:
 		fields["content"] = encodedContent
 		changed = true
 	}
+	if key, ok := c.reRootedExpectedPathKey(fields); ok {
+		encodedPath, err := json.Marshal(strings.TrimSpace(c.ExpectedArtifactPaths[0]))
+		if err != nil {
+			return args, false
+		}
+		fields[key] = encodedPath
+		changed = true
+	}
 	if !artifactWriteArgsHavePath(fields) && len(c.ExpectedArtifactPaths) == 1 && strings.TrimSpace(c.ExpectedArtifactPaths[0]) != "" {
 		encodedPath, err := json.Marshal(strings.TrimSpace(c.ExpectedArtifactPaths[0]))
 		if err != nil {
@@ -126,6 +135,44 @@ normalizeFields:
 		return args, false
 	}
 	return string(encoded), true
+}
+
+// reRootedExpectedPathKey reports the path field that only re-roots the turn's single,
+// workspace-relative expected destination: an absolute path ending in "/" + that destination, such as
+// "/tmp/notes/a.md" for "notes/a.md". The operator named the destination, so such a path is repaired
+// to it; any other path is left for policy to judge. On 2026-10-01 the bundled 3B re-rooted
+// "tmp/acme-interview-prep-soak.md" under /tmp, /private/tmp or a just-denied vault in 12 of 16
+// replays of the recorded request (v1.7.0 RCA artifact_write_retry_path_continuity).
+func (c *Context) reRootedExpectedPathKey(fields map[string]json.RawMessage) (string, bool) {
+	if len(c.ExpectedArtifactPaths) != 1 {
+		return "", false
+	}
+	expected := strings.TrimSpace(c.ExpectedArtifactPaths[0])
+	if expected == "" || isRootedArtifactPath(expected) {
+		return "", false
+	}
+	for _, key := range []string{"path", "file_path", "file", "target_path"} {
+		raw, ok := fields[key]
+		if !ok {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if isRootedArtifactPath(value) && strings.HasSuffix(filepath.ToSlash(value), "/"+filepath.ToSlash(expected)) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+// isRootedArtifactPath reports a path that is absolute on this host or written POSIX-style from the
+// root. A model writes "/tmp/x" on every host, and on Windows filepath.IsAbs rejects it for lacking a
+// drive letter, so the re-root repair never fired there (Test (windows-latest), PR #471).
+func isRootedArtifactPath(p string) bool {
+	return filepath.IsAbs(p) || path.IsAbs(filepath.ToSlash(p))
 }
 
 func artifactWriteArgsHavePath(fields map[string]json.RawMessage) bool {

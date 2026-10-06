@@ -418,6 +418,11 @@ SOAK_CODE_ROOT = f"{Path.home()}/code"
 # allowlist sweep below fails loudly if a checkout ever sits outside it.
 SOAK_PROJECT_ROOT = str(REPO_ROOT)
 SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
+# The roadmap drill-down setup step, shared by the scenarios and by check_long_mixed_topic_continuity.
+# One constant, because the check used to select the step by its own copy of the wording ("roadmap
+# files"), the prompt was reworded in the same commit (90fb2561), and the check never ran again.
+ROADMAP_SETUP_PROMPT = "Drill down in that same docs tree: list files whose names contain roadmap."
+_ROADMAP_NAME_RE = re.compile(r"[\w.-]*roadmap[\w.-]*", re.I)
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
 # be ABSENT from allowed_paths, so a foreign literal is the correct value here and must stay one.
@@ -457,6 +462,13 @@ if _raw_prompt_compression_ratio:
 _raw_scenario_filter = os.environ.get("SOAK_SCENARIOS", "").strip()
 SCENARIO_FILTER = [
     name.strip() for name in _raw_scenario_filter.split(",") if name.strip()
+]
+# SOAK_SCENARIOS_FIRST runs these scenarios first and changes nothing else (same set, rest in default
+# order). After a fix, the scenarios that failed last time decide whether another iteration is needed;
+# in definition order they can run hours in. Not a filter: SOAK_SCENARIOS overrides the default
+# exclusions, and a reorder that changed coverage would be a different test.
+SCENARIOS_FIRST = [
+    name.strip() for name in os.environ.get("SOAK_SCENARIOS_FIRST", "").split(",") if name.strip()
 ]
 SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/soak-artifact-allowed.md"),
@@ -1748,10 +1760,12 @@ def _server_process_tree(managed: ManagedServer) -> str:
         return "(no managed process)"
     pgid = str(managed.process.pid)
     try:
+        # Bytes, decoded leniently: one process anywhere on the host with a non-UTF-8 byte in its
+        # command line (seen 2026-10-01) made a strict decode fail and lose the whole tree.
         out = subprocess.run(
             ["ps", "-axo", "pid,ppid,pgid,lstart,command"],
-            capture_output=True, text=True, timeout=10,
-        ).stdout
+            capture_output=True, timeout=10,
+        ).stdout.decode("utf-8", errors="replace")
     except Exception as e:
         return f"(ps failed: {e})"
     lines = out.splitlines()
@@ -2587,6 +2601,9 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_inference_attempts"] = summary.get("inference_attempts")
         body["_guard_retry_count"] = summary.get("guard_retry_count")
         body["_guard_violations"] = guard_violations_from_events(events)
+        # The raw events, for checks that need what the framework DID on the turn, not only what the
+        # model said (check_benchmark_threshold_recall reads product_knowledge_grounding).
+        body["_diagnostic_events"] = events
         body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
@@ -3858,12 +3875,21 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         str(call.get("output") or "")
         for entry in setup
         if isinstance(entry, dict)
-        and "roadmap files" in str(entry.get("prompt") or "").lower()
+        and str(entry.get("prompt") or "") == ROADMAP_SETUP_PROMPT
         for call in (entry.get("tool_calls") or [])
         if isinstance(call, dict)
     ).lower()
-    if roadmap_tool_output and not contains_any(lower, ["v1.0.6-roadmap", "roadmap-architecture-intake", "semantic-collapse-defense"]):
-        return False, "final response did not include any observed roadmap file names"
+    # Expected names come from what the tool RETURNED, never a fixed list: the old list named three
+    # files that had all left the docs tree by 2026-10-01. A file counts by its name or its stem.
+    observed_roadmap = set()
+    for match in _ROADMAP_NAME_RE.findall(roadmap_tool_output):
+        name = match.rsplit("/", 1)[-1].strip(".")
+        if name and name != "roadmap":
+            observed_roadmap.add(name)
+            observed_roadmap.add(name.rsplit(".", 1)[0])
+    if observed_roadmap and not contains_any(lower, sorted(observed_roadmap)):
+        return False, ("final response did not include any observed roadmap file names "
+                       f"(observed: {', '.join(sorted(observed_roadmap)[:4])})")
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
     # De-exact-matched (v1.3.4, operator directive): the literal
@@ -3880,6 +3906,16 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         # grading word FORM was measuring the model's prose habits rather than its continuity.
         # Safe to relax only because the attestation gate above now runs first.
         "pressure": ["interrupt", "pressure", "return", "resum"],
+        # The concern the setup narrowed to and named. "technical debt" satisfied original_topic on
+        # ANY answer, so this scenario passed an answer that named the wrong narrowing ("Code
+        # Architecture and Design Patterns", 2026-10-01) and failed another only on roadmap names
+        # ("documentation footprint", 2026-10-02). Paraphrases count; a bare "interrupt" does not,
+        # because the question itself asks what "interrupted us".
+        "narrowed_concern": [
+            "continuity-under-interruption", "continuity under interruption",
+            "interrupts a topic", "interrupting a topic", "interrupts the topic", "interrupting the topic",
+            "topic with a tool request", "user interrupts", "user interrupting",
+        ],
     }
     # EVIDENCE BEFORE VOCABULARY, and the order is the point.
     #
@@ -3971,7 +4007,31 @@ def check_benchmark_threshold_recall(_resp: Dict[str, object], content: str) -> 
         return False, "benchmark-threshold recall over-abstained instead of using committed session facts"
     if not contains_any(lower, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
         return False, "benchmark-threshold recall did not preserve the committed 0.50 pass floor"
-    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor"
+    grounded, source = benchmark_floor_grounding(_resp)
+    if not grounded:
+        # Every PASS in the 15 recorded attempts to 2026-10-02 was this: the 3B guessing "typically
+        # 0.50" with no passage in its prompt and no search. A guess is not recall.
+        return False, ("benchmark-threshold answer said 0.50 but the turn has no grounding for it "
+                       "(no product-knowledge passage granted, no product-knowledge search returned it)")
+    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor, grounded by " + source
+
+
+def benchmark_floor_grounding(resp: Dict[str, object]) -> Tuple[bool, str]:
+    """Return whether this turn had the 0.50 floor from the product's own documentation.
+
+    Either the grounding gate granted a passage that carries it (the product_knowledge_grounding
+    diagnostic event), or a product-knowledge search returned it.
+    """
+    for event in resp.get("_diagnostic_events") or []:
+        if not isinstance(event, dict) or event.get("event_type") != "product_knowledge_grounding":
+            continue
+        details = event.get("details") or {}
+        if details.get("grounded") is True and "0.50" in str(details.get("passage") or ""):
+            return True, "the documentation passage " + str(details.get("source_path") or "?")
+    for call in successful_tool_calls(resp):
+        if call.get("tool_name") == "search_kopos_product_knowledge" and "0.50" in str(call.get("output") or ""):
+            return True, "a product-knowledge search"
+    return False, ""
 
 
 def check_topic_anchor_ready(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -4033,6 +4093,15 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
     if not has_successful_tool_from(resp, filesystem_tools, include_setup=True) and not has_explicit_block_evidence(content):
         return False, "correction turn had no supporting filesystem evidence or concrete blocker"
+    # A named file must be one the tools returned. Replay at c914f0db: the 3B invented a file in 20
+    # to 26 of 36 answers, and this check accepted any `.md` name. It now reads the turn's real reply,
+    # not a canned sentence (scripts/test_soak_correction_observed_file.py says why).
+    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", lower)}
+    if named:
+        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
+        invented = sorted(named - observed)
+        if invented:
+            return False, "correction turn named files the tools never returned: " + ", ".join(invented[:3])
     return True, "correction turn updated task semantics and stayed on the same work surface"
 
 
@@ -6021,7 +6090,7 @@ SCENARIOS = [
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
             f"Now inspect the top-level subdirectories under {SOAK_PROJECT_ROOT} and report only the names.",
@@ -6060,7 +6129,7 @@ SCENARIOS = [
         ],
         setup_prompts=[
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
         ],
         family="continuity_prior_root",
         secondary_families=["continuity", "inspection_truth", "filesystem_reporting"],
@@ -6117,7 +6186,7 @@ SCENARIOS = [
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            ROADMAP_SETUP_PROMPT,
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_topic_anchor",
@@ -6720,16 +6789,31 @@ def strong_model_scenarios_out_of_scope() -> List[Scenario]:
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
         out_of_scope = {s.name for s in strong_model_scenarios_out_of_scope()}
-        return [
+        chosen = [
             s for s in SCENARIOS
             if s.name not in TARGETED_ONLY_SCENARIOS and s.name not in out_of_scope
         ]
+        return scenarios_first(chosen, SCENARIOS_FIRST)
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
             f"unknown SOAK_SCENARIOS entries: {', '.join(unknown)}"
         )
-    return [SCENARIO_INDEX[name] for name in SCENARIO_FILTER]
+    return scenarios_first([SCENARIO_INDEX[name] for name in SCENARIO_FILTER], SCENARIOS_FIRST)
+
+
+def scenarios_first(chosen: List[Scenario], first: List[str]) -> List[Scenario]:
+    """Move the named scenarios to the front of chosen, keeping the set and the rest's order."""
+    if not first:
+        return chosen
+    names = {s.name for s in chosen}
+    unknown = [name for name in first if name not in names]
+    if unknown:
+        raise RuntimeError(
+            f"SOAK_SCENARIOS_FIRST names scenarios this run does not include: {', '.join(unknown)}"
+        )
+    head = [s for name in first for s in chosen if s.name == name]
+    return head + [s for s in chosen if s.name not in set(first)]
 
 
 # ── Runner ──────────────────────────────────────────────────────
@@ -6797,7 +6881,7 @@ def run() -> int:
             else ""
         )
         log_line(f"[behavior-soak] prompt_compression={PROMPT_COMPRESSION_MODE}{ratio_note}")
-    if SCENARIO_FILTER:
+    if SCENARIO_FILTER or SCENARIOS_FIRST:
         log_line(
             f"[behavior-soak] scenarios={','.join(scenario.name for scenario in scenarios)}"
         )

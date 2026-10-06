@@ -1,0 +1,1 @@
+We had narrowed the Kopos technical debt discussion down to **documentation footprint** as a key factor in continuity testing.

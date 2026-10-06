@@ -31,6 +31,7 @@ type Session struct {
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
 	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
+	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
 	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
 	taskIntent              string
 	taskComplexity          string
@@ -41,22 +42,27 @@ type Session struct {
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk           string
-	taskSourceOfTruth  string
-	taskRequiredTiers  []string
-	taskFreshness      bool
-	agentRole          string
-	turnWeight         string
-	turnToolProfile    string
-	turnPolicyReason   string
-	turnRequiresTool   float64
-	turnTopicShift     float64
-	sourceArtifacts    []string
-	expectedArtifacts  []string
-	expectedSourceURLs []string
-	inspectionTarget   string
-	inspectionRoots    []string
-	destinationTarget  string
+	taskRisk            string
+	taskSourceOfTruth   string
+	taskRequiredTiers   []string
+	taskFreshness       bool
+	agentRole           string
+	turnWeight          string
+	turnToolProfile     string
+	turnPolicyReason    string
+	turnRequiresTool    float64
+	turnTopicShift      float64
+	sourceArtifacts     []string
+	expectedArtifacts   []string
+	expectedSourceURLs  []string
+	replyOnlyLiteral    string
+	outputContractNote  string
+	productKnowledge    string
+	priorFindings       []string
+	sessionFindingsNote string
+	inspectionTarget    string
+	inspectionRoots     []string
+	destinationTarget   string
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently

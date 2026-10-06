@@ -207,6 +207,8 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	// carried on the session; the prompt injects them as model-facing grounding
 	// for integration-access turns. They are never the user-facing answer.
 	cfg.ConfiguredAccessSummary = sess.ConfiguredAccessSummary()
+	// The documentation passage granted to this turn (pipeline groundProductKnowledge).
+	cfg.ProductKnowledgeGrounding = sess.ProductKnowledgeGrounding()
 	// Matched instruction-skill body is pipeline-owned (stageSkillFirst) and
 	// carried on the session; the prompt injects it as model-facing steering so
 	// the model produces the answer informed by the skill. Never the user answer.

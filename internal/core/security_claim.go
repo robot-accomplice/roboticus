@@ -117,17 +117,31 @@ type ClaimSecurityConfig struct {
 	OperatorAuthority AuthorityLevel
 }
 
-// DefaultClaimSecurityConfig returns the default claim security configuration.
-// Allowlist grants Peer, trusted grants Operator, API grants Operator, threat
-// ceiling downgrades to External.
+// DefaultClaimSecurityConfig returns the default claim security configuration. The three
+// configurable grants come from the shipped config defaults (defaultSecurityConfig), so an unset
+// field resolves to exactly what a fresh install ships with. They used to be a second, hand-kept
+// copy here, and when the API default was lowered to Peer this copy kept Operator: an empty
+// api_authority, or a nil config, still granted the API Operator. The threat ceiling downgrades
+// to External; the operator identity grants Operator.
 func DefaultClaimSecurityConfig() ClaimSecurityConfig {
+	shipped := defaultSecurityConfig()
 	return ClaimSecurityConfig{
-		AllowlistAuthority:   AuthorityPeer,
-		TrustedAuthority:     AuthorityOperator,
-		APIAuthority:         AuthorityOperator,
+		AllowlistAuthority:   mustParseShippedAuthority(shipped.AllowlistAuthority),
+		TrustedAuthority:     mustParseShippedAuthority(shipped.TrustedAuthority),
+		APIAuthority:         mustParseShippedAuthority(shipped.APIAuthority),
 		ThreatCautionCeiling: AuthorityExternal,
 		OperatorAuthority:    AuthorityOperator,
 	}
+}
+
+// mustParseShippedAuthority parses a compiled-in default. A default that does not parse is a
+// build defect, not an operator input, so it panics rather than falling back to some level.
+func mustParseShippedAuthority(name string) AuthorityLevel {
+	level, ok := ParseAuthorityLevel(name)
+	if !ok {
+		panic("core: shipped authority default " + name + " does not parse")
+	}
+	return level
 }
 
 // ClaimSecurityConfigFromConfig builds the runtime ClaimSecurityConfig that the

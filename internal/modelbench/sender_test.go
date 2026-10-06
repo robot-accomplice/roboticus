@@ -28,7 +28,7 @@ func (r *captureRunner) Run(_ context.Context, cfg pipeline.Config, input pipeli
 
 func TestPipelinePromptSender_UsesBenchmarkPreset(t *testing.T) {
 	runner := &captureRunner{}
-	dispatch, err := PipelinePromptSender(runner, nil, "Duncan")(t.Context(), "provider/model", "hello", time.Second)
+	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark())(t.Context(), "provider/model", "hello", time.Second)
 	if err != nil {
 		t.Fatalf("PipelinePromptSender: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestPipelinePromptSender_PropagatesResponseRejected(t *testing.T) {
 			ResponseRejected: true,
 		},
 	}
-	dispatch, err := PipelinePromptSender(runner, nil, "Duncan")(t.Context(), "provider/model", "hello", time.Second)
+	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark())(t.Context(), "provider/model", "hello", time.Second)
 	if err != nil {
 		t.Fatalf("PipelinePromptSender: %v", err)
 	}
@@ -86,5 +86,25 @@ func TestPickPrimaryArtifactPrefersSolutionOverTest(t *testing.T) {
 	// All-tests is degenerate but must not return nothing.
 	if got := pickPrimaryArtifact([]string{testFile}); got != testFile {
 		t.Fatalf("an all-test set must still yield something, got %q", got)
+	}
+}
+
+// The sender must run the preset its caller chose, because the preset carries the authority of the
+// surface that started the exercise. A sender that swapped in its own preset would run a dashboard
+// control-channel exercise at the HTTP API's authority, or an HTTP exercise at Operator.
+func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
+	for _, preset := range []pipeline.Config{pipeline.PresetBenchmark(), pipeline.PresetBenchmarkControlSurface()} {
+		runner := &captureRunner{}
+		if _, err := PipelinePromptSender(runner, nil, "Duncan", preset)(t.Context(), "provider/model", "hello", time.Second); err != nil {
+			t.Fatalf("PipelinePromptSender: %v", err)
+		}
+		if runner.cfg.AuthorityMode != preset.AuthorityMode {
+			t.Errorf("sender ran authority mode %v, want the caller's %v", runner.cfg.AuthorityMode, preset.AuthorityMode)
+		}
+		warm := &captureRunner{}
+		_ = PipelineWarmupSender(warm, nil, "Duncan", preset)(t.Context(), "provider/model", time.Second)
+		if warm.cfg.AuthorityMode != preset.AuthorityMode {
+			t.Errorf("warmup ran authority mode %v, want the caller's %v", warm.cfg.AuthorityMode, preset.AuthorityMode)
+		}
 	}
 }

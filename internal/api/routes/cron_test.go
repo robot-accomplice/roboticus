@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/core"
 	"kopos/internal/pipeline"
 	"kopos/testutil"
 )
@@ -42,7 +43,7 @@ func TestListCronJobs(t *testing.T) {
 
 func TestCreateCronJob(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store, "")
+	handler := CreateCronJob(store, "", core.AuthorityPeer)
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -55,7 +56,7 @@ func TestCreateCronJob(t *testing.T) {
 
 func TestCreateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store, "")
+	handler := CreateCronJob(store, "", core.AuthorityPeer)
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}","delivery_mode":"push","delivery_channel":"telegram"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -72,7 +73,7 @@ func TestUpdateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
 		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
 		 VALUES ('cj1', 'test-job', 1, 'cron', '0 * * * *', 'agent1', '{}')`)
 
-	handler := UpdateCronJob(store)
+	handler := UpdateCronJob(store, core.AuthorityPeer)
 	req := httptest.NewRequest("PATCH", "/api/cron/jobs/cj1", strings.NewReader(`{"delivery_mode":"push","delivery_channel":"telegram"}`))
 	rec := httptest.NewRecorder()
 	chiRouter("PATCH", "/api/cron/jobs/{id}", handler).ServeHTTP(rec, req)

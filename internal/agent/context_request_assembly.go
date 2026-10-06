@@ -426,17 +426,13 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
 
-	// Dynamic grounding (per-inference local time + selected-tool count + proof obligations)
-	// is emitted LAST, after the conversation history and any trailing overlay, so its
-	// per-inference change (the timestamp) invalidates only the final tokens. This lets the
-	// static preamble AND the growing history reuse the llama.cpp KV cache across a turn's
-	// ReAct inferences and across turns; only the grounding + current turn re-prefill. Placing
-	// it before the history (the prior arrangement) capped reuse at the static prefix and
-	// re-prefilled the whole history every inference: the dominant local-host latency
-	// (recorded-state RCA). Recency also helps: the model reads fresh grounding right before it
-	// answers. Token cost was accounted in injectPreamble so the budget is unchanged.
+	// Dynamic grounding (per-inference local time + selected-tool count + proof obligations) goes
+	// after the prior history and directly before the current user turn: the KV cache keeps the
+	// prior history, and the user's instruction stays last. Why, with the measurements:
+	// insertBeforeLatestUser. Token cost was accounted in injectPreamble.
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
-		result = append(result, llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding})
+		grounding := llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding}
+		result = insertBeforeLatestUser(result, grounding)
 	}
 
 	// Prompt compression gate (SYS-01-005 remediation).

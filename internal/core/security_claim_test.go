@@ -150,11 +150,13 @@ func TestComposeClaim_EmptyAllowlist_RejectsToExternal(t *testing.T) {
 	}
 }
 
-func TestResolveAPIClaim_DefaultOperator(t *testing.T) {
+// The API resolves to the shipped Peer default when nothing configures it: the HTTP API cannot say
+// who is calling (TestDefaultAPIAuthority_IsPeerNotOperator), so its fallback must not grant more.
+func TestResolveAPIClaim_DefaultIsShippedPeer(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	claim := ResolveAPIClaim(false, "api", sec)
-	if claim.Authority != AuthorityOperator {
-		t.Errorf("expected Operator, got %v", claim.Authority)
+	if claim.Authority != AuthorityPeer {
+		t.Errorf("expected Peer, got %v", claim.Authority)
 	}
 	if !containsSource(claim.Sources, ClaimSourceAPIKey) {
 		t.Error("expected APIKey source")

@@ -84,6 +84,11 @@ func (d *Daemon) runChannelPoller(ctx context.Context, name string, interval tim
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// See runChannelListener: no Recv once shutdown begins, so no message is taken off
+			// the wire only to be dropped by the draining worker.
+			if d.stopping.Load() {
+				return
+			}
 			msg, err := adapter.Recv(ctx)
 			if err != nil {
 				log.Warn().Err(err).Msgf("%s recv error", name)

@@ -10,7 +10,16 @@ type ToolWorkRow struct {
 	ToolName string
 	Input    string
 	Status   string
+	// Output is the head of the recorded tool output (at most toolWorkOutputHead bytes). The ledger
+	// reads it only for read-only enumerations; see pipeline ledgerObserved.
+	Output string
+	// OutputTruncated reports that Output is only the head, so a count taken from it is a minimum.
+	OutputTruncated bool
 }
+
+// toolWorkOutputHead bounds how much of each recorded output is loaded. An output can be 256 KB; the
+// ledger renders at most a short list of names from it.
+const toolWorkOutputHead = 4096
 
 // LoadRecentToolWork returns the most recent tool calls of a session, oldest-first, so a rebuilt
 // session can tell the model WHAT IT HAS ALREADY DONE.
@@ -26,9 +35,9 @@ func (s *Store) LoadRecentToolWork(ctx context.Context, sessionID string, limit 
 		return nil, nil
 	}
 	rows, err := s.QueryContext(ctx,
-		`SELECT tool_name, input, COALESCE(status, '')
+		`SELECT tool_name, input, COALESCE(status, ''), COALESCE(substr(output, 1, ?), ''), COALESCE(length(output), 0) > ?
 		   FROM (
-		     SELECT tc.tool_name, tc.input, tc.status, tc.created_at, tc.rowid
+		     SELECT tc.tool_name, tc.input, tc.status, tc.output, tc.created_at, tc.rowid
 		       FROM tool_calls tc
 		       JOIN turns t ON t.id = tc.turn_id
 		      WHERE t.session_id = ?
@@ -36,7 +45,7 @@ func (s *Store) LoadRecentToolWork(ctx context.Context, sessionID string, limit 
 		      LIMIT ?
 		   )
 		  ORDER BY datetime(created_at) ASC, rowid ASC`,
-		sessionID, limit,
+		toolWorkOutputHead, toolWorkOutputHead, sessionID, limit,
 	)
 	if err != nil {
 		return nil, err
@@ -45,7 +54,7 @@ func (s *Store) LoadRecentToolWork(ctx context.Context, sessionID string, limit 
 	var out []ToolWorkRow
 	for rows.Next() {
 		var r ToolWorkRow
-		if err := rows.Scan(&r.ToolName, &r.Input, &r.Status); err != nil {
+		if err := rows.Scan(&r.ToolName, &r.Input, &r.Status, &r.Output, &r.OutputTruncated); err != nil {
 			continue
 		}
 		out = append(out, r)

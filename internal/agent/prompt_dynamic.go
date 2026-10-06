@@ -50,6 +50,12 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
 	}
 
+	// 6a-ter. A source-backed documentation passage the grounding gate judged to be about this turn
+	// (productknowledge.Grounder says why). Model-facing grounding, never the user-facing answer.
+	if strings.TrimSpace(cfg.ProductKnowledgeGrounding) != "" {
+		sections = append(sections, "## Source-Backed Documentation\n"+strings.TrimSpace(cfg.ProductKnowledgeGrounding)+"\n")
+	}
+
 	// Operator identity references for form-filling. NAMES ONLY (never values). Shapes the model to
 	// inject the operator's own PII via browser_type's identity_ref parameter — resolved to the real
 	// value at actuation, never seen by the model — instead of recall_memory-ing the values, which

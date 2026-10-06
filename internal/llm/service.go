@@ -280,15 +280,27 @@ func lookupRoleEligibilityOverride(overrides map[string]RoleEligibility, model s
 	return RoleEligibility{}, false
 }
 
-func traceEnvelopeValue(raw []byte) (string, bool) {
+// traceEnvelopeMaxBytes caps a stored provider request or response body. It was 32 KB (2c62174f,
+// no recorded reason). Measured in the 2026-10-01 baseline soak: 73 of 480 model calls (every
+// long-history turn) were cut, so the exact request could not be replayed for the RCA that needed it,
+// while all 480 attempt-start events together took 8 MB. 256 KB keeps a full 16K-token local context
+// whole. Disk is bounded by the turn_diagnostic_events retention window (retention_registry.go), and
+// a body that still exceeds the cap is flagged with its real size.
+const traceEnvelopeMaxBytes = 256 * 1024
+
+// addTraceEnvelope stores raw under <prefix>_json, with <prefix>_truncated and <prefix>_bytes (the
+// full size, so a truncated body still says how much was lost). An empty body adds nothing.
+func addTraceEnvelope(details map[string]any, prefix string, raw []byte) {
 	if len(raw) == 0 {
-		return "", false
+		return
 	}
-	const maxEnvelopeBytes = 32768
-	if len(raw) <= maxEnvelopeBytes {
-		return string(raw), false
+	stored, truncated := raw, false
+	if len(raw) > traceEnvelopeMaxBytes {
+		stored, truncated = raw[:traceEnvelopeMaxBytes], true
 	}
-	return string(raw[:maxEnvelopeBytes]), true
+	details[prefix+"_json"] = string(stored)
+	details[prefix+"_truncated"] = truncated
+	details[prefix+"_bytes"] = len(raw)
 }
 
 // loadPersistedRoutingWeights reads the user-configured routing profile from

@@ -121,7 +121,20 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 	// residual doubt to disclose there, and marking a settled answer would train the operator to
 	// ignore the marker.
 	if !verifyResult.Passed && !verifyRetryDisposition.Allow && !verifierRecoveredFromEvidence {
-		result = markSuppressedVerifierConcern(result, verifyResult, verifyRetryDisposition)
+		literal := replyOnlyLiteralCased(p.buildGuardContext(session).UserPrompt)
+		if dr != nil && !verifyRetryDisposition.ConcernAdjudicated && literalContractSettlesConcern(result, literal, verifyResult) {
+			dr.RecordEvent("verifier_concern_settled_by_literal_contract", "ok",
+				"narrative-only verifier finding settled by the reply-only literal contract",
+				"The user asked for only a literal, and the answer is exactly that literal. The verifier's remaining findings are about how the answer reads, which the user already fixed, so no note was added.",
+				map[string]any{
+					"literal":     literal,
+					"issue_codes": verifySummary.IssueCodes,
+					"issues":      verifyResult.RetryMessage(),
+				},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = markSuppressedVerifierConcern(result, literal, verifyResult, verifyRetryDisposition)
 	}
 
 	if !verifyResult.Passed && verifyRetryDisposition.Allow {

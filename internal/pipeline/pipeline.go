@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/productknowledge"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -125,6 +126,12 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// CronCreatorAuthority, when set, caps the turn's authority at the stored authority of
+	// whoever created or last changed the cron job being run (schedule.CronJob.CreatorAuthority).
+	// PresetCron alone resolves to SelfGenerated, which clears the RiskDangerous gate, so
+	// without this cap a Peer could write a job whose payload later ran with bash available.
+	// Every cron run path sets it; nil leaves other PresetCron users (agency) uncapped.
+	CronCreatorAuthority *core.AuthorityLevel
 	// ResumeApprovalID, when set, marks this as a yield-resume turn: after the session is
 	// loaded, the pipeline reconstructs the previously-suspended gated tool call from this
 	// approval row and seeds it onto the session so the loop dispatches it directly (the
@@ -163,6 +170,12 @@ type CapabilitySummarizer interface {
 // for personal-data surfaces such as calendar and email.
 type ConfiguredAccessSummarizer interface {
 	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
+}
+
+// ProductKnowledgeGrounder decides whether one source-backed documentation passage is about the
+// turn (productknowledge.Grounder). Every decision is recorded, granted or not.
+type ProductKnowledgeGrounder interface {
+	Ground(ctx context.Context, query string) productknowledge.Grounding
 }
 
 // StreamFinalizer runs post-turn work after streaming completes.
@@ -227,6 +240,7 @@ type Pipeline struct {
 	toolWorkLedgerEntries int
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
+	productKnowledge      ProductKnowledgeGrounder
 	groundingJudge        *GroundingJudge
 	groundingJudgeEnabled bool
 	delegationDisabled    bool
@@ -286,6 +300,7 @@ type PipelineDeps struct {
 	ToolWorkLedgerEntries int
 	Capabilities          CapabilitySummarizer
 	Access                ConfiguredAccessSummarizer
+	ProductKnowledge      ProductKnowledgeGrounder
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -384,6 +399,7 @@ func New(deps PipelineDeps) *Pipeline {
 		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
+		productKnowledge:      deps.ProductKnowledge,
 		botCmds:               botCmds,
 		groundingJudge: NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)).
 			WithSlowRoute(routeSlowFromService(deps.LLM), SkipOnSlowRoute),

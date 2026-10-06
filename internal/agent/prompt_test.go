@@ -395,3 +395,17 @@ func TestBuildSystemPrompt_StablePrefixBeforeDynamicTail(t *testing.T) {
 		t.Fatalf("local time must be in the dynamic tail (after the stable prefix); got index %d, lastStable %d", ltIdx, lastStable)
 	}
 }
+
+// A granted documentation passage reaches the model in the DYNAMIC grounding: it varies per turn,
+// so it must stay out of the byte-stable prefix, and the dynamic block sits just before the user
+// turn, the position the replay measured (8/8 with the passage there, recorded turn 37a38163).
+func TestDynamicSections_CarryTheProductKnowledgePassage(t *testing.T) {
+	const passage = "[Source-backed Kopos documentation, docs/wiki/Local-Models-And-Hosting.md]\n... default pass floor of `0.50` (marker-7f3a) ..."
+	sections := strings.Join(buildDynamicTargetedSections(PromptConfig{AgentName: "Kopos", ProductKnowledgeGrounding: passage}), "\n")
+	if !strings.Contains(sections, passage) {
+		t.Fatalf("the granted passage is not in the dynamic grounding:\n%s", sections)
+	}
+	if stable, _ := BuildSystemPromptParts(PromptConfig{AgentName: "Kopos", ProductKnowledgeGrounding: passage}); strings.Contains(stable, "marker-7f3a") {
+		t.Fatal("the per-turn passage leaked into the stable prefix")
+	}
+}

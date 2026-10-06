@@ -136,6 +136,8 @@ Runs LAST of the mechanical gates deliberately: it checks the release's own work
 go run . models embedder-check
 ```
 
+Uses the configured embedder if it answers. With the bundled engine and nothing live, it uses a live sidecar if one turns up, else starts the provisioned one, validates real embeddings and stops it, so it passes with or without a daemon. Never downloads.
+
 ### `embedder-soak` — embedder behavioral soak
 *needs a provisioned host*
 
@@ -143,7 +145,7 @@ go run . models embedder-check
 bash scripts/run-embedder-soak.sh
 ```
 
-Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silently. A bare `go test -tags soak` would skip to green.
+Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silently. A bare `go test -tags soak` would skip to green. Runs the soaks under `kopos models embedder-check --hold`: the live sidecar if there is one (a daemon's), else one it starts and stops, so it shares the instance embedder-reachability used.
 
 ## Phase `pre-soak`
 

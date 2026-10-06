@@ -33,7 +33,7 @@ const (
 // that routinely carries typed credentials (browser_type's text and identity_ref), file contents,
 // and message bodies. Naming what may be shown means a new tool with a new secret-bearing argument
 // is silently excluded rather than silently leaked.
-var ledgerSafeArgKeys = []string{"url", "uri", "path", "file_path", "ref", "selector", "name", "id", "query", "q"}
+var ledgerSafeArgKeys = []string{"url", "uri", "path", "file_path", "ref", "selector", "name", "id", "query", "q", "pattern"}
 
 // restoreToolWorkLedger reconstructs, from the durable tool_calls record, what the agent has already
 // done in this session and hands it to the model as grounding.
@@ -65,6 +65,7 @@ func (p *Pipeline) restoreToolWorkLedger(ctx context.Context, sess *Session) {
 		return
 	}
 	sess.SetPriorToolWorkSummary(summary)
+	sess.SetPriorFindings(ledgerFindings(rows))
 	log.Info().Str("session_id", sess.ID).Int("actions", len(rows)).
 		Msg("restored the prior tool-work ledger so this turn continues rather than restarts")
 }
@@ -102,7 +103,7 @@ func buildToolWorkLedger(rows []db.ToolWorkRow) string {
 		fmt.Fprintf(&b, "(%d earlier actions omitted.)\n", omitted)
 	}
 	for i, r := range shown {
-		fmt.Fprintf(&b, "%d. %s%s -> %s\n", i+1, r.ToolName, ledgerTarget(r.ToolName, r.Input), ledgerOutcome(r.Status))
+		fmt.Fprintf(&b, "%d. %s\n", i+1, ledgerLine(r))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -182,4 +183,107 @@ func ledgerOutcome(status string) string {
 	default:
 		return "FAILED (" + status + ")"
 	}
+}
+
+// ledgerObservedTools are the read-only enumerations whose findings the ledger states. Their output
+// is names (paths, directory entries, a count), which is what a later turn needs once the turn that
+// observed them has left the history window. Every other tool's output can carry file bodies,
+// message contents or credentials and stays out of the ledger, as the argument allowlist does.
+var ledgerObservedTools = map[string]bool{"glob_files": true, "list_directory": true}
+
+// maxLedgerObservedChars bounds one action's findings: the ledger is in every prompt of the session.
+// Names are admitted whole while they fit, and the rest are counted.
+const maxLedgerObservedChars = 200
+
+// ledgerObserved renders what a successful enumeration found, as ": <findings>", or "".
+//
+// RECORDED (suite at c914f0db, long_mixed_topic_continuity): the final question asked which docs
+// facts had interrupted the session about 18 turns earlier. That turn had left the history window
+// and the ledger said only "glob_files(path=.../docs) -> done", so the two roadmap files the search
+// found were nowhere in the prompt. In 10 recorded final requests the names were in context once,
+// and that is the only answer that named them.
+func ledgerObserved(toolName, status, output string, truncated bool) string {
+	if !ledgerObservedTools[toolName] || ledgerOutcome(status) != "done" {
+		return ""
+	}
+	var names []string
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasSuffix(line, ":") { // a header such as "architecture docs under X:"
+			continue
+		}
+		if strings.HasPrefix(line, "count=") || line == "no files matched" {
+			return ": " + line
+		}
+		if strings.HasPrefix(line, "matched at least ") { // the tool's own note that it cut the list
+			truncated = true
+			continue
+		}
+		if i := strings.LastIndex(line, " ("); i > 0 && strings.HasSuffix(line, " bytes)") {
+			line = line[:i] // a directory entry's size is not a finding
+		}
+		dir := strings.HasSuffix(line, "/")
+		name := strings.TrimSuffix(line, "/")
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		if dir {
+			name += "/"
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	shown := 0
+	for _, name := range names {
+		if shown > 0 && b.Len()+len(", ")+len(name) > maxLedgerObservedChars {
+			break
+		}
+		if shown > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(truncateChars(name, maxLedgerObservedChars))
+		shown++
+	}
+	if rest := len(names) - shown; rest > 0 {
+		fmt.Fprintf(&b, " (+%d more)", rest)
+	}
+	if truncated {
+		return fmt.Sprintf(": found at least %d: %s", len(names), b.String())
+	}
+	return fmt.Sprintf(": found %d: %s", len(names), b.String())
+}
+
+// ledgerLine renders one action as the ledger shows it: tool, safe target, outcome, findings.
+func ledgerLine(r db.ToolWorkRow) string {
+	return r.ToolName + ledgerTarget(r.ToolName, r.Input) + " -> " + ledgerOutcome(r.Status) +
+		ledgerObserved(r.ToolName, r.Status, r.Output, r.OutputTruncated)
+}
+
+// ledgerFindings returns the ledger lines of the actions that found something, in execution order.
+func ledgerFindings(rows []db.ToolWorkRow) []string {
+	var out []string
+	for _, r := range rows {
+		if ledgerObserved(r.ToolName, r.Status, r.Output, r.OutputTruncated) != "" {
+			out = append(out, ledgerLine(r))
+		}
+	}
+	return out
+}
+
+// findingsNote renders the session's earlier findings as a trailing note for this turn, or "" when
+// the turn does not refer back.
+//
+// WHY AFTER THE QUESTION, AND ONLY HERE (the session-names note's rule, sessionNamesNote). Replay
+// of the recorded long_mixed_topic_continuity final request (suite at c914f0db): as recorded 0/6
+// named a roadmap file; with the findings in the ledger, in front of the question, 0/6; with this
+// note after the question 6/6. Context after the question also changes turns that need nothing
+// from it, so the note is never placed on a turn that does not refer back, nor on a literal-only turn.
+func findingsNote(findings []string, prompt string) string {
+	if len(findings) == 0 || replyOnlyLiteral(prompt) != "" || !returnToPriorTopicPrompt(prompt) {
+		return ""
+	}
+	return "[Observed earlier in this session, with tools]\n- " + strings.Join(findings, "\n- ")
 }
