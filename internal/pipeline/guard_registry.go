@@ -1,5 +1,7 @@
 package pipeline
 
+import "sort"
+
 // GuardRegistry manages named guards and materializes guard chains from presets.
 type GuardRegistry struct {
 	guards map[string]Guard
@@ -31,7 +33,6 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	r.Register(&FilesystemDenialGuard{})
 	r.Register(&ConfigProtectionGuard{})
 	r.Register(&FinancialActionTruthGuard{}) // Financial fabrication detection
-	r.Register(&WeakModelFloorGuard{})       // weak-model floor: tool-required-but-none-ran → honest blocker
 
 	return r
 }
@@ -62,7 +63,6 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"model_identity_truth", "current_events_truth",
 			"system_prompt_leak", "execution_block",
 			"filesystem_denial", "config_protection", "financial_action_truth",
-			"weak_model_floor",
 		)
 	case GuardSetStream:
 		// Rust streaming chain plus output-contract finalization parity.
@@ -83,4 +83,19 @@ func (r *GuardRegistry) chainFromNames(names ...string) *GuardChain {
 		}
 	}
 	return NewGuardChain(guards...)
+}
+
+// GuardNames returns the registered guard names, sorted.
+//
+// It exposes NAMES only, never the guards themselves, which is why this is safe as a production
+// accessor where the concrete slice is not: a guard name is already public record -- every
+// violation is stored as "<name>: <reason>". The mechanic reads it to inventory guards that have
+// never fired.
+func (r *GuardRegistry) GuardNames() []string {
+	names := make([]string, 0, len(r.guards))
+	for name := range r.guards {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

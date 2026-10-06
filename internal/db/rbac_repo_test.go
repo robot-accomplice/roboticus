@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestRBACRepository_RoundTrip(t *testing.T) {

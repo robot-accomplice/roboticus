@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 // DecisionResult holds the outcome of a policy evaluation.

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/session"
 )
 
 // steeringSkillMatcher is a test double that returns whatever dispatch it is

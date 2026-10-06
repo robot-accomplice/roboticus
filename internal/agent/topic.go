@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 type TopicCategory string
@@ -165,9 +165,9 @@ func PartitionByTopic(messages []llm.Message, currentTopic string) (currentMsgs 
 				if m.Role == "user" && currentBlock.FirstUserContent == "" {
 					currentBlock.FirstUserContent = m.Content
 				}
-				if (m.Role == "assistant" || m.Role == "tool") && strings.TrimSpace(m.Content) != "" {
-					currentBlock.OutcomeContent = m.Content
-				}
+			}
+			if oc := outcomeContentForBlock(chunk.Messages); oc != "" {
+				currentBlock.OutcomeContent = oc
 			}
 		}
 	}
@@ -244,4 +244,43 @@ func chunkTopicTag(messages []llm.Message) string {
 		}
 	}
 	return ""
+}
+
+// frameworkEvidenceMarker opens the block the post-success recovery APPENDS to an answer.
+// It is framework-authored prose, not what the agent answered.
+//
+// Duplicated from the pipeline that writes it because internal/agent cannot import
+// internal/pipeline. TestTopicOutcomeDropsAppendedFrameworkEvidence pins the behaviour, so
+// a drift in the marker fails here rather than silently re-poisoning history.
+const frameworkEvidenceMarker = "Here is what I gathered:"
+
+// outcomeContentForBlock returns what the agent ANSWERED in a topic block.
+//
+// A topic summary is what later turns are told happened earlier -- the system prompt carries
+// request/outcome per topic, and that is the model's only view of its own history. Two things
+// therefore must not reach it:
+//
+//   - A raw TOOL payload. This accepted role=="tool", so a block ending on a tool result
+//     recorded machine output as the outcome, and every later turn was taught that the
+//     machinery was the answer. That is how a memory-lookup miss became the recorded outcome
+//     of "What is 2+2? One word." and the continuity slices collapsed.
+//   - The framework's APPENDED evidence block. The answer is what the agent said; the
+//     evidence appended after it is scaffolding, and carrying it forward teaches the model to
+//     reproduce it.
+//
+// Both are dropped HERE, at the point history is written, rather than by changing what the
+// user sees -- the augment path legitimately shows evidence to a reader, and a correct answer
+// with evidence attached is still a correct answer to display.
+func outcomeContentForBlock(msgs []llm.Message) string {
+	outcome := ""
+	for _, m := range msgs {
+		if m.Role != "assistant" || strings.TrimSpace(m.Content) == "" {
+			continue
+		}
+		outcome = m.Content
+	}
+	if i := strings.Index(outcome, frameworkEvidenceMarker); i >= 0 {
+		outcome = strings.TrimSpace(outcome[:i])
+	}
+	return strings.TrimSpace(outcome)
 }

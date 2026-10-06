@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// These tests match the Rust reference profile.rs test suite 1:1.
+// These tests match the Rust reference the Rust implementation test suite 1:1.
 // Each test name corresponds to a Rust #[test] function.
 
 func localProfile(quality float64, obs int) ModelProfile {

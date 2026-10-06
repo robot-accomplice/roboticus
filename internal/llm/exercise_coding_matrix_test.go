@@ -89,7 +89,10 @@ func TestExerciseMatrix_CodingRowEndToEndRunsOracle(t *testing.T) {
 	}
 	// Resolve through the same path the runner/rescorer uses so we exercise the
 	// real matrix-row resolution, not a literal struct.
-	resolved := ResolveExercisePrompt(reverseRow.Prompt, IntentCoding, reverseRow.Complexity)
+	resolved, matched := ResolveExercisePromptMatched(reverseRow.Prompt, IntentCoding, reverseRow.Complexity)
+	if !matched {
+		t.Fatal("the matrix row does not resolve against its own matrix")
+	}
 	if resolved.ScoringContract.CodingAssignmentID != "reverse_string" {
 		t.Fatalf("matrix-row resolution dropped the assignment id: %+v", resolved.ScoringContract)
 	}
@@ -126,5 +129,60 @@ func TestExerciseMatrix_NonCodingRowsUnaffected(t *testing.T) {
 	}
 	if score <= 0 {
 		t.Fatalf("non-CODING conversational answer should score positively, got %.3f", score)
+	}
+}
+
+// TestResolveExercisePrompt_DetectsAPreEditPrompt is the guard the previous one could not be.
+//
+// The old assertion fed a CURRENT matrix literal into the resolver and checked it resolved. That is a
+// tautology: the input came from the thing it was testing, so it passes no matter what the resolver
+// does to historical rows. Meanwhile 121 of 160 persisted CODING rows silently stopped resolving,
+// because the matrix prompts gained an inline delivery clause those rows predate.
+//
+// This test reconstructs the PRE-EDIT form of a real matrix row by stripping that clause, and pins
+// both halves of the defect: the miss is reported, and the consequence of a miss is that the coding
+// oracle is disqualified. If someone edits a matrix Prompt string again, the miss stays detectable
+// and the rescore path refuses rather than regrading under the retired lexicons.
+func TestResolveExercisePrompt_DetectsAPreEditPrompt(t *testing.T) {
+	var row ExercisePrompt
+	for _, r := range codingMatrixRows() {
+		if r.ScoringContract.CodingAssignmentID != "" {
+			row = r
+			break
+		}
+	}
+	if row.Prompt == "" {
+		t.Fatal("no CODING matrix row carries an assignment id")
+	}
+
+	// The clause the matrix literals gained. Its presence in the stored prompt is exactly what
+	// separates a current row from a historical one.
+	const inlineClause = " Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block."
+	if !strings.Contains(row.Prompt, inlineClause) {
+		// Deliberately FATAL, not Skip. A skip here would silently disable the guard the next time
+		// the matrix key shape changes -- which is the same "absence reads as benign" failure that
+		// let the original mismatch through. If the clause moves, this test must be updated, loudly.
+		t.Fatalf("matrix prompt no longer carries the expected inline delivery clause; update this test to the current key shape: %q", row.Prompt)
+	}
+	preEdit := strings.ReplaceAll(row.Prompt, inlineClause, "")
+	if preEdit == row.Prompt {
+		t.Fatal("failed to construct a pre-edit prompt; the test would be vacuous")
+	}
+
+	// The current form must still match, or the matrix is broken outright.
+	if _, matched := ResolveExercisePromptMatched(row.Prompt, row.Intent, row.Complexity); !matched {
+		t.Fatal("the current matrix prompt does not resolve against its own matrix")
+	}
+
+	// The historical form must be REPORTED as a miss, not silently accepted.
+	resolved, matched := ResolveExercisePromptMatched(preEdit, row.Intent, row.Complexity)
+	if matched {
+		t.Fatal("a pre-edit prompt was reported as a matrix match; the mismatch would go undetected")
+	}
+	// And the consequence must be visible: no assignment id means the coding oracle cannot run, which
+	// is why a silent miss regrades the row under the retired lexicons.
+	if resolved.ScoringContract.CodingAssignmentID != "" {
+		t.Errorf("expected an unmatched row to carry no assignment id, got %q",
+			resolved.ScoringContract.CodingAssignmentID)
 	}
 }

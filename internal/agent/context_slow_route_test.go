@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // On a slow local route the context builder caps the total budget to a generous ceiling,
@@ -14,9 +14,11 @@ func TestBuildRequest_SlowLocalRouteTrimsHistory(t *testing.T) {
 	makeBuilder := func() *ContextBuilder {
 		cfg := DefaultContextConfig()
 		cfg.CharsPerToken = 4
-		// High tier so the resolved budget (L3) is well above the slow-route ceiling.
+		// A large model window, so the resolved budget sits well above the slow-route ceiling
+		// and the cap vs no-cap comparison is meaningful. Sized from the window rather than a
+		// tier: ContextConfig no longer carries a caller-selectable one (fallbackContextBudgetTier).
 		cfg.BudgetConfig = &core.ContextBudgetConfig{L0: 4096, L1: 8192, L2: 16384, L3: 32768}
-		cfg.BudgetTier = 3
+		cfg.ModelContextWindow = 65536
 		return NewContextBuilder(cfg)
 	}
 	// Build a long conversation that overflows even the L3 budget, so the cap vs no-cap

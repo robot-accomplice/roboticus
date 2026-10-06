@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/browser"
-	"roboticus/internal/core"
+	"kopos/internal/browser"
+	"kopos/internal/core"
 )
 
 // =============================================================================

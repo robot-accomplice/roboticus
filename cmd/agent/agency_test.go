@@ -7,10 +7,10 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/cmd/internal/testhelp"
-	agencycore "roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/testhelp"
+	agencycore "kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func TestAgencyStatusCmd_DoesNotUseAPILoopback(t *testing.T) {

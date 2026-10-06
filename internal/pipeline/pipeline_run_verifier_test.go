@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestRequiredActionEvidenceForTurnPolicy_FocusedWebRead(t *testing.T) {

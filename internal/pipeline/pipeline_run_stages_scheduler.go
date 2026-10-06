@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -25,13 +26,19 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 	if pc.cfg.DelegatedExecution && !p.delegationDisabled && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
+		if delegOutcome != nil && delegOutcome.Parked {
+			// A delegated subtask yielded for async approval: park the whole turn (the
+			// reconciler resumes it) instead of threading a failure or an empty answer.
+			pc.tr.EndSpan("suspended")
+			return nil, agent.ErrTurnSuspended
+		}
 		if delegOutcome != nil {
 			AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
 			if delegOutcome.Complete {
 				pc.tr.Annotate("delegation_complete", true)
 				pc.tr.EndSpan("ok")
-				p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-				p.tasks.Complete(pc.taskID)
+				p.storeTurnTrace(ctx, pc, nil)
+				p.endTurnTask(pc, nil)
 				// The delegation-complete answer is a terminal reply that returns
 				// before runDirectStages/finalizeStandardResponse — so it must
 				// persist + guard + instrument here, or a correct delegated answer
@@ -110,9 +117,9 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 		"The system handled the turn through a structured skill's tool chain.",
 		nil,
 	)
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
+	p.endTurnTask(pc, nil)
 	return p.guardOutcome(pc, dispatch.Outcome), nil
 }
 
@@ -132,9 +139,9 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 				"The system answered through a built-in shortcut path.",
 				nil,
 			)
-			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+			p.storeTurnTrace(ctx, pc, nil)
 			p.storeTurnDiagnostics(ctx, pc.dr)
-			p.tasks.Complete(pc.taskID)
+			p.endTurnTask(pc, nil)
 			return p.guardOutcome(pc, result), nil
 		}
 	}
@@ -178,6 +185,8 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		DeliveryMode:      deliveryMode,
 		DeliveryChannel:   deliveryChannel,
 		DeliveryRecipient: deliveryRecipient,
+		// The job is written by this turn's sender, so its runs are capped at this turn's claim.
+		CreatorAuthority: pc.secClaim.Authority,
 	})
 	if err != nil {
 		// A creation-time validation rejection (an output job with no delivery
@@ -186,17 +195,8 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		// of letting it propagate to a 500, and persist nothing undeliverable.
 		if errors.Is(err, cronstate.ErrInvalidDeliveryTarget) || errors.Is(err, db.ErrInvalidCronJob) {
 			pc.tr.EndSpan("blocked")
-			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-			p.storeTurnDiagnostics(ctx, pc.dr)
-			p.tasks.Complete(pc.taskID)
 			blocked := fmt.Sprintf("I couldn't schedule `%s`: it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
-			return p.guardOutcome(pc, &Outcome{
-				SessionID: pc.session.ID,
-				MessageID: pc.msgID,
-				TurnID:    pc.turnID,
-				Content:   blocked,
-				Model:     "runtime/scheduler",
-			}), nil
+			return p.completeDirectTurn(ctx, pc, blocked, ModelRuntimeScheduler)
 		}
 		pc.tr.EndSpan("error")
 		return nil, err
@@ -221,16 +221,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/scheduler",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
@@ -308,16 +299,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 			map[string]any{"count": count},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/scheduler",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {

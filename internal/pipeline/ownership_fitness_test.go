@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // TestOwnership_NewConnectorInheritsAllStages proves a new connector gets

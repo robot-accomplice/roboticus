@@ -4,10 +4,10 @@ package models
 
 import (
 	"fmt"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"os"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +24,12 @@ import (
 // what keeps concurrent lanes from interleaving (and from closing each other's
 // half-printed prefix line, which cross-wired the label and the response).
 func renderPromptProgress(o llm.PromptOutcome) {
+	// Yield the waiting line before writing, and let it redraw after. Nil-safe: a
+	// run without an indicator (piped output) calls through directly.
+	activeExerciseActivity.WithRowWrite(func() { renderPromptProgressRow(o) })
+}
+
+func renderPromptProgressRow(o llm.PromptOutcome) {
 	latency := formatPromptLatency(o)
 	// The row label (index, model tag, intent selector) is emitted HERE, by the
 	// render callback the orchestrator invokes under its output mutex — not by a
@@ -42,14 +48,16 @@ func renderPromptProgress(o llm.PromptOutcome) {
 			"",
 		)
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
+		// An empty response still has a grade to account for, and "" told the
+		// operator nothing at all.
 		printPromptProgressWithResponse(
 			0,
 			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
-			"",
+			formatExerciseRationale(o),
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	case !o.Passed:
-		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		preview := formatExerciseRationale(o)
 		printPromptProgressWithResponse(
 			0,
 			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
@@ -57,7 +65,7 @@ func renderPromptProgress(o llm.PromptOutcome) {
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	default:
-		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		preview := formatExerciseRationale(o)
 		outcome := formatOutcomeClass(o.OutcomeClass)
 		switch o.OutcomeClass {
 		case llm.ExerciseOutcomeCleanPass:
@@ -74,15 +82,35 @@ func renderPromptProgress(o llm.PromptOutcome) {
 	}
 }
 
+// formatTokensPerSec renders throughput so a MEASURED rate is never displayed as zero.
+//
+// %.0f rounded every rate below 0.5 to "0", which reads as "this model produced nothing" for a row
+// that plainly produced an answer. It is not a rare edge: a short reply after a long prefill on a
+// local model is genuinely sub-1 tok/s when the rate is taken over total latency, and the slower
+// the host, the more rows it hits. A measurement that renders its own result as the value meaning
+// "none" is worse than no column.
+//
+// Empty stays empty: a provider that reports no token counts has nothing to show, which is
+// different from a rate that rounds small, and the two must not look alike.
+func formatTokensPerSec(rate float64) string {
+	switch {
+	case rate <= 0:
+		return ""
+	case rate < 10:
+		// One decimal below 10 so a sub-1 rate survives, and so 3.4 and 3.6 stay distinct on
+		// the local rows where the difference between them is the whole comparison.
+		return fmt.Sprintf("%.1f", rate)
+	default:
+		return fmt.Sprintf("%.0f", rate)
+	}
+}
+
 // formatExerciseRowLabel builds the self-contained "[N/M]  MODEL  INTENT:Cx"
 // leading segment of a result row. It carries the model tag so concurrently
 // exercised models (local lane + cloud lanes) are attributable on one stream,
 // and it aligns to the ROW/MODEL/PROMPT header columns.
 func formatExerciseRowLabel(o llm.PromptOutcome) string {
-	totalDigits := len(fmt.Sprintf("%d", o.TotalPrompts))
-	if totalDigits < 2 {
-		totalDigits = 2
-	}
+	totalDigits := max(len(fmt.Sprintf("%d", o.TotalPrompts)), 2)
 	index := fmt.Sprintf("[%*d/%*d]", totalDigits, o.PromptIndex, totalDigits, o.TotalPrompts)
 	selector := fmt.Sprintf("%s:C%d", o.Prompt.Intent.String(), int(o.Prompt.Complexity))
 	return fmt.Sprintf(
@@ -108,14 +136,14 @@ func shortModelLabel(model string) string {
 	if m == "" {
 		m = "?"
 	}
-	return truncateBenchmarkField(m, benchmarkProgressModelWidth)
+	return truncateBenchmarkModel(m, benchmarkProgressModelWidth)
 }
 
 func renderPromptProgressHeader(totalPrompts int) {
 	theme := benchmarkCLITheme()
 	indexWidth := benchmarkProgressIndexWidth(totalPrompts)
 	header := fmt.Sprintf(
-		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %s",
+		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %s",
 		benchmarkFieldIndent,
 		indexWidth,
 		"ROW",
@@ -133,21 +161,20 @@ func renderPromptProgressHeader(totalPrompts int) {
 		"G",
 		benchmarkProgressLLMWidth,
 		"LLM",
+		benchmarkProgressTokensWidth,
+		"TOK/S",
 		benchmarkProgressRuntimeWidth,
-		"ROBOTICUS",
+		"KOPOS",
 		benchmarkProgressTotalWidth,
 		"TOTAL",
-		"RESPONSE",
+		"RATIONALE",
 	)
 	fmt.Println(theme.CLIMuted(header))
 	fmt.Println(benchmarkFieldIndent + theme.CLIRule(visibleStringWidth(strings.TrimPrefix(header, benchmarkFieldIndent))))
 }
 
 func benchmarkProgressIndexWidth(totalPrompts int) int {
-	totalDigits := len(fmt.Sprintf("%d", totalPrompts))
-	if totalDigits < 2 {
-		totalDigits = 2
-	}
+	totalDigits := max(len(fmt.Sprintf("%d", totalPrompts)), 2)
 	return (2 * totalDigits) + 3
 }
 
@@ -180,7 +207,7 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		gradeLabel = formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(*quality))
 	}
 	return fmt.Sprintf(
-		"%s  %-*s  %*s  %*s  %*s  %*s  %*s",
+		"%s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s",
 		exerciseStatus(status),
 		benchmarkProgressOutcomeWidth,
 		outcome,
@@ -189,9 +216,11 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		benchmarkProgressGradeWidth,
 		gradeLabel,
 		benchmarkProgressLLMWidth,
-		latency.LLM,
+		truncateBenchmarkField(latency.LLM, benchmarkProgressLLMWidth),
+		benchmarkProgressTokensWidth,
+		truncateBenchmarkField(latency.Tokens, benchmarkProgressTokensWidth),
 		benchmarkProgressRuntimeWidth,
-		latency.Roboticus,
+		latency.Kopos,
 		benchmarkProgressTotalWidth,
 		latency.Total,
 	)
@@ -251,43 +280,6 @@ func benchmarkTerminalColumns() int {
 
 func visibleStringWidth(content string) int {
 	return core.CLIVisibleWidth(content)
-}
-
-func formatExerciseFailureDetail(o llm.PromptOutcome) string {
-	switch o.OutcomeClass {
-	case llm.ExerciseOutcomeProviderTimeout:
-		if o.PromptTimeoutMs > 0 {
-			return "timeout after " + formatDurationMs(o.PromptTimeoutMs)
-		}
-		return "model call exceeded configured per-call timeout"
-	case llm.ExerciseOutcomeProviderUnreachable:
-		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
-			return summary
-		}
-		return "provider reachability failed"
-	case llm.ExerciseOutcomeCreditExhausted:
-		if o.Err != nil {
-			return formatExercisePreview(o.Err.Error(), 160)
-		}
-		return "provider quota or credit exhausted"
-	case llm.ExerciseOutcomeProviderSelection:
-		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
-			return "no eligible measured target before provider call" + summary
-		}
-		return "no eligible measured target before provider call; check model policy or provider configuration"
-	case llm.ExerciseOutcomeInvalidRequest,
-		llm.ExerciseOutcomeProviderServerError,
-		llm.ExerciseOutcomeModelUnavailable,
-		llm.ExerciseOutcomeRunnerFailure,
-		llm.ExerciseOutcomeTransportError:
-		if o.Err != nil {
-			return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 260)
-		}
-	}
-	if o.Err != nil {
-		return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 120)
-	}
-	return ""
 }
 
 func compactBenchmarkError(raw string) string {
@@ -408,9 +400,10 @@ func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
 }
 
 type promptLatencyColumns struct {
-	LLM       string
-	Roboticus string
-	Total     string
+	LLM    string
+	Tokens string
+	Kopos  string
+	Total  string
 }
 
 func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
@@ -422,21 +415,24 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	if llmMs <= 0 && totalMs > 0 {
 		llmMs = totalMs
 	}
-	roboticusMs := totalMs - llmMs
-	if roboticusMs < 0 {
-		roboticusMs = 0
+	koposMs := totalMs - llmMs
+	if koposMs < 0 {
+		koposMs = 0
 	}
 	// Surface the measured effective throughput alongside the model-latency column, so an
 	// exercise run reports how FAST each model produces answers on this host (opt-in
 	// throughput profiling), not just whether it passed.
-	llm := formatBenchmarkSeconds(llmMs)
-	if o.TokensPerSec > 0 {
-		llm += fmt.Sprintf(" (%.0f tok/s)", o.TokensPerSec)
-	}
+	// Throughput gets its OWN column. Appending it to the latency cell made that
+	// cell ~15 chars against a width of 8, and %*s pads but never truncates, so
+	// every row carrying a tok/s suffix shoved TOTAL and RESPONSE right while rows
+	// without one stayed put: the table lost its columns exactly when it had the
+	// most to report.
+	tokens := formatTokensPerSec(o.TokensPerSec)
 	return promptLatencyColumns{
-		LLM:       llm,
-		Roboticus: formatBenchmarkSeconds(roboticusMs),
-		Total:     formatBenchmarkSeconds(totalMs),
+		LLM:    formatBenchmarkSeconds(llmMs),
+		Tokens: tokens,
+		Kopos:  formatBenchmarkSeconds(koposMs),
+		Total:  formatBenchmarkSeconds(totalMs),
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
@@ -31,7 +31,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 	// filesystem tool was pruned off the surface and rejected. The fuzzy lean must
 	// yield to an explicit filesystem obligation; an explicit scheduling keyword
 	// still wins.
-	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	leans := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold + 0.1}
 	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
 	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
@@ -62,7 +62,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t
 	// task_deferral with scheduling-class obligations a discussion answer can
 	// never satisfy. A return-to-prior-topic or recall continuation is by
 	// definition not a new scheduling task; the fuzzy lean must yield.
-	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	leans := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold + 0.1}
 	syn := TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
 
 	prompt := "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation."
@@ -277,7 +277,7 @@ func TestFilterToolDefsForPolicy_PreservesRequestToolsBootstrapWithoutPin(t *tes
 }
 
 func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
-	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://roboticus.ai."
+	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://kopos.ai."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 

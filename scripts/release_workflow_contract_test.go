@@ -25,8 +25,8 @@ func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
 		"name: Release Preflight",
 		"SITE_DISPATCH_PAT: ${{ secrets.SITE_DISPATCH_PAT }}",
 		"Missing SITE_DISPATCH_PAT",
-		"repos/robot-accomplice/roboticus-site",
-		"--jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'",
+		"repos/Outrider-Labs/kopos-site",
+		"--jq '.full_name' | grep -Fx 'Outrider-Labs/kopos-site'",
 		"needs: [release_preflight]",
 	}
 	for _, marker := range required {
@@ -128,10 +128,10 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 		"piper_macos_aarch64.tar.gz",
 		"piper_windows_amd64.zip",
 		"en_US-lessac-low.onnx",
-		"roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
-		"roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
-		"roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
-		"roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
+		"kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
+		"kopos-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
+		"kopos-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
+		"kopos-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
@@ -142,7 +142,7 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 
 // TestReleaseWorkflowBundlesEmbedderRuntime pins the bundled embedder sidecar
 // artifact: the release must repackage llama.cpp's CPU llama-server per platform
-// into roboticus-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
+// into kopos-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
 // it. The llama.cpp build tag is pinned (a bump is a deliberate, tested change
 // because it can shift the bundled embedder's vector output).
 func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
@@ -163,7 +163,7 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
-		"roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
+		"kopos-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
 		"llama-server", // the embedding server binary the artifact must contain
 	}
 	for _, marker := range required {
@@ -297,5 +297,92 @@ func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
 		if line := workflow[idx : idx+lineEnd]; !pinLine.MatchString(line) {
 			t.Fatalf("asset %q pin line lacks a 64-hex SHA256: %q", asset, line)
 		}
+	}
+}
+
+// The soak-evidence gate is an indelible part of release_preflight: the soak
+// suite is local-only so CI cannot run it, but a release must not ship without
+// the recorded evidence (scorecard embedded in the notes, audit refreshed for
+// the version, ABORT premortem artifact present). This test makes silently
+// deleting or detaching that step a build failure — the whole point of the gate
+// is that "self-attested" cannot quietly come back (release-procedure
+// preconditions 4, 10, 11).
+func TestReleaseWorkflowEnforcesSoakEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"name: Validate release soak and premortem evidence",
+		"=== Release soak suite scorecard ===",
+		"-release-notes.md",
+		"-abort.md",
+		"docs/testing/soak-suite-audit.md",
+		"Missing release soak evidence",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing soak-evidence marker %q", marker)
+		}
+	}
+
+	// The step must live INSIDE release_preflight (before the next job), so no
+	// job re-ordering can publish without it.
+	preflightIndex := strings.Index(workflow, "release_preflight:")
+	stepIndex := strings.Index(workflow, "name: Validate release soak and premortem evidence")
+	nextJobIndex := strings.Index(workflow, "name: Pre-release Validation")
+	if preflightIndex < 0 || stepIndex < 0 || nextJobIndex < 0 {
+		t.Fatalf("release workflow missing preflight job, soak-evidence step, or validation job")
+	}
+	if preflightIndex >= stepIndex || stepIndex >= nextJobIndex {
+		t.Fatalf("soak-evidence step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
+			preflightIndex, stepIndex, nextJobIndex)
+	}
+}
+
+// A release-defining blocker recorded in Release Truth must not be shippable-past
+// by ceremony: the preflight refuses the tag while any blocker on the version
+// being released is open. This test pins that step inside release_preflight so
+// removing it (or detaching it from the job) is a build failure.
+func TestReleaseWorkflowRefusesOpenReleaseTruthBlockers(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"name: Refuse to release past an open Release Truth blocker",
+		"docs/architext/data/releases/",
+		"Open Release Truth blocker",
+		"Missing Release Truth",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing Release Truth blocker marker %q", marker)
+		}
+	}
+
+	preflightIndex := strings.Index(workflow, "release_preflight:")
+	stepIndex := strings.Index(workflow, "name: Refuse to release past an open Release Truth blocker")
+	nextJobIndex := strings.Index(workflow, "name: Pre-release Validation")
+	if preflightIndex < 0 || stepIndex < 0 || nextJobIndex < 0 {
+		t.Fatalf("release workflow missing preflight job, blocker step, or validation job")
+	}
+	if preflightIndex >= stepIndex || stepIndex >= nextJobIndex {
+		t.Fatalf("Release Truth blocker step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
+			preflightIndex, stepIndex, nextJobIndex)
 	}
 }

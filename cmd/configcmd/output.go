@@ -3,7 +3,7 @@ package configcmd
 import (
 	"fmt"
 
-	"roboticus/cmd/internal/cmdutil"
+	"kopos/cmd/internal/cmdutil"
 )
 
 const configFieldLabelWidth = 14

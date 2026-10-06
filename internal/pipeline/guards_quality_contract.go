@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"kopos/internal/session"
 )
 
 // --- OutputContractGuard ---
@@ -15,7 +18,10 @@ type OutputContractGuard struct{}
 
 var bulletCountRe = regexp.MustCompile(`(?i)(?:give me|list|provide|write)\s+(\d+)\s+(?:bullet|point|item|step|thing|reason|example)`)
 var countOnlyContractRe = regexp.MustCompile(`(?i)\b(?:return|respond|reply|answer|give me)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+)?(?:number|count|digits?)\b|\b(?:only|just)\s+(?:the\s+)?(?:number|count|digits?)\b`)
-var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+sentence\b|\bin\s+one\s+sentence\b`)
+
+// oneSentenceContractRe allows one length word between "one/single" and "sentence". Without it,
+// "one short sentence" set no contract at all (v1.7.0 RCA: a two-sentence answer passed that prompt).
+var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+(?:(?:short|brief|concise|quick|clear|simple)\s+)?sentence\b|\bin\s+one\s+sentence\b`)
 var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
 var includePhraseContractRe = regexp.MustCompile(`(?i)\b(?:include|includes|containing|contains)\s+the\s+phrase\s+(.+?)(?:[.!?]\s*)?$`)
 var bareDigitsRe = regexp.MustCompile(`^\d+$`)
@@ -44,30 +50,27 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			Reason: "blocked-interruption follow-up omitted the blocked execution impact",
 		}
 	}
-	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
-		if strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) && !strings.Contains(trimmed, "\n") {
-			return GuardResult{Passed: true}
-		}
+	// Each contract below either reports a violation or FALLS THROUGH to the next one. None returns a
+	// pass early: a prompt can set several contracts ("one short sentence that includes the phrase X"),
+	// and an early pass on the first left the rest unchecked -- on 2026-09-23 a two-sentence answer
+	// passed that exact prompt (v1.7.0 RCA). The first violation in this order is reported, with its
+	// established text, because post_success_retry_policy_decision.go matches one of them exactly.
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" && !session.MatchesReplyOnlyLiteral(trimmed, literal) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "response violated reply-only literal output contract",
 		}
 	}
-	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" {
-		if strings.Contains(strings.ToLower(trimmed), phrase) {
-			return GuardResult{Passed: true}
-		}
+	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" && !containsWholePhrase(trimmed, phrase) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "response omitted required phrase: " + phrase,
 		}
 	}
-	if countOnlyContractRequested(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) {
-		if bareDigitsRe.MatchString(trimmed) {
-			return GuardResult{Passed: true}
-		}
+	if countOnlyContractRequested(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) &&
+		!bareDigitsRe.MatchString(trimmed) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -173,8 +176,31 @@ func isFutureScopedOutputContract(prompt string) bool {
 	})
 }
 
+// containsWholePhrase reports whether text contains phrase as whole words, case-insensitively. A
+// boundary is required only at an end of the phrase that is a letter or digit, so "ok" does not match
+// inside "okay" while a phrase ending in a symbol ("C++") still matches. Unicode letter classes are
+// used because Go's \b is ASCII-only.
+//
+// A substring match let "Web stream lifecycle okay." satisfy "web stream lifecycle ok"; that was the
+// only 3B pass of web_chat_stream_liveness on 2026-09-23 and it hid a framework defect (v1.7.0 RCA).
+func containsWholePhrase(text, phrase string) bool {
+	runes := []rune(phrase)
+	if len(runes) == 0 {
+		return false
+	}
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+	pattern := regexp.QuoteMeta(phrase)
+	if isWord(runes[0]) {
+		pattern = `(?:^|[^\p{L}\p{N}_])` + pattern
+	}
+	if isWord(runes[len(runes)-1]) {
+		pattern += `(?:$|[^\p{L}\p{N}_])`
+	}
+	return regexp.MustCompile(`(?i)` + pattern).MatchString(text) // QuoteMeta always yields a valid pattern
+}
+
 func includedPhraseContract(prompt string) string {
-	if isFutureScopedOutputContract(prompt) {
+	if isFutureScopedOutputContract(prompt) || promptDirectiveIsUntrusted(prompt, includePhraseContractRe) {
 		return ""
 	}
 	matches := includePhraseContractRe.FindStringSubmatch(prompt)
@@ -279,6 +305,12 @@ func countSentences(content string) int {
 			if prevAlphaNum && nextAlphaNum {
 				continue
 			}
+			// A dot inside a path ("../", "./x", "/.github") is not a sentence end. Counting it
+			// rejected a one-sentence answer that ended in a relative path (correction_semantics,
+			// suite at c914f0db), and the framework then authored the reply.
+			if isPathRune(runeAt(runes, i-1)) || isPathRune(runeAt(runes, i+1)) {
+				continue
+			}
 			fallthrough
 		case '!', '?':
 			if inSentence {
@@ -303,4 +335,15 @@ func isSentenceTokenAlphaNum(r rune) bool {
 	return (r >= 'a' && r <= 'z') ||
 		(r >= 'A' && r <= 'Z') ||
 		(r >= '0' && r <= '9')
+}
+
+// isPathRune reports a rune that puts an adjacent dot inside a path: a separator or another dot.
+func isPathRune(r rune) bool { return r == '/' || r == '\\' || r == '.' }
+
+// runeAt returns runes[i], or 0 outside the slice.
+func runeAt(runes []rune, i int) rune {
+	if i < 0 || i >= len(runes) {
+		return 0
+	}
+	return runes[i]
 }

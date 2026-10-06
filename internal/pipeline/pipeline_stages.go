@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 // defaultTokenBudget is the target context window size in tokens for compaction.
@@ -104,6 +104,34 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	return nil
 }
 
+// FailStream records a stream that failed at the provider before producing an answer, and stores the
+// turn's diagnostics. Such a stream never reaches FinalizeStream (the route writes the error and
+// returns), so without this the failed model call, recorded in memory by the stream path, was lost
+// and the turn left no stored trace of what failed it.
+func (p *Pipeline) FailStream(ctx context.Context, outcome *Outcome, streamErr error) {
+	if outcome == nil || outcome.streamDiagnostics == nil || streamErr == nil {
+		return
+	}
+	dr := outcome.streamDiagnostics
+	dr.SetSummaryField("session_id", outcome.SessionID)
+	dr.SetSummaryField("turn_id", outcome.TurnID)
+	if cfg := outcome.streamConfig; cfg != nil {
+		dr.SetSummaryField("channel", cfg.ChannelLabel)
+	}
+	dr.SetSummaryField("status", diagStatusError)
+	dr.SetSummaryField("primary_diagnosis", "stream_provider_failure")
+	dr.SetSummaryField("user_narrative", "The model stream failed before it produced an answer.")
+	dr.SetSummaryField("operator_narrative", "Every streaming provider candidate failed before content; see the model_attempt_finished events.")
+	dr.RecordEvent("turn_failed", diagStatusError,
+		"stream failed before content",
+		"The model stream failed before it produced an answer.",
+		map[string]any{"failure_class": "stream_provider_failure", "error": streamErr.Error()},
+	)
+	log.Warn().Str("session", outcome.SessionID).Str("turn_id", outcome.TurnID).Err(streamErr).
+		Msg("stream failed before content")
+	p.storeTurnDiagnostics(ctx, dr)
+}
+
 // finalizeStreamRejectEmpty records the empty-stream terminal failure and
 // returns the appropriate error (a TerminalFailure when diagnostics are
 // attached). Extracted verbatim from FinalizeStream (~120-line function cap).
@@ -137,6 +165,41 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 	return err
 }
 
+// rejectedStreamPreviewBytes bounds the rejected-answer preview in the WARN log line. The full text goes
+// to the turn_failed diagnostic event, which is the record an RCA reads.
+const rejectedStreamPreviewBytes = 300
+
+// streamRequestEvidence records the exact request a rejected stream answer was generated from:
+// every message's role and text, the tool names offered, and the sampling the caller set. The
+// answer alone cannot say why the model wrote it; the prompt can. Tool schemas are left out (names
+// identify them, and the catalog is large); message text is kept whole, because that is the part an
+// RCA has to read.
+func streamRequestEvidence(req *llm.Request) map[string]any {
+	if req == nil {
+		return nil
+	}
+	msgs := make([]map[string]string, 0, len(req.Messages))
+	chars := 0
+	for _, m := range req.Messages {
+		msgs = append(msgs, map[string]string{"role": m.Role, "content": m.Content})
+		chars += len(m.Content)
+	}
+	names := make([]string, 0, len(req.Tools))
+	for _, t := range req.Tools {
+		names = append(names, t.Function.Name)
+	}
+	ev := map[string]any{
+		"model":         req.Model,
+		"messages":      msgs,
+		"message_chars": chars,
+		"tool_names":    names,
+	}
+	if req.Temperature != nil {
+		ev["temperature"] = *req.Temperature
+	}
+	return ev
+}
+
 // finalizeStreamApplyGuards runs the central guard chain over the streamed
 // content. done=true means the caller must return err (a terminal failure or
 // empty-guarded rejection). done=false returns the guarded content to store.
@@ -162,6 +225,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			Str("turn_id", turnID).
 			Strs("violations", guardResult.Violations).
 			Str("reason", reason).
+			Str("rejected_preview", truncatePreview(assembledContent, rejectedStreamPreviewBytes)).
 			Msg("stream finalization rejected assistant content")
 		if dr := outcome.streamDiagnostics; dr != nil {
 			dr.SetSummaryField("session_id", session.ID)
@@ -179,6 +243,9 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 					"failure_class": "stream_guard_rejected",
 					"guard_reason":  reason,
 					"violations":    guardResult.Violations,
+					// The only copy: a rejected stream is never sent to the client nor stored as a message.
+					"rejected_content": assembledContent,
+					"request":          streamRequestEvidence(outcome.StreamRequest),
 				},
 			)
 			preSummary := dr.SummarySnapshot()
@@ -294,6 +361,20 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
+	// The user's names for things, as a trailing note on a turn that refers back to them. Set or
+	// cleared every turn, so a note never outlives the turn it was made for.
+	if session != nil {
+		session.SetSessionNamesNote(sessionNamesNote(extractSessionNames(session.Messages()), latestUserMessageContentForPipeline(session)))
+		// The operator's reply-only literal, so the answer judge cannot overrule a draft that IS
+		// it (turn 47e6e5e5). Set or cleared every turn, like the note above.
+		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
+		// The turn's output contracts, restated after the instruction (outputContractNote says why).
+		session.SetOutputContractNote(outputContractNote(latestUserMessageContentForPipeline(session)))
+		// What earlier file searches and listings found, after the question on a turn that refers
+		// back (findingsNote says why).
+		session.SetSessionFindingsNote(findingsNote(session.PriorFindings(), latestUserMessageContentForPipeline(session)))
+	}
+
 	// 1. Inject memory retrieval context as a system note.
 	// This was already done in the memory retrieval stage (session.SetMemoryContext),
 	// but we ensure it's present in the messages.
@@ -307,7 +388,9 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 			}
 		}
 		if !found {
-			session.AddSystemMessage("[Memory Context]\n" + memoryBlock)
+			// In front of the turn's user message, not after it: the user's instruction must be the
+			// last thing the model reads (AddSystemMessageBeforeLatestUser).
+			session.AddSystemMessageBeforeLatestUser("[Memory Context]\n" + memoryBlock)
 		}
 	}
 

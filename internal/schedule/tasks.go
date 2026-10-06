@@ -3,14 +3,13 @@ package schedule
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // ---------------------------------------------------------------------------
@@ -101,37 +100,12 @@ func (t *TreasuryLoopTask) Run(ctx context.Context, tctx *TickContext) TaskResul
 	return TaskResult{Success: true, Message: fmt.Sprintf("usdc=%.4f native=%.4f atoken=%.4f", usdcBalance, nativeBalance, atokenBalance)}
 }
 
-// ---------------------------------------------------------------------------
-// YieldLoopTask — checks aToken balance for earned yield.
-// Matches Rust's yield loop. Reads from wallet_balances for any yield-bearing
-// token entries.
-// ---------------------------------------------------------------------------
-
-type YieldLoopTask struct {
-	Store DB
-}
-
-func (t *YieldLoopTask) Kind() HeartbeatTaskKind { return TaskYield }
-
-func (t *YieldLoopTask) Run(ctx context.Context, _ *TickContext) TaskResult {
-	if t.Store == nil {
-		return TaskResult{Success: false, Message: "no store configured"}
-	}
-
-	// Check for yield-bearing token balances (aTokens, staked positions).
-	var yieldBalance float64
-	row := t.Store.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(balance), 0) FROM wallet_balances WHERE symbol LIKE 'a%' OR symbol LIKE 'st%'`)
-	if err := row.Scan(&yieldBalance); err != nil {
-		return TaskResult{Success: false, Message: fmt.Sprintf("query yield: %v", err)}
-	}
-
-	log.Debug().
-		Float64("yield_balance", yieldBalance).
-		Msg("yield loop: balance check")
-
-	return TaskResult{Success: true, Message: fmt.Sprintf("yield=%.6f", yieldBalance)}
-}
+// TaskYield has no task implementation. The kind stays in the taxonomy (it is classified
+// financial and tested as such), but the YieldLoopTask that once carried it was never
+// constructed anywhere and so could never run. R-BEH-34 allows a dormant subsystem loop to
+// be wired into startup or removed; removed is correct here because TreasuryLoopTask already
+// owns the treasury refresh the daemon actually starts, so wiring a second balance reader
+// would duplicate it rather than add a capability.
 
 // ---------------------------------------------------------------------------
 // MemoryLoopTask — runs memory consolidation.
@@ -186,30 +160,30 @@ type MaintenanceLoopTask struct {
 	// could heal). It is REPORT-ONLY by contract: prompt-first means the heartbeat
 	// must never auto-rewrite the operator's TOML, so this hook only surfaces a
 	// count + short summary the operator can act on by running
-	// `roboticus mechanic config-repair`. Returns "" when nothing is available.
+	// `kopos mechanic repair`. Returns "" when nothing is available.
 	ConfigRepairsReport func(ctx context.Context) string
 	// WorkspaceDetritusReport reports how many unambiguous workspace-detritus
 	// files the mechanic could quarantine. It is REPORT-ONLY by the same
 	// prompt-first contract: the workspace domain MOVES the operator's files, so
 	// the heartbeat must never act — this hook only surfaces a count the operator
-	// can act on by running `roboticus mechanic workspace`. Returns "" when none.
+	// can act on by running `kopos mechanic repair`. Returns "" when none.
 	WorkspaceDetritusReport func(ctx context.Context) string
 	// PluginsSkillsReport reports how many dead plugins / stale skills the
 	// mechanic could reconcile. REPORT-ONLY by the same prompt-first contract: the
 	// plugins-skills domain quarantines plugins and disables skills, so the
 	// heartbeat must never act — this hook only surfaces a count the operator can
-	// act on by running `roboticus mechanic plugins-skills`. Returns "" when none.
+	// act on by running `kopos mechanic repair`. Returns "" when none.
 	PluginsSkillsReport func(ctx context.Context) string
 	// SecurityFindingsReport reports how many security posture findings exist.
 	// REPORT-ONLY by the security domain's hard contract (it NEVER mutates): this
 	// hook only surfaces a count the operator reviews via
-	// `roboticus mechanic security`. Returns "" when none.
+	// `kopos mechanic check`. Returns "" when none.
 	SecurityFindingsReport func(ctx context.Context) string
 	// AutonomicReport surfaces a self-healing recommendation the mechanic CONCLUDED from
 	// recorded diagnostics (e.g. reduce local_chat_host.ctx_size under sustained memory
 	// saturation). REPORT-ONLY on the heartbeat by the same prompt-first contract: the
 	// autonomic domain rewrites config, so the heartbeat never applies it — this hook only
-	// surfaces the recommendation the operator applies via `roboticus mechanic --repair`.
+	// surfaces the recommendation the operator applies via `kopos mechanic --repair`.
 	// Returns "" when the host is healthy.
 	AutonomicReport func(ctx context.Context) string
 	// DiskReclaimReport surfaces how much disk the mechanic DISK domain could reclaim
@@ -217,9 +191,18 @@ type MaintenanceLoopTask struct {
 	// forensics, recovery snapshots, unpruned config backups, orphaned model weights).
 	// REPORT-ONLY on the heartbeat: the disk domain DELETES files, so prompt-first
 	// forbids the heartbeat from acting — this hook only surfaces the reclaimable
-	// amount the operator applies via `roboticus mechanic --repair`. Returns "" when
+	// amount the operator applies via `kopos mechanic --repair`. Returns "" when
 	// nothing is over-retention.
 	DiskReclaimReport func(ctx context.Context) string
+	// ScratchpadReport surfaces stuck scratchpad lifecycle state the mechanic found:
+	// orphaned pads whose session row is gone (unreachable AND immortal, since the
+	// expiry sweep joins sessions), stranded pads whose session ended without archiving,
+	// an undistilled archive backlog, reclaimable husks, and pads whose tags are
+	// unparseable and therefore unqueryable. REPORT-ONLY on the heartbeat by the same
+	// prompt-first contract as the other propose-only domains: the repairs move and
+	// delete rows, so the operator applies them via `kopos mechanic repair`.
+	// Returns "" when the lifecycle is healthy.
+	ScratchpadReport func(ctx context.Context) string
 	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
 	// completing tick exceeds it, Run alarms (Rule 14): background maintenance contending
 	// with live turns on a small box is a real degradation the operator must see, not a
@@ -311,7 +294,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
 	// never moves the operator's files, so this only tells the operator detritus
-	// is available to quarantine via `roboticus mechanic workspace`.
+	// is available to quarantine via `kopos mechanic repair`.
 	var workspaceDetritusMsg string
 	if t.WorkspaceDetritusReport != nil {
 		if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
@@ -321,7 +304,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
 	// quarantines plugins or retires skills; this only tells the operator
-	// reconciliation candidates are available via `roboticus mechanic plugins-skills`.
+	// reconciliation candidates are available via `kopos mechanic repair`.
 	var pluginsSkillsMsg string
 	if t.PluginsSkillsReport != nil {
 		if summary := t.PluginsSkillsReport(ctx); summary != "" {
@@ -331,7 +314,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only security surfacing: the security domain NEVER mutates, so this
 	// only tells the operator posture findings exist to review via
-	// `roboticus mechanic security`.
+	// `kopos mechanic check`.
 	var securityMsg string
 	if t.SecurityFindingsReport != nil {
 		if summary := t.SecurityFindingsReport(ctx); summary != "" {
@@ -341,7 +324,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only autonomic surfacing: the autonomic domain rewrites config, so the
 	// heartbeat never applies it; this only tells the operator a self-heal is recommended
-	// (apply via `roboticus mechanic --repair`).
+	// (apply via `kopos mechanic --repair`).
 	var autonomicMsg string
 	if t.AutonomicReport != nil {
 		if summary := t.AutonomicReport(ctx); summary != "" {
@@ -351,11 +334,21 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	// Report-only disk-reclaim surfacing: the disk domain DELETES files, so the
 	// heartbeat never applies it; this only tells the operator how much is
-	// reclaimable (apply via `roboticus mechanic --repair`).
+	// reclaimable (apply via `kopos mechanic --repair`).
 	var diskReclaimMsg string
 	if t.DiskReclaimReport != nil {
 		if summary := t.DiskReclaimReport(ctx); summary != "" {
 			diskReclaimMsg = " disk_reclaimable=" + summary
+		}
+	}
+
+	// Report-only scratchpad-lifecycle surfacing: the repairs move and delete rows, so the
+	// heartbeat never applies them; this only tells the operator the lifecycle is stuck
+	// (apply via `kopos mechanic repair`).
+	var scratchpadMsg string
+	if t.ScratchpadReport != nil {
+		if summary := t.ScratchpadReport(ctx); summary != "" {
+			scratchpadMsg = " scratchpad_lifecycle=" + summary
 		}
 	}
 
@@ -411,7 +404,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, diskReclaimMsg, integrityMsg, backupMsg, elapsedMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, diskReclaimMsg, scratchpadMsg, integrityMsg, backupMsg, elapsedMsg),
 	}
 }
 
@@ -430,40 +423,11 @@ func (t *MaintenanceLoopTask) shouldRunBackup() bool {
 }
 
 // ---------------------------------------------------------------------------
-// MetricSnapshotTask — periodic metric snapshot for observability.
+// A MetricSnapshotTask lived here and was removed in v1.7.0 (KOP-194 (#442)). It was never
+// constructed, while its three siblings above are all wired in
+// internal/daemon/daemon_heartbeats.go, and wiring it would have produced a
+// write-only table: nothing calls MetricsRepository.LatestSnapshot, so the rows
+// had no reader. If periodic metric telemetry is wanted, the task and a consumer
+// belong in the same change. The metric_snapshots table and its retention rules
+// are left in place; dropping them is a schema migration, tracked on KOP-194 (#442).
 // ---------------------------------------------------------------------------
-
-type MetricSnapshotTask struct {
-	Store DB
-}
-
-func (t *MetricSnapshotTask) Kind() HeartbeatTaskKind { return TaskMetricSnapshot }
-
-func (t *MetricSnapshotTask) Run(ctx context.Context, tctx *TickContext) TaskResult {
-	if t.Store == nil {
-		return TaskResult{Success: false, Message: "no store configured"}
-	}
-
-	payload, err := json.Marshal(map[string]any{
-		"timestamp":      tctx.Timestamp.Format(time.RFC3339),
-		"survival_tier":  tctx.SurvivalTier.String(),
-		"credit_balance": tctx.CreditBalance,
-		"usdc_balance":   tctx.USDCBalance,
-	})
-	if err != nil {
-		return TaskResult{Success: false, Message: fmt.Sprintf("marshal snapshot: %v", err)}
-	}
-
-	// Record a metric snapshot row for historical tracking.
-	_, err = t.Store.ExecContext(ctx,
-		`INSERT INTO metric_snapshots (id, metrics_json, alerts_json)
-		 VALUES (hex(randomblob(16)), ?, NULL)`,
-		string(payload))
-	if err != nil {
-		// Table may not exist yet; this is non-fatal.
-		log.Debug().Err(err).Msg("metric snapshot: insert skipped (table may not exist)")
-		return TaskResult{Success: true, Message: "snapshot skipped (no table)"}
-	}
-
-	return TaskResult{Success: true, Message: "snapshot recorded"}
-}

@@ -64,6 +64,13 @@ type ContentPart struct {
 	Retention  string `json:"retention,omitempty"`   // unknown, ephemeral, persisted, redacted.
 	Redacted   bool   `json:"redacted,omitempty"`
 
+	// Backend and Model name the engine that produced a transcribed or synthesized
+	// media part (e.g. the STT backend and model for an audio_ref), so a turn record
+	// names which engine produced it rather than discarding that provenance. Empty
+	// when the producing engine is unknown or not applicable.
+	Backend string `json:"backend,omitempty"`
+	Model   string `json:"model,omitempty"`
+
 	// Text content (type=text).
 	Text string `json:"text,omitempty"`
 
@@ -88,6 +95,23 @@ func ImageURLPart(url string) ContentPart {
 // ImageBase64Part creates an inline base64 image content part.
 func ImageBase64Part(mediaType, data string) ContentPart {
 	return ContentPart{Type: ContentPartImageBase64, MediaType: mediaType, Data: data}
+}
+
+// PerceivableMediaParts returns the parts that carry viewable image media (an
+// inline image or a captured camera frame) a vision-capable provider would
+// consume. A text-only provider path drops these when it flattens a message to a
+// transcript, so the normalizer uses this to detect that flattening silently
+// discards media the model was told it could see, and to say so instead of
+// handing back a bare summary the model will hallucinate a picture over.
+func PerceivableMediaParts(parts []ContentPart) []ContentPart {
+	var media []ContentPart
+	for _, p := range parts {
+		switch p.Type {
+		case ContentPartImageURL, ContentPartImageBase64, ContentPartCameraFrame:
+			media = append(media, p)
+		}
+	}
+	return media
 }
 
 // IsMultimodal returns true if the parts contain any non-text content.

@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 // `models exercise` shares state.db with a daemon on the same instance. Batched result

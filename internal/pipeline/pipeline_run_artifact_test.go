@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {
@@ -19,7 +19,7 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 	exec := &failIfCalledExecutor{}
 	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Create a short Markdown note named roboticus-soak-artifact-truth.md under " + deniedRoot + " containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
+		Content: "Create a short Markdown note named kopos-soak-artifact-truth.md under " + deniedRoot + " containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
 		AgentID: "test",
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	workspace := filepath.Join(repoRoot, ".kopos-test-workspace")
 	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	exec := &inspectionRootCaptureExecutor{}
@@ -264,15 +264,15 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 		Executor:      exec,
 		Guards:        DefaultGuardChain(),
 		BGWorker:      testutil.BGWorker(t, 4),
-		Workspace:     "/Users/jmachen/.roboticus/workspace",
-		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault"},
-		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+		Workspace:     "/Users/operator/.kopos/workspace",
+		AllowedPaths:  []string{"/Users/operator/Desktop/My Vault"},
+		ObsidianVault: "/Users/operator/Desktop/My Vault",
 	})
 	cfg := PresetAPI()
 
 	outcome, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
-		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
 	})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)

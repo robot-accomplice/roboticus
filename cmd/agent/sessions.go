@@ -3,8 +3,9 @@ package agent
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/sessionstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/sessionstate"
+	"kopos/internal/textutil"
 
 	"github.com/spf13/cobra"
 )
@@ -84,7 +85,7 @@ var sessionsDeleteCmd = &cobra.Command{
 
 func truncateStr(s string, n int) string {
 	if len(s) > n {
-		return s[:n] + "..."
+		return textutil.TruncateBytes(s, n) + "..."
 	}
 	return s
 }

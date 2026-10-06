@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // Cluster-aware retrieval caps how many top results come from one cluster so recall spans topics.

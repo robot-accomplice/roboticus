@@ -198,14 +198,12 @@ func TestNewClient_EnvVarMissing(t *testing.T) {
 }
 
 func TestNewClient_KeystorePresent(t *testing.T) {
-	origResolver := KeyResolver
-	defer func() { KeyResolver = origResolver }()
-	KeyResolver = func(key string) string {
+	defer WithKeyResolver(func(key string) string {
 		if key == "test_api_key" {
 			return "sk-test-key"
 		}
 		return ""
-	}
+	})()
 
 	client, err := NewClient(&Provider{
 		Name:    "test",
@@ -242,19 +240,15 @@ func TestNewClient_KeyResolutionCascade(t *testing.T) {
 	// 2. Conventional {provider}_api_key → keystore
 	// 3. Environment variable
 
-	// Save and restore the global KeyResolver.
-	origResolver := KeyResolver
-	defer func() { KeyResolver = origResolver }()
-
 	keystore := map[string]string{
 		"custom_secret":         "key-from-explicit-ref",
 		"openai_api_key":        "key-from-conventional",
 		"anthropic_api_key":     "key-from-conventional-anthropic",
 		"provider_key:deepseek": "key-from-legacy-go-provider-key",
 	}
-	KeyResolver = func(keystoreKey string) string {
+	defer WithKeyResolver(func(keystoreKey string) string {
 		return keystore[keystoreKey]
-	}
+	})()
 
 	// Case 1: Explicit api_key_ref takes priority.
 	c1, err := NewClient(&Provider{

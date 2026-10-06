@@ -12,7 +12,7 @@ import (
 // at `<exe>.old`, reservation returns exactly `<exe>.old`.
 func TestReserveOldSidecar_PrefersCanonical(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "roboticus")
+	exe := filepath.Join(tmp, "kopos")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestReserveOldSidecar_PrefersCanonical(t *testing.T) {
 // path for the repeat-updater" case.
 func TestReserveOldSidecar_RemovesStaleCanonical(t *testing.T) {
 	tmp := t.TempDir()
-	exe := filepath.Join(tmp, "roboticus")
+	exe := filepath.Join(tmp, "kopos")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestReserveOldSidecar_FallsBackWhenCanonicalLocked(t *testing.T) {
 	if err := os.Mkdir(exeDir, 0o755); err != nil {
 		t.Fatalf("mkdir exeDir: %v", err)
 	}
-	exe := filepath.Join(exeDir, "roboticus")
+	exe := filepath.Join(exeDir, "kopos")
 	if err := os.WriteFile(exe, []byte("exe"), 0o755); err != nil {
 		t.Fatalf("seed exe: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestReserveOldSidecar_IsCallableRepeatedly(t *testing.T) {
 	if err := os.Mkdir(exeDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	exe := filepath.Join(exeDir, "roboticus")
+	exe := filepath.Join(exeDir, "kopos")
 	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
 		t.Fatalf("seed: %v", err)
 	}

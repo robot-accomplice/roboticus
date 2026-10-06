@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The gate must be INERT on the n-gram floor — whether the embedder is the
@@ -18,7 +18,7 @@ func TestPendingActionTopicDiverges_InertOnNgramFloor(t *testing.T) {
 	ctx := context.Background()
 	ec := llm.NewEmbeddingClient(nil) // n-gram floor
 	c := NewGuardSemanticClassifier(ec)
-	const subject = "navigate to MeteoSwiss for the Meyrin weather forecast"
+	const subject = "navigate to MeteoSwiss for the Springfield weather forecast"
 	for _, msg := range []string{
 		"what about tomorrow",
 		"let's do the flight stuff",
@@ -42,7 +42,7 @@ func TestPendingActionTopicDiverges_ConservativeGuards(t *testing.T) {
 
 	// A classifier with no embedding client never displaces (no semantic signal).
 	noEC := NewGuardSemanticClassifier(nil)
-	if noEC.PendingActionTopicDiverges(ctx, "let's do the flight stuff", "navigate MeteoSwiss for Meyrin weather") {
+	if noEC.PendingActionTopicDiverges(ctx, "let's do the flight stuff", "navigate MeteoSwiss for Springfield weather") {
 		t.Error("classifier without an embedder must fail safe to non-divergence")
 	}
 

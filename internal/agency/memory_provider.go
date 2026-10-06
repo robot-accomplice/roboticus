@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // memorySource is the narrow, consumer-declared port the memory provider depends
@@ -34,15 +35,16 @@ func (p *MemoryProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) 
 		return nil, nil
 	}
 
-	entries, err := p.q.ProactiveMemory(ctx)
-	if err != nil {
+	var candidates []CandidateAction
+
+	if entries, err := p.q.ProactiveMemory(ctx); err != nil {
 		return nil, err
+	} else {
+		for _, m := range entries {
+			candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
+		}
 	}
 
-	var candidates []CandidateAction
-	for _, m := range entries {
-		candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
-	}
 	return candidates, nil
 }
 
@@ -91,5 +93,5 @@ func memoryPreview(content string) string {
 	if len(content) <= maxPreview {
 		return content
 	}
-	return content[:maxPreview-3] + "..."
+	return textutil.TruncateBytesWithSuffix(content, maxPreview, "...")
 }

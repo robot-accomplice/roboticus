@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 	"strings"
 )
 
@@ -153,6 +153,42 @@ func lastUserExcerpt(req *Request) string {
 		}
 	}
 	return ""
+}
+
+// resolveRouteTargetTier returns the routing tier for a model, preferring what the operator DECLARED
+// over what its name suggests.
+//
+// THE DEFECT THIS CLOSES (KOP-17 (#248)): tier was inferred from name substrings alone, and a substring table
+// cannot know a model it has never seen. Measured on the models actually installed here:
+// Qwen2.5-7B-Instruct reads as Small, and Qwen3-30B-A3B (the MoE in the hardware catalog) reads as
+// Large on its 30B TOTAL parameters even though only ~3B are active and it measurably outruns the 7B.
+//
+// An empty declaration changes nothing, so this is additive: a config that declares no tier keeps the
+// exact behaviour it had. An UNPARSEABLE declaration also falls through to the guess rather than
+// failing the route -- validation rejects a bad value at config load, so reaching here with one means
+// the value arrived from somewhere validation does not cover, and refusing to route a model over a
+// malformed label would turn a cosmetic mistake into an outage.
+func resolveRouteTargetTier(model string, policy ModelPolicy) ModelTier {
+	if tier, ok := ParseModelTier(policy.Tier); ok {
+		return tier
+	}
+	return inferRouteTargetTier(model)
+}
+
+// ParseModelTier maps a declared tier name to its ModelTier, reporting ok=false for anything else
+// (including the empty string, which means "not declared").
+func ParseModelTier(name string) (ModelTier, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "small":
+		return TierSmall, true
+	case "medium":
+		return TierMedium, true
+	case "large":
+		return TierLarge, true
+	case "frontier":
+		return TierFrontier, true
+	}
+	return TierSmall, false
 }
 
 func inferRouteTargetTier(model string) ModelTier {

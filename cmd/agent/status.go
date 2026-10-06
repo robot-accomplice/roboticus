@@ -3,12 +3,12 @@ package agent
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
-	"roboticus/internal/db"
-	"roboticus/internal/hardware"
-	"roboticus/internal/statusview"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
+	"kopos/internal/db"
+	"kopos/internal/hardware"
+	"kopos/internal/statusview"
 
 	"github.com/spf13/cobra"
 )

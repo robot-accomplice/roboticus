@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // DomainModelFit is the stable name of the advisory local-model right-sizing domain.
@@ -61,7 +61,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 		return report, nil // not enough measured samples yet.
 	}
 
-	rec := concludeModelFit(currentFootprint, currentModelLabel(g), median)
+	rec := concludeModelFit(currentFootprint, currentModelLabel(g), median, currentModelIsMoE(g))
 	if rec == nil {
 		return report, nil // right-sized for how the box is used.
 	}
@@ -69,7 +69,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 	report.Proposed = []Action{{
 		Summary: fmt.Sprintf("%s. Switch the local chat model to %s (%s). %s",
 			rec.Conclusion, rec.RecommendedID, rec.RecommendedLabel, rec.Evidence),
-		Reversal: "advisory only; switch via the Models page or `roboticus models install`, which downloads + pins + restarts",
+		Reversal: "advisory only; switch via the Models page or `kopos models install`, which downloads + pins + restarts",
 	}}
 	return report, nil
 }
@@ -86,4 +86,20 @@ func currentModelLabel(g core.GGUFSpecConfig) string {
 		return g.File
 	}
 	return "the pinned model"
+}
+
+// currentModelIsMoE reports whether the pinned model is a mixture-of-experts, which is the case
+// where a file-size-derived footprint carries no information (see concludeModelFit).
+//
+// It reads the catalog's ActiveParamsBillions, the field that already exists because a MoE
+// separates footprint from speed. An unrecognised pinned model reads as dense, which is the
+// conservative direction: the advice still runs, and a wrong MoE guess would silence a
+// recommendation the operator should see.
+func currentModelIsMoE(g core.GGUFSpecConfig) bool {
+	for _, m := range llm.ChatCatalog() {
+		if m.GGUF.File == g.File && m.GGUF.Repo == g.Repo {
+			return m.ActiveParamsBillions > 0
+		}
+	}
+	return false
 }

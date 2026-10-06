@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/camera"
-	"roboticus/internal/llm"
-	"roboticus/internal/video"
-	"roboticus/internal/voice"
+	"kopos/internal/camera"
+	"kopos/internal/llm"
+	"kopos/internal/video"
+	"kopos/internal/voice"
 )
 
 type MediaBenchmarkFamily string
@@ -131,7 +131,7 @@ func ParseMediaBenchmarkFamilies(raw []string) ([]MediaBenchmarkFamily, error) {
 }
 
 func RunFixtureMediaBenchmarks(ctx context.Context, families []MediaBenchmarkFamily) (*MediaBenchmarkReport, error) {
-	dir, err := os.MkdirTemp("", "roboticus-media-benchmark-*")
+	dir, err := os.MkdirTemp("", "kopos-media-benchmark-*")
 	if err != nil {
 		return nil, fmt.Errorf("create media benchmark fixture dir: %w", err)
 	}
@@ -199,7 +199,7 @@ func (r MediaBenchmarkRunner) Run(ctx context.Context, families []MediaBenchmark
 func (r MediaBenchmarkRunner) runSTT(ctx context.Context) MediaBenchmarkResult {
 	start := time.Now()
 	result, err := r.Voice.Transcribe(ctx, voice.TranscriptionRequest{
-		Audio:         []byte("roboticus media benchmark audio fixture"),
+		Audio:         []byte("kopos media benchmark audio fixture"),
 		Format:        voice.AudioWav,
 		SourceChannel: "benchmark",
 		Filename:      "media-benchmark.wav",
@@ -210,7 +210,7 @@ func (r MediaBenchmarkRunner) runSTT(ctx context.Context) MediaBenchmarkResult {
 		return failMediaBenchmark(MediaBenchmarkSTT, total, err)
 	}
 	quality := 1.0
-	if !strings.Contains(strings.ToLower(result.Text), "roboticus media benchmark") {
+	if !strings.Contains(strings.ToLower(result.Text), "kopos media benchmark") {
 		quality = 0.40
 	}
 	return passMediaBenchmark(MediaBenchmarkResult{
@@ -230,7 +230,7 @@ func (r MediaBenchmarkRunner) runSTT(ctx context.Context) MediaBenchmarkResult {
 func (r MediaBenchmarkRunner) runTTS(ctx context.Context) MediaBenchmarkResult {
 	start := time.Now()
 	result, err := r.Voice.Synthesize(ctx, voice.SynthesisRequest{
-		Text:          "Roboticus media benchmark response.",
+		Text:          "Kopos media benchmark response.",
 		Format:        voice.AudioWav,
 		Voice:         "fixture-voice",
 		SourceChannel: "benchmark",
@@ -345,7 +345,7 @@ func (r MediaBenchmarkRunner) runVisionPreprocess(ctx context.Context) MediaBenc
 func (r MediaBenchmarkRunner) runEndToEndMediaTurn(ctx context.Context) MediaBenchmarkResult {
 	start := time.Now()
 	transcript, err := r.Voice.Transcribe(ctx, voice.TranscriptionRequest{
-		Audio:         []byte("roboticus media benchmark audio fixture"),
+		Audio:         []byte("kopos media benchmark audio fixture"),
 		Format:        voice.AudioWav,
 		SourceChannel: "benchmark",
 		Filename:      "media-turn.wav",
@@ -426,7 +426,7 @@ func (r MediaBenchmarkRunner) extractFixtureVideo(ctx context.Context) (*video.D
 	dir := r.FixtureDir
 	if strings.TrimSpace(dir) == "" {
 		var err error
-		dir, err = os.MkdirTemp("", "roboticus-media-benchmark-video-*")
+		dir, err = os.MkdirTemp("", "kopos-media-benchmark-video-*")
 		if err != nil {
 			return nil, err
 		}

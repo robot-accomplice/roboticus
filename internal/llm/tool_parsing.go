@@ -26,12 +26,15 @@ var xmlFunctionCallsWrapperPattern = regexp.MustCompile(`</?function_calls>`)
 
 func containsTextToolCallMarker(content string) bool {
 	return strings.Contains(content, `"tool_call"`) ||
+		strings.Contains(content, `"tool_calls"`) ||
 		strings.Contains(content, `"functionCall"`) ||
 		strings.Contains(content, "<｜｜DSML｜｜tool_calls") ||
 		strings.Contains(content, "<｜｜DSML｜｜invoke") ||
 		strings.Contains(content, "<function_calls") ||
 		strings.Contains(content, "<invoke name") ||
-		strings.Contains(content, "<tool_call name")
+		strings.Contains(content, "<tool_call name") ||
+		strings.Contains(content, "<tool_call>") ||
+		strings.Contains(content, "</tool_call>")
 }
 
 // ParseToolCallsFromText extracts tool calls embedded in LLM text output.
@@ -42,25 +45,51 @@ func containsTextToolCallMarker(content string) bool {
 // Called after the format-specific unmarshaller when ToolCalls is empty but
 // content contains tool call markers.
 func ParseToolCallsFromText(content string) []ToolCall {
+	calls, _ := ParseToolCallsFromTextWithShapes(content)
+	return calls
+}
+
+// ParseToolCallsFromTextWithShapes is ParseToolCallsFromText plus the NAME of each matcher that
+// produced calls.
+//
+// The shape is the part an operator decision turns on and the part nothing recorded. The system
+// prompt teaches exactly one of these shapes ({"tool_call": ...}) on every turn, in the cacheable
+// prefix, and the recovery log says only THAT a recovery happened, never WHICH matcher fired. So
+// "is that instruction load-bearing, or is every real recovery an XML or bare-tag shape the prompt
+// never mentions?" was unanswerable from recorded state - and a mechanism you cannot attribute is
+// one you cannot safely delete.
+func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 	var calls []ToolCall
-	calls = append(calls, parseDSMLToolCallsFromText(content)...)
+	var shapes []string
+	record := func(shape string, found []ToolCall) {
+		if len(found) == 0 {
+			return
+		}
+		calls = append(calls, found...)
+		shapes = append(shapes, shape)
+	}
+
+	record("dsml", parseDSMLToolCallsFromText(content))
 	// Provenance gate: recover the common inline XML/Anthropic formats only from
 	// content that is neither quoted (fenced/blockquoted) nor attributed (introduced
 	// by a quoting cue) — both are the model DISPLAYING tool syntax, not invoking it.
 	unquoted := redactAttributedCalls(redactQuotedRegions(content))
-	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke")...)
-	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall")...)
-	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
-	calls = append(calls, parseMarkedJSONToolCalls(content, `"functionCall"`)...)
+	record("xml_invoke", parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke"))
+	record("xml_toolcall", parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall"))
+	record("bare_tag", parseBareTagToolCalls(unquoted))
+	record("tool_calls_array", parseToolCallsArrayEnvelope(content))
+	// The one shape the system prompt documents.
+	record("json_tool_call", parseMarkedJSONToolCalls(content, `"tool_call"`))
+	record("json_function_call", parseMarkedJSONToolCalls(content, `"functionCall"`))
 
 	// Fallback: single tool call from end of response (Rust: parse_tool_call).
 	if len(calls) == 0 {
 		if tc, ok := parseToolCallFromEnd(content); ok {
-			calls = append(calls, tc)
+			record("trailing_object", []ToolCall{tc})
 		}
 	}
 
-	return calls
+	return calls, shapes
 }
 
 type toolCallTextSpan struct {
@@ -94,6 +123,7 @@ func StripToolCallsFromText(content string) string {
 	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
 	content = xmlInvokePattern.ReplaceAllString(content, "")
 	content = xmlToolCallPattern.ReplaceAllString(content, "")
+	content = stripBareTagToolCalls(content)
 	content = xmlFunctionCallsWrapperPattern.ReplaceAllString(content, "")
 
 	type span struct {
@@ -468,4 +498,155 @@ func ProviderFailureUserMessage(lastError string, messageStored bool) string {
 		return fmt.Sprintf("I wasn't able to process your message (%s). Your message has been saved and I'll try again shortly.", classified)
 	}
 	return fmt.Sprintf("I wasn't able to process your message (%s). Could you please try sending it again?", classified)
+}
+
+// bareToolCallPattern matches the ATTRIBUTE-LESS Qwen2.5 / ChatML / Hermes tool call:
+//
+//	<tool_call>
+//	{"name": "...", "arguments": {...}}
+//	</tool_call>
+//
+// Distinct from xmlToolCallPattern, which requires a name="..." ATTRIBUTE (a deepseek shape). That
+// attribute requirement is why the dialect of the model family we bundle and pin as the local chat
+// host was invisible to this parser: its GGUF's own jinja template instructs it, verbatim, to
+// "return a json object with function name and arguments within <tool_call></tool_call> XML tags".
+var bareToolCallPattern = regexp.MustCompile(`(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>`)
+
+// parseBareTagToolCalls recovers attribute-less tool-call blocks, including the ORPHANED-CLOSER
+// shape a real capture produced.
+//
+// Why scan back from a lone </tool_call>: when the model emits a junk token inside the block,
+// llama-server consumes the OPENER, starts its own tool-call parse, hits non-JSON, aborts, and
+// returns the remainder as plain content with finish_reason=stop. The opener is already eaten, so
+// what reaches us is prose + junk + JSON + a closer with no opener. The tool call is intact and
+// recoverable; only the framing is gone. Before this, the loop saw no tool calls, treated the turn
+// as a final answer, and terminated MID-TASK.
+//
+// Callers pass provenance-redacted content (see ParseToolCallsFromText): a model DISPLAYING tool
+// syntax is not invoking it, which matters most for THIS dialect because the template puts a literal
+// <tool_call> example in the model's own system prompt.
+func parseBareTagToolCalls(content string) []ToolCall {
+	var calls []ToolCall
+	for _, m := range bareToolCallPattern.FindAllStringSubmatch(content, -1) {
+		if tc, ok := extractToolInvocation(m[1]); ok {
+			tc.ID = fmt.Sprintf("text_bare_toolcall_%d", len(calls)+1)
+			calls = append(calls, tc)
+		}
+	}
+	if len(calls) > 0 {
+		return calls
+	}
+	// Orphaned closer: no opener survived, so take the nearest preceding balanced object.
+	idx := strings.LastIndex(content, "</tool_call>")
+	if idx < 0 {
+		return nil
+	}
+	if tc, ok := lastBalancedObjectBefore(content[:idx]); ok {
+		tc.ID = "text_bare_toolcall_orphaned_1"
+		return []ToolCall{tc}
+	}
+	return nil
+}
+
+// lastBalancedObjectBefore returns the last complete {...} object in s that parses as a tool
+// invocation. Scanning for a BALANCED object (rather than the first brace) is what steps over the
+// model's junk emission without mistaking it for the payload.
+func lastBalancedObjectBefore(s string) (ToolCall, bool) {
+candidates:
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] != '{' {
+			continue
+		}
+		depth := 0
+		for j := i; j < len(s); j++ {
+			switch s[j] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					if tc, ok := extractToolInvocation(s[i : j+1]); ok {
+						return tc, true
+					}
+					// This object closed but is not an invocation: abandon it and try the next
+					// candidate brace. A bare break here would only leave the switch, letting the
+					// scan run on past the object's end with a depth that no longer means anything.
+					continue candidates
+				}
+			}
+		}
+	}
+	return ToolCall{}, false
+}
+
+// stripBareTagToolCalls removes attribute-less Qwen2.5/ChatML tool-call blocks that
+// parseBareTagToolCalls recovers, so a recovered call does not ALSO survive as text.
+//
+// The orphaned-closer shape needs the same back-scan as recovery: llama-server ate the opener, so
+// what remains is junk + JSON + a lone closer. Leaving that in content would carry the raw
+// invocation into the user's reply and the next turn's history -- noise, and a re-parse hazard.
+func stripBareTagToolCalls(content string) string {
+	content = bareToolCallPattern.ReplaceAllString(content, "")
+	idx := strings.LastIndex(content, "</tool_call>")
+	if idx < 0 {
+		return content
+	}
+	head := content[:idx]
+	if start, ok := lastInvocationObjectStart(head); ok {
+		return head[:start] + content[idx+len("</tool_call>"):]
+	}
+	return strings.ReplaceAll(content, "</tool_call>", "")
+}
+
+// lastInvocationObjectStart returns the start offset of the last balanced {...} in s that parses as
+// a tool invocation. Shares lastBalancedObjectBefore's scan so recovery and stripping can never
+// disagree about which span was the call.
+func lastInvocationObjectStart(s string) (int, bool) {
+candidates:
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] != '{' {
+			continue
+		}
+		depth := 0
+		for j := i; j < len(s); j++ {
+			switch s[j] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					if _, ok := extractToolInvocation(s[i : j+1]); ok {
+						return i, true
+					}
+					continue candidates
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+// toolCallsArrayPattern matches the PLURAL envelope {"tool_calls": [ ... ]}.
+//
+// `"tool_calls"` does not contain the substring `"tool_call"` -- the closing quote differs -- so this
+// shape missed the marker gate and every matcher behind it. It was reachable only through the agent
+// layer's own duplicate parser, which is exactly the drift that keeping two parsers produces.
+var toolCallsArrayPattern = regexp.MustCompile(`(?s)\{\s*"tool_calls"\s*:\s*(\[.*?\])\s*\}`)
+
+// parseToolCallsArrayEnvelope recovers every invocation from a plural {"tool_calls": [...]} block.
+func parseToolCallsArrayEnvelope(content string) []ToolCall {
+	var calls []ToolCall
+	for _, m := range toolCallsArrayPattern.FindAllStringSubmatch(content, -1) {
+		var items []json.RawMessage
+		if err := json.Unmarshal([]byte(m[1]), &items); err != nil {
+			continue
+		}
+		for _, item := range items {
+			if tc, ok := extractToolInvocation(string(item)); ok {
+				tc.ID = fmt.Sprintf("text_tool_calls_%d", len(calls)+1)
+				calls = append(calls, tc)
+			}
+		}
+	}
+	return calls
 }

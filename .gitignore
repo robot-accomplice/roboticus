@@ -51,7 +51,7 @@ node_modules/
 example_domain.png
 example-screenshot.png
 example_screenshot.png
-roboticus
+kopos
 
 # Architext local dependency/build artifacts. Source files under docs/architext
 # are tracked intentionally; generated dependencies and builds are not.
@@ -95,3 +95,17 @@ tmp-soak-suite/
 
 # Ephemeral working artifacts (logs, captures, packets, mockups) are never tracked
 tmp-*
+
+# Swarm coordination scaffold + message bus — ephemeral, per-session, never tracked
+.swarm/
+
+# Compiled dev-tool binaries: the tools are run from source (go run ./scripts/<tool>),
+# so a built artifact at the repo root is always an accident. codescan (2.9MB, Mach-O) was
+# committed this way and shipped in every clone.
+/codescan
+
+# Swift speech sidecar build output (binary, not committed)
+sidecars/speech/build/
+
+.claude/
+CLAUDE.md

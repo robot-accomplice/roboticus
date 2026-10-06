@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TurnClassifier replaces the phrase-list turn/intent heuristics with embedding
@@ -113,7 +113,7 @@ var topicShiftExemplars = []string{
 var topicContinuationExemplars = []string{
 	"no, I meant the one in Switzerland",
 	"actually, it's spelled M-E-Y-R-I-N",
-	"you misheard me, the city is Meyrin, not Mayran",
+	"you misheard me, the city is Springfield, not Mayran",
 	"what about tomorrow?",
 	"and in fahrenheit?",
 	"show me the sources you used for that",
@@ -245,10 +245,12 @@ type TurnClassification struct {
 	// IntentQuestionMargin is cos(turn, intentQuestion) minus the best competing
 	// intent centroid (action or social). Positive leans information-seeking.
 	IntentQuestionMargin float64
-	// SchedulingVsWebMargin is cos(turn, schedulingTurn) - cos(turn, liveWebTurn).
-	// Positive leans "this is about the agent's own scheduler", negative leans
-	// "this needs live public web data".
-	SchedulingVsWebMargin float64
+	// SchedulingMargin is cos(turn, schedulingTurn) minus the better of cos(turn, liveWebTurn) and
+	// cos(turn, selfContained). Positive leans "this is about the agent's own scheduler". It used to
+	// be scheduling minus live web only, which has no "neither" answer: a discussion of agent
+	// behaviour still leaned one way, and leaning scheduling attaches a scheduling-proof obligation
+	// no answer to a discussion can discharge (suites at cdc90ebe and 13f4f191, 2026-10).
+	SchedulingMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -330,24 +332,21 @@ func (tc TurnClassification) LeansQuestion() bool {
 	return tc.Classified && tc.IntentQuestionMargin >= TurnIntentQuestionThreshold
 }
 
-// TurnSchedulingThreshold is the minimum SCHEDULING_VS_WEB margin for a turn to
-// (a) count as a scheduling turn when the looksLikeSchedulingTask markers miss
-// it, and (b) win the scheduling-vs-web tie that web-read otherwise takes by
-// case order — except when the turn carries an explicit URL, which is
-// unambiguously web. Calibrated against the pinned nomic-embed-text embedder
-// via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less scheduler
-// turns min +0.0292, live-web turns max -0.0149 (gap 0.0441, clean separation);
-// the cut 0.02 sits in the gap, biased toward the scheduling side for precision
-// (~0.035 clearance over the strongest web turn vs ~0.009 under the weakest
-// scheduler turn) — hijacking a genuine web request to the 4-tool scheduling
-// envelope is the costlier error. The soak asserts both boundaries at the
-// shipped value. Re-derive on embedder change.
-const TurnSchedulingThreshold = 0.02
+// TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to (a) count as a scheduling
+// turn when the looksLikeSchedulingTask markers miss it, and (b) win the scheduling-vs-web tie that
+// web-read otherwise takes by case order. Measured 2026-10-02 on the bundled nomic sidecar (the
+// embedder the product ships) via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less
+// scheduler turns min +0.029, held-out live-web turns max +0.021, held-out discussion turns max
+// +0.005. The cut sits in the scheduler/web gap, which is narrow (about 0.004 each side); the
+// discussion side clears by 0.02. The previous 0.02 was measured on Ollama and, on the bundled
+// embedder, let a live-web turn ("are the trains out of Springfield running on time?") through.
+// Re-derive on embedder change.
+const TurnSchedulingThreshold = 0.025
 
 // LeansScheduling reports whether the turn semantically reads as being about
 // the agent's own scheduler rather than live public web data.
 func (tc TurnClassification) LeansScheduling() bool {
-	return tc.Classified && tc.SchedulingVsWebMargin >= TurnSchedulingThreshold
+	return tc.Classified && tc.SchedulingMargin >= TurnSchedulingThreshold
 }
 
 // Classify embeds the user turn once and returns its head margins. Returns the zero
@@ -381,7 +380,8 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		out.IntentQuestionMargin = question - max(action, social)
 	}
 	if c.schedulingTurn != nil && c.liveWebTurn != nil {
-		out.SchedulingVsWebMargin = llm.CosineSimilarity(vec, c.schedulingTurn) - llm.CosineSimilarity(vec, c.liveWebTurn)
+		out.SchedulingMargin = llm.CosineSimilarity(vec, c.schedulingTurn) -
+			max(llm.CosineSimilarity(vec, c.liveWebTurn), llm.CosineSimilarity(vec, c.selfContained))
 	}
 	return out
 }

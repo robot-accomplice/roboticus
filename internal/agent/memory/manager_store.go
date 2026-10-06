@@ -5,9 +5,10 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/redact"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -37,13 +38,28 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 //     revision.
 //   - When the new value matches the existing value, leave version alone so
 //     idempotent re-writes do not inflate the revision counter.
-func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string) {
+//
+// The provenance argument is REQUIRED, not optional. Every caller has to say where the content came
+// from, so a new write path into permanent, cross-session memory cannot inherit "asserted" by
+// forgetting a field (KOP-109 (#343)).
+func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) {
+	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
+	// the worst place for a credential to land. Callers hand it session content, turn summaries and
+	// distilled pad bodies -- all of which can carry a token the agent read off a page -- so the
+	// scrub belongs at this one sink rather than at each of them. Identity is left intact: the
+	// operator's own facts are what this table is FOR.
+	if safe, found := redact.Credentials(value); len(found) > 0 {
+		log.Warn().Str("category", category).Strs("kinds", found).
+			Msg("semantic memory: credentials scrubbed before permanent write")
+		value = safe
+	}
 	entryID := db.NewID()
 	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO semantic_memory (id, category, key, value, version, effective_date)
-		 VALUES (?, ?, ?, ?, 1, datetime('now'))
+		`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
+		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
 		 ON CONFLICT(category, key) DO UPDATE SET
 		     value = excluded.value,
+		     provenance = excluded.provenance,
 		     updated_at = datetime('now'),
 		     memory_state = 'active',
 		     state_reason = NULL,
@@ -56,7 +72,7 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		         WHEN semantic_memory.value = excluded.value THEN semantic_memory.effective_date
 		         ELSE datetime('now')
 		     END`,
-		entryID, category, key, value,
+		entryID, category, key, value, string(provenance),
 	)
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to store semantic memory")
@@ -82,6 +98,37 @@ func (mm *Manager) MarkSemanticStale(ctx context.Context, category, keyPrefix, r
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to mark semantic memory stale")
 	}
+}
+
+// storeProceduralMemory writes a distilled procedure, scrubbing credentials AT THE SINK.
+//
+// It exists as a named sink rather than an inline INSERT because of what the inline one did: the
+// lesson branch of routeFinding wrote model-derived key and value straight into procedural_memory
+// with no redaction, while its sibling fact branch was covered because it happened to route through
+// storeSemanticMemory. Both distil the same untrusted pad body; only one was protected, and the
+// enumeration gate could not see the difference, because it enumerates callers of NAMED SINKS and a
+// bare ExecContext is not one. Giving this crossing a name is what puts it back inside the gate.
+//
+// procedural_memory is read back into the model's context (memory_recall, memory_search, the
+// procedural retrieval tier), so an unredacted write here is a permanent, model-readable one.
+func (mm *Manager) storeProceduralMemory(ctx context.Context, name, steps string, provenance Provenance) error {
+	if safe, found := redact.Credentials(name); len(found) > 0 {
+		log.Warn().Strs("kinds", found).
+			Msg("procedural memory: credentials scrubbed from name before permanent write")
+		name = safe
+	}
+	if safe, found := redact.Credentials(steps); len(found) > 0 {
+		log.Warn().Strs("kinds", found).
+			Msg("procedural memory: credentials scrubbed from steps before permanent write")
+		steps = safe
+	}
+	_, err := mm.store.ExecContext(ctx,
+		`INSERT INTO procedural_memory (id, name, steps, provenance)
+		 VALUES (?, ?, ?, ?)
+		 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, provenance = excluded.provenance, updated_at = datetime('now')`,
+		db.NewID(), name, steps, string(provenance),
+	)
+	return err
 }
 
 // recordToolStat tracks tool success/failure in the procedural_memory table.

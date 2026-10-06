@@ -1,9 +1,12 @@
 package pipeline
 
 import (
+	"context"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
 )
 
 // pipelineContext carries mutable state threaded through pipeline stages.
@@ -17,6 +20,11 @@ type pipelineContext struct {
 	// Trace recorder — spans are opened and closed by each stage.
 	tr *TraceRecorder
 	dr *TurnDiagnosticsRecorder
+
+	// rateLimits accumulates the worst provider rate-limit observation across every
+	// provider call this turn makes, so a cloud failure can be attributed to throttling
+	// rather than guessed at (KOP-191 (#439)).
+	rateLimits *llm.RateLimitCollector
 
 	// State accumulated across stages.
 	session          *Session
@@ -35,6 +43,39 @@ type pipelineContext struct {
 	memoryBlock      string
 	delegationResult string
 	secClaim         core.SecurityClaim
+
+	// procGroup collects the process groups this turn's tools spawned. finalizeTurn reaps all of
+	// them. It holds a SET rather than one handle because a turn runs several tools: with one handle
+	// the second tool to spawn evicts the first, and that first tree becomes unreapable - the same
+	// orphaning the reap exists to prevent, one level up. Run binds it to the turn's context, which
+	// is how a tool reaches it (see proc.RunInTurn).
+	procGroup *proc.TurnGroup
+
+	// cancelRun is the CancelFunc of the turn's own cancelable context. Run stores it here so the
+	// registration after stage 6 can hand it to the TurnCanceller keyed by the turn id, and so
+	// finalizeTurn can clear that registry entry on the way out.
+	cancelRun context.CancelFunc
+
+	// cancelToken is the ownership token the TurnCanceller returns when this turn registers its
+	// cancel. finalizeTurn passes it back to Clear so the turn removes only the entry it owns: a
+	// colliding, caller-suppliable turn id that failed to take the slot holds token 0 and clears
+	// nothing.
+	cancelToken uint64
+
+	// finalized guards against a double close: Run defers finalizeTurn, and an early return that
+	// already finalized must not write a second record.
+	finalized bool
+
+	// traceStored records that this turn's pipeline_traces row has already been written. See
+	// storeTurnTrace: the table has no uniqueness on turn_id, so a second write is a duplicate row.
+	traceStored bool
+
+	// taskEnded records that this turn's task has already reached its terminal state. A success
+	// stage moves the task itself and Run also defers finalizeTurn, which would otherwise complete
+	// it a SECOND time - bumping CompletedAt past the real completion and redoing the terminal work
+	// on every successful turn. This is the once-only guard endTurnTask reads, the sibling of
+	// traceStored and the diagnostics recorder's dirty flag, so the turn ends in exactly one place.
+	taskEnded bool
 
 	// slowPathInformed records that the proactive user-facing "still working"
 	// notice has already fired for this turn. Written and read only by the

@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // MemoryMaintenanceReport captures the outcome of operator-triggered memory

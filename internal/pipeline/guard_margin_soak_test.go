@@ -17,13 +17,13 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 	// Bundled local llama.cpp embedder sidecar (no Ollama dependency); the soak
 	// runner boots it.
-	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := ec.Probe(context.Background()); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
@@ -74,7 +74,7 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 func TestFinancialGuardGroundingGate(t *testing.T) {
 	// Bundled local llama.cpp embedder sidecar (no Ollama dependency); the soak
 	// runner boots it.
-	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
 	if err := ec.Probe(context.Background()); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}

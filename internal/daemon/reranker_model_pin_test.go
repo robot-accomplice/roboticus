@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestEffectiveLLMRerankerModel_PinsPrimaryWhenUnset (RCA CC-4): an unconfigured LLM
@@ -11,10 +11,10 @@ import (
 // pick a cloud fallback per rerank). A configured model is honoured as-is.
 func TestEffectiveLLMRerankerModel_PinsPrimaryWhenUnset(t *testing.T) {
 	cfg := &core.Config{}
-	cfg.Models.Primary = "bundled-chat/bundled-local"
+	cfg.Models.Primary = "bundled-llama.cpp/bundled-local"
 
 	cfg.Memory.LLMRerankerModel = ""
-	if got := effectiveLLMRerankerModel(cfg); got != "bundled-chat/bundled-local" {
+	if got := effectiveLLMRerankerModel(cfg); got != "bundled-llama.cpp/bundled-local" {
 		t.Fatalf("unset reranker model = %q, want the local primary", got)
 	}
 

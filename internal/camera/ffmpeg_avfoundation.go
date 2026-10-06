@@ -13,11 +13,13 @@ import (
 
 	_ "image/jpeg"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
+	"kopos/internal/mediadevices"
+
+	"kopos/internal/core"
 )
 
 const (
-	ffmpegBinary              = "ffmpeg"
 	ffmpegDefaultAVFDevice    = "0:none"
 	ffmpegDefaultFrameRate    = "30"
 	ffmpegDefaultPixelFormat  = "nv12"
@@ -35,25 +37,11 @@ type FFmpegAVFoundationProvider struct {
 }
 
 func NewFFmpegAVFoundationProvider(cfg FFmpegAVFoundationConfig) (*FFmpegAVFoundationProvider, error) {
-	exe, err := ResolveFFmpegExecutable(cfg.ExecutablePath)
+	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath)
 	if err != nil {
-		return nil, err
+		return nil, classify(FailureUnavailable, err)
 	}
 	return &FFmpegAVFoundationProvider{executablePath: exe}, nil
-}
-
-func ResolveFFmpegExecutable(configured string) (string, error) {
-	if strings.TrimSpace(configured) != "" {
-		if _, err := os.Stat(configured); err != nil {
-			return "", classify(FailureUnavailable, fmt.Errorf("configured ffmpeg executable %q unavailable: %w", configured, err))
-		}
-		return configured, nil
-	}
-	path, err := exec.LookPath(ffmpegBinary)
-	if err != nil {
-		return "", classify(FailureUnavailable, fmt.Errorf("ffmpeg executable not found on PATH"))
-	}
-	return path, nil
 }
 
 func (p *FFmpegAVFoundationProvider) Capture(ctx context.Context, req CaptureRequest) (*Frame, error) {
@@ -65,7 +53,7 @@ func (p *FFmpegAVFoundationProvider) Capture(ctx context.Context, req CaptureReq
 		device = ffmpegDefaultAVFDevice
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-camera-*")
+	dir, err := core.NewCaptureTempDir("camera")
 	if err != nil {
 		return nil, fmt.Errorf("create camera temp dir: %w", err)
 	}

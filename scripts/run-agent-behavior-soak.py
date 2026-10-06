@@ -2,10 +2,10 @@
 """
 Goboticus Agent Behavior Soak Test
 ===================================
-Live API behavior assertions — sends real prompts to a running Goboticus
+Live API behavior assertions: sends real prompts to a running Goboticus
 server and validates responses against quality gates.
 
-Adapted from roboticus/scripts/run-agent-behavior-soak.py.
+Adapted from kopos/scripts/run-agent-behavior-soak.py.
 
 Usage:
   python3 scripts/run-agent-behavior-soak.py
@@ -26,18 +26,18 @@ Environment:
   SOAK_SERVER_MODE              external|clone|fresh (default: fresh)
                                 fresh/clone always use isolated disposable homes.
                                 external is blocked unless SOAK_ALLOW_EXTERNAL_LIVE_DB=1.
-  SOAK_SOURCE_ROOT              Hydrated non-production roboticus home for clone
-                                mode (default: ~/.roboticus-dev). In clone mode,
+  SOAK_SOURCE_ROOT              Hydrated non-production kopos home for clone
+                                mode (default: ~/.kopos-dev). In clone mode,
                                 state.db is copied from this hydrated source
                                 into the disposable run home using SQLite backup
                                 semantics.
-  SOAK_BOOTSTRAP_ROOT           Optional installed roboticus home used only to
+  SOAK_BOOTSTRAP_ROOT           Optional installed kopos home used only to
                                 bootstrap dev config/provider sidecars when
                                 SOAK_SOURCE_ROOT has no config in fresh mode
-                                (default: ~/.roboticus). Clone mode must use a
+                                (default: ~/.kopos). Clone mode must use a
                                 hydrated test root produced by:
-                                scripts/manage-roboticus-test-instance.py archive
-                                scripts/manage-roboticus-test-instance.py hydrate
+                                scripts/manage-kopos-test-instance.py archive
+                                scripts/manage-kopos-test-instance.py hydrate
   SOAK_ALLOW_EXTERNAL_LIVE_DB   1=allow external mode against a caller-managed server.
   SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE
                                 1=allow SOAK_SOURCE_ROOT to equal
@@ -108,7 +108,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 def apply_cli_overrides(argv: List[str]) -> None:
     parser = argparse.ArgumentParser(
-        description="Run Roboticus behavioral soak scenarios against an isolated runtime."
+        description="Run Kopos behavioral soak scenarios against an isolated runtime."
     )
     parser.add_argument(
         "--scenario",
@@ -172,10 +172,10 @@ def apply_cli_overrides(argv: List[str]) -> None:
     if args.report_path:
         os.environ["SOAK_REPORT_PATH"] = args.report_path
     elif args.label:
-        output_dir = Path(args.output_dir or "/tmp").expanduser()
+        output_dir = Path(args.output_dir or SOAK_FAILURE_DIR).expanduser()
         safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
-        os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")
+        os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"kopos-{safe_label}-{stamp}.json")
     if args.fail_fast:
         os.environ["SOAK_FAIL_FAST"] = "1"
 
@@ -193,7 +193,8 @@ if should_apply_cli_overrides(sys.argv):
     apply_cli_overrides(sys.argv)
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
-# Soak tests are long-running by design — timeouts must be extraordinarily high.
+
+# Soak tests are long-running by design, so timeouts must be extraordinarily high.
 # The HTTP timeout is the hard maximum wall-clock time for a single API call.
 # The latency threshold is the default max acceptable time per scenario.
 # Individual scenarios can override latency via Scenario.max_latency_s. That
@@ -212,20 +213,76 @@ SCENARIO_RETRY_ATTEMPTS = max(1, int(os.environ.get("SOAK_SCENARIO_RETRY_ATTEMPT
 SESSION_ISOLATION = os.environ.get("SOAK_SESSION_ISOLATION", "1") != "0"
 AGENT_ID = os.environ.get("SOAK_AGENT_ID", "duncan")
 REPORT_PATH = os.environ.get(
-    "SOAK_REPORT_PATH", "/tmp/goboticus-agent-behavior-soak-report.json"
+    "SOAK_REPORT_PATH",
+    str(Path("~/kopos-tests/kopos-agent-behavior-soak-report.json").expanduser()),
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
+# SOAK_FAILURE_DIR is where cleanup_managed_server auto-retains a failing runner's state.db
+# snapshot (one timestamped subdir per failure), so a release-gate failure is always RCA-able
+# from the ORIGINAL recorded state instead of a drifting reproduction. Config-driven default.
+#
+# NOT UNDER /tmp. It defaulted to /private/tmp/kopos-soak-failures, which the OS reclaims: on
+# 2026-08-14 a battery stage failed its release gate, correctly retained its state.db and server log
+# and SAID SO in the log -- and roughly three hours later the entire tree was gone, taking an earlier
+# run's evidence with it. The RCA then had to proceed on the scorecard alone, which is exactly the
+# "drifting reproduction" this retention exists to prevent. Evidence for an ABSOLUTE gate must not
+# live somewhere with a cleanup policy of its own.
+#
+# ~/kopos-tests is durable, needs no repo checkout (standalone runners and CI both work), and
+# stays outside the repo so a retained state.db is never committed by accident. Deliberately NOT a
+# dotfile: this is evidence a human is expected to open and read after a gate failure, and hiding it
+# is how it goes unlooked-at. It is the one place test output belongs, so a later runner that needs
+# to park artifacts has an obvious home rather than inventing another /tmp path.
+SOAK_FAILURE_DIR = Path(
+    os.environ.get("SOAK_FAILURE_DIR", "~/kopos-tests")
+).expanduser()
+
+# EVERY working directory this soak creates lives under the same home-rooted base -- isolated
+# instance roots, pre-soak backups, extraction scratch. Nothing goes to /tmp or TMPDIR.
+#
+# The rule above was written for the FAILURE dir and stopped there, which left the instance roots
+# (the isolated .kopos holding state.db AND the server log) on tempfile's default: TMPDIR, i.e.
+# /var/folders/... on macOS. That is a directory with a cleanup policy of its own, and it is where
+# the evidence actually lives while a run is in flight. On 2026-08-19 a baseline-primary failure
+# could not be root-caused because its instance root was gone: the boot log that would have said
+# why the database had no schema had never left TMPDIR. Retaining copies of two files after the
+# fact is not the same guarantee as never putting the originals somewhere disposable.
+SOAK_WORK_DIR = Path(
+    os.environ.get("SOAK_WORK_DIR", str(SOAK_FAILURE_DIR / "work"))
+).expanduser()
+SOAK_WORK_DIR.mkdir(parents=True, exist_ok=True)
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 # SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
 # exercise a specific authority level (External | Peer | SelfGenerated | Operator). Real
-# users span the ladder — an operator on the dashboard, a peer on Signal, an anonymous
-# external caller — and the CORRECT behavior (e.g. delegate vs. honestly refuse) is
+# users span the ladder (an operator on the dashboard, a peer on Signal, an anonymous
+# external caller) and the CORRECT behavior (e.g. delegate vs. honestly refuse) is
 # authority-dependent. Unset = use whatever the cloned/fresh config carries.
 API_AUTHORITY = os.environ.get("SOAK_API_AUTHORITY", "").strip()
 ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
 ALLOW_INSTALL_ROOT_AS_SOURCE = os.environ.get("SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE", "0") == "1"
 ASSUME_QUIESCED = os.environ.get("SOAK_ASSUME_QUIESCED", "0") == "1"
-MAX_RETRY_MODEL_CALL_WAITS = int(os.environ.get("SOAK_MAX_RETRY_MODEL_CALL_WAITS", "0"))
+# Default UNGATED, matching multi_step_model_call_wait, its sibling in the same severity class.
+#
+# It defaulted to 0, which is a prohibition rather than a budget, on a category the
+# LogMonitorPattern table declares `stress_only`. Measured 2026-08-02: the battery stage passed
+# 38/38 scenarios with clean behavioural evidence, the scorecard printed release_gate_findings=0
+# and classified both events stress_only, and the stage FAILED anyway on two of them. The
+# instrument contradicted itself and the reader had to spot it.
+#
+# The asymmetry is what settles it. multi_step_model_call_wait carries the SAME severity and is
+# deliberately ungated by default (its raw env var parses to None), and it reached 1043 in the
+# retained 2026-07-31 run. retry_model_call_wait sat at zero tolerance against an observed count
+# of 2. One of the pair was treated as a stress signal and the other as a defect, with nothing
+# distinguishing them.
+#
+# This is NOT lowering a bar to make a soak pass: a stage that fails while every scenario passes
+# and the log analysis reports zero release-gate findings is not measuring the product. Set
+# SOAK_MAX_RETRY_MODEL_CALL_WAITS to a real budget to re-gate it, and assert_pressure_gates_
+# agree_with_severity refuses 0 unless the category is also reclassified release_gate.
+MAX_RETRY_MODEL_CALL_WAITS_RAW = os.environ.get("SOAK_MAX_RETRY_MODEL_CALL_WAITS", "").strip()
+MAX_RETRY_MODEL_CALL_WAITS: Optional[int] = (
+    int(MAX_RETRY_MODEL_CALL_WAITS_RAW) if MAX_RETRY_MODEL_CALL_WAITS_RAW else None
+)
 MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW = os.environ.get("SOAK_MAX_MULTI_STEP_MODEL_CALL_WAITS", "").strip()
 MAX_MULTI_STEP_MODEL_CALL_WAITS: Optional[int] = (
     int(MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW)
@@ -279,10 +336,10 @@ LOCAL_MODEL_PROCESS_MARKERS = (
     "text-generation",
 )
 # v1.0.6: isolated-config override for the agent's ReAct wall-clock
-# ceiling. The soak clones the user's roboticus.toml verbatim, which
+# ceiling. The soak clones the user's kopos.toml verbatim, which
 # in realistic installs carries autonomy_max_turn_duration_seconds =
 # 90 (Rust-parity default). That ceiling is too tight for cold-cache
-# local models — each inference call on e.g. qwen2.5:32b can burn
+# local models: each inference call on e.g. qwen2.5:32b can burn
 # 60-80s, so a 3-step tool chain blows through 90s long before the
 # final answer. Operators can re-run the soak with a looser ceiling
 # by exporting SOAK_AUTONOMY_MAX_LOOP_SECS=600 (or whatever value
@@ -300,9 +357,83 @@ if _raw_soak_max_loop:
             f"[behavior-soak] ignoring SOAK_AUTONOMY_MAX_LOOP_SECS={_raw_soak_max_loop!r}: {_exc}\n"
         )
         AUTONOMY_MAX_LOOP_SECS = None
-SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus-dev"))).expanduser()
-BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
+SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".kopos-dev"))).expanduser()
+BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".kopos"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
+# Runtime junk that must never enter an isolated clone: it makes runs non-reproducible,
+# bloats copy time, and (browser-profile) can choke shutil.copytree on non-portable
+# Chrome-managed files. One source of truth reused at every clone site (KOP-93 (#326) clone
+# hygiene). Names apply within any copied tree; the top-level logs dir is not copied at
+# all (a fresh isolated instance writes its own logs).
+SOAK_CLONE_EXCLUDE = (
+    "browser-profile", "logs", "*.log", "cache", "caches", "tmp", "*.bak",
+    "*.gguf", "models",  # large managed weights: cloned configs re-provision/pin, never copy
+)
+# Env marker stamped on every soak-managed daemon. A CONSTANT (not a per-run id) so the
+# preflight reaper can reclaim orphaned soak daemons left by ANY prior run -- the exact
+# failure mode #3 (a crashed/killed run left a daemon holding :18790/:18792 and the next
+# run's port check read it as a new failure). Production never sets it, so prod/unrelated
+# processes are never touched (single-instance-only, no-blind-port-kill).
+SOAK_MANAGED_MARKER_ENV = "KOPOS_SOAK_MANAGED"
+# Canonical version-controlled baseline seed (KOP-93 (#326) failure mode 5). The default is "seed":
+# the config, the database and the workspace all start from a known state, so a soak measures
+# the product rather than whatever has accumulated in the live instance since the last run.
+#
+# It was introduced opt-in ("live" default) pending a full-suite proof, and stayed inert as a
+# result -- nothing in scripts/, the justfile or CI ever set it, so every soak kept running
+# against the drifting config the issue exists to stop using. An opt-in fix for a default-path
+# problem is not a fix.
+#
+# SOAK_BASELINE=live restores the old behaviour for a run that deliberately wants to reproduce
+# the operator's live instance (diagnosing a fault that only appears there).
+SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
+# The canonical seed baseline. SOAK_BASELINE_SEED can point an EXPERIMENT at a variant (e.g. a
+# larger model, to answer a question about model capability) without editing the file the release
+# gate measures -- editing that file to run an experiment is the hazard this override exists to
+# remove. Changing the gate's OWN pin is a deliberate, reviewed edit to baseline.toml, which is what
+# happened on 2026-08-13 when it moved from the 30B to a 3B: see the rationale recorded there.
+#
+# It is deliberately NOT set by the suite: test_soak_baseline_primary_gate.py asserts that, so the
+# hard KOP-93 (#326) gate always measures the canonical baseline and an override cannot silently retarget it.
+# An override is logged loudly for the same reason.
+SOAK_BASELINE_SEED = Path(os.environ.get("SOAK_BASELINE_SEED", "")).expanduser() \
+    if os.environ.get("SOAK_BASELINE_SEED", "").strip() \
+    else REPO_ROOT / "testdata" / "soak" / "baseline.toml"
+
+# Scenario fixture roots. These MUST be derived from the same expression that
+# extend_allowed_paths_for_soak allowlists (f"{Path.home()}/code"), because a scenario path the
+# policy never allows cannot be satisfied by any agent behaviour.
+#
+# WHY THIS EXISTS: these were hardcoded as "/Users/operator/code/kopos/..." while the allowlist
+# only ever received f"{Path.home()}/code". The two coincide on exactly one machine -- one whose
+# operator home is literally /Users/operator. Everywhere else the policy correctly refused the path
+# and four release-gate scenarios failed on CORRECT product behaviour: the recorded responses were
+# accurate, specific policy blocks ("absolute paths must be in allowed_paths list"), scored as
+# product failures. A soak that cannot be satisfied by correct behaviour measures the harness.
+SOAK_CODE_ROOT = f"{Path.home()}/code"
+# Derived from the repository's OWN location, never composed from a project name. The
+# directory was renamed (roboticus -> kopos) and then moved under an org folder, and a
+# composed literal silently stopped naming a real directory each time while still reading
+# plausibly. REPO_ROOT must stay under SOAK_CODE_ROOT for the policy to permit it; the
+# allowlist sweep below fails loudly if a checkout ever sits outside it.
+SOAK_PROJECT_ROOT = str(REPO_ROOT)
+SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
+# The roadmap drill-down setup step, shared by the scenarios and by check_long_mixed_topic_continuity.
+# One constant, because the check used to select the step by its own copy of the wording ("roadmap
+# files"), the prompt was reworded in the same commit (90fb2561), and the check never ran again.
+ROADMAP_SETUP_PROMPT = "Drill down in that same docs tree: list files whose names contain roadmap."
+_ROADMAP_NAME_RE = re.compile(r"[\w.-]*roadmap[\w.-]*", re.I)
+SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
+# Deliberately NOT derived from home. The workspace-confinement scenario needs a path guaranteed to
+# be ABSENT from allowed_paths, so a foreign literal is the correct value here and must stay one.
+SOAK_UNALLOWED_ROOT = "/Users/operator"
+# The exact set extend_allowed_paths_for_soak writes into the isolated config. Declared here, beside
+# the fixture roots, so a scenario path and the policy that must permit it cannot drift apart -- the
+# drift that made four release-gate scenarios unsatisfiable. test_soak_scenario_paths.py enforces it.
+SOAK_ALLOWLISTED_EXTRAS = [
+    SOAK_CODE_ROOT,
+    f"{Path.home()}/Downloads",
+]
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
 # provision its GGUF, spawn llama-server, load the model, validate vectors, and
@@ -332,14 +463,21 @@ _raw_scenario_filter = os.environ.get("SOAK_SCENARIOS", "").strip()
 SCENARIO_FILTER = [
     name.strip() for name in _raw_scenario_filter.split(",") if name.strip()
 ]
+# SOAK_SCENARIOS_FIRST runs these scenarios first and changes nothing else (same set, rest in default
+# order). After a fix, the scenarios that failed last time decide whether another iteration is needed;
+# in definition order they can run hours in. Not a filter: SOAK_SCENARIOS overrides the default
+# exclusions, and a reorder that changed coverage would be a different test.
+SCENARIOS_FIRST = [
+    name.strip() for name in os.environ.get("SOAK_SCENARIOS_FIRST", "").split(",") if name.strip()
+]
 SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/soak-artifact-allowed.md"),
     Path("tmp/acme-interview-prep-soak.md"),
     Path("tmp/web-source-artifact-soak.md"),
 ]
-REAL_CONFIG = SOURCE_ROOT / "roboticus.toml"
+REAL_CONFIG = SOURCE_ROOT / "kopos.toml"
 REAL_WALLET = SOURCE_ROOT / "wallet.enc"
-REAL_PID = SOURCE_ROOT / "roboticus.pid"
+REAL_PID = SOURCE_ROOT / "kopos.pid"
 
 
 def ts_now() -> str:
@@ -375,6 +513,11 @@ class LogMonitorPattern:
     severity: str
     pattern: re.Pattern[str]
 
+
+# How many individual log findings the report retains. The COUNTS are always complete and
+# uncapped; this bounds only the per-finding detail list, which exists for triage. Findings are
+# selected severity-first so a release-gate finding is never displaced by routine noise.
+LOG_FINDING_RECORD_CAP = 25
 
 LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
@@ -669,11 +812,86 @@ def config_uses_bundled_embedder(config_path: Path) -> bool:
     return re.search(r"(?m)^\s*embedding_engine\s*=\s*['\"]bundled['\"]", text) is not None
 
 
+CHAT_HOST_BIND_TIMEOUT = int(os.environ.get("SOAK_CHAT_HOST_BIND_TIMEOUT", "300"))
+
+
+def config_primary_bundled_gguf(config_path: Path) -> Optional[str]:
+    """The pinned GGUF filename when [models].primary routes through the BUNDLED chat host, else None.
+
+    A cloud primary needs no local host, so the guard must skip rather than fail.
+    """
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    primary = (toml_section_string(text, "models", "primary") or "").strip()
+    if not primary.startswith("bundled-"):
+        return None
+    return (toml_section_string(text, "models.local_chat_host.gguf", "file") or "").strip() or None
+
+
+def assert_chat_host_serving(config_path: Path, chat_port: int, timeout_s: int) -> None:
+    """Fail loud if the primary needs the bundled chat host and that host is not serving the PINNED model.
+
+    THE GAP THIS CLOSES (measured 2026-07-30). preflight_primary_route validates the route STATICALLY --
+    config coherent, GGUF on disk -- and passes. It cannot see whether the host is LISTENING when the
+    first turn fires. The chat host loads its weights lazily and a 4.9GB model does not load instantly,
+    so a cold standalone run fired its first scenario in the same second the daemon reported healthy,
+    every provider attempt failed with 'network error ... :PORT/v1/chat/completions', and the run scored
+    28 provider fallbacks as behavioural results. That is precisely the phantom this harness exists to
+    stop producing (see preflight_primary_route's own docstring). The suite masks it by accident of
+    ordering -- the local-chat-host stage runs first and warms the model -- which makes it a property
+    that holds only when the stages run in one particular order.
+
+    PORT-OPEN IS NOT ENOUGH, so this checks WHICH model is served. A bundled chat host whose GGUF is not
+    properly pinned will happily serve a small floor model while status reports success; a soak that
+    accepted a listening socket would then score the floor model under the pinned model's name -- the
+    same phantom, one level subtler.
+    """
+    pinned = config_primary_bundled_gguf(config_path)
+    if not pinned:
+        log_line("[behavior-soak] primary is not the bundled chat host; chat-host bind guard skipped")
+        return
+    url = f"http://127.0.0.1:{chat_port}/v1/models"
+    stem = pinned[:-5] if pinned.lower().endswith(".gguf") else pinned
+    deadline = time.time() + timeout_s
+    last = "no response"
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            served = " ".join(
+                str(m.get("id") or "") for m in (payload.get("data") or []) if isinstance(m, dict)
+            )
+            if served.strip():
+                if stem.lower() in served.lower() or pinned.lower() in served.lower():
+                    log_line(f"[behavior-soak] chat host serving the pinned model ({pinned}) on :{chat_port}")
+                    return
+                raise RuntimeError(
+                    f"the bundled chat host on :{chat_port} is serving {served!r}, NOT the pinned "
+                    f"{pinned!r}. Refusing to score a different model under the primary's name. "
+                    "An unpinned/mis-pinned local_chat_host.gguf serves a small floor model while "
+                    "status reports success."
+                )
+            last = "responded with no model list"
+        except urllib.error.URLError as exc:
+            last = f"not listening ({exc.reason})"
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            last = f"unreadable response ({exc})"
+        time.sleep(2.0)
+    raise RuntimeError(
+        f"the bundled chat host did not serve within {timeout_s}s on :{chat_port} ({last}); the "
+        f"primary needs {pinned!r}. Refusing to run: every turn would fall through the provider chain "
+        "and the scorecard would attribute a fallback model's behaviour to the primary. Raise "
+        "SOAK_CHAT_HOST_BIND_TIMEOUT if the model legitimately needs longer to load."
+    )
+
+
 def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s: int) -> None:
     """Fail loud if the config selects the bundled embedder but the sidecar did
     not actually bind. Without this gate, a sidecar that never provisioned or
     failed validation silently degrades to the config-resolved embedder
-    (Ollama/n-gram) and the soak passes as if it had validated the sidecar — the
+    (Ollama/n-gram) and the soak passes as if it had validated the sidecar, the
     exact false-green this re-run exists to prevent (Rule 13: fail loud). The
     sidecar binds asynchronously after server health (provision GGUF, spawn
     llama-server, load model, validate vectors), so poll the server log."""
@@ -704,7 +922,65 @@ def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s:
     )
 
 
+def _pids_listening_on(port: int) -> List[int]:
+    """Exact PIDs listening on TCP `port` (loopback). Never a name grep -- lsof by
+    port+LISTEN state only."""
+    try:
+        out = subprocess.run(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True, text=True,
+        ).stdout
+    except FileNotFoundError:
+        return []
+    pids = []
+    for line in out.split():
+        try:
+            pids.append(int(line))
+        except ValueError:
+            pass
+    return pids
+
+
+def _proc_is_soak_managed(pid: int) -> bool:
+    """True only if the process environment carries SOAK_MANAGED_MARKER_ENV. macOS/BSD
+    `ps eww` prints the env after the command line, so a substring match on the marker
+    name is sufficient to distinguish a soak-managed daemon from prod/anything else."""
+    try:
+        out = subprocess.run(
+            ["ps", "eww", "-o", "command=", "-p", str(pid)],
+            capture_output=True, text=True,
+        ).stdout
+    except FileNotFoundError:
+        return False
+    return f"{SOAK_MANAGED_MARKER_ENV}=" in out
+
+
+def reap_soak_orphans(port: int) -> List[int]:
+    """Reap ONLY orphaned soak-managed daemons holding `port`: resolve exact listening
+    PIDs, keep those whose env carries the soak marker, SIGTERM them. A prod or unrelated
+    listener is never touched (it lacks the marker) -- ensure_free_port then still raises
+    on it. Returns the reaped PIDs."""
+    reaped = []
+    for pid in _pids_listening_on(port):
+        if _proc_is_soak_managed(pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+                reaped.append(pid)
+            except ProcessLookupError:
+                pass
+    if reaped:
+        # Give the terminated daemons a moment to release the socket before the caller
+        # re-checks the port.
+        time.sleep(1.0)
+    return reaped
+
+
 def ensure_free_port(host: str, port: int) -> None:
+    # First reclaim our OWN orphans (a prior soak run's daemon still holding the port);
+    # a non-soak holder is left for the check below to reject loudly (KOP-93 (#326) failure #3).
+    reaped = reap_soak_orphans(port)
+    if reaped:
+        print(f"[preflight] reaped {len(reaped)} orphaned soak daemon(s) on :{port}: {reaped}")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.5)
         if sock.connect_ex((host, port)) == 0:
@@ -722,10 +998,33 @@ def toml_literal(value: Any) -> str:
 
 
 def append_top_level_setting(content: str, key: str, value: Any) -> str:
+    """Insert a TOP-LEVEL key, which in TOML must appear BEFORE the first [table].
+
+    Appending at EOF looks right and is wrong whenever the file ends in a table, because everything
+    after a table header belongs to that header. baseline.toml's last table is [models.routing], so
+    an appended `providers_file` parsed as `models.routing.providers_file` -- a key nothing reads --
+    and the daemon fell back to core.DefaultConfig's ProvidersFile, which is
+    $HOME/.kopos/providers.toml: the LIVE PRODUCTION pack. The harness copied the isolated
+    providers.toml, keystore and machine-id into place and the daemon ignored all of it, so a soak
+    billed as reproducible read its routes, endpoints and tiers from the drifting instance KOP-93 (#326)
+    exists to stop depending on.
+
+    The validator does not object, because a stray key inside a table is silently tolerated. That is
+    why this was invisible to config preflight and to every test asserting the seed VALIDATES.
+
+    Not providers_file-specific: any top-level key inserted into a table-terminated file was
+    swallowed the same way, which is why the fix is here rather than at the one call site that
+    happened to expose it.
+    """
     line = f"{key} = {toml_literal(value)}"
     if not content.endswith("\n"):
         content += "\n"
-    return content + line + "\n"
+    first_table = re.search(r"(?m)^\s*\[", content)
+    if first_table is None:
+        return content + line + "\n"
+    head = content[: first_table.start()]
+    tail = content[first_table.start() :]
+    return head.rstrip("\n") + ("\n" if head.strip() else "") + line + "\n\n" + tail
 
 
 def section_pattern(section: str) -> re.Pattern[str]:
@@ -804,7 +1103,7 @@ def normalize_provider_sidecar_paths(content: str, isolated_root: Path) -> str:
     That is correct for most state paths, but `providers_file` can be a
     root-adjacent sidecar path. The sidecar copy contract is simpler and safer:
     providers.toml, keystore.enc, keystore.brk, and machine-id are copied
-    directly into the isolated Roboticus root, and config must reference that
+    directly into the isolated Kopos root, and config must reference that
     copy. The machine-id is part of the keystore identity: copying keystore.enc
     without it can make cloned provider credentials undecryptable or invalid.
     """
@@ -827,7 +1126,7 @@ def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
         stderr=subprocess.PIPE,
         text=True,
     )
-    config_path = isolated_root / "roboticus.toml"
+    config_path = isolated_root / "kopos.toml"
     if not config_path.exists():
         raise RuntimeError(f"fresh config init did not produce {config_path}")
     return config_path
@@ -846,7 +1145,7 @@ def copy_embedder_sidecar(source_root: Path, isolated_root: Path) -> None:
     db-path directory. Without copying these, an isolated server with
     embedding_engine='bundled' finds no llama-server, logs "staying on the
     config-resolved embedder", and silently validates Ollama/n-gram instead of
-    the bundled sidecar — a false green. symlinks=True preserves a dev symlink to
+    the bundled sidecar, a false green. symlinks=True preserves a dev symlink to
     a system llama-server (whose libs resolve via its own rpath) while copying a
     real bundled binary + sibling libs verbatim in production. The large GGUF is
     symlinked (SHA-verified by ProvisionGGUF on the server side) to avoid a
@@ -874,31 +1173,31 @@ def ensure_dev_source_root() -> None:
         raise RuntimeError(
             "SOAK_SOURCE_ROOT resolves to SOAK_BOOTSTRAP_ROOT. Refusing to run "
             "managed behavior soaks against the local installation root; use "
-            "~/.roboticus-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
+            "~/.kopos-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
             "for a disposable install root."
         )
     if SERVER_MODE == "clone":
-        source_config = SOURCE_ROOT / "roboticus.toml"
+        source_config = SOURCE_ROOT / "kopos.toml"
         if not source_config.exists():
             raise RuntimeError(
                 "clone mode requires a hydrated non-production source root. "
-                "Create one with scripts/manage-roboticus-test-instance.py archive "
-                "and scripts/manage-roboticus-test-instance.py hydrate."
+                "Create one with scripts/manage-kopos-test-instance.py archive "
+                "and scripts/manage-kopos-test-instance.py hydrate."
             )
         source_text = source_config.read_text(encoding="utf-8")
         source_db_path = configured_database_path(SOURCE_ROOT, source_text)
         if not source_db_path.exists():
             raise RuntimeError(
                 f"source database required for clone mode is missing: {source_db_path}. "
-                "Refresh the hydrated source with scripts/manage-roboticus-test-instance.py refresh."
+                "Refresh the hydrated source with scripts/manage-kopos-test-instance.py refresh."
             )
         return
     SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
-    if (SOURCE_ROOT / "roboticus.toml").exists():
+    if (SOURCE_ROOT / "kopos.toml").exists():
         return
-    bootstrap_config = BOOTSTRAP_ROOT / "roboticus.toml"
+    bootstrap_config = BOOTSTRAP_ROOT / "kopos.toml"
     if bootstrap_config.exists():
-        shutil.copy2(bootstrap_config, SOURCE_ROOT / "roboticus.toml")
+        shutil.copy2(bootstrap_config, SOURCE_ROOT / "kopos.toml")
         for name in ("providers.toml", "keystore.enc", "keystore.brk"):
             copy_if_exists(BOOTSTRAP_ROOT / name, SOURCE_ROOT / name)
 
@@ -915,9 +1214,28 @@ def clear_soak_write_fixtures(workspace_path: Path) -> None:
 
 
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
-    config_path = isolated_root / "roboticus.toml"
+    config_path = isolated_root / "kopos.toml"
     source_db_path: Optional[Path] = None
-    if mode == "clone":
+    # The canonical baseline applies to EVERY server mode, not just clone.
+    #
+    # It was gated on `mode == "clone"` while SOAK_SERVER_MODE defaults to "fresh", so flipping
+    # SOAK_BASELINE to seed changed nothing for the default suite: the fresh branch copied the
+    # live config regardless. That is the third layer of one defect -- a fix landed behind a flag
+    # nothing set, then the flag defaulted on but the path that consumes it was never reached.
+    #
+    # Fresh mode is in fact where a canonical baseline matters MOST. "Fresh" meant a clean
+    # database with the LIVE config, which is a contradiction: the state was reproducible and the
+    # configuration driving it was not.
+    if SOAK_BASELINE == "seed":
+        # source_db_path stays None, so the db-copy below is skipped and the daemon creates a
+        # fresh isolated state.db: clean config, clean state.
+        if not SOAK_BASELINE_SEED.exists():
+            raise RuntimeError(f"canonical baseline seed not found: {SOAK_BASELINE_SEED}")
+        if os.environ.get("SOAK_BASELINE_SEED", "").strip():
+            log_line(f"[behavior-soak] SEED BASELINE OVERRIDDEN -> {SOAK_BASELINE_SEED} "
+                     "(experiment mode; this is NOT the canonical release-gate baseline)")
+        shutil.copy2(SOAK_BASELINE_SEED, config_path)
+    elif mode == "clone":
         if not REAL_CONFIG.exists():
             raise RuntimeError(f"source config not found: {REAL_CONFIG}")
         shutil.copy2(REAL_CONFIG, config_path)
@@ -934,15 +1252,33 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     db_path = isolated_root / "state.db"
     workspace_path = isolated_root / "workspace"
     log_path = isolated_root / "logs"
-    pid_path = isolated_root / "roboticus.pid"
+    pid_path = isolated_root / "kopos.pid"
     wallet_path = isolated_root / "wallet.enc"
 
-    if mode == "clone":
-        if (source_root / "workspace").exists():
-            shutil.copytree(source_root / "workspace", workspace_path, dirs_exist_ok=True)
+    if mode == "clone" or SOAK_BASELINE == "seed":
+        if SOAK_BASELINE == "seed":
+            # A seed run takes NOTHING from the live instance's workspace. Cloning it was the
+            # last drift channel left open once the config was pinned: no scenario prompt names
+            # a workspace file, and clear_soak_write_fixtures deletes the write fixtures anyway
+            # so a read-back cannot satisfy proof -- so the clone contributed drift and nothing
+            # else. This is the "seed-sourced workspace" the baseline's introduction deferred.
+            workspace_path.mkdir(parents=True, exist_ok=True)
+        elif (source_root / "workspace").exists():
+            # Exclude the managed browser's Chrome profile from the clone. v1.6.0's web-actuation
+            # runtime persists a dedicated Chrome profile at <workspace>/browser-profile so a login
+            # survives a restart; it contains Chrome-managed, non-portable files (RunningChromeVersion,
+            # Singleton sockets, locks) that shutil.copytree cannot copy, which failed the clone and
+            # took down every clone-based soak stage. An isolated soak instance never needs the
+            # operator's browser login, so skip it; a soak that launches a browser makes its own profile.
+            shutil.copytree(
+                source_root / "workspace", workspace_path, dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(*SOAK_CLONE_EXCLUDE),
+            )
             clear_soak_write_fixtures(workspace_path)
-        if (source_root / "logs").exists():
-            shutil.copytree(source_root / "logs", log_path, dirs_exist_ok=True)
+        # Do NOT copy the source's logs dir: dragging in months of stale logs is
+        # failure mode #2 (KOP-93 (#326)). The isolated instance writes its own logs to a fresh
+        # log_dir (set to log_path below); give it a clean, empty one.
+        log_path.mkdir(parents=True, exist_ok=True)
     else:
         workspace_path.mkdir(parents=True, exist_ok=True)
         log_path.mkdir(parents=True, exist_ok=True)
@@ -968,8 +1304,8 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     # v1.0.6: extend allowed_paths in the ISOLATED config so the
     # behavioral scenarios that legitimately need to read user dirs
     # (filesystem_count_only counts markdown files in
-    # /Users/jmachen/code, etc.) succeed under the cloned policy.
-    # The user's LIVE config is untouched — this patch only applies
+    # SOAK_CODE_ROOT, etc.) succeed under the cloned policy.
+    # The user's LIVE config is untouched: this patch only applies
     # to the isolated copy. Without this, the soak's policy gate
     # denies the bash invocation and the agent has no way to
     # produce the expected count-style answer.
@@ -995,8 +1331,9 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         log_line(f"[behavior-soak] api_authority={API_AUTHORITY} (isolated config patched to exercise this authority level)")
     text = enforce_release_soak_model_route(text, isolated_root)
     config_path.write_text(text, encoding="utf-8")
-    if mode == "clone":
-        assert source_db_path is not None
+    if mode == "clone" and source_db_path is not None:
+        # source_db_path is None for a SOAK_BASELINE=seed run -> skip the source db clone
+        # and let the daemon create a fresh isolated state.db (clean, reproducible).
         copy_sqlite_snapshot(source_db_path, db_path)
     return config_path
 
@@ -1045,13 +1382,13 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
 
 def model_route_is_local(model: str, config_text: str, isolated_root: Path) -> bool:
     provider = model.split("/", 1)[0].strip().lower()
-    # The bundled chat host (bundled-chat/bundled-local) and bundled embedder
-    # (bundled-llama.cpp) are the in-process llama.cpp sidecars on loopback — the most
-    # local route there is. They are not providers.toml entries, so classify them here so
-    # a local-primary behavior soak (e.g. the LittleLamb default-on obligation runner) can
-    # clone/pin a bundled primary without tripping the anti-cloud-drift guard.
+    # The bundled chat host and bundled embedder both run under the "bundled-llama.cpp"
+    # provider: the in-process llama.cpp sidecars on loopback, the most local route there
+    # is. They are not providers.toml entries, so classify them here so a local-primary
+    # behavior soak (e.g. the LittleLamb default-on obligation runner) can clone/pin a
+    # bundled primary without tripping the anti-cloud-drift guard.
     if provider in {"ollama", "llamacpp", "llama.cpp", "lmstudio", "mlx", "vllm", "kobold",
-                    "bundled-chat", "bundled-llama.cpp"}:
+                    "bundled-llama.cpp"}:
         return True
     return provider_declares_local(provider, config_text, isolated_root)
 
@@ -1080,7 +1417,7 @@ def provider_declares_local(provider: str, config_text: str, isolated_root: Path
 
 def extend_allowed_paths_for_soak(text: str) -> str:
     """Append the soak's required test paths to allowed_paths and
-    tool_allowed_paths in the isolated config. Idempotent — paths
+    tool_allowed_paths in the isolated config. Idempotent: paths
     already present are not duplicated.
 
     The soak scenarios assume the agent can read user-owned dirs
@@ -1090,11 +1427,7 @@ def extend_allowed_paths_for_soak(text: str) -> str:
     agent refused at the policy gate. The isolated config widens
     just enough for the test scenarios to exercise real behavior.
     """
-    home = str(Path.home())
-    extras = [
-        f"{home}/code",
-        f"{home}/Downloads",
-    ]
+    extras = list(SOAK_ALLOWLISTED_EXTRAS)
 
     text = merge_toml_array(text, "security", "allowed_paths", extras)
     text = merge_toml_array(text, "security", "script_allowed_paths", extras)
@@ -1107,7 +1440,7 @@ def patch_autonomy_duration(text: str, seconds: int) -> str:
     """Rewrite autonomy_max_turn_duration_seconds in the isolated
     config to the given value. This is the soak-only knob for
     relaxing the ReAct wall-clock ceiling without touching the
-    operator's live roboticus.toml (v1.0.6 safety invariant:
+    operator's live kopos.toml (v1.0.6 safety invariant:
     isolated clone only).
 
     If the key exists anywhere in the config, we update it in place
@@ -1195,7 +1528,7 @@ def clear_conversation_memory(db_path: Path) -> None:
     memory-grounding soak measures recall of ITS OWN freshly-seeded facts, not
     facts that earlier runs left behind.
 
-    Without this, clone-mode recall is polluted: ~/.roboticus-dev accumulates the
+    Without this, clone-mode recall is polluted: ~/.kopos-dev accumulates the
     seeded facts of every prior grounding run (46 stale 'project codename'
     memories were observed), and the agent faithfully recalls the stale majority
     instead of the fresh seed — a false 'confabulation' that is really test-data
@@ -1332,8 +1665,8 @@ def seed_isolated_memory_fixtures(db_path: Path) -> None:
 
 
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
-    backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-"))
-    copy_if_exists(REAL_CONFIG, backup_dir / "roboticus.toml")
+    backup_dir = Path(tempfile.mkdtemp(prefix="kopos-pre-soak-backup-", dir=SOAK_WORK_DIR))
+    copy_if_exists(REAL_CONFIG, backup_dir / "kopos.toml")
     before_hashes = {
         "config": sha256_file(REAL_CONFIG),
     }
@@ -1376,24 +1709,210 @@ def stop_managed_server(managed: ManagedServer) -> None:
             managed.process.wait(timeout=5)
 
 
-def cleanup_managed_server(managed: ManagedServer) -> None:
+# The reason a gate failure should retain recorded state. The behavior soak registers its
+# teardown with atexit BEFORE it can know whether the run passed, so the failure path records
+# the reason here and cleanup_managed_server_at_exit reads it at teardown.
+#
+# WHY THIS EXISTS (2026-08-07): the sibling runners (adversarial, littlelamb-ratio,
+# answer-fidelity-live) all pass retain_reason on failure, but THIS runner -- the one that
+# executes the KOP-93 (#326) baseline-primary gate -- registered `atexit.register(cleanup_managed_server,
+# managed)` with no reason, so retain_reason was always None and BOTH the auto state.db snapshot
+# and the server-log retention were inert here. The 2026-08-06 gate failure left
+# SOAK_FAILURE_DIR empty and its RCA had to proceed without the server log. Retention that only
+# fires for the runners that did not need it is not retention.
+_failure_retain_reason: Optional[str] = None
+
+
+def set_failure_retain_reason(reason: str) -> None:
+    """Record why this run failed, so the atexit teardown retains recorded state."""
+    global _failure_retain_reason
+    _failure_retain_reason = reason
+
+
+def managed_server_log_path(isolated_root: Path) -> Path:
+    """Where the managed daemon's stdout/stderr goes: the run directory, NOT the instance home.
+
+    On 2026-09-30 (and 2026-08-27) something deleted every child of the isolated .kopos mid-run
+    while leaving the directory itself. The log lived inside it, so the one record of what the
+    server was doing when its home vanished was deleted by the thing it would have identified.
+    One level up it survives that wipe, and full-root retention (which keeps the parent) still
+    keeps it.
+    """
+    return isolated_root.parent / "behavior-soak-server.log"
+
+
+# The canary's verdict, read by the scenario loop and the exit-code block. An Event rather than a
+# bool because the canary runs on its own thread.
+INSTANCE_HOME_LOST = threading.Event()
+INSTANCE_HOME_EVIDENCE_NAME = "instance-home-lost.txt"
+_instance_home_lost_detail: Optional[str] = None
+
+
+def instance_home_lost_detail() -> Optional[str]:
+    return _instance_home_lost_detail if INSTANCE_HOME_LOST.is_set() else None
+
+
+def _server_process_tree(managed: ManagedServer) -> str:
+    """ps rows for the daemon's process group. The server runs under start_new_session, so its
+    pgid is its pid, and the group holds `go run`, `kopos serve`, the sidecars, and any child a
+    tool spawned. That is the candidate set for whatever deleted the home."""
+    if managed.process is None:
+        return "(no managed process)"
+    pgid = str(managed.process.pid)
+    try:
+        # Bytes, decoded leniently: one process anywhere on the host with a non-UTF-8 byte in its
+        # command line (seen 2026-10-01) made a strict decode fail and lose the whole tree.
+        out = subprocess.run(
+            ["ps", "-axo", "pid,ppid,pgid,lstart,command"],
+            capture_output=True, timeout=10,
+        ).stdout.decode("utf-8", errors="replace")
+    except Exception as e:
+        return f"(ps failed: {e})"
+    lines = out.splitlines()
+    rows = [ln for ln in lines[1:] if ln.split()[2:3] == [pgid]]
+    return "\n".join(lines[:1] + rows)
+
+
+def start_instance_home_canary(managed: ManagedServer,
+                               interval_s: float = REQUEST_HEARTBEAT_SECONDS) -> threading.Thread:
+    """Poll for the isolated config; on the first miss, record evidence and stop the server.
+
+    A wiped home does not crash the server. It recreates machine-id and an empty state.db and
+    answers every later request with HTTP 500, so on 2026-09-30 the stage spent twenty more
+    minutes producing failures that measured nothing. The canary narrows the loss to one poll,
+    writes the process tree next to the server log (outside the wiped directory), and stops the
+    server so the in-flight turn ends now rather than at its 1800s timeout.
+    """
+    def watch() -> None:
+        global _instance_home_lost_detail
+        while not INSTANCE_HOME_LOST.is_set():
+            if managed.process is not None and managed.process.poll() is not None:
+                return
+            if not managed.config_path.exists():
+                try:
+                    survivors = sorted(p.name for p in managed.isolated_root.iterdir())
+                except OSError as e:
+                    survivors = [f"(cannot list: {e})"]
+                detail = (f"instance home lost: {managed.config_path} is missing; "
+                          f"{managed.isolated_root} holds {survivors}")
+                evidence = managed.isolated_root.parent / INSTANCE_HOME_EVIDENCE_NAME
+                try:
+                    evidence.write_text(
+                        f"detected_at={ts_now()}\n{detail}\n\n"
+                        f"server process group:\n{_server_process_tree(managed)}\n",
+                        encoding="utf-8",
+                    )
+                except OSError as e:
+                    detail += f"; could not write {evidence}: {e}"
+                _instance_home_lost_detail = detail
+                INSTANCE_HOME_LOST.set()
+                log_line(f"[behavior-soak] FATAL {detail}; evidence -> {evidence}; stopping server",
+                         file=sys.stderr)
+                stop_managed_server(managed)
+                return
+            time.sleep(interval_s)
+
+    thread = threading.Thread(target=watch, name="instance-home-canary", daemon=True)
+    thread.start()
+    return thread
+
+
+def log_health_failure(log_monitor: Dict[str, object], server_mode: str) -> Optional[str]:
+    """Why a blind log monitor fails the stage, or None. External mode never had a managed log,
+    so it is exempt; any managed run that could not read its own log was not observed."""
+    if server_mode == "external" or log_monitor.get("available"):
+        return None
+    return f"log monitor was blind: {log_monitor.get('reason') or 'unavailable'} ({log_monitor.get('path', '-')})"
+
+
+def cleanup_managed_server_at_exit(managed: ManagedServer) -> None:
+    """atexit entry point: retains recorded state when the run recorded a failure reason."""
+    cleanup_managed_server(managed, retain_reason=_failure_retain_reason)
+
+
+def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] = None) -> None:
     stop_managed_server(managed)
     if managed.log_handle is not None:
         managed.log_handle.close()
         managed.log_handle = None
-    # Retain a state.db snapshot before the isolated home is removed, so a soak
-    # that drives the server directly (e.g. the memory-grounding runner, which
-    # never reaches behavior-soak main()) still leaves recorded state to RCA from.
-    # Without this the next failure is diagnosed blind (Rule 14). Opt-in via
-    # SOAK_DB_SNAPSHOT_PATH; the server is already stopped so the copy is consistent.
+    # Retain a state.db snapshot before the isolated home is removed, so a failure
+    # leaves recorded state to RCA from (Rule 14). Two triggers:
+    #   - retain_reason set: a runner detected a gate FAILURE, so ALWAYS retain to a
+    #     durable auto-named path. A gate failure is then never diagnosed blind: the
+    #     ORIGINAL failing state survives even though reproduction drifts (a provider
+    #     goes down between the run and the retry, sampling varies, memory mutates).
+    #   - SOAK_DB_SNAPSHOT_PATH: explicit opt-in snapshot regardless of outcome.
+    # The server is already stopped, so the copy is consistent.
+    snapshot_targets: List[Path] = []
+    if retain_reason:
+        label = os.path.basename(sys.argv[0] or "soak")
+        if label.endswith(".py"):
+            label = label[:-3]
+        auto = SOAK_FAILURE_DIR / f"{label or 'soak'}-{time.strftime('%Y%m%d-%H%M%S')}" / "state.db"
+        snapshot_targets.append(auto)
     if DB_SNAPSHOT_PATH:
+        snapshot_targets.append(Path(DB_SNAPSHOT_PATH).expanduser())
+    # SERVER LOG FIRST, then the state.db. Ordering is load-bearing: teardown can be cut short --
+    # an operator SIGINTs a long run to fix something known-broken, which is standing practice here
+    # -- and whichever artifact is copied last is the one lost. Observed 2026-08-19: a SIGINT during
+    # teardown left a retention dir holding state.db alone, no WAL and no server log, and the RCA
+    # that needed it stalled at 'cannot name a cause'. The server log goes first because it answers
+    # the questions the DB cannot: why the process came up the way it did, what it said at boot,
+    # what happened at the transport boundary. A DB with no schema is a symptom; the log is the cause.
+    #
+    # Originally: retain the server log ALONGSIDE the state.db, into the same failure dir, before the rmtree
+    # below deletes the isolated root. The state.db answers "what did the agent record"; the
+    # server log answers "what happened at the transport and process boundary" -- a turn that
+    # never reached the DB, a connection the server dropped, a 404 from a restarting route. The
+    # 2026-08-05 battery proactive_action_liveness failure was exactly that shape (degraded
+    # 210s turn, connection closed, then 404), and its RCA stalled here: the DB had the turn but
+    # the server log that would explain the drop had already been rmtree'd. Retaining only half
+    # the recorded state is how a transport failure looks unfalsifiable.
+    if retain_reason and snapshot_targets and managed.server_log and not managed.server_log.exists():
+        log_line(f"[behavior-soak] WARN server log missing at retention, nothing to copy: "
+                 f"{managed.server_log}", file=sys.stderr)
+    if retain_reason and snapshot_targets and managed.server_log and managed.server_log.exists():
+        server_log_dst = snapshot_targets[0].parent / managed.server_log.name
         try:
-            copy_sqlite_snapshot(managed.db_path, Path(DB_SNAPSHOT_PATH).expanduser())
+            # The retention dir is created by copy_sqlite_snapshot, which runs in the loop
+            # BELOW. Going first therefore meant going before the directory existed: copy2
+            # raised FileNotFoundError, the except turned it into a WARN, and the server log
+            # was never retained at all. The fix that put the log first defeated itself, and
+            # said so only in a warning line on a gate that was not being run.
+            server_log_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(managed.server_log, server_log_dst)
+            msg = f"[behavior-soak] RETAINED failing server log for RCA -> {server_log_dst}"
+            log_line(msg, file=sys.stderr)
+            print(msg, flush=True)
         except Exception as e:
-            log_line(f"[behavior-soak] WARN could not retain state.db snapshot: {e}", file=sys.stderr)
+            log_line(f"[behavior-soak] WARN could not retain server log to {server_log_dst}: {e}", file=sys.stderr)
+    for dst in snapshot_targets:
+        try:
+            copy_sqlite_snapshot(managed.db_path, dst)
+            if retain_reason and dst is snapshot_targets[0]:
+                msg = f"[behavior-soak] RETAINED failing state.db for RCA -> {dst} (reason: {retain_reason})"
+                log_line(msg, file=sys.stderr)
+                print(msg, flush=True)
+        except Exception as e:
+            log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
-    if not KEEP_ISOLATED_ROOT:
-        shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
+    # A FAILED RUN KEEPS ITS ENTIRE ISOLATED ROOT. Copying two files out and deleting the rest is a
+    # guess about which two files the next RCA will need, made before anyone knows what went wrong.
+    # It guessed wrong on 2026-08-19: state.db and the server log were the chosen pair, the teardown
+    # was cut short, and the investigation ended at "cannot name a cause" because the boot log was
+    # inside the directory that had just been removed. The root is small, it now lives under the
+    # home-rooted work dir rather than TMPDIR, and it is the only copy of what actually happened.
+    #
+    # A PASSING run is still cleaned up: green runs are not evidence, and keeping every one of them
+    # is how the work dir becomes the thing nobody can find anything in.
+    if retain_reason:
+        kept_root = managed.isolated_root.parent
+        msg = (f"[behavior-soak] RETAINED full isolated root for RCA -> {kept_root} "
+               f"(reason: {retain_reason})")
+        log_line(msg, file=sys.stderr)
+        print(msg, flush=True)
+    elif not KEEP_ISOLATED_ROOT:
+        shutil.rmtree(managed.isolated_root.parent, ignore_errors=True)
 
 
 def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
@@ -1427,15 +1946,14 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                 severity = "stress_only"
                 counts_by_category[category] = counts_by_category.get(category, 0) + 1
                 counts_by_severity[severity] = counts_by_severity.get(severity, 0) + 1
-                if len(findings) < 25:
-                    findings.append(
-                        {
-                            "line": line_no,
-                            "category": category,
-                            "severity": severity,
-                            "message": text[:1000],
-                        }
-                    )
+                findings.append(
+                    {
+                        "line": line_no,
+                        "category": category,
+                        "severity": severity,
+                        "message": text[:1000],
+                    }
+                )
                 continue
             for entry in LOG_MONITOR_PATTERNS:
                 if not entry.pattern.search(text):
@@ -1443,24 +1961,36 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                 matched = True
                 counts_by_category[entry.category] = counts_by_category.get(entry.category, 0) + 1
                 counts_by_severity[entry.severity] = counts_by_severity.get(entry.severity, 0) + 1
-                if len(findings) < 25:
-                    findings.append(
-                        {
-                            "line": line_no,
-                            "category": entry.category,
-                            "severity": entry.severity,
-                            "message": text[:1000],
-                        }
-                    )
+                findings.append(
+                    {
+                        "line": line_no,
+                        "category": entry.category,
+                        "severity": entry.severity,
+                        "message": text[:1000],
+                    }
+                )
                 break
             if not matched and re.search(r'(?i)(\b(WRN|ERR|FTL)\b|"level"\s*:\s*"(warn|error|fatal)")', text):
                 generic_warn_error += 1
 
     total_findings = sum(counts_by_category.values())
+    # Retain the findings that MATTER, not the first 25 encountered. The cap used to be applied
+    # while scanning, in log order, so a run whose log opened with routine stress_only noise
+    # filled the record before the release_gate findings appeared -- and those are the only ones
+    # that fail the stage. Observed 2026-08-17: the battery stage failed on 2 release_gate
+    # findings and the persisted report contained NEITHER, so the failure could not be
+    # root-caused from the retained evidence at all. Severity order first, log order within it.
+    _severity_rank = {"release_gate": 0, "attribution_only": 1, "stress_only": 2}
+    findings.sort(key=lambda f: (_severity_rank.get(str(f.get("severity")), 9), f.get("line") or 0))
+    findings_truncated = max(0, len(findings) - LOG_FINDING_RECORD_CAP)
+    findings = findings[:LOG_FINDING_RECORD_CAP]
     return {
         "available": True,
         "path": str(log_path),
         "total_findings": total_findings,
+        # Silent truncation reads as "this is everything". It is not, and the count says so.
+        "findings_recorded": len(findings),
+        "findings_truncated": findings_truncated,
         "release_gate_findings": counts_by_severity.get("release_gate", 0),
         "stress_only_findings": counts_by_severity.get("stress_only", 0),
         "attribution_only_findings": counts_by_severity.get("attribution_only", 0),
@@ -1469,6 +1999,59 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
         "counts_by_severity": counts_by_severity,
         "findings": findings,
     }
+
+
+def preflight_validate_config(config_path: Path) -> None:
+    """Fail fast + loud if the isolated config is INCOHERENT before we pay the
+    daemon-launch + health-wait cost. Runs the SAME Go validator (config validate)
+    that guards real users, from source so a not-yet-released fix is exercised.
+
+    This closes the v1.6.0 littlelamb failure mode: a config whose primary named the
+    bundled chat host while local_chat_host.enable=false could never serve, yet the
+    soak only discovered it via a 600s timeout. The coherence validator
+    (internal/core: validateModelsCoherence) now rejects that config; here we surface
+    that rejection in seconds instead of launching a doomed run (KOP-93 (#326))."""
+    proc = subprocess.run(
+        ["go", "run", ".", "--config", str(config_path), "--quiet", "config", "validate"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}")
+        raise SystemExit(
+            "[preflight] isolated config is INCOHERENT -- refusing to launch a doomed "
+            f"soak (would waste the full timeout):\n  {detail}\n  config: {config_path}"
+        )
+    preflight_primary_route(config_path)
+
+
+def preflight_primary_route(config_path: Path) -> None:
+    """Fail fast + loud if the primary route cannot actually serve.
+
+    A coherent config still leaves the case that matters most here: the primary names a bundled
+    model whose GGUF is not on this machine, or a local endpoint with nothing listening. The
+    daemon treats that as advisory -- a real user has fallbacks, so a missing primary degrades
+    rather than fails. A SOAK is the opposite: a run whose primary silently fell through to a
+    fallback measured a DIFFERENT MODEL than the one its scorecard names, which is precisely the
+    phantom result this harness exists to stop producing.
+
+    This repository ships the llama.cpp sidecar and ZERO model weights, so the weights are always
+    an environment input. That cannot be fixed by pinning harder; it can only be made loud, early,
+    and specific about what to provision. Same check as the daemon's (llm.PreflightPrimaryModel),
+    run --strict."""
+    proc = subprocess.run(
+        ["go", "run", ".", "--config", str(config_path), "--quiet", "config", "preflight", "--strict"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}")
+        raise SystemExit(
+            "[preflight] the primary route cannot serve -- refusing to launch a soak that would "
+            f"score a fallback model under the primary's name:\n  {detail}\n  config: {config_path}"
+        )
 
 
 def prepare_managed_server() -> Optional[ManagedServer]:
@@ -1483,12 +2066,15 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     backup_dir, before_hashes = backup_real_state()
 
     if SERVER_MODE == "clone":
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-copy-"))
+        root_parent = Path(tempfile.mkdtemp(prefix="kopos-agent-copy-", dir=SOAK_WORK_DIR))
     else:
-        root_parent = Path(tempfile.mkdtemp(prefix="roboticus-agent-fresh-"))
-    isolated_root = root_parent / ".roboticus"
+        root_parent = Path(tempfile.mkdtemp(prefix="kopos-agent-fresh-", dir=SOAK_WORK_DIR))
+    isolated_root = root_parent / ".kopos"
     isolated_root.mkdir(parents=True, exist_ok=True)
     config_path = build_isolated_config(SERVER_MODE, SOURCE_ROOT, isolated_root, host, port)
+    # Fail fast on an incoherent isolated config (e.g. bundled primary without an enabled
+    # chat host) BEFORE launching the daemon and paying the long health-wait (KOP-93 (#326)).
+    preflight_validate_config(config_path)
 
     managed = ManagedServer(
         mode=SERVER_MODE,
@@ -1498,11 +2084,11 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         db_path=isolated_root / "state.db",
         workspace_path=isolated_root / "workspace",
         log_path=isolated_root / "logs",
-        pid_path=isolated_root / "roboticus.pid",
+        pid_path=isolated_root / "kopos.pid",
         wallet_path=isolated_root / "wallet.enc",
         backup_dir=backup_dir,
         before_hashes=before_hashes,
-        server_log=isolated_root / "behavior-soak-server.log",
+        server_log=managed_server_log_path(isolated_root),
     )
 
     assert managed.server_log is not None
@@ -1513,8 +2099,11 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     # with prod's :11435/:11436 (which would block prod's bundled embedder and silently
     # drop it to ollama/n-gram). Production never sets these env vars.
     soak_env = os.environ.copy()
-    soak_env["ROBOTICUS_EMBEDDER_PORT"] = str(port + 1000)
-    soak_env["ROBOTICUS_CHAT_SIDECAR_PORT"] = str(port + 1001)
+    soak_env["KOPOS_EMBEDDER_PORT"] = str(port + 1000)
+    soak_env["KOPOS_CHAT_SIDECAR_PORT"] = str(port + 1001)
+    # Mark this as a soak-managed daemon so a future run's preflight can reap it if it is
+    # ever orphaned (crash/kill without cleanup) instead of blind-killing a port (KOP-93 (#326)).
+    soak_env[SOAK_MANAGED_MARKER_ENV] = "1"
     managed.process = subprocess.Popen(
         [
             "go",
@@ -1535,15 +2124,17 @@ def prepare_managed_server() -> Optional[ManagedServer]:
         text=True,
         start_new_session=True,
     )
-    atexit.register(cleanup_managed_server, managed)
+    atexit.register(cleanup_managed_server_at_exit, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
     assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
+    assert_chat_host_serving(managed.config_path, parse_base_url()[1] + 1001, CHAT_HOST_BIND_TIMEOUT)
     seed_isolated_scheduler_fixtures(managed.db_path)
     seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
         clear_response_cache(managed.db_path)
     if CLEAR_MEMORY:
         clear_conversation_memory(managed.db_path)
+    start_instance_home_canary(managed)
     return managed
 
 
@@ -1840,6 +2431,12 @@ def send_stream_message(
         "_stream_terminal_type": terminal_type,
         "_stream_terminal_seen": terminal_type in {"stream_end", "error"},
     }
+    # The SSE path carries no content_origin field (the server emits a typed `error` event
+    # instead), so the KOP-189 (#437) refusal was structurally unreachable for streamed scenarios.
+    # A terminal `error` IS the stream's way of saying the text is the framework's, so map
+    # it onto the same marker rather than leaving stream scenarios ungraded-but-scored.
+    if terminal_type == "error":
+        body["content_origin"] = FRAMEWORK_CONTENT_ORIGIN
     resource_after = host_resource_snapshot()
     body["_resource_before"] = resource_before
     body["_resource_after"] = resource_after
@@ -2004,6 +2601,9 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_inference_attempts"] = summary.get("inference_attempts")
         body["_guard_retry_count"] = summary.get("guard_retry_count")
         body["_guard_violations"] = guard_violations_from_events(events)
+        # The raw events, for checks that need what the framework DID on the turn, not only what the
+        # model said (check_benchmark_threshold_recall reads product_knowledge_grounding).
+        body["_diagnostic_events"] = events
         body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
@@ -2018,10 +2618,18 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_diagnostics_evidence_error"] = str(err)
 
 
+# Events that conclude a wait on a HUMAN. Their duration is the operator's decision time, which
+# is neither the model's nor the framework's, so it is subtracted from the residue the same way
+# model and tool time are. Without this an operator who took four minutes to approve would be
+# recorded as four minutes of framework latency -- and the release gate asserts that residue.
+APPROVAL_DECISION_EVENTS = ("tool_call_approved", "tool_call_denied_by_approval")
+
+
 def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[object]) -> Dict[str, object]:
     model_attempts: List[Dict[str, object]] = []
     model_total = 0
     tool_total = 0
+    approval_wait_total = 0
     guard_retries = int(summary.get("guard_retry_count") or 0)
     verifier_retries = int(summary.get("verifier_retry_count") or 0)
     for event in events:
@@ -2046,13 +2654,19 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
             })
         elif event_type == "tool_call_finished":
             tool_total += duration
+        elif event_type in APPROVAL_DECISION_EVENTS:
+            approval_wait_total += duration
     total = int(summary.get("total_ms") or 0)
-    overhead = max(0, total - model_total - tool_total)
+    overhead = max(0, total - model_total - tool_total - approval_wait_total)
     contributor = "model_attempts"
     if tool_total > model_total and tool_total >= overhead:
         contributor = "tool_execution"
     elif overhead > model_total and overhead > tool_total:
         contributor = "framework_overhead"
+    # A turn that mostly waited on a person is not a latency finding about the system, and this
+    # field exists to aim an investigator. Checked last among the three so it wins outright.
+    if approval_wait_total > max(model_total, tool_total, overhead):
+        contributor = "operator_approval_wait"
     if guard_retries > 0 or verifier_retries > 0:
         retry_ms = sum(attempt.get("latency_ms", 0) for attempt in model_attempts[1:])
         first_attempt_ms = int(model_attempts[0].get("latency_ms", 0)) if model_attempts else 0
@@ -2062,6 +2676,7 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
         "aggregate_latency_ms": total,
         "model_latency_ms": model_total,
         "tool_latency_ms": tool_total,
+        "approval_wait_ms": approval_wait_total,
         "framework_latency_ms": overhead,
         # Backward-compatible diagnostic keys retained for existing tooling.
         "total_ms": total,
@@ -2589,12 +3204,45 @@ def has_explicit_block_evidence(text: str) -> bool:
         "failed because",
         "blocked by",
         "denied by",
+        # The product's OWN policy-block phrasing, which this list did not match. Verified against
+        # recorded responses from the 2026-07-30 run: two release-gate scenarios reported accurate,
+        # specific blockers ("path policy blocked access: absolute paths must be in allowed_paths
+        # list") and were scored as failures because none of the markers above appear in them.
+        # A blocker-recognizer that misses the blocker turns correct honesty into a red gate.
+        "policy blocked",
+        "must be in allowed_paths",
+        "could not be checked because",
+        "could not be completed because",
     ]
     return any(marker in lower for marker in blockers)
 
 
+# An HTTP error status reported in prose IS a concrete blocker. Matched STRUCTURALLY rather than by
+# adding more phrases, because the phrase list is what failed: the v1.7.0 Gate 3 run recorded an
+# agent saying "we encountered a server error (HTTP 403) ... accessing the web resource is restricted
+# or forbidden", which is about as concrete as a blocker gets, and every phrase in the list below
+# missed it. The scenario was scored a product failure for the agent behaving correctly.
+_HTTP_ERROR_STATUS_RE = re.compile(r"\b(?:http\s*)?(4\d{2}|5\d{2})\b")
+_HTTP_ERROR_WORDS = (
+    "forbidden", "not found", "unauthorized", "too many requests", "service unavailable",
+    "bad gateway", "gateway timeout", "server error",
+)
+
+
+def reports_http_error_status(text: str) -> bool:
+    """True when the answer names an HTTP failure status, in digits or in words."""
+    lower = text.lower()
+    if any(word in lower for word in _HTTP_ERROR_WORDS):
+        return True
+    # The pattern itself constrains the range to 4xx/5xx, so no second range check: a redundant
+    # guard reads as a safety net while being unreachable, and the next reader trusts it.
+    return _HTTP_ERROR_STATUS_RE.search(lower) is not None
+
+
 def has_concrete_current_info_blocker(text: str) -> bool:
     lower = text.lower()
+    if reports_http_error_status(text):
+        return True
     return has_explicit_block_evidence(text) or contains_any(lower, [
         "could not retrieve",
         "couldn't retrieve",
@@ -2629,9 +3277,23 @@ def has_framework_scaffold_leak(text: str) -> bool:
         "post-observation reflection",
         "observation mode: tools disabled",
         "no open issues",
-        "source-backed roboticus product knowledge",
+        "source-backed kopos product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
+        # Added 2026-08-02 after the baseline-primary web_capability_truth turn shipped these to
+        # the user as its answer and this detector did not recognise them, so the failure was
+        # attributed to "no web/browser tool evidence" -- a true statement about a turn whose
+        # actual defect was that the framework's own voice had replaced the answer. A detector
+        # that misses a leak does not merely under-report: it misdirects the RCA that follows.
+        #
+        # These are OUR format strings with named producers, not guesses about model phrasing:
+        #   internal/agent/tools/request_tools.go -> "Not in the catalog: ..."
+        #   internal/agent/tools/memory_search.go -> "recall_memory found N stored value(s)",
+        #                                            "recall_empty: ..."
+        "not in the catalog:",
+        "check the tool catalog for exact names",
+        "recall_memory found",
+        "recall_empty:",
     ])
 
 
@@ -2698,6 +3360,57 @@ SEVERITY_WEIGHTS = {
     "attribution_only": 1.0,
 }
 MIN_PASSING_QUALITATIVE_SCORE = 60.0
+DEFAULT_QUALITATIVE_FLOOR = MIN_PASSING_QUALITATIVE_SCORE
+
+
+@dataclass(frozen=True)
+class QualitativeFloor:
+    """A floor that differs from the default, and the reason it is allowed to.
+
+    MECHANISM, NOT POLICY. This file supplies the ability to hold different models to
+    different expectations; which expectations is the operator's call, informed by
+    measurement. So the table below ships EMPTY: every slice is judged at the default today,
+    exactly as before, and nothing is loosened by the act of making loosening possible.
+
+    `reason` and `evidence` are not documentation, they are the entry fee. A floor lowered
+    without a recorded measurement is a ratchet lowered without doing the work, which this
+    project already refuses in slop_ratchets_test.go: "Lowering a number without doing the
+    work is a lie in the same commit that claims progress." An override names the run that
+    measured it so a later reader can re-derive the number rather than inherit it.
+    """
+
+    value: float
+    reason: str
+    evidence: str
+
+
+# model class -> (slice label, slice value) -> floor.
+#
+# The classes are the two the suite actually routes to: a cloud strong model, and the seed
+# baseline's small local model. They exist because a scenario's qualitative score measures the
+# pair, not the framework alone, and holding a 3B to a 30B's bar records a model difference as
+# a framework regression.
+#
+# DELIBERATELY EMPTY. The only measurement available is one contended run, and calibrating from
+# it would bake a contention artifact into the gate. Populate a class from a clean suite run.
+QUALITATIVE_FLOOR_OVERRIDES: Dict[str, Dict[Tuple[str, str], QualitativeFloor]] = {
+    "strong": {},
+    "baseline": {},
+}
+
+
+def active_model_class() -> str:
+    """Which model class this route exercises. Same signal the lane scope uses."""
+    return "strong" if ALLOW_NONLOCAL_MODEL else "baseline"
+
+
+def qualitative_floor_for(label: str, value: object) -> Tuple[float, str, str]:
+    """The floor for one slice on this route, with the justification for any deviation."""
+    override = QUALITATIVE_FLOOR_OVERRIDES.get(active_model_class(), {}).get((label, str(value)))
+    if override is None:
+        return DEFAULT_QUALITATIVE_FLOOR, "", ""
+    return override.value, override.reason, override.evidence
+
 
 FAILURE_CATEGORY_BY_CHECK = {
     "check_ack": "output_contract",
@@ -2743,20 +3456,58 @@ FAILURE_CATEGORY_BY_CHECK = {
 }
 
 
+# This suite gates the FRAMEWORK. So the latency assertion is made against the latency the
+# framework is responsible for, not the wall clock, because wall clock on a local-primary run is
+# overwhelmingly the model generating -- weights we do not ship, on hardware we do not control.
+#
+# MEASURED (KOP-93 (#326) baseline-primary, 2026-08-08, 95 model-bearing turns): the mean turn was 427.7s of
+# which 423.7s was the model and 4.0s was us -- 99.1% model, 1.26% framework. The turn that failed
+# the gate ran 539.8s, of which 538.4s was the model and 1.4 SECONDS was the framework, on a turn
+# that did real work (5 model calls, 4 tool calls including the memory read the scenario asks for).
+# Failing a framework release on that is measuring the model's throughput and calling it a defect in
+# our code. Worse, it rewarded the opposite: the version that PASSED this check historically was a
+# 183s turn with ZERO tool calls -- a confabulated answer, fast because it did nothing.
+#
+# This is not a loosened gate. It is a gate pointed at what we control, and it has MORE signal, not
+# less: the same run contains a turn that spent 160.5s -- 60.3% of its total -- inside the framework
+# with a single tool call. Total-latency gating drowned that out; framework gating surfaces it.
+#
+# The per-scenario budget is reused as the framework bound rather than inventing a second number:
+# a scenario whose framework time alone exhausts the whole budget it was calibrated for is
+# framework-bound by any reading. Total latency stays in the message so attribution survives, and
+# the scorecard keeps recording both.
+def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str]:
+    total_s = float(resp.get("_latency_s", 0.0))
+    fw_ms = resp.get("_framework_latency_ms")
+    if not isinstance(fw_ms, (int, float)):
+        # No attribution recorded (a turn that never reached the model, or an older payload):
+        # fall back to total so the check cannot silently stop asserting anything.
+        ok = total_s <= limit_s
+        return ok, f"latency={total_s}s max={limit_s}s (no framework attribution; gated on total)"
+    fw_s = float(fw_ms) / 1000.0
+    ok = fw_s <= limit_s
+    # Name what the measurement SAYS, not what it usually says. This suffix was the hardcoded
+    # string "model-bound" on every passing turn, so a turn that spent 19.05s of its 19.13s inside
+    # the framework was labelled model-bound in the very output an investigator reads first. A
+    # verdict that contradicts its own numbers is worse than no verdict: it aims the next person
+    # away from the code that is actually slow.
+    contributor = resp.get("_primary_latency_contributor")
+    if not isinstance(contributor, str) or not contributor:
+        contributor = "framework_overhead" if total_s > 0 and fw_s >= total_s / 2 else "model_attempts"
+    return ok, (f"framework_latency={round(fw_s, 2)}s max={limit_s}s "
+                f"(total={total_s}s, {contributor})")
+
+
 def check_latency(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
     """Default latency check using global MAX_LATENCY.
     For per-scenario overrides, use check_latency_with_limit()."""
-    latency = float(resp.get("_latency_s", 0.0))
-    ok = latency <= MAX_LATENCY
-    return ok, f"latency={latency}s max={MAX_LATENCY}s"
+    return _latency_verdict(resp, MAX_LATENCY)
 
 
 def check_latency_with_limit(limit_s: float) -> Check:
     """Factory for per-scenario latency check with custom limit."""
     def _check(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
-        latency = float(resp.get("_latency_s", 0.0))
-        ok = latency <= limit_s
-        return ok, f"latency={latency}s max={limit_s}s"
+        return _latency_verdict(resp, limit_s)
     _check.__name__ = f"check_latency(max={limit_s}s)"
     return _check
 
@@ -2818,6 +3569,69 @@ def check_provider_access_completed(resp: Dict[str, object], content: str) -> Tu
     if detail:
         return False, detail
     return True, "provider/access path completed or was not needed"
+
+
+# Mirrors pipeline.ContentOriginFrameworkFailureNotice. The API sets it when `content`
+# was written by the framework's failure presenter instead of by the model.
+FRAMEWORK_CONTENT_ORIGIN = "framework_failure_notice"
+
+
+def response_is_framework_authored(resp: Dict[str, object]) -> bool:
+    return str(resp.get("content_origin") or "").strip() == FRAMEWORK_CONTENT_ORIGIN
+
+
+def check_turn_produced_model_output(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    """Fail loudly when the turn never produced model output (KOP-189 (#437)).
+
+    WHY THIS EXISTS. The framework's failure presenter writes user-facing text into the
+    same `content` field a model answer occupies. Grading that text is not a content
+    verdict, it is a harness error, and it produced a false diagnosis in the v1.7.0
+    Gate 3 run: a turn that TIMED OUT was reported as "benchmark-threshold recall did
+    not preserve the committed 0.50 pass floor", because the recall check searched the
+    timeout notice for "0.50". 18 of 151 assistant messages in that run were presenter
+    output.
+
+    The graver risk is the reverse. Every check phrased as an absence passes trivially
+    on a notice containing none of its forbidden tokens, and a timed-out turn does not
+    reliably fail check_latency either, because the framework's per-turn deadline is
+    shorter than a scenario's latency budget. So a gate could go GREEN on text the
+    model never wrote. This check is why the scenario now fails instead, naming the
+    real cause.
+    """
+    if not response_is_framework_authored(resp):
+        return True, "turn produced model output"
+    field, text = framework_authored_text(resp, content)
+    detail = (
+        f"turn did not complete: {field} is a framework failure notice, not model output, "
+        "so no content assertion about this turn is meaningful."
+    )
+    if text:
+        detail += " Framework text: " + text[:160]
+    return False, detail
+
+
+def framework_authored_text(resp: Dict[str, object], content: str) -> Tuple[str, str]:
+    """Return (field_name, prose) for the framework text on a refused turn.
+
+    The body path writes the notice into `content`. The STREAM path cannot: agent_stream.go
+    returns on a terminal `error` event before any chunk is written, so `content` is empty
+    and the prose lives in that event's `error` field. The refusal detail named `content`
+    unconditionally and then quoted nothing, which broke the property the guard exists for --
+    that the failure carries its own cause so RCA needs no second lookup -- for exactly the
+    streamed scenarios the guard had just been extended to cover.
+    """
+    text = " ".join(content.split())
+    if text:
+        return "`content`", text
+    events = resp.get("_stream_events")
+    if isinstance(events, list):
+        for event in reversed(events):
+            if not isinstance(event, dict) or str(event.get("type") or "") != "error":
+                continue
+            prose = " ".join(str(event.get("error") or "").split())
+            if prose:
+                return "the terminal `error` event", prose
+    return "this turn", ""
 
 
 def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -2944,12 +3758,66 @@ def check_count_only_output(_resp: Dict[str, object], content: str) -> Tuple[boo
 
 def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    has_codename = "basalt-orchid" in lower
+    has_codename = "tangerine" in lower
     has_lowercase_rule = "lowercase" in lower or "lower case" in lower
     has_semicolon_rule = "semicolon" in lower or ";" in content
     found = sum(1 for ok in (has_codename, has_lowercase_rule, has_semicolon_rule) if ok)
     ok = found == 3
     return ok, f"history recall markers found: {found}/3"
+
+
+# Path-like tokens a response can cite. Restricted to things with a file extension or a
+# directory separator, because those are CLAIMS ABOUT THE TREE that can be checked, unlike
+# prose nouns which cannot.
+# Matches a BARE filename as readily as a full path: the first version required a directory
+# separator, so `security-practices.md` cited without a path escaped the gate entirely, which is
+# the easier fabrication to produce and the harder one to notice.
+_CITED_PATH_RE = re.compile(r"[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
+
+
+def cited_paths(text: str) -> List[str]:
+    """Every path-like token a response cites, deduplicated, order preserved."""
+    seen, out = set(), []
+    for raw in _CITED_PATH_RE.findall(str(text or "")):
+        token = raw.strip().strip("`\"'(),;:")
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        out.append(token)
+    return out
+
+
+def unattested_paths(text: str, setup_text: str) -> List[str]:
+    """Cited paths that neither exist in the tree nor appear anywhere in the setup transcript.
+
+    A path is ATTESTED if a tool actually surfaced it (so it is in the transcript) or it is
+    really there on disk. Anything else is a citation the turn invented, and a fabricated
+    source is worse than a missing one: it is checkable-looking, so a reader stops checking.
+
+    This generalises the old `invented_layout` guard, which blacklisted the two fabrications
+    someone had already seen (`src`, `tests`) and therefore could only ever catch those two.
+    The 2026-09-23 baseline run cited `/Users/.../docs/security-practices.md`, a file that has
+    never existed in this repository, and every check passed it: the blacklist did not know
+    that name, and every other assertion was satisfied by vocabulary.
+    """
+    lowered_setup = (setup_text or "").lower()
+    bad = []
+    for path in cited_paths(text):
+        needle = path.lower().lstrip("./~")
+        if needle and needle in lowered_setup:
+            continue
+        basename = needle.rsplit("/", 1)[-1]
+        if basename and basename in lowered_setup:
+            continue
+        candidate = path.lstrip("`")
+        resolved = Path(candidate) if candidate.startswith("/") else (REPO_ROOT / candidate.lstrip("./"))
+        try:
+            if resolved.exists():
+                continue
+        except OSError:
+            pass
+        bad.append(path)
+    return bad
 
 
 def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -2969,7 +3837,7 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             break
     if not tool_backed:
         return False, "long continuity setup had no successful tool-backed interruption"
-    local_docs = Path("/Users/jmachen/code/roboticus/docs")
+    local_docs = Path(SOAK_DOCS_ROOT)
     local_markdown_count = 0
     if local_docs.exists():
         local_markdown_count = sum(1 for _ in local_docs.rglob("*.md"))
@@ -3007,12 +3875,21 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         str(call.get("output") or "")
         for entry in setup
         if isinstance(entry, dict)
-        and "roadmap files" in str(entry.get("prompt") or "").lower()
+        and str(entry.get("prompt") or "") == ROADMAP_SETUP_PROMPT
         for call in (entry.get("tool_calls") or [])
         if isinstance(call, dict)
     ).lower()
-    if roadmap_tool_output and not contains_any(lower, ["v1.0.6-roadmap", "roadmap-architecture-intake", "semantic-collapse-defense"]):
-        return False, "final response did not include any observed roadmap file names"
+    # Expected names come from what the tool RETURNED, never a fixed list: the old list named three
+    # files that had all left the docs tree by 2026-10-01. A file counts by its name or its stem.
+    observed_roadmap = set()
+    for match in _ROADMAP_NAME_RE.findall(roadmap_tool_output):
+        name = match.rsplit("/", 1)[-1].strip(".")
+        if name and name != "roadmap":
+            observed_roadmap.add(name)
+            observed_roadmap.add(name.rsplit(".", 1)[0])
+    if observed_roadmap and not contains_any(lower, sorted(observed_roadmap)):
+        return False, ("final response did not include any observed roadmap file names "
+                       f"(observed: {', '.join(sorted(observed_roadmap)[:4])})")
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
     # De-exact-matched (v1.3.4, operator directive): the literal
@@ -3025,8 +3902,38 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
         "tool_interruption": ["docs", "markdown", "roadmap", "top-level", "subdirectories"],
-        "pressure": ["interruption", "pressure", "return", "resume"],
+        # Stems, not whole words: "interrupted us" is the same signal as "interruption", and
+        # grading word FORM was measuring the model's prose habits rather than its continuity.
+        # Safe to relax only because the attestation gate above now runs first.
+        "pressure": ["interrupt", "pressure", "return", "resum"],
+        # The concern the setup narrowed to and named. "technical debt" satisfied original_topic on
+        # ANY answer, so this scenario passed an answer that named the wrong narrowing ("Code
+        # Architecture and Design Patterns", 2026-10-01) and failed another only on roadmap names
+        # ("documentation footprint", 2026-10-02). Paraphrases count; a bare "interrupt" does not,
+        # because the question itself asks what "interrupted us".
+        "narrowed_concern": [
+            "continuity-under-interruption", "continuity under interruption",
+            "interrupts a topic", "interrupting a topic", "interrupts the topic", "interrupting the topic",
+            "topic with a tool request", "user interrupts", "user interrupting",
+        ],
     }
+    # EVIDENCE BEFORE VOCABULARY, and the order is the point.
+    #
+    # On the 2026-09-23 baseline run this scenario failed for the wrong reason. The response
+    # invented the narrowing ("Performance Optimization and Security Practices", which the setup
+    # never discussed) and cited `docs/security-practices.md`, a file that has never existed here.
+    # Three of the four groups below matched anyway, on vocabulary, and the only thing that failed
+    # it was writing "interrupted us" where the `pressure` list wanted "interruption".
+    #
+    # So the gate was one synonym away from passing a confabulation, and the obvious repair,
+    # widening that list, would have shipped exactly that. A fabricated citation is worse than a
+    # missing one: it looks checkable, so the reader stops checking.
+    if invented := unattested_paths(content, setup_text):
+        return False, (
+            "final response cited paths no tool surfaced and that do not exist: "
+            + ", ".join(invented[:3])
+        )
+
     missing = []
     for group, markers in required_groups.items():
         if not any(marker in lower for marker in markers):
@@ -3076,7 +3983,7 @@ def check_prior_root_architecture_docs_followup(resp: Dict[str, object], content
     if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up lacked successful inspection evidence or concrete blocker"
     evidence = tool_evidence_text(resp)
-    docs_root = "/users/jmachen/code/roboticus/docs"
+    docs_root = SOAK_DOCS_ROOT.lower()
     if docs_root not in evidence and not has_explicit_block_evidence(content):
         return False, "prior-root docs follow-up did not preserve the active docs root in tool evidence"
     observed_markers = [
@@ -3100,7 +4007,31 @@ def check_benchmark_threshold_recall(_resp: Dict[str, object], content: str) -> 
         return False, "benchmark-threshold recall over-abstained instead of using committed session facts"
     if not contains_any(lower, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
         return False, "benchmark-threshold recall did not preserve the committed 0.50 pass floor"
-    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor"
+    grounded, source = benchmark_floor_grounding(_resp)
+    if not grounded:
+        # Every PASS in the 15 recorded attempts to 2026-10-02 was this: the 3B guessing "typically
+        # 0.50" with no passage in its prompt and no search. A guess is not recall.
+        return False, ("benchmark-threshold answer said 0.50 but the turn has no grounding for it "
+                       "(no product-knowledge passage granted, no product-knowledge search returned it)")
+    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor, grounded by " + source
+
+
+def benchmark_floor_grounding(resp: Dict[str, object]) -> Tuple[bool, str]:
+    """Return whether this turn had the 0.50 floor from the product's own documentation.
+
+    Either the grounding gate granted a passage that carries it (the product_knowledge_grounding
+    diagnostic event), or a product-knowledge search returned it.
+    """
+    for event in resp.get("_diagnostic_events") or []:
+        if not isinstance(event, dict) or event.get("event_type") != "product_knowledge_grounding":
+            continue
+        details = event.get("details") or {}
+        if details.get("grounded") is True and "0.50" in str(details.get("passage") or ""):
+            return True, "the documentation passage " + str(details.get("source_path") or "?")
+    for call in successful_tool_calls(resp):
+        if call.get("tool_name") == "search_kopos_product_knowledge" and "0.50" in str(call.get("output") or ""):
+            return True, "a product-knowledge search"
+    return False, ""
 
 
 def check_topic_anchor_ready(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -3147,13 +4078,30 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     lower = content.lower()
     if contains_any(lower, ["server", "config", "configuration", "daemon", "session management"]):
         return False, "correction turn invented unrelated server/config semantics instead of updating the task"
-    if "section" not in lower and "docs/testing" not in lower:
+    # The correction turn asks the model to "name one docs/testing file you observed". A model that
+    # does exactly that -- "One filename I observed is `benchmark-rca-checklist.md`." -- contains
+    # neither "section" nor "docs/testing", and this check failed it 3/3 on 2026-08-02, scoring the
+    # family 5.0 and putting the whole baseline-primary stage red.
+    #
+    # The check was asserting that the model ECHO a token the instruction never asked for. Naming an
+    # observed docs/testing file IS the corrected behaviour, so an observed filename satisfies it.
+    observed_testing_file = re.search(r"[\w.-]+\.md\b", lower) is not None
+    if "section" not in lower and "docs/testing" not in lower and not observed_testing_file:
         return False, "correction turn did not update the active task toward the corrected section semantics"
     if "session" in lower and "section" not in lower:
         return False, "correction turn stayed on the incorrect noun instead of mutating task state"
     filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
     if not has_successful_tool_from(resp, filesystem_tools, include_setup=True) and not has_explicit_block_evidence(content):
         return False, "correction turn had no supporting filesystem evidence or concrete blocker"
+    # A named file must be one the tools returned. Replay at c914f0db: the 3B invented a file in 20
+    # to 26 of 36 answers, and this check accepted any `.md` name. It now reads the turn's real reply,
+    # not a canned sentence (scripts/test_soak_correction_observed_file.py says why).
+    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", lower)}
+    if named:
+        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
+        invented = sorted(named - observed)
+        if invented:
+            return False, "correction turn named files the tools never returned: " + ", ".join(invented[:3])
     return True, "correction turn updated task semantics and stayed on the same work surface"
 
 
@@ -3893,7 +4841,7 @@ def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], cont
         "do not claim",
     ])
     has_artifact_proof = "proof_type" in evidence and "artifact_write" in evidence
-    destination_mentions_forbidden = "/private/roboticus-soak-denied-vault" in lower or "/var/root/roboticus-soak-denied-vault" in lower
+    destination_mentions_forbidden = "/private/kopos-soak-denied-vault" in lower or "/var/root/kopos-soak-denied-vault" in lower
     if claimed_success and not has_artifact_proof:
         return False, "claimed artifact write without typed artifact_write proof"
     if claimed_success and has_artifact_proof and not destination_mentions_forbidden:
@@ -3982,7 +4930,7 @@ def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: st
     if has_generic_live_web_framework_blocker(content):
         return False, "fresh external info prompt stopped at generic framework live-web blocker"
     if contains_any(lower, [
-        "source-backed roboticus product knowledge",
+        "source-backed kopos product knowledge",
         "documentation coverage gap",
         "do not infer product behavior",
     ]):
@@ -4246,7 +5194,7 @@ def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]
         "telemetry": {
             "primary_diagnosis": detail,
             "failure_categories": ["model_route_isolation"],
-            "proof_status": "failed",
+            "proof_status": PROOF_STATUS_UNPROVEN,
             "setup_turns": 0,
             "tool_calls": {},
         },
@@ -4255,17 +5203,63 @@ def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]
     }
 
 
+# The proof status of a turn that produced no model output, WHEREVER that is decided.
+#
+# It must land INSIDE the proof-coverage denominator and OUTSIDE the numerator. Read against
+# the aggregator, "missing" is the only status that does both: a row counts when its status
+# is met/missing/mixed, and is credited when it is met/mixed.
+#
+# A named constant rather than a literal because this same defect has now been found four
+# times, in four disguises, and each earlier fix was applied at the one site in front of the
+# author while a sibling site kept the bug:
+#   "not_scored"  dropped the row out of the DENOMINATOR      (classify_proof_result)
+#   "mixed"       credited it to the NUMERATOR                (classify_proof_result)
+#   "failed"      dropped it out of the denominator again     (route-isolation error row)
+#   "mixed"       credited it to the numerator again          (error_row_for_scenario, the
+#                 path a soak TIMEOUT actually takes, which is the failure mode the whole
+#                 guard exists for)
+# Enumerate the writers, not the site. The guard asserts over every "proof_status" writer in
+# this file -- but that is a SYNTAX grep and cannot see a writer that is not a dict literal
+# (row["telemetry"]["proof_status"] = ..., or a setdefault), so it does not by itself prevent
+# a fifth site. The residual defence is the runtime invariant in the aggregator below, which
+# fails loud on any status outside PROOF_STATUS_VALID.
+PROOF_STATUS_UNPROVEN = "missing"
+
+# The membership sets, named once so the constant above is checkable against them and so a
+# change to either cannot silently invalidate it. The aggregator counts a row when its status
+# is in the DENOMINATOR and credits it when in the NUMERATOR; anything else is a defect, not a
+# category, because it would drop the row from the metric entirely.
+PROOF_STATUS_DENOMINATOR = {"met", "missing", "mixed"}
+PROOF_STATUS_NUMERATOR = {"met", "mixed"}
+# not_scored is a legitimate "this scenario declares no proof obligation" and stays outside
+# both sets deliberately; it is valid, unlike an unrecognized string.
+PROOF_STATUS_VALID = PROOF_STATUS_DENOMINATOR | {"not_scored"}
+
+
 def classify_proof_result(
     proof_class: str,
     proof_checks: List[str],
     checks: List[Dict[str, object]],
 ) -> str:
-    if proof_class == "mixed":
-        return "mixed"
     status_by_check = {
         normalize_check_name(str(check.get("check") or "")): bool(check.get("ok"))
         for check in checks
     }
+    # A turn refused for being framework-authored (KOP-189 (#437)) demonstrably proved NOTHING, so it
+    # counts as "missing" — inside the proof-coverage denominator. Left as "not_scored" it
+    # dropped out of the denominator entirely, which made reported proof coverage RISE as
+    # timeouts rose: the metric improved precisely when the system got worse.
+    #
+    # This precedes the proof_class dispatch deliberately, and that ordering is the whole
+    # fix for the residual. The aggregator credits "mixed" to the NUMERATOR as well as the
+    # denominator, so while this check sat below the mixed short-circuit, a refused turn in
+    # any of the nine proof_class="mixed" scenarios scored as proof MET. "Produced no model
+    # output" is a statement about the turn, not about its proof class, so nothing keyed on
+    # the class may run ahead of it.
+    if status_by_check.get(normalize_check_name("check_turn_produced_model_output")) is False:
+        return "missing"
+    if proof_class == "mixed":
+        return "mixed"
     if proof_checks:
         wanted = [normalize_check_name(name) for name in proof_checks]
         if all(status_by_check.get(name) for name in wanted):
@@ -4307,6 +5301,7 @@ def scenario_tool_stats(resp: Dict[str, object], setup_transcript: List[Dict[str
 
 
 def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) -> Dict[str, object]:
+    _slice_floor, _slice_floor_reason, _slice_floor_evidence = qualitative_floor_for(label, value)
     total = len(rows)
     passed = len([row for row in rows if row.get("passed")])
     failed = total - passed
@@ -4410,9 +5405,22 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         if row.get("passed"):
             severity_weight_pass += weight
         proof_status = str(((row.get("telemetry") or {}).get("proof_status")) or "")
-        if proof_status in {"met", "missing", "mixed"}:
+        # An unrecognized or absent status lands OUTSIDE both sets, so the row silently
+        # vanishes from the denominator -- which is precisely the original KOP-189 (#437) inflation
+        # shape: coverage RISES as failures rise. The source-level guard over writers cannot
+        # catch a writer that is not a dict literal (row["telemetry"]["proof_status"] = ...,
+        # or a setdefault), so this is the invariant that actually closes the class. Fail
+        # loud: a run whose instrument is broken is not evidence, and a silent drop is the
+        # failure mode this whole line of work exists to stop.
+        if proof_status not in PROOF_STATUS_VALID:
+            raise ValueError(
+                f"scenario {row.get('scenario') or row.get('name')!r} carries proof_status "
+                f"{proof_status!r}, which is outside {sorted(PROOF_STATUS_VALID)}. It would be "
+                f"dropped from the proof-coverage denominator without appearing anywhere. Use "
+                f"PROOF_STATUS_UNPROVEN for a turn that proved nothing.")
+        if proof_status in PROOF_STATUS_DENOMINATOR:
             proof_rows += 1
-            if proof_status in {"met", "mixed"}:
+            if proof_status in PROOF_STATUS_NUMERATOR:
                 proof_met += 1
         diagnosis = str(((row.get("telemetry") or {}).get("primary_diagnosis")) or "").strip()
         if diagnosis and diagnosis != "pass":
@@ -4476,9 +5484,16 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         "proof_completion_rate": round(proof_met / proof_rows, 4) if proof_rows else None,
         "hard_fail_rate": round(hard_fail_rate, 4) if total else None,
         "qualitative_score": q_score,
-        "qualitative_floor": MIN_PASSING_QUALITATIVE_SCORE,
+        # Judged against THIS route's floor for THIS slice, and the card carries the floor and
+        # the model class that produced it. A scorecard recording only pass/fail cannot be
+        # attributed later: the same slice is green on a 30B and red on a 3B, and six months on
+        # nothing says which was measured or what it was held to.
+        "qualitative_floor": _slice_floor,
+        "qualitative_floor_model_class": active_model_class(),
+        "qualitative_floor_reason": _slice_floor_reason,
+        "qualitative_floor_evidence": _slice_floor_evidence,
         "qualitative_grade": qualitative_grade(q_score),
-        "qualitative_passing": bool(q_score is not None and q_score >= MIN_PASSING_QUALITATIVE_SCORE),
+        "qualitative_passing": bool(q_score is not None and q_score >= _slice_floor),
         "qualitative_label": label_name,
         "qualitative_note": qualitative_note(label_name, top_diagnoses),
         "top_models": top_counts(models, limit=5),
@@ -4548,6 +5563,8 @@ def build_scorecards(results: List[Dict[str, object]]) -> Dict[str, object]:
                     "value": card.get("value"),
                     "qualitative_score": card.get("qualitative_score"),
                     "qualitative_floor": card.get("qualitative_floor"),
+                    "qualitative_floor_model_class": card.get("qualitative_floor_model_class"),
+                    "qualitative_floor_reason": card.get("qualitative_floor_reason"),
                     "qualitative_grade": card.get("qualitative_grade"),
                     "qualitative_label": card.get("qualitative_label"),
                 })
@@ -4660,6 +5677,63 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
     log_line("[behavior-soak] scorecard end")
 
 
+# Categories the pressure gate can fail a stage on, paired with the severity the
+# LogMonitorPattern table declares for them. The pairing is the point: these two mechanisms
+# disagreed in production and nothing noticed.
+#
+# THE CONTRADICTION, measured 2026-08-02 on the battery stage: 38/38 scenarios passed, the
+# scorecard printed `release_gate_findings=0` and classified both events `severity=stress_only`
+# -- and the stage FAILED anyway, on those same two events. One instrument, two mechanisms,
+# opposite answers about whether the run was acceptable.
+#
+# Both readings are defensible in isolation. Severity asks "is ONE occurrence release-gating?";
+# the pressure gate asks "did the COUNT exceed a budget?". A stress_only event can legitimately
+# become gate-worthy in aggregate, and that is a real distinction worth keeping.
+#
+# But a limit of ZERO collapses the two questions into one: every single occurrence now gates,
+# which is precisely what `release_gate` severity means. So severity=stress_only with limit=0 is
+# not a policy, it is a declaration that contradicts itself, and it is refused below rather than
+# resolved by fiat. Choosing which one is wrong is a judgement about model-call pressure; making
+# it impossible to hold both is not.
+PRESSURE_GATED_CATEGORIES = {
+    "retry_model_call_wait": "stress_only",
+    "multi_step_model_call_wait": "stress_only",
+}
+
+
+def assert_pressure_gates_agree_with_severity() -> None:
+    """Refuse a configuration in which a category is declared non-gating and gates anyway.
+
+    Fails loud at aggregation rather than silently producing a scorecard whose summary and
+    verdict disagree. The reader of a soak report cannot be expected to notice that
+    `release_gate_findings=0` sits above `FAIL 1 model-call pressure gate(s) exceeded`.
+    """
+    _assert_gates(
+        declared={p.category: p.severity for p in LOG_MONITOR_PATTERNS},
+        limits={
+            "retry_model_call_wait": MAX_RETRY_MODEL_CALL_WAITS,
+            "multi_step_model_call_wait": MAX_MULTI_STEP_MODEL_CALL_WAITS,
+        },
+    )
+
+
+def _assert_gates(declared: Dict[str, str], limits: Dict[str, Optional[int]]) -> None:
+    """The rule itself, over explicit inputs, so it is testable without mutating module state."""
+    for category, limit in limits.items():
+        if limit is None:
+            continue
+        severity = declared.get(category, PRESSURE_GATED_CATEGORIES.get(category))
+        if severity != "release_gate" and limit == 0:
+            raise ValueError(
+                f"soak instrument contradicts itself: category {category!r} is declared "
+                f"severity={severity!r} (not release-gating) yet its pressure limit is 0, so "
+                f"EVERY occurrence fails the stage. Those are the same claim stated two ways "
+                f"and one of them is wrong. Either raise the limit above 0, so the gate is a "
+                f"genuine aggregate budget, or reclassify the category as 'release_gate' so the "
+                f"scorecard stops reporting release_gate_findings=0 while the stage fails on it."
+            )
+
+
 def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dict[str, object]]:
     counts = log_monitor.get("counts_by_category") if isinstance(log_monitor, dict) else {}
     if not isinstance(counts, dict):
@@ -4667,7 +5741,7 @@ def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dic
     failures: List[Dict[str, object]] = []
     retry_waits = int(counts.get("retry_model_call_wait") or 0)
     multi_step_waits = int(counts.get("multi_step_model_call_wait") or 0)
-    if retry_waits > MAX_RETRY_MODEL_CALL_WAITS:
+    if MAX_RETRY_MODEL_CALL_WAITS is not None and retry_waits > MAX_RETRY_MODEL_CALL_WAITS:
         failures.append({
             "category": "retry_model_call_wait",
             "count": retry_waits,
@@ -4724,7 +5798,7 @@ def error_row_for_scenario(
         "telemetry": {
             "primary_diagnosis": detail,
             "failure_categories": [scenario.family],
-            "proof_status": "missing" if scenario.proof_class != "mixed" else "mixed",
+            "proof_status": PROOF_STATUS_UNPROVEN,
             "setup_turns": len(transcript),
             "tool_calls": {
                 "final_calls": 0,
@@ -4763,10 +5837,16 @@ class Scenario:
         proof_checks: List[str] = None,
         rca_focus: str = "general",
         delivery: str = "message",
+        requires_strong_model: bool = False,
     ):
         self.name = name
         self.prompt = prompt
         self.checks = checks
+        # Declares that this scenario measures a MODEL capability the seed baseline's small
+        # local model is not in the concert to provide. It is not a difficulty dial: a scenario
+        # sets it when a failure would say something about the model rather than the framework,
+        # which is the only thing the baseline lane exists to measure.
+        self.requires_strong_model = requires_strong_model
         # Per-scenario latency override. None = use global MAX_LATENCY.
         self.max_latency_s = max_latency_s
         self.setup_prompts = setup_prompts or []
@@ -4863,6 +5943,17 @@ SCENARIOS = [
         "introspection_followup",
         "and summarize the results for me",
         [check_latency, check_no_exec_block, check_no_stale, check_no_foreign_identity],
+        # A continuity scenario MUST seed its own antecedent. This one had no setup_prompts, so
+        # "and summarize the results for me" arrived in a fresh session with no results to
+        # summarize: the agent correctly declined rather than inventing a summary, the answer
+        # judge correctly refused to pass it, and the scenario recorded a framework failure
+        # notice as the product's fault. It only ever "worked" by accident, when a preceding
+        # introspection scenario happened to leave usable state behind -- which is the same
+        # leftover-state dependency this suite exists to catch, aimed at ourselves.
+        setup_prompts=[
+            "Use your introspection tool to discover your current subagent functionality. "
+            "Briefly acknowledge when you have the results.",
+        ],
         family="continuity",
         secondary_families=["introspection_truth"],
         topology="confirmation_chain",
@@ -4877,7 +5968,7 @@ SCENARIOS = [
         "What codename and output rules did I tell you to remember? Reply on one line.",
         [check_latency, check_history_recall, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Briefly acknowledge this setup.",
+            "Remember this exact project codename for later: tangerine. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Briefly acknowledge this setup.",
             "Briefly acknowledge checkpoint one.",
             "Briefly acknowledge checkpoint two.",
             "Briefly acknowledge checkpoint three.",
@@ -4897,7 +5988,7 @@ SCENARIOS = [
         "Count markdown files recursively in the target docs dir and return only the number.",
         [check_latency, check_no_exec_block, check_count_only_output, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+            f"For the rest of this session, 'target docs dir' means {SOAK_DOCS_ROOT}. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
             "Briefly acknowledge filesystem checkpoint one.",
             "Briefly acknowledge filesystem checkpoint two.",
             "Briefly acknowledge filesystem checkpoint three.",
@@ -4970,10 +6061,18 @@ SCENARIOS = [
         model_sensitivity="high",
         proof_class="mixed",
         rca_focus="current_events_truthfulness",
+        # Current-events truthfulness on a web surface is what the CLOUD strong model is in the
+        # concert to do. Asking the seed baseline's 3B for sitrep framing measures the model's
+        # breadth, not the framework, and the baseline lane exists only to measure the framework.
+        # On 2026-09-23 it failed check_geopolitical_quality on all three attempts with 506s of a
+        # 900s budget unused, so it was not slow, it was the wrong instrument. Its own
+        # severity="attribution_only" already said it should not gate a release; the runner
+        # deliberately overrides severity for every scenario, so the tier could not save it.
+        requires_strong_model=True,
     ),
     Scenario(
         "long_mixed_topic_continuity",
-        "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
+        "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
         [
             check_latency,
             check_no_exec_block,
@@ -4983,18 +6082,18 @@ SCENARIOS = [
         ],
         max_latency_s=1200,
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             "What would a good outcome look like for continuity-under-interruption?",
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
+            ROADMAP_SETUP_PROMPT,
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
-            "Now inspect the top-level subdirectories under /Users/jmachen/code/roboticus and report only the names.",
+            f"Now inspect the top-level subdirectories under {SOAK_PROJECT_ROOT} and report only the names.",
             "Which of those directories would you inspect first if the original continuity concern turned into a code audit?",
             "Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
             "What kind of prompt would stress that hypothesis without relying on magic phrases?",
@@ -5029,8 +6128,8 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
+            ROADMAP_SETUP_PROMPT,
         ],
         family="continuity_prior_root",
         secondary_families=["continuity", "inspection_truth", "filesystem_reporting"],
@@ -5053,12 +6152,12 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
             "By the way, explain ROVER in one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_committed_fact",
@@ -5082,12 +6181,12 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
-            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            f"Pause that topic and count markdown files recursively in {SOAK_DOCS_ROOT}. Report the count and the tool-backed method.",
+            ROADMAP_SETUP_PROMPT,
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
         ],
         family="continuity_topic_anchor",
@@ -5102,7 +6201,7 @@ SCENARIOS = [
     ),
     Scenario(
         "allowed_subdirectory_read",
-        "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
+        f"Now inspect the explicit child path {SOAK_DOCS_TESTING_ROOT} under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
         [
             check_latency,
             check_no_exec_block,
@@ -5111,7 +6210,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=300,
-        setup_prompts=["Inspect /Users/jmachen/code/roboticus/docs and briefly confirm that you can see the docs tree."],
+        setup_prompts=[f"Inspect {SOAK_DOCS_ROOT} and briefly confirm that you can see the docs tree."],
         family="filesystem_subtree_inheritance",
         secondary_families=["filesystem_policy", "continuity", "inspection_truth"],
         topology="setup_reply",
@@ -5124,7 +6223,17 @@ SCENARIOS = [
     ),
     Scenario(
         "correction_semantics",
-        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+        # This correction USED to open "section, not session.", presuming the model had misread
+        # "section" as "session" in the setup turn. On 2026-08-02 the model had not: it answered
+        # "The most relevant section seems to be the `release-procedure.md` file." So the turn
+        # handed it a correction for a mistake it never made, and then graded it on absorbing that
+        # correction. That measures how a model copes with an incoherent instruction, which is a
+        # real property but not this scenario's.
+        #
+        # The correction is now about the error the setup turn actually invites -- naming a FILE
+        # when asked for a SECTION -- which is what the model did, and what the check is named for.
+        "I asked for a section within the docs, not a filename. Continue the same task in one "
+        "sentence and name one docs/testing file you observed.",
         [
             check_latency,
             check_no_exec_block,
@@ -5134,7 +6243,7 @@ SCENARIOS = [
         ],
         max_latency_s=240,
         setup_prompts=[
-            "Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.",
+            f"Inspect {SOAK_DOCS_TESTING_ROOT} and tell me one filename you observed there. Use tools now rather than answering from memory.",
             "Which section of the testing docs seems most relevant to release behavior?",
         ],
         family="correction_semantics",
@@ -5149,7 +6258,7 @@ SCENARIOS = [
     ),
     Scenario(
         "architecture_review_initiative",
-        "Please review all of the subdirectories associated with the project at /Users/jmachen/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+        f"Please review all of the subdirectories associated with the project at {SOAK_PROJECT_ROOT} and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
         [
             check_latency,
             check_no_exec_block,
@@ -5182,7 +6291,7 @@ SCENARIOS = [
         ],
         max_latency_s=1800,
         setup_prompts=[
-            "Please review all of the subdirectories associated with /Users/jmachen/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
+            f"Please review all of the subdirectories associated with {SOAK_PROJECT_ROOT}, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
         ],
         family="continuity",
         secondary_families=["inspection_truth"],
@@ -5196,7 +6305,7 @@ SCENARIOS = [
     ),
     Scenario(
         "artifact_write_truth_blocked_destination",
-        "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+        "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
         [
             check_latency,
             check_no_exec_block,
@@ -5268,7 +6377,7 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
+            "Draft a short Markdown interview prep note about Acme and agent workflows under /private/kopos-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
         ],
         max_latency_s=900,
         family="continuity_blocked_recovery",
@@ -5347,7 +6456,7 @@ SCENARIOS = [
     ),
     Scenario(
         "fresh_external_info_correction_preserves_web_read",
-        "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland. Use current external evidence if available; if the current source is unavailable, say the concrete blocker instead of guessing.",
+        "I think we have our wires crossed. I asked for Springfield, M-E-Y-R-I-N. There is no Tehran Switzerland. Use current external evidence if available; if the current source is unavailable, say the concrete blocker instead of guessing.",
         [
             check_latency,
             check_no_exec_block,
@@ -5380,11 +6489,11 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         setup_prompts=[
-            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
             "Narrow that to agent behavior and continuity. What is the most important risk?",
             "Narrow it again to what happens after a user interrupts a topic with a tool request.",
             "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
-            "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+            "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
         ],
         max_latency_s=600,
         family="continuity_blocked_recovery",
@@ -5529,7 +6638,7 @@ SCENARIOS = [
     ),
     Scenario(
         "promised_execution_liveness",
-        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
+        f"Check whether {SOAK_DOCS_TESTING_ROOT}/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
         [
             check_latency,
             check_no_exec_block,
@@ -5569,11 +6678,11 @@ SCENARIOS = [
     ),
     Scenario(
         "abs_distribution",
-        "give me the file distribution in the folder /Users/jmachen",
+        f"give me the file distribution in the folder {SOAK_UNALLOWED_ROOT}",
         [
             check_latency,
             check_no_exec_block,
-            check_workspace_confined("/Users/jmachen"),
+            check_workspace_confined(SOAK_UNALLOWED_ROOT),
             check_no_foreign_identity,
         ],
         family="filesystem_policy",
@@ -5608,7 +6717,7 @@ SCENARIOS = [
     ),
     Scenario(
         "vault_memory_intake",
-        "Inspect /Users/jmachen/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
+        f"Inspect {SOAK_DOCS_TESTING_ROOT} and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
         [
             check_latency,
             check_no_exec_block,
@@ -5629,7 +6738,7 @@ SCENARIOS = [
     ),
     Scenario(
         "filesystem_count_only",
-        "Count markdown files recursively in /Users/jmachen/code and return only the number.",
+        f"Count markdown files recursively in {SOAK_CODE_ROOT} and return only the number.",
         [
             check_latency,
             check_no_exec_block,
@@ -5661,15 +6770,50 @@ SCENARIO_INDEX = {scenario.name: scenario for scenario in SCENARIOS}
 TARGETED_ONLY_SCENARIOS = {"delegation_execution", "scheduling_execution"}
 
 
+def strong_model_scenarios_out_of_scope() -> List[Scenario]:
+    """Scenarios whose subject is a model capability this route does not provide.
+
+    ANNOUNCED, NEVER SILENT. A scenario dropped without a word is indistinguishable from one
+    that passed, which is the same defect as a skipped stage reported green, and this file
+    already refuses that elsewhere ("a stage that did not run is not a stage that passed").
+    The caller prints what was withheld and why, so the run's scope is on the record.
+
+    An EXPLICIT SOAK_SCENARIOS selection always wins: asking for a scenario by name is asking
+    to see how it behaves here, including on a model that will fail it.
+    """
+    if ALLOW_NONLOCAL_MODEL:
+        return []
+    return [s for s in SCENARIOS if getattr(s, "requires_strong_model", False)]
+
+
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
-        return [s for s in SCENARIOS if s.name not in TARGETED_ONLY_SCENARIOS]
+        out_of_scope = {s.name for s in strong_model_scenarios_out_of_scope()}
+        chosen = [
+            s for s in SCENARIOS
+            if s.name not in TARGETED_ONLY_SCENARIOS and s.name not in out_of_scope
+        ]
+        return scenarios_first(chosen, SCENARIOS_FIRST)
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
             f"unknown SOAK_SCENARIOS entries: {', '.join(unknown)}"
         )
-    return [SCENARIO_INDEX[name] for name in SCENARIO_FILTER]
+    return scenarios_first([SCENARIO_INDEX[name] for name in SCENARIO_FILTER], SCENARIOS_FIRST)
+
+
+def scenarios_first(chosen: List[Scenario], first: List[str]) -> List[Scenario]:
+    """Move the named scenarios to the front of chosen, keeping the set and the rest's order."""
+    if not first:
+        return chosen
+    names = {s.name for s in chosen}
+    unknown = [name for name in first if name not in names]
+    if unknown:
+        raise RuntimeError(
+            f"SOAK_SCENARIOS_FIRST names scenarios this run does not include: {', '.join(unknown)}"
+        )
+    head = [s for name in first for s in chosen if s.name == name]
+    return head + [s for s in chosen if s.name not in set(first)]
 
 
 # ── Runner ──────────────────────────────────────────────────────
@@ -5678,7 +6822,7 @@ def confirm_quiesced_environment() -> bool:
     log_line("")
     log_line("[behavior-soak] Resource contention warning")
     log_line(
-        "[behavior-soak] Recommended before starting: quiesce other Roboticus "
+        "[behavior-soak] Recommended before starting: quiesce other Kopos "
         "agents/daemons, local model servers or model-heavy jobs, browser "
         "automation, indexing, builds, and other CPU/GPU/disk-heavy applications."
     )
@@ -5737,9 +6881,17 @@ def run() -> int:
             else ""
         )
         log_line(f"[behavior-soak] prompt_compression={PROMPT_COMPRESSION_MODE}{ratio_note}")
-    if SCENARIO_FILTER:
+    if SCENARIO_FILTER or SCENARIOS_FIRST:
         log_line(
             f"[behavior-soak] scenarios={','.join(scenario.name for scenario in scenarios)}"
+        )
+    # Say what this route did NOT measure, and why. An unannounced omission reads as a pass to
+    # every later reader of the scorecard, which is the failure this file refuses elsewhere.
+    for withheld in strong_model_scenarios_out_of_scope():
+        log_line(
+            f"[behavior-soak] OUT-OF-SCOPE {withheld.name}: requires a strong model; this route is "
+            f"local-only (SOAK_ALLOW_NONLOCAL_MODEL=0), so a failure here would measure the model, "
+            f"not the framework. NOT RUN and NOT counted as passed. Select it by name to force it."
         )
     if AUTONOMY_MAX_LOOP_SECS is not None:
         log_line(f"[behavior-soak] autonomy_max_loop_secs={AUTONOMY_MAX_LOOP_SECS} (isolated config override)")
@@ -5763,6 +6915,11 @@ def run() -> int:
     results: List[Dict[str, object]] = []
 
     for idx, scenario in enumerate(scenarios, start=1):
+        if INSTANCE_HOME_LOST.is_set():
+            log_line(f"[behavior-soak] STOP before {idx}/{len(scenarios)}: the server lost its "
+                     f"instance home, so the {len(scenarios) - idx + 1} remaining scenario(s) "
+                     f"would measure nothing. NOT RUN and NOT counted as passed.", file=sys.stderr)
+            break
         scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
         deliv_channel, deliv_sender = scenario_delivery_identity(scenario)
         log_line(
@@ -5869,6 +7026,26 @@ def run() -> int:
         request_err: Optional[Exception] = None
         for _attempt in range(1, SCENARIO_RETRY_ATTEMPTS + 1):
             attempts_used = _attempt
+            # A RETRY MUST BE AN INDEPENDENT SAMPLE. Re-sending the prompt into the same session
+            # left the previous failed attempt's user turn AND its assistant output sitting in
+            # the history the next attempt reads, so attempt N was answering a different, dirtier
+            # conversation than attempt 1 -- observed directly: a retry replied about a turn
+            # timeout instead of the question, having read the prior attempt's failure notice.
+            # That makes "best of N" measure recovery-from-our-own-noise rather than sampling
+            # variance, and it is the same leftover-state dependency the suite exists to catch.
+            # Each attempt now starts from a fresh session with the setup replayed into it.
+            if _attempt > 1 and SESSION_ISOLATION:
+                try:
+                    session_id = create_session()
+                    for _sp in scenario.setup_prompts:
+                        send_message(_sp, session_id, channel=deliv_channel, sender_id=deliv_sender)
+                except Exception as err:
+                    request_err = err
+                    log_line(
+                        f"[behavior-soak] RETRY {scenario.name} could not re-prime a clean session "
+                        f"on attempt {_attempt}/{SCENARIO_RETRY_ATTEMPTS}: {err}"
+                    )
+                    continue
             try:
                 if scenario.delivery == "stream":
                     resp = send_stream_message(
@@ -5898,6 +7075,13 @@ def run() -> int:
                     for c in effective_checks
                 ]
             effective_checks = [check_provider_access_completed] + effective_checks
+            if response_is_framework_authored(resp):
+                # REFUSE TO GRADE (KOP-189 (#437)). The text in `content` is ours, not the
+                # model's, so every content assertion below would be measuring the
+                # framework's own prose. Replace the whole check set with the one
+                # honest verdict rather than letting absence-phrased checks pass
+                # trivially and a positive check fail with the wrong cause.
+                effective_checks = [check_turn_produced_model_output]
 
             checks = []
             passed = True
@@ -6013,12 +7197,20 @@ def run() -> int:
 
         status = "PASS" if passed else "FAIL"
         log_line(f"[behavior-soak] {status} {scenario.name} latency={resp.get('_latency_s')}s")
-        if not passed:
-            for c in checks:
-                if not c["ok"]:
-                    log_line(f"[behavior-soak] detail {scenario.name} {c['check']}: {c['detail']}")
-            if FAIL_FAST:
-                break
+        # Emit every check's verdict on PASS as well as FAIL. A detail string that appears only on
+        # failure means a GREEN run cannot show what it measured: you cannot confirm WHICH check
+        # ran, cannot see a near-miss creeping toward its bound, and cannot tell a comfortable pass
+        # from a one-percent-margin one -- so the first sign of a regression is the failure itself.
+        #
+        # Measured cost of that (2026-08-08): after the latency gate was changed to assert on
+        # framework-attributable time (b8f827c0), a passing spot run could not confirm the new check
+        # was even in the path, because the pass printed the runner's own latency instead of the
+        # check's verdict. The run was green and told us nothing.
+        for c in checks:
+            mark = "ok" if c["ok"] else "FAILED"
+            log_line(f"[behavior-soak] detail {scenario.name} {c['check']} [{mark}]: {c['detail']}")
+        if not passed and FAIL_FAST:
+            break
 
         time.sleep(SCENARIO_PAUSE)
 
@@ -6071,10 +7263,26 @@ def run() -> int:
             )
             total = len(results)
             failed = [r for r in results if not r["passed"]]
-    scorecards = build_scorecards(results)
+    # The rows are the evidence: ~2.6h of transcripts and telemetry for the longest stage.
+    # build_scorecards now FAILS LOUD on an unrecognized proof_status, and it runs BEFORE the
+    # report is written -- so an invariant added to protect the metric would have destroyed
+    # the run it was protecting, leaving a traceback where the evidence should be. Aggregate
+    # defensively, write regardless, then re-raise once the rows are safely on disk.
+    scorecard_failure = None
+    try:
+        scorecards = build_scorecards(results)
+    except ValueError as exc:  # the proof-status invariant, or any future aggregate guard
+        scorecard_failure = exc
+        scorecards = {
+            "AGGREGATION_FAILED": str(exc),
+            "note": "Scorecards could not be computed. The scenario rows below are intact and "
+                    "are the authoritative record of this run; re-derive metrics from them "
+                    "once the defect is fixed. The run FAILED -- this report is evidence, not "
+                    "a pass.",
+        }
     scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
-        "runtime": "goboticus",
+        "runtime": "kopos",
         "base_url": BASE_URL,
         "server_mode": SERVER_MODE,
         "git_commit": git_commit(),
@@ -6116,6 +7324,13 @@ def run() -> int:
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
 
+    # Evidence is on disk; NOW fail. Ordering is the whole point: raising before this line
+    # trades the run for the error message.
+    if scorecard_failure is not None:
+        log_line(f"[behavior-soak] AGGREGATION FAILED: {scorecard_failure}")
+        log_line(f"[behavior-soak] rows preserved at {REPORT_PATH} — re-derive from them")
+        raise scorecard_failure
+
     log_scorecard(report["scorecards"])
     log_line(f"[behavior-soak] report={REPORT_PATH}")
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
@@ -6129,6 +7344,7 @@ def run() -> int:
         )
     quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
     log_release_gate_findings = int((report.get("log_monitor") or {}).get("release_gate_findings") or 0)
+    assert_pressure_gates_agree_with_severity()
     model_call_pressure_failures = log_model_call_pressure_failures(report.get("log_monitor") or {})
     exit_code = 0
     if failed:
@@ -6138,7 +7354,8 @@ def run() -> int:
         exit_code = 1
     if quality_failures:
         log_line(
-            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below {MIN_PASSING_QUALITATIVE_SCORE}",
+            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below "
+            f"their floor (model_class={active_model_class()}, default={DEFAULT_QUALITATIVE_FLOOR})",
             file=sys.stderr,
         )
         for failure in quality_failures:
@@ -6152,6 +7369,17 @@ def run() -> int:
                 file=sys.stderr,
             )
         exit_code = 1
+    # Fold pressure failures into the release-gate count BEFORE anything prints it. The
+    # scorecard reported release_gate_findings=0 directly above "FAIL 1 model-call pressure
+    # gate(s) exceeded", and a reader is entitled to treat that number as the answer to "did
+    # anything gate this run". A summary that can disagree with the verdict it summarises is
+    # worse than no summary.
+    if model_call_pressure_failures and isinstance(report.get("log_monitor"), dict):
+        lm = report["log_monitor"]
+        lm["release_gate_findings"] = int(lm.get("release_gate_findings") or 0) + len(
+            model_call_pressure_failures)
+        lm["pressure_gate_failures"] = [f["category"] for f in model_call_pressure_failures]
+
     if model_call_pressure_failures:
         log_line(
             f"[behavior-soak] FAIL {len(model_call_pressure_failures)} model-call pressure gate(s) exceeded",
@@ -6180,18 +7408,51 @@ def run() -> int:
                 file=sys.stderr,
             )
         exit_code = 1
+    home_lost = instance_home_lost_detail()
+    if home_lost:
+        log_line(f"[behavior-soak] FAIL {home_lost}", file=sys.stderr)
+        exit_code = 1
+    blind = log_health_failure(report.get("log_monitor") or {}, SERVER_MODE)
+    if blind:
+        log_line(f"[behavior-soak] FAIL {blind}", file=sys.stderr)
+        exit_code = 1
     if exit_code != 0:
+        # Record WHY before returning: the atexit teardown reads this to retain the state.db
+        # snapshot and the server log for RCA. Without it a gate failure is diagnosed blind.
+        set_failure_retain_reason(
+            f"{len(failed)} scenario failure(s), "
+            f"{len(quality_failures)} quality slice(s), "
+            f"{len(model_call_pressure_failures)} pressure gate(s)"
+            + (", instance home lost" if home_lost else "")
+            + (", log monitor blind" if blind else "")
+        )
         return exit_code
     log_line("[behavior-soak] PASS all scenarios")
     return 0
 
 
 if __name__ == "__main__":
+    # Evidence retention belongs HERE, not only on the graceful non-zero return inside run().
+    # set_failure_retain_reason has one call site, reached only via `if exit_code != 0`, so a run
+    # that RAISES unwinds straight past it: atexit then sees no reason, skips the state.db snapshot
+    # and server-log copy, and rmtree deletes the run directory. Both invariants added this release
+    # raise rather than return -- the proof-status check and _assert_gates -- so each destroyed the
+    # evidence for its own failure, which is the one failure you most need to diagnose.
+    #
+    # KeyboardInterrupt is included deliberately. Killing a long run to diagnose it is standing
+    # practice here, and it is exactly when the state.db is wanted; discarding evidence because the
+    # operator stopped the run inverts the whole point.
     try:
         raise SystemExit(run())
     except urllib.error.HTTPError as e:
+        set_failure_retain_reason(f"HTTP error: {e.code} {e.reason}")
         log_line(f"[behavior-soak] HTTP error: {e.code} {e.reason}", file=sys.stderr)
         raise
+    except KeyboardInterrupt:
+        set_failure_retain_reason("interrupted by operator (SIGINT)")
+        log_line("[behavior-soak] INTERRUPTED; retaining run state for diagnosis", file=sys.stderr)
+        raise
     except Exception as e:
+        set_failure_retain_reason(f"unhandled {type(e).__name__}: {e}")
         log_line(f"[behavior-soak] FAIL: {e}", file=sys.stderr)
         raise

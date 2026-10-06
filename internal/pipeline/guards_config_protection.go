@@ -3,7 +3,7 @@ package pipeline
 import (
 	"strings"
 
-	"roboticus/internal/security"
+	"kopos/internal/security"
 )
 
 // ConfigProtectionGuard blocks tool calls that attempt to mutate

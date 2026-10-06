@@ -12,11 +12,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
-// warnIfDaemonRunningOnInstance warns (does not block) when a roboticus daemon is live
+// warnIfDaemonRunningOnInstance warns (does not block) when a kopos daemon is live
 // on the SAME instance. Batched exercise writes (db.InsertExerciseResults) free the
 // SQLite writer lock between chunks, so a concurrent daemon + exercise no longer wedges
 // the daemon -- concurrency is safe, not forbidden. But a live daemon still adds host +
@@ -30,7 +30,7 @@ func warnIfDaemonRunningOnInstance(cmd *cobra.Command, cfg *core.Config) {
 	if err != nil || !found || pid <= 0 || !daemon.ProcessIsAlive(pid) {
 		return // no live daemon on this instance
 	}
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  NOTE: a roboticus daemon (PID %d) is running on this instance. Batched benchmark writes keep this from wedging the daemon, but host + writer contention can still skew the measurement; stop the daemon (`roboticus daemon stop`) for the cleanest baseline.\n", pid)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  NOTE: a kopos daemon (PID %d) is running on this instance. Batched benchmark writes keep this from wedging the daemon, but host + writer contention can still skew the measurement; stop the daemon (`kopos daemon stop`) for the cleanest baseline.\n", pid)
 }
 
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
@@ -38,14 +38,14 @@ func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool
 	if err := printBenchmarkPreflight(out); err != nil {
 		return fmt.Errorf("write benchmark quiescence warning: %w", err)
 	}
-	if assumeQuiesced || truthyEnv("ROBOTICUS_ASSUME_QUIESCED") {
-		if err := printBenchmarkField(out, "Confirmation", "ROBOTICUS_ASSUME_QUIESCED/--assume-quiesced set; continuing without interactive confirmation."); err != nil {
+	if assumeQuiesced || truthyEnv("KOPOS_ASSUME_QUIESCED") {
+		if err := printBenchmarkField(out, "Confirmation", "KOPOS_ASSUME_QUIESCED/--assume-quiesced set; continuing without interactive confirmation."); err != nil {
 			return fmt.Errorf("write benchmark quiescence warning: %w", err)
 		}
 		return nil
 	}
 	if !stdinIsTerminal() {
-		return fmt.Errorf("interactive confirmation required before benchmarking; re-run from a terminal and answer yes, or pass --assume-quiesced / set ROBOTICUS_ASSUME_QUIESCED=1 only after intentionally quiescing the host")
+		return fmt.Errorf("interactive confirmation required before benchmarking; re-run from a terminal and answer yes, or pass --assume-quiesced / set KOPOS_ASSUME_QUIESCED=1 only after intentionally quiescing the host")
 	}
 	if _, err := fmt.Fprint(out, "\n  Proceed with host quiesced? [y/N] "); err != nil {
 		return fmt.Errorf("write benchmark quiescence prompt: %w", err)
@@ -107,4 +107,27 @@ func stdinIsTerminal() bool {
 		return false
 	}
 	return info.Mode()&os.ModeCharDevice != 0
+}
+
+// printBenchmarkStartingLocalHost announces the local chat host start.
+//
+// The wait is real work, not slack: a cold start provisions the GGUF and loads several gigabytes
+// of weights, which is minutes during which nothing else prints. Announcing it is the difference
+// between a run that looks wedged and one that is doing what it said.
+func printBenchmarkStartingLocalHost(out io.Writer) {
+	_, _ = fmt.Fprintf(out, "\n  Local chat host: starting (a cold start provisions the model and loads weights; this can take several minutes).\n")
+}
+
+// noteDivertedErrors reports, once and after the table, that log lines were captured during the
+// run and where they went.
+//
+// The alternative is what used to happen: each line printed itself into the middle of the
+// scorecard. One pointer at the end tells the operator the same thing without making a bounded
+// warning look like a collapsing application, and without destroying the detail the way
+// suppressing the logger would.
+func noteDivertedErrors(out io.Writer, count int, logPath string) {
+	if count <= 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\n  %d error(s) were logged during this run; the detail is in %s\n", count, logPath)
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
 )
 
 // payloadGeneratesOutput reports whether a cron payload instructs the agent to
@@ -114,16 +116,26 @@ func (r *CronRepository) FindEquivalentJob(ctx context.Context, name, kind, expr
 	return id, true, nil
 }
 
-// CreateJob inserts a new cron job.
-func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string) error {
+// CreateJob inserts a new cron job. creatorAuthority is the authority of whoever is creating it;
+// every run of the job is capped at that level (see CronCreatorAuthorityFromColumn).
+func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string, creatorAuthority core.AuthorityLevel) error {
 	if err := validateCronJobWriteInput(payloadJSON); err != nil {
 		return err
 	}
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient)
+		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient, creator_authority)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, cronAuthorityColumnValue(creatorAuthority))
 	return err
+}
+
+// CreatorAuthority reads a job's stored creator authority, decoded as a run would decode it.
+func (r *CronRepository) CreatorAuthority(ctx context.Context, id string) (core.AuthorityLevel, error) {
+	var stored *string
+	if err := r.q.QueryRowContext(ctx, `SELECT creator_authority FROM cron_jobs WHERE id = ?`, id).Scan(&stored); err != nil {
+		return core.AuthorityExternal, err
+	}
+	return CronCreatorAuthorityFromColumn(stored), nil
 }
 
 // UpdateJob updates cron job fields dynamically.

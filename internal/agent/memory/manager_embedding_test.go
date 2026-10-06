@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // ngramEmbedClient returns an embedding client using the local n-gram fallback

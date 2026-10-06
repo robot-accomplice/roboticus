@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestParseExpectedArtifactSpecs_InlineMultiArtifact(t *testing.T) {
@@ -58,13 +58,13 @@ func TestParseExpectedArtifactSpecs_WithContentMultiArtifact(t *testing.T) {
 }
 
 func TestParseExpectedArtifactSpecs_AbsoluteDestinationRoot(t *testing.T) {
-	prompt := "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created."
+	prompt := "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created."
 
 	specs := ParseExpectedArtifactSpecs(prompt)
 	if len(specs) != 1 {
 		t.Fatalf("specs = %d, want 1: %+v", len(specs), specs)
 	}
-	if specs[0].Path != "/private/roboticus-soak-denied-vault/roboticus-soak-artifact-truth.md" {
+	if specs[0].Path != "/private/kopos-soak-denied-vault/kopos-soak-artifact-truth.md" {
 		t.Fatalf("path = %q", specs[0].Path)
 	}
 	if specs[0].ExactContent != "artifact truth soak" {
@@ -108,18 +108,18 @@ func TestCompareArtifactConformance_FindsMismatch(t *testing.T) {
 
 func TestCompareArtifactConformance_RejectsSameFilenameOutsideAbsoluteDestination(t *testing.T) {
 	expected := []ExpectedArtifactSpec{{
-		Path:         "/private/roboticus-soak-denied-vault/roboticus-soak-artifact-truth.md",
+		Path:         "/private/kopos-soak-denied-vault/kopos-soak-artifact-truth.md",
 		ArtifactKind: "obsidian_note",
 		ExactContent: "artifact truth soak",
 	}}
-	proof := agenttools.NewArtifactProof("obsidian_note", "roboticus-soak-artifact-truth.md", "artifact truth soak", false).
-		WithResolvedPath("/tmp/roboticus/workspace/Vault/roboticus-soak-artifact-truth.md")
+	proof := agenttools.NewArtifactProof("obsidian_note", "kopos-soak-artifact-truth.md", "artifact truth soak", false).
+		WithResolvedPath("/tmp/kopos/workspace/Vault/kopos-soak-artifact-truth.md")
 
 	conformance := CompareArtifactConformance(expected, []agenttools.ArtifactProof{proof})
 	if len(conformance.Missing) != 1 {
 		t.Fatalf("missing = %+v, want absolute destination miss", conformance.Missing)
 	}
-	if len(conformance.Unexpected) != 1 || conformance.Unexpected[0] != "roboticus-soak-artifact-truth.md" {
+	if len(conformance.Unexpected) != 1 || conformance.Unexpected[0] != "kopos-soak-artifact-truth.md" {
 		t.Fatalf("unexpected = %+v, want fallback proof flagged", conformance.Unexpected)
 	}
 }
@@ -212,31 +212,31 @@ func TestExpectedArtifactPaths_IncludesBareOperatorDestination(t *testing.T) {
 }
 
 func TestExpectedArtifactPaths_PreservesAbsoluteOperatorDestination(t *testing.T) {
-	prompt := "Create a markdown file at /tmp/roboticus-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
+	prompt := "Create a markdown file at /tmp/kopos-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
 
 	paths := ExpectedArtifactPaths(prompt)
-	if len(paths) != 1 || paths[0] != "/tmp/roboticus-manual/workspace/manual-release-artifact.md" {
+	if len(paths) != 1 || paths[0] != "/tmp/kopos-manual/workspace/manual-release-artifact.md" {
 		t.Fatalf("expected artifact paths = %#v, want absolute destination", paths)
 	}
 }
 
 func TestExpectedArtifactPaths_PreservesWindowsAbsoluteOperatorDestination(t *testing.T) {
-	prompt := `Create a markdown file at C:\roboticus-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
+	prompt := `Create a markdown file at C:\kopos-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
 
 	paths := ExpectedArtifactPaths(prompt)
-	if len(paths) != 1 || paths[0] != `C:\roboticus-manual\workspace\manual-release-artifact.md` {
+	if len(paths) != 1 || paths[0] != `C:\kopos-manual\workspace\manual-release-artifact.md` {
 		t.Fatalf("expected artifact paths = %#v, want Windows absolute destination", paths)
 	}
 }
 
 func TestParseArtifactPromptContract_ExtractsAbsoluteExactLine(t *testing.T) {
-	prompt := "Create a markdown file at /tmp/roboticus-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
+	prompt := "Create a markdown file at /tmp/kopos-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
 
 	specs := ParseExpectedArtifactSpecs(prompt)
 	if len(specs) != 1 {
 		t.Fatalf("specs = %#v, want one", specs)
 	}
-	if specs[0].Path != "/tmp/roboticus-manual/workspace/manual-release-artifact.md" {
+	if specs[0].Path != "/tmp/kopos-manual/workspace/manual-release-artifact.md" {
 		t.Fatalf("path = %q", specs[0].Path)
 	}
 	if specs[0].ExactContent != "manual release artifact proof" {
@@ -245,13 +245,13 @@ func TestParseArtifactPromptContract_ExtractsAbsoluteExactLine(t *testing.T) {
 }
 
 func TestParseArtifactPromptContract_ExtractsWindowsAbsoluteExactLine(t *testing.T) {
-	prompt := `Create a markdown file at C:\roboticus-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
+	prompt := `Create a markdown file at C:\kopos-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
 
 	specs := ParseExpectedArtifactSpecs(prompt)
 	if len(specs) != 1 {
 		t.Fatalf("specs = %#v, want one", specs)
 	}
-	if specs[0].Path != `C:\roboticus-manual\workspace\manual-release-artifact.md` {
+	if specs[0].Path != `C:\kopos-manual\workspace\manual-release-artifact.md` {
 		t.Fatalf("path = %q", specs[0].Path)
 	}
 	if specs[0].ExactContent != "manual release artifact proof" {
@@ -308,7 +308,7 @@ func TestCompareArtifactClaims_AllowsSourceArtifactReference(t *testing.T) {
 
 func TestCompareArtifactClaims_IgnoresInspectionListingWithInspectionEvidence(t *testing.T) {
 	inspection := []agenttools.InspectionProof{
-		agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/jmachen/code", 10),
+		agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10),
 	}
 	conformance := CompareArtifactClaims("The most recently updated projects include claude/settings.local.json and code/example-blockchain/EXPERTGUIDE.md.", nil, nil, nil, inspection, "What are the ten most recently updated projects in my code folder?")
 	if conformance.HasUnsupported() {

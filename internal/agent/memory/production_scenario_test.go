@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // TestProductionScenario_ExistingDataBackfill simulates what happens when
@@ -122,10 +122,16 @@ func TestProductionScenario_HighVolumeDedup(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
-	// Seed 500 episodic entries with some duplicates (~10% duplication rate).
-	for i := 0; i < 500; i++ {
+	// i%50 and i%7 cycle with period lcm(50,7)=350, so rows 350..499 repeat rows 0..149 BYTE FOR
+	// BYTE. That is the floor the assertions below rest on: exactly 150 exact duplicates, whatever
+	// the near-duplicate matching does on top.
+	const (
+		seeded          = 500
+		exactDuplicates = 150
+	)
+	for i := 0; i < seeded; i++ {
 		content := fmt.Sprintf("bash: executed command variant %d with output containing status code %d",
-			i%50, i%7) // Only 50 unique patterns × 7 status codes = ~350 unique
+			i%50, i%7)
 		_, _ = store.ExecContext(ctx,
 			`INSERT INTO episodic_memory (id, classification, content, importance)
 			 VALUES (?, 'tool_use', ?, 5)`,
@@ -136,17 +142,48 @@ func TestProductionScenario_HighVolumeDedup(t *testing.T) {
 	pipe.MinInterval = 0
 
 	r := pipe.Run(ctx, store)
-	t.Logf("High-volume dedup: processed 500 entries, deduped=%d", r.Deduped)
 
-	// With MinHash/LSH, this should complete quickly (not O(n²)).
-	// The batch cap of 500 means all entries are processed.
-	var remaining int
-	_ = store.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'active'`).Scan(&remaining)
-	t.Logf("After dedup: %d active entries remain (from 500)", remaining)
+	// WHAT THIS TEST USED TO DO, because the replacement only makes sense against it: it queried
+	// `memory_state = 'active'` and logged the count, then logged again if it was >= 500. The
+	// pipeline leaves NO entry active -- every row ends up deduped or promoted -- so that count was
+	// always 0, the branch could never be taken, and the body contained no assertion at all. It was
+	// a green light with nothing behind it, and it survived the inert-test sweep because the
+	// detector accepted `pipe.Run` as if it were `t.Run`.
 
-	if remaining >= 500 {
-		t.Log("No duplicates found — test patterns may not exceed Jaccard threshold 0.85")
+	// A BOUND, not an exact count: near-duplicates above the Jaccard threshold push the number
+	// higher and it is not stable run to run (152 and 159 both observed). It can never legitimately
+	// fall below the exact-duplicate floor, so this is the assertion that goes red if MinHash/LSH
+	// stops collapsing identical content -- the regression the test exists to catch.
+	if r.Deduped < exactDuplicates {
+		t.Errorf("dedup collapsed %d entries in a corpus built with %d EXACT duplicates; identical "+
+			"content must always match, whatever the near-duplicate threshold does",
+			r.Deduped, exactDuplicates)
+	}
+	if r.Deduped >= seeded {
+		t.Errorf("dedup collapsed %d of %d entries: over-matching destroys distinct memories, which "+
+			"is worse than not deduplicating at all", r.Deduped, seeded)
+	}
+
+	// Consolidation MARKS state; it must never delete. Row loss here is silent data loss.
+	var total int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM episodic_memory`).Scan(&total); err != nil {
+		t.Fatalf("count episodic rows: %v", err)
+	}
+	if total != seeded {
+		t.Errorf("episodic rows = %d, want %d: consolidation marks memory_state and must never "+
+			"remove rows", total, seeded)
+	}
+
+	// The REPORTED count must match what actually landed. A pipeline that reports work it did not
+	// do is precisely the class this file is named for, and nothing else here would catch it.
+	var marked int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'deduped'`).Scan(&marked); err != nil {
+		t.Fatalf("count deduped rows: %v", err)
+	}
+	if marked != r.Deduped {
+		t.Errorf("pipeline reported %d deduplicated but %d rows carry memory_state='deduped': the "+
+			"report and the table must agree", r.Deduped, marked)
 	}
 }
 

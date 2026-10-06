@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // ComposeSkillTool creates or updates a runtime skill through the authoritative

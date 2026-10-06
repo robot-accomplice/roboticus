@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestContextBuilder_Compact(t *testing.T) {

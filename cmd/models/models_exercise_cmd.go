@@ -10,13 +10,16 @@ import (
 	"os/signal"
 	"syscall"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/daemon"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"roboticus/internal/modelsampler"
-	"roboticus/internal/modelstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
+	"kopos/internal/modelsampler"
+	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +32,26 @@ import (
 // held briefly and INFREQUENTLY so a concurrent daemon's API handlers are not starved
 // (the observed wedge). Small enough that a crash loses few (re-runnable) rows.
 const exerciseResultBatchSize = 16
+
+// exerciseResultFlushInterval bounds how long a scored row sits unflushed. A local
+// exercise scores rows tens of seconds apart, so the count trigger alone leaves a
+// full batch (up to 15 rows) at risk for minutes — a 2026-07-17 kernel panic
+// vaporized 4 scored rows this way. The time trigger flushes a partial batch that
+// has waited this long, so a crash on a slow run costs ~one row; a fast cloud burst
+// still hits the count trigger first, preserving the batched-writer-lock contention
+// fix (2efae7cf).
+const exerciseResultFlushInterval = 10 * time.Second
+
+// shouldFlushExerciseBuf decides whether the buffered scored rows should be
+// persisted now: when the batch is full (count trigger, contention-bounded) OR a
+// non-empty partial batch has waited past the flush interval (time trigger,
+// crash-loss-bounded). An empty buffer never flushes.
+func shouldFlushExerciseBuf(bufLen int, sinceLastFlush time.Duration) bool {
+	if bufLen <= 0 {
+		return false
+	}
+	return bufLen >= exerciseResultBatchSize || sinceLastFlush >= exerciseResultFlushInterval
+}
 
 // modelsExerciseCmd is the single consolidated exercise command,
 // replacing the formerly separate `exercise` (single-model) and
@@ -209,6 +232,22 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		runStatus := "completed"
 		runNotes := ""
+		// From here to the end of the scorecard, this command OWNS the terminal: every line is
+		// part of a structured table. Log output is diverted to the instance log file for the
+		// duration, because stdout and stderr interleave and an ERR line landing inside the
+		// results reads as the application failing rather than as a warning that occurred. It is
+		// diverted rather than SUPPRESSED so nothing is destroyed: the count is reported once,
+		// below the table, pointing at the file.
+		restoreLogging, loggedErrors := core.DivertLoggingToFile(
+			core.ResolveDaemonLogFilePath(cfg.Server.LogDir))
+		defer restoreLogging()
+
+		// Say so before the wait. Building the runtime starts the bundled chat host when
+		// nothing is serving, and a cold start provisions a GGUF and loads several gigabytes
+		// of weights: minutes of silence that reads as a hang.
+		if _, enabled := llm.EffectiveChatHost(&cfg); enabled {
+			printBenchmarkStartingLocalHost(cmd.OutOrStdout())
+		}
 		runtime, err := daemon.NewBenchmarkRuntime(cmd.Context(), &cfg, store)
 		if err != nil {
 			runStatus = "failed"
@@ -228,10 +267,15 @@ scored latency averages. Cloud models skip warm-up.`,
 		// for the same GPU/CPU; a local model MAY overlap with cloud models. So a
 		// slow local leg runs alongside the cloud leg instead of blocking it.
 		var (
-			mu         sync.Mutex // guards persistErr, report.Models, resultBuf, and the progress/scorecard writer
+			mu         sync.Mutex // guards persistErr, report.Models, resultBuf, lastFlush, and the progress/scorecard writer
 			persistErr error
 			report     = llm.ExerciseReport{}
 			resultBuf  []db.ExerciseResultRow // scored rows buffered for batched persistence (flushed under mu)
+			// resourceSnaps keeps every host sample the run was measured under, so the
+			// summary can say whether the host was fit to measure on.
+			resourceSnaps []hostresources.Snapshot
+			ledgerFaults  []string
+			lastFlush     = time.Now() // for the #9 time-based flush trigger
 		)
 		// flushResultBuf persists the buffered rows in ONE transaction. Caller MUST hold mu.
 		// Uses cmd.Context() (not runCtx) so a cancellation still flushes already-scored rows.
@@ -244,6 +288,7 @@ scored latency averages. Cloud models skip warm-up.`,
 				return
 			}
 			resultBuf = resultBuf[:0]
+			lastFlush = time.Now()
 		}
 		// unreachableLocalProviders is touched only by the serialized local lane
 		// (cloud models skip the IsLocal-gated unreachable path), so it needs no lock.
@@ -258,6 +303,14 @@ scored latency averages. Cloud models skip warm-up.`,
 		defer stopSignals()
 		runCtx, cancelRun := context.WithCancel(sigCtx)
 		defer cancelRun()
+		// Install the framework-fault decision channel only when there is someone to ask. A
+		// scripted or cron invocation has no operator, so it keeps today's behaviour: the run
+		// continues and every faulted row still carries its FrameworkFault. Blocking an
+		// unattended sweep forever on an unanswerable prompt would be a worse failure than the
+		// one being reported.
+		if stdinIsTerminal() {
+			runCtx = llm.WithBenchmarkFaultAuthorizer(runCtx, newBenchmarkFaultPrompt(os.Stdin, os.Stdout))
+		}
 		var (
 			errOnce  sync.Once
 			firstErr error
@@ -274,12 +327,15 @@ scored latency averages. Cloud models skip warm-up.`,
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
-				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name),
-				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name),
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
 				OnPromptHeader: func(totalPrompts int) {
 					mu.Lock()
 					defer mu.Unlock()
 					renderPromptProgressHeader(totalPrompts)
+					// Start the waiting line only here, after warm-up has printed its
+					// own lines: a redraw racing those would fight for the same row.
+					startExerciseActivityOnce(totalPrompts)
 				},
 				OnPrompt: func(o llm.PromptOutcome) {
 					mu.Lock()
@@ -293,7 +349,21 @@ scored latency averages. Cloud models skip warm-up.`,
 					// concurrent daemon on the shared state.db). The final flush after
 					// wg.Wait() persists the tail, including on cancellation.
 					resultBuf = append(resultBuf, buildExerciseResultRow(runID, o))
-					if len(resultBuf) >= exerciseResultBatchSize {
+					// Keep the host samples this row was measured under, so the run can be
+					// judged on the conditions it actually ran in rather than assumed quiet.
+					// A row the grader could not read the ledger for is scored on less
+					// evidence than it should be. Kept so the run can say so once at the
+					// end, rather than the row's own note being the only trace.
+					if o.LedgerFault != "" {
+						ledgerFaults = append(ledgerFaults, o.LedgerFault)
+					}
+					if o.ResourceStart != nil {
+						resourceSnaps = append(resourceSnaps, *o.ResourceStart)
+					}
+					if o.ResourceEnd != nil {
+						resourceSnaps = append(resourceSnaps, *o.ResourceEnd)
+					}
+					if shouldFlushExerciseBuf(len(resultBuf), time.Since(lastFlush)) {
 						flushResultBuf()
 					}
 				},
@@ -367,15 +437,36 @@ scored latency averages. Cloud models skip warm-up.`,
 			}(plan)
 		}
 		wg.Wait()
+		// Erase the waiting line before anything else prints, so the scorecard below
+		// starts on a clean row.
+		activeExerciseActivity.Stop()
 
 		// Flush any rows still buffered (covers both normal completion and a
 		// cancellation -- the scored tail must not be dropped).
 		mu.Lock()
 		flushResultBuf()
+		snapshots := append([]hostresources.Snapshot(nil), resourceSnaps...)
+		faults := append([]string(nil), ledgerFaults...)
 		mu.Unlock()
 
+		// Say so when the host was too busy for the numbers to mean anything. The
+		// evidence was always collected per row; nothing read it, so a run taken at
+		// 97% swap and load 43 reported an ordinary average and was compared against
+		// quiet-host baselines afterwards.
+		warnIfHostWasContended(snapshots)
+		warnIfLedgerWasUnreadable(faults)
+		// Once, after the table, naming where the detail went. Silent when nothing was logged.
+		noteDivertedErrors(cmd.OutOrStdout(), loggedErrors(), core.ResolveDaemonLogFilePath(cfg.Server.LogDir))
+
 		if firstErr != nil {
-			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {
+			// An abandoned run is CANCELED, never completed. That is the whole safety property:
+			// only a completed run replaces the stored baseline, so an operator who stopped a
+			// run on a framework fault must find the previous figures still standing. Sharing the
+			// canceled branch is deliberate rather than lazy -- baseline_runs.status is
+			// CHECK-constrained to running/completed/failed/canceled, and of those, canceled is
+			// what actually happened: the operator chose to stop.
+			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) ||
+				errors.Is(firstErr, llm.ErrBenchmarkAbandoned) {
 				runStatus = "canceled"
 			} else {
 				runStatus = "failed"

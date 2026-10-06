@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // The memory.clusters.list control returns the persisted clusters (largest first) for the

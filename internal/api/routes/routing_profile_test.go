@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestGetRoutingProfile_Defaults(t *testing.T) {

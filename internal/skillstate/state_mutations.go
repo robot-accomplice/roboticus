@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func InstallFromCatalog(ctx context.Context, store *db.Store, cfg *core.Config, req InstallRequest) (InstallResult, error) {

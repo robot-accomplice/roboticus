@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestStoreTurnDiagnostics_PersistsRecorderOnce(t *testing.T) {

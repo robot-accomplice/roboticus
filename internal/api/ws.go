@@ -13,15 +13,15 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/mcp"
-	"roboticus/internal/mcpstate"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/plugin"
-	"roboticus/internal/workspacestate"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/mcp"
+	"kopos/internal/mcpstate"
+	"kopos/internal/pipeline"
+	"kopos/internal/plugin"
+	"kopos/internal/workspacestate"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.

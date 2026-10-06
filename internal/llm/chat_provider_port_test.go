@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestProvidersFromConfig_ChatProviderHonorsEnvPort pins the fix for the chat-sidecar port
-// divergence: the bundled-chat PROVIDER (what inference dials) must use the SAME env-resolved
-// port the sidecar is spawned/validated on (ROBOTICUS_CHAT_SIDECAR_PORT). Before the fix it
+// divergence: the bundled-llama.cpp PROVIDER (what inference dials) must use the SAME env-resolved
+// port the sidecar is spawned/validated on (KOPOS_CHAT_SIDECAR_PORT). Before the fix it
 // hardcoded 11436, so a co-located instance with a custom port routed inference to the wrong
 // port -> connection refused (masked only when prod's default-port host happened to answer).
 func TestProvidersFromConfig_ChatProviderHonorsEnvPort(t *testing.T) {
@@ -25,7 +25,7 @@ func TestProvidersFromConfig_ChatProviderHonorsEnvPort(t *testing.T) {
 		}
 	}
 	if chat == nil {
-		t.Fatal("bundled-chat provider not built (LocalChatHost.Enable=true should enable it)")
+		t.Fatal("bundled-llama.cpp provider not built (LocalChatHost.Enable=true should enable it)")
 	}
 	if !strings.Contains(chat.URL, "19797") {
 		t.Errorf("chat provider must dial the env-configured port 19797 (matching the sidecar), got %q", chat.URL)

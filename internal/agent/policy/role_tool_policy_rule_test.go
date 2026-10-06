@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func withRole(role string) *core.SecurityClaim {

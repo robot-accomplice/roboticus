@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 type drillProvider struct{ candidate agency.CandidateAction }

@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
 )
 
 // RunCronJobNow triggers immediate execution of a cron job through the same
@@ -20,7 +21,7 @@ import (
 func RunCronJobNow(p pipeline.Runner, store *db.Store, agentName ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		cronAgentName := "Roboticus"
+		cronAgentName := "Kopos"
 		if len(agentName) > 0 && agentName[0] != "" {
 			cronAgentName = agentName[0]
 		}
@@ -60,7 +61,7 @@ func ExecuteCronJobNow(
 		ctx = context.Background()
 	}
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	if instanceID == "" {
 		instanceID = "manual-route"
@@ -71,12 +72,18 @@ func ExecuteCronJobNow(
 	var outcome *pipeline.Outcome
 	worker := schedule.NewCronWorker(store, instanceID, 0,
 		schedule.CronExecutorFunc(func(ctx context.Context, job *schedule.CronJob) error {
+			creator := job.CreatorAuthority
 			input := pipeline.Input{
 				Content:   job.PayloadJSON,
 				AgentID:   job.AgentID,
 				AgentName: agentName,
 				Platform:  "cron",
+				// Cap the run at the authority of whoever created or last changed the job.
+				CronCreatorAuthority: &creator,
 			}
+			log.Info().Str("job", job.Name).Str("job_id", job.ID).
+				Str("creator_authority", core.AuthorityName(creator)).Str("instance", instanceID).
+				Msg("cron job executing on demand")
 			if input.AgentID == "" {
 				input.AgentID = "default"
 			}

@@ -13,18 +13,20 @@ func TestRepairAgedStaleMemory(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	old := now.AddDate(0, 0, -60).Format("2006-01-02 15:04:05")   // past the 45d cutoff
-	recent := now.AddDate(0, 0, -5).Format("2006-01-02 15:04:05") // within it
+	// The cutoff is measured from DEMOTION (demoted_at), not creation: the window is a reversal
+	// window for a demotion, so a row demoted today is retained even if it was created long ago.
+	old := now.AddDate(0, 0, -60).Format("2006-01-02 15:04:05")   // demoted past the 45d cutoff
+	recent := now.AddDate(0, 0, -5).Format("2006-01-02 15:04:05") // demoted within it
 
 	exec := func(q string, args ...any) {
 		if _, err := store.ExecContext(ctx, q, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-old-stale", "x", "c", "stale", old)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-recent-stale", "x", "c", "stale", recent)
-	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at) VALUES (?,?,?,?,?)`, "ep-old-active", "x", "c", "active", old)
-	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at) VALUES (?,?,?,?,?,?)`, "sm-old-stale", "c", "k", "v", "stale", old)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-old-stale", "x", "c", "stale", old, old)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-recent-stale", "x", "c", "stale", recent, recent)
+	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-old-active", "x", "c", "active", old, nil)
+	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?,?)`, "sm-old-stale", "c", "k", "v", "stale", old, old)
 
 	removed, err := store.repairAgedStaleMemory(ctx, now)
 	if err != nil {

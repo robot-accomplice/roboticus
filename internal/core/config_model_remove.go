@@ -30,7 +30,7 @@ func RemoveModelFromRouting(ctx context.Context, store DBExecer, model string) (
 
 	var outPath string
 	werr := RunSerializedConfigWrite(ctx, func() error {
-		cfg, err := LoadConfigFromFile(ConfigFilePath())
+		cfg, err := LoadConfigOrSeed(ConfigFilePath())
 		if err != nil {
 			return fmt.Errorf("load config: %w", err)
 		}

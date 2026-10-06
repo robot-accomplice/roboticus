@@ -66,7 +66,7 @@ func TestSecp256k1_AddCommutativity(t *testing.T) {
 func TestPubKeyToAddress_Length(t *testing.T) {
 	curve := secp256k1Curve()
 	x, y := curve.ScalarBaseMult(big.NewInt(42).Bytes()) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
-	pub := &ecdsa.PublicKey{Curve: curve, X: x, Y: y}
+	pub := &ecdsa.PublicKey{Curve: curve, X: x, Y: y}    //nolint:staticcheck // deprecated raw-coordinate construction, and the only one available: ParseUncompressedPublicKey accepts P224/P256/P384/P521 only (crypto/ecdsa/ecdsa.go:120) and secp256k1 is not one of them
 	addr := pubKeyToAddress(pub)
 	if len(addr) != 42 {
 		t.Errorf("address length = %d, want 42", len(addr))
@@ -79,7 +79,7 @@ func TestPubKeyToAddress_Length(t *testing.T) {
 func TestPubKeyToAddress_Deterministic(t *testing.T) {
 	curve := secp256k1Curve()
 	x, y := curve.ScalarBaseMult(big.NewInt(99).Bytes()) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
-	pub := &ecdsa.PublicKey{Curve: curve, X: x, Y: y}
+	pub := &ecdsa.PublicKey{Curve: curve, X: x, Y: y}    //nolint:staticcheck // deprecated raw-coordinate construction, and the only one available: ParseUncompressedPublicKey accepts P224/P256/P384/P521 only (crypto/ecdsa/ecdsa.go:120) and secp256k1 is not one of them
 	addr1 := pubKeyToAddress(pub)
 	addr2 := pubKeyToAddress(pub)
 	if addr1 != addr2 {

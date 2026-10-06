@@ -9,7 +9,7 @@ import "testing"
 func TestSuggestLess_LocalFirstOverCloudPrior(t *testing.T) {
 	// THE BUG FIX: a local model with a LOWER prior must still rank ahead of a cloud
 	// model with a HIGHER prior — locality is a tier, not a tie-breaker.
-	if !suggestLess(true, false, 0.45, 0.90, "bundled-chat/bundled-local", "openrouter/deepseek") {
+	if !suggestLess(true, false, 0.45, 0.90, "bundled-llama.cpp/bundled-local", "openrouter/deepseek") {
 		t.Fatal("local must rank before cloud even with a lower prior score")
 	}
 	// Cloud must never rank before local.

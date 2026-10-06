@@ -11,8 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestGetRoutingDataset(t *testing.T) {
@@ -131,7 +131,7 @@ func TestGetMCPServerAndTestEndpoint(t *testing.T) {
 }
 
 func TestValidateSSEMCPServer(t *testing.T) {
-	const tokenEnv = "ROBOTICUS_TEST_ROUTE_SSE_TOKEN"
+	const tokenEnv = "KOPOS_TEST_ROUTE_SSE_TOKEN"
 	t.Setenv(tokenEnv, "route-token")
 
 	var responseCh = make(chan json.RawMessage, 8)

@@ -9,13 +9,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // parityExecutor returns canned content for parity tests.
@@ -80,7 +80,7 @@ func parityServer(t *testing.T) (*httptest.Server, *db.Store) {
 	return ts, store
 }
 
-// --- Parity Tests (matching Rust crates/roboticus-tests/src/parity.rs) ---
+// --- Parity Tests (matching the Rust implementation) ---
 
 // TestParity_SessionListDBvsAPI writes sessions via DB, reads via API.
 func TestParity_SessionListDBvsAPI(t *testing.T) {

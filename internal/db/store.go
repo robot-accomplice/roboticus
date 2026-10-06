@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 
 	_ "modernc.org/sqlite"
 )
@@ -64,7 +65,7 @@ func (s *Store) OnSessionArchived(fn func(ctx context.Context, sessionID string)
 // leave a freshly-created SQLite file at 0644 — world-readable by any
 // other user account or process on the host. Open() explicitly tightens
 // the file mode to 0600 (and the parent directory to 0700 if it sits
-// inside a roboticus-owned tree) on every call. The chmod is best-effort:
+// inside a kopos-owned tree) on every call. The chmod is best-effort:
 // if the file is owned by another user (e.g., it was created under sudo
 // in a previous session) the chmod will fail with EPERM. We log a
 // warning rather than failing the open so the daemon can boot and the
@@ -163,9 +164,9 @@ func Open(dbPath string) (*Store, error) {
 
 	// Audit trail: distinguish "opened existing DB" from "created new
 	// DB on disk." The latter is the silent-default-creation pattern
-	// that produced the v1.0.5 rogue-roboticus.db report — when an
+	// that produced the v1.0.5 rogue-kopos.db report — when an
 	// invocation fell through to defaults and materialized a fresh
-	// SQLite file at ~/.roboticus/roboticus.db without anyone asking.
+	// SQLite file at ~/.kopos/kopos.db without anyone asking.
 	// We surface the warning in three places: zerolog Warn (post-hoc
 	// triage), the system-warnings collector (dashboard banner + boot
 	// prompt), and stderr (the operator running the command sees it).
@@ -176,8 +177,8 @@ func Open(dbPath string) (*Store, error) {
 		core.AddSystemWarning(core.SystemWarning{
 			Code:     core.WarningCodeDatabaseCreatedAtPath,
 			Title:    "New database created on disk",
-			Detail:   "A new SQLite database was just created at " + dbPath + ". If this isn't the database you expected this invocation to use, the most common cause is a missing or unloaded config file (the daemon falls back to defaults that point at ~/.roboticus/roboticus.db).",
-			Remedy:   "Verify ~/.roboticus/roboticus.toml exists and sets [database] path = correctly. If you were running under sudo or a wrapper script, check that HOME / ROBOTICUS_CONFIG propagated to the daemon process.",
+			Detail:   "A new SQLite database was just created at " + dbPath + ". If this isn't the database you expected this invocation to use, the most common cause is a missing or unloaded config file (the daemon falls back to defaults that point at ~/.kopos/kopos.db).",
+			Remedy:   "Verify ~/.kopos/kopos.toml exists and sets [database] path = correctly. If you were running under sudo or a wrapper script, check that HOME / KOPOS_CONFIG propagated to the daemon process.",
 			Severity: core.SystemWarningSeverityHigh,
 		})
 	} else {
@@ -289,6 +290,9 @@ func isInMemoryPath(dbPath string) bool {
 // writer, recording the lock-hold duration and logging writer-contention signals
 // (Rule 14): a long hold here stalls every other subsystem's writes.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if s == nil {
+		return nil, ErrNilStore
+	}
 	release := s.gate.acquire(ctx)
 	start := time.Now()
 	res, err := s.writeDB.ExecContext(ctx, query, args...)
@@ -328,18 +332,56 @@ func (s *Store) runStartupStepWithDerivedRepair(ctx context.Context, step func()
 // observe a transaction's UNCOMMITTED writes use the *sql.Tx handle directly, not
 // this method.
 func (s *Store) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if s == nil {
+		return nil, ErrNilStore
+	}
 	return s.readDB.QueryContext(ctx, query, args...)
 }
 
 // QueryRowContext executes a single-row read on the concurrent read pool. See
 // QueryContext on read-your-writes visibility.
 func (s *Store) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if s == nil {
+		// Unlike its siblings, this signature has NO error channel, and an erroring sql.Row cannot
+		// be constructed (its fields are unexported). Returning nil only moves the nil dereference
+		// into the caller's Scan. So fail loudly HERE, where the message can name the cause: today
+		// this same call panics anyway, just cryptically, several frames deep inside database/sql.
+		panic("db: QueryRowContext on a nil *Store: " + nilStoreRemedy)
+	}
 	return s.readDB.QueryRowContext(ctx, query, args...)
 }
 
 // Ping verifies both connection pools are alive.
 func (s *Store) Ping() error {
 	return s.pingPools()
+}
+
+// Ready reports whether the store can actually SERVE A TURN, which is a stronger claim than Ping.
+//
+// Ping proves the connection pools are alive. That is not the same property: a database file with
+// no schema at all pings perfectly, because the connections are healthy and there is simply nothing
+// in them. Observed 2026-08-19 on a release soak -- an instance whose state.db held ZERO tables
+// (bare "SQLite format 3", WAL with no CREATE TABLE) served /api/health 200 and answered session
+// creation with 201, then returned HTTP 500 for 31 consecutive turns. Every liveness signal the
+// daemon offered was green while it could not record a single turn.
+//
+// So readiness asks the schema itself. schema_version is the right probe: it is written by
+// initSchema and every migration, so a store that cannot answer this query has not been migrated,
+// and a turn dispatched into it will fail at the first write.
+func (s *Store) Ready(ctx context.Context) error {
+	if s == nil {
+		return core.NewError(core.ErrDatabase, "no store: the daemon has no database to record turns in")
+	}
+	if err := s.pingPools(); err != nil {
+		return core.WrapError(core.ErrDatabase, "database connection pools are not alive", err)
+	}
+	var version int
+	if err := s.readDB.QueryRowContext(ctx,
+		"SELECT COALESCE(MAX(version), 0) FROM schema_version").Scan(&version); err != nil {
+		return core.WrapError(core.ErrDatabase,
+			"database schema is not readable, so no turn can be recorded (migrations did not run, or the file is not the store)", err)
+	}
+	return nil
 }
 
 // TruncateAllData deletes all rows from every data table, preserving schema_version.
@@ -388,6 +430,12 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 		return core.WrapError(core.ErrDatabase, "failed to begin transaction", err)
 	}
 	defer finish()
+	// The safety net belongs here, not in beginWriteTx: this is the scope that owns
+	// the transaction end to end, so a panic in fn cannot leave it open. Rollback
+	// after a successful Commit is a no-op (ErrTxDone), so the happy path is
+	// unaffected. Registered after finish() so it runs BEFORE the writer gate is
+	// released, keeping the whole BEGIN..END hold inside the accounted window.
+	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -397,3 +445,20 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	}
 	return nil
 }
+
+// ErrNilStore is returned when a method is called on a nil *Store.
+//
+// This exists because of Go's typed-nil trap: a nil *Store assigned to an interface (core.DBExecer,
+// db.Querier) produces a NON-nil interface, so every `if store != nil` guard downstream passes and
+// the first call dereferences the nil receiver. Optional-store call sites are ordinary here --
+// OpenStoreFromConfig/OpenStoreOptional legitimately return (nil, noop, nil) when no database is
+// configured -- so the trap is reachable from normal code, not just from a mistake.
+//
+// Guarding at the receiver kills the class at its source: helpers like cmdutil.StoreExecer and
+// db.QuerierOrNil, which collapse a nil *Store to a true nil interface, become a convenience rather
+// than the only thing standing between an optional store and a panic.
+var ErrNilStore = errors.New("db: nil *Store")
+
+// nilStoreRemedy names the fix in the one place that can only panic.
+const nilStoreRemedy = "the store is optional here and was not opened; " +
+	"pass it through db.QuerierOrNil / cmdutil.StoreExecer, or guard before the call"

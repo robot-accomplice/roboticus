@@ -9,7 +9,7 @@ package db
 // The base schema incorporates all migrations through this version.
 const embeddedSchemaVersion = 31
 
-// schemaDDL is the full initial schema (ported from schema.rs SCHEMA_SQL).
+// schemaDDL is the full initial schema (ported from the Rust implementation SCHEMA_SQL).
 const schemaDDL = `
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL,
@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS semantic_memory (
     state_reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    provenance TEXT NOT NULL DEFAULT 'asserted',
     UNIQUE(category, key)
 );
 
@@ -129,7 +130,8 @@ CREATE TABLE IF NOT EXISTS procedural_memory (
     success_count INTEGER NOT NULL DEFAULT 0,
     failure_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    provenance TEXT NOT NULL DEFAULT 'asserted'
 );
 
 CREATE TABLE IF NOT EXISTS relationship_memory (
@@ -251,7 +253,8 @@ CREATE TABLE IF NOT EXISTS cron_jobs (
     next_run_at TEXT,
     last_error TEXT,
     lease_holder TEXT,
-    lease_expires_at TEXT
+    lease_expires_at TEXT,
+    run_occurrence_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS cron_runs (
@@ -442,7 +445,47 @@ CREATE TABLE IF NOT EXISTS delivery_queue (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_queue_status ON delivery_queue(status, next_retry_at);
-CREATE INDEX IF NOT EXISTS idx_delivery_queue_idem ON delivery_queue(idempotency_key);
+-- UNIQUE and PARTIAL: the key is enforced by the database rather than by an in-process mutex,
+-- which does nothing across two processes on one state.db. Partial because idempotency_key is
+-- NOT NULL DEFAULT '' and most rows carry no key -- a plain UNIQUE would reject the second
+-- keyless message. See migration 096.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_queue_idem ON delivery_queue(idempotency_key) WHERE idempotency_key != '';
+
+-- One row per interrupted turn: what it was doing when something took the turn away from it.
+--
+-- A cancelled turn previously left no record at all. storeTrace and storeTurnDiagnostics sit on the
+-- pipeline's success path, so cancellation skipped both -- losing the forensic record at exactly the
+-- moment it is most wanted, and leaving the task open behind it.
+--
+-- stage is the load-bearing column. It answers "which stage was running when cancellation arrived"
+-- from data, which is how the audit of which stages honour ctx gets done without reading every
+-- stage and hoping.
+--
+-- side_effects_committed names what cannot be undone. Cancelling a turn does not un-send an email or
+-- un-run a shell command, and a record that omits them describes a turn that did less than it did.
+CREATE TABLE IF NOT EXISTS turn_interruptions (
+    id TEXT PRIMARY KEY,
+    turn_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT '',
+    elapsed_ms INTEGER NOT NULL DEFAULT 0,
+    tools_completed INTEGER NOT NULL DEFAULT 0,
+    tools_in_flight INTEGER NOT NULL DEFAULT 0,
+    side_effects_committed TEXT NOT NULL DEFAULT '',
+    processes_reaped INTEGER NOT NULL DEFAULT 0,
+    reap_ok INTEGER NOT NULL DEFAULT 1,
+    quiesced INTEGER NOT NULL DEFAULT 1,
+    quiesce_ms INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_turn_interruptions_turn ON turn_interruptions(turn_id);
+
+CREATE TABLE IF NOT EXISTS mail_outbox (
+    idempotency_key TEXT PRIMARY KEY,
+    recipient       TEXT NOT NULL,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 CREATE TABLE IF NOT EXISTS approval_requests (
     id TEXT PRIMARY KEY,
@@ -454,7 +497,13 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     decided_by TEXT,
     decided_at TEXT,
     timeout_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    -- WHO asked (decided_by is who approved). The reconciler needs this to rebuild the original
+    -- requester's security claim on resume; without it the resumed turn runs anonymous and the
+    -- approved tool is refused. Nullable: rows predating migration 091 read with an empty requester,
+    -- which means UNKNOWN and must not be mistaken for a real sender.
+    requester_sender_id TEXT,
+    requester_platform TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_requests(status);
 
@@ -724,6 +773,10 @@ CREATE TABLE IF NOT EXISTS turn_diagnostics (
     request_messages_json TEXT,
     request_tools INTEGER NOT NULL DEFAULT 0,
     request_approx_tokens INTEGER NOT NULL DEFAULT 0,
+    request_tool_schema_tokens INTEGER NOT NULL DEFAULT 0,
+    request_assembled_tokens INTEGER NOT NULL DEFAULT 0,
+    request_tool_schemas_json TEXT,
+    provider_rate_limit_json TEXT,
     context_pressure TEXT,
     resource_pressure TEXT,
     primary_diagnosis TEXT,

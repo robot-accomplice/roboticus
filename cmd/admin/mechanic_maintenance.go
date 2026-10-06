@@ -8,10 +8,10 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	"roboticus/internal/daemoncontrol"
-	"roboticus/internal/db"
-	"roboticus/internal/mechanic"
+	"kopos/internal/core"
+	"kopos/internal/daemoncontrol"
+	"kopos/internal/db"
+	"kopos/internal/mechanic"
 )
 
 // maintenanceRequestTimeout bounds the CLI's wait for a daemon-routed
@@ -97,6 +97,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			Prune:                   true,
 			FullVacuum:              true,
 			QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
+			SessionRetentionDays:    cfg.Sessions.RetentionDays,
 		})
 		if repairErr != nil {
 			return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: repairErr.Error()}

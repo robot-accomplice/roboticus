@@ -233,21 +233,9 @@ func TestTelegramProcessWebhook_InvalidJSON(t *testing.T) {
 	}
 }
 
-func TestTelegramSend_ChunksAndFallback(t *testing.T) {
-	var requests []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-
-	a := NewTelegramAdapter(TelegramConfig{Token: "tok"})
-	// Override the client to hit our test server by using a custom base URL via token trick.
-	// Instead, just set the client and we'll test chunkText separately.
-	_ = a
-	_ = srv
-}
+// TestTelegramSend_ChunksAndFallback was removed: it stood up an httptest server, then discarded
+// both the adapter and the server (`_ = a; _ = srv`) with a comment saying the author would "test
+// chunkText separately". Abandoned scaffolding that reported as coverage of send chunking.
 
 func TestChunkText(t *testing.T) {
 	tests := []struct {

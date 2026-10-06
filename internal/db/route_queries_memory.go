@@ -44,13 +44,6 @@ func (rq *RouteQueries) ListSemanticMemory(ctx context.Context, category string,
 
 // --- Context Snapshots ---
 
-// ListContextSnapshots returns context snapshots for a session.
-func (rq *RouteQueries) ListContextSnapshots(ctx context.Context, sessionID string, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, session_id, system_prompt_hash, memory_summary, conversation_digest, turn_count, created_at
-		 FROM context_checkpoints WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, limit)
-}
-
 // SemanticCategories returns semantic memory categories with counts.
 func (rq *RouteQueries) SemanticCategories(ctx context.Context) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,

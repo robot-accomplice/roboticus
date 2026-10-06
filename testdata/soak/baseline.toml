@@ -1,0 +1,116 @@
+# Canonical soak baseline (KOP-93 (#326) F-full).
+#
+# A minimal, coherent, LOCAL-FIRST config that soaks clone FROM instead of a drifting
+# live ~/.kopos-dev, so a run is reproducible from a version-controlled starting
+# point. Everything not set here resolves to DefaultConfig at load; the soak harness
+# overwrites the paths (agent.workspace, database.path, server.*, daemon.pid_file) with
+# isolated ones and pins each runner's primary model, so this file is the stable BASE,
+# not the whole runtime.
+#
+# INVARIANT: this file MUST pass `kopos config validate` (the same coherence
+# validator that guards real users). A drift that breaks it is caught before any soak.
+#
+# THIS IS THE DEFAULT. SOAK_BASELINE defaults to "seed", so every soak clones from this file
+# unless something explicitly sets SOAK_BASELINE to another value.
+#
+# The header used to say the opposite -- that the seed was opt-in and the live instance remained
+# the default "until a full-suite soak proves the seed green". That flip landed and this text did
+# not, so the artifact these commits exist to define told a reader the reverse of what runs. It is
+# exactly the doc/code mismatch KOP-93 (#326) is about, sitting in KOP-93 (#326)'s own output.
+#
+# NOT proven by a green release battery: that battery sets SOAK_LOCAL_MODEL, and the harness then
+# overwrites models.primary regardless of SOAK_BASELINE -- so a green battery shows the seed CONFIG
+# is the base and never that the primary below was exercised. A run with no SOAK_LOCAL_MODEL
+# override is a separate, required release gate.
+
+[agent]
+id = "duncan-soak-baseline"
+name = "Duncan Soak Baseline"
+workspace = "~/.kopos-soak/workspace"
+
+[database]
+path = "~/.kopos-soak/state.db"
+
+[models]
+# THIS REPOSITORY SHIPS THE llama.cpp SIDECAR AND ZERO MODEL WEIGHTS.
+#
+# So no pin in this file can make a soak self-sufficient, and claiming otherwise is how the
+# previous two attempts went wrong. The weights are ALWAYS an environment input; what a baseline
+# can do is name them reproducibly and let the harness fail fast when they are absent
+# (`config preflight --strict`, run before every soak) instead of discovering it as a mid-run
+# download, a silent fallback, or a timeout.
+#
+# Reproducible primary: the BUNDLED chat host, whose runtime we DO ship, over a GGUF pinned by
+# digest.
+#
+# This used to pin "ollama/qwen3:14b" on the reasoning that an ollama route needs no
+# local_chat_host and so satisfies the coherence validator without one. That satisfied the
+# VALIDATOR while breaking the point of the file: ollama is an external runtime that is not part
+# of this repository and is not installed on every machine that runs a soak (it is absent from
+# the box this was written on). A baseline whose default route depends on software the repo does
+# not ship is not reproducible, and a soak that fails because ollama is missing is precisely the
+# phantom environment failure KOP-93 (#326) exists to eliminate -- failure mode 1 reappearing inside the
+# fix for failure mode 5.
+#
+# The bundled host at least depends on a runtime we ship, and its GGUF is pinned by digest so
+# every seed run serves the same weights when they are present. Runners that need a different
+# route still override this (SOAK_LOCAL_MODEL / per-runner pin). What changed is that the default
+# names something this project owns, and its absence is now a fast, specific failure rather than
+# a phantom one.
+#
+# WHY A 3B AND NOT THE LARGEST CATALOG MODEL (2026-08-13, operator decision).
+# The only question a soak has to answer is whether the FRAMEWORK is properly stressed, and the
+# correction machinery -- judge, guards, verifier, churn detection, answer-fidelity -- only runs when
+# there is something to correct. A large model returns clean answers and leaves all of it idle, so
+# pinning the biggest model bought wall-clock instead of coverage: the 30B ran 6.5h of an ~8h suite
+# and surfaced none of the 2026-08-12 local-primary defects, every one of which reproduced on this
+# 3B in ~7 minutes (judge destroying correct answers, churn to no-answer, forced-obligation
+# deadlock).
+#
+# It is also the rule: gating on a large model's answer quality gates a MODEL property, and model
+# capability is never gate criteria -- gate what we control.
+#
+# THE BAND HAS A FLOOR TOO. Weaker is not simply better. The 1.5B is below the band and the
+# local-chat-host runner refuses it outright: as a self-judging primary it rejects correct answers
+# incoherently, so EVERY turn fails and preservation becomes indistinguishable from destruction. The
+# fixture wants the weakest model that still reliably produces correct answers, because the test is
+# whether the framework KEEPS them. The 3B is in that band by measurement: it produced correct
+# answers ("Blue.", "The answer is two.") that the framework then destroyed, which is exactly what
+# made the defect attributable.
+#
+# A SECOND REASON, from the local-chat-host stage that used to keep its own baseline file for it:
+# that stage applies CONCURRENT BURST pressure, and a large model on a single Metal slot serializes
+# the burst past any client timeout -- failing the stage on model speed rather than on stack
+# integrity, which is not what it exists to measure. A 3B is fast enough that latency does not
+# throttle the pressure being applied.
+#
+# THIS FILE IS NOW THE ONLY SOAK BASELINE. baseline-local-chat-host.toml existed solely because this
+# file pinned the 30B; once both named the same weights it was redundant, and a redundant fixture is
+# how two "canonical" baselines drift apart. run-local-sidecar-soak.sh reads only
+# [models.local_chat_host.gguf] from here and writes its own isolated instance config around it, so
+# the extra keys below are inert for that stage.
+#
+# Nothing here is a claim about what anyone runs. This project distributes NO weights -- a catalog,
+# digest pins and a provisioner -- and both config and model selection are mutable. This is a test
+# fixture chosen to stress the framework, nothing more.
+primary = "bundled-llama.cpp/Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+fallbacks = []
+
+[models.local_chat_host]
+# Required by the coherence validator whenever the primary names the bundled host, and required
+# in fact: this is the v1.6.0 littlelamb failure (primary=bundled-chat with enable=false, found
+# only after a 600s timeout) that the validator now rejects in seconds.
+enable = true
+
+[models.local_chat_host.gguf]
+# Pinned by digest so every seed run serves the SAME weights. Without a pin the host falls back
+# to a packaged floor model and reports success while serving something else entirely.
+repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
+revision = "f302c64a2269a69fb27b2f9473b362f5bb8e78d8"
+file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+sha256 = "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94"
+size = 1929903264
+
+[models.routing]
+mode = "primary"
+local_first = true

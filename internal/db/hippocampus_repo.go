@@ -1,7 +1,6 @@
 // Hippocampus advanced operations — agent-owned table management,
 // schema introspection, and context summaries.
 //
-// Ported from Rust: crates/roboticus-db/src/hippocampus.rs
 //
 // The basic HippocampusRegistry lives in repository.go; this file adds:
 // - GetTable, ListAgentTables

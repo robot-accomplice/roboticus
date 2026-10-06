@@ -3,138 +3,212 @@ package daemon
 import (
 	"context"
 	"errors"
-	"path/filepath"
-	"strconv"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent/policy"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/api"
-	"roboticus/internal/api/routes"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/localruntimeview"
-	"roboticus/internal/mailruntime"
-	"roboticus/internal/mcp"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/productknowledge"
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
+	"kopos/internal/api/routes"
+	"kopos/internal/browser"
+	"kopos/internal/browserruntime"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/localruntimeview"
+	"kopos/internal/mcp"
+	"kopos/internal/pipeline"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
+//
+// Registration is table-driven (channelRegistrars in daemon_build_channels.go):
+// the enabled-but-unwired report is DERIVED from the same table that does the
+// wiring, so a channel cannot be registered without the boot report knowing
+// whether it can deliver.
 func (b *daemonBuilder) phaseChannels() {
-	dq := channel.NewDeliveryQueue(b.store)
+	b.router = channel.NewRouter(channel.NewDeliveryQueue(b.store))
+	b.recoverStrandedDeliveries()
 
-	// Recover stranded in-flight deliveries from previous unclean shutdown.
-	if recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err != nil {
-		log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
-	} else if n, _ := recovered.RowsAffected(); n > 0 {
-		log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
-	}
+	// Name the gap out loud rather than leaving the operator to infer it from a channel that
+	// silently never delivers: enabled-but-unwired is a configuration that cannot work.
+	b.warnTelegramTokenWithoutFlag()
 
-	b.router = channel.NewRouter(dq)
+	var enabledButUnwired []string
+	for _, reg := range channelRegistrars {
+		if !reg.enabled(b) {
+			continue
+		}
+		if !reg.register(b) {
+			enabledButUnwired = append(enabledButUnwired, reg.name)
+		}
+	}
+	sort.Strings(enabledButUnwired)
 
-	// Register channel adapters from config + keystore.
-	// All tokens come from keystore — no env var fallback.
-	telegramToken := resolveChannelToken("", channel.DefaultTelegramTokenKeystoreName, b.ks)
-	if telegramToken != "" {
-		// Discover allowed chat IDs from existing Telegram sessions in the DB,
-		// augmented with any explicitly configured in rich config.
-		allowedChatIDs := discoverTelegramChatIDs(b.store)
-		pollTimeout := 5
-		if b.cfg.Channels.Telegram != nil {
-			allowedChatIDs = append(allowedChatIDs, b.cfg.Channels.Telegram.AllowedChatIDs...)
-			if b.cfg.Channels.Telegram.PollTimeoutSeconds > 0 {
-				pollTimeout = b.cfg.Channels.Telegram.PollTimeoutSeconds
-			}
-		}
-		webhookSecret := ""
-		if b.cfg.Channels.Telegram != nil {
-			webhookSecret = b.cfg.Channels.Telegram.WebhookSecret
-		}
-		tgCfg := channel.TelegramConfig{
-			Token:          telegramToken,
-			PollTimeout:    pollTimeout,
-			AllowedChatIDs: allowedChatIDs,
-			DenyOnEmpty:    b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			WebhookSecret:  webhookSecret,
-		}
-		tgAdapter := channel.NewTelegramAdapter(tgCfg)
-		// F18: live in-chat group admission — a group an operator onboarded with /admit
-		// passes the gate without a config edit. Backed by the RBAC admitted-chats table;
-		// fail-CLOSED (a lookup error is treated as not-admitted, never fail-open).
-		if b.store != nil {
-			store := b.store
-			tgAdapter.SetChatAdmissionChecker(func(chatID int64) bool {
-				ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), "telegram", strconv.FormatInt(chatID, 10))
-				return err == nil && ok
-			})
-		}
-		b.telegramWebhook = tgAdapter
-		// Clear any stale webhook so getUpdates polling works.
-		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
-			log.Warn().Err(err).Msg("telegram: failed to delete webhook")
-		}
-		b.router.Register(tgAdapter)
-		log.Info().Msg("telegram adapter registered (polling mode)")
-	}
-	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
-		waCfg := channel.WhatsAppConfig{
-			Token:                 resolveChannelToken("", channel.DefaultWhatsAppTokenKeystoreName, b.ks),
-			PhoneNumberID:         b.cfg.Channels.WhatsApp.PhoneNumberID,
-			VerifyToken:           b.cfg.Channels.WhatsApp.VerifyToken,
-			AppSecret:             b.cfg.Channels.WhatsApp.AppSecret,
-			AllowedNumbers:        b.cfg.Channels.WhatsApp.AllowedNumbers,
-			DenyOnEmpty:           b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			AllowUnsignedWebhooks: b.cfg.Channels.WhatsApp.AllowUnsignedWebhooks,
-		}
-		b.whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
-	}
-	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
-		emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.cfg.Security.Filesystem.DenyOnEmptyAllowlist, b.ks)
-		if err != nil {
-			log.Warn().Err(err).Msg("email adapter skipped")
-		} else {
-			b.router.Register(channel.NewEmailAdapterFromMailConfig(emailCfg))
-			log.Info().Msg("email adapter registered")
-		}
-	}
-
-	// Build channel list for display (Rust parity: serve.rs channels vec).
-	activeChannels := []string{"web"}
-	if telegramToken != "" {
-		activeChannels = append(activeChannels, "telegram")
-	}
-	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
-		activeChannels = append(activeChannels, "whatsapp")
-	}
-	if b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled {
-		activeChannels = append(activeChannels, "discord")
-	}
-	if b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled {
-		activeChannels = append(activeChannels, "signal")
-	}
-	if b.cfg.Matrix.Enabled {
-		activeChannels = append(activeChannels, "matrix")
-	}
-	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
-		activeChannels = append(activeChannels, "email")
-	}
-	if b.cfg.A2A.Enabled {
-		activeChannels = append(activeChannels, "a2a")
-	}
-	bootStep(8, bootSteps, "Channel adapters ready")
-	bootDetail("active", strings.Join(activeChannels, ", "))
+	b.reportChannelStatus(enabledButUnwired)
+	b.wireChatAdmission()
 	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 }
 
+// wireChatAdmission installs the live /admit gate on EVERY registered adapter that supports it.
+//
+// F18 shipped for Telegram alone (KOP-106 (#340)): the checker was set inline in the Telegram block, and
+// Discord, Signal and Matrix -- registered in this same function, immediately after -- got only
+// their static config allowlists. An operator on those channels had to hand-edit config and restart,
+// which is the workflow F18 was built to eliminate. Nothing about the backing store was
+// Telegram-specific; RBACRepository.IsChatAdmitted has always been channel-parameterized.
+//
+// It iterates rather than naming channels because naming them is how three of four were missed. The
+// registration blocks share no helper despite near-identical shapes, so a per-adapter capability has
+// to be added once per block and nothing notices when it is added once in total. A new adapter that
+// implements ChatAdmitter is wired here the moment it reaches the router, with no edit to this
+// function.
+//
+// Fail-CLOSED: a lookup error is treated as not-admitted, never fail-open.
+func (b *daemonBuilder) wireChatAdmission() {
+	if b.store == nil || b.router == nil {
+		return
+	}
+	store := b.store
+	for name, adapter := range b.router.Adapters() {
+		admitter, ok := adapter.(channel.ChatAdmitter)
+		if !ok {
+			continue
+		}
+		channelName := name // the RBAC scope: an admission on one channel never admits the same id on another
+		admitter.SetChatAdmissionChecker(func(scopeID string) bool {
+			ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), channelName, scopeID)
+			return err == nil && ok
+		})
+	}
+}
+
+// effectiveGatedTools is the operator's gated_tools list plus the browser tools the swarm
+// voted to default-gate. Currently: browser_evaluate (arbitrary in-page JavaScript, which is
+// RCE-equivalent and cannot be defended by a local model against prompt injection) requires
+// operator approval by default whenever the browser runtime is enabled — even if the operator
+// did not list it. browser_click/type are intentionally NOT auto-gated (validated, selector-
+// bound, and auto-gating them causes approval fatigue that itself degrades security); they stay
+// on the authority engine plus optional gated_tools. This does NOT enable approvals: with
+// approvals disabled the gate is a no-op, matching the "advise, not parent" posture.
+func effectiveGatedTools(cfg *core.Config) []string {
+	gated := append([]string(nil), cfg.Approvals.GatedTools...)
+	if cfg.Browser.Enabled {
+		name := (&agenttools.BrowserEvaluateTool{}).Name()
+		if !slices.Contains(gated, name) {
+			gated = append(gated, name)
+		}
+		warnUngatedBrowserEvaluate(cfg, name)
+	}
+	if cfg.Camera.Enabled {
+		// camera_capture drives the physical camera. Its RiskDangerous declaration reaches the
+		// authority engine, but the authority engine is a per-turn level, not a live per-call
+		// gesture: without an explicit gate an already-elevated turn (or an injection-steered one)
+		// takes a photo with no operator confirmation. The tool no longer papers over that by
+		// hardcoding granted consent; it submits granted only when an enabled gate actually confirmed
+		// THIS call, so camera.require_consent can still block an unconfirmed capture. Auto-gate it,
+		// like browser_evaluate, so reaching Execute means the operator approved this specific capture
+		// and that approval IS the consent.
+		name := (&agenttools.CameraCaptureTool{}).Name()
+		if !slices.Contains(gated, name) {
+			gated = append(gated, name)
+		}
+		warnUngatedCamera(cfg, name)
+	}
+	return gated
+}
+
+// warnUngatedBrowserEvaluate tells the operator, at boot, when the auto-gate they are relying on is
+// not actually in force.
+//
+// The architecture data described this mitigation unconditionally -- "browser_evaluate is
+// default-gated as RCE-equivalent whenever the browser runtime is enabled" -- and omitted the
+// approvals.enabled precondition (KOP-108 (#342)). That data is not a README: it is the substrate the agent
+// reads to answer questions about itself, so an operator asking "is browser_evaluate gated?" was
+// told yes while an RCE-equivalent tool ran like any other. A doc that overstates a safety property
+// on an RCE-equivalent surface is a safety defect, not a documentation one.
+//
+// The claims are corrected. This is the other half: the operator running the affected configuration
+// should learn it from their own daemon, not from reading the source. It ADVISES and does not
+// restrict -- forcing approvals on because we disapprove of the combination would be parenting, and
+// the operator turned them off deliberately.
+func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
+	if cfg.Approvals.Enabled {
+		return
+	}
+	const msg = "browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Str("tool", toolName).
+			Bool("browser_enabled", true).
+			Bool("approvals_enabled", false).
+			Msg(msg)
+	})
+}
+
+// warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be
+// relying on for per-capture consent is not actually in force when approvals are disabled.
+//
+// It is the camera analogue of warnUngatedBrowserEvaluate: with approvals.enabled=false the gate is
+// a no-op, so camera_capture executes on request without an interactive per-capture confirmation. The
+// tool then submits UNCONFIRMED consent (never a hardcoded grant), so camera.require_consent stays the
+// live hard gate that blocks the capture. It ADVISES and does not restrict, matching the
+// advise-not-parent posture; the operator may have disabled approvals deliberately.
+func warnUngatedCamera(cfg *core.Config, toolName string) {
+	if cfg.Approvals.Enabled {
+		return
+	}
+	const msg = "camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Str("tool", toolName).
+			Bool("camera_enabled", true).
+			Bool("approvals_enabled", false).
+			Msg(msg)
+	})
+}
+
+// warnUnattendedCameraCapture tells the operator, at boot, when the opt-ins that let a turn with no
+// human present trigger a physical camera capture are in force together: camera.enabled,
+// approvals.enabled=false, and camera.require_consent=false. With all three set the interactive gate
+// is a no-op AND require_consent is off, so the unconfirmed-consent capture the tool submits is not
+// blocked by anything.
+//
+// The turn class this is about is the AUTONOMOUS one (cron/agency), which resolves to
+// AuthoritySelfGenerated and therefore CLEARS the RiskDangerous authority floor camera_capture sits
+// behind. An ambient listen turn does NOT: PresetListen pins it to AuthorityExternal, and the policy
+// engine denies a RiskDangerous tool below AuthoritySelfGenerated whatever these three settings say
+// (pinned by TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool in internal/agent/policy).
+// This advisory previously named the ambient case and listed listen.enabled as a trigger, which was
+// wrong in both directions: it warned about a capture the floor already refused, and it stayed silent
+// for the autonomous capture that can really happen when listen is off.
+//
+// It ADVISES and does not restrict, matching the advise-not-parent posture: every one is a
+// non-default opt-in the operator may want. But a compound exposure that no single setting names is
+// exactly what an operator should hear from their own daemon rather than discover in the field.
+func warnUnattendedCameraCapture(cfg *core.Config) {
+	unattendedCameraExposed := cfg.Camera.Enabled && !cfg.Approvals.Enabled &&
+		!cfg.Camera.RequireConsent
+	if !unattendedCameraExposed {
+		return
+	}
+	const msg = "camera.enabled while approvals.enabled=false and camera.require_consent=false: an autonomous (cron/agency) turn can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human present. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate. Ambient listen turns are separately refused by the authority floor and are not affected by this."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Bool("camera_enabled", true).
+			Bool("approvals_enabled", false).
+			Bool("camera_require_consent", false).
+			Msg(msg)
+	})
+}
+
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
-func (b *daemonBuilder) phasePipeline() {
+func (b *daemonBuilder) phasePipeline() error {
 	// Resolve the operator-configured tool-search knobs into the agent-
 	// local struct once, so the executor, streamer, and pruner adapters
 	// all see the same bindings. Zero-valued fields in core.ToolSearch
@@ -148,21 +222,36 @@ func (b *daemonBuilder) phasePipeline() {
 	// architectural dead code (closed in v1.0.8).
 	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled:        b.cfg.Approvals.Enabled,
-		GatedTools:     b.cfg.Approvals.GatedTools,
+		Async:          b.cfg.Approvals.Async,
+		GatedTools:     effectiveGatedTools(b.cfg),
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
 	})
+	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
+	warnUnattendedCameraCapture(b.cfg)
+	warnPopulatedButDisabledSections(b.cfg)
+	warnUnsupportedConfigKeys(b.opts.ConfigPath)
+	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
+	// observability) and reconcile any pending rows orphaned by a prior restart.
+	b.wireApprovalPersistence()
+
+	// Managed browser runtime (native web actuation). Constructed once and shared by
+	// the agent's native browser_* tools (injected per turn via ToolContext) and the
+	// /api/browser/* routes; api.AppState holds it and it is Stopped on shutdown.
+	// Opt-in — only when the operator enables it. Construction is lazy: Start()
+	// attaches to Chrome over CDP on first use, so this does not launch a browser.
+	if b.cfg.Browser.Enabled {
+		bcfg := b.cfg.Browser
+		// One resolution, shared with the mechanic: see browserruntime.ResolveProfileDir for why
+		// CDP needs a dedicated profile and why the managed default lives in the workspace. The
+		// mechanic reclaims ORPHANED managed profiles, so a second copy of this rule here could
+		// have it propose deleting the profile the agent is logged in with.
+		bcfg.ProfileDir = browserruntime.ResolveProfileDir(*b.cfg, b.opts.ConfigPath)
+		b.browser = browser.NewBrowser(browserruntime.ConfigFromCore(bcfg, b.cfg.SandboxApplier()))
+	}
 
 	b.eventBus = api.NewEventBus(256)
-	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
-		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
-	)
-	if productKnowledgeErr != nil {
-		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
-	} else {
-		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
-		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
-	}
+	productKnowledgeGrounder := b.loadProductKnowledge()
 
 	// Upgrade skill activation from lexical-only to embedding-semantic: the
 	// matcher was built in phase 7 before the embedder existed (phase 9), so the
@@ -180,33 +269,57 @@ func (b *daemonBuilder) phasePipeline() {
 	boundaryKeyReg := newBoundaryKeyRegistry()
 	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
 
+	// The loop cannot verify its own answers without this, and an absent judge degrades every turn
+	// instead of degrading the check, so it is a boot precondition rather than an optional dep.
+	draftJudge := newDraftAnswerJudge(b.llmSvc, b.cfg)
+	if draftJudge == nil {
+		return errNoDraftAnswerJudge
+	}
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
-		Store:            b.store,
-		LLM:              b.llmSvc,
-		SlowPathNotifier: slowPathRouterNotifier{router: b.router},
-		Injection:        &injectionAdapter{det: b.injection},
-		Retriever:        &retrieverAdapter{r: b.retriever},
-		Skills:           &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Store:                 b.store,
+		LLM:                   b.llmSvc,
+		SlowPathNotifier:      slowPathRouterNotifier{router: b.router},
+		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
+		Injection:             &injectionAdapter{det: b.injection},
+		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
+		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
-			llmSvc:             b.llmSvc,
-			store:              b.store,
-			tools:              b.tools,
-			policy:             b.policyEngine,
-			approvals:          b.approvalMgr,
-			injection:          b.injection,
-			memMgr:             b.memMgr,
-			embedClient:        b.embedClient,
-			toolSearchCfg:      b.toolSearchCfg,
-			promptConfig:       b.basePromptCfg,
-			budgetCfg:          &b.cfg.ContextBudget,
-			bundledChatCtxSize: resolveChatTuning(b.cfg).CtxSize,
-			cacheCfg:           &b.cfg.Cache,
-			useDigest:          b.cfg.Compaction.UseDigest,
-			maxTurnDuration:    time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:       &toolCallRecorderAdapter{store: b.store},
-			skillNames:         b.skillInv.Names,
-			littleLamb:         buildConstrainedCaller(b.cfg),
-			boundaryKeys:       boundaryKeyReg,
+			llmSvc:     b.llmSvc,
+			draftJudge: draftJudge,
+			// Read from the SAME config field newDraftAnswerJudge routes on, so the loop's belief
+			// about the judge's independence cannot drift from where the judge actually runs.
+			judgeIndependentlyRouted: strings.TrimSpace(b.cfg.Agent.GroundingJudgeModel) != "",
+			store:                    b.store,
+			tools:                    b.tools,
+			policy:                   b.policyEngine,
+			approvals:                b.approvalMgr,
+			injection:                b.injection,
+			memMgr:                   b.memMgr,
+			embedClient:              b.embedClient,
+			toolSearchCfg:            b.toolSearchCfg,
+			promptConfig:             b.basePromptCfg,
+			budgetCfg:                &b.cfg.ContextBudget,
+			bundledChatCtxSize:       resolveChatTuning(b.cfg).CtxSize,
+			cacheCfg:                 &b.cfg.Cache,
+			useDigest:                b.cfg.Compaction.UseDigest,
+			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
+			maxTurnContinuations:     b.cfg.Agent.AutonomyMaxTurnContinuations,
+			toolResultContextBytes:   b.cfg.Agent.ToolResultContextBytes,
+			overflowParker:           newScratchpadOverflowParker(b.store),
+			router:                   b.router,
+			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
+			receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
+			browserActuation:         browserActuationLabel(b.cfg.Browser),
+			bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
+			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
+			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
+			skillNames:               b.skillInv.Names,
+			littleLamb:               buildConstrainedCaller(b.cfg),
+			boundaryKeys:             boundaryKeyReg,
+			browser:                  b.browser,
+			identity:                 identityResolverForConfig(b.cfg, b.ks),
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
@@ -239,6 +352,7 @@ func (b *daemonBuilder) phasePipeline() {
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
 		},
+		ProductKnowledge: productKnowledgeGrounder,
 		BGWorker:         b.bgWorker,
 		Embeddings:       b.embedClient,
 		ErrBus:           b.errBus,
@@ -251,14 +365,14 @@ func (b *daemonBuilder) phasePipeline() {
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
-		DelegationDisabled:      !b.cfg.Agent.DelegationEnabled,
-		GroundingJudgeEnabled:   b.cfg.Agent.GroundingJudgeEnabled,
-		GroundingJudgeModel:     b.cfg.Agent.GroundingJudgeModel,
-		GroundingJudgeTimeoutMs: b.cfg.Agent.GroundingJudgeTimeoutMs,
+		DelegationDisabled:    !b.cfg.Agent.DelegationEnabled,
+		GroundingJudgeEnabled: b.cfg.Agent.GroundingJudgeEnabled,
+		GroundingJudgeModel:   b.cfg.Agent.GroundingJudgeModel,
 	})
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
+	return nil
 }
 
 // ── Phase 11: Hippocampus + support services ────────────────────────────────
@@ -266,7 +380,9 @@ func (b *daemonBuilder) phaseSupport() error {
 	// Sync hippocampus schema registry.
 	hippo := db.NewHippocampusRegistry(b.store)
 	if err := hippo.SyncBuiltinTables(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("hippocampus sync failed")
+		bootAdvisory("hippocampus sync failed: memory recall may be degraded", func() {
+			log.Warn().Err(err).Msg("hippocampus sync failed")
+		})
 	}
 
 	// approvalMgr is constructed in Phase 10 above so the executor
@@ -311,10 +427,22 @@ func (b *daemonBuilder) phaseSupport() error {
 		Tools:           b.tools,
 		MCP:             b.mcpMgr,
 		Plugins:         b.pluginRegistry,
+		Browser:         b.browser,
 		TelegramWebhook: b.telegramWebhook,
 		WhatsAppWebhook: b.whatsAppWebhook,
 		InboundMessages: b.inboundDeduper,
-		ChannelTester:   &channelTestSender{router: b.router, cfg: b.cfg},
+		// The webhook routes cannot know who a sender IS: the allowlist, the trusted/operator ids and
+		// the RBAC bindings live in the daemon's config and store. They used to hardcode
+		// `SenderInAllowlist: true` -- granting allowlist authority with NO allowlist check -- and never
+		// set PreResolvedPrincipal, so the per-role tool policy was inert on that path. This is the same
+		// answer daemon_handlers.go builds for the long-poll path; sourcing both from here is what stops
+		// the two drifting again. A nil daemonRef fails CLOSED (anonymous/External).
+		// ONE answer to "who is this sender", shared with the approval reconciler (see claim_facts.go).
+		// The routes used to hardcode `SenderInAllowlist: true`; a second builder is how that happened.
+		ClaimFacts: func(ctx context.Context, platform, senderID, chatID string) routes.ClaimFacts {
+			return b.daemonRef.claimFacts(ctx, platform, senderID, chatID)
+		},
+		ChannelTester: &channelTestSender{router: b.router, cfg: b.cfg},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err
@@ -332,6 +460,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			return &localruntimeview.SidecarStatus{
 				Chat:     b.daemonRef.ChatSidecarState(),
 				Embedder: b.daemonRef.EmbedderSidecarState(),
+				Whisper:  b.daemonRef.WhisperSidecarState(),
 			}
 		},
 	}
@@ -363,4 +492,23 @@ func (b *daemonBuilder) phaseSupport() error {
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
 	return nil
+}
+
+// browserActuationLabel renders the effective browser posture for the agent's own runtime-context
+// surface, so it can see whether a click will EXECUTE or merely be staged.
+//
+// Without this the posture was discoverable only by attempting an actuation and reading the failure,
+// so the agent would plan and navigate toward an action it was never able to take and spend the turn
+// finding out (KOP-154 (#391)). The label is derived through browser.NormalizeMode rather than read raw, because
+// an unset, typo'd or `assisted` value fail-closes to shadow: reporting the raw string would tell the
+// agent it was autonomous while every click was being staged.
+func browserActuationLabel(cfg core.BrowserConfig) string {
+	if !cfg.Enabled {
+		return ""
+	}
+	if browser.NormalizeMode(cfg.Mode) == browser.ModeAutonomous {
+		return "autonomous (clicks, typing and uploads execute)"
+	}
+	return "shadow (plan-only: clicks, typing and uploads are STAGED to a receipt and never executed; " +
+		"the operator must set browser.mode to \"autonomous\" to actuate)"
 }

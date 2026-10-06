@@ -4,7 +4,7 @@
       "id": "operator",
       "type": "actor",
       "name": "Operator",
-      "summary": "Human user who interacts with Roboticus through local and channel surfaces.",
+      "summary": "Human user who interacts with Kopos through local and channel surfaces.",
       "responsibilities": [
         "Provide prompts, credentials, confirmations, media consent, and release decisions."
       ],
@@ -66,7 +66,7 @@
       "responsibilities": [
         "Invoke shared local services directly.",
         "Provide command taxonomy, validation, and operator prompts.",
-        "Avoid Roboticus REST loopback for product behavior."
+        "Avoid Kopos REST loopback for product behavior."
       ],
       "owner": "cmd/",
       "sourcePaths": [
@@ -188,7 +188,7 @@
       "responsibilities": [
         "Render runtime state from topic snapshots/events.",
         "Mutate state through confirmed websocket controls.",
-        "Avoid same-origin Roboticus REST as an internal bus."
+        "Avoid same-origin Kopos REST as an internal bus."
       ],
       "owner": "internal/api/dashboard_spa.html",
       "sourcePaths": [
@@ -246,7 +246,7 @@
       "id": "external-api-client",
       "type": "actor",
       "name": "External API client",
-      "summary": "Explicit integration or automation client using externally addressable Roboticus API routes.",
+      "summary": "Explicit integration or automation client using externally addressable Kopos API routes.",
       "responsibilities": [
         "Call public management, diagnostic, bootstrap, or integration endpoints intentionally."
       ],
@@ -291,16 +291,16 @@
       ]
     },
     {
-      "id": "roboticus-system",
+      "id": "kopos-system",
       "type": "software-system",
-      "name": "Roboticus",
+      "name": "Kopos",
       "summary": "Local-first autonomous agent runtime spanning first-party user surfaces, daemon runtime, unified pipeline, local state, media services, scheduler, and model provider integration.",
       "responsibilities": [
         "Provide a coherent local-first agent system boundary.",
         "Expose first-party CLI, TUI, dashboard, and channel integrations through centralized runtime behavior.",
         "Preserve one canonical pipeline for agent turns and authority-sensitive behavior."
       ],
-      "owner": "Roboticus project",
+      "owner": "Kopos project",
       "sourcePaths": [
         "ARCHITECTURE.md",
         "architecture_rules.md",
@@ -413,9 +413,12 @@
         "Compose shared services.",
         "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
         "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback.",
+        "Provision the pinned chat GGUF UP FRONT on the durable per-launch ctx (cancelled only by daemon shutdown), BEFORE the probe-timed GPU attempt, so a download exceeding the load-sized generation-readiness window (chatGPUProbeWindowFor) is never cancelled and discarded; the inner provisions are then fast idempotent no-ops.",
+        "Size the GPU offload to fit (resolveChatGpuLayers/fitGPULayers): AUTO gpu_layers computes a conservative VRAM-fitting partial offload from the GGUF model shape + measured free VRAM instead of a naive full offload that would OOM a large model on a small discrete GPU; operator gpu_layers override wins.",
         "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal — role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
         "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id.",
-        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids."
+        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids.",
+        "Plumb sandbox.confine_bash (inverted once, by bashUnconfined) and sandbox.allowed_paths into every executor adapter, then agent.LoopConfig, then each turn's tools.Context, so bash confinement is independent of sandbox.enabled."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
@@ -424,6 +427,8 @@
         "internal/daemon/embedder_sidecar.go",
         "internal/core/config_sandbox.go",
         "internal/daemon/chat_sidecar.go",
+        "internal/daemon/chat_sidecar_gpu_fit.go",
+        "internal/daemon/sidecar_tuning.go",
         "internal/daemon/daemon_rbac_authority.go",
         "internal/daemon/daemon_onboarding.go",
         "internal/daemon/daemon_handlers.go",
@@ -457,7 +462,7 @@
         "memory-records"
       ],
       "security": [
-        "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup.",
+        "Service install captures explicit config path, PATH, HOME, and KOPOS_* env to avoid wrong-home startup.",
         "Supervised children (MCP stdio, embedder sidecar, browser) are confined by the Landlock applier on Linux; confinement is fail-open with a logged warning."
       ],
       "observability": [
@@ -471,7 +476,8 @@
         "first-party-state-sync",
         "release-validation",
         "chat-host-startup",
-        "upgrade-embedder-runtime-quiesce"
+        "upgrade-embedder-runtime-quiesce",
+        "listen-loop"
       ],
       "relatedDecisions": [
         "centralized-pipeline",
@@ -707,7 +713,8 @@
         "Record model route and latency.",
         "Enforce provider fallback and circuit behavior.",
         "Support benchmark exercises.",
-        "Rank and select the bundled local chat-model catalog by the MEASURED available-RAM footprint (GGUF size x calibrated factor via EstimatedFootprintForSize / FitsBudget / SelectChatModelForAvailableRAM / RankChatModelsForBudget), with a contention-aware weighted pick (SelectChatModelContendedWeighted) — distinct from the coarse total-RAM tier used at first-boot setup.",
+        "Rank and select the bundled local chat-model catalog by the MEASURED available-RAM footprint (GGUF size x calibrated factor via EstimatedFootprintForSize / FitsBudget / SelectChatModelForAvailableRAM / RankChatModelsForBudget), with a contention-aware weighted pick (SelectChatModelContendedWeighted), distinct from the coarse total-RAM tier used at first-boot setup.",
+        "Own the provisioning byte-facts of a shipped model (reconcileChatSpecWithCatalog / CatalogGGUFByRepoFile): a config-pinned model matching a catalog entry sources authoritative Size/SHA256/Revision from the catalog, so a drift-prone config copy cannot brick a model the framework ships. Parse GGUF metadata (ReadGGUFModelShape) for VRAM-fit offload sizing.",
         "On LOCAL routes only (provider.IsLocal), send chat-template turn/EOS control tokens (<|im_start|>, <|im_end|>, </s>, ...) as stop sequences so llama.cpp/Ollama halts generation at the turn boundary instead of relying solely on post-hoc StripProviderControlTokens output cleanup; cloud providers and an explicit caller Stop are unaffected.",
         "Measure EFFECTIVE generation throughput (EffectiveTokensPerSecond: estimated output tokens / model-attributable wall-time) per prompt in the model exercise, surfaced as tok/s so selection has a measured-speed signal beyond static footprint fit."
       ],
@@ -720,7 +727,9 @@
         "internal/llm/embedder_resolve.go",
         "internal/llm/chat_catalog.go",
         "internal/llm/client_formats.go",
-        "internal/llm/throughput.go"
+        "internal/llm/throughput.go",
+        "internal/llm/chat_sidecar.go",
+        "internal/llm/gguf_metadata.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
@@ -872,7 +881,7 @@
       "name": "whichllm model-selection CLI (uvx bridge)",
       "summary": "Operator-invoked, advisory-only bridge to the external whichllm CLI (a hardware-aware, benchmark-ranked HuggingFace model selector) run via uvx and budgeted to this host's MEASURED available RAM.",
       "responsibilities": [
-        "On operator request (roboticus models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
+        "On operator request (kopos models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
         "Return advisory suggestions only — never pins, downloads, or switches a model; the operator acts on the output."
       ],
       "owner": "External tool (whichllm on PyPI) invoked via uv/uvx",
@@ -1001,10 +1010,10 @@
         "memory manager",
         "retrieval",
         "memory topic snapshots",
-        "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, roboticus memory cluster CLI",
+        "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
         "entity linking (canonicalEntityKey) for graph node identity",
-        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, roboticus memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
-        "associative retrieval (PersonalizedPageRank, roboticus memory associate CLI) — HippoRAG-style spreading activation prototype"
+        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
+        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1183,7 +1192,7 @@
       ],
       "runtime": "Go services and local files",
       "interfaces": [
-        "roboticus.toml",
+        "kopos.toml",
         "providers.toml",
         "keystore commands",
         "websocket config controls"
@@ -1323,7 +1332,7 @@
       ],
       "security": [
         "MCP subprocesses and remote servers require strict configuration and diagnostic boundaries.",
-        "MCP stdio children are confined on Linux via proc.Options.Sandbox (workspace = roboticus data dir, operator allow-list); confinement degrades to a logged warn-UNCONFINED on Apply failure or non-Linux platforms."
+        "MCP stdio children are confined on Linux via proc.Options.Sandbox (workspace = kopos data dir, operator allow-list); confinement degrades to a logged warn-UNCONFINED on Apply failure or non-Linux platforms."
       ],
       "observability": [
         "MCP server test results, tool refresh state, gateway diagnostics."
@@ -1593,24 +1602,32 @@
     {
       "id": "product-knowledge-service",
       "type": "service",
-      "name": "Roboticus product knowledge service",
-      "summary": "Source-backed retrieval service that makes the agent expert on Roboticus setup, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory.",
+      "name": "Kopos product knowledge service",
+      "summary": "Source-backed retrieval service that makes the agent expert on Kopos setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
       "responsibilities": [
         "Read canonical product docs and source-derived inventories.",
         "Build rebuildable indexes with source provenance.",
-        "Answer Roboticus product questions through the pipeline with citations.",
-        "Surface missing or stale documentation instead of hallucinating behavior."
+        "Answer Kopos product questions through the pipeline with citations.",
+        "Surface missing or stale documentation instead of hallucinating behavior.",
+        "Serve product knowledge with NO remote dependency: fall back to the embedded pack when no fetched pack is present, and surface (never swallow) a fetched pack that exists but fails to load.",
+        "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install.",
+        "Grant one source-backed passage to a turn's prompt when the semantic grounding gate judges it about the turn (productknowledge.Grounder, cosine >= 0.82, calibrated by TestProductKnowledgeGroundingCalibrationSoak); record every decision as the product_knowledge_grounding turn diagnostic."
       ],
       "owner": "internal/productknowledge and docs/wiki",
       "sourcePaths": [
         "internal/productknowledge/",
+        "internal/productknowledge/embed.go",
+        "internal/productknowledge/embedded/",
         "docs/product-knowledge/manifest.json",
-        "docs/plans/v1.1.0-roboticus-expert-knowledge.md",
+        "docs/CONFIG.md",
         "docs/wiki/",
         "docs/configuration.md",
-        "cmd/"
+        "scripts/gen-embedded-pack.sh",
+        "cmd/",
+        "internal/productknowledge/grounding.go",
+        "internal/pipeline/product_knowledge_grounding.go"
       ],
-      "runtime": "Go service plus generated/rebuildable index",
+      "runtime": "Go service over an embedded or filesystem pack (io/fs), plus a rebuildable index",
       "interfaces": [
         "source manifest",
         "read-only retrieval API",
@@ -1618,7 +1635,8 @@
       ],
       "dependencies": [
         "unified-pipeline",
-        "sqlite-store"
+        "sqlite-store",
+        "config-doc-generator"
       ],
       "dataHandled": [
         "public-metadata",
@@ -1626,7 +1644,8 @@
         "telemetry"
       ],
       "security": [
-        "Must not infer live access, credentials, or provider health without runtime evidence."
+        "Must not infer live access, credentials, or provider health without runtime evidence.",
+        "The embedded pack ships operator-facing docs only; secrets are never embedded (tokens resolve through the keystore)."
       ],
       "observability": [
         "Knowledge source coverage, index freshness, missing-source diagnostics."
@@ -1646,7 +1665,10 @@
       "verification": [
         "Product-knowledge manifest validation",
         "Wiki completeness gate",
-        "Roboticus product Q&A drills"
+        "Kopos product Q&A drills",
+        "Embedded-pack drift gate (TestEmbeddedPackMatchesManifest)",
+        "Release-pinned source currency test",
+        "Fresh-offline resolution test"
       ]
     },
     {
@@ -1751,7 +1773,8 @@
       ],
       "relatedFlows": [
         "interactive-turn",
-        "media-turn"
+        "media-turn",
+        "listen-loop"
       ],
       "relatedDecisions": [
         "centralized-pipeline"
@@ -1773,13 +1796,15 @@
       "responsibilities": [
         "Classify fresh external information, artifact, inspection, social, media, and correction turns.",
         "Select turn envelope profile.",
-        "Keep deterministic routing/classification outside the model."
+        "Keep deterministic routing/classification outside the model.",
+        "Guarantee the mandatory tool floor and capability cohesion on the final surface (turn_policy_filter.go): the native browser working set travels together via CohesionProvider past the MaxTools cap, so a model is never handed a fragment of a capability it must reassemble via request_tools."
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
         "internal/pipeline/perception.go",
         "internal/pipeline/turn_policy.go",
-        "internal/pipeline/turn_policy_context.go"
+        "internal/pipeline/turn_policy_context.go",
+        "internal/pipeline/turn_policy_filter.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -1825,12 +1850,17 @@
         "Assemble bounded context.",
         "Select and describe tools.",
         "Avoid irrelevant context inflation.",
-        "Preserve trust boundaries."
+        "Preserve trust boundaries.",
+        "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
+        "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
         "internal/daemon/daemon_adapters.go",
-        "internal/pipeline/pipeline_run_stages.go"
+        "internal/pipeline/pipeline_run_stages.go",
+        "internal/agent/context_request.go",
+        "internal/agent/prompt_dynamic.go",
+        "internal/pipeline/output_contract_note.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -1853,7 +1883,7 @@
         "Trust boundaries and prompt profiles must not be bypassed by connectors."
       ],
       "observability": [
-        "Prompt length, selected tool count, tool token savings, memory presence."
+        "Prompt length, selected tool count AND names (tool_names, so a tool-selection failure is diagnosable from the daemon log), tool token savings, memory presence."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -1881,14 +1911,18 @@
         "Run eligible tools.",
         "Preserve tool outputs and metadata.",
         "Attach artifact, read, inspection, and media proofs.",
-        "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright)."
+        "Classify tool operation semantics (OperationClassForName): native browser_read_page/browser_screenshot are OperationWebRead (closing an OperationUnknown gap that had excluded the primary observation tool from web-cohesion), and BrowserCohesionSet names the native browser working set the surface must deliver whole.",
+        "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright).",
+        "Run bash only confined by default: confineBash rewrites every command through security.ConfineCommand, and the tool returns an error without running the command when confinement fails. sandbox.confine_bash = false is the only opt-out (tools.Context.BashUnconfined, zero value confined). Before 2026-09-30 only the cwd argument was checked and the command text ran unconfined."
       ],
       "owner": "internal/pipeline and internal/agent/tools",
       "sourcePaths": [
         "internal/pipeline/tool_result_evidence.go",
         "internal/agent/tools/",
         "internal/agent/tools/mcp_status.go",
-        "internal/agent/tools/config_set.go"
+        "internal/agent/tools/config_set.go",
+        "internal/agent/tools/builtins_search.go",
+        "internal/agent/tools/bash_confine.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -1902,7 +1936,8 @@
       "dependencies": [
         "mcp-system",
         "skill-plugin-system",
-        "sqlite-store"
+        "sqlite-store",
+        "security-sandbox"
       ],
       "dataHandled": [
         "tool-artifacts",
@@ -2363,7 +2398,7 @@
       "summary": "Transcribes captured or channel-native audio into canonical text before the unified pipeline handles the turn.",
       "responsibilities": [
         "Normalize input audio when needed.",
-        "Run selected STT backend such as whisper.cpp.",
+        "Run selected STT backend: the daemon-owned whisper.cpp sidecar when enabled, else an exec-per-call backend such as whisper.cpp, the macOS on-device Speech helper, or a cloud API.",
         "Persist transcript provenance and typed failures."
       ],
       "owner": "internal/voice",
@@ -2378,7 +2413,8 @@
       ],
       "dependencies": [
         "media-services",
-        "config-keystore"
+        "config-keystore",
+        "whisper-sidecar-process"
       ],
       "dataHandled": [
         "media-capture",
@@ -2392,7 +2428,9 @@
         "STT latency, backend, transcript confidence/failure."
       ],
       "relatedFlows": [
-        "media-turn"
+        "media-turn",
+        "whisper-sidecar-startup",
+        "macos-speech-transcription"
       ],
       "relatedDecisions": [
         "voice-camera-runtime-services"
@@ -2509,6 +2547,115 @@
       ]
     },
     {
+      "id": "audio-capture-service",
+      "type": "module",
+      "name": "Audio capture service",
+      "summary": "Streams microphone PCM behind a provider interface so ffmpeg is one capture backend of many. Providers yield a channel of raw PCM frames from a provider-agnostic device/sample-rate/channel request; the ffmpeg avfoundation provider spawns ffmpeg reading the macOS avfoundation input and pipes raw s16le PCM to stdout.",
+      "responsibilities": [
+        "Expose a streaming capture Provider interface that yields a channel of PCM frames.",
+        "Keep capture options provider-agnostic (device, sample rate, channels) so a native backend can implement the same contract.",
+        "Spawn ffmpeg reading avfoundation and stream raw PCM frames in the ffmpeg provider.",
+        "Fail loud with the shared ffmpeg resolver's actionable error when ffmpeg is absent, never a silently-empty stream.",
+        "Close the frame channel when capture stops or the context is cancelled."
+      ],
+      "owner": "internal/audiocapture",
+      "sourcePaths": [
+        "internal/audiocapture/",
+        "internal/mediadevices/ffmpeg_resolve.go"
+      ],
+      "runtime": "Go module plus ffmpeg capture executable",
+      "interfaces": [
+        "audio capture Provider interface",
+        "streaming PCM frame channel"
+      ],
+      "dependencies": [
+        "media-device-inventory"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "telemetry"
+      ],
+      "security": [
+        "Microphone capture requires permission and produces provenance-tracked media."
+      ],
+      "observability": [
+        "Capture provider, device, sample rate, channels, typed start-up failures."
+      ],
+      "relatedFlows": [
+        "realtime-audio-capture",
+        "listen-loop"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Audio capture provider tests",
+        "Streaming frame-channel test with a fake backend"
+      ]
+    },
+    {
+      "id": "listen-session",
+      "type": "module",
+      "name": "Always-on listen session",
+      "summary": "Consumes the audio capture PCM frame channel, gates transcription with an energy plus zero-crossing voice-activity detector, segments voiced runs with a hangover so a brief pause does not split an utterance, transcribes each segment, and on an exact wake-phrase hit feeds the wake-stripped remainder into the pipeline through the one canonical seam (mediaingress.Prepare -> pipeline.Input -> runner). It adds no second ingestion path and constructs the pipeline Input from the returned Result rather than by hand-filling bypassing fields.",
+      "responsibilities": [
+        "Pull PCM frames from the audio capture provider and segment voiced speech with a pure VAD and wake matcher that do no I/O.",
+        "Transcribe each closed segment through the injected voice.Transcriber, dropping the segment on failure rather than fabricating a transcript.",
+        "Match a literal wake phrase, the one deliberate exact-match exception to the semantic-matching rule, and dispatch only on a hit, fail-closed on a miss.",
+        "Reach the pipeline ONLY through mediaingress.Prepare, building pipeline.Input from the returned Result.",
+        "Treat a capture start-up failure or a frame channel that closes while still active as a typed failure: log it, wait an idle backoff, and retry, never a silent stop and never a fabricated transcript.",
+        "Flush any in-progress voiced run when the capture stream ends (a mid-stream capture death or context cancellation) so a segment that never reached the hangover threshold is transcribed and dispatched rather than silently dropped on restart or shutdown."
+      ],
+      "owner": "internal/listen",
+      "sourcePaths": [
+        "internal/listen/"
+      ],
+      "runtime": "Go module",
+      "interfaces": [
+        "listen.Session",
+        "listen.NewSession",
+        "listen.Dispatcher"
+      ],
+      "dependencies": [
+        "audio-capture-service",
+        "stt-service",
+        "media-services",
+        "pipeline-ingress"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Microphone-triggered turns enter the pipeline through the same canonical seam as connector messages, so session scope and consent policy are resolved centrally, not in the listen loop.",
+        "The microphone is an unauthenticated ambient surface: any audible speaker can utter the guessable wake phrase and there is no per-speaker identity to authenticate. The turn is therefore pinned to the least authority (pipeline.PresetListen -> AuthorityAmbient -> External) with a ceiling that cannot rise, so an ambient wake-phrase command can never wield operator or peer capability. This is a deliberate trust-boundary decision, not an accident of an identity-less channel claim.",
+        "Capture is OS-gated in the daemon: the only backend spawns ffmpeg with the macOS avfoundation input, so a non-macOS daemon fails loud at startup rather than spinning a loop that can never capture."
+      ],
+      "observability": [
+        "Wake hits, dropped segments, typed capture failures and retries, and the truncated dispatched utterance."
+      ],
+      "relatedFlows": [
+        "listen-loop",
+        "realtime-audio-capture"
+      ],
+      "relatedDecisions": [
+        "centralized-pipeline",
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Pure VAD tests over fixture PCM (silence, voiced, quiet-oscillation, DC-hum) and segmenter hangover tests",
+        "Wake-phrase match/miss, anchoring, and stripping tests",
+        "Scripted-capture session test with a fake provider and fake transcriber: a wake hit dispatches one input through Prepare, a wake miss dispatches nothing, and a capture start-up failure retries staying idle"
+      ]
+    },
+    {
       "id": "vision-preprocessor",
       "type": "module",
       "name": "Vision preprocessor",
@@ -2615,7 +2762,7 @@
       "id": "llm-request-sanitizer",
       "type": "module",
       "name": "LLM request sanitizer",
-      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Roboticus boundary.",
+      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Kopos boundary.",
       "responsibilities": [
         "Strip or downgrade orphaned tool calls.",
         "Normalize provider-specific message requirements.",
@@ -2766,7 +2913,7 @@
       "id": "hydrated-test-clone",
       "type": "data-store",
       "name": "Hydrated test clone",
-      "summary": "Reusable non-production clone of the operator's Roboticus environment used for realistic tests without poisoning production state.",
+      "summary": "Reusable non-production clone of the operator's Kopos environment used for realistic tests without poisoning production state.",
       "responsibilities": [
         "Provide production-like configuration/content for tests.",
         "Be reset from a known-good archive when dirty.",
@@ -2779,8 +2926,8 @@
       ],
       "runtime": "Filesystem and SQLite clone",
       "interfaces": [
-        "isolated ROBOTICUS_HOME",
-        "ROBOTICUS_PROFILE"
+        "isolated KOPOS_HOME",
+        "KOPOS_PROFILE"
       ],
       "dependencies": [
         "sqlite-store",
@@ -2816,7 +2963,7 @@
       "id": "os-service-manager",
       "type": "external-service",
       "name": "OS service managers",
-      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Roboticus daemon.",
+      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Kopos daemon.",
       "responsibilities": [
         "Run the daemon as a service.",
         "Hold or release updater sidecars.",
@@ -3182,11 +3329,20 @@
         "Wrap the consolidated database-repair pass (maintenance + hygiene + dead-letter summary + integrity recheck) as the auto-apply DATABASE domain.",
         "Wrap the prompt-first config heal as the propose-only CONFIG domain.",
         "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass.",
+        "Apply the operator-confirmed proposals as contention-tolerant DIRECT writes (never daemon-dependent): the mechanic writes state.db directly through db.Store.ExecContextRetry (busy_timeout + bounded retry-with-backoff on residual SQLITE_BUSY), so it works whether or not a daemon is running and never requires one (the v1.5.1 SQLITE_BUSY fix).",
+        "Apply per-item resiliently: each proposal (plugin quarantine, skill retire, learned-skill prune) is attempted independently; a single failure is recorded with its reason and the batch continues, with per-item applied/failed outcomes reported at the end (mechanic.SummarizeApply -> ApplyResult) - one SQLITE_BUSY never aborts the whole run.",
         "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output.",
         "Conclude, recommend, and (on operator confirmation) act over the RCA instrumentation via three propose-only autonomic domains: AUTONOMIC reduces the local chat-host ctx_size when recorded turn_diagnostics show memory pressure; TOOL_BLOAT lowers tool_search top_k when recorded request-tool counts show a bloated tool surface; MODEL_FIT recommends a smaller/faster local chat model when the pinned model does not fit the measured host (advisory-only, never writes).",
         "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation — never auto-applied.",
         "Reclaim stale safety/undo artifacts via the propose-only DISK domain: retention-bounded, config-driven deletion of over-retention verified DB snapshots, corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups, and orphaned model weights. Retention IS the reversibility (the newest N of each class — the recovery window — are always retained); never auto-applied.",
-        "Sweep disposable-scratch workspace artifacts (author-declared `.scratch.md`/`.scratch.txt` suffix) via the propose-only WORKSPACE domain, reversibly quarantined on apply."
+        "Sweep disposable-scratch workspace artifacts (author-declared `.scratch.md`/`.scratch.txt` suffix) via the propose-only WORKSPACE domain, reversibly quarantined on apply.",
+        "Classify EVERY internal package for maintenance coverage (coverage_registry.go): covered by a named domain, watched through the store its rows live in, genuinely stateless, or an honest GAP -- with the gap set ratcheted so coverage can improve but not regress, and every gap required to name the concrete row, artifact or connection that drifts.",
+        "Detect configured-but-inert features from recorded state (WIRING domain): a feature enabled in config whose durable evidence table stays empty across a mature instance, and approval gates naming tools that match no registered tool.",
+        "Detect and repair stuck scratchpad lifecycle state (SCRATCHPAD domain, propose-only) and archive drifted pads unattended (SCRATCHPAD-DRIFT domain, auto-apply): an orphaned pad is unreachable AND immortal, since the expiry sweep joins sessions and working_memory is age-exempt.",
+        "Detect a configured EXTERNAL capability that cannot currently work (CAPABILITY domain): expired or missing OAuth grants read from the keystore, MCP servers whose namespaced tools have never been called, live /admit grants on a channel that is no longer configured, a non-loopback API bind reported as a posture decision to confirm rather than a defect, a configured LOCAL speech backend judged by the voice runtime's own resolvers, a missing ffmpeg (the shared capture prerequisite behind voice AND camera, checked only when one of those is enabled) reported with mediadevices.ResolveFFmpeg's own actionable install-command classification rather than a bare PATH-miss dead end, a mailbox whose password or OAuth2 token is absent from the keystore, a wallet file whose passphrase is missing, and a browser process outliving the daemon that launched it (found by the PID its launch record captured at spawn, never by probing ports).",
+        "Detect recurring work that still RUNS but has stopped producing (LOOPS domain, propose-only) -- the question the wiring ever/never check passes forever because its evidence table is not empty: a scheduled job delivering to a channel that is no longer configured, an enabled job long past its next run, a job failing every time, an agency loop proposing nothing across a full window, an 'active' session with no new message for a month (measured on MESSAGES, never sessions.updated_at, which is bumped on archive rather than on use), stale wallet balances relative to the configured poll interval, and an inventory of registered guards that have never fired -- surfaced explicitly as an inventory rather than a defect, because recorded state cannot separate an unreachable guard from one that is correctly quiet.",
+        "Reclaim artifacts that live OUTSIDE the instance tree, which every other reclaim class misses by construction: stranded media-capture scratch dirs (single-sourced prefix, AST-gated against a raw os.MkdirTemp returning) and orphaned managed browser profiles (identity by Chrome's own markers, never the resolved live profile, idle-gated, and refused outright while the profile's recorded browser process is still alive).",
+        "Meet six standards in every detector: ground in recorded state with a named evidence source; gate on instance maturity so a fresh install is not a wall of false findings; SKIP rather than guess when a runtime fact is unavailable; archive rather than delete where a record may be the last evidence of a run; keep analysis genuinely read-only; and pin any maintenance model call to a LOCAL route with NoEscalate."
       ],
       "owner": "internal/mechanic",
       "sourcePaths": [
@@ -3203,8 +3359,12 @@
         "internal/mechanic/tool_bloat_domain.go",
         "internal/mechanic/model_fit.go",
         "internal/mechanic/model_fit_domain.go",
+        "internal/mechanic/plugins_skills_domain.go",
+        "internal/mechanic/apply_result.go",
+        "internal/mechanic/capability_ffmpeg.go",
         "internal/core/config_repair.go",
         "internal/db/turn_diagnostics_read.go",
+        "internal/db/busy_retry.go",
         "cmd/admin/mechanic_hardware.go",
         "cmd/admin/mechanic_autonomic.go",
         "cmd/admin/mechanic_maintenance.go"
@@ -3235,7 +3395,7 @@
       "security": [
         "Sensitive domains (config and future workspace/plugins/skills/security) are never auto-applied; they propose and write only after explicit operator confirmation.",
         "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate.",
-        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only — never auto-applied until the operator confirms via `roboticus mechanic --repair`."
+        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only — never auto-applied until the operator confirms via `kopos mechanic --repair`."
       ],
       "observability": [
         "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14).",
@@ -3349,7 +3509,7 @@
       "id": "supervised-process-seam",
       "type": "service",
       "name": "Supervised process seam",
-      "summary": "Single lifecycle owner for roboticus-spawned child processes (MCP stdio servers, Carbonyl browser, embedder sidecar): merged-env spawn, bounded stderr capture, context-bound kill/reap, deterministic Close, restart/health Supervisor, and the Sandbox confinement hook.",
+      "summary": "Single lifecycle owner for kopos-spawned child processes (MCP stdio servers, Carbonyl browser, embedder sidecar): merged-env spawn, bounded stderr capture, context-bound kill/reap, deterministic Close, restart/health Supervisor, and the Sandbox confinement hook.",
       "responsibilities": [
         "Spawn and reap supervised child processes with bounded stderr diagnostics.",
         "Bind child lifetime to the caller's context and kill the process group on cancel.",
@@ -3375,7 +3535,8 @@
       ],
       "security": [
         "Every supervised child is confined through proc.Options.Sandbox (security.Applier); a nil hook (sandboxing disabled) leaves the child unconfined by operator choice.",
-        "Process-group kill reaps grandchildren (e.g. chromium renderers) so confined subtrees do not orphan."
+        "Process-group kill reaps grandchildren (e.g. chromium renderers) so confined subtrees do not orphan.",
+        "The agent bash tool does not use this seam. It is confined separately by security.ConfineCommand, independent of sandbox.enabled."
       ],
       "observability": [
         "Bounded stderr ring and exit status via Process.Diagnostic; Supervisor state transitions for the embedder sidecar."
@@ -3399,24 +3560,29 @@
       "id": "security-sandbox",
       "type": "service",
       "name": "Security sandbox",
-      "summary": "OS-level process confinement: Linux Landlock filesystem enforcement applied to supervised children via a re-exec shim, with graceful warn-UNCONFINED degradation on unsupported kernels and non-Linux platforms.",
+      "summary": "OS-level process confinement, on two paths. (1) Supervised children: Linux Landlock through a re-exec shim, fail-open (warn-UNCONFINED) on unsupported kernels and a no-op on non-Linux platforms. (2) Model-written commands (the agent bash tool): security.ConfineCommand, fail-closed, macOS Seatbelt through /usr/bin/sandbox-exec or Linux Landlock with no /tmp grant; it refuses on other platforms and on kernels without Landlock.",
       "responsibilities": [
         "Apply Landlock path-access restrictions on Linux through a re-exec shim that confines itself then execs the real target.",
-        "Map operator sandbox config onto the writable workspace (roboticus data dir) and allow-list.",
-        "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure."
+        "Map operator sandbox config onto the writable workspace (kopos data dir) and allow-list.",
+        "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure.",
+        "Confine agent bash commands, whose text the model writes: write only beneath the resolved writable roots, never grant the shared /tmp, and return an error instead of degrading so the caller does not run the command."
       ],
       "owner": "internal/security",
       "sourcePaths": [
         "internal/security/sandbox.go",
         "internal/security/sandbox_linux.go",
-        "internal/core/config_sandbox.go"
+        "internal/core/config_sandbox.go",
+        "internal/security/sandbox_command.go",
+        "internal/security/sandbox_command_darwin.go",
+        "internal/security/sandbox_command_unsupported.go"
       ],
-      "runtime": "In-process Linux LSM (no-op on other platforms)",
+      "runtime": "Linux Landlock LSM through a re-exec shim (both paths); macOS Seatbelt through sandbox-exec for ConfineCommand only. Sandbox.Apply for supervised children is still a no-op outside Linux.",
       "interfaces": [
         "security.NewSandbox",
         "security.Applier",
         "security.HandleLandlockReexec",
-        "core.Config.SandboxApplier"
+        "core.Config.SandboxApplier",
+        "security.ConfineCommand"
       ],
       "dependencies": [
         "config-keystore"
@@ -3425,25 +3591,34 @@
         "runtime-config"
       ],
       "security": [
-        "Landlock makes the whole filesystem read+execute and grants write only to /tmp, the roboticus data dir, and the operator allow-list.",
-        "Confinement is fail-open: an Apply error or unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
-        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running roboticus."
+        "Supervised children: Landlock makes the whole filesystem read+execute and grants write only to /tmp, the kopos data dir, and the operator allow-list.",
+        "Supervised children: confinement is fail-open. An Apply error or an unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
+        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running kopos.",
+        "bash (ConfineCommand): fail-closed. Writable roots are the agent workspace, the file-tool AllowedPaths and sandbox.allowed_paths; TMPDIR is <workspace>/.tmp; the shared /tmp is not writable. Seatbelt also denies unlinking each root itself (it checks the removed path, not its parent). KOPOS_SANDBOX_NO_SHARED_TMP makes the Linux shim exit 126/127 instead of falling back to an unconfined exec.",
+        "bash confinement covers file writes only. Reads, exec and network are not confined, and the command inherits os.Environ()."
       ],
       "observability": [
-        "Landlock ABI detection and re-exec configuration logged at debug; warn-UNCONFINED on degradation."
+        "Landlock ABI detection and re-exec configuration logged at debug; warn-UNCONFINED on degradation.",
+        "bash: `bash: refused, command could not be confined` (warn, with roots and session) and `bash: command confined` (debug)."
       ],
       "relatedFlows": [
         "tool-execution"
       ],
       "relatedDecisions": [
-        "supervised-process-confinement"
+        "supervised-process-confinement",
+        "bash-command-confinement"
       ],
       "knownRisks": [
-        "authority-escalation"
+        "authority-escalation",
+        "unconfined-model-written-commands"
       ],
       "verification": [
         "internal/security Landlock tests (Linux >= 5.13)",
-        "core SandboxConfig/SandboxApplier mapping tests"
+        "core SandboxConfig/SandboxApplier mapping tests",
+        "internal/security/sandbox_command_darwin_test.go (real Seatbelt: sibling delete denied, /tmp denied, symlinked roots, SBPL escaping, root not deletable)",
+        "internal/security/sandbox_linux_test.go ConfineCommand tests (no /tmp; refuses without Landlock)",
+        "internal/agent/tools/builtins_bash_confine_test.go and builtins_bash_confine_darwin_test.go (default-on, fail-closed, opt-out, private TMPDIR, the 2026-09-30 rm -rf ../* replay)",
+        "internal/agent/loop_bash_confine_test.go, internal/daemon/bash_confinement_test.go, internal/core/config_sandbox_test.go TestConfineBashDefaultsOn (plumbing and default)"
       ]
     },
     {
@@ -3492,6 +3667,693 @@
       ],
       "verification": [
         "internal/hardware unit tests (classifyGPU honesty, Detect invariants, CPU detection invariants)"
+      ]
+    },
+    {
+      "id": "managed-cdp-browser",
+      "type": "deployment-unit",
+      "name": "Managed CDP browser (Chrome)",
+      "summary": "The supervised Chrome process the agent actuates over the DevTools Protocol. It is a real browser carrying the operator's live logins, so it is a trust boundary: content it loads is UNTRUSTED data, never instruction.",
+      "responsibilities": [
+        "Own the Chrome lifecycle: launch on a dedicated profile with a real CDP-ready wait, or ADOPT an already-running endpoint this daemon owns (ownership marker), so a daemon restart does not orphan or duplicate a browser.",
+        "Serve every actuation through the single Browser.Execute chokepoint, so execution mode and confinement cannot be bypassed by a caller.",
+        "Stamp read pages with data-rbt-ref refs and hold the live ref set, which is what makes actuation grounded in a page the agent actually read.",
+        "Never kill an adopted endpoint on shutdown: the process is not ours to end."
+      ],
+      "owner": "internal/browser",
+      "sourcePaths": [
+        "internal/browser/browser.go",
+        "internal/browser/browser_cdp_commands.go",
+        "internal/browser/browser_cdp_adopt.go",
+        "internal/browser/navigation_provenance.go"
+      ],
+      "runtime": "Supervised OS process (Chrome) driven over CDP on a loopback port",
+      "interfaces": [
+        "Execute",
+        "CurrentRefs",
+        "Start",
+        "Stop"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "TRUST BOUNDARY: page content is untrusted input. It is data the agent reasons ABOUT, never instructions it obeys — a page that says 'assistant: transfer funds' is a hostile string, not a command.",
+        "The browser carries the operator's real logged-in sessions, so an actuation is performed with the operator's authority. That is why actuation defaults to shadow (staged, not executed) and fails closed.",
+        "Operator PII reaches forms via identity_ref indirection, so the value is injected at actuation and never enters the model's context or a durable tool-input record.",
+        "A child process spawned here is confined by the shared sandbox applier when the operator enables sandboxing."
+      ],
+      "observability": [
+        "Actuation receipts (screenshots) written per consequential step",
+        "tool_calls ledger",
+        "turn_diagnostic_events"
+      ],
+      "verification": [
+        "internal/browser tests",
+        "Local-model actuation soaks on the RTX 3080 (Qwen2.5-14B)"
+      ],
+      "dependencies": [
+        "daemon-runtime"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
+      ]
+    },
+    {
+      "id": "browser-actuation-tools",
+      "type": "module",
+      "name": "Native browser-actuation agent tools",
+      "summary": "The agent-facing tool surface over the managed browser (navigate/read_page/click/type/set_file_input/screenshot/evaluate). No Playwright MCP: the daemon drives CDP directly.",
+      "responsibilities": [
+        "Expose the browser as first-class tools that travel together as a cohesive working set, so a model is never handed navigate without read_page and left guessing URLs.",
+        "Constrain actuation arguments to the LIVE ref set from the page just read, so a fabricated ref cannot be actuated.",
+        "Capture a screenshot receipt on consequential actuation, because once the agent moves on it is otherwise impossible to know whether a step really happened.",
+        "Attach files to a file input directly, without a native file dialog."
+      ],
+      "owner": "internal/agent/tools",
+      "sourcePaths": [
+        "internal/agent/tools/browser_native.go",
+        "internal/agent/tools/browser_receipts.go",
+        "internal/agent/tools/semantics.go",
+        "internal/agent/browser_ref_constraint.go",
+        "internal/agent/loop_actuation_shaping.go"
+      ],
+      "runtime": "Go module (in-daemon)",
+      "interfaces": [
+        "browser_navigate",
+        "browser_read_page",
+        "browser_click",
+        "browser_type",
+        "browser_set_file_input",
+        "browser_screenshot",
+        "browser_evaluate"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It joins the GATED set whenever the browser runtime is enabled, even if the operator did not list it (the gate blocks only under approvals.enabled=true; with approvals off it executes with a warning and the daemon says so at boot): a local model cannot be relied on to resist prompt injection into a script argument.",
+        "browser_click/type are deliberately NOT auto-gated — they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
+        "Shadow mode is enforced in the browser chokepoint rather than in the tools, so a tool cannot opt out of it."
+      ],
+      "observability": [
+        "Screenshot receipts under <workspace>/receipts",
+        "tool_calls ledger with the actuated ref"
+      ],
+      "verification": [
+        "internal/agent/tools browser tests",
+        "Ref-grounding tests (fabricated refs are re-grounded or refused)"
+      ],
+      "dependencies": [
+        "managed-cdp-browser",
+        "turn-policy-engine"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection",
+        "tool-call-history-poisoning"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
+      ]
+    },
+    {
+      "id": "camera-capture-tool",
+      "type": "module",
+      "name": "camera_capture agent tool",
+      "summary": "The agent-facing tool over the runtime camera-capture-service. It lets the model take a single still photo when the user asks, and only then: there is no other capture path in the request loop, so on-user-direction-only is structural rather than a policy the model must remember.",
+      "responsibilities": [
+        "Wrap camera-capture-service as a single-frame capture tool the model calls only because the user asked for a photo.",
+        "Deliver the captured frame into context as a canonical camera_frame content part (base64-inlined), the same representation a user-sent image carries, reusing the service's one frame-to-ContentPart conversion rather than duplicating base64/mime logic. A vision-capable OpenAI-compatible connection receives the image; a text-only Anthropic/Google connection cannot, and the message normalizer tells the model the frame was not delivered (fidelity media_dropped) instead of collapsing it to a summary the model would describe blind.",
+        "Fail loud: a disabled camera, missing provider, or capture error returns a clear tool error, never a fabricated or empty frame.",
+        "Be advertised only when the operator enables the camera and its provider is available, so a disabled camera exposes no capture path."
+      ],
+      "owner": "internal/agent/tools",
+      "sourcePaths": [
+        "internal/agent/tools/camera_capture.go",
+        "internal/camera/wiring.go",
+        "internal/daemon/daemon_tools.go"
+      ],
+      "runtime": "Go module (in-daemon)",
+      "interfaces": [
+        "camera_capture"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input"
+      ],
+      "security": [
+        "camera_capture declares RiskDangerous for the authority engine and is default-gated by the daemon (effectiveGatedTools, like browser_evaluate) whenever the camera runtime is enabled, so with approvals.enabled=true reaching Execute means the operator approved this specific capture and that approval is the capture consent; with approvals.enabled=false the gate is a no-op and the daemon warns the operator at boot.",
+        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions. The tool submits granted consent only when an enabled approval gate actually confirmed this specific call (ToolContext.ConsentConfirmed) and submits unconfirmed consent otherwise, so camera.require_consent is a live hard gate that blocks an unconfirmed capture in every configuration, including when the approval gate is a no-op."
+      ],
+      "observability": [
+        "tool_calls ledger records the capture as typed metadata: the serving provider and capture latency come from the camera service and are preserved there because they appear nowhere in the free-text output, alongside device, dimensions, and size."
+      ],
+      "verification": [
+        "internal/agent/tools camera_capture tests (image content part, fail-loud errors, approval-routing risk)",
+        "internal/daemon camera tool wiring tests (gated on enable, absent when unavailable)"
+      ],
+      "dependencies": [
+        "camera-capture-service",
+        "turn-policy-engine"
+      ],
+      "relatedFlows": [
+        "media-turn"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "relatedDecisions": [
+        "canonical-multimodal-parts",
+        "voice-camera-runtime-services"
+      ]
+    },
+    {
+      "id": "config-doc-generator",
+      "type": "module",
+      "name": "Config reference generator",
+      "summary": "Build-time generator that renders docs/CONFIG.md from the core.Config struct tree, making the field doc-comment the single source of truth for the agent-s configuration self-knowledge.",
+      "responsibilities": [
+        "Walk core.Config once (nested structs, and the element types of map, slice and pointer-of-struct fields) so no config subtree is undocumented.",
+        "Render each field with its type, default, permitted values and source anchor; defaults come from DefaultConfig(), permitted values from the configstate enum registry.",
+        "Symbolize machine-specific path prefixes so generation is deterministic and never bakes the builder-s home path into a committed, embedded doc.",
+        "Reject a preceding comment that does not lead with the field name (a tombstone or group note about another identifier) and report it, rather than emitting wrong self-knowledge."
+      ],
+      "owner": "cmd/gen-config-doc",
+      "sourcePaths": [
+        "cmd/gen-config-doc/",
+        "internal/core/",
+        "internal/configstate/config_enum_accessors.go",
+        "docs/CONFIG.md"
+      ],
+      "runtime": "Go command run at development time (just gen-config-doc); not part of the daemon",
+      "interfaces": [
+        "reflection over core.Config",
+        "go/ast comment harvest",
+        "enum registry accessor",
+        "field manifest (-fields-json)"
+      ],
+      "dependencies": [
+        "config-loader"
+      ],
+      "dataHandled": [
+        "runtime-config",
+        "public-metadata"
+      ],
+      "security": [
+        "Emits documentation only; renders no secret values, and path defaults are symbolized rather than resolved."
+      ],
+      "observability": [
+        "Warns on every comment it refuses to adopt, so a documentation gap is visible rather than silent."
+      ],
+      "relatedFlows": [
+        "product-knowledge-retrieval"
+      ],
+      "relatedDecisions": [
+        "source-backed-product-knowledge"
+      ],
+      "knownRisks": [
+        "stale-product-knowledge"
+      ],
+      "verification": [
+        "CONFIG.md drift gate (TestConfigDocIsNotStale)",
+        "Config-field doc-comment lint (TestEveryConfigFieldHasADocComment)",
+        "Determinism test (TestGeneratedConfigDocIsDeterministic)"
+      ]
+    },
+    {
+      "id": "whisper-sidecar-process",
+      "type": "service",
+      "name": "Bundled whisper.cpp sidecar",
+      "summary": "Daemon-owned whisper.cpp speech-to-text process: the daemon provisions the SHA256-pinned ggml model, launches whisper-server on a private loopback port, and fronts it with an endpoint that attests the launched model plus the digest measured off its model file, so the transcriber verifies the artifact behind the endpoint instead of trusting whoever holds the port.",
+      "responsibilities": [
+        "Provision the pinned whisper ggml model through the shared checksummed fetcher (llm.ProvisionGGUF), fail-closed on a hash mismatch.",
+        "Supervise whisper-server on a private loopback port under the daemon context and WaitGroup, restarting it behind a stable endpoint.",
+        "Serve the transcriber-facing endpoint: attest the launched model name and the measured artifact digest on /health while the child is serving, and proxy transcription requests upstream with upstream failures logged and named in the response.",
+        "Report why an enabled sidecar is not running (unprovisioned / blocked) on the local-runtime readiness surface, and report an enabled sidecar whose artifacts are absent to the mechanic's capability domain."
+      ],
+      "owner": "internal/daemon",
+      "sourcePaths": [
+        "internal/daemon/whisper_sidecar.go",
+        "internal/daemon/whisper_attest.go",
+        "internal/llm/whisper_sidecar_ports.go",
+        "internal/llm/whisper_sidecar_paths.go",
+        "internal/voice/whisper_server.go",
+        "internal/voice/readiness.go"
+      ],
+      "runtime": "Daemon-supervised child process on loopback",
+      "interfaces": [
+        "whisper-server /inference",
+        "daemon-attested /health",
+        "voice.WhisperServerTranscriber"
+      ],
+      "dependencies": [
+        "supervised-process-seam",
+        "stt-service",
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "runtime-config",
+        "telemetry"
+      ],
+      "security": [
+        "The model file is pinned by SHA256 and verified before the sidecar is allowed to serve it; a mismatch re-downloads or fails rather than loading unverified weights.",
+        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run. That refusal alone does not protect the audio, so the transcriber independently requires the endpoint to attest the pinned artifact digest before sending anything - a listener that does not serve the pinned artifact cannot produce that attestation and receives no audio, in the daemon and in daemon-less CLI processes alike.",
+        "The attested digest is measured off the provisioned model file rather than echoed from configuration, so the comparison is against bytes the daemon read and can fail when the artifact served is not the artifact pinned.",
+        "Nothing is attested while the supervised child is not serving, so a transcript can never be authorized against a model that is not loaded."
+      ],
+      "observability": [
+        "Provisioning status, launch, supervisor health transitions and start diagnostics are logged; WhisperSidecarState feeds the local-runtime sidecar readiness (proc state, or unprovisioned/blocked for an enabled sidecar that is down)."
+      ],
+      "relatedFlows": [
+        "whisper-sidecar-startup",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "supervised-process-confinement",
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "misleading-health-state",
+        "local-model-contention",
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/daemon whisper sidecar lifecycle tests (end-to-end transcription through the attested endpoint, unprovisioned, disabled)",
+        "internal/daemon provisioning-wired test (the fetcher has a live non-test caller)",
+        "internal/voice sidecar transcriber selection tests"
+      ]
+    },
+    {
+      "id": "macos-speech-backend",
+      "type": "service",
+      "name": "macOS on-device Speech backend",
+      "summary": "A first-party helper (kopos-speech) over Apple's on-device SFSpeechRecognizer, selected as the local STT backend on macOS. The Go transcriber shells out to the helper the way the say synthesizer shells out to /usr/bin/say, names Apple's recognizer and locale truthfully in the transcript, and refuses any result not confirmed on-device.",
+      "responsibilities": [
+        "Normalize channel audio through the shared whisper rule before the helper reads the file, so ogg/opus voice notes become 16 kHz mono wav and unsupported containers are refused up front.",
+        "Spawn kopos-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
+        "Bound each transcription with a deadline the helper itself does not carry, terminating a stalled recognition instead of hanging the caller.",
+        "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
+        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Kopos model id.",
+        "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
+        "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined.",
+        "Provision the helper turnkey: a dedicated macos-latest CI job builds kopos-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships kopos-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/kopos-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH.",
+        "Answer to the bundled-sidecar contract as an OS-helper entry (internal/bundledsidecar), with evidence adapted honestly: one honest name (not bundled-<engine>.cpp), a justified pinned-artifact exemption because the engine and model are the OS's with no downloaded model to pin, provisioning wired to the installer, coherence validated, the status-mode readiness probe, the enforced on-device refusal as loud-fallback, capability_speech as mechanic coverage, and truthful engine-and-model attribution."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech.go",
+        "internal/voice/macos_speech_status.go",
+        "internal/voice/macos_speech_spawn_darwin.go",
+        "internal/voice/macos_speech_spawn_other.go",
+        "internal/voice/readiness.go",
+        "internal/core/speech_helper_packaging.go",
+        "internal/mechanic/capability_speech.go",
+        "internal/daemon/macos_speech_permission_prompt.go",
+        "cmd/updatecmd/update_runtime.go",
+        "internal/bundledsidecar/contract.go",
+        ".github/workflows/release.yml",
+        "sidecars/speech/"
+      ],
+      "runtime": "Go module plus the kopos-speech Swift helper (macOS only)",
+      "interfaces": [
+        "STT backend interface",
+        "kopos-speech transcribe CLI",
+        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+      ],
+      "dependencies": [
+        "stt-service",
+        "media-services"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Audio is recognized strictly on-device; a result not confirming on_device is refused rather than allowed to reach Apple's server recognition.",
+        "The helper is spawned as its own TCC responsibility so its embedded Speech usage description applies; the operator's one-time Speech Recognition grant remains a system permission this backend cannot self-grant."
+      ],
+      "observability": [
+        "STT latency, the macos_speech backend label, the recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded).",
+        "Readiness problems and a mechanic capability finding derived from the helper's status mode (authorization state and on-device availability), plus a one-time config.macos_speech_permission operator notice on the event bus."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice macOS Speech transcriber tests: honest attribution, on-device refusal, not-authorized classification, garbage-output classification, and deadline enforcement against a fake helper",
+        "internal/voice readiness tests: unauthorized and on-device-unavailable status reported, healthy state clean, probe error surfaced (fake status probe)",
+        "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
+        "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned",
+        "internal/bundledsidecar contract: the macos-speech OS-helper entry satisfies the nine requirements (one exemption, mutation-proven on-device and attribution witnesses)",
+        "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
+      ]
+    },
+    {
+      "id": "device-pairing-registry",
+      "type": "module",
+      "name": "Device pairing registry",
+      "summary": "Four HTTP routes under /api/runtime/devices that record, list, state-flip and delete paired-device rows, plus the daemon's own device identity. It is a REGISTRY, not an authentication mechanism: no route proves possession of a key, and no ed25519 signature is verified anywhere in the product.",
+      "responsibilities": [
+        "Record a caller-supplied device id, public key hex and device name as a paired_devices row in state 'pending'.",
+        "Flip a paired-device row to a verified state on request.",
+        "List paired devices alongside the daemon's own device id, public key and fingerprint.",
+        "Delete a paired-device row.",
+        "Generate and persist the daemon's ed25519 device identity on first use of the list route."
+      ],
+      "owner": "internal/api/routes",
+      "sourcePaths": [
+        "internal/api/routes/runtime.go",
+        "internal/api/server_routes.go",
+        "internal/db/runtime_repo.go"
+      ],
+      "runtime": "Go HTTP handlers over the SQLite store",
+      "interfaces": [
+        "GET /api/runtime/devices",
+        "POST /api/runtime/devices/pair",
+        "POST /api/runtime/devices/{id}/verify",
+        "DELETE /api/runtime/devices/{id}"
+      ],
+      "dependencies": [
+        "api-server",
+        "sqlite-store"
+      ],
+      "dataHandled": [
+        "device-identity-keys",
+        "public-metadata"
+      ],
+      "security": [
+        "POST /pair accepts the device id, public key and name entirely from the request body. There is no challenge, nonce, or signature, so the row records a CLAIM, never a verified identity.",
+        "POST /{id}/verify only updates the row's state column. Despite the name it performs no cryptographic verification: ed25519.Verify does not appear in any non-test code path.",
+        "A paired device's public_key_hex is stored and listed but never used to verify anything.",
+        "GET /api/runtime/devices has the side effect of generating and persisting the daemon's ed25519 PRIVATE key in cleartext, so a plain read creates a secret at rest.",
+        "Nothing downstream grants capability, authority, or trust on the basis of a paired-device row, which is the only reason the unverified registry is not currently an authority-escalation path."
+      ],
+      "observability": [
+        "Route errors only. A pairing attempt, a state flip, and an unpair are not distinguishable in recorded state, and the identity generation logs nothing."
+      ],
+      "relatedFlows": [
+        "device-pairing"
+      ],
+      "relatedDecisions": [],
+      "knownRisks": [
+        "device-pairing-verifies-nothing"
+      ],
+      "verification": [
+        "internal/api/routes/runtime_workspace_test.go exercises all four routes.",
+        "internal/api/route_parity_test.go and server_endpoints_test.go pin the route set."
+      ]
+    },
+    {
+      "id": "macos-speech-transcriber",
+      "type": "module",
+      "name": "macOS Speech transcriber",
+      "summary": "The Go side of the macOS STT backend (internal/voice/macos_speech.go). Normalizes channel audio through the shared whisper rule, invokes the helper, bounds the call with its own deadline, refuses any result that does not confirm on-device recognition, and attributes the transcript to Apple's recognizer and locale.",
+      "responsibilities": [
+        "Normalize ogg/opus and other channel audio to 16 kHz mono wav before the helper reads it, refusing unsupported containers up front.",
+        "Bound each transcription with a deadline the helper does not carry, terminating a stalled recognition rather than hanging the caller.",
+        "Refuse a helper result that does not confirm on_device as a classified error, never accepting it as a transcript.",
+        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Kopos model id."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "STT backend interface",
+        "kopos-speech transcribe CLI"
+      ],
+      "dependencies": [
+        "macos-speech-helper-spawn",
+        "kopos-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "telemetry"
+      ],
+      "security": [
+        "Audio is recognized strictly on-device; a result not confirming on_device is refused rather than allowed to reach Apple's server recognition."
+      ],
+      "observability": [
+        "STT latency, the macos_speech backend label, recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded)."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice macOS Speech transcriber tests: honest attribution, on-device refusal, not-authorized classification, garbage-output classification, and deadline enforcement against a fake helper"
+      ]
+    },
+    {
+      "id": "macos-speech-helper-spawn",
+      "type": "module",
+      "name": "Speech helper TCC-disclaiming spawn",
+      "summary": "Spawns kopos-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded signed usage description rather than to whatever launched the daemon. Darwin implementation plus a non-Darwin stub.",
+      "responsibilities": [
+        "Disclaim responsibility for the child process so the helper, not the launching daemon, is the TCC principal for the Speech Recognition prompt.",
+        "Provide a non-Darwin build stub so the package compiles on every platform while the capability stays macOS-only."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech_spawn_darwin.go",
+        "internal/voice/macos_speech_spawn_other.go"
+      ],
+      "runtime": "Go with cgo on darwin",
+      "interfaces": [
+        "internal spawn helper"
+      ],
+      "dependencies": [
+        "kopos-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "media-capture"
+      ],
+      "security": [
+        "The helper is spawned as its own TCC responsibility so its embedded Speech usage description applies; the operator's one-time grant remains a system permission this backend cannot self-grant."
+      ],
+      "observability": [
+        "Spawn failures surface as typed transcriber errors."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Exercised through the internal/voice transcriber tests against a fake helper; the disclaim path itself is darwin-only and not headlessly testable"
+      ]
+    },
+    {
+      "id": "macos-speech-status-probe",
+      "type": "module",
+      "name": "Speech readiness and status probe",
+      "summary": "Asks the helper's no-prompt status mode whether the recognizer is authorized and an on-device locale model is present, and feeds that into readiness. Readiness resolves the helper through the SAME resolver the runtime uses, so a second copy of 'where does the helper live' cannot disagree.",
+      "responsibilities": [
+        "Probe real capability without triggering the TCC prompt, reporting authorization state and on-device model availability.",
+        "Report a readiness problem when the recognizer is unauthorized or no on-device locale model is present, rather than merely whether the binary exists.",
+        "Resolve the helper through the same resolver the transcriber uses so readiness cannot diverge from runtime behaviour."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech_status.go",
+        "internal/voice/readiness.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+      ],
+      "dependencies": [
+        "kopos-speech-swift-helper",
+        "speech-helper-packaging"
+      ],
+      "dataHandled": [
+        "telemetry"
+      ],
+      "security": [
+        "The status mode is explicitly no-prompt, so a readiness check never triggers a privacy prompt behind the operator's back."
+      ],
+      "observability": [
+        "Readiness problems for unauthorized and on-device-unavailable states, and probe errors surfaced rather than swallowed."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice readiness tests: unauthorized and on-device-unavailable status reported, healthy state clean, probe error surfaced (fake status probe)"
+      ]
+    },
+    {
+      "id": "kopos-speech-swift-helper",
+      "type": "module",
+      "name": "kopos-speech Swift helper",
+      "summary": "The first-party Swift CLI over Apple's SFSpeechRecognizer, built for arm64 and x86_64 by a dedicated macos-latest CI job because Speech.framework is macOS-only and cannot be cross-built. Carries the embedded, signed Speech usage description that the TCC prompt attributes to.",
+      "responsibilities": [
+        "Run on-device recognition through SFSpeechRecognizer and report whether the result was produced on-device.",
+        "Expose a transcribe mode and a no-prompt status mode as separate CLI verbs.",
+        "Carry the embedded NSSpeechRecognitionUsageDescription that macOS shows the operator."
+      ],
+      "owner": "sidecars/speech",
+      "sourcePaths": [
+        "sidecars/speech/main.swift",
+        "sidecars/speech/build.sh"
+      ],
+      "runtime": "Swift, macOS only",
+      "interfaces": [
+        "kopos-speech transcribe CLI",
+        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "media-capture"
+      ],
+      "security": [
+        "Recognition is requested on-device; the helper reports the on-device flag the Go side refuses to proceed without."
+      ],
+      "observability": [
+        "Exit status and structured result carry the on-device confirmation, recognizer and locale."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
+      ]
+    },
+    {
+      "id": "speech-helper-packaging",
+      "type": "module",
+      "name": "Speech helper packaging and provisioning",
+      "summary": "Declares the helper's on-disk layout in the lowest package so the installer and the resolver agree, and provisions it turnkey: CI ships a per-arch tarball, the updater fetches, SHA256-verifies, ad-hoc signs, and lands bin/kopos-speech under the config dir, where the resolver looks before PATH.",
+      "responsibilities": [
+        "Declare the helper's on-disk layout in internal/core so cmd/updatecmd and internal/voice cannot disagree about where it lives.",
+        "Fetch, SHA256-verify, ad-hoc sign and install the per-arch helper tarball.",
+        "Build and publish kopos-speech for arm64 and x86_64 from a dedicated macos-latest CI job."
+      ],
+      "owner": "internal/core",
+      "sourcePaths": [
+        "internal/core/speech_helper_packaging.go",
+        "cmd/updatecmd/update_runtime.go",
+        ".github/workflows/release.yml"
+      ],
+      "runtime": "Go plus CI workflow",
+      "interfaces": [
+        "bundled-sidecar contract (OS-helper entry)"
+      ],
+      "dependencies": [
+        "kopos-speech-swift-helper"
+      ],
+      "dataHandled": [
+        "telemetry"
+      ],
+      "security": [
+        "The downloaded helper is SHA256-verified before it is signed and installed."
+      ],
+      "observability": [
+        "Install and verification failures surface through the updater."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/bundledsidecar contract: the macos-speech OS-helper entry satisfies the nine requirements (one exemption, mutation-proven on-device and attribution witnesses)"
+      ]
+    },
+    {
+      "id": "speech-capability-finding",
+      "type": "module",
+      "name": "Speech capability finding and permission notice",
+      "summary": "The operator-facing half: the mechanic turns an unauthorized recognizer or a missing on-device model into an actionable finding (a TCC permission question, not a missing-install one), and the daemon warns once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt.",
+      "responsibilities": [
+        "Raise a grant-permission finding when the recognizer is unauthorized, distinct from a missing-install finding.",
+        "Raise an on-device finding when no on-device locale model is present, and decline entirely when macos_speech is not the selected backend.",
+        "Warn the operator once, before first use, that a one-time Speech Recognition prompt will appear when macos_speech is selected and the recognizer is not_determined."
+      ],
+      "owner": "internal/mechanic",
+      "sourcePaths": [
+        "internal/mechanic/capability_speech.go",
+        "internal/daemon/macos_speech_permission_prompt.go"
+      ],
+      "runtime": "Go",
+      "interfaces": [
+        "mechanic capability domain",
+        "event bus operator notice"
+      ],
+      "dependencies": [
+        "macos-speech-status-probe"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "The finding proposes an operator action; the permission itself is a system grant the framework cannot apply for the operator."
+      ],
+      "observability": [
+        "Mechanic capability findings plus a one-time config.macos_speech_permission operator notice on the event bus."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
+        "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned"
       ]
     }
   ]

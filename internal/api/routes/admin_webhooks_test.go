@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/pipeline"
 )
 
 type webhookStubRunner struct {
@@ -93,7 +93,17 @@ func TestWebhookTelegram_UsesAdapterNormalizedMessage(t *testing.T) {
 	req.Header.Set("X-Telegram-Bot-Api-Secret-Token", "secret-token")
 	rec := httptest.NewRecorder()
 
-	WebhookTelegram(runner, parser, parser, nil).ServeHTTP(rec, req)
+	// This test is about ADAPTER NORMALIZATION, not authority, so it supplies facts saying the sender is
+	// allowlisted. It used to pass nothing and assert SenderInAllowlist anyway -- which passed only
+	// because the route hardcoded it, so the assertion pinned the bypass rather than a behavior.
+	//
+	// Its old failure message named the original conflation: "missing ACCEPTED-CHANNEL claim". The
+	// webhook secret proves the request came from Telegram -- the TRANSPORT. It says nothing about WHO
+	// is messaging. Allowlist membership is a fact about the sender and only the daemon can answer it.
+	allowlisted := func(_ context.Context, _, _, _ string) ClaimFacts {
+		return ClaimFacts{SenderInAllowlist: true}
+	}
+	WebhookTelegram(runner, parser, parser, nil, allowlisted).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -104,8 +114,9 @@ func TestWebhookTelegram_UsesAdapterNormalizedMessage(t *testing.T) {
 	if got := runner.inputs[0]; got.Platform != "telegram" || got.SenderID != "99" || got.ChatID != "111" || got.Content != "hello" {
 		t.Fatalf("unexpected input: %+v", got)
 	}
+	// The claim now REFLECTS the facts rather than asserting them.
 	if runner.inputs[0].Claim == nil || !runner.inputs[0].Claim.SenderInAllowlist {
-		t.Fatalf("webhook input missing accepted-channel claim: %+v", runner.inputs[0].Claim)
+		t.Fatalf("the allowlist fact did not reach the claim: %+v", runner.inputs[0].Claim)
 	}
 }
 
@@ -136,7 +147,7 @@ func TestWebhookTelegram_RejectsMissingOrWrongSecretBeforePipeline(t *testing.T)
 			}
 			rec := httptest.NewRecorder()
 
-			WebhookTelegram(runner, parser, parser, nil).ServeHTTP(rec, req)
+			WebhookTelegram(runner, parser, parser, nil, nil).ServeHTTP(rec, req)
 
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
@@ -163,7 +174,7 @@ func TestWebhookTelegram_DeduplicatesBeforePipeline(t *testing.T) {
 	req.Header.Set("X-Telegram-Bot-Api-Secret-Token", "secret-token")
 	rec := httptest.NewRecorder()
 
-	WebhookTelegram(runner, parser, parser, &webhookStubDeduper{}).ServeHTTP(rec, req)
+	WebhookTelegram(runner, parser, parser, &webhookStubDeduper{}, nil).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -192,7 +203,7 @@ func TestWebhookWhatsApp_UsesBatchParserAndSkipsEmptyContent(t *testing.T) {
 	req.Header.Set("X-Hub-Signature-256", "sig")
 	rec := httptest.NewRecorder()
 
-	WebhookWhatsApp(runner, parser, parser, nil).ServeHTTP(rec, req)
+	WebhookWhatsApp(runner, parser, parser, nil, nil).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)

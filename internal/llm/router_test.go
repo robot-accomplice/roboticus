@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"kopos/internal/core"
 	"testing"
 )
 
@@ -130,10 +131,173 @@ func TestFilterProfilesForCapabilityEvidence_NoObservedIntentUseKeepsGenericEvid
 // runtime-enabled local host needs no reboot to be preferred, only to be a candidate.
 func TestSelect_LocalFirstPrefersLocalRegardlessOfPosition(t *testing.T) {
 	cloud := RouteTarget{Model: "gpt-4o", Provider: "openai", Tier: TierSmall, OrchestratorEligible: true, SubagentEligible: true}
-	local := RouteTarget{Model: SidecarChatModelName, Provider: SidecarChatProviderName, Tier: TierSmall, IsLocal: true, OrchestratorEligible: true, SubagentEligible: true}
+	local := RouteTarget{Model: BundledChatGGUF.File, Provider: SidecarChatProviderName, Tier: TierSmall, IsLocal: true, OrchestratorEligible: true, SubagentEligible: true}
 	r := NewRouter([]RouteTarget{cloud, local}, RouterConfig{LocalFirst: true})
 	req := &Request{Messages: []Message{{Role: "user", Content: "hello"}}}
 	if got := r.Select(req); got.Provider != SidecarChatProviderName {
 		t.Fatalf("local-first should pick the local route regardless of position, got %s/%s", got.Provider, got.Model)
+	}
+}
+
+// A configured primary pin must beat every scoring input.
+//
+// Encodes WHY, and this is the defect it pins: models.routing.mode was a VALIDATED
+// enum that reached config validation and stopped there. RouterConfig never carried
+// it, so `mode = "primary"` silently did nothing and cost/latency/tier scoring
+// picked the model anyway. An operator naming one model is stating intent, not
+// offering a hint. The cheap-but-worse target here would win on score, so if the
+// wiring is ever dropped again this test fails rather than degrading quietly.
+func TestSelect_PrimaryModePinBeatsScoring(t *testing.T) {
+	targets := []RouteTarget{
+		{Model: "cheap-fast", Tier: TierSmall, Cost: 1},
+		{Model: "pinned-primary", Tier: TierLarge, Cost: 100},
+	}
+	r := NewRouter(targets, RouterConfig{
+		Mode:      core.RoutingModePrimary,
+		Primary:   "pinned-primary",
+		CostAware: true,
+	})
+
+	got := r.Select(&Request{Messages: []Message{{Role: "user", Content: "hi"}}})
+	if got.Model != "pinned-primary" {
+		t.Fatalf("Select() = %q, want the pinned primary; a pin must outrank scoring", got.Model)
+	}
+}
+
+// Without the primary mode, scoring stays in charge. Encodes WHY: the pin must be
+// opt-in, or every other routing mode becomes dead config.
+func TestSelect_WithoutPrimaryModeScoringStillDecides(t *testing.T) {
+	targets := []RouteTarget{
+		{Model: "cheap-fast", Tier: TierSmall, Cost: 1},
+		{Model: "pinned-primary", Tier: TierLarge, Cost: 100},
+	}
+	r := NewRouter(targets, RouterConfig{
+		Mode:      core.RoutingModeAuto,
+		Primary:   "pinned-primary",
+		CostAware: true,
+	})
+
+	if got := r.Select(&Request{Messages: []Message{{Role: "user", Content: "hi"}}}); got.Model == "" {
+		t.Fatal("Select() returned an empty target under auto mode")
+	}
+}
+
+// Characterisation: what does the primary pin actually bypass?
+// Not an approval of the behaviour, a measurement of it.
+func TestSelect_PrimaryPinBypassSurface(t *testing.T) {
+	t.Run("un-exercised model is still selected", func(t *testing.T) {
+		r := NewRouter([]RouteTarget{
+			{Model: "well-exercised", Tier: TierSmall},
+			{Model: "never-exercised", Tier: TierLarge},
+		}, RouterConfig{Mode: core.RoutingModePrimary, Primary: "never-exercised"})
+		if got := r.Select(&Request{}); got.Model != "never-exercised" {
+			t.Fatalf("got %q, want the pin honoured despite no evidence", got.Model)
+		}
+	})
+
+	t.Run("policy-disabled model is not selected", func(t *testing.T) {
+		r := NewRouter([]RouteTarget{
+			{Model: "healthy", Tier: TierSmall},
+			{Model: "banned", Tier: TierLarge, State: ModelStateDisabled},
+		}, RouterConfig{Mode: core.RoutingModePrimary, Primary: "banned"})
+		if got := r.Select(&Request{}).Model; got == "banned" {
+			t.Fatal("the pin lifted a ban the operator recorded; the ban must win")
+		}
+	})
+
+}
+
+// A pin must lose to a ban, and the turn must still route.
+//
+// Encodes WHY: the pin outranks scoring because scoring is preference, but a ban is
+// the operator's recorded judgement that the model must not take live traffic.
+// Honouring the pin there would cross a decision they justified, and failing the
+// turn would punish them for an incoherence they can only fix out of band. Falling
+// through to the next eligible route keeps work moving while the conflict is raised
+// at startup and in the UI.
+func TestSelect_BannedPrimaryFallsThroughToNextEligible(t *testing.T) {
+	r := NewRouter([]RouteTarget{
+		{Model: "banned-primary", Tier: TierLarge, State: ModelStateDisabled},
+		{Model: "next-in-line", Tier: TierLarge},
+	}, RouterConfig{Mode: core.RoutingModePrimary, Primary: "banned-primary"})
+
+	got := r.Select(&Request{})
+	if got.Model == "banned-primary" {
+		t.Fatal("a banned model was selected because it was pinned; the ban must win")
+	}
+	if got.Model != "next-in-line" {
+		t.Fatalf("Select() = %q, want the next eligible route", got.Model)
+	}
+}
+
+// A pinned model must not take a TOOL turn it cannot serve.
+//
+// Encodes WHY: assessTargetsForRequest already refuses to route a tool turn to a
+// non-tool model even when nothing else is eligible, because that request is a
+// guaranteed "does not support tools" 400 and failing honestly beats a certain
+// failure. A pin expresses a preference between workable models; it cannot make a
+// model capable of something it does not implement, so it must not be allowed to
+// re-enter a turn that filter exists to block.
+func TestSelect_PinDoesNotForceToolTurnOntoNonToolModel(t *testing.T) {
+	r := NewRouter([]RouteTarget{
+		{Model: "no-tools", Tier: TierLarge},
+		{Model: "tool-capable", Tier: TierLarge},
+	}, RouterConfig{Mode: core.RoutingModePrimary, Primary: "no-tools"})
+	r.SetToolSupportPolicy(nil, []string{"no-tools"})
+
+	got := r.Select(&Request{Tools: []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "read_file"}}}})
+	if got.Model == "no-tools" {
+		t.Fatalf("pin routed a tool turn to a tool-incapable model (%q); that request is a "+
+			"guaranteed 400 and the same filter already blocks it for unpinned models", got.Model)
+	}
+
+	// A NON-tool turn must still honour the pin: the model is only unusable for tools.
+	if plain := r.Select(&Request{}); plain.Model != "no-tools" {
+		t.Errorf("non-tool turn = %q, want the pin honoured; the tool guard must not leak "+
+			"into turns that need no tools", plain.Model)
+	}
+}
+
+// A pinned primary must NOT capture delegated work when it is orchestrator-only.
+//
+// Encodes WHY this combination has to hold: the operator's answer to a slow,
+// high-quality local primary is to pair it with a small fast model for delegated
+// turns (models.role_eligibility already splits orchestrator from subagent, and
+// AgentRole="subagent" is set by the distiller, reranker and turn analysis). That
+// pairing only works if the pin respects role. If the pin were matched against ALL
+// targets instead of the ELIGIBLE ones, the orchestrator model would answer every
+// subagent turn too and the companion model would be dead config, which on a
+// single-slot local host is exactly the delegation latency multiplier being
+// designed away.
+func TestSelect_PinnedOrchestratorDoesNotCaptureSubagentWork(t *testing.T) {
+	targets := []RouteTarget{
+		{
+			Model: "bundled-llama.cpp/big-slow.gguf", Tier: TierLarge,
+			OrchestratorEligible: true, SubagentEligible: false,
+		},
+		{
+			Model: "bundled-llama.cpp/small-fast.gguf", Tier: TierSmall,
+			OrchestratorEligible: false, SubagentEligible: true,
+		},
+	}
+	r := NewRouter(targets, RouterConfig{
+		Mode:    core.RoutingModePrimary,
+		Primary: "bundled-llama.cpp/big-slow.gguf",
+	})
+
+	// The operator-facing turn goes to the pinned orchestrator.
+	orchestrator := r.Select(&Request{AgentRole: "orchestrator"})
+	if orchestrator.Model != "bundled-llama.cpp/big-slow.gguf" {
+		t.Fatalf("orchestrator turn = %q, want the pinned primary", orchestrator.Model)
+	}
+
+	// A delegated turn must reach the companion, NOT the pin.
+	subagent := r.Select(&Request{AgentRole: "subagent"})
+	if subagent.Model == "bundled-llama.cpp/big-slow.gguf" {
+		t.Fatal("the pinned orchestrator captured a subagent turn; role_eligibility would be " +
+			"dead config and every delegated turn would pay the orchestrator's latency")
+	}
+	if subagent.Model != "bundled-llama.cpp/small-fast.gguf" {
+		t.Fatalf("subagent turn = %q, want the subagent-eligible companion", subagent.Model)
 	}
 }

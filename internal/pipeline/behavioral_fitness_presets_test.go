@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestFitness_CronPresetSkipsDedupAndShortcuts(t *testing.T) {

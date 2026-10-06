@@ -30,27 +30,107 @@ set -uo pipefail
 
 SUSTAINED="${SOAK_LOCAL_SUSTAINED:-6}"   # sequential turns on one session (consistency over volume)
 BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its OWN session (parallel pressure)
+# TURN_MAX is the PER-ITEM budget: the client's patience for ONE turn's own service, matching the
+# daemon's per-turn deadline. It applies directly to sequential turns, which never queue. The bundled
+# chat host is single-slot (SidecarChatSlots=1), so concurrent burst turns SERIALIZE, and the flat
+# per-item timeout applied to a queued item wrongly counted the wait for items ahead of it -- the
+# false failure this stage hit. A black-box curl client cannot see when its turn reaches the head of
+# the queue, so it cannot time an item in isolation; the per-item timeout that actually governs each
+# call is the daemon's, and it is already service-isolated (the model-call deadline is armed in
+# completePrepared, AFTER acquireProviderSlot, so queue wait is never charged to it). The client's
+# only correct move is to OUTWAIT a serialized queue and receive that server-governed result: the
+# tightest correct ceiling is TURN_MAX x queue-depth. Surfacing the current item's live state to the
+# user (so slowness is legible, not a blind wait) is the long-run fix -- see GitHub KOP-214 (#463) (v1.8.0).
+TURN_MAX="${SOAK_LOCAL_TURN_MAX:-300}"
+BURST_CEILING=$(( TURN_MAX * BURST ))   # client hang-guard: outwait the serialized queue, not a per-item budget
 PORT="${SOAK_LOCAL_PORT:-18796}"
+# The chat weights under test are resolved below from the canonical seed baseline, NOT
+# pinned here: a literal in this file is exactly how the 1.5B floor -- proven unfit as a
+# self-judging primary -- stayed the model under test. See "resolve chat model" after REPO_ROOT.
 # Isolate the soak's bundled sidecars from a co-located PRODUCTION instance: derive
 # unique embedder/chat ports from the soak server port so they never collide with prod's
 # default :11435/:11436 (which would block prod's bundled embedder). Exported so the
 # launched daemon's sidecars bind these instead of the defaults.
 EMBED_PORT=$((PORT + 1000))
 CHAT_PORT=$((PORT + 1001))
-export ROBOTICUS_EMBEDDER_PORT="$EMBED_PORT"
-export ROBOTICUS_CHAT_SIDECAR_PORT="$CHAT_PORT"
-SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.roboticus-dev}"   # supplies embedder binary + nomic gguf
-INST_ROOT="${SOAK_LOCAL_INSTANCE:-/tmp/roboticus-local-sidecar-soak}"
-INST="$INST_ROOT/.roboticus"
+export KOPOS_EMBEDDER_PORT="$EMBED_PORT"
+export KOPOS_CHAT_SIDECAR_PORT="$CHAT_PORT"
+SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.kopos-dev}"   # supplies embedder binary + nomic gguf
+# Working dirs live under ~/kopos-tests, never /tmp or TMPDIR: /tmp has a cleanup policy of
+# its own and it took a release-gate failure's evidence on 2026-08-14 and again on 2026-08-19.
+SOAK_WORK_ROOT="${SOAK_WORK_DIR:-$HOME/kopos-tests/work}"
+mkdir -p "$SOAK_WORK_ROOT"
+INST_ROOT="${SOAK_LOCAL_INSTANCE:-$SOAK_WORK_ROOT/kopos-local-sidecar-soak}"
+INST="$INST_ROOT/.kopos"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Helpers are defined BEFORE the model-resolution block below, which calls fail() on every
+# error path. Under `set -uo pipefail` with no `set -e`, calling a not-yet-defined function
+# is "command not found" (exit 127) and the script CONTINUES -- so a fail() defined later
+# would make the floor guard and every resolution check an inert no-op, letting the unfit
+# model run and a broken config be written. Definition order is load-bearing here.
+strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
+
+# ── resolve chat model: config-driven from the canonical seed baseline ────────────
+# The model under test comes from a baseline TOML, NOT a literal in this script -- a
+# literal is exactly how the 1.5B floor stayed the model under test. The whole GGUF spec
+# (repo/revision/file/sha256/size) is sourced so the download pin stays consistent with
+# the file. There is ONE soak baseline: this stage had its own only because baseline.toml pinned the
+# 30B, and once both named the same 3B the second file was redundant -- which is how two "canonical"
+# baselines drift apart. Collapsed 2026-08-13.
+# Override for a different REAL baseline; never to smuggle an unfit model back in (guard below).
+BASELINE="${SOAK_LOCAL_BASELINE:-$REPO_ROOT/testdata/soak/baseline.toml}"
+[ -f "$BASELINE" ] || fail "baseline config not found at $BASELINE (set SOAK_LOCAL_BASELINE)"
+# The extractor is written to a temp file rather than a here-doc INSIDE $(...): bash scans a
+# command-substitution body for quotes and parens, and Python quote/paren literals desync that
+# scan and break parsing of unrelated `case` statements later in the file. A plain `cat >file`
+# here-doc is parsed opaquely, so the Python content cannot corrupt the shell parse.
+GGUF_EXTRACTOR="$(mktemp "$SOAK_WORK_ROOT/soak-gguf-extract-XXXXXX.py")"
+cat > "$GGUF_EXTRACTOR" <<'PY'
+import sys, tomllib, shlex
+g = tomllib.load(open(sys.argv[1], "rb")).get("models", {}).get("local_chat_host", {}).get("gguf", {})
+missing = [k for k in ("repo", "revision", "file", "sha256", "size") if not g.get(k)]
+if missing:
+    sys.stderr.write("baseline %s [models.local_chat_host.gguf] missing: %s\n" % (sys.argv[1], ",".join(missing)))
+    sys.exit(3)
+# Validate shapes so a typo'd baseline is a loud error, not a corrupt instance TOML: size must be
+# an integer (it is written unquoted), and no string value may carry a quote or newline that would
+# break the double-quoted TOML the soak writes.
+if not isinstance(g["size"], int):
+    sys.stderr.write("baseline %s: local_chat_host.gguf.size must be an integer, got %r\n" % (sys.argv[1], g["size"]))
+    sys.exit(4)
+for k in ("repo", "revision", "file", "sha256"):
+    v = str(g[k])
+    if chr(34) in v or chr(10) in v:
+        sys.stderr.write("baseline %s: local_chat_host.gguf.%s contains a quote or newline: %r\n" % (sys.argv[1], k, v))
+        sys.exit(5)
+for k in ("repo", "revision", "file", "sha256", "size"):
+    print("CHAT_GGUF_%s=%s" % (k.upper(), shlex.quote(str(g[k]))))
+PY
+MODEL_ENV="$(python3 "$GGUF_EXTRACTOR" "$BASELINE")"; extract_rc=$?
+rm -f "$GGUF_EXTRACTOR"
+[ "$extract_rc" -eq 0 ] || fail "could not read a valid bundled-chat model from $BASELINE (needs python3 + a well-formed [models.local_chat_host.gguf] block)"
+eval "$MODEL_ENV"   # sets CHAT_GGUF_{REPO,REVISION,FILE,SHA256,SIZE} from the baseline
+[ -n "${CHAT_GGUF_FILE:-}" ] || fail "baseline $BASELINE yielded no bundled-chat model file"
+# UNFIT-MODEL GUARD. The 1.5B rejects correct answers incoherently when it judges itself
+# ("Orange is not a one-word answer"), so a green here would attest nothing. It is no longer
+# the catalog floor -- that is a 3B as of 2026-08-13 -- and this guard stays as the backstop
+# against a literal edit reintroducing it.
+UNFIT_MODEL="${SOAK_LOCAL_UNFIT_MODEL:-Qwen2.5-1.5B}"
+case "$CHAT_GGUF_FILE" in
+  *"$UNFIT_MODEL"*) fail "resolved chat model '$CHAT_GGUF_FILE' is the proven-unfit '$UNFIT_MODEL'; this soak must run a model capable of the work (baseline: $BASELINE)" ;;
+esac
 
 # Crash-loop tolerance: a healthy run binds each sidecar ~once. A few transient
 # startup re-binds are allowed; anything past this is the local stack collapsing.
 MAX_EMBEDDER_BINDS="${SOAK_LOCAL_MAX_EMBEDDER_BINDS:-3}"
 MAX_EMBEDDER_FALLBACKS="${SOAK_LOCAL_MAX_EMBEDDER_FALLBACKS:-3}"
-
-strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
-fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
+# Framework-authored turns tolerated. ZERO by default, and that is not a strict setting: every
+# prompt this stage sends is trivial ("Say hello.", "Name a color."), so a turn that answers with an
+# honest-limitation notice is the local stack failing to answer a question it plainly can, not a
+# model reaching its limit. Overridable because the ceiling is a policy, not a fact.
+MAX_FRAMEWORK_NOTICES="${SOAK_LOCAL_MAX_FRAMEWORK_NOTICES:-0}"
 
 echo "Local-sidecar soak: sustained=${SUSTAINED} burst=${BURST}, port ${PORT}"
 
@@ -86,7 +166,7 @@ pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | 
 if [ -n "${pid:-}" ]; then
   cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
   case "$cmd" in
-    *roboticus-local-soak-bin*) echo "  - freeing own soak server port $PORT (leftover pid $pid)"; kill "$pid" 2>/dev/null; sleep 1 ;;
+    *kopos-local-soak-bin*) echo "  - freeing own soak server port $PORT (leftover pid $pid)"; kill "$pid" 2>/dev/null; sleep 1 ;;
     *) fail "soak server port $PORT is held by pid $pid (${cmd:-unknown}), not a soak leftover — stop it and re-run." ;;
   esac
 fi
@@ -94,7 +174,7 @@ fi
 # ── 1) Build from source ─────────────────────────────────────────
 echo ""
 echo "1) Build"
-BIN=/tmp/roboticus-local-soak-bin
+BIN="$SOAK_WORK_ROOT/kopos-local-soak-bin"
 go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
 echo "  - built $BIN"
 
@@ -104,7 +184,7 @@ echo "2) Provision isolated local-only instance: $INST"
 [ -d "$SOURCE/embedder/bin" ] || fail "source embedder runtime not found at $SOURCE/embedder (set SOAK_LOCAL_SOURCE)"
 rm -rf "$INST_ROOT"; mkdir -p "$INST/workspace"
 cp -R "$SOURCE/embedder" "$INST/embedder" || fail "could not copy embedder runtime"
-cat > "$INST/roboticus.toml" <<TOML
+cat > "$INST/kopos.toml" <<TOML
 [agent]
 name = "LocalSidecarSoak"
 workspace = "$INST/workspace"
@@ -117,23 +197,25 @@ port = $PORT
 bind = "localhost"
 
 [models]
-# Local generation route ONLY — no cloud, no Ollama.
-primary = "bundled-llama.cpp/bundled-local"
+# Local generation route ONLY, no cloud, no Ollama. The route NAMES the pinned GGUF
+# below. It used to name a retired opaque placeholder, which the soak then reported
+# as the model under test, so a result could not be attributed to any weights.
+primary = "bundled-llama.cpp/$CHAT_GGUF_FILE"
 
 [memory]
-embedding_engine = "bundled"
+embedding_engine = "bundled-llama.cpp"
 
 [models.local_chat_host]
 enable = true
 
 [models.local_chat_host.gguf]
-repo = "bartowski/Qwen2.5-1.5B-Instruct-GGUF"
-revision = "9eadc66189c7641e1ddd226b8267a9119b2ce2d4"
-file = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
-sha256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
-size = 986048768
+repo = "$CHAT_GGUF_REPO"
+revision = "$CHAT_GGUF_REVISION"
+file = "$CHAT_GGUF_FILE"
+sha256 = "$CHAT_GGUF_SHA256"
+size = $CHAT_GGUF_SIZE
 TOML
-echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp)"
+echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp/$CHAT_GGUF_FILE)"
 
 # ── 3) Boot ──────────────────────────────────────────────────────
 echo ""
@@ -152,11 +234,28 @@ cleanup() {
   if mkdir -p "$ARTIFACT_DIR/responses" 2>/dev/null; then
     cp "$LOG" "$ARTIFACT_DIR/daemon.log" 2>/dev/null || true
     cp "$RESP_DIR"/*.json "$ARTIFACT_DIR/responses/" 2>/dev/null || true
+    # state.db is the RCA record: turn_diagnostic_events carries the judge verdicts, the
+    # draft rejections and the terminal selection, and those events are what made the
+    # v1.7.0 local-chat-host blocker diagnosable at all. Unlike the log and the responses
+    # it lived ONLY at the fixed instance path, where the next run overwrites it, so the
+    # evidence was always one re-run away from being gone. On 2026-08-12 it was lost that
+    # way for real, by a cleanup between runs.
+    #
+    # .backup rather than cp: it checkpoints the WAL, which a plain file copy leaves
+    # behind, and a copy missing the WAL can be missing exactly the last turns that
+    # failed.
+    if command -v sqlite3 >/dev/null 2>&1; then
+      sqlite3 "$INST/state.db" ".backup '$ARTIFACT_DIR/state.db'" 2>/dev/null \
+        || cp "$INST/state.db" "$ARTIFACT_DIR/state.db" 2>/dev/null || true
+    else
+      cp "$INST/state.db" "$ARTIFACT_DIR/state.db" 2>/dev/null || true
+      cp "$INST/state.db-wal" "$ARTIFACT_DIR/state.db-wal" 2>/dev/null || true
+    fi
   fi
   rm -f "$LOG"; rm -rf "$RESP_DIR"
 }
 trap cleanup EXIT
-"$BIN" serve --config "$INST/roboticus.toml" > "$LOG" 2>&1 &
+"$BIN" serve --config "$INST/kopos.toml" > "$LOG" 2>&1 &
 SERVE_PID=$!
 
 wait_for() { # pattern timeout_s
@@ -186,7 +285,8 @@ do_turn() { # session tag prompt_index
   local sid="$1" tag="$2" pi="$3"
   local idx=$(( pi % ${#PROMPTS[@]} ))
   local p="${PROMPTS[idx]}"
-  curl -fsS --max-time 300 -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
+  local to="${4:-$TURN_MAX}"   # client patience: TURN_MAX for a lone turn, BURST_CEILING for a queued one
+  curl -fsS --max-time "$to" -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
     -H 'Content-Type: application/json' -d "{\"content\":\"$p\"}" > "$RESP_DIR/$tag.json" 2>/dev/null \
     || echo '{"error":"request failed"}' > "$RESP_DIR/$tag.json"
 }
@@ -196,18 +296,21 @@ echo ""
 echo "4a) Sustained: $SUSTAINED sequential turns (one session)"
 S0="$(new_session)"; [ -n "$S0" ] || fail "could not create a session"
 for i in $(seq 1 "$SUSTAINED"); do
-  do_turn "$S0" "sustained-$i" "$i"
+  do_turn "$S0" "sustained-$i" "$i" "$TURN_MAX"   # lone turn: the per-item budget is the whole patience
   kill -0 "$SERVE_PID" 2>/dev/null || fail "daemon died during sustained load (collapsed)"
   echo "  - sustained $i/$SUSTAINED"
 done
 
 # ── 4b) BURST: concurrent turns across SEPARATE sessions ─────────
 echo ""
-echo "4b) Burst: $BURST concurrent turns (separate sessions)"
+echo "4b) Burst: $BURST concurrent turns (separate sessions), client hang-guard ${BURST_CEILING}s"
 burst_pids=()
 for j in $(seq 1 "$BURST"); do
   sj="$(new_session)"; [ -n "$sj" ] || fail "could not create a burst session"
-  do_turn "$sj" "burst-$j" "$j" &
+  # BURST_CEILING, not TURN_MAX: these serialize on the single slot, so the client must outwait the
+  # whole queue to receive the server's per-item-governed result rather than abandon a turn that is
+  # merely waiting its turn. The per-item timeout is still the daemon's service-isolated one.
+  do_turn "$sj" "burst-$j" "$j" "$BURST_CEILING" &
   burst_pids+=("$!")
 done
 # Wait ONLY the burst turns — a bare `wait` would also wait on the serve daemon
@@ -220,17 +323,31 @@ echo "  - burst complete"
 echo ""
 echo "5) Verdict"
 TOTAL=$(( SUSTAINED + BURST ))
-ok=0; bad=0; nonlocal=0; seen=0
+ok=0; bad=0; nonlocal=0; seen=0; notice=0
 for f in "$RESP_DIR"/*.json; do
   [ -e "$f" ] || continue
   seen=$((seen+1))
   body="$(cat "$f" 2>/dev/null)"
   if printf '%s' "$body" | grep -q '"error"'; then bad=$((bad+1))
   elif printf '%s' "$body" | grep -q '"content"'; then
-    if printf '%s' "$body" | grep -q 'bundled-llama.cpp'; then ok=$((ok+1)); else nonlocal=$((nonlocal+1)); fi
+    if printf '%s' "$body" | grep -q 'bundled-llama.cpp'; then
+      # A turn the FRAMEWORK answered is served-locally but is NOT an answer, and counting it as one
+      # is how this stage could go green on turns the model never answered: in the 2026-08-12 run 4
+      # of 9 turns were honest-limitation notices ("I wasn't able to produce an answer") and every
+      # one scored as a pass, because the check only asked for a `content` field and the provider.
+      #
+      # Read the FIELD, never the prose: content_origin is set by the framework wherever it authors
+      # a turn's text (KOP-189 (#437)). Matching the sentence would be the reconstruction this project bans,
+      # and would silently stop working the day the wording changed.
+      if printf '%s' "$body" | grep -q '"content_origin":"framework_failure_notice"'; then
+        notice=$((notice+1))
+      else
+        ok=$((ok+1))
+      fi
+    else nonlocal=$((nonlocal+1)); fi
   else bad=$((bad+1)); fi
 done
-echo "  - turns: seen=$seen/$TOTAL  ok(bundled-llama.cpp)=$ok  failed=$bad  non-local-route=$nonlocal"
+echo "  - turns: seen=$seen/$TOTAL  answered(bundled-llama.cpp)=$ok  framework-notice=$notice  failed=$bad  non-local-route=$nonlocal"
 
 binds="$(strip_ansi <"$LOG" | grep -cE "bundled embedder sidecar validated")"
 fallbacks="$(strip_ansi <"$LOG" | grep -cE "local embedder unreachable|bundled embedder sidecar unavailable")"
@@ -240,7 +357,8 @@ verdict_ok=1
 [ "$seen" -eq "$TOTAL" ] || { echo "  FAIL: $seen/$TOTAL turn responses captured"; verdict_ok=0; }
 [ "$bad" -eq 0 ] || { echo "  FAIL: $bad turn(s) failed"; verdict_ok=0; }
 [ "$nonlocal" -eq 0 ] || { echo "  FAIL: $nonlocal turn(s) did not route through the bundled chat host (cloud/Ollama leak)"; verdict_ok=0; }
-[ "$ok" -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-llama.cpp"; verdict_ok=0; }
+[ "$notice" -le "$MAX_FRAMEWORK_NOTICES" ] || { echo "  FAIL: $notice turn(s) were answered by the FRAMEWORK, not the model (max $MAX_FRAMEWORK_NOTICES) — served locally, but no answer produced"; verdict_ok=0; }
+[ $(( ok + notice )) -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-llama.cpp"; verdict_ok=0; }
 [ "$binds" -le "$MAX_EMBEDDER_BINDS" ] || { echo "  FAIL: embedder sidecar re-bound $binds times — crash-loop / collapse under pressure"; verdict_ok=0; }
 [ "$fallbacks" -le "$MAX_EMBEDDER_FALLBACKS" ] || { echo "  FAIL: embedder fell back $fallbacks times — semantic tier not held under load"; verdict_ok=0; }
 

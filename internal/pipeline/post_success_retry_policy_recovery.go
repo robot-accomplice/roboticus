@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"fmt"
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
 
@@ -91,7 +91,7 @@ func answerClaimsIncapability(current string) bool {
 }
 
 // augmentOrReplace applies the answer-fidelity rule the scheduler projector
-// established (issue #173): a SUBSTANTIVE model answer is faithful cognition to
+// established (issue KOP-12 (#173)): a SUBSTANTIVE model answer is faithful cognition to
 // PRESERVE — append the projected evidence as support rather than overwrite it.
 // A non-answer (blank, pure deferral, investigate-later meta-prose) or a false
 // capability denial (contradicted by the evidence in hand) carries nothing worth
@@ -294,7 +294,7 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	// request with no value is skipped upstream) and is reported naturally.
 	if evidence.Summary != "" {
 		if evidence.URL != "" {
-			return fmt.Sprintf("From %s: %s", evidence.URL, evidence.Summary), true
+			return FormatWebEvidenceAttribution(evidence.URL, evidence.Summary), true
 		}
 		return evidence.Summary, true
 	}

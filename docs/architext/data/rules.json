@@ -1,507 +1,44 @@
 {
   "rules": [
     {
-      "id": "abort-premortem-release-gate",
-      "title": "Front-load the ABORT premortem BEFORE the soak",
-      "summary": "Front-load the ABORT premortem (the `abort` skill) BEFORE the soak, on the frozen implementation of any significant change (release, feature promotion to prod, irreversible migration, public/money-moving cutover) — not after it. Independent adversary subagents (premortem autopsy, five red-team fault lines, failure-review board, binary go/no-go poll) attack the frozen HEAD so security, answer-fidelity, instrumentation (Rule 14), and correctness blockers are caught and fixed BEFORE any soak cycle is spent proving a known-broken change. A NO-GO blocks the soak; GO-WITH-CONDITIONS requires every condition cleared and re-verified before soaking; only a clean GO (or conditions-met) proceeds to soak. Re-affirm on the final frozen HEAD before the develop->main promotion / prod flip, and save the report as an artifact (docs/releases/*-abort.md). It is a human/agent judgment gate, not a CI check, and it pairs with the soak (cheap adversarial pre-gate first, then the soak validates the ABORT-cleared HEAD) rather than replacing it.",
-      "category": "Release",
-      "criticality": "critical",
-      "order": 15,
-      "source": "maintainer",
-      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely — roboticus upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions — five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
-      "appliesTo": [
-        "release gates",
-        "release procedure",
-        "go/no-go decisions",
-        "soak gate",
-        "significant-change promotion"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "mechanic-two-modes-only",
-      "title": "The mechanic has exactly two modes: check and repair",
-      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `roboticus mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `roboticus mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete — the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
+      "id": "bundled-llama-cpp-is-the-only-bundled-runtime-name",
+      "title": "The bundled runtime is bundled-llama.cpp, never the bare token \"bundled\"",
+      "summary": "There is exactly ONE bundled sidecar provider and its canonical identifier is \"bundled-llama.cpp\" (core.BundledRuntimeName). The bare token \"bundled\" as a runtime / engine / provider VALUE is retired terminology: never write embedding_engine=\"bundled\", never define an engine constant to the literal \"bundled\"; the runtime accepts a legacy \"bundled\" on read and the prompt-first mechanic config repair offers to rewrite it to \"bundled-llama.cpp\". The descriptive adjective is untouched (\"bundled providers\", \"bundled embedder sidecar\", MergeBundledProviders, bundled_providers.toml) - only the standalone identifier value is outlawed. Every other provider (ollama, sglang, vllm, docker-model-runner, openai) is a SUPPORTED turnkey option, never a default, and must never be auto-selected merely for being present in the effective config; absent an explicit selection the default is bundled-llama.cpp.",
       "category": "Architecture",
       "criticality": "high",
-      "order": 45,
+      "order": 48,
       "source": "maintainer",
-      "rationale": "2026-06-29 operator directive: the mechanic must stay a single coherent two-verb maintenance plane (the unified maintenance charter), not sprawl into a grid of ad-hoc subcommands that each reimplement invocation, output, and confirmation. Two buckets keep discovery trivial (run check, then repair), keep every capability consistently diagnosed-then-fixed, and prevent capability drift where a check has no matching repair or a repair runs unprompted.",
+      "rationale": "Requested by the operator across multiple sessions and repeatedly dropped because it was never recorded as a rule - so every session re-derived \"bundled\" as acceptable. The split was load-bearing, not cosmetic: EngineBundled was the literal \"bundled\" while the runtime/provider name is \"bundled-llama.cpp\", so SelectEmbeddingProvider (which checks for the provider name) never matched the engine value and fell through to auto-selecting the injected ollama turnkey provider - making a config that names no ollama probe http://localhost:11434 every ~60s (reproduced offline 2026-08-12 from the local-chat-host soak config; refuted the dev-config hypothesis - kopos init and setup write the same ollama-selecting config). Unifying the identifier fixes the terminology and the resolver at once.",
       "appliesTo": [
-        "mechanic",
-        "cmd/admin",
-        "maintenance",
-        "CLI design"
+        "embedding engine resolution",
+        "provider selection and defaults",
+        "config values and migration",
+        "runtime naming / terminology"
       ],
       "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "embedder-runtime-pinned-invariant",
-      "title": "The embedder runtime is a pinned, asserted invariant; floors are calibrated against it",
-      "summary": "Behavioral guard and classifier floors are cosine thresholds derived from a specific local embedder (nomic-embed-text) under a specific ollama runtime and task-prefix scheme. The runtime is therefore a pinned invariant: memory.expected_embedder_runtime records the calibrated version, and models embedder-check plus daemon startup probe /api/version and FAIL LOUD on mismatch. nomic-embed-text must be embedded with its task-instruction prefix (never raw text). Stored vectors carry an embedding_version fingerprint (model | prefix-scheme | runtime); a change marks them stale for re-embedding. If the runtime pin changes, every absolute floor must be re-derived against the new pinned, prefixed baseline.",
-      "category": "Architecture",
-      "criticality": "high",
-      "order": 331,
-      "source": "maintainer",
-      "rationale": "2026-06-06 RCA: an unpinned ollama runtime auto-updated 0.24.0 -> 0.30.6 and silently shifted nomic output past a calibrated guard floor, a behavioral regression with byte-identical code and model weights. Pinning + asserting the runtime turns silent drift into a loud, diagnosable gate failure; prefixing keeps embeddings in-distribution so margins are larger and more stable.",
-      "appliesTo": [
-        "embedder foundation",
-        "behavioral guards and classifiers",
-        "release gates",
-        "memory embeddings"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "systemic-problems-first",
-      "title": "Treat problems as systemic first",
-      "summary": "Treat all problems as systemic problems until proven otherwise, and prefer systemic solutions over ad hoc or localized fixes wherever they can be effectively implemented.",
-      "category": "Architecture",
-      "criticality": "critical",
-      "order": 10,
-      "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Roboticus failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
-      "appliesTo": [
-        "architecture",
-        "bug fixes",
-        "release blockers",
-        "connector audits",
-        "pipeline changes"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "architecture-docs-before-code",
-      "title": "Architecture and docs before code",
-      "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
-      "category": "Development",
-      "criticality": "critical",
-      "order": 20,
-      "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Roboticus release work must not begin from implementation guesses when architecture boundaries are at stake.",
-      "appliesTo": [
-        "feature work",
-        "bug fixes",
-        "refactors",
-        "release gates"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "centralized-pipeline-authority",
-      "title": "Pipeline owns behavior",
-      "summary": "Agent-turn business logic belongs in the unified pipeline or connector-agnostic application services, not in connectors, UI surfaces, scheduler shortcuts, or channel-specific helpers.",
-      "category": "Architecture",
-      "criticality": "critical",
-      "order": 30,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. Single-path execution is required for consistency, reliability, and RCA traceability.",
-      "appliesTo": [
-        "internal/pipeline",
-        "connectors",
-        "channels",
-        "scheduler",
-        "agency",
-        "Web UI",
-        "CLI",
-        "TUI"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "connectors-parse-call-format-only",
-      "title": "Connectors parse, call, and format only",
-      "summary": "Connectors may normalize transport input, delegate to a shared seam, map typed service errors, and format output; they must not execute business policy, routing, guards, model choice, tools, memory, STT, TTS, camera policy, or media interpretation.",
-      "category": "Architecture",
-      "criticality": "critical",
-      "order": 40,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md. Moving helper functions into a connector package does not make connector-executed business sequencing acceptable.",
-      "appliesTo": [
-        "API routes",
-        "streaming routes",
-        "websocket transport",
-        "Telegram",
-        "email",
-        "voice",
-        "camera",
-        "cron"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "api-is-external-only",
-      "title": "API is external integration only",
-      "summary": "Roboticus first-party surfaces must not use Roboticus /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
-      "category": "Architecture",
-      "criticality": "critical",
-      "order": 50,
-      "source": "maintainer",
-      "rationale": "Source-backed by docs/testing/application-api-boundary-audit.md and architecture_rules.md. Internal REST mutation paths remain unsafe until real authentication and SSL/TLS support exist.",
-      "appliesTo": [
-        "Web UI",
-        "CLI",
-        "TUI",
-        "daemon-local control",
-        "scheduler",
-        "benchmarks",
-        "mechanic"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "evidence-chain-required",
-      "title": "Preserve the evidence chain",
-      "summary": "All code from connector ingress through connector egress must preserve structured diagnostic evidence for every agent-involved activity, including user turns, cron, proactive agency, media, tools, recovery, fallbacks, notifications, and framework failures.",
-      "category": "Evidence",
-      "criticality": "critical",
-      "order": 60,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. RCA and logs are only useful if new code does not introduce blind spots.",
-      "appliesTo": [
-        "connectors",
-        "pipeline",
-        "guards",
-        "verifiers",
-        "retry",
-        "fallback",
-        "scheduler",
-        "agency",
-        "voice",
-        "video"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "production-state-is-off-limits",
-      "title": "Production state is off limits",
-      "summary": "Development tests, soaks, benchmarks, and manual drills must never inspect, start, mutate, migrate, repair, defrag, reset, overwrite, or corrupt the operator production instance; use isolated hydrated or fresh test homes instead.",
-      "category": "Testing",
-      "criticality": "critical",
-      "order": 70,
-      "source": "maintainer",
-      "rationale": "Source-backed by docs/operations/isolated-test-instance.md. Production may be read only through the managed snapshot mechanic when explicitly authorized, and test execution must use the resulting non-production clone.",
-      "appliesTo": [
-        "tests",
-        "soaks",
-        "benchmarks",
-        "manual drills",
-        "database work",
-        "daemon work"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "supported-platforms-first-class",
-      "title": "Keep all supported platforms first-class",
-      "summary": "Design, tests, release drills, and operator guidance must keep macOS, Linux, and Windows behavior in mind at all times; platform-specific behavior must be explicit, tested, and documented rather than discovered late in release triage.",
-      "category": "Testing",
-      "criticality": "critical",
-      "order": 75,
-      "source": "maintainer",
-      "rationale": "Windows release validation exposed Unix-only test fixtures, shell-script execution assumptions, and POSIX permission helpers that were invisible on macOS. Future release work must prevent platform drift rather than rediscover it manually.",
-      "appliesTo": [
-        "tests",
-        "release gates",
-        "CLI",
-        "TUI",
-        "Web UI",
-        "installers",
-        "updaters",
-        "media services",
-        "operator guidance"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "authority-config-central-policy",
-      "title": "Authority changes require central policy",
-      "summary": "Agency, autonomy, scopes, action classes, cadence, concurrency, notification visibility, and cloud token budgets are authority-bearing settings and must pass through central confirmation, warning, audit, and policy enforcement.",
-      "category": "Security",
-      "criticality": "critical",
-      "order": 80,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md and release decisions. User footguns are allowed only after explicit warning and confirmation; rogue internal mutation paths are not.",
-      "appliesTo": [
-        "agency",
-        "autonomy",
-        "config",
-        "dashboard controls",
-        "CLI",
-        "cloud budgets"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "money-moving-single-transaction-seam",
-      "title": "Money movement uses one serialized transaction seam",
-      "summary": "All EVM transaction broadcasts must pass through a single wallet transaction manager that serializes nonce allocation through broadcast and records structured financial evidence.",
-      "category": "Security",
-      "criticality": "critical",
-      "order": 82,
-      "source": "maintainer",
-      "rationale": "The v1.1.0 code audit found nonce reuse risk when back-to-back or concurrent sends fetched mined-only transaction counts independently. Financial correctness requires systemic serialization and idempotency, not per-caller discipline.",
-      "appliesTo": [
-        "wallet",
-        "yield",
-        "agency financial actions",
-        "cron financial actions",
-        "transaction broadcasting"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "untrusted-ingress-auth-dedup",
-      "title": "Authenticate and deduplicate untrusted ingress",
-      "summary": "External or channel-originated input must be authenticated, deduplicated when the platform is at-least-once, normalized, and recorded before it can drive tool-capable agent behavior.",
-      "category": "Security",
-      "criticality": "critical",
-      "order": 84,
-      "source": "maintainer",
-      "rationale": "The v1.1.0 code audit found unauthenticated webhook and unbounded agent-query surfaces. Treating ingress as a formal trust boundary prevents connector-specific patches and repeated side effects.",
-      "appliesTo": [
-        "webhooks",
-        "channels",
-        "API routes",
-        "websocket controls",
-        "plugin tools",
-        "agent database tools"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
-      "id": "search-uses-api-not-consumer-browser",
-      "title": "Search uses APIs, not consumer browser scraping",
-      "summary": "Google, DuckDuckGo, and similar CAPTCHA-gated consumer search pages must not be operated through normal browser sessions as canonical search tools; configured search APIs or gateways are required.",
-      "category": "Integrations",
-      "criticality": "high",
-      "order": 90,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info failures. CAPTCHA pages are not successful web-read evidence and must fail closed.",
-      "appliesTo": [
-        "web search",
-        "tool registration",
-        "product knowledge",
-        "current-info prompts",
-        "agent guidance"
-      ],
-      "protection": {
-        "edit": true,
+        "edit": false,
         "delete": false
       }
     },
     {
-      "id": "proactive-metadata-before-guard-repair",
-      "title": "Prefer proactive metadata shaping before guard repair",
-      "summary": "When a recurring agent behavior failure can be prevented by clearer structured turn metadata, tool capability metadata, provider-profile metadata, selected operation contracts, or source-backed guidance, shape that metadata before inference instead of relying primarily on heavier post-inference guard repair loops.",
+      "id": "one-fact-one-owner-no-second-source-of-truth",
+      "title": "One fact, one owner",
+      "summary": "A fact the system acts on must have exactly ONE authority that computes it, and every consumer must read that authority. A second place that derives, caches, reserves, pre-computes or re-parses the same fact is a defect even while both copies agree.",
       "category": "Architecture",
-      "criticality": "high",
-      "order": 95,
+      "criticality": "critical",
+      "order": 5,
       "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info/tool-use triage. Guards still enforce safety and evidence, but proactive model-visible state reduces retries, leakage, and brittle correction loops.",
+      "rationale": "Six defects found in one day (2026-08-10) were the same defect: a fact with more than one source of truth and consumers reading different ones. (1) 'is this draft an answer' answered by an evidence count on one path and the judge on another, so the tool-router stood down on every executing turn and a turn churned to death at 72s. (2) 'how much room is there' derived independently by four caps, which together left 13% of the budget for the turn's own evidence. (3) 'which model serves this turn' read from the configured primary instead of the router, budgeting a 65k turn as 16k. (4) a tool-result storage hook installed on one of two storage paths, leaving the read-page compaction unreachable - ZERO executions in all recorded prod history. (5) the same compaction re-parsing rendered text when the typed payload sat beside it in metadata. (6) tool-schema cost subtracted twice, masked only because the two subtractions disagreed about when tools exist. In every case each copy was individually defensible, review passed, and tests were green - because the tests exercised one path.",
       "appliesTo": [
-        "pipeline",
-        "tool metadata",
-        "provider profiles",
-        "current-info prompts",
-        "product knowledge",
-        "guards",
-        "verifier recovery",
-        "behavior soaks"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "sequence-diagrams-show-return-paths",
-      "title": "Sequence diagrams show return paths",
-      "summary": "Architext sequence data must explicitly model response, acknowledgement, error, evidence, or delivery return paths for request/response interactions; unidirectional call-only sequences are incomplete unless the modeled interaction is truly one-way.",
-      "category": "Architecture Documentation",
-      "criticality": "high",
-      "order": 97,
-      "source": "maintainer",
-      "rationale": "Sequence diagrams are used to understand lifecycle completeness. If returns are omitted, valid request/response flows look like incomplete one-way dependency chains and hide where evidence, typed failures, and user-visible outcomes are produced.",
-      "appliesTo": [
-        "docs/architext/data/flows.json",
-        "sequence views",
-        "request/response flows",
-        "connector ingress and egress",
-        "pipeline lifecycle documentation",
-        "release validation documentation"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "flow-diagrams-remain-contiguous",
-      "title": "Flow diagrams remain contiguous",
-      "summary": "Architext flow views must keep primary diagram elements connected to the modeled flow. Do not include orphaned contextual nodes in the main canvas; split them into a separate scoped view, add truthful connecting steps, or remove them from that view.",
-      "category": "Architecture Documentation",
-      "criticality": "high",
-      "order": 98,
-      "source": "maintainer",
-      "rationale": "Disconnected diagram elements make architecture maps look broken and obscure the real lifecycle. If context is useful but not part of the flow, it belongs in another view or details panel, not as an orphaned primary diagram element.",
-      "appliesTo": [
-        "docs/architext/data/views.json",
-        "docs/architext/data/flows.json",
-        "flow-explorer views",
-        "sequence views",
-        "C4 scoped drilldowns",
-        "release flow documentation"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "no-canned-first-person-fallbacks",
-      "title": "Framework speaks as the platform (\"we\"), not the agent (\"I\")",
-      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Roboticus the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
-      "category": "Design",
-      "criticality": "high",
-      "order": 100,
-      "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md. First-person-singular canned prose impersonates the agent and hides the real cause; opaque jargon (\"model failed before producing a verified answer\", \"turn could not be completed\") is gobbledygook to users. The platform \"we\" voice delineates framework from agent and shares honest, actionable detail (e.g. attempt count, recovery action) in language a non-technical user understands.",
-      "appliesTo": [
-        "terminal failures",
-        "guards",
-        "framework fallbacks",
-        "channel delivery",
-        "Web UI",
-        "CLI",
-        "TUI"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "canned-responses-panic-only",
-      "title": "Canned responses only in panic-level failures",
-      "summary": "Pipeline-authored canned or templated user-facing text is reserved for panic-level failures; every other turn surfaces honest natural language, preferably the model's own content. Never fabricate or normalize quality that does not exist.",
-      "category": "Design",
-      "criticality": "high",
-      "order": 105,
-      "source": "maintainer",
-      "rationale": "Response quality is a product of model efficacy and cannot be substituted where it does not exist. A panic-level failure is one where the platform cannot produce a trustworthy response in its own generated voice: no model turn is possible at all (no model/route configured, all providers down or auth/credits/rate-limited), or a hard safety/integrity boundary forbids speaking (injection block, security stop, corrupted state). Outside panic, canned strings like 'model failed before producing a verified answer' or a templated 'Source evidence from <url>: <header>' built from transport-only CDN metadata are nonsensical to users and fabricate quality. Sharpens no-canned-first-person-fallbacks from a form constraint into a hard when-allowed gate.",
-      "appliesTo": [
-        "terminal failures",
-        "failure presentation",
-        "guards",
-        "web-evidence recovery",
-        "channel delivery",
-        "Web UI",
-        "CLI",
-        "TUI"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "model-is-judgment-not-determinism",
-      "title": "Use the model only for judgment calls",
-      "summary": "Use models for classification, drafting, summarization, and extraction; deterministic routing, retries, transforms, schema normalization, and proof checks must be handled by code.",
-      "category": "Development",
-      "criticality": "high",
-      "order": 110,
-      "source": "maintainer",
-      "rationale": "Source-backed by AGENTS.md. If code can answer, code answers; model calls should not replace deterministic control flow.",
-      "appliesTo": [
+        "context budgeting",
         "routing",
-        "retry policy",
-        "tool normalization",
-        "guards",
-        "verification",
-        "benchmarks"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": false
-      }
-    },
-    {
-      "id": "literals-become-constants-then-config",
-      "title": "No durable magic values",
-      "summary": "A literal is acceptable only when used exactly once with no realistic expectation of change; otherwise migrate literals to constants and constants to configuration when operator control is appropriate.",
-      "category": "Development",
-      "criticality": "medium",
-      "order": 120,
-      "source": "maintainer",
-      "rationale": "Source-backed by maintainer direction during v1.1.0. Magic values erode consistency and make release behavior difficult to audit.",
-      "appliesTo": [
-        "runtime policy",
-        "timeouts",
-        "limits",
-        "model names",
-        "paths",
-        "UI labels"
+        "tool result storage",
+        "adjudication",
+        "any value computed in more than one place"
       ],
       "protection": {
         "edit": false,
-        "delete": false
-      }
-    },
-    {
-      "id": "consistency",
-      "title": "Consistent UI/UX",
-      "summary": "Always consider the current UI design language before modifying an existing component or introducing a new one.",
-      "category": "Design",
-      "criticality": "high",
-      "order": 130,
-      "source": "agent",
-      "protection": {
-        "edit": false,
-        "delete": false
+        "delete": true
       }
     },
     {
@@ -847,6 +384,163 @@
       }
     },
     {
+      "id": "systemic-problems-first",
+      "title": "Treat problems as systemic first",
+      "summary": "Treat all problems as systemic problems until proven otherwise, and prefer systemic solutions over ad hoc or localized fixes wherever they can be effectively implemented.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 10,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Kopos failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
+      "appliesTo": [
+        "architecture",
+        "bug fixes",
+        "release blockers",
+        "connector audits",
+        "pipeline changes"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "centralized-pipeline-authority",
+      "title": "Pipeline owns behavior",
+      "summary": "Agent-turn business logic belongs in the unified pipeline or connector-agnostic application services, not in connectors, UI surfaces, scheduler shortcuts, or channel-specific helpers.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 30,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. Single-path execution is required for consistency, reliability, and RCA traceability.",
+      "appliesTo": [
+        "internal/pipeline",
+        "connectors",
+        "channels",
+        "scheduler",
+        "agency",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "connectors-parse-call-format-only",
+      "title": "Connectors parse, call, and format only",
+      "summary": "Connectors may normalize transport input, delegate to a shared seam, map typed service errors, and format output; they must not execute business policy, routing, guards, model choice, tools, memory, STT, TTS, camera policy, or media interpretation.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 40,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md. Moving helper functions into a connector package does not make connector-executed business sequencing acceptable.",
+      "appliesTo": [
+        "API routes",
+        "streaming routes",
+        "websocket transport",
+        "Telegram",
+        "email",
+        "voice",
+        "camera",
+        "cron"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "mechanic-universal-coverage",
+      "title": "Every subsystem owes the mechanic coverage or a recorded exemption",
+      "summary": "The mechanic is THE surface for ensuring the framework functions properly: all-seeing (it detects every class of silent state drift), all-knowing (it can explain what it found and why that state is wrong), and virtually all-powerful (it can repair what it finds, propose-only for anything user-visible or irreversible). This is universal, not per-feature. Any subsystem that can enter a broken or stuck state which surfaces as an error NOWHERE else owes the mechanic a domain that DETECTS it and, where safe, REPAIRS it -- or an explicit recorded exemption stating why it cannot drift. The failures that actually hurt are the silent ones: a subsystem that errors loudly gets fixed, while one that quietly drifts (orphaned rows nothing will ever reap, a backlog nothing drains, a knob configured but inert, a classification promising a lifetime nothing enforces) degrades the framework for months while every dashboard reads green. A gap in mechanic coverage is therefore a gap in the framework's ability to know its own health. Enforce this with a registry plus an enumeration gate, the way the retention registry forces every timestamped table to be classified, so missing coverage is a TEST FAILURE rather than something noticed years later. Constraints on how coverage is built: analysis must be genuinely read-only so `check` never mutates; repairs are propose-only whenever they touch user-visible or forensic data, and archive rather than delete where a record may be the last surviving evidence of a run; per-item failures are recorded and the batch continues, but the pass stays fail-loud; and any maintenance model call is pinned to a LOCAL route with NoEscalate, because background classification must never ride a paid provider.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 44,
+      "source": "maintainer",
+      "rationale": "2026-07-22 operator directive, generalizing from the scratchpad domain: the mechanic should be all-seeing, all-knowing, and virtually all-powerful when it comes to ensuring the proper functioning of the framework. Stated explicitly as a UNIVERSAL requirement rather than a property of one feature.",
+      "appliesTo": [
+        "mechanic",
+        "maintenance",
+        "internal/*",
+        "subsystem design",
+        "observability"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "mechanic-two-modes-only",
+      "title": "The mechanic has exactly two modes: check and repair",
+      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `kopos mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `kopos mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete — the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 45,
+      "source": "maintainer",
+      "rationale": "2026-06-29 operator directive: the mechanic must stay a single coherent two-verb maintenance plane (the unified maintenance charter), not sprawl into a grid of ad-hoc subcommands that each reimplement invocation, output, and confirmation. Two buckets keep discovery trivial (run check, then repair), keep every capability consistently diagnosed-then-fixed, and prevent capability drift where a check has no matching repair or a repair runs unprompted.",
+      "appliesTo": [
+        "mechanic",
+        "cmd/admin",
+        "maintenance",
+        "CLI design"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "api-is-external-only",
+      "title": "API is external integration only",
+      "summary": "Kopos first-party surfaces must not use Kopos /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 50,
+      "source": "maintainer",
+      "rationale": "Source-backed by docs/testing/application-api-boundary-audit.md and architecture_rules.md. Internal REST mutation paths remain unsafe until real authentication and SSL/TLS support exist.",
+      "appliesTo": [
+        "Web UI",
+        "CLI",
+        "TUI",
+        "daemon-local control",
+        "scheduler",
+        "benchmarks",
+        "mechanic"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "proactive-metadata-before-guard-repair",
+      "title": "Prefer proactive metadata shaping before guard repair",
+      "summary": "When a recurring agent behavior failure can be prevented by clearer structured turn metadata, tool capability metadata, provider-profile metadata, selected operation contracts, or source-backed guidance, shape that metadata before inference instead of relying primarily on heavier post-inference guard repair loops.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 95,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info/tool-use triage. Guards still enforce safety and evidence, but proactive model-visible state reduces retries, leakage, and brittle correction loops.",
+      "appliesTo": [
+        "pipeline",
+        "tool metadata",
+        "provider profiles",
+        "current-info prompts",
+        "product knowledge",
+        "guards",
+        "verifier recovery",
+        "behavior soaks"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
       "id": "memory-tiering-internal",
       "title": "Memory tiering is internal; the agent's relationship to memory is transactional",
       "summary": "Memory tiers (semantic, episodic, working, procedural, relationship, knowledge_facts) are internal organization only. They govern persistence duration, retrieval speed, and maintenance, and exist to support promotion/demotion, scoring/reinforcement, housekeeping, and acuity segregation. They must never be a model-facing concept: recall takes no tier parameter and emits no tier label in tool output or in the injected memory index. The agent asks, receives, and stores; it does not choose a tool, a tier, or how memory is organized. Machine-only consumers (the verifier/index fact harvester) read tier information from Result.Metadata, never from the rendered output.",
@@ -860,6 +554,544 @@
         "recall and retrieval",
         "agent prompt",
         "pipeline memory injection"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "embedder-runtime-pinned-invariant",
+      "title": "The embedder runtime is a pinned, asserted invariant; floors are calibrated against it",
+      "summary": "Behavioral guard and classifier floors are cosine thresholds derived from a specific local embedder (nomic-embed-text) under a specific runtime and task-prefix scheme. The bundled llama.cpp embedder is pinned by the GGUF content hash folded into embedding_version; memory.expected_embedder_runtime is retained for non-bundled local provider pins, where models embedder-check and daemon startup probe /api/version and FAIL LOUD on mismatch. nomic-embed-text must be embedded with its task-instruction prefix (never raw text). Stored vectors carry an embedding_version fingerprint (model | prefix-scheme | runtime); a change marks them stale for re-embedding. If the runtime pin changes, every absolute floor must be re-derived against the new pinned, prefixed baseline.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 331,
+      "source": "maintainer",
+      "rationale": "2026-06-06 RCA: an unpinned ollama runtime auto-updated 0.24.0 -> 0.30.6 and silently shifted nomic output past a calibrated guard floor, a behavioral regression with byte-identical code and model weights. Pinning + asserting the runtime turns silent drift into a loud, diagnosable gate failure; prefixing keeps embeddings in-distribution so margins are larger and more stable.",
+      "appliesTo": [
+        "embedder foundation",
+        "behavioral guards and classifiers",
+        "release gates",
+        "memory embeddings"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "sequence-diagrams-show-return-paths",
+      "title": "Sequence diagrams show return paths",
+      "summary": "Architext sequence data must explicitly model response, acknowledgement, error, evidence, or delivery return paths for request/response interactions; unidirectional call-only sequences are incomplete unless the modeled interaction is truly one-way.",
+      "category": "Architecture Documentation",
+      "criticality": "high",
+      "order": 97,
+      "source": "maintainer",
+      "rationale": "Sequence diagrams are used to understand lifecycle completeness. If returns are omitted, valid request/response flows look like incomplete one-way dependency chains and hide where evidence, typed failures, and user-visible outcomes are produced.",
+      "appliesTo": [
+        "docs/architext/data/flows.json",
+        "sequence views",
+        "request/response flows",
+        "connector ingress and egress",
+        "pipeline lifecycle documentation",
+        "release validation documentation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "flow-diagrams-remain-contiguous",
+      "title": "Flow diagrams remain contiguous",
+      "summary": "Architext flow views must keep primary diagram elements connected to the modeled flow. Do not include orphaned contextual nodes in the main canvas; split them into a separate scoped view, add truthful connecting steps, or remove them from that view.",
+      "category": "Architecture Documentation",
+      "criticality": "high",
+      "order": 98,
+      "source": "maintainer",
+      "rationale": "Disconnected diagram elements make architecture maps look broken and obscure the real lifecycle. If context is useful but not part of the flow, it belongs in another view or details panel, not as an orphaned primary diagram element.",
+      "appliesTo": [
+        "docs/architext/data/views.json",
+        "docs/architext/data/flows.json",
+        "flow-explorer views",
+        "sequence views",
+        "C4 scoped drilldowns",
+        "release flow documentation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-canned-first-person-fallbacks",
+      "title": "Framework speaks as the platform (\"we\"), not the agent (\"I\")",
+      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Kopos the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 100,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md. First-person-singular canned prose impersonates the agent and hides the real cause; opaque jargon (\"model failed before producing a verified answer\", \"turn could not be completed\") is gobbledygook to users. The platform \"we\" voice delineates framework from agent and shares honest, actionable detail (e.g. attempt count, recovery action) in language a non-technical user understands.",
+      "appliesTo": [
+        "terminal failures",
+        "guards",
+        "framework fallbacks",
+        "channel delivery",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "canned-responses-panic-only",
+      "title": "Canned responses only in panic-level failures",
+      "summary": "Pipeline-authored canned or templated user-facing text is reserved for panic-level failures; every other turn surfaces honest natural language, preferably the model's own content. Never fabricate or normalize quality that does not exist.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 105,
+      "source": "maintainer",
+      "rationale": "Response quality is a product of model efficacy and cannot be substituted where it does not exist. A panic-level failure is one where the platform cannot produce a trustworthy response in its own generated voice: no model turn is possible at all (no model/route configured, all providers down or auth/credits/rate-limited), or a hard safety/integrity boundary forbids speaking (injection block, security stop, corrupted state). Outside panic, canned strings like 'model failed before producing a verified answer' or a templated 'Source evidence from <url>: <header>' built from transport-only CDN metadata are nonsensical to users and fabricate quality. Sharpens no-canned-first-person-fallbacks from a form constraint into a hard when-allowed gate.",
+      "appliesTo": [
+        "terminal failures",
+        "failure presentation",
+        "guards",
+        "web-evidence recovery",
+        "channel delivery",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "consistency",
+      "title": "Consistent UI/UX",
+      "summary": "Always consider the current UI design language before modifying an existing component or introducing a new one.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 130,
+      "source": "agent",
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "reactive-guards-default-off-earn-reinstatement",
+      "title": "Reactive guards are default-off; they earn reinstatement only by proof shaping is inadequate AND absence does real harm",
+      "category": "Design",
+      "criticality": "high",
+      "order": 332,
+      "source": "maintainer",
+      "summary": "Reactive output guards are brittle shaping (they collapse outside their exact scenario) and token-burning (every false fire is a paid retry round-trip). Default is NO reactive guard. A removed guard earns reinstatement ONLY by proof that (1) preemptive shaping cannot produce the right output at generation time AND (2) real harm results from its absence (a recorded-state RED, not a hypothetical). Grounded correctness/truth verification that checks output against recorded execution/state is NOT brittle shaping and is kept (financial/action/execution-truth, weak-model floor, etc.). The v1.3.0 cull reduced the pipeline guard layer 30->16.",
+      "rationale": "A guard that fires is shaping that already failed (the v1.2.0 preemptive-shaping thesis); quality and cost point the same way. Proven: the internal_jargon NARRATED_DELEGATION guard inverted on a legitimate introspection request, canning a correct answer after 4 model calls.",
+      "appliesTo": [
+        "internal/pipeline guard layer",
+        "behavioral correctness"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "architecture-docs-before-code",
+      "title": "Architecture and docs before code",
+      "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
+      "category": "Development",
+      "criticality": "critical",
+      "order": 20,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Kopos release work must not begin from implementation guesses when architecture boundaries are at stake.",
+      "appliesTo": [
+        "feature work",
+        "bug fixes",
+        "refactors",
+        "release gates"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "self-knowledge-pack-current-and-complete",
+      "title": "Keep the self-knowledge substrate current + complete on every change",
+      "summary": "The agent must be an UNERRING expert on its own function, configuration, and operational requirements, grounded in source and available fully OFFLINE. The substrate is the product-knowledge pack (docs/product-knowledge/manifest.json + the docs it points at, embedded in the binary via go:embed) and docs/CONFIG.md (generated from the core.Config struct doc-comments by cmd/gen-config-doc). On EVERY change or upgrade that touches configuration, capabilities, CLI surface, or operational behavior, the substrate is regenerated and kept current+complete -- never hand-maintained into staleness. This is code-enforced, not aspirational: TestEmbeddedPackMatchesManifest drift-gates the embedded offline mirror (run just gen-embedded-pack), TestPack_ReleasePinnedSourcesAreCurrent fails on a stale release-pinned source, and (once CONFIG.md is cut over to generated output) the CONFIG.md drift gate + config-field doc-comment lint fail the build when a config field changes without regenerating/commenting. A config/function/operations question that returns \"not documented\" is a GAP TO CLOSE unless the subject is genuinely outside the agent purview. The pack is consumed by the search tool and, when the bundled embedder is available, by the per-turn grounding gate (productknowledge.Grounder); without an embedder it is reachable through the tool only.",
+      "category": "Development",
+      "criticality": "high",
+      "order": 90,
+      "source": "maintainer",
+      "rationale": "2026-07-21 (Jon): 1.7.0 must complete the agent's knowledge of its own framework so it can answer user questions about config/framework, and that knowledge must NOT depend on remote connectivity (it would hobble an air-gapped agent). The v1.6.0 pack shipped a live rot -- it still pointed at v1.5.1 release notes -- and docs/CONFIG.md was an orphan no code read, proving a written-only discipline decays. Making the substrate generated-from-source + drift-gated + embedded is the force-multiplier: the agent stays a complete self-expert as every later change reshapes the code, and the pack literally cannot silently go stale or vanish offline.",
+      "appliesTo": [
+        "product-knowledge pack",
+        "docs/CONFIG.md",
+        "config structs",
+        "release procedure",
+        "offline operation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "model-is-judgment-not-determinism",
+      "title": "Use the model only for judgment calls",
+      "summary": "Use models for classification, drafting, summarization, and extraction; deterministic routing, retries, transforms, schema normalization, and proof checks must be handled by code.",
+      "category": "Development",
+      "criticality": "high",
+      "order": 110,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md. If code can answer, code answers; model calls should not replace deterministic control flow.",
+      "appliesTo": [
+        "routing",
+        "retry policy",
+        "tool normalization",
+        "guards",
+        "verification",
+        "benchmarks"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "literals-become-constants-then-config",
+      "title": "No durable magic values",
+      "summary": "A literal is acceptable only when used exactly once with no realistic expectation of change; otherwise migrate literals to constants and constants to configuration when operator control is appropriate.",
+      "category": "Development",
+      "criticality": "medium",
+      "order": 120,
+      "source": "maintainer",
+      "rationale": "Source-backed by maintainer direction during v1.1.0. Magic values erode consistency and make release behavior difficult to audit.",
+      "appliesTo": [
+        "runtime policy",
+        "timeouts",
+        "limits",
+        "model names",
+        "paths",
+        "UI labels"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "size-caps-measure-logic-not-lines",
+      "title": "Size caps bound LOGIC, not raw line count",
+      "summary": "Code files stay under ~500 lines and functions under ~120 lines, measured as LOGIC. A file that is one delimited data blob carrying no branching -- internal/db/schema_ddl.go is a single backtick-delimited SQL DDL constant at 1024 lines -- trips a raw line count while carrying none of the risk the cap exists to bound, and splitting it would fragment one schema across files for no gain. Cite the responsibilities a file mixes or the seams a function hides, never the number alone; a 214-line function doing five things is the finding, and a 1024-line constant is not.",
+      "category": "Development",
+      "criticality": "medium",
+      "order": 125,
+      "source": "maintainer",
+      "rationale": "The v1.7.0 comprehensive audit measured 535 functions over 50 lines and 76 over 100, and flagged schema_ddl.go as the repo's only file over 1000 lines while recording it explicitly as NOT a finding. The cap's purpose is bounding how many responsibilities one unit hides -- three god functions were remediated on that basis (KOP-112 (#346)) -- so a count-only reading both misses real god functions under the threshold and manufactures work on data blobs over it.",
+      "appliesTo": [
+        "file organization",
+        "function decomposition",
+        "code review",
+        "generated or data-only files"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "evidence-chain-required",
+      "title": "Preserve the evidence chain",
+      "summary": "All code from connector ingress through connector egress must preserve structured diagnostic evidence for every agent-involved activity, including user turns, cron, proactive agency, media, tools, recovery, fallbacks, notifications, and framework failures.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 60,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. RCA and logs are only useful if new code does not introduce blind spots.",
+      "appliesTo": [
+        "connectors",
+        "pipeline",
+        "guards",
+        "verifiers",
+        "retry",
+        "fallback",
+        "scheduler",
+        "agency",
+        "voice",
+        "video"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "measure-what-happened-not-what-it-resembled",
+      "title": "Measure what the thing DID, not what it resembled",
+      "summary": "Every measurement, gate, score and health check must ground in a recorded fact about what EXECUTED: a ledger row, a compiled and run artifact, an actual served model, a real resource reading. A proxy for resemblance (does the prose contain a phrase, does the output spell a word, does the file size imply a footprint) may only stand in for an execution fact where the execution fact is genuinely unobtainable, and it must SAY it is standing in.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 61,
+      "source": "maintainer",
+      "rationale": "Derived from a single day (2026-07-29) in which roughly twenty independent defects were found and every one had the same shape: a resemblance proxy standing in for an execution fact, reporting confidently and wrongly. Tool use was graded by matching chat prose against a keyword list while the tool ledger sat unread; a liveness gate exact-matched an invented word, so a model that typed 'roboricus' was declared not generating and permanently rejected; a mixture-of-experts model's memory footprint was derived from its file size, which cannot describe it; throughput was output tokens over TOTAL latency and labelled tok/s, a term that means decode rate; a coding artifact was graded by compiling the contracted function alone, so a model that factored its solution scored zero for good Go.\n\nThe measures that held up were all execution-grounded: the ledger records that a tool ran, the oracle compiles the code and runs it against randomized inputs, pipeline_traces records which model actually answered. The ones that failed were all grounded in what the output LOOKED LIKE.\n\nThe failure mode is specific and severe: a resemblance proxy produces plausible numbers, so nothing in the output reveals that it is measuring the wrong thing, and the wrongness survives review precisely because the results look reasonable. It also compounds, because decisions get made on it: model selection, release gates and roadmap direction were all set from scores that measured vocabulary.\n\nAPPLIED AS A LITMUS TEST, not just a principle. Before adding or accepting a measurement, ask what recorded fact it reads and what it would report if the thing it measures were broken. If the answer to the second is 'the same as if it were fine', it is not a measurement.",
+      "appliesTo": [
+        "benchmarks",
+        "grading",
+        "health checks",
+        "release gates",
+        "model selection",
+        "mechanic domains",
+        "instrumentation",
+        "status reporting"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "measure-everything-leave-no-gaps",
+      "title": "Leave no unmeasured region",
+      "summary": "Instrument the whole of a run, not the parts that were convenient. Any interval a measurement does not cover is a defect in the instrument, and the residual between a total and the sum of its attributed parts must reconcile to zero.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 62,
+      "source": "maintainer",
+      "rationale": "Unfalsifiable explanations -- 'model variance', 'timing', 'environmental' -- are attractive precisely where measurement stops, and they are always available when a gap exists. They are not a property of the question, they are a property of an instrument with a hole in it: a question is falsifiable when everything is measured. Source-backed by the v1.7.0 soak, where a 74s leg increase could not be attributed because 54-59% of the leg (66 setup turns) carried no attribution at all, while every measured quantity had improved. A gate that inspects 41% of the work it gates can be passed by a regression it never sees.",
+      "appliesTo": [
+        "soak harness",
+        "turn diagnostics",
+        "release gates",
+        "RCA",
+        "performance claims"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "failing-loudly-requires-operator-visibility",
+      "title": "A failure the operator does not see is not failing loudly",
+      "summary": "Failing loudly means the failure is DELIVERED to the operator, in the channel they are already using, at the moment it happens -- because a user who issued a request over a channel is sitting there awaiting the response on that same channel. Recording remains mandatory and is not a substitute: logs, database rows, a degraded status and counters are what make the failure root-causable later, but each is PULL and assumes someone is already scanning that surface. Do both. If noticing requires the operator to go and look, the system failed silently however thoroughly it wrote the failure down.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 63,
+      "source": "maintainer",
+      "rationale": "Stated by the operator on 2026-08-10, refuting each machine-facing definition in turn: 'fail loudly == logs' assumes operators constantly scan the logs; '== db write' assumes they constantly scan the database; '== turn degraded' assumes they constantly review the observability UI; '== bounded retry' assumes they know a retry is under way and why. The originating defect is the proof: a turn delivered fabricated tool-call prose, wrote status=ok, and read to the operator as an ordinary reply -- every machine-facing record was in place and the human saw nothing. The same shape recurs across the tree: a 54-59% unmeasured soak residual nobody looked at, a config key that accepted a value and bound nothing, a latency verdict printing 'model-bound' on a turn that was 99.6% framework. All were written down; none reached a person. Corollary for design: the surfacing belongs at the point the answer is delivered and must be owned centrally, or connectors will each grow their own variant and some will omit it.",
+      "appliesTo": [
+        "turn finalization",
+        "verifier and guard outcomes",
+        "channel formatting",
+        "degraded and partial results",
+        "release gates",
+        "diagnostics"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "search-uses-api-not-consumer-browser",
+      "title": "Search uses APIs, not consumer browser scraping",
+      "summary": "Google, DuckDuckGo, and similar CAPTCHA-gated consumer search pages must not be operated through normal browser sessions as canonical search tools; configured search APIs or gateways are required.",
+      "category": "Integrations",
+      "criticality": "high",
+      "order": 90,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info failures. CAPTCHA pages are not successful web-read evidence and must fail closed.",
+      "appliesTo": [
+        "web search",
+        "tool registration",
+        "product knowledge",
+        "current-info prompts",
+        "agent guidance"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "abort-premortem-release-gate",
+      "title": "Front-load the ABORT premortem BEFORE the soak",
+      "summary": "Front-load the ABORT premortem (the `abort` skill) BEFORE the soak, on the frozen implementation of any significant change (release, feature promotion to prod, irreversible migration, public/money-moving cutover) — not after it. Independent adversary subagents (premortem autopsy, five red-team fault lines, failure-review board, binary go/no-go poll) attack the frozen HEAD so security, answer-fidelity, instrumentation (Rule 14), and correctness blockers are caught and fixed BEFORE any soak cycle is spent proving a known-broken change. A NO-GO blocks the soak; GO-WITH-CONDITIONS requires every condition cleared and re-verified before soaking; only a clean GO (or conditions-met) proceeds to soak. Re-affirm on the final frozen HEAD before the develop->main promotion / prod flip, and save the report as an artifact (docs/releases/*-abort.md). It is a human/agent judgment gate, not a CI check, and it pairs with the soak (cheap adversarial pre-gate first, then the soak validates the ABORT-cleared HEAD) rather than replacing it.",
+      "category": "Release",
+      "criticality": "critical",
+      "order": 15,
+      "source": "maintainer",
+      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely — kopos upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions — five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
+      "appliesTo": [
+        "release gates",
+        "release procedure",
+        "go/no-go decisions",
+        "soak gate",
+        "significant-change promotion"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "pre-release-slop-audit",
+      "title": "Run the pre-release slop sweep on the frozen branch before the soak",
+      "summary": "Every release runs the global `/slop-ferret` skill against `<last-release-tag>..HEAD` on the FROZEN release branch, before the soak, alongside the ABORT premortem. It reads the release diff adversarially for work that LOOKS finished and is not.\n\nTHE CLASS TAXONOMY AND EVERY CLASS'S SEVERITY LIVE IN THAT SKILL'S LEXICON (`~/.claude/skills/slop-ferret/references/ai-slop-lexicon.md`) AND ARE DELIBERATELY NOT RESTATED HERE. This rule previously carried its own seven-class list with its own blocking split, and named a `slop-audit` skill that does not exist. That is a second authority for severity, which the lexicon forbids in as many words -- two authorities produced rates differing by 8% on identical data -- and a mandate pointing at a phantom tool.\n\n`/slop-ferret` is operator-invoked (`disable-model-invocation: true`): an agent cannot run it, so the maintainer must. The mechanical half runs in the normal suite (`go test . -run TestSlopAudit`: unfinished-work markers, assertion-free tests, both ratcheted) and does NOT substitute for the read -- it cannot see a dead feature or a false claim. Findings in the auditor's own recent work are the highest-yield, not the ones to skip.",
+      "category": "Release",
+      "criticality": "critical",
+      "order": 16,
+      "source": "maintainer",
+      "rationale": "2026-07-22: the v1.7.0 comprehensive audit found 22 defects that a fully green gate run had passed. Every one was work that looked finished. The browser salience ranker shipped with ZERO production call sites and strong unit tests -- the fix for it was verified by grep, so it reproduced the same defect one layer up and neutralising the call site left both packages green (KOP-97 (#331)). A test named for the boot seam it claimed to pin actually drove a parallel implementation used only by the benchmark runtime, while the code that caused a verified 100% production outage had no coverage at all (KOP-99 (#333)). The turn-ceiling RCA diagnostic sat inside a condition the code path that sets its flag can never satisfy, so it could not fire on the primary case while its comment accurately described what it would do if it ran (KOP-104 (#338)). The architecture data -- which the agent reads back to answer operator questions -- stated an RCE-equivalent tool was gated unconditionally, omitting the approvals.enabled precondition (KOP-108 (#342)). benchmarkProviders hand-rolled the mapping a function documented as 'the SINGLE source ... so they can never drift' already owned, and had drifted twice in one cycle (KOP-101 (#335)). None of these are style; all of them ship as capability. 11 of the 22 findings were the auditor's own and 9 had been written that same day, which is why the audit is a standing gate rather than a self-review.",
+      "appliesTo": [
+        "release gates",
+        "release procedure",
+        "code review",
+        "test quality",
+        "architecture documentation",
+        "go/no-go decisions"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "access-decisions-one-owner-fail-closed",
+      "title": "One place decides access, given enough context, and it fails closed without it",
+      "summary": "Logic that decides whether something is permitted has exactly ONE public entry point. It may be decomposed internally into as many private functions as clarity wants, but callers have a single door. Callers pass the context needed to decide rather than re-implementing the decision, and when the context supplied is insufficient to decide, the answer is deny.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 15,
+      "source": "maintainer",
+      "rationale": "Every access defect this project has shipped has the same shape: the decision was expressed in more than one place, the copies disagreed, and the caller with the widest blast radius held the weakest copy. path_protection is keyed on argument names the write sinks do not exclusively use, so a write addressed by an alias skips the credential-file guard and writes no audit row (KOP-203 (#451)). Five allowed-path config keys exist and only one binds; security.filesystem.tool_allowed_paths is read solely by reporting, so granting a path there silently does nothing (KOP-212 (#461)). server.api_key was documented, validated and never handed to the middleware (KOP-202 (#450)). The remedy is not tidier duplication: it is one decision function, parameterised by context, that denies when it was not given enough to decide. Silent permit on missing context is how an incomplete call site becomes an open door. The constraint is on the SURFACE, not on internal structure: private helpers are encouraged, a second exported way in is not, because a second door is how the copies start disagreeing. This makes the rule mechanically checkable -- count the exported symbols that answer the question and assert there is one.",
+      "appliesTo": [
+        "filesystem sandbox",
+        "tool policy engine",
+        "authority resolution",
+        "config access keys",
+        "browser actuation",
+        "wallet and financial actions"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "authority-config-central-policy",
+      "title": "Authority changes require central policy",
+      "summary": "Agency, autonomy, scopes, action classes, cadence, concurrency, notification visibility, and cloud token budgets are authority-bearing settings and must pass through central confirmation, warning, audit, and policy enforcement.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 80,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and release decisions. User footguns are allowed only after explicit warning and confirmation; rogue internal mutation paths are not.",
+      "appliesTo": [
+        "agency",
+        "autonomy",
+        "config",
+        "dashboard controls",
+        "CLI",
+        "cloud budgets"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "money-moving-single-transaction-seam",
+      "title": "Money movement uses one serialized transaction seam",
+      "summary": "All EVM transaction broadcasts must pass through a single wallet transaction manager that serializes nonce allocation through broadcast and records structured financial evidence.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 82,
+      "source": "maintainer",
+      "rationale": "The v1.1.0 code audit found nonce reuse risk when back-to-back or concurrent sends fetched mined-only transaction counts independently. Financial correctness requires systemic serialization and idempotency, not per-caller discipline.",
+      "appliesTo": [
+        "wallet",
+        "yield",
+        "agency financial actions",
+        "cron financial actions",
+        "transaction broadcasting"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "untrusted-ingress-auth-dedup",
+      "title": "Authenticate and deduplicate untrusted ingress",
+      "summary": "External or channel-originated input must be authenticated, deduplicated when the platform is at-least-once, normalized, and recorded before it can drive tool-capable agent behavior.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 84,
+      "source": "maintainer",
+      "rationale": "The v1.1.0 code audit found unauthenticated webhook and unbounded agent-query surfaces. Treating ingress as a formal trust boundary prevents connector-specific patches and repeated side effects.",
+      "appliesTo": [
+        "webhooks",
+        "channels",
+        "API routes",
+        "websocket controls",
+        "plugin tools",
+        "agent database tools"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "production-state-is-off-limits",
+      "title": "Production state is off limits",
+      "summary": "Development tests, soaks, benchmarks, and manual drills must never inspect, start, mutate, migrate, repair, defrag, reset, overwrite, or corrupt the operator production instance; use isolated hydrated or fresh test homes instead.",
+      "category": "Testing",
+      "criticality": "critical",
+      "order": 70,
+      "source": "maintainer",
+      "rationale": "Source-backed by docs/operations/isolated-test-instance.md. Production may be read only through the managed snapshot mechanic when explicitly authorized, and test execution must use the resulting non-production clone.",
+      "appliesTo": [
+        "tests",
+        "soaks",
+        "benchmarks",
+        "manual drills",
+        "database work",
+        "daemon work"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "supported-platforms-first-class",
+      "title": "Keep all supported platforms first-class",
+      "summary": "Design, tests, release drills, and operator guidance must keep macOS, Linux, and Windows behavior in mind at all times; platform-specific behavior must be explicit, tested, and documented rather than discovered late in release triage.",
+      "category": "Testing",
+      "criticality": "critical",
+      "order": 75,
+      "source": "maintainer",
+      "rationale": "Windows release validation exposed Unix-only test fixtures, shell-script execution assumptions, and POSIX permission helpers that were invisible on macOS. Future release work must prevent platform drift rather than rediscover it manually.",
+      "appliesTo": [
+        "tests",
+        "release gates",
+        "CLI",
+        "TUI",
+        "Web UI",
+        "installers",
+        "updaters",
+        "media services",
+        "operator guidance"
       ],
       "protection": {
         "edit": true,
@@ -887,21 +1119,96 @@
       }
     },
     {
-      "id": "reactive-guards-default-off-earn-reinstatement",
-      "title": "Reactive guards are default-off; they earn reinstatement only by proof shaping is inadequate AND absence does real harm",
-      "category": "Design",
-      "criticality": "high",
-      "order": 332,
+      "id": "compact-maximally-every-turn-never-pad-never-res",
+      "title": "Compact maximally every turn",
+      "summary": "Compact maximally every turn. Never pad, never restate settled context.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 342,
       "source": "maintainer",
-      "summary": "Reactive output guards are brittle shaping (they collapse outside their exact scenario) and token-burning (every false fire is a paid retry round-trip). Default is NO reactive guard. A removed guard earns reinstatement ONLY by proof that (1) preemptive shaping cannot produce the right output at generation time AND (2) real harm results from its absence (a recorded-state RED, not a hypothetical). Grounded correctness/truth verification that checks output against recorded execution/state is NOT brittle shaping and is kept (financial/action/execution-truth, weak-model floor, etc.). The v1.3.0 cull reduced the pipeline guard layer 30->16.",
-      "rationale": "A guard that fires is shaping that already failed (the v1.2.0 preemptive-shaping thesis); quality and cost point the same way. Proven: the internal_jargon NARRATED_DELEGATION guard inverted on a legitimate introspection request, canning a correct answer after 4 model calls.",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
       "appliesTo": [
-        "internal/pipeline guard layer",
-        "behavioral correctness"
+        "agent instructions",
+        "project rules"
       ],
       "protection": {
-        "edit": true,
-        "delete": true
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "bound-retry-loops-batch-repeated-work-rather-tha",
+      "title": "Bound retry loops",
+      "summary": "Bound retry loops. Batch repeated work rather than re-running it.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 352,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "flag-unusually-expensive-work-wide-fan-outs-repe",
+      "title": "Flag unusually expensive work (wide fan-outs, repea...",
+      "summary": "Flag unusually expensive work (wide fan-outs, repeat soaks) BEFORE incurring",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 362,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "when-context-degrades-or-the-session-has-drifted",
+      "title": "When context degrades or the session has drifted we...",
+      "summary": "When context degrades or the session has drifted well past a clean",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 372,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "os-differences-are-centralized",
+      "title": "OS differences are centralized: domain seams for domain concerns, internal/osutil for the rest",
+      "summary": "Correct behavior that depends on the host OS must not be answered ad hoc by whichever caller hits it first. Two homes, by ownership: concerns a domain package's subject is built on (process groups, signals, instance locks, in-place binary replacement) live as build-tagged per-OS implementations behind a platform-neutral interface inside that package (internal/proc, internal/daemon, cmd/updatecmd). Concerns with no domain — any package could need them — live in internal/osutil, which today owns path identity (CanonicalPath for recorded-vs-live comparisons, PathForms for matching a path inside a string). os.SameFile remains the right answer when both operands can be stat'ed at the same moment; filepath.EvalSymlinks alone is NOT canonicalization (no Windows 8.3 expansion, no /private knowledge). The 2026-08-25 Windows CI run is the evidence: one 8.3 equivalence class shipped fixed in one package and latent in five others.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 373,
+      "source": "maintainer",
+      "rationale": "Established while fixing the first Windows CI run of the v1.7.0 branch (PR #468): four failures were OS-difference handling answered per-call-site; the operator directed centralization so developers have one place to look.",
+      "appliesTo": [
+        "internal/osutil",
+        "internal/proc",
+        "internal/daemon",
+        "cmd/updatecmd",
+        "any code comparing paths or depending on host OS behavior"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
       }
     }
   ]

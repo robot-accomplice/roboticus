@@ -27,9 +27,12 @@ func (c *Config) Validate() error {
 		c.validateWallet,
 		c.validateSecurityPaths,
 		c.validateRouting,
+		c.validateModelsCoherence,
+		c.validateVoiceCoherence,
 		c.validateYield,
 		c.validateSecurityCeiling,
 		c.validateSecurityAuthorities,
+		c.validateModelPolicyTiers,
 		c.validateHeartbeat,
 		c.validateRevenue,
 		c.validateCompaction,
@@ -40,6 +43,11 @@ func (c *Config) Validate() error {
 	}
 
 	// Legacy E.164 validation removed — signal_account field is gone.
+
+	// Educate, never forbid: a compliance-governed retention window set below its advisory floor
+	// is HONORED and explained, not clamped or rejected. Runs after the validators because it
+	// reports on a valid config rather than gating it.
+	c.educateRetentionWindows()
 
 	return nil
 }
@@ -102,10 +110,17 @@ func (c *Config) validateAgent() error {
 	if c.Agent.Name == "" {
 		return fmt.Errorf("%w: agent.name is required", ErrConfig)
 	}
-	if c.Agent.AutonomyMaxReactTurns == 0 {
-		return fmt.Errorf("%w: agent.autonomy_max_react_turns must be > 0", ErrConfig)
+	if c.Agent.AutonomyMaxReactTurns < 0 {
+		return fmt.Errorf("%w: agent.autonomy_max_react_turns must be >= 0 (0 = auto)", ErrConfig)
 	}
-	if c.Agent.AutonomyMaxTurnDurationSecs == 0 {
+	// Its sibling had no check at all: a negative was accepted at load and only
+	// survived because continuationBudget() reads max <= 0 as "use the default".
+	// That is a runtime fallback silently absorbing a typo, not validation — the
+	// operator who wrote -1 meaning "unlimited" got the default and no word about it.
+	if c.Agent.AutonomyMaxTurnContinuations < 0 {
+		return fmt.Errorf("%w: agent.autonomy_max_turn_continuations must be >= 0 (0 = auto)", ErrConfig)
+	}
+	if c.Agent.AutonomyMaxTurnDurationSecs <= 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
 	// Enum fields validate against their single-source sets (config_enums.go), the
@@ -315,35 +330,6 @@ func (c *Config) validateSecurityCeiling() error {
 	return nil
 }
 
-// validateSecurityAuthorities checks the three claim-authority config strings
-// (security.allowlist_authority / trusted_authority / api_authority) each name a
-// known authority. Settable names come from the single source
-// ValidAuthorityNames(); unlike the ceiling, the top authority (Operator) is
-// allowed here. Empty (unset) fields pass — they default to the hardcoded levels
-// at resolve time. Unknown values that survive into Validate() fail loud rather
-// than being silently coerced; the load path heals legacy values first (see
-// healSecurityAuthorities) so existing TOMLs do not newly brick.
-func (c *Config) validateSecurityAuthorities() error {
-	fields := []struct {
-		name  string
-		value string
-	}{
-		{"allowlist_authority", c.Security.AllowlistAuthority},
-		{"trusted_authority", c.Security.TrustedAuthority},
-		{"api_authority", c.Security.APIAuthority},
-	}
-	for _, f := range fields {
-		if f.value == "" {
-			continue
-		}
-		if _, ok := ParseAuthorityLevel(f.value); !ok {
-			return fmt.Errorf("%w: security.%s must be one of %s; got %q",
-				ErrConfig, f.name, strings.Join(ValidAuthorityNames(), ", "), f.value)
-		}
-	}
-	return nil
-}
-
 // validateHeartbeat checks the heartbeat interval.
 func (c *Config) validateHeartbeat() error {
 	if c.Heartbeat.IntervalSeconds > 0 && c.Heartbeat.IntervalSeconds < 30 {
@@ -412,9 +398,6 @@ func (c *Config) NormalizePaths() {
 
 	for i, p := range c.Security.AllowedPaths {
 		c.Security.AllowedPaths[i] = expandTilde(p)
-	}
-	for i, p := range c.Security.ProtectedPaths {
-		c.Security.ProtectedPaths[i] = expandTilde(p)
 	}
 	for i, p := range c.Security.ScriptAllowedPaths {
 		c.Security.ScriptAllowedPaths[i] = expandTilde(p)

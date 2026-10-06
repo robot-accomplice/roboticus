@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestWriteError_ClientError(t *testing.T) {
@@ -80,11 +80,8 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
-func TestGetConfig(t *testing.T) {
-	store := testutil.TempStore(t)
-	_ = store // config handler takes *core.Config, not store
-	// Just verify it doesn't panic with a real config.
-}
+// TestGetConfig was removed: it opened a store, discarded it with a comment explaining the handler
+// does not take one, and ended. It never called the handler it was named for.
 
 func TestGetCapabilities(t *testing.T) {
 	handler := GetCapabilities()
@@ -190,7 +187,7 @@ func TestTestChannel(t *testing.T) {
 }
 
 func TestSetProviderKey(t *testing.T) {
-	t.Setenv("ROBOTICUS_MASTER_KEY", "test-key-for-unit-tests")
+	t.Setenv("KOPOS_MASTER_KEY", "test-key-for-unit-tests")
 	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "test.enc")})
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +214,7 @@ func TestUpdateConfig(t *testing.T) {
 	store := testutil.TempStore(t)
 	// Use a temp dir for config file to avoid writing to real home dir.
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -238,7 +235,7 @@ func TestUpdateConfig(t *testing.T) {
 func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 	store := testutil.TempStore(t)
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -256,7 +253,7 @@ func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 	}
 
 	req = httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
-	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -267,7 +264,7 @@ func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 func TestUpdateConfig_AgencyAuthorityMutationRejected(t *testing.T) {
 	store := testutil.TempStore(t)
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -276,7 +273,7 @@ func TestUpdateConfig_AgencyAuthorityMutationRejected(t *testing.T) {
 	// (and not the D5 scope-membership 400 that would mask it).
 	body := `{"agency":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended","cadence_minutes":5,"max_concurrent_tasks":4,"allowed_scopes":["scheduler","tasks","memory"],"allowed_action_classes":["observe","summarize","diagnose","queue_scheduler_job"],"notification_policy":"silent_audit"}}`
 	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
-	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -309,7 +306,7 @@ func TestUpdateConfig_AuditTrailFailureIsBestEffort(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)

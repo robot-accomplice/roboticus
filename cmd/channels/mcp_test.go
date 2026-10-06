@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/cmd/internal/testhelp"
-	"roboticus/internal/core"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
 
 	"github.com/spf13/viper"
 )

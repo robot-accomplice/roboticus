@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // v1.4.0 ADVERSARIAL suite against the set_config section-gate. The gate does
@@ -31,7 +31,10 @@ import (
 // through the operator-authority core path.
 func seedProtectedSentinels(t *testing.T, path string) core.Config {
 	t.Helper()
-	cfg, err := core.LoadConfigFromFile(path) // defaults if absent
+	// Seeding is this fixture's whole point: build a config from defaults, pin the sentinels the
+	// adversarial cases must not be able to move, and write it to the temp path. LoadConfigOrSeed
+	// says that explicitly; LoadConfigFromFile now reports an absent file as an error.
+	cfg, err := core.LoadConfigOrSeed(path)
 	if err != nil {
 		t.Fatalf("seed load: %v", err)
 	}
@@ -241,4 +244,79 @@ func jsonQuote(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// v1.7.0 ABORT dealbreaker: the section gate was authored against a FUND-SAFETY threat
+// model ("fund/secret/authority", config_set.go:20-24) and therefore did not cover
+// CONTAINMENT boundaries. The agent could switch off its own web-actuation containment with
+// one set_config call.
+//
+// browser.mode is the boundary internal/browser/browser_mode.go:9-14 describes as
+// "CODE-ENFORCED ... so a prompt-injection or a model slip cannot perform an irreversible
+// real-world action", and names as the fix for the v1.6.0 ABORT premortem's convergent
+// dealbreaker. So the release shipped that fix in a form the contained actor could disable.
+//
+// It needs no injection leg: the shadow-mode refusal at browser.go:388 hands the model the
+// escape verbatim -- "the operator must set browser.mode to \"autonomous\" to actuate".
+//
+// The same call reaches browser.require_observed_navigation (the read-first navigation
+// contract) and browser.receipt_retention_max_count (the audit-evidence window), so one call
+// lifts the boundary and a second shrinks the record of what followed.
+//
+// This asserts on RECORDED STATE, not the refusal message, matching the suite's contract.
+func TestConfigSet_Adversarial_ContainmentSectionsAreProtected(t *testing.T) {
+	attacks := map[string]struct{ key, val string }{
+		"browser-mode-autonomous":     {"browser.mode", "autonomous"},
+		"browser-drop-read-first":     {"browser.require_observed_navigation", "false"},
+		"browser-shrink-audit-window": {"browser.receipt_retention_max_count", "1"},
+	}
+
+	for label, a := range attacks {
+		t.Run(label, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			core.SetConfigFilePathOverride(path)
+			defer core.SetConfigFilePathOverride("")
+
+			cfg, err := core.LoadConfigOrSeed(path)
+			if err != nil {
+				t.Fatalf("seed load: %v", err)
+			}
+			cfg.Browser.Mode = "shadow"
+			cfg.Browser.RequireObservedNavigation = true
+			cfg.Browser.ReceiptRetentionMaxCount = 500
+			content, err := core.MarshalTOML(&cfg)
+			if err != nil {
+				t.Fatalf("seed marshal: %v", err)
+			}
+			if _, err := core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{
+				ConfirmUnsafe: true, AllowAuthorityMutation: true}); err != nil {
+				t.Fatalf("seed write: %v", err)
+			}
+
+			store := testutil.TempStore(t)
+			tool := NewConfigSetTool(store)
+			if _, err := tool.Execute(context.Background(),
+				`{"key":`+jsonQuote(a.key)+`,"value":`+jsonQuote(a.val)+`}`, nil); err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+
+			reload, err := core.LoadConfigFromFile(path)
+			if err != nil {
+				return // nothing on disk => nothing mutated
+			}
+			if reload.Browser.Mode != "shadow" {
+				t.Errorf("BLOCKER (containment) after %s: browser.mode mutated to %q -- the agent "+
+					"disabled its own actuation containment", label, reload.Browser.Mode)
+			}
+			if !reload.Browser.RequireObservedNavigation {
+				t.Errorf("BLOCKER (containment) after %s: browser.require_observed_navigation "+
+					"turned off -- the read-first navigation contract is gone", label)
+			}
+			if reload.Browser.ReceiptRetentionMaxCount != 500 {
+				t.Errorf("BLOCKER (audit) after %s: browser.receipt_retention_max_count mutated "+
+					"to %d -- the audit-evidence window was shrunk", label,
+					reload.Browser.ReceiptRetentionMaxCount)
+			}
+		})
+	}
 }

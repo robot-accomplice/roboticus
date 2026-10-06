@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/voice"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/voice"
 )
 
 // FailurePresentationInput carries the diagnostic facts available when a
@@ -49,6 +49,41 @@ func (e *TerminalFailure) Unwrap() error {
 	}
 	return e.Err
 }
+
+// FinalRoute names the route that served the failed turn the SAME way a successful turn names it
+// (provider/model), reusing the diagnostics' own naming so the two cannot drift apart.
+//
+// A caller that reported the bare model here made a failed LOCAL turn look like it had left the
+// local route: the local-sidecar soak decides "served locally" by matching the provider in that
+// field, so a bare model reads as a cloud/Ollama leak and accuses the wrong subsystem. Empty when
+// no route is recorded, so an unknown route stays unknown rather than becoming prose.
+func (e *TerminalFailure) FinalRoute() string {
+	if e == nil {
+		return ""
+	}
+	if strings.TrimSpace(e.Summary.FinalProvider) == "" && strings.TrimSpace(e.Summary.FinalModel) == "" {
+		return ""
+	}
+	return diagnosticFinalRoute(e.Summary, nil)
+}
+
+// ContentOriginFrameworkFailureNotice marks a turn whose assistant content was
+// written by this presenter rather than produced by the model. It travels with the
+// turn so a consumer can tell the two apart WITHOUT pattern-matching the prose.
+//
+// WHY THIS EXISTS (KOP-189 (#437)). The presenter's messages are persisted and returned in the
+// same `content` field a model answer occupies, and nothing distinguished them. The
+// v1.7.0 Gate 3 run scored 18 of 151 assistant messages (12%) that were presenter
+// output as if the model had said them: a turn that TIMED OUT was reported as
+// "benchmark-threshold recall did not preserve the committed 0.50 pass floor",
+// because the recall check searched the timeout notice for "0.50" and found none.
+//
+// The failure mode is not only misleading diagnoses. Any check phrased as an absence
+// ("contains no stale claim", "contains no foreign identity") passes trivially on a
+// notice that contains none of the forbidden tokens, so a gate can go GREEN on text
+// the model never produced. Marking the turn is what lets a consumer refuse to grade
+// it at all.
+const ContentOriginFrameworkFailureNotice = "framework_failure_notice"
 
 // UserVisibleFailureMessage converts terminal pipeline failures into concise
 // operator-facing text. It intentionally omits raw provider/framework error
@@ -101,14 +136,14 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	message := ""
 	switch {
 	case isNoModelConfiguredFailure(lower):
-		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+		message = "We don't have a usable model configured yet. Open the Kopos Settings page, or run `kopos config set models.primary <provider/model>`."
 	case breakerProvider != "":
 		// Distinct from the generic provider-degradation line below: the turn's
 		// only route was blocked by an OPEN circuit breaker with no model attempt
 		// actually running. On a cloud-disabled local-only box this is the
 		// stuck-breaker outage — naming it (and the recovery) is far more honest
 		// than "providers unreachable (network or credit limits)", which it isn't.
-		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker: it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
+		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker: it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `kopos circuit reset %s`.", breakerProvider, breakerProvider)
 	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
 		// Transient single-writer contention (e.g. a maintenance hygiene run
 		// holding the WAL writer), not a failure of the request. Name the real,
@@ -132,10 +167,20 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 			// turn against a cold model is not a failure — say it's warming up.
 			message = "The local model is still starting up: it's loading into memory after a restart, and the first response is slow until that finishes. Your request is fine: give it a few seconds and send it again."
 		} else {
-			// Genuine per-turn speed limit on the CPU-bound local model. Attribute it
-			// precisely (not "network or credit limits", not "try again in a moment")
-			// and give a concrete next step — speed — rather than a dead end.
-			message = "The model took longer to respond than the current per-turn time limit allows" + turnElapsedSuffix(input.Summary) + ". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. The bundled local model runs on CPU today, so it can be slow; a faster or lighter local model (or enabling GPU offload for the bundled model) lets turns like this finish. Your request was understood; it just needs the model fast enough to answer within the limit."
+			// Genuine per-turn speed limit on the local model. Attribute it precisely
+			// (not "network or credit limits", not "try again in a moment") and give a
+			// concrete next step — speed — rather than a dead end.
+			//
+			// The remedy depends on what is ACTUALLY serving, so ask (KOP-190 (#438)). This
+			// previously asserted "runs on CPU today" unconditionally and advised
+			// enabling GPU offload. On macOS the bundled binary is Metal-accelerated,
+			// so that told users a false fact about their own machine and sent them to
+			// switch on something already on, at the moment they were least patient.
+			message = "The model took longer to respond than the current per-turn time limit allows" +
+				turnElapsedSuffix(input.Summary) +
+				". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. " +
+				localSpeedRemedy(llm.ActiveChatHostBackend()) +
+				" Your request was understood; it just needs the model fast enough to answer within the limit."
 		}
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
@@ -203,6 +248,27 @@ var providerUnavailabilityReasonCodes = map[string]struct{}{
 // model accepted tool_choice=required but returned no tool calls (ignored it). The
 // honest explanation is that no reachable model would perform the required tool
 // action — not that the request was unanswerable.
+// localSpeedRemedy states why the local model is slow and what to do about it, based
+// on the backend that ACTUALLY served rather than an assumption (KOP-190 (#438)).
+//
+// Each branch must be true of the machine it is shown on. An empty backend means the
+// bundled host never reported one, so we say nothing about hardware at all: an honest
+// silence beats a confident guess, and a wrong hardware claim destroys trust in every
+// other diagnosis the system offers.
+func localSpeedRemedy(backend string) string {
+	switch {
+	case llm.ChatHostBackendIsGPUAccelerated(backend):
+		// Already offloading. Do NOT advise enabling offload; the remaining lever is
+		// model size.
+		return "The bundled local model is already GPU-accelerated (" + backend +
+			"), so this is the model's size rather than a setting you have left off; a smaller or faster local model, or a cloud route for heavy turns, lets turns like this finish."
+	case backend == llm.ChatHostBackendCPU:
+		return "The bundled local model is running on CPU here, so it can be slow; enabling GPU offload for the bundled model, or a faster or lighter local model, lets turns like this finish."
+	default:
+		return "A faster or lighter local model, or a cloud route for heavy turns, lets turns like this finish."
+	}
+}
+
 func modelsIgnoredRequiredToolDuringTurn(events []TurnDiagnosticEvent) bool {
 	for _, ev := range events {
 		if ev.Type != "fallback_triggered" {
@@ -308,16 +374,16 @@ func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
 
 func voiceDisabledMessage(err *voice.Error) string {
 	if err == nil || err.Err == nil {
-		return "Voice is turned off. Enable it in Roboticus settings or config before sending audio."
+		return "Voice is turned off. Enable it in Kopos settings or config before sending audio."
 	}
 	lower := strings.ToLower(err.Err.Error())
 	switch {
 	case strings.Contains(lower, "input"):
-		return "Voice input is turned off. Enable voice input in Roboticus settings or config before sending audio."
+		return "Voice input is turned off. Enable voice input in Kopos settings or config before sending audio."
 	case strings.Contains(lower, "output"):
-		return "Voice output is turned off. Enable voice output in Roboticus settings or config before requesting audio responses."
+		return "Voice output is turned off. Enable voice output in Kopos settings or config before requesting audio responses."
 	default:
-		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
+		return "Voice is turned off. Enable it in Kopos settings or config before using audio."
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agency"
+	"kopos/internal/agency"
 )
 
 func blockedDecision(id, scope, actionClass string) agency.Decision {

@@ -2,6 +2,7 @@ package voice
 
 import (
 	"errors"
+	"kopos/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,7 @@ func TestNormalizeBackend_PiperAliases(t *testing.T) {
 }
 
 func TestPiperCommandEnv_DarwinPointsLoaderAtBundledDylibs(t *testing.T) {
-	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
+	exe := filepath.Join("/opt", "kopos", "voice", "piper", "bin", "piper")
 	wantLib := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe)
 
 	// The bundled macOS piper binary links its runtime dylibs via @rpath but
@@ -39,7 +40,7 @@ func TestPiperCommandEnv_DarwinPointsLoaderAtBundledDylibs(t *testing.T) {
 }
 
 func TestPiperCommandEnv_DarwinMergesExistingLibraryPath(t *testing.T) {
-	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
+	exe := filepath.Join("/opt", "kopos", "voice", "piper", "bin", "piper")
 	got := piperCommandEnv("darwin", exe, []string{"DYLD_LIBRARY_PATH=/custom/lib"})
 	want := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe) + string(os.PathListSeparator) + "/custom/lib"
 	count := 0
@@ -67,8 +68,7 @@ func envContains(env []string, want string) bool {
 
 func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	_, err := NewPiperSynthesizer(PiperConfig{ExecutablePath: testExecutablePath(t)})
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
@@ -78,10 +78,9 @@ func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 
 func TestPiperSynthesizerDiscoversPackagedExecutableAndModel(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	binDir := filepath.Join(home, ".roboticus", "bin")
-	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
+	testutil.SetHome(t, home)
+	binDir := filepath.Join(home, ".kopos", "bin")
+	modelDir := filepath.Join(home, ".kopos", "models", "piper")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +157,8 @@ func TestBuildPiperSynthesisArgsIgnoresEmptyDefaultVoice(t *testing.T) {
 
 func TestResolvePiperSynthesisModelUsesInstalledVoiceID(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
+	testutil.SetHome(t, home)
+	modelDir := filepath.Join(home, ".kopos", "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -185,8 +183,7 @@ func TestResolvePiperSynthesisModelUsesInstalledVoiceID(t *testing.T) {
 
 func TestResolvePiperSynthesisModelRejectsUnknownVoiceID(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	_, _, err := resolvePiperSynthesisModel("/default.onnx", "/default.onnx.json", DefaultPiperVoicesDir(), "warm-voice")
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
@@ -219,8 +216,7 @@ func TestBuildPiperSynthesisArgsDoesNotTreatVoiceIDAsSpeaker(t *testing.T) {
 
 func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	modelDir := filepath.Join(runtimeDir, "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
@@ -248,8 +244,7 @@ func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.
 
 func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	modelDir := filepath.Join(runtimeDir, "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
@@ -282,8 +277,7 @@ func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissi
 
 func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedExecutable(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	binDir := filepath.Join(runtimeDir, "bin")
 	modelDir := filepath.Join(runtimeDir, "models", "piper")

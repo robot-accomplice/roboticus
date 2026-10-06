@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // set_config writes a SAFE operational key through the validated core path: the value is

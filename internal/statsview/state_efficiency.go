@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 func ReadEfficiency(ctx context.Context, store *db.Store, period string) (map[string]any, error) {

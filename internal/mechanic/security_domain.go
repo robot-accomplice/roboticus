@@ -6,17 +6,24 @@
 // (operator decision 2026-06-18). It is sensitive — it rewrites the operator's
 // persisted security config — so it NEVER auto-applies on the heartbeat.
 //
-// A security repair may ONLY NORMALIZE or TIGHTEN posture, never loosen it. The
-// domain classifies every finding as:
-//   - REPAIRABLE (safe normalize/tighten): blank/empty entries in the protected/
-//     allowed path lists (remove = normalize); a fail-open sandbox (enabled,
-//     empty allowlist, deny_on_empty_allowlist=false) -> set deny_on_empty=true
-//     (fail closed = tighten). These are detected and applied by the core
-//     security-repairer (backup-first reversible rewrite) and only on confirm.
-//   - MANUAL (needs operator judgment, NEVER auto-applied): keystore that cannot
-//     be opened; non-absolute path entries (can't be safely resolved); the
-//     overbroad root ("/") allowlist (narrowing is the operator's call). These
-//     stay in Proposed marked "manual — needs your action" in both modes.
+// A security repair may ONLY NORMALIZE, TIGHTEN, or ENABLE posture, never loosen
+// it. The domain classifies every finding as:
+//   - REPAIRABLE (safe normalize/tighten/enable, applied on confirm by the core
+//     security-repairer via a backup-first reversible rewrite): blank/empty entries
+//     in the protected/allowed path lists (remove = normalize); a fail-open sandbox
+//     -> deny_on_empty=true (tighten); a DISABLED sandbox -> enable; DISABLED rate
+//     limiting -> enable (seeding a real limit so it enforces); DKIM enabled but not
+//     requiring valid signatures -> require valid. Broad config-file permissions ->
+//     chmod owner-only (a filesystem-mode fix performed in this domain, outside the
+//     TOML rewriter). Enabling/tightening a disabled protection only ever raises
+//     posture, so the mechanic now ACTS ON these (behind confirm) rather than
+//     punting them (charter: conclude -> recommend -> ACT).
+//   - MANUAL (the mechanic genuinely cannot perform it — it would need a secret the
+//     user must supply or a deployment-topology decision only the operator can
+//     make): keystore that cannot be opened; non-absolute / overbroad "/" path
+//     entries; a missing provider API key; an exposed bind address; a plaintext
+//     wallet. These stay in Proposed, each carrying the EXACT remediation
+//     command/steps (never a bare "needs your action").
 //
 // REUSE (no new posture/crypto/write logic invented here):
 //   - Keystore: core.OpenKeystoreMachineForConfig(cfg) must succeed.
@@ -28,12 +35,19 @@ package mechanic
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/securityaudit"
+	"kopos/internal/core"
+	"kopos/internal/securityaudit"
 )
+
+// configFileMode is the owner-only permission the mechanic restricts a
+// group/other-accessible config file to (the "Config file permissions" posture
+// repair). Centralized so detection, the apply, and the reversal note agree.
+const configFileMode = 0o600
 
 // securityDomain audits security posture and, on confirmation, applies the safe
 // (normalize/tighten) repairs. cfg is the loaded runtime config (manual posture
@@ -48,12 +62,31 @@ func (d securityDomain) Name() string   { return DomainSecurity }
 func (d securityDomain) Tier() RiskTier { return TierProposeOnly }
 
 // SecurityFinding is one posture issue surfaced for operator review. Repairable
-// marks whether confirming the pass will apply it (safe normalize/tighten) or
-// whether it needs manual operator action.
+// marks whether confirming the pass will apply it (safe normalize/tighten/enable)
+// or whether it needs manual operator action. For a manual finding, Remediation
+// carries the EXACT operator command/steps so it never dead-ends on "needs your
+// action" (charter: conclude -> recommend -> ACT; when the mechanic cannot ACT,
+// it hands over the precise next step).
 type SecurityFinding struct {
-	Check      string `json:"check"`
-	Detail     string `json:"detail"`
-	Repairable bool   `json:"repairable"`
+	Check       string `json:"check"`
+	Detail      string `json:"detail"`
+	Repairable  bool   `json:"repairable"`
+	Remediation string `json:"remediation,omitempty"`
+}
+
+// repairFieldToPostureCheck maps a repairable core security-repair Field to the
+// securityaudit.AuditPosture Check name it resolves. When the mechanic proposes an
+// enable repair (sandbox/rate-limit/DKIM), the matching posture WARNING is dropped
+// from the manual set so the same issue is not reported twice — once as an
+// apply-on-confirm repair and once as a manual "needs your action". Keyed on the
+// ACTUAL proposed repair (not a static list) so a raw-vs-loaded config divergence
+// never silently drops a finding. Values mirror the Check literals in
+// securityaudit.AuditPosture; TestSecurityDomain_ResidualManualCarriesRemediation
+// and TestSecurityDomain_SurfacesAndActsOnPostureWarnings guard them against drift.
+var repairFieldToPostureCheck = map[string]string{
+	"sandbox.enabled":         "Sandbox",
+	"rate_limit.enabled":      "Rate limiting",
+	"config_file_permissions": "Config file permissions",
 }
 
 // SecurityPostureReport is the typed Detail of a security pass. Findings carries
@@ -75,12 +108,12 @@ func (d securityDomain) Repair(_ context.Context, apply bool) (DomainReport, err
 		return report, nil
 	}
 
-	manual := d.manualFindings()
 	repairable, err := d.repairableFindings()
 	if err != nil {
 		report.Err = err
 		return report, err
 	}
+	manual := d.manualFindings(repairable)
 
 	if !apply {
 		// Propose mode: every finding (repairable + manual) is surfaced as Proposed,
@@ -91,16 +124,43 @@ func (d securityDomain) Repair(_ context.Context, apply bool) (DomainReport, err
 		return report, nil
 	}
 
-	// Apply mode (confirmed): apply the safe repairs via the backup-first core
-	// writer. MANUAL findings are NOT applied — they stay in Proposed.
+	// Apply mode (confirmed): apply the safe TOML repairs via the backup-first core
+	// writer, then the config-file-permission chmod (a filesystem-mode fix outside
+	// the TOML rewriter). Capture the pre-apply perm first so the reversal note is
+	// accurate even after the rewrite recreates the file. MANUAL findings are NOT
+	// applied — they stay in Proposed.
+	permBroad, oldPerm := d.configPermState()
 	applied, backupPath, applyErr := core.ApplySecurityRepairs(d.path, true)
 	if applyErr != nil {
 		report.Err = applyErr
 		return report, applyErr
 	}
+	// Record the durably-applied TOML repairs immediately, BEFORE the independent
+	// config-file chmod. The chmod can fail on its own (ownership, read-only FS); if
+	// it does, the rewrites that already succeeded on disk must still surface in the
+	// report rather than being dropped along with the error.
+	actions := securityAppliedActions(applied, backupPath)
 	report.Detail = SecurityPostureReport{Findings: manual, Applied: applied, BackupPath: backupPath}
-	report.Applied = securityAppliedActions(applied, backupPath)
 	report.Proposed = securityProposals(manual)
+	if permBroad {
+		if err := os.Chmod(d.path, configFileMode); err != nil {
+			// Per-item resilience: the chmod is one item. Its failure is recorded as a
+			// Failed action (fail-loud via report.Err) WITHOUT discarding the TOML
+			// repairs above, which are already applied on disk.
+			report.Applied = actions
+			report.Failed = append(report.Failed, Action{
+				Summary: fmt.Sprintf("config_file_permissions: restrict %s to %#o", d.path, configFileMode),
+				Error:   err.Error(),
+			})
+			report.Err = err
+			return report, err
+		}
+		actions = append(actions, Action{
+			Summary:  fmt.Sprintf("config_file_permissions: restricted %s to %#o (was %#o)", d.path, configFileMode, oldPerm),
+			Reversal: fmt.Sprintf("chmod %#o %s", oldPerm, d.path),
+		})
+	}
+	report.Applied = actions
 	return report, nil
 }
 
@@ -116,7 +176,7 @@ func (d securityDomain) repairableFindings() ([]SecurityFinding, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SecurityFinding, 0, len(repairs))
+	out := make([]SecurityFinding, 0, len(repairs)+1)
 	for _, r := range repairs {
 		out = append(out, SecurityFinding{
 			Check:      r.Field,
@@ -124,38 +184,128 @@ func (d securityDomain) repairableFindings() ([]SecurityFinding, error) {
 			Repairable: true,
 		})
 	}
+	// Config-file permissions are a filesystem-mode fix the mechanic PERFORMS on
+	// confirm (chmod to owner-only) rather than a manual step — nothing the mechanic
+	// can do itself should require operator action.
+	out = append(out, d.configPermFinding()...)
 	return out, nil
 }
 
+// configPermState reports whether the persisted config file is group/other-
+// accessible (broad) and its current permission bits. It mirrors the AuditPosture
+// "Config file permissions" check and is POSIX-only for the same reason: Go
+// synthesizes mode bits on Windows (access is ACL-governed there), so a mode-based
+// check would false-positive on every Windows install.
+func (d securityDomain) configPermState() (broad bool, perm os.FileMode) {
+	if runtime.GOOS == "windows" {
+		return false, 0
+	}
+	p := strings.TrimSpace(d.path)
+	if p == "" {
+		return false, 0
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		return false, 0
+	}
+	perm = info.Mode().Perm()
+	return perm&0o077 != 0, perm
+}
+
+// configPermFinding returns the repairable config-file-permission finding when the
+// persisted config is group/other-accessible. Its Check name is mapped in
+// repairFieldToPostureCheck so the duplicate AuditPosture warning is deduped away.
+func (d securityDomain) configPermFinding() []SecurityFinding {
+	broad, perm := d.configPermState()
+	if !broad {
+		return nil
+	}
+	return []SecurityFinding{{
+		Check:      "config_file_permissions",
+		Detail:     fmt.Sprintf("config file is group/other-accessible (%#o); restrict to %#o", perm, configFileMode),
+		Repairable: true,
+	}}
+}
+
 // manualFindings returns the diagnostic / operator-judgment findings from the
-// LOADED runtime config: keystore health, non-absolute path entries, and the
-// overbroad "/" allowlist. These are never auto-applied.
-func (d securityDomain) manualFindings() []SecurityFinding {
+// LOADED runtime config: keystore health, non-absolute path entries, the overbroad
+// "/" allowlist, and the posture WARNINGS the mechanic cannot safely auto-apply
+// (a secret it must not fabricate, or a deployment-topology decision). These are
+// never auto-applied; each carries exact remediation steps. repairable is the set
+// of repairs already proposed, used to drop posture warnings now handled as
+// apply-on-confirm enables so no finding is reported twice.
+func (d securityDomain) manualFindings(repairable []SecurityFinding) []SecurityFinding {
 	var findings []SecurityFinding
 	findings = append(findings, d.checkKeystore()...)
-	findings = append(findings, manualPathFindings("protected_path", d.cfg.Security.ProtectedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ScriptAllowedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ToolAllowedPaths)...)
-	findings = append(findings, d.postureFindings()...)
+	findings = append(findings, d.postureFindings(coveredPostureChecks(repairable))...)
 	return findings
 }
 
-// postureFindings surfaces the shared authoritative posture WARNINGS (sandbox,
-// rate-limiting, bind/network exposure, config-file permissions, wallet encryption,
-// DKIM) as MANUAL findings, so `mechanic security` agrees with `roboticus security
-// audit` instead of printing "healthy" while posture is degraded (#18). It calls the
-// SAME securityaudit.AuditPosture both surfaces share — no separate, lenient check.
-// These are advisory: enabling sandbox or rate-limiting is the operator's call, so
-// the mechanic surfaces them as manual and never auto-applies them.
-func (d securityDomain) postureFindings() []SecurityFinding {
+// coveredPostureChecks derives which AuditPosture checks are already covered by a
+// proposed repairable enable, so postureFindings can drop the duplicate warning.
+func coveredPostureChecks(repairable []SecurityFinding) map[string]struct{} {
+	covered := make(map[string]struct{})
+	for _, r := range repairable {
+		if check, ok := repairFieldToPostureCheck[r.Check]; ok {
+			covered[check] = struct{}{}
+		}
+	}
+	return covered
+}
+
+// postureFindings surfaces the shared authoritative posture WARNINGS (bind/network
+// exposure, config-file permissions, wallet encryption, missing provider keys) as
+// MANUAL findings with exact remediation steps, so `mechanic security` agrees with
+// `kopos security audit` instead of printing "healthy" while posture is degraded
+// (#18). It calls the SAME securityaudit.AuditPosture both surfaces share. Checks the
+// mechanic now ACTS ON as apply-on-confirm enables (sandbox, rate-limiting, DKIM
+// require-valid) are dropped here via covered — they are surfaced as repairable
+// findings instead, so the same issue is never reported twice. The residual set is
+// exactly what the mechanic genuinely cannot perform: it would need a secret it must
+// not fabricate (a provider key, wallet material) or a deployment-topology decision
+// only the operator can make (loopback vs. exposed bind).
+func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityFinding {
 	var out []SecurityFinding
 	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path) {
 		if !f.IsIssue() {
 			continue
 		}
-		out = append(out, SecurityFinding{Check: f.Check, Detail: f.Detail, Repairable: false})
+		if _, ok := covered[f.Check]; ok {
+			continue // handled as a repairable enable, not a manual finding
+		}
+		out = append(out, SecurityFinding{
+			Check:       f.Check,
+			Detail:      f.Detail,
+			Repairable:  false,
+			Remediation: postureRemediation(f.Check),
+		})
 	}
 	return out
+}
+
+// postureRemediation returns the EXACT operator command/steps for a posture warning
+// the mechanic genuinely cannot perform itself (it needs a secret the user must
+// supply, or a deployment-topology decision). Commands are real CLI surfaces
+// (`kopos config set`, `kopos keystore set`, `kopos setup`) so the
+// operator can act with a copy-paste, never a bare "needs your action".
+func postureRemediation(check string) string {
+	switch check {
+	case "Provider API keys":
+		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
+	case "Bind address", "Network exposure":
+		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
+	case "Wallet file":
+		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
+	case "DKIM verification":
+		// The mechanic cannot repair this: the fix is wiring a verifier that does not
+		// exist yet, not flipping a setting. It previously OFFERED dkim.require_valid
+		// as an apply-on-confirm enable, which told the operator the hole was closed.
+		return "DKIM verification is not implemented, so no sender authentication runs on inbound mail. Inbound email is capped below operator authority for this reason. Restrict who may mail the agent: set channels.email.allowed_senders (an empty list now refuses all inbound mail), and do not rely on the dkim.* settings until a verifier is wired"
+	default:
+		return ""
+	}
 }
 
 // checkKeystore reports if the keystore home cannot be opened for the configured
@@ -164,8 +314,9 @@ func (d securityDomain) postureFindings() []SecurityFinding {
 func (d securityDomain) checkKeystore() []SecurityFinding {
 	if _, err := core.OpenKeystoreMachineForConfig(d.cfg); err != nil {
 		return []SecurityFinding{{
-			Check:  "keystore_health",
-			Detail: "keystore cannot be opened for this instance: " + err.Error(),
+			Check:       "keystore_health",
+			Detail:      "keystore cannot be opened for this instance: " + err.Error(),
+			Remediation: "resolve the keystore for this instance (see the error above); the mechanic never rewrites keystore/key material. Re-run `kopos security audit` after fixing.",
 		}}
 	}
 	return nil
@@ -194,35 +345,51 @@ func manualPathFindings(kind string, paths []string) []SecurityFinding {
 		}
 		if !isAbsConfigPath(p) {
 			findings = append(findings, SecurityFinding{
-				Check:  kind,
-				Detail: fmt.Sprintf("%s %q is not an absolute path", kind, p),
+				Check:       kind,
+				Detail:      fmt.Sprintf("%s %q is not an absolute path", kind, p),
+				Remediation: fmt.Sprintf("replace %q with an absolute path in the config's security.%ss list; a relative path cannot be safely resolved.", p, kind),
 			})
 			continue
 		}
 		if c := filepath.Clean(p); c == string(filepath.Separator) || c == "/" {
 			findings = append(findings, SecurityFinding{
-				Check:  kind,
-				Detail: fmt.Sprintf("%s %q is overbroad (covers the entire filesystem)", kind, p),
+				Check:       kind,
+				Detail:      fmt.Sprintf("%s %q is overbroad (covers the entire filesystem)", kind, p),
+				Remediation: fmt.Sprintf("narrow the %s to the specific directories it needs (remove the \"/\" entry); scoping the filesystem is your call, so the mechanic will not auto-narrow it.", kind),
 			})
 		}
 	}
 	return findings
 }
 
-// securityProposals renders findings as Proposed actions. The Reversal makes the
-// contract explicit per finding: a repairable one is applied on confirm (decline
-// to leave it); a manual one is never auto-applied and needs operator action.
+// securityRepairsKey is the SINGLE Selection key shared by every REPAIRABLE
+// security finding. The safe-repair writer (core.ApplySecurityRepairs) rewrites
+// the healable posture fields atomically, so the repairable findings are accepted
+// or declined as a whole. Manual findings get no key: they carry their exact
+// operator steps in Remediation and are never auto-applied.
+// NOTE (integration/Audit): per-finding individual acceptance (accept sandbox,
+// decline rate-limiting) is the more act-not-punt UX but needs the atomic
+// ApplySecurityRepairs writer to apply a subset; kept as the shared-key model here
+// and flagged for a follow-up that wires manual-action's individual primitives.
+const securityRepairsKey = "security:repairs"
+
+// securityProposals renders findings as Proposed actions. A repairable finding is
+// applied on confirm (shared key — core.ApplySecurityRepairs heals the posture
+// fields atomically, accepted or declined as a whole). A manual finding the
+// mechanic will not perform itself carries its exact operator steps in Remediation,
+// so it never dead-ends on a bare "needs your action".
 func securityProposals(findings []SecurityFinding) []Action {
 	out := make([]Action, 0, len(findings))
 	for _, f := range findings {
-		reversal := "manual: needs your action; the mechanic never auto-applies this finding"
+		a := Action{Summary: fmt.Sprintf("%s: %s", f.Check, f.Detail)}
 		if f.Repairable {
-			reversal = "applied on confirmation (decline to leave the config unchanged)"
+			a.Key = securityRepairsKey
+			a.Reversal = "applied on confirmation (decline to leave the config unchanged)"
+		} else {
+			a.Reversal = "the mechanic does not change this automatically"
+			a.Remediation = f.Remediation
 		}
-		out = append(out, Action{
-			Summary:  fmt.Sprintf("%s: %s", f.Check, f.Detail),
-			Reversal: reversal,
-		})
+		out = append(out, a)
 	}
 	return out
 }

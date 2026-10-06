@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // v1.4.0 ADVERSARIAL: the provider API key must NEVER appear in any operator-visible

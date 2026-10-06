@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // maxBackgroundWriterYield bounds how long a background writer defers to in-flight
@@ -74,7 +74,9 @@ func newWriterGate() *writerGate {
 // neither deadlock nor be starved. Safe on a nil gate (no-op admission).
 func (g *writerGate) acquire(ctx context.Context) func() {
 	if g == nil {
-		return func() {}
+		return func() {
+			// empty because object is nil
+		}
 	}
 	if writerIsCritical(ctx) {
 		g.mu.Lock()
@@ -117,6 +119,9 @@ func (g *writerGate) releaseCritical() {
 	g.mu.Unlock()
 }
 
+// noopWriterRelease is returned when BeginTx failed: the gate slot was already
+// released by finish() on that path, so the caller's deferred release must do
+// nothing rather than release a second time.
 func noopWriterRelease() {}
 
 // txWriteLabel tags a transaction's lock-hold in the per-subsystem accounting. A
@@ -136,6 +141,15 @@ func (s *Store) beginWriteTx(ctx context.Context) (*sql.Tx, func(), error) {
 	release := s.gate.acquire(ctx)
 	start := time.Now()
 	tx, err := s.writeDB.BeginTx(ctx, nil)
+	// This function must never end the transaction it returns. Ownership transfers
+	// to the caller, so a `defer tx.Rollback()` here fires the moment this function
+	// returns and kills the transaction before the caller writes anything, every
+	// later statement then fails with "transaction has already been committed or
+	// rolled back". Static analysis flags the absence of that defer because it
+	// cannot see ownership crossing a return boundary; the leak it guards against is
+	// handled in InTx, which is where the transaction is actually owned. Likewise
+	// finish() only accounts and releases: committing there would re-commit a
+	// transaction the caller had deliberately rolled back.
 	finish := func() {
 		s.recordWriteHold(ctx, time.Since(start), txWriteLabel)
 		release()

@@ -4,8 +4,8 @@ import (
 	"context"
 	"sort"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/statsview"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/statsview"
 
 	"github.com/spf13/cobra"
 )

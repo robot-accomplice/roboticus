@@ -91,12 +91,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - development and release behavior soaks must not run against the operator's
   local installation database. Managed soak modes use disposable isolated
   `state.db` files and may inherit config/provider sidecars from a separate
-  dev root such as `~/.roboticus-dev`, but they must never snapshot, restore,
-  clear cache, seed fixtures, or otherwise mutate `~/.roboticus/state.db`.
+  dev root such as `~/.kopos-dev`, but they must never snapshot, restore,
+  clear cache, seed fixtures, or otherwise mutate `~/.kopos/state.db`.
   External soak mode is an explicit disposable-server override, not the default
   path for release evidence.
 - tests and development diagnostics must not mutate local service-manager
-  artifacts either. `~/Library/LaunchAgents/roboticus.plist`, systemd user
+  artifacts either. `~/Library/LaunchAgents/kopos.plist`, systemd user
   units, Windows services, pid files, and operator launch logs are production
   control-plane state for the local install. Tests may render service
   definitions into temp paths, but they must not install Go test binaries,
@@ -569,7 +569,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   admitted `/a/b`, then `/a/b/c` is readable by default unless a narrower deny
   rule, mode distinction, or policy guard says otherwise
 - filesystem inspection root identity must survive the whole turn. Once the
-  pipeline resolves `/Users/.../roboticus` or another allowed inspection root,
+  pipeline resolves `/Users/.../kopos` or another allowed inspection root,
   follow-up relative read/list/search/glob tool calls within that turn must
   anchor to that resolved root rather than silently falling back to the generic
   workspace root.
@@ -738,7 +738,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   stay on that same focused-inspection seam once the target noun + path are
   present; they do not drop back into generic question routing
 - explicit inspection paths may use operator shorthand such as
-  `~/code/roboticus`, but the path resolver must canonicalize the shorthand and
+  `~/code/kopos`, but the path resolver must canonicalize the shorthand and
   strip trailing natural-language prose before inference; the tool layer only
   accepts that shorthand later when it normalizes to the already-resolved active
   inspection root or an allowed root
@@ -997,7 +997,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   routing. A fallback path is part of the same turn from the user's
   perspective, so it cannot bypass model lifecycle policy just because primary
   selection already happened
-- `roboticus models list` must render local control-plane truth: all known
+- `kopos models list` must render local control-plane truth: all known
   models with relative exercise scoring, evidence coverage, intent slices, and
   model-attributable latency. It is not allowed to depend on dashboard/API
   routes or collapse model truth into provider/model counts.
@@ -1113,7 +1113,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   lookup; CLI, dashboard, daemon, and provider dispatch code must not each
   invent their own alias rules.
 - local keystore CLI commands are local secret-store operations, not daemon
-  RPCs. `roboticus keystore set/remove/import/list/status` must be able to
+  RPCs. `kopos keystore set/remove/import/list/status` must be able to
   operate against the encrypted keystore while the daemon is stopped; the HTTP
   provider-key routes are the dashboard/remote-management seam, not the only
   write path for local operator credentials.
@@ -1296,7 +1296,7 @@ C4Container
 
     Person(user, "User / Operator", "Interacts through channels, API, dashboard, and CLI")
 
-    System_Boundary(runtime, "Roboticus") {
+    System_Boundary(runtime, "Kopos") {
         Container(connectors, "Connector Layer", "Go", "Routes, streaming handlers, cron triggers, channel adapters, CLI adapters. Owns parse/call/format only.")
         Container(pipeline, "Unified Pipeline Factory", "Go", "Single behavioral authority for agent turns. Owns session, consent, task state, delegation, inference preparation, guards, ingest, trace, and parity.")
         Container(agent, "Agent Capabilities", "Go", "Tool execution, policy, orchestration, memory ingestion, runtime execution seams")
@@ -1916,7 +1916,7 @@ flowchart LR
     deploy["Production deploy\nworkflow_dispatch or direct deploy"]
     notify["Best-effort notifications\nSMTP / Discord optional"]
     installers["/install.sh + /install.ps1"]
-    upgrade["roboticus update/upgrade"]
+    upgrade["kopos update/upgrade"]
     operator["Operator install / upgrade"]
 
     tag --> gate --> ghrel --> latest
@@ -2735,7 +2735,7 @@ flowchart TB
     tui --> core
 ```
 
-**How to read this:** `core/` is the acyclic leaf (no `roboticus/internal/...` imports). `pipeline/` is the unified factory; `agent/` holds the ReAct loop; `channel/` owns delivery queue behavior; `schedule/` drives cron against the DB. **`internal/wallet`** is not imported by `daemon/` or `api/` today (wallet HTTP routes use `db/`). `security/` and `tui/` are used from specific entrypoints.
+**How to read this:** `core/` is the acyclic leaf (no `kopos/internal/...` imports). `pipeline/` is the unified factory; `agent/` holds the ReAct loop; `channel/` owns delivery queue behavior; `schedule/` drives cron against the DB. **`internal/wallet`** is not imported by `daemon/` or `api/` today (wallet HTTP routes use `db/`). `security/` and `tui/` are used from specific entrypoints.
 
 ---
 
@@ -3382,7 +3382,7 @@ flowchart TB
 
 > **Not a C4 view** — shows multi-instance heartbeat with leader election.
 
-How do multiple Roboticus instances coordinate via distributed heartbeat?
+How do multiple Kopos instances coordinate via distributed heartbeat?
 
 ```mermaid
 flowchart TB
@@ -3465,7 +3465,7 @@ flowchart LR
     Core["core config mutation service"]
     Confirm{"Unsafe fail-open requested?\nsecurity.filesystem.deny_on_empty_allowlist=false"}
     Block["409 confirmation_required\nwarnings + no mutation"]
-    Retry["Retry with\nX-Roboticus-Confirm-Unsafe: true"]
+    Retry["Retry with\nX-Kopos-Confirm-Unsafe: true"]
     Save["Validate and write TOML"]
 
     User --> Dashboard

@@ -169,11 +169,11 @@ type GlobFilesTool struct{}
 
 func (t *GlobFilesTool) Name() string { return "glob_files" }
 func (t *GlobFilesTool) Description() string {
-	return "Find files matching a wildcard pattern under the workspace or under an absolute path inside allowed_paths. Use actual filename extensions in patterns (for example `**/*.md`, `**/*.txt`, `**/*.go`)."
+	return "Find files whose path matches a wildcard pattern under the workspace or under an absolute path inside allowed_paths. Match by the real extension (`**/*.md` for markdown, `**/*.go`) or by part of the name (`**/*roadmap*` finds every file whose name contains \"roadmap\")."
 }
 func (t *GlobFilesTool) Risk() RiskLevel { return RiskCaution }
 func (t *GlobFilesTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern using actual filename extensions (e.g., **/*.md or **/*.go)"},"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"limit":{"type":"integer","default":50}},"required":["pattern"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern: by the real extension (e.g., **/*.md for markdown) or by part of the name (e.g., **/*roadmap*)"},"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"limit":{"type":"integer","default":50}},"required":["pattern"]}`)
 }
 func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
@@ -278,10 +278,22 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	defer cancel()
 
 	shellName, shellArgs := shellCommand(args.Command)
-	stdout, stderr, err := tctx.GetRunner().Run(execCtx, shellName, shellArgs, resolved, nil)
+	var env []string
+	if !tctx.BashUnconfined {
+		shellName, shellArgs, env, err = confineBash(tctx, shellName, shellArgs)
+		if err != nil {
+			return nil, fmt.Errorf("bash refused: the command could not be confined, so it was not run: %w", err)
+		}
+	}
+	stdout, stderr, err := tctx.GetRunner().Run(execCtx, shellName, shellArgs, resolved, env)
 	combined := string(stdout) + string(stderr)
 	if err != nil {
-		return &Result{Output: fmt.Sprintf("error: %v\n%s", err, combined)}, nil
+		// Keep the output text as-is (it is honest) and correct the STATUS: a subprocess killed by
+		// turn cancellation was persisted as success because Outcome was left unset (KOP-146 (#383)).
+		return &Result{
+			Output:  fmt.Sprintf("error: %v\n%s", err, combined),
+			Outcome: OutcomeForExecError(ctx, execCtx, err),
+		}, nil
 	}
 
 	return &Result{Output: combined}, nil
@@ -294,7 +306,7 @@ type RuntimeContextTool struct{}
 
 func (t *RuntimeContextTool) Name() string { return "get_runtime_context" }
 func (t *RuntimeContextTool) Description() string {
-	return "Report runtime context and effective sandbox constraints (workspace root, absolute-path allowlist, protected read-only inputs)."
+	return "Report runtime context and effective constraints: workspace root, absolute-path allowlist, protected read-only inputs, and the browser actuation posture (whether clicks and typing actually execute). Consult it BEFORE planning a task that depends on acting on a page."
 }
 func (t *RuntimeContextTool) Risk() RiskLevel { return RiskSafe }
 func (t *RuntimeContextTool) ParameterSchema() json.RawMessage {
@@ -317,7 +329,8 @@ Active Inspection Root: %s
 Channel: %s
 Allowed Paths: %s
 Effective Path Policy: %s; %s
-Protected Read-Only Inputs: %s`,
+Protected Read-Only Inputs: %s
+Browser Actuation: %s`,
 		tctx.AgentID,
 		tctx.SessionID,
 		tctx.Workspace,
@@ -327,6 +340,7 @@ Protected Read-Only Inputs: %s`,
 		relativeRule,
 		absoluteRule,
 		protected,
+		emptyAsNone(tctx.BrowserActuation),
 	)
 	return &Result{Output: info}, nil
 }

@@ -3,11 +3,11 @@ package daemon
 
 import (
 	"context"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	"kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 	"strings"
 	"testing"
 	"time"
@@ -103,7 +103,7 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 
 func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
-	sess.AddUserMessage("Use current external evidence to check the weather in Meyrin.")
+	sess.AddUserMessage("Use current external evidence to check the weather in Springfield.")
 	sess.SetRequiredActionEvidence([]string{string(tools.OperationWebRead)})
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{

@@ -3,7 +3,7 @@ package daemon
 import (
 	"strings"
 
-	"roboticus/internal/agency"
+	"kopos/internal/agency"
 )
 
 // standingBlockThreshold is the number of CONSECUTIVE evaluation cycles a given

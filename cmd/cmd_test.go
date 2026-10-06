@@ -2,7 +2,11 @@ package cmd
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 func TestRootCommand_Help(t *testing.T) {
@@ -44,6 +48,21 @@ func TestEnsureParentDir_Existing(t *testing.T) {
 }
 
 func TestInitLogger(t *testing.T) {
-	// Should not panic.
+	// initLogger's product is the configured global logger. Asserting it does not panic asserts
+	// nothing about whether logging WORKS -- and a logger that silently discarded every line would
+	// pass that check while making the daemon unobservable.
 	initLogger()
+
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = log.Output(&buf)
+	defer func() { log.Logger = prev }()
+
+	log.Error().Str("probe", "initlogger").Msg("probe line")
+	if !strings.Contains(buf.String(), "probe line") {
+		t.Errorf("the configured logger dropped an ERROR line: %q", buf.String())
+	}
+	if zerolog.GlobalLevel() > zerolog.ErrorLevel {
+		t.Errorf("global log level is %v, which suppresses errors: operational failures would be invisible", zerolog.GlobalLevel())
+	}
 }

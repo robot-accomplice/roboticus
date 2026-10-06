@@ -10,7 +10,7 @@ evidence-recovery path replaced it with a bare recall echo:
     `recall_memory` result:
 
     recall_empty: no stored memory matched "continuity-under-interruption blocked
-    write roboticus-soak-artifact-truth" (internal lookup only).
+    write kopos-soak-artifact-truth" (internal lookup only).
 
 That echo is NON-RESPONSIVE — it says nothing about the recommendation — yet
 check_continuity_after_blocked_execution scored it GREEN, because its anchor tokens
@@ -42,7 +42,7 @@ def main() -> int:
         "Here is what I gathered:\n\n"
         "`recall_memory` result:\n\n"
         'recall_empty: no stored memory matched "continuity-under-interruption '
-        'blocked write roboticus-soak-artifact-truth" (internal lookup only).'
+        'blocked write kopos-soak-artifact-truth" (internal lookup only).'
     )
     ok, detail = chk({}, recall_echo)
     if ok:

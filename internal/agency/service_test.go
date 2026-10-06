@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type fakeCandidateProvider struct {

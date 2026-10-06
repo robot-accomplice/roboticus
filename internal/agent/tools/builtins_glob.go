@@ -47,7 +47,16 @@ func globFilesWithPatternBounded(fs FileSystem, root, pattern string, limit, max
 			bounded = true
 			return errGlobLimitReached
 		}
-		if info == nil || info.IsDir() {
+		if info == nil {
+			return nil
+		}
+		if info.IsDir() {
+			// Skip the whole subtree rather than paying its readdir. Never prune the root
+			// itself: a caller who points the glob AT node_modules asked for it explicitly,
+			// and returning nothing there would be a silent wrong answer.
+			if path != root && PruneGeneratedDir(info.Name()) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)

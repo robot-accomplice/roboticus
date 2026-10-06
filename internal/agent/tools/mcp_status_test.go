@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mcp"
+	"kopos/internal/core"
+	"kopos/internal/mcp"
 )
 
 type fakeStatusProvider struct{ statuses []mcp.ServerStatus }
@@ -32,7 +32,7 @@ func TestMcpStatusTool_ReportsNeedsAuthAndConnected(t *testing.T) {
 	}
 	out := res.Output
 
-	if !strings.Contains(out, "notion") || !strings.Contains(out, "roboticus mcp auth notion") {
+	if !strings.Contains(out, "notion") || !strings.Contains(out, "kopos mcp auth notion") {
 		t.Errorf("OAuth-unconnected server must be flagged for `mcp auth`, got:\n%s", out)
 	}
 	if !strings.Contains(out, "filesystem: connected (4 tools)") {
@@ -41,7 +41,7 @@ func TestMcpStatusTool_ReportsNeedsAuthAndConnected(t *testing.T) {
 	if !strings.Contains(out, "weather: NOT connected (error: dial tcp: refused)") {
 		t.Errorf("non-OAuth unconnected server must show the error, got:\n%s", out)
 	}
-	if strings.Contains(out, "roboticus mcp auth legacy") {
+	if strings.Contains(out, "kopos mcp auth legacy") {
 		t.Errorf("a disabled server must not be flagged for auth, got:\n%s", out)
 	}
 	if !strings.Contains(out, "Needs authorization: notion") {

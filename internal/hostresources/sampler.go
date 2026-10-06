@@ -31,7 +31,7 @@ type Snapshot struct {
 	SwapUsedBytes        uint64   `json:"swap_used_bytes,omitempty"`
 	SwapUsedPercent      float64  `json:"swap_used_percent,omitempty"`
 	OllamaRSSBytes       uint64   `json:"ollama_rss_bytes,omitempty"`
-	RoboticusRSSBytes    uint64   `json:"roboticus_rss_bytes,omitempty"`
+	KoposRSSBytes        uint64   `json:"kopos_rss_bytes,omitempty"`
 	Errors               []string `json:"errors,omitempty"`
 }
 
@@ -48,7 +48,7 @@ func (s Snapshot) Empty() bool {
 		s.SwapUsedBytes == 0 &&
 		s.SwapUsedPercent == 0 &&
 		s.OllamaRSSBytes == 0 &&
-		s.RoboticusRSSBytes == 0 &&
+		s.KoposRSSBytes == 0 &&
 		len(s.Errors) == 0
 }
 
@@ -154,11 +154,11 @@ func sampleLive(ctx context.Context) Snapshot {
 	}
 
 	if current, err := process.NewProcessWithContext(sampleCtx, int32(os.Getpid())); err != nil {
-		recordErr("roboticus_process", err)
+		recordErr("kopos_process", err)
 	} else if info, err := current.MemoryInfoWithContext(sampleCtx); err != nil {
-		recordErr("roboticus_rss", err)
+		recordErr("kopos_rss", err)
 	} else if info != nil {
-		out.RoboticusRSSBytes = info.RSS
+		out.KoposRSSBytes = info.RSS
 	}
 
 	if procs, err := process.ProcessesWithContext(sampleCtx); err != nil {

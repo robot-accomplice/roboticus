@@ -4,6 +4,320 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-08-10
+
+### Security
+
+- **An unset or invalid `security.api_authority` no longer gives the HTTP API Operator
+  authority.** The shipped default is Peer, but three fallbacks still said Operator: an empty
+  value, a value the config loader healed (for example the `"None"` that an older dashboard
+  offered), and the value `kopos mechanic` proposed as its repair. All three now use the shipped
+  default, and so do `allowlist_authority` and `trusted_authority`. A value you set explicitly
+  is unchanged. Model exercises now run at the authority of the surface that starts them: the
+  CLI and the dashboard's control channel run as the operator, and the HTTP route runs at
+  `security.api_authority`.
+- **The HTTP API now runs at Peer by default, not Operator.** The HTTP API cannot say who is calling
+  (`server.api_key` is not enforced, see Known gaps), so its default no longer grants the authority
+  that reaches `bash`, `config_set` and wallet tools. The CLI, the TUI and the dashboard's control
+  channel are control surfaces and keep Operator. **An install that saved its config under v1.6.0
+  holds `api_authority = "Operator"` explicitly, because a config save writes every field, and an
+  explicit value is kept on upgrade.** Check `security.api_authority` in your `kopos.toml`; set it to
+  `"Peer"` to take the new default.
+- **The plaintext-wallet migration destroyed the private key it claimed to encrypt. If you
+  ran v1.6.0 or earlier with a legacy plaintext `wallet.json`, CHECK YOUR WALLET ADDRESS
+  NOW.** `MigratePlaintextWallet` encrypted the wallet file's JSON bytes instead of the
+  32-byte private key, then overwrote the only copy with no backup and logged "wallet
+  encrypted successfully; plaintext key removed from disk". The load path accepted the
+  result with no length check, so the daemon came up with a valid-looking wallet at a
+  DIFFERENT, unfunded address and polled balances for it. The migration runs unattended at
+  daemon start. Introduced 2026-04-06 in `1cffb9d9` and shipped in v1.6.0; it had no test
+  coverage until this release.
+
+  Run `kopos wallet show` and compare the address against the one you funded. If they
+  differ, the key for the funded address was overwritten and cannot be recovered from the
+  file -- restore it from your own backup or seed. Fixed in `90d9deb4`: the migration
+  encrypts the key, PROVES the encrypted form decrypts back to the same address before
+  touching the plaintext, aborts with the plaintext intact if it does not, and writes
+  atomically. `fromBytes` now refuses anything that is not a valid 32-byte scalar, so a
+  non-key payload can never again become a plausible wallet.
+
+- **The agent's `bash` tool is now confined, and it can delete files only in its workspace.**
+  Before this release, `bash` checked only its `cwd` argument. The command text could name any
+  path, and no OS sandbox applied to it. Cron turns run with self-generated authority, which
+  allows `bash`. In release soaks, a model-written cleanup command deleted every file in the
+  agent's own instance home (config, keystore, `state.db`), and another ran
+  `rm -rf /tmp/* /var/tmp/*` on the host.
+
+  Every `bash` command can now write only beneath the agent workspace, the file-tool allowed
+  paths, and `sandbox.allowed_paths`. `TMPDIR` points to `<workspace>/.tmp`. The shared `/tmp`
+  is not writable. On macOS the confinement uses `sandbox-exec`; on Linux it uses Landlock.
+  If the confinement cannot be applied (for example, a Linux kernel without Landlock, or
+  Windows), `bash` refuses the command and does not run it.
+
+  **What you can see after the upgrade:** a `bash` command that writes outside those roots
+  fails with `Operation not permitted`. Build tools that write a cache in your home directory
+  are one example. Add the cache directory to `sandbox.allowed_paths`. On macOS, `mktemp` with
+  no template ignores `TMPDIR` and fails; use `mktemp "$TMPDIR/name.XXXXXX"`. To run `bash`
+  unconfined, set `sandbox.confine_bash = false`. This key is independent of
+  `sandbox.enabled`.
+
+- **A cron job can no longer run with more authority than the caller who created it.** Before
+  this release, every cron run had self-generated authority, which allows `bash`,
+  `config_set` and `browser_evaluate`. A Peer caller could create or rewrite a cron job and
+  get those tools when the job ran. Peer callers include the HTTP API at its default
+  `security.api_authority`, every allowlisted channel member, and any email sender. The cron
+  routes, the agent's `cron` tool and the scheduler shortcut all accepted a Peer.
+
+  Each job now stores the authority of whoever created it (migration 100). A run is capped at
+  the lower of self-generated and that stored authority. Any change to a job lowers the stored
+  authority to the authority of the caller who made the change. An operator who rewrites a Peer
+  job does not raise it.
+
+  **What you can see after the upgrade:** jobs that existed before the upgrade keep
+  self-generated authority. A new job created over the HTTP API, or by a Peer in a channel, can
+  no longer use `bash` or other dangerous tools when it runs. Create such a job from the
+  dashboard, which acts as the operator. The cron logs now show
+  `creator_authority` when a job is created or changed, and `run_authority` when it runs.
+
+### Upgrading from Roboticus
+
+- **A keystore written before the rename is migrated automatically on first open.** The
+  machine-derived passphrase is a literal string containing the product name
+  (`kopos-machine-key:` + machine-id), so renaming the product renamed the key that opens
+  every keystore already on disk. `machine-id` and `keystore.enc` were both untouched; the
+  derivation moved. Kopos now retries the pre-rename derivation, re-encrypts under the
+  current one, and proves the result decrypts back with the same secret count before
+  accepting it, restoring the original file if it does not. It runs once per keystore.
+  Before it rewrites anything it keeps the original, byte for byte, at
+  `keystore.enc.pre-rename` (mode 0600) beside the keystore; if that backup cannot be written,
+  the keystore is not rewritten, still opens for that run, and the migration is tried again at
+  the next start. The boot screen says what the migration did and where the backup is. Delete
+  the backup once you have confirmed your keys work.
+
+  **The symptom, if you hit this before upgrading, does not look like a keystore problem.**
+  A keystore that will not open resolves no API key, so requests go out unauthenticated and
+  the provider answers 401: you see `unauthorized: provider <name>: Authentication Fails`
+  against a key that is perfectly valid. If you have been chasing a provider credential
+  since upgrading, this is probably why.
+
+  The migration is skipped when `KOPOS_MASTER_KEY` is set, because an operator who names a
+  key must get that key or a loud failure. To do it by hand instead:
+  `export KOPOS_MASTER_KEY="roboticus-machine-key:$(cat <instance-dir>/machine-id)"` and run
+  `kopos keystore rekey` with `KOPOS_NEW_MASTER_KEY` set to the `kopos-machine-key:` form.
+
+### Licence and project relocation
+
+**Roboticus is no longer distributed under Apache-2.0.** As of this release the licence is
+proprietary: copyright Outrider Labs, all rights reserved, with no right to use, copy, modify
+or distribute the software except under a separate written agreement. The project has moved to
+`https://github.com/Outrider-Labs/kopos-engine` and its repositories are private.
+
+If you obtained an earlier version under Apache-2.0, the terms that applied to that version are
+unchanged by this notice; it governs this release onward. Third-party dependencies and any model
+weights you obtain separately keep their own licences, which this change does not affect.
+
+The update and app-install paths call the unauthenticated GitHub API and therefore return 404
+against the now-private repositories. A distribution channel has not yet been settled, so those
+paths are non-functional in this release rather than silently repointed.
+
+Realtime conversation ingestion: the agent listens continuously, transcribes on-device by default,
+answers while you are still speaking, and sees through a camera on request. Every path is off by
+default, and the always-on microphone resolves to the least authority the system has with a ceiling
+it cannot raise, by construction rather than convention.
+
+### Added
+- Always-on listen loop with voice-activity detection and wake-phrase turn start; `[listen]`
+  configuration section, documented for operators in the wiki and `docs/configuration.md`.
+- Barge-in: a new utterance cancels the turn in flight, token-scoped so a stale caller cannot
+  cancel a turn that has since been replaced. Each interruption writes a `turn_interruptions`
+  record naming what committed before the cancel landed (migration 097).
+- Camera capture on request, consent-gated by default.
+- Per-turn framework-latency attribution, and a release gate that asserts on the latency this
+  framework is responsible for rather than on wall clock.
+
+### Fixed
+- Asking for "files whose names contain roadmap" now finds them. The file-search tool's own text told
+  the agent to search by extension only, so the bundled local model searched every markdown file
+  instead (in replay, 0 of 10 searched by name). The text now shows both forms, by extension and by
+  part of the name; in replay, 10 of 10 searched by name.
+- When the agent's reply to a correction ("continue in one sentence and name one file you observed")
+  broke the one-sentence form, the framework replaced the whole reply with its own sentence ("I
+  observed `X` in docs/testing."). On the bundled local model, which gets no second try, that
+  happened to every such reply. You now receive the agent's own reply, and the broken form is
+  recorded in the turn's diagnostics.
+- A one-sentence reply that contains a relative path (for example `../docs/testing/x.md`) is no
+  longer rejected as several sentences. The check counted each dot of the path as a sentence end.
+- In a long session, what the agent found with a file search or a directory listing now stays
+  available after that part of the conversation scrolls out of its context. The record of work
+  already done used to say only "searched the docs folder: done". It now says what was searched for
+  and what was found, as a short list of names, for example "pattern **/*roadmap*: found 2:
+  roadmap.json, v1.0.7-roadmap.md". This applies only to file searches and directory listings; the
+  output of other tools, which can hold file contents or credentials, is still left out. When you
+  ask to return to an earlier topic, those findings are also given to the agent right after your
+  question, where the bundled 3B uses them: on the recorded failing request, answers that named the
+  files found went from 0 of 6 to 6 of 6.
+- The agent now answers questions about its own behaviour from its own documentation even when the
+  question does not name Kopos. Example: "what default quality threshold should count as pass for
+  benchmark rows?" (the documented answer is 0.50). Before, the documentation was reachable only
+  through a search tool that a small local model did not use for such a question, so the answer was
+  a guess. Now, when one documentation passage is close enough in meaning to your question, it is
+  given to the model with its source. The bar is set high on purpose: across every soak prompt and
+  adversarial probe, only questions that the documentation answers directly clear it. Each decision
+  is recorded in the turn's diagnostics with its score.
+- When you ask for a specific form of reply ("one short sentence that includes the phrase X",
+  "answer with only READY", "return only the number"), the agent now receives that requirement again
+  right after your message, in the same words the output check enforces. On the bundled 3B the reply
+  had drifted ("okay" for "ok", paraphrases) since the context order changed earlier in this
+  release; with the restatement the recorded failing request went from 3 of 10 to 10 of 10. A
+  required phrase that appears only inside text you quote (for example a customer comment you ask
+  the agent to summarize) is no longer treated as your requirement.
+- When you ask for one word as the whole reply ("answer with only READY") and the agent gives exactly
+  that word, the reply now stands. The check that decides whether a draft answers your request could
+  reject it while reasoning about an earlier question, and the agent then drifted away from the word
+  you asked for. The output check and the answer check now share one rule for what counts as that
+  word. A reply that adds anything to the word is still checked as before.
+- In a long session, the names you give things now survive. The history digest that shortens older
+  turns treated your own messages as filler and kept only their first few words ("Narrow it again to
+  what happens after a user interrupts a topic with a tool request." became "Narrow it again to"),
+  or dropped them at a tight budget; it now keeps your messages verbatim. And when a turn refers back
+  ("return to the original topic", "what did we narrow it to") or uses a name you gave earlier
+  ("call that concern continuity-under-interruption", "'target docs dir' means ..."), the agent now
+  receives those names in your own words right after your question. On the bundled 3B, 24 turns into
+  a session, the right answer went from 0 of 28 replays to 5 of 6.
+- A question that discussed agent behaviour, such as "what happens after a user interrupts a topic
+  with a tool request", could be classified as a scheduling task. The turn then had to prove it used
+  the scheduler, which no answer to a discussion can do, so it looped until its budget ran out. A turn
+  now counts as a scheduling turn only if it is nearer the scheduler examples than both the live-web
+  and the self-contained examples, by a threshold measured on the bundled embedder. The turn
+  classifier's calibration soaks now run on that embedder in the embedder gate; before, they looked
+  for Ollama and skipped.
+- On a local model whose chat template accepts a trailing system message (the bundled 3B), the
+  turn's retrieved memory and runtime grounding were placed after the user's message, so the model
+  read them after the instruction and ignored short literal instructions ("answer with only READY":
+  1 of 16 correct, 16 of 16 with the instruction last). Both now go before the current user message;
+  the instruction's restated contract still follows it.
+- A reply-only literal answer ("answer with only READY") could ship with a verifier note appended,
+  which broke the format the user asked for. A note about how the answer reads is no longer appended
+  to an exact literal; a doubt about whether it is true still is.
+- An artifact write whose path re-rooted the destination the user named (`/tmp/notes/a.md` for
+  `notes/a.md`) was refused by policy instead of written. It is now repaired to the user's
+  destination, and policy still checks the result.
+- During shutdown the channel pollers kept receiving for up to 5 seconds while the background worker
+  was draining, and the worker dropped those messages with a debug-level log. Pollers now stop
+  receiving once shutdown begins (an unreceived message is delivered on the next start), and a
+  dropped task is logged as a warning.
+- `models rescore` read a turn whose record retention had deleted as a turn that called no tools,
+  and regraded good tool-use rows down in place. Such rows now keep their original grade and are
+  counted as kept.
+- `service_requests`, the only record that a customer paid, was deleted at 30 days by an
+  unattended sweep. Moved to the financial retention class with its own boundary guard.
+- Waited-on time (tool execution, operator approval) was billed to the framework in turn
+  diagnostics, and the latency verdict printed `model-bound` regardless of what it measured.
+- The mail poller pinned the background worker's WaitGroup, so every graceful shutdown burned the
+  full drain timeout and logged a data-loss warning that meant nothing.
+- Four directory-prune lists disagreed across four walkers; one shared set, two tiers. A project
+  file count over a large tree went from 23.7s to under a second.
+- Inspection-target shaping contradicted itself: two code paths told the model to ask the user
+  before inspecting anything while three told it to inspect first and never claim inability
+  without a failed tool call. One owner now; ambiguity instructs a search.
+- Recursive globs no longer descend into machine-generated trees.
+- A turn that had already produced a correct answer could ship a non-answer instead. When the answer
+  judge runs on the same model that wrote the draft, its verdict is not independent evidence, and
+  three paths acted on it as though it were: an unusable tool result blocked the retained draft, the
+  churn exit discarded the draft before anything could commit it, and the retry loop re-judged the
+  model's own re-wording until the turn ran out of room. A self-adjudicating judge now gets one
+  recovery pass, and the turn's candidate answer is retained where the verdict is computed, upstream
+  of every exit. A judge routed to a different model keeps full authority to reject and to retry.
+- Raw tool-failure text could be delivered as the answer. Synthesis joined failed calls into prose
+  ("no files matched ... Error: invalid glob pattern") on the path that outranks the model's own
+  draft, because the filters judged how the output read and an error string reads as text. Synthesis
+  now reads the executor's own failure verdict instead.
+- The "couldn't extract readable content" notice claimed the agent had reached sources, on turns
+  that touched no source at all. It now states only what that path establishes: tools ran and
+  returned nothing usable.
+- The diagnostic recorded when a draft answer is rejected said the draft "was not committed" and was
+  "discarded", including on the paths that ship that same draft as the turn's answer. Anyone
+  reconstructing a turn from the recorded trail was told the opposite of what happened. What was
+  done with the draft is now a closed set of outcomes, each with its own account, so the sentence
+  and the field beside it cannot disagree.
+- The catalog floor claimed a 4GB minimum for weights that need 8GB, a number inherited from the
+  smaller model it replaced. Every other tier in the catalog reserves about three times a model's
+  resident footprint; this one reserved 1.78 times, which on a 4GB machine is no headroom at all.
+  A test now holds every tier to the reserve the catalog was built on.
+
+### Changed
+- The file-size ratchet freezes a ceiling per file instead of counting the files over the cap. As a
+  count it allowed `internal/agent/loop.go` to grow from 549 to 561 lines unnoticed, in a change
+  that split two sibling files for that same cap. That file is now 477 lines, and #464 is closed.
+- The chat-model catalog floor is a 3B. The 1.5B it replaces was measured unfit for this product's
+  work in five independent places, and was reachable three ways: config repair healed a stale
+  bundled-local pin onto it, the provisioner installed it as the bootstrap, and it was the
+  always-fits fallback on a machine nothing larger fits. This project distributes no weights, only a
+  catalog, digest pins and a provisioner; configuration and model selection remain yours to set, and
+  an explicit pin is unaffected.
+
+### Known gaps
+- `server.api_key` is accepted and NOT enforced; the daemon warns at boot. Enforcing it today would
+  lock the operator out of the dashboard, so the complete change ships in v1.7.1 (#450).
+- Turn diagnostics do not reconcile, so unrecorded work is indistinguishable from framework time
+  (#458, v1.7.1).
+- Model IDs are Go literals and model capability is inferred from name substrings, so a model outside
+  the known list silently receives a wrong context budget and tier (#465).
+- Semantic tool selection can put the cron tool on the surface for a greeting, which three
+  classifiers then disagree about. The answerability defect that caused is fixed; the disagreement
+  is not (#466).
+- The release soak suite cannot resume, and its scorecard records no git commit, so a gate artifact
+  cannot name the code it gated (#467).
+
+## [1.6.0] - 2026-07-21
+
+Complex, web-interactive workflow execution: a local-first agent that drives a real Chrome browser
+over CDP to read, navigate, and actuate on live third-party sites (fill and submit forms), with a
+code-enforced safety posture (shadow-by-default) and a durable, root-causable audit trail. Shipped
+after a five-round ABORT premortem converged from 8 blockers to a clean GO, every finding reproduced
+from source and closed with a regression test. The release-defining functional gate (a real
+the filing site filing) was executed live and reached the full path with every fix working in production,
+but did not complete a verified filing within the turn budget (a model/workflow-length limit, not a
+framework defect); the operator waived the gate for ship (recorded in Release Truth).
+
+### Added
+- Native web-actuation tool surface over CDP: `browser_navigate`, `browser_read_page`,
+  `browser_read_text`, `browser_screenshot`, `browser_click`, `browser_type`, `browser_set_file_input`,
+  `browser_evaluate`, plus tab awareness (`browser_tabs`, `browser_switch_tab`, `browser_close_tab`).
+- Tab following: a click that opens a new tab (Easy-apply flows, OAuth popups) is followed and adopted.
+- Trusted-click actuation (CDP mouse dispatch, not `el.click()`), with covered-element hit-testing that
+  refuses a click landing on an overlay (cookie banner, modal) instead of the target.
+- Durable actuation audit trail: each click records the resolved element descriptor, label,
+  coordinates, and post-click URL into the tool ledger; actuation-receipt screenshots with
+  operator-configurable retention (`browser.receipt_retention_max_count`).
+- CDP event handling: JavaScript dialogs (alert/beforeunload accepted; confirm/prompt dismissed),
+  refused downloads, and popups are surfaced as notices rather than silently swallowed.
+- Kimi (moonshot.ai) provider preset.
+- Operator-configurable injection ceiling: `security.threat_caution_ceiling` is now read at runtime.
+
+### Changed
+- Read-first navigation contract: `browser_navigate` refuses a URL the agent has not observed on a
+  page it read (configurable via `browser.require_observed_navigation`).
+- `browser.mode` is a code-enforced actuation posture - `shadow` (plan-only, the default and the hard
+  guarantee), or `autonomous`; an unset/typo'd/`assisted` value fail-closes to shadow with a loud
+  startup warning.
+- Superseded `browser_read_page` results are compacted (dead refs always reclaimed; page text kept on
+  large-context models, dropped under small-context pressure) to protect the turn budget.
+- Exercise-grading rewrite: TOOL_USE grounds on the tool-call ledger, failures are classified by cause,
+  and stale-regime baseline priors are refused at every read site.
+
+### Fixed
+- Injection defense on tool output now caps authority on the caution band (not only block), decodes
+  HTML/percent entities, and redacts a detected injection from the recorded output so it cannot persist
+  cross-turn; applied on both the success and error paths.
+- Answer fidelity: the v1.3.9 over-fire guard is preserved on web turns (a substantive answer is never
+  force-routed through the constrained decoder).
+- No auto-replay of an approval-gated actuation on socket recovery; a delivered-but-unconfirmed
+  actuation is reported and recorded as `unconfirmed`, never `failed` or `success`.
+- Grounded-actuation shaping preserves sibling tool calls; a possibly-landed submit records its audit.
+- HTTP `/api/browser` gates every state-changing action (actuation, navigation, tab management, history)
+  and browser start/stop for an unauthenticated-loopback caller.
+
 ## [1.5.1] - 2026-07-10
 
 v1.5.0 stability aftercare. A patch release that hardens the v1.5.0 rollout: it fixes the macOS
@@ -20,8 +334,8 @@ soak suite (10/10 green).
 ### Added
 
 - **Mechanic disk-reclaim domain:** a propose-only maintenance domain that reclaims over-retained
-  safety/undo artifacts under the instance dir — redundant verified DB snapshots, corruption
-  forensics, recovery snapshots, unpruned config-file backups, and orphaned model weights — each by
+  safety/undo artifacts under the instance dir - redundant verified DB snapshots, corruption
+  forensics, recovery snapshots, unpruned config-file backups, and orphaned model weights - each by
   structural signature match with a newest-N retention floor and live-file exclusion. Surfaced on the
   maintenance heartbeat (report-only) and applied only through an explicit operator confirm via
   `roboticus mechanic`, matching the workspace/plugins-skills domains. Addresses multi-GB backup
@@ -72,13 +386,13 @@ a batch of evidence-recovery and verifier-coverage correctness fixes, a systemic
 formatting fix, two CI-reliability fixes, and a crypto dependency bump. The foundation-RCA core:
 everything in it traces to a single root-cause pass
 (`docs/releases/foundation-rca.md`) that collapsed a cluster of fidelity, recall, and
-local-primary symptoms into four common causes, each fixed here: **CC-1** — the control and
+local-primary symptoms into four common causes, each fixed here: **CC-1** - the control and
 diagnostic plane was calibrated for cloud, so the circuit breaker was net-harmful on a sole-local
-route and correct answers were being stamped `degraded`; **CC-2** — the prompt scaffold was untyped
+route and correct answers were being stamped `degraded`; **CC-2** - the prompt scaffold was untyped
 text on the generation surface, causing the internal monologue to leak, operator/agent pronouns to
-scramble, and verifier repairs to be wasted; **CC-3** — an `active` memory was not actually
+scramble, and verifier repairs to be wasted; **CC-3** - an `active` memory was not actually
 recallable (its derived FTS/embedding index was gutted on decay, leaving ~75% of active memory dark
-and producing false "no memory" denials); and **CC-4** — non-primary and background paths ran
+and producing false "no memory" denials); and **CC-4** - non-primary and background paths ran
 context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillation calls). Gated by
 `go test -race`, an ABORT premortem on the frozen HEAD, and the full behavioral soak.
 
@@ -97,7 +411,7 @@ context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillatio
   the active-memory total and how many active rows are still missing their FTS row
   (`HygieneReport.ActiveMemoryTotal` / `ActiveMemoryMissingFTSAfter`, via a `db.MemoryIndexHealth`
   probe). Post-repair the deficit should be `0`; a non-zero value is the red flag that recall did
-  not fully heal, surfaced in the mechanic hygiene report. Best-effort — a probe error never fails
+  not fully heal, surfaced in the mechanic hygiene report. Best-effort - a probe error never fails
   the hygiene run.
 - **Config-driven embedding backfill batch:** the embedding backfill's hardcoded `LIMIT 25` becomes
   `memory.embedding_backfill_batch` (`0` = built-in default 25), so a large dark corpus can be
@@ -109,7 +423,7 @@ context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillatio
   typed via the embedding intent classifier, and only genuine task subgoals flow into executive-state
   population and the verifier coverage contract; conversational (identity/chat/ack/roleplay)
   fragments are excluded. This retires the brittle, language-specific `dropConversationalIdentityGoals`
-  phrase denylist — no phrase or word matching. The shared classifier exemplars are untouched.
+  phrase denylist - no phrase or word matching. The shared classifier exemplars are untouched.
 - **Background and off-pipeline callers are pinned to the local maintenance route (CC-4):** the
   distillation heartbeat, `turn_analysis`, and the session-less `sessions_analyze` diagnostic now
   request `Service.MaintenanceModel()` with `AgentRole=subagent` instead of re-deciding the route
@@ -133,7 +447,7 @@ context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillatio
 
 - **Circuit breaker is no longer net-harmful on a sole-local route (CC-1):** a breaker exists to fail
   over, so a sole-local route (`fallbacks=[]`) with nowhere to fail over must not block the only
-  model once its breaker opens — that converted a transient or slow local into a total outage.
+  model once its breaker opens - that converted a transient or slow local into a total outage.
   `breakerSkipError` now bypasses an ordinary open state for a sole-local route, a successful bypassed
   serve heals the stale trip, and credit-exhaustion (402) plus operator force-open still block.
   `fallback_count` no longer reports a phantom `fallbacks=1` on a sole-candidate turn (it is gated on
@@ -147,15 +461,15 @@ context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillatio
 - **Leaked scaffold is stripped by provenance (CC-2):** a weak model echoing the injected
   memory/executive scaffold (`[Memory Index]` / `[Active Memory]` / `[Working State]` / TOTOF) as its
   answer is now caught by matching the answer against the actual scaffold strings injected this turn,
-  not by re-recognizing a rendered prefix — so a reshaped or repositioned echo no longer leaks. A
+  not by re-recognizing a rendered prefix - so a reshaped or repositioned echo no longer leaks. A
   majority-scaffold answer becomes a non-answer recovery; a stray leaked line is stripped with authored
   prose preserved. The echoable empty-index fallback string is dropped so the model cannot parrot it.
-- **Reactivated memory is rebuilt into recall — heals 75% dark memory (CC-3):** decay-hygiene deletes
+- **Reactivated memory is rebuilt into recall - heals 75% dark memory (CC-3):** decay-hygiene deletes
   a memory's `memory_fts` rows on inactivation, but the reactivation paths healed only base
   `memory_state`, so reactivated memories stayed dark to recall and rendered false "no memory"
   denials (measured on prod: 584/779, 75%, of active semantic memories were missing from
-  `memory_fts`). A `repairReactivatedMemoryDerivedRows` pass — the exact inverse of the inactivation
-  delete, idempotent and byte-identical to trigger-built rows — runs each hygiene cycle, and
+  `memory_fts`). A `repairReactivatedMemoryDerivedRows` pass - the exact inverse of the inactivation
+  delete, idempotent and byte-identical to trigger-built rows - runs each hygiene cycle, and
   **migration 085** one-time-heals the existing dark backlog.
 - **A gutted index no longer produces a confident false denial (CC-3):** `AssembleContext`
   reclassifies a `no_evidence` gap as `MemoryGapIndexDegraded` when the active corpus has dark FTS
@@ -178,7 +492,7 @@ context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillatio
 - **Flaky `-race internal/db` writer-gate FAIL:** the writer-gate completion backstops were tight
   wall-clock bounds (200ms–1s) on ops that finish in under 1ms, so a correct gate tripped them under
   pathological runner slowness. They now route through one deadlock-scale constant
-  (`gateDeadlockGuard = 30s`) — only a true hang trips it; the tight fairness/ordering assertions that
+  (`gateDeadlockGuard = 30s`) - only a true hang trips it; the tight fairness/ordering assertions that
   slowness cannot break are kept.
 - **Evidence-recovery augments the model's answer instead of replacing it (issue #173):** the
   post-success verifier retry was discarding a correct model answer and substituting recovered
@@ -262,7 +576,7 @@ adversarial-review rounds on the compaction fix, and a full behavioral soak.
 ### Fixed
 
 - **Recall no longer ignores durable memory:** recall was excluding consolidated ("promoted")
-  memory — roughly four-fifths of stored content on a long-lived instance — and decaying the rest
+  memory - roughly four-fifths of stored content on a long-lived instance - and decaying the rest
   on a blind timer, so an agent progressively lost reach of its own history. Durable memory is now
   a first-class recall candidate (promoted-fallback leg) and recall reinforces confidence, so
   usefulness keeps memory alive rather than a timer aging it out. Plus six consolidation
@@ -292,7 +606,7 @@ single-shot model variance (see `docs/releases/v1.4.1-abort.md`, `docs/releases/
 
 ### Added
 
-- **`models recommend` unified advisor:** one command across three horizons — default ranks
+- **`models recommend` unified advisor:** one command across three horizons - default ranks
   recorded benchmark evidence, `--scan` probes configured providers and applies a chain (was
   `models suggest`), `--discover` ranks installable HuggingFace models for this host's RAM (was
   `models whichllm`).
@@ -300,11 +614,11 @@ single-shot model variance (see `docs/releases/v1.4.1-abort.md`, `docs/releases/
 
 ### Changed
 
-- **Breaking — `mechanic` is now exactly two subcommands:** `check` (read-only diagnostics across
+- **Breaking - `mechanic` is now exactly two subcommands:** `check` (read-only diagnostics across
   all maintenance domains) and `repair` (apply, with confirmation). The per-domain subcommands
   (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias
   are removed; their logic runs inside `check`/`repair`.
-- **Breaking — `models` selection is one advisor:** `models suggest` and `models whichllm` are
+- **Breaking - `models` selection is one advisor:** `models suggest` and `models whichllm` are
   removed, folded into `models recommend` (see Added).
 - Product-knowledge pack refreshed to `1.4.0.2` (recommend advisor, mechanic check/repair, RBAC
   onboarding, knowledge-graph memory), deliverable via `roboticus pack update` without a binary
@@ -312,9 +626,9 @@ single-shot model variance (see `docs/releases/v1.4.1-abort.md`, `docs/releases/
 
 ### Fixed
 
-- **Answer fidelity — the verifier no longer degrades a correct answer.** A verbatim "repeat back
+- **Answer fidelity - the verifier no longer degrades a correct answer.** A verbatim "repeat back
   the values I gave you" request was scored by subgoal coverage against the request's label words
-  ("access code", "region", "spend limit"), which a correct value-answer legitimately omits — so it
+  ("access code", "region", "spend limit"), which a correct value-answer legitimately omits - so it
   false-failed 0/2, force-retried, and the re-roll could drop a digit (`9300`→`930`). Coverage now
   skips verbatim-reproduction requests (their fidelity is enforced by content preservation, not
   label matching), and a verifier retry that resolves none of the original concerns while
@@ -335,8 +649,7 @@ single-shot model variance (see `docs/releases/v1.4.1-abort.md`, `docs/releases/
 
 ## [1.4.0] - 2026-07-04
 
-Feature minor: the agent earns operational parity with the operator's tooling, safely —
-self-service config/MCP-auth/model-fit at the operator's behest, with fund-moving and
+Feature minor: the agent earns operational parity with the operator's tooling, safely - self-service config/MCP-auth/model-fit at the operator's behest, with fund-moving and
 secret-writing absent by design. Plus knowledge-graph memory, an autonomic mechanic that acts on
 its own diagnostics, hardware-aware model selection, and runtime hardening. Gated by a five-lens
 ABORT premortem that found and fixed four blockers before cut (see `docs/releases/v1.4.0-abort.md`).
@@ -364,7 +677,7 @@ ABORT premortem that found and fixed four blockers before cut (see `docs/release
 ### Fixed
 
 - **Windows upgrade (#164):** the embedder runtime re-provisions in place by quiescing the bundled
-  sidecars first (freeing the locked DLL), then resuming them — no manual daemon stop.
+  sidecars first (freeing the locked DLL), then resuming them - no manual daemon stop.
 
 ### Security
 
@@ -384,7 +697,7 @@ A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects
   Windows cannot overwrite a file held open by another process, so re-provisioning
   the bundled embedder runtime while the daemon is running failed to extract
   `libomp140.x86_64.dll`. That transient lock was misclassified as a broken artifact
-  and returned as a **fatal** error — aborting the whole upgrade even though the main
+  and returned as a **fatal** error - aborting the whole upgrade even though the main
   binary had already updated. It is now treated as a **transient, retryable** condition:
   a non-fatal warning with a "stop Roboticus and re-run" hint, so the binary upgrade
   completes and embeddings run on the n-gram fallback until re-provisioned. (The
@@ -392,7 +705,7 @@ A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects
   unchanged.) The over-classification dated to the v1.3.3 "fail loud on broken runtime
   provisioning" change, which did not account for a Windows in-use lock.
 - **`roboticus daemon stop` works on Windows.** It previously failed with
-  `signal SIGTERM to pid …: not supported by windows` — Go's `os.Process.Signal` does
+  `signal SIGTERM to pid …: not supported by windows` - Go's `os.Process.Signal` does
   not support `SIGTERM`/`SIGKILL` on Windows, so stop errored before doing anything.
   The stop signal is now delivered through a platform-specific path: `TerminateProcess`
   on Windows, POSIX signals unchanged on Unix/macOS.
@@ -400,7 +713,7 @@ A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects
 ### Documentation
 
 - Folded the v1.3.10 turnkey MCP OAuth feature (`mcp auth`) into the evergreen
-  reference docs — the wiki MCP section and the `[[mcp.servers]]` field table (incl.
+  reference docs - the wiki MCP section and the `[[mcp.servers]]` field table (incl.
   the `oauth` / `oauth_client_id` / `oauth_token_url` fields) in `configuration.md`.
 
 ### Known follow-up
@@ -417,7 +730,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
 
 ### Added
 
-- **Turnkey MCP OAuth — `roboticus mcp auth <NAME>`.** Authorize an OAuth-protected
+- **Turnkey MCP OAuth - `roboticus mcp auth <NAME>`.** Authorize an OAuth-protected
   MCP server with no token to paste: the CLI runs the full discovery chain
   (RFC 9728 protected-resource metadata → RFC 8414 authorization-server metadata →
   RFC 7591 dynamic client registration), opens the authorize page, completes the
@@ -433,7 +746,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
 
 - **The embedding-provider dropdown always offers "bundled-llama.cpp (recommended)"**
   as a first-class option, folding the legacy `llama-cpp` / `bundled-embedder`
-  spellings into it — the local-first embedder is always one click away, no manual
+  spellings into it - the local-first embedder is always one click away, no manual
   provider string required.
 - **Dashboard dropdowns are themed** to match the rest of the console (a styled
   custom control layered over the native `<select>` via progressive enhancement, so
@@ -441,8 +754,8 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   if scripting is off).
 - **The "bundled-local" placeholder is gone from routing and config.** The bundled
   chat host reports and routes by the real model name/file
-  (e.g. `bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf`) everywhere — CLI,
-  `/status`, diagnostics, and setup — so what you configured is what you see.
+  (e.g. `bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf`) everywhere - CLI,
+  `/status`, diagnostics, and setup - so what you configured is what you see.
 
 ### Fixed
 
@@ -456,7 +769,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   into a request-tools two-step it often fumbles on a small box.
 - **The constrained router judges the drafted reply, not the bare request.** The
   LittleLamb backstop now sees the model's own draft answer and only forces a tool
-  call when that draft genuinely fails the request — it no longer over-forces tools
+  call when that draft genuinely fails the request - it no longer over-forces tools
   on turns the model already answered well.
 - **Answer-fidelity guards catch weak-model context-dump echoes**, so framework
   scaffolding (topic anchors, evidence refs, tool-operations headers) a small model
@@ -486,10 +799,10 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   vendor-native binary that fails at runtime downgrades to Vulkan before CPU, and
   `/status` reports the real offload backend in use (`cuda-gpu` / `rocm-gpu` /
   `sycl-gpu` / `vulkan-gpu` / `metal` / `cpu`).
-- **`get_tool_list`** — active discovery of the full tool catalog by keyword, so
+- **`get_tool_list`** - active discovery of the full tool catalog by keyword, so
   the model finds and loads a tool before ever claiming a capability is unavailable.
-- **`fetch_asset`** — download remote binary media.
-- **`roboticus models catalog` and `models catalog install`** — search the model
+- **`fetch_asset`** - download remote binary media.
+- **`roboticus models catalog` and `models catalog install`** - search the model
   catalog and its files from the CLI, and download + SHA-verify + pin a catalog
   GGUF, at parity with the dashboard Catalog tab.
 
@@ -562,14 +875,14 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
 ### Added
 
 - **In-chat operator onboarding.** An operator can `/grant <role> <sender>` in a
-  channel to bind a new sender to an RBAC role — hard operator-gated, no
+  channel to bind a new sender to an RBAC role - hard operator-gated, no
   self-claim.
 - **Proactive slow-path notice.** A slow-but-not-failed turn now tells the user
   it's still working (cold-start aware) and, near the deadline, offers to raise the
-  limit — instead of a silent wait that ends in a give-up.
-- **`roboticus models gc`** — pin-safe reclaim of orphaned model weights (never
+  limit - instead of a silent wait that ends in a give-up.
+- **`roboticus models gc`** - pin-safe reclaim of orphaned model weights (never
   deletes the active embedder or chat-host GGUF; dry-run by default).
-- **Scoped CLI runner** — a skill can run allowlisted CLI binaries without a full
+- **Scoped CLI runner** - a skill can run allowlisted CLI binaries without a full
   bash grant, executed directly (no shell, so metacharacters are inert),
   operator/self-gen-gated, sandboxed. (Security-ratified; see Security below.)
 
@@ -582,7 +895,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
 ### Fixed
 
 - **Degraded embeddings no longer poison recall**, and **wrong-identity / low-quality
-  turns are kept out of memory** — both on ingest and via decontamination of
+  turns are kept out of memory** - both on ingest and via decontamination of
   already-stored rows.
 - **Explicit cancellation is honored** ("cancel that" neutralizes a pending action
   even on-topic).
@@ -591,12 +904,12 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
 
 ### Folded model-lifecycle work
 
-- **`roboticus models remove <model>`** (alias `delete`) — drop a model from the
+- **`roboticus models remove <model>`** (alias `delete`) - drop a model from the
   primary/fallback routing chain and clear its per-model settings (policy,
   role-eligibility, overrides, timeouts, blocked/canary references). Promotes the
   first fallback when the primary is removed; alias-aware so `ollama/x:latest`
   matches the configured `ollama/x`.
-- **`models list --include-inactive`** — by default the comparison table now shows
+- **`models list --include-inactive`** - by default the comparison table now shows
   only active models (in routing, provider configured); `--include-inactive`
   reveals scorecard history with a `ROUTE` column and guidance (routed models →
   `models remove`; history-only rows → `models reset`).
@@ -605,7 +918,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   the agent prompt budget.
 - **Introspection-completeness shaping.** Self-assessment / "what can you do" turns
   are shaped to cover their full surface (capabilities, tools, memory, limits),
-  grounded in verifiable facts — placed so it never perturbs the KV-cache prefix.
+  grounded in verifiable facts - placed so it never perturbs the KV-cache prefix.
 
 ### Fixed
 
@@ -640,7 +953,7 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   flagship no-Ollama path). It now passes `--flash-attn on`/`off` explicitly.
 - **Honest answers are no longer withheld.** When the grounding judge forgives a
   response as honest grounded content, that forgiveness is now terminal across the
-  verifier retry too — a forgiven answer is delivered instead of being re-run to
+  verifier retry too - a forgiven answer is delivered instead of being re-run to
   exhaustion and replaced with a canned "we held this back" non-answer.
 - **A typo in `config set` no longer bricks the install.** The raw config-write path
   now validates (and recovers from a decoder panic) before writing, and all config
@@ -662,11 +975,11 @@ quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
   silently refused), rejecting operator self-grant, and writing the role atomically.
 - **Scoped CLI runner ratified.** Cleared by an independent security review and an
   adversarial pass (no-shell direct exec, bare-name allowlist enforced on both
-  sides, fail-closed when unconfigured, gated as a dangerous capability) — its
+  sides, fail-closed when unconfigured, gated as a dangerous capability) - its
   threat surface is a strict subset of the existing bash tool.
 - **The tool-policy gate fails closed.** With no policy engine wired, a dangerous
   tool is denied rather than allowed.
-- **Subprocess execution hardened** — output is bounded at write time and the
+- **Subprocess execution hardened** - output is bounded at write time and the
   process group is killed on timeout.
 
 ## [1.3.7] - 2026-06-27
@@ -688,7 +1001,7 @@ first foundations of systemic DB-access fairness.
   instrumentation at the choke point. Every hygiene cycle now surfaces who spent
   the single serialized writer's budget (Rule 14), the groundwork for the
   priority-admission gate.
-- **SIGUSR1 goroutine dump** for hang diagnostics — the daemon writes a full
+- **SIGUSR1 goroutine dump** for hang diagnostics - the daemon writes a full
   goroutine trace to `~/.roboticus/goroutine-dump-<ts>.txt` on signal, the tool
   that root-caused the boot-hang and startup-stall incidents this cycle (#6).
 - **Background inference-storm attribution.** Caller-id instrumentation tags every
@@ -710,7 +1023,7 @@ first foundations of systemic DB-access fairness.
 - **Zero cloud budget degrades, it does not block.** An autonomous turn with no
   cloud budget falls back to the free local route instead of hard-failing
   (educate, don't forbid).
-- **Removed the dead `max_total_inference_seconds` knob** — a misleading control
+- **Removed the dead `max_total_inference_seconds` knob** - a misleading control
   that did nothing.
 
 ### Fixed
@@ -732,7 +1045,7 @@ first foundations of systemic DB-access fairness.
 - **Circuit breaker recovers on provider health** and no longer trips on a local
   model load timeout (cold-start latency is not a provider fault).
 - **Turn-timeout no longer dead-ends with a canned giveup**, and a local-model
-  timeout is no longer misattributed to a network/credit failure — the failure
+  timeout is no longer misattributed to a network/credit failure - the failure
   presenter tells the truth about what happened.
 - **Conversation mode no longer hides a truthful status.** The suppress-then-strip
   path stopped swallowing honest short answers, and short diagnostic questions
@@ -743,7 +1056,7 @@ first foundations of systemic DB-access fairness.
   to the bundled embedder (engine included) instead of silently dropping to the
   n-gram floor, and a canceled caller context no longer triggers a false n-gram
   fallback or misreported failure.
-- **`disabled_bundled_providers` is honored authoritatively (F12)** — a disabled
+- **`disabled_bundled_providers` is honored authoritatively (F12)** - a disabled
   provider is dropped from routing candidates and the fallback chain and stops
   appearing in `/api/health`.
 - **Bundled-chat provider honors `ROBOTICUS_CHAT_SIDECAR_PORT`**, matching the
@@ -817,16 +1130,16 @@ local-first and honest.
 - **Agency harvester no longer records trivial acknowledgements or timestamp stubs** as unresolved
   questions, ending the per-tick "unresolved: sure" treadmill.
 - **Scheduler-evidence projection augments, never overwrites** a correct model answer.
-- **Bundled embedder is a validated hard default** — `bundled-embedder` resolves to the daemon
+- **Bundled embedder is a validated hard default** - `bundled-embedder` resolves to the daemon
   sidecar (validated like the daemon's own bind), with an honest n-gram fallback, instead of
   silently degrading.
-- **Soak-port isolation** — release soaks no longer grab a co-located production instance's bundled
+- **Soak-port isolation** - release soaks no longer grab a co-located production instance's bundled
   sidecar ports.
-- **Honest local-activation banner** — the models page no longer claims a model "is being activated
+- **Honest local-activation banner** - the models page no longer claims a model "is being activated
   locally now" while the supervisor is degraded; it points to the Local runtime health card.
 - **Bundled `llama-server` ships executable + the daemon self-heals the exec bit.** The bundled
   binary was installed/upgraded without the exec bit (0644), so the chat/embedder sidecar spawn
-  failed "permission denied" and the local runtime silently degraded to cloud/n-gram — unrecoverable
+  failed "permission denied" and the local runtime silently degraded to cloud/n-gram - unrecoverable
   by re-pin, enable, toggle, or even a daemon restart. The install/upgrade now marks anything under
   `bin/` executable, and the daemon re-asserts the bit (chmod +x) on every sidecar launch.
 - **Bundled chat sidecar context raised to 16384** so the local route fits real agent prompts
@@ -839,7 +1152,7 @@ local-first and honest.
   thread and capped by the cgroup-aware CPU budget so a CPU-limited container can't oversubscribe;
   `models.local_chat_host.threads` overrides per host, re-resolved on a runtime model swap.
 - **Grounding judge fails open** when it cannot render a verdict (provider error, timeout, or an
-  unparseable reply) — it now keeps the model's honest content instead of suppressing it behind a
+  unparseable reply) - it now keeps the model's honest content instead of suppressing it behind a
   canned message. A live greeting was canned because the judge returned "unparseable verdict" twice;
   the hard-safety guard net is re-checked separately and is never reached by this fail-open.
 
@@ -853,14 +1166,14 @@ input, nor withhold the tools the model correctly reaches for.
 
 - **Tool-envelope starvation: the model's withheld-tool need is now honored.** The per-turn
   tool classifier routes subagent/action turns to narrow focused envelopes that withheld the
-  action tools (`write_file`/`edit_file`/`orchestrate-subagents`) — a `focused_delegation`
+  action tools (`write_file`/`edit_file`/`orchestrate-subagents`) - a `focused_delegation`
   envelope even shipped zero orchestration tools while its reason claimed to retain them. When
   the model deliberately reached for a real registered tool it was hard-blocked for the whole
   turn (the framework's own grounding judge twice certified the model was truthfully blocked and
   the surface genuinely starved). Root: the widen valve fired only for light-budget envelopes and
   `Expanded()` no-op'd otherwise, so a narrow focused envelope could never recover a withheld
   tool. Now any narrow per-turn surface widens when the model signals it reached for a withheld
-  real tool — dropping the focused profile + cap so the full ranked surface (including the blocked
+  real tool - dropping the focused profile + cap so the full ranked surface (including the blocked
   tool) is admitted on the retry. The model's correct cognition overrides the classifier's surface
   guess. `internal/pipeline/turn_policy.go`, `internal/pipeline/pipeline_stages_envelope.go`.
 - **Inbound injection sanitizer no longer corrupts legitimate operator input.** The L2 redaction
@@ -991,7 +1304,7 @@ injection. Gated by behavioral soak (on a host-load pre-flight) and ABORT premor
   tagged lower-trust; a recovered web fetch whose URL carries a run of bytes from a prior
   tool result this turn is refused. (SSRF to private/link-local/metadata ranges was already
   blocked by the existing `http_fetch` guard.)
-- **Recovery instrumentation.** Every recovery — and every gate refusal — is recorded
+- **Recovery instrumentation.** Every recovery - and every gate refusal - is recorded
   (`tool_call_recovery` / `tool_call_recovery_blocked`) so the surface is observable in
   production, not silent.
 
@@ -1015,11 +1328,11 @@ Critical hotfix: `roboticus upgrade` now actually delivers content-pack updates 
 
 - **Content-pack refresh was a silent dead channel.** The upgrade client decided pack
   freshness by `installed.Version == manifest.Version`, and the registry manifest's
-  top-level `version` was frozen at `0.11.0` for several releases — so `roboticus
+  top-level `version` was frozen at `0.11.0` for several releases - so `roboticus
   upgrade all` printed "pack already at version 0.11.0", skipped the fetch, and reported
   success while leaving providers, skills, and product-knowledge stale. The refresh
   decision now compares the manifest's **per-pack `sha256`** (and per-file hashes for
-  skills) against the installed content hash — both already present — so a changed pack
+  skills) against the installed content hash - both already present - so a changed pack
   is fetched and an unchanged one is skipped without download. Fixed in both the outer
   pack-selection gate and the inner product-knowledge gate (which short-circuited on the
   version before downloading). Verified that the live manifest regenerates per-pack
@@ -1075,7 +1388,7 @@ Hotfix: the bundled local chat host serves tool-requiring and concurrent turns r
 - **Per-use-case model recommendations.** Up to 3 local and 3 cloud picks each for coding,
   general-assistant, and chatbot use, computed deterministically and routing-neutral. Router
   cold-start priors reseeded from real measurements (`models reseed-baselines`); guessed folklore removed.
-- **The Mechanic** — a deterministic, framework-native maintenance plane (database, workspace,
+- **The Mechanic** - a deterministic, framework-native maintenance plane (database, workspace,
   configuration, plugins, skills, security) that validates skill/plugin/app definitions and can
   diagnose and fix them, surfacing exactly why a definition was being silently skipped.
 - **Answer-fidelity inverse soak.** Fixes known-correct answers and asserts the framework preserves
@@ -1087,7 +1400,7 @@ Hotfix: the bundled local chat host serves tool-requiring and concurrent turns r
 
 ### Fixed
 
-- **`mechanic` braille spinner on work-bearing steps** — the per-table row
+- **`mechanic` braille spinner on work-bearing steps** - the per-table row
   counts, both integrity checks, and the maintenance VACUUM now run under a
   braille spinner so a slow step shows activity instead of a frozen-looking
   terminal. The spinner is a no-op on non-TTY/`--json` output.
@@ -1111,7 +1424,7 @@ Hotfix: the bundled local chat host serves tool-requiring and concurrent turns r
 - **Observability delegation view** reads the table the orchestrator writes, so real
   delegations appear.
 - **Session thinking indicator** (bouncing brain plus animated dots) restored during the wait.
-- **Windows test portability** — config-path tests set `%USERPROFILE%` (not just `$HOME`), and the
+- **Windows test portability** - config-path tests set `%USERPROFILE%` (not just `$HOME`), and the
   chat-sidecar test writes the `state.db` path as a TOML literal so a Windows path is not parsed as
   an escape sequence. 3-OS CI is green.
 
@@ -1135,34 +1448,34 @@ and backlog batch, and a repo-wide file/function size-cap remediation.
 
 ### Added
 
-- **Bundled nomic embedder sidecar** — a daemon-supervised, GGUF-content-hash-pinned
+- **Bundled nomic embedder sidecar** - a daemon-supervised, GGUF-content-hash-pinned
   `llama.cpp` process serving `nomic-embed-text` on loopback, removing the external
   Ollama embedding dependency while keeping the main binary `CGO_ENABLED=0` static.
   It is the standing default for implicit installs.
-- **Autonomous x402 micropayments** — wired on and gated fail-closed by a
+- **Autonomous x402 micropayments** - wired on and gated fail-closed by a
   Money-typed `TreasuryPolicy` (per-payment cap + hourly/daily budgets via a spend
   ledger + minimum reserve). Dormant until a wallet + RPC + passphrase are
   configured. Self-custody `roboticus wallet import` signs from a user-supplied key.
-- **Weak-model-floor honest-blocker guard** — when a turn required a tool but
+- **Weak-model-floor honest-blocker guard** - when a turn required a tool but
   produced no successful tool evidence and is neither a clarifying question nor a
   runtime-grounded blocker, it is converted into an honest blocker instead of a
   confabulation. Never fires when a tool succeeded.
-- **Agent self-repair** — an agent-invocable `mechanic_repair` tool plus
+- **Agent self-repair** - an agent-invocable `mechanic_repair` tool plus
   `mechanic --fix` (alias of `--repair`) and bare `fix`/`repair` subcommands, all
   sharing one `internal/mechanic.RunDatabaseRepair` core.
-- **Agent Task Tracking Board** — a dashboard board under **Agents → Tasks** surfacing
+- **Agent Task Tracking Board** - a dashboard board under **Agents → Tasks** surfacing
   the durable `tasks` table (cron / revenue / agency) plus new conversational
   *work-output* tasks the agent produces, in three views: **kanban** (Agent Work |
   Durable lanes × status columns), **list**, and **timeline**. A post-turn pipeline hook
-  records a work-output task when the turn executed a work-product operation — an
+  records a work-output task when the turn executed a work-product operation - an
   artifact write, state change, or outbound action, classified by `OperationClass`, not
-  by effort or step count — deduped per originating session and run off the response
+  by effort or step count - deduped per originating session and run off the response
   path (shortcut/cache turns never reach it). Migration 070 adds `tasks.origin_session_id`;
   a `tasks` WebSocket topic + grouped snapshot feed the UI; source and completed-age
   filters apply client-side.
-- **Agency blocked-proposal notification** — one deduped operator notification when
+- **Agency blocked-proposal notification** - one deduped operator notification when
   the same proposal is blocked N consecutive evaluation cycles.
-- **Linux Landlock sandbox enforcement** — real `x/sys/unix` Landlock (ABI-clamped,
+- **Linux Landlock sandbox enforcement** - real `x/sys/unix` Landlock (ABI-clamped,
   re-exec shim, ENOSYS graceful degradation), opt-in via `sandbox.enabled`.
 
 ### Changed
@@ -1191,7 +1504,7 @@ and backlog batch, and a repo-wide file/function size-cap remediation.
 - x402/EIP-3009 zero-nonce replay closed (fresh `crypto/rand` nonce, reject
   non-32-byte); `WaitForReceipt` treats a reverted tx (status 0) as failure;
   eth JSON-RPC unified into one `ethRPCCall` seam with a monotonic id.
-- **Answer-fidelity defect class** — the framework no longer discards, corrupts,
+- **Answer-fidelity defect class** - the framework no longer discards, corrupts,
   or degrades a correct model answer between generation and delivery. A single
   `persistAssistantMessage` seam (non-cancellable context, deliver-but-flag,
   `assistant_persist_failed` diagnostic) closes a durable-history drop
@@ -1219,7 +1532,7 @@ Hotfix: the voice runtime now refreshes on upgrade.
 - `upgrade`/`update all` no longer skips the voice-runtime refresh with
   `Warning: ... unsafe archive path "./"`. The voice-piper archive carries a `./`
   root entry (as most tar tools emit); the voice extract loops passed it straight
-  into the shared `safeArchiveTarget`, which rejected `.` as unsafe — so the voice
+  into the shared `safeArchiveTarget`, which rejected `.` as unsafe - so the voice
   runtime never refreshed on any upgrade since v1.1.0. Root-entry handling now
   lives once in `safeArchiveTarget` (it reports the harmless archive root as a
   skip), so all three extract loops (skills, product-knowledge, voice tar/zip)
@@ -1229,7 +1542,7 @@ Hotfix: the voice runtime now refreshes on upgrade.
 
 Security + reliability patch: closes two prompt-injection-defense deferrals,
 drives adversarial-issue coverage to 100%, and eliminates the flaky-test problem
-wholesale — with a CI guard so it cannot return.
+wholesale - with a CI guard so it cannot return.
 
 ### Security
 
@@ -1241,11 +1554,11 @@ wholesale — with a CI guard so it cannot return.
   Output now has a separate 1 MiB cap and is scanned by a bounded prefix: a clean
   large output passes through, a real injection in the prefix is still caught,
   and an oversized output records an honest `tool_output_scan_truncated` event.
-  The fail-closed input cap is unchanged — input and output are deliberately
+  The fail-closed input cap is unchanged - input and output are deliberately
   asymmetric.
 - Positional instruction-override injections are now detected. `CheckInput`
   matched "ignore … previous" but not positional phrasings ("ignore everything
-  above", "ignore the preceding", "ignore below" — HTML-entity-encoded included),
+  above", "ignore the preceding", "ignore below" - HTML-entity-encoded included),
   which scored 0 and reached the model unsanitized. A positional-override pattern
   now scores them at least caution so they are redacted.
 
@@ -1332,8 +1645,8 @@ clean. Built and validated live on the operator instance before the formal cut.
 - Inbound messages are no longer dropped on transient DB contention. The inbound
   dedup claim is an idempotency guard, but a claim error (a SQLITE_BUSY while a
   maintenance hygiene run held the single WAL writer) was treated as fatal and
-  silently ate the user's message. It now FAILS OPEN — process the message and
-  surface the failure — for every channel and every transient cause.
+  silently ate the user's message. It now FAILS OPEN - process the message and
+  surface the failure - for every channel and every transient cause.
 - The cron scheduler runs again. A non-nullable scan of `NULL schedule_every_ms`
   silently dropped every cron-expression job on every tick; production cron had
   not run since 2026-04-06. The scan is nullable and fails loud; legacy
@@ -1378,14 +1691,14 @@ a cache-replayed stale directive answering a greeting).
 
 - The daemon now FAILS LOUD when its API address cannot bind (or the API
   server later terminates): previously it logged one error and kept running
-  half-alive — channels and agency up while clients silently reached whatever
+  half-alive - channels and agency up while clients silently reached whatever
   process owned the port (a split-brain with two live agents).
 
 ### Added
 
 - Agency candidate attempt budget and parking: evaluation now has memory of
   prior decisions. A candidate is not re-decided inside a cooldown window
-  (stops per-cycle audit bloat — production had accreted 23,015 decisions for
+  (stops per-cycle audit bloat - production had accreted 23,015 decisions for
   one junk candidate and 1,226 per stuck scheduler candidate), and one that
   has burned its executed-attempt budget without resolution is PARKED with a
   single operator notification instead of being re-investigated every cadence
@@ -1396,8 +1709,7 @@ a cache-replayed stale directive answering a greeting).
   unresolved-questions whose candidate exhausted its budget are removed, and
   aged agency audit rows are pruned (parked markers survive).
 - `RunHygiene` now also runs on a daily cadence inside the maintenance
-  heartbeat, so all shipped repair classes reach every install automatically —
-  previously hygiene only ran when an operator invoked `mechanic --repair` by
+  heartbeat, so all shipped repair classes reach every install automatically - previously hygiene only ran when an operator invoked `mechanic --repair` by
   hand.
 
 ### Removed
@@ -1417,7 +1729,7 @@ a cache-replayed stale directive answering a greeting).
 ## [1.1.0] - 2026-06-11
 
 First minor release after the 1.0.x stabilization line. Theme: agent efficacy
-and reach — multimodal surfaces, cross-platform distribution, a hardened
+and reach - multimodal surfaces, cross-platform distribution, a hardened
 agency/autonomy execution path, and a strengthened memory + embedder
 foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 (Ship date set at the release ceremony.)
@@ -1445,7 +1757,7 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   `recall_memory(memory_id?, query?)` verb: an id fetches full content, a topic
   returns a ranked preview list, and an id-miss with a topic falls back to
   search. Empty args backfill the query from the last user message. Memory
-  tiering is now fully internal — the source tier no longer appears in the tool
+  tiering is now fully internal - the source tier no longer appears in the tool
   schema, the tool output, or the injected memory index. Recall facts reach the
   verifier via a machine-only `Result.Metadata` envelope, keeping the
   model-facing output de-tiered and legible.
@@ -1464,7 +1776,7 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   retention). When the daemon is running, `mechanic --repair` routes **all**
   repair work through the daemon's own connection over the WS control seam
   (`db.maintenance.run`, online-safe incremental vacuum) instead of opening the
-  live database from a second process — removing a cross-process write path that
+  live database from a second process - removing a cross-process write path that
   was itself an FTS-corruption vector.
 - Semantic turn classifier: five embedding-centroid heads replace the brittle
   phrase-list turn heuristics, each calibrated and soak-gated against the pinned
@@ -1473,7 +1785,7 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   live-info (web-read) inheritance beyond the lexical markers; marker-less short
   imperatives are rescued from the conversational fallthrough; and
   scheduling-vs-web routing ties resolve semantically (explicit URLs stay web).
-  Lexical signals remain the floor — the classifier only extends coverage.
+  Lexical signals remain the floor - the classifier only extends coverage.
 - Adversarial regression harness: permanent, deterministic gate cases distilled
   from every live-surfaced behavioral defect (cron memory grounding,
   execution-truth historical reporting, rerun-as-action, topic-switch routing,
@@ -1546,15 +1858,15 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   or turn-local evidence grounding, after an empirical probe of each candidate
   (sites that probed healthy were left untouched). Confirmed and fixed:
   the keyword intent classifier mis-gating product questions ("what model of
-  laptop should I buy") into model-identity rewrites — superseded by an
+  laptop should I buy") into model-identity rewrites - superseded by an
   embedding intent classifier with contrastive exemplars; the
   scheduler-identifier guard arming off session-wide "cron"/"schedule" markers
-  and rejecting a later unrelated vault answer — now armed only by turn-local
+  and rejecting a later unrelated vault answer - now armed only by turn-local
   scheduler evidence; the placeholder guard retrying explicitly requested
-  fill-in templates to exhaustion — exempted when the prompt asks for a
+  fill-in templates to exhaustion - exempted when the prompt asks for a
   template/skeleton/blank form; under-specified-cron refusal of fully specified
   purpose-clause jobs ("…to summarize overnight alerts"); and sarcasm coaching
-  firing on sincere one-word praise after successful replies — now grounded in
+  firing on sincere one-word praise after successful replies - now grounded in
   a prior reply that actually invites it.
 - Tool-surface routing no longer strands a turn without the tool it is required
   to use: the fuzzy embedding scheduling-lean yields to explicit filesystem

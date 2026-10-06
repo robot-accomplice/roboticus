@@ -3,7 +3,8 @@ package pipeline
 import (
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/textutil"
 )
 
 // ExecutionProgress captures whether the current turn has already made
@@ -39,6 +40,28 @@ func (p ExecutionProgress) HasSubstantiveExecutionProgress() bool {
 type RetryDisposition struct {
 	Allow  bool
 	Reason string
+	// OperatorNote is what the OPERATOR is told when this disposition suppresses a real verifier
+	// finding, appended to the delivered answer by markSuppressedVerifierConcern.
+	//
+	// It is a separate field from Reason on purpose. Reason is written for an RCA reading recorded
+	// state ("would violate the R-TEOR-R boundary"); deriving operator-facing text from it would
+	// mean matching on its wording, which is the technique this release removed from the loop.
+	// Declaring the note here instead means a new suppression path cannot be added without stating
+	// what the operator will see, so silence is not reachable by omission.
+	//
+	// Rule failing-loudly-requires-operator-visibility: recording a suppressed finding in
+	// diagnostics is PULL, and assumes someone is looking. Turn 054fe3b7 recorded its suppression
+	// correctly and the operator still saw a normal reply.
+	OperatorNote string
+	// ConcernAdjudicated marks a suppression that RESOLVED the verifier's doubt rather than
+	// deferring on it: an adjudicator accepted the answer, or the finding was repaired from typed
+	// evidence. Those answers are delivered unmarked, because there is no residual doubt to
+	// disclose and a marker on a settled answer teaches the operator to ignore markers.
+	//
+	// A suppression sets EXACTLY ONE of this and OperatorNote. Two explicit fields rather than one
+	// nullable note so that "say nothing" is always a decision a site made, never a field it
+	// forgot.
+	ConcernAdjudicated bool
 }
 
 func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (string, string, map[string]any) {
@@ -185,7 +208,7 @@ func firstNonEmptyLine(text string) string {
 			continue
 		}
 		if len(line) > maxLineLen {
-			return line[:maxLineLen] + "..."
+			return textutil.TruncateBytes(line, maxLineLen) + "..."
 		}
 		return line
 	}
@@ -262,9 +285,10 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 	if recovered, ok := inspectionListingOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
-	if recovered, ok := oneSentenceCorrectionOutcomeForGuardExhaustion(result, ctx); ok {
-		return recovered, true
-	}
+	// A sentence-count violation is NOT recovered: oneSentenceCorrectionOutcomeForGuardExhaustion
+	// substituted the canned "I observed `X` in docs/testing." for the model's reply, against the
+	// operator rule in blockedOutcomeForGuardExhaustion, and on a local route (no re-run, F28) it
+	// replaced every such reply (correction_semantics 3/3 at c914f0db). The reply is delivered.
 	return "", false
 }
 

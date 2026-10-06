@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // sessions.updated_at was historically written only at create/archive, so ListSessions

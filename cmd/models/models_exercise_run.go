@@ -8,13 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
+	"kopos/internal/modelsampler"
+	"os"
 	"os/exec"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"roboticus/internal/modelsampler"
 	"strings"
 )
 
@@ -74,37 +75,7 @@ func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, mod
 // row, which keeps a long exercise from starving a concurrent daemon on the shared
 // state.db (the observed wedge).
 func buildExerciseResultRow(runID string, o llm.PromptOutcome) db.ExerciseResultRow {
-	errMsg := ""
-	if o.Err != nil {
-		errMsg = o.Err.Error()
-	}
-	artifactEvidence := ""
-	if o.ArtifactEvidence != nil {
-		if raw, err := json.Marshal(o.ArtifactEvidence); err == nil {
-			artifactEvidence = string(raw)
-		}
-	}
-	return db.ExerciseResultRow{
-		ID:               db.NewID(),
-		RunID:            runID,
-		TurnID:           o.TurnID,
-		Model:            o.Model,
-		IntentClass:      o.Prompt.Intent.String(),
-		Complexity:       o.Prompt.Complexity.String(),
-		Prompt:           o.Prompt.Prompt,
-		Content:          o.Content,
-		Quality:          o.Quality,
-		LatencyMs:        o.LatencyMs,
-		PhaseTimings:     modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
-		ArtifactEvidence: artifactEvidence,
-		Passed:           o.Passed,
-		ResultClass:      string(o.OutcomeClass),
-		ErrorMsg:         errMsg,
-		ResourceStart:    o.ResourceStart,
-		ResourceEnd:      o.ResourceEnd,
-		ModelStateStart:  o.ModelStateStart,
-		ModelStateEnd:    o.ModelStateEnd,
-	}
+	return modelbench.ExerciseResultRowFrom(runID, o.Model, o)
 }
 
 func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
@@ -189,6 +160,19 @@ func exerciseConfigMap(cfg core.Config) map[string]any {
 	if err := json.Unmarshal(b, &out); err != nil {
 		return map[string]any{}
 	}
+	// Rendering is part of the measurement's IDENTITY, not an incidental of how the
+	// command was invoked. A run whose progress table and activity line are being
+	// drawn to a terminal is doing work a redirected run is not, and on a loaded
+	// host that drawing competes with the inference being timed. Folding it into the
+	// config fingerprint means an interactive run and a piped one can never be
+	// mistaken for the same conditions when their numbers are compared later.
+	//
+	// The neighbouring lesson came from a co-resident session: an Android emulator
+	// that looked memory-starved was actually bottlenecked on software rendering
+	// into a host window, and going headless took a capture from >90s to 1.95s.
+	// Same binary, same load. A model must never look slow because something drew a
+	// progress bar.
+	out["exercise_rendering_to_terminal"] = core.IsTerminalWriter(os.Stdout)
 	return out
 }
 

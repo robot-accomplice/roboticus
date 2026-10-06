@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/productknowledge"
+	"kopos/internal/productknowledge"
 )
 
 func TestManifestValidatesSourceBackedKnowledgeGate(t *testing.T) {
@@ -61,7 +61,7 @@ func TestManifestDoesNotStoreDerivedDocumentationContent(t *testing.T) {
 	walk("$", raw)
 }
 
-func TestIndexReturnsSourceBackedRoboticusKnowledge(t *testing.T) {
+func TestIndexReturnsSourceBackedKoposKnowledge(t *testing.T) {
 	root := repoRoot(t)
 	manifest, err := productknowledge.LoadManifest(filepath.Join(root, "docs/product-knowledge/manifest.json"))
 	if err != nil {
@@ -72,12 +72,12 @@ func TestIndexReturnsSourceBackedRoboticusKnowledge(t *testing.T) {
 		t.Fatalf("build index: %v", err)
 	}
 
-	summary := index.SummaryFor("How do I configure Roboticus mail with Proton Bridge?", 3)
+	summary := index.SummaryFor("How do I configure Kopos mail with Proton Bridge?", 3)
 	if summary == "" {
 		t.Fatal("expected product knowledge summary")
 	}
 	for _, want := range []string{
-		"Source-backed Roboticus product knowledge",
+		"Source-backed Kopos product knowledge",
 		"docs/wiki/Mail-And-Proton-Bridge.md",
 		"runtime evidence",
 	} {
@@ -172,13 +172,13 @@ func TestServiceLoadsInstalledRootFromEnvironment(t *testing.T) {
 		"derivations": [{
 			"id": "cli-help",
 			"kind": "cli_help",
-			"command": ["roboticus", "--help"],
+			"command": ["kopos", "--help"],
 			"categories": ["cli"]
 		}],
 		"required_categories": ["agency", "autonomy", "cli"]
 	}`)
-	writeFile(t, root, "docs/wiki/Agency-And-Autonomy.md", "# Agency and Autonomy\n\nRoboticus agency controls proactive work discovery. Autonomy controls confirmation behavior.\n")
-	t.Setenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT", root)
+	writeFile(t, root, "docs/wiki/Agency-And-Autonomy.md", "# Agency and Autonomy\n\nKopos agency controls proactive work discovery. Autonomy controls confirmation behavior.\n")
+	t.Setenv("KOPOS_PRODUCT_KNOWLEDGE_ROOT", root)
 
 	svc, err := productknowledge.NewServiceFromCandidates(productknowledge.CandidateRoots(filepath.Join(t.TempDir(), "product-knowledge")))
 	if err != nil {
@@ -187,7 +187,7 @@ func TestServiceLoadsInstalledRootFromEnvironment(t *testing.T) {
 	if svc.Root() != root {
 		t.Fatalf("service root = %q, want env root %q", svc.Root(), root)
 	}
-	summary := svc.SummaryFor("How does Roboticus agency differ from autonomy?", 3)
+	summary := svc.SummaryFor("How does Kopos agency differ from autonomy?", 3)
 	if !strings.Contains(summary, "docs/wiki/Agency-And-Autonomy.md") {
 		t.Fatalf("summary did not use installed source root:\n%s", summary)
 	}

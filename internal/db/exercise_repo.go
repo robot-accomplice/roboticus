@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/hostresources"
-	"roboticus/internal/modelstate"
+	"kopos/internal/hostresources"
+	"kopos/internal/modelstate"
 )
 
 // BaselineRunRow is the durable metadata record for one exercise/baseline run.
@@ -34,26 +34,33 @@ type BaselineRunRow struct {
 
 // ExerciseResultRow is a single persisted exercise prompt result.
 type ExerciseResultRow struct {
-	ID               string                  `json:"id"`
-	RunID            string                  `json:"run_id"`
-	TurnID           string                  `json:"turn_id,omitempty"`
-	Model            string                  `json:"model"`
-	IntentClass      string                  `json:"intent_class"`
-	Complexity       string                  `json:"complexity"`
-	Prompt           string                  `json:"prompt"`
-	Content          string                  `json:"content,omitempty"`
-	Quality          float64                 `json:"quality"`
-	LatencyMs        int64                   `json:"latency_ms"`
-	PhaseTimings     string                  `json:"phase_timings_json,omitempty"`
-	ArtifactEvidence string                  `json:"artifact_evidence_json,omitempty"`
-	Passed           bool                    `json:"passed"`
-	ResultClass      string                  `json:"result_class,omitempty"`
-	ErrorMsg         string                  `json:"error_msg,omitempty"`
-	CreatedAt        string                  `json:"created_at"`
-	ResourceStart    *hostresources.Snapshot `json:"resource_start,omitempty"`
-	ResourceEnd      *hostresources.Snapshot `json:"resource_end,omitempty"`
-	ModelStateStart  *modelstate.Snapshot    `json:"model_state_start,omitempty"`
-	ModelStateEnd    *modelstate.Snapshot    `json:"model_state_end,omitempty"`
+	ID               string  `json:"id"`
+	RunID            string  `json:"run_id"`
+	TurnID           string  `json:"turn_id,omitempty"`
+	Model            string  `json:"model"`
+	IntentClass      string  `json:"intent_class"`
+	Complexity       string  `json:"complexity"`
+	Prompt           string  `json:"prompt"`
+	Content          string  `json:"content,omitempty"`
+	Quality          float64 `json:"quality"`
+	LatencyMs        int64   `json:"latency_ms"`
+	PhaseTimings     string  `json:"phase_timings_json,omitempty"`
+	ArtifactEvidence string  `json:"artifact_evidence_json,omitempty"`
+	// GradingReasons is the rubric's own account of the score, persisted so a stored row can be
+	// argued with later. Without it a recorded 0.49 says nothing about whether the model or the
+	// benchmark was at fault.
+	GradingReasons []string `json:"grading_reasons,omitempty"`
+	// LedgerFault marks a row whose tool evidence could not be READ. Not a deduction: it says the
+	// grade rests on signals that were missing rather than absent, which no other column can say.
+	LedgerFault     string                  `json:"ledger_fault,omitempty"`
+	Passed          bool                    `json:"passed"`
+	ResultClass     string                  `json:"result_class,omitempty"`
+	ErrorMsg        string                  `json:"error_msg,omitempty"`
+	CreatedAt       string                  `json:"created_at"`
+	ResourceStart   *hostresources.Snapshot `json:"resource_start,omitempty"`
+	ResourceEnd     *hostresources.Snapshot `json:"resource_end,omitempty"`
+	ModelStateStart *modelstate.Snapshot    `json:"model_state_start,omitempty"`
+	ModelStateEnd   *modelstate.Snapshot    `json:"model_state_end,omitempty"`
 }
 
 // InsertBaselineRun persists or updates the metadata record for a baseline run.
@@ -163,25 +170,6 @@ func ListBaselineRuns(ctx context.Context, store *Store, limit int) []BaselineRu
 	return out
 }
 
-// ModelsWithExerciseResults returns model names that have at least one exercise result.
-func ModelsWithExerciseResults(ctx context.Context, store *Store) []string {
-	rows, err := store.QueryContext(ctx,
-		`SELECT DISTINCT model FROM exercise_results ORDER BY model`)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var models []string
-	for rows.Next() {
-		var m string
-		if err := rows.Scan(&m); err == nil {
-			models = append(models, m)
-		}
-	}
-	return models
-}
-
 // ExerciseResultCountByModel returns a map of model → number of exercise results.
 func ExerciseResultCountByModel(ctx context.Context, store *Store) map[string]int {
 	rows, err := store.QueryContext(ctx,
@@ -253,46 +241,6 @@ func ExerciseAttemptedPromptRows(ctx context.Context, store *Store) []ExerciseAt
 	return out
 }
 
-// LatestExerciseResults returns the most recent exercise results for a model.
-func LatestExerciseResults(ctx context.Context, store *Store, model string) []ExerciseResultRow {
-	// Find the latest run_id for this model.
-	var runID string
-	row := store.QueryRowContext(ctx,
-		`SELECT run_id FROM exercise_results WHERE model = ? ORDER BY created_at DESC LIMIT 1`, model)
-	if err := row.Scan(&runID); err != nil {
-		return nil
-	}
-
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, run_id, COALESCE(turn_id, ''), model, intent_class, complexity, prompt, content, quality, latency_ms, passed, COALESCE(error_msg, ''), created_at,
-		        COALESCE(resource_start_json, ''), COALESCE(resource_end_json, ''),
-		        COALESCE(model_state_start_json, ''), COALESCE(model_state_end_json, '')
-		 FROM exercise_results WHERE run_id = ? ORDER BY rowid`, runID)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var results []ExerciseResultRow
-	for rows.Next() {
-		var r ExerciseResultRow
-		var passed int
-		var resourceStartRaw, resourceEndRaw string
-		var modelStateStartRaw, modelStateEndRaw string
-		if err := rows.Scan(&r.ID, &r.RunID, &r.TurnID, &r.Model, &r.IntentClass, &r.Complexity,
-			&r.Prompt, &r.Content, &r.Quality, &r.LatencyMs, &passed, &r.ErrorMsg, &r.CreatedAt,
-			&resourceStartRaw, &resourceEndRaw, &modelStateStartRaw, &modelStateEndRaw); err == nil {
-			r.Passed = passed == 1
-			r.ResourceStart = hostresources.FromJSON(resourceStartRaw)
-			r.ResourceEnd = hostresources.FromJSON(resourceEndRaw)
-			r.ModelStateStart = modelstate.FromJSON(modelStateStartRaw)
-			r.ModelStateEnd = modelstate.FromJSON(modelStateEndRaw)
-			results = append(results, r)
-		}
-	}
-	return results
-}
-
 // ListExerciseResultsForRescore returns persisted exercise rows eligible for
 // rescoring. When models is empty, all models are included. When runID is
 // non-empty, results are limited to that run.
@@ -351,16 +299,21 @@ func ListExerciseResultsForRescore(ctx context.Context, store *Store, models []s
 
 // UpdateExerciseResultScore updates the persisted quality/pass classification
 // for a single exercise row after rescoring.
-func UpdateExerciseResultScore(ctx context.Context, store *Store, id string, quality float64, passed bool, resultClass string) error {
+// UpdateExerciseResultScore writes back a rescored row, INCLUDING the rationale that produced the
+// new score. A rescore that updated the number and left the old reasons in place would leave the
+// store describing a grade it no longer holds, which is the same silence the rationale columns were
+// added to end, reintroduced through the back door.
+func UpdateExerciseResultScore(ctx context.Context, store *Store, id string, quality float64, passed bool, resultClass string, reasons []string, ledgerFault string) error {
 	passedInt := 0
 	if passed {
 		passedInt = 1
 	}
 	_, err := store.ExecContext(ctx,
 		`UPDATE exercise_results
-		    SET quality = ?, passed = ?, result_class = NULLIF(?, '')
+		    SET quality = ?, passed = ?, result_class = NULLIF(?, ''),
+		        grading_reasons_json = NULLIF(?, ''), ledger_fault = NULLIF(?, '')
 		  WHERE id = ?`,
-		quality, passedInt, resultClass, id,
+		quality, passedInt, resultClass, marshalGradingReasons(reasons), ledgerFault, id,
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("id", id).Msg("exercise: failed to update rescored result")

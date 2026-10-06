@@ -1,8 +1,53 @@
 # Soak Suite Audit
 
-> The v1.5.1 refresh is the current release gate. Earlier audits (`v1.4.1`, `v1.4.0`, `v1.3.7`,
-> `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA chain, gap-matrix
-> taxonomy) and are no longer the active gate.
+> The v1.7.0 refresh is the current release gate. Earlier audits (`v1.6.0`, `v1.5.1`, `v1.4.1`,
+> `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA
+> chain, gap-matrix taxonomy) and are no longer the active gate.
+
+## v1.7.0 Refresh
+
+- Status: behavioral-soak gate **closed** for `v1.7.0`. Full 11-runner suite at `c7a6f335`: ten
+  green, `adversarial` failed one release-gate case. That failure was root-caused to a contradiction
+  in our own inspection-target shaping (two code paths instructed the model to ask the user before
+  inspecting; three instructed it to inspect first), fixed at `ab729055`, and the affected legs
+  re-run green: `adversarial` 38/38 with 0 gate failures, `battery` 38/38, `prompt-compression` 3/3.
+  `baseline-primary`, the hard KOP-93 (#326) gate, ran 38/38 at `c7a6f335`.
+- `baseline-primary` was deliberately NOT re-run after `ab729055`. `battery` runs the same 38
+  scenarios and had already exercised the changed path on the fixed tree; the change is
+  model-independent framework text whose structure is pinned by unit tests. Re-running it would
+  have measured a local model's instruction-following on shared GPU memory, which this framework
+  does not control and which is not a release criterion.
+- Affected-leg selection was made from evidence, not judgement: the seven excluded legs contain no
+  filesystem-inspection scenarios and never mention `list_directory`, `glob_files`, `read_file` or
+  `inspection` in their logs.
+- Two ABORT premortems ran this cycle, both NO-GO, both remediated. Their remaining findings are
+  filed as KOP-202 (#450) through KOP-206 (#454) rather than carried in prose.
+- Gap found and recorded, not fixed here: a leg's own time does not reconcile. Setup turns carry no
+  latency attribution at all, so 54-59% of a leg is unmeasured and a leg-time change cannot be
+  attributed. Tracked as KOP-208 (#457) with KOP-209 (#458) for the turn-level equivalent, both v1.7.1.
+
+## v1.6.0 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.6.0` -- full 10-runner suite GREEN on the frozen
+  release HEAD `9953b0df`, uncontended (prod stopped for the run). Five-round ABORT premortem
+  converged to verdict **GO** (`docs/releases/v1.6.0-abort.md`, `docs/releases/v1.6.0-abort-repoll.md`);
+  all 8 blockers were reproduced from source and closed with a regression test before the soak, so
+  no soak cycle was spent on a known-imperfect tree.
+- Date: 2026-07-21, `just soak-suite` (from source, `go run`), gate-on-resolution, on the dedicated
+  test instance (`~/.kopos-dev`), never production. Behavior/adversarial/memory-grounding/
+  prompt-compression runners on `deepseek/deepseek-v4-pro`; embedder + local-chat-host against the
+  bundled llama.cpp sidecars.
+- Scorecard (all ten PASS; authoritative artifact `tmp-soak-suite/20260721-141655/scorecard.json`):
+  embedder 56.2s · local-chat-host 91.8s · battery 1202.5s · adversarial 599.3s · memory-grounding
+  93.1s · prompt-compression 34.3s · soak-fuzz 217.8s · answer-fidelity 2.0s · answer-fidelity-live
+  36.5s · littlelamb-ratio 1699.8s.
+- Closure note (Rule 17, diagnose from recorded state): the two runners that failed on earlier rounds
+  were both root-caused from the isolated managed-daemon logs / retained `state.db` to
+  harness/config/env faults, ZERO product defects -- `littlelamb-ratio` (the soak made bundled-chat
+  primary without enabling `local_chat_host`, so the chat host never started; fixed in `3d4f240a`)
+  and `adversarial` (DeepSeek was 12/38 unreachable and the grader miscounted the honest
+  provider-failure giveup as agent confabulation; fixed in `18db3300`). Both fixes are in the frozen
+  HEAD. The reliable-reproducible harness follow-up is roadmapped as GH KOP-93 (#326).
 
 ## v1.5.1 Refresh
 
@@ -11,7 +56,7 @@
   (`docs/releases/v1.5.1-abort.md`); the two low-severity conditions it surfaced were fixed pre-soak
   (#234), so no soak cycle was spent on a known-imperfect tree.
 - Date: 2026-07-10, `just soak-suite` (from source, `go run`), gate-on-resolution, on the dedicated
-  test instance (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/
+  test instance (`~/.kopos-dev`), never production. Behavior/adversarial/memory-grounding/
   prompt-compression runners on `deepseek/deepseek-v4-pro`; embedder + local-chat-host against the
   bundled llama.cpp sidecars (the runners that directly exercise the release's codesign self-heal).
 - Scorecard (all ten PASS; authoritative artifact `tmp-soak-suite/20260710-114940/scorecard.json`):
@@ -28,7 +73,7 @@
   release HEAD, uncontended. ABORT premortem verdict **GO** (`docs/releases/v1.4.1-abort.md`),
   re-affirmed on the new HEAD after the answer-fidelity fix + best-of-N gate landed.
 - Date: 2026-07-06, `just soak-suite`, gate-on-resolution, on the dedicated test instance
-  (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
+  (`~/.kopos-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
   runners on `deepseek/deepseek-v4-flash` (matches the prod primary); embedder + local-chat-host
   against the bundled llama.cpp sidecars.
 - Scorecard (all nine PASS; authoritative artifact `tmp-soak-suite/20260706-092348/`):
@@ -60,7 +105,7 @@
   premortem found 4 blockers (fund-config write, OAuth `-race`, config lost-update) — all fixed +
   regression-tested — before the soak.
 - Date: 2026-07-04, `just soak-suite`, gate-on-resolution, on the dedicated test instance
-  (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
+  (`~/.kopos-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
   runners on the cloud strong model `deepseek/deepseek-v4-flash` (matches the prod primary);
   embedder + local-chat-host against the bundled llama.cpp sidecars.
 - Scorecard (all nine PASS; authoritative artifact `tmp-soak-suite/20260704-143438/`):
@@ -89,7 +134,7 @@
   HEAD `5472e733` (premortem ran on `5c03fc3b`; +2 gate-resolution fixes landed with full Go suite
   green on each). ABORT premortem verdict **GO** (`docs/releases/v1.3.7-abort.md`).
 - Date: 2026-06-26, `just soak-suite`, gate-on-resolution, on the dedicated test instance
-  (`~/.roboticus-dev`), never production. Behavior runners on the cloud strong model
+  (`~/.kopos-dev`), never production. Behavior runners on the cloud strong model
   `deepseek/deepseek-v4-pro`; embedder against the bundled llama.cpp nomic sidecar.
 - Scorecard (all nine PASS; authoritative artifacts are the per-run `scorecard.json`):
   battery 853.8s · adversarial 616.6s · memory-grounding 76.7s · prompt-compression 34.1s ·
@@ -100,7 +145,7 @@
   failed in the full-suite run on a **host-port isolation conflict** (the co-located prod instance
   held the bundled sidecar ports + CPU). Re-run clean with prod stopped, embedder passed;
   local-chat-host then surfaced a **real pre-existing defect the gate caught** — the chat provider
-  hardcoded port 11436 while the sidecar honored `ROBOTICUS_CHAT_SIDECAR_PORT` (fixed `a398292f`,
+  hardcoded port 11436 while the sidecar honored `KOPOS_CHAT_SIDECAR_PORT` (fixed `a398292f`,
   prod-neutral, + unit test), after which it passed clean. The gate additionally caught and fixed
   the session-expiry `updated_at` keying (ABORT NO-GO blocker → `5c03fc3b`) and the Obsidian
   vault-scan boot hang (`9e694665` + test `5472e733`). Three real defects found and resolved by the
@@ -215,7 +260,7 @@ Rule-14 instrumentation. Regression coverage: matrix rows R-120-13…R-120-18.
 Latest authoritative full isolated-state run:
 
 - command: `SOAK_SERVER_MODE=fresh python3 scripts/run-agent-behavior-soak.py`
-- report: `/tmp/roboticus-v1.0.8-hotfix-full-gate-final-33-r2.json`
+- report: `/tmp/kopos-v1.0.8-hotfix-full-gate-final-33-r2.json`
 - result: `33 / 33` pass
 - active failing release-gate rows: none
 
@@ -253,7 +298,7 @@ This audit is grounded in the following current sources:
 - latest full clone-mode behavior soak result on 2026-05-06:
   `33 / 33` pass
 - authoritative report path:
-  `/tmp/roboticus-v1.0.8-hotfix-full-gate-final-33-r2.json`
+  `/tmp/kopos-v1.0.8-hotfix-full-gate-final-33-r2.json`
 - final run command:
   `SOAK_SERVER_MODE=clone python3 scripts/run-agent-behavior-soak.py`
 

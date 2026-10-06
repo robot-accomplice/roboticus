@@ -3,7 +3,7 @@ package llm
 import (
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // providerHasResolvableKey reports whether a provider can authenticate: local and
@@ -18,11 +18,12 @@ func providerHasResolvableKey(p *Provider) bool {
 	if p.IsLocal || p.X402Enabled {
 		return true
 	}
-	if KeyResolver == nil {
+	if p.resolveKey == nil && !HasKeyResolver() {
 		return false
 	}
+	resolve := keyResolverFor(p)
 	for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-		if KeyResolver(ref) != "" {
+		if resolve(ref) != "" {
 			return true
 		}
 	}

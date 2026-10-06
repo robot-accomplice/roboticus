@@ -10,24 +10,24 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/daemon"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/video"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/daemon"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/video"
 )
 
 const (
 	defaultVideoProofTimeout = 5 * time.Minute
-	defaultVideoOutputDir    = "roboticus-video-frames"
+	defaultVideoOutputDir    = "kopos-video-frames"
 	defaultVideoPrompt       = "Describe what is visible in this video. Base the answer only on the extracted frames."
 )
 
 var videoCmd = &cobra.Command{
 	Use:   "video",
 	Short: "Exercise runtime-owned video understanding services",
-	Long:  "Exercise Roboticus video understanding through runtime-owned frame extraction and the central multimodal pipeline. These commands do not call the HTTP API or channel connectors.",
+	Long:  "Exercise Kopos video understanding through runtime-owned frame extraction and the central multimodal pipeline. These commands do not call the HTTP API or channel connectors.",
 }
 
 var videoDescribeCmd = &cobra.Command{
@@ -92,7 +92,7 @@ var videoDescribeCmd = &cobra.Command{
 		parts = append(parts, result.Parts...)
 		agentName := cfg.Agent.Name
 		if strings.TrimSpace(agentName) == "" {
-			agentName = "Roboticus"
+			agentName = "Kopos"
 		}
 		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
 			Content:       prompt,

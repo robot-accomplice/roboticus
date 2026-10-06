@@ -1,4 +1,4 @@
-// Package proc is the single seam for roboticus-supervised child processes.
+// Package proc is the single seam for kopos-supervised child processes.
 //
 // MCP stdio servers, the Carbonyl browser, and the embedder sidecar all need
 // the same lifecycle: spawn with a merged env, optionally pipe stdin/stdout,

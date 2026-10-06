@@ -5,7 +5,6 @@
 // in confidence order and respects correction_turn / delegation_provenance
 // flags to prevent misfires.
 //
-// Ported from Rust: crates/roboticus-pipeline/src/shortcuts/conversational.rs
 
 package pipeline
 
@@ -58,21 +57,11 @@ type ShortcutHandler interface {
 // minimal response. Skipped on correction turns to avoid mishandling sarcasm.
 // Ported from Rust: AcknowledgementShortcut.
 
-type AcknowledgementShortcut struct{}
-
 type DirectedAcknowledgementShortcut struct{}
 
 var acknowledgements = []string{
 	"ok", "okay", "thanks", "thank you", "got it", "understood", "k", "ty",
 	"cool", "alright", "sure", "yep", "yes", "no problem", "np",
-}
-
-func (a *AcknowledgementShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	return nil
-}
-
-func (a *AcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) string {
-	return ""
 }
 
 func (a *DirectedAcknowledgementShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
@@ -96,28 +85,8 @@ func (a *DirectedAcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) 
 // ── IdentityShortcut ──────────────────────────────────────────────────────
 // Matches identity queries ("who are you", "what are you").
 
-type IdentityShortcut struct{}
-
-func (i *IdentityShortcut) TryMatch(content string, _ *ShortcutContext) *ShortcutMatch {
-	return nil
-}
-
-func (i *IdentityShortcut) Respond(_ string, ctx *ShortcutContext) string {
-	return ""
-}
-
 // ── HelpShortcut ──────────────────────────────────────────────────────────
 // Matches "help" or "/help" and returns capability summary.
-
-type HelpShortcut struct{}
-
-func (h *HelpShortcut) TryMatch(content string, _ *ShortcutContext) *ShortcutMatch {
-	return nil
-}
-
-func (h *HelpShortcut) Respond(_ string, ctx *ShortcutContext) string {
-	return ""
-}
 
 // Runtime-state introspection/configured-access questions are intentionally NOT
 // answered by a shortcut. Their runtime-owned snapshots are model-facing grounding

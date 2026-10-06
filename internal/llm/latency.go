@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // LatencyTracker maintains per-model latency observations for the Speed

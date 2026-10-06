@@ -10,8 +10,8 @@ or keep the model's direct answer. The v1.3.9 hallucination was this path
 OVER-FIRING on a turn the model had already answered from context — forcing a tool
 and (pre-fix) discarding the correct draft.
 
-This runner proves, on a SINGLE-SLOT LOCAL-PRIMARY host (the bundled chat host, the
-config ~/.roboticus-dev already pins as primary = 'bundled-chat/bundled-local', so
+This runner proves, on a SINGLE-SLOT LOCAL-PRIMARY host (the bundled chat host, which
+this runner forces as primary = 'bundled-llama.cpp/<pinned gguf>' via SOAK_LOCAL_MODEL, so
 LittleLamb is genuinely the tool-decision path), that:
 
   1. CORRECT-ANSWER SURVIVAL (the north-star, HARD gate): on the v1.3.9 repeat-back
@@ -38,19 +38,34 @@ import os, sys, json, pathlib, urllib.request, urllib.parse
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 
-# Safe rails set BEFORE importing bsoak. Clone ~/.roboticus-dev, whose primary is the
+# Safe rails set BEFORE importing bsoak. Clone ~/.kopos-dev, whose primary is the
 # bundled chat host, so the cloned instance is LOCAL-PRIMARY and LittleLamb is the real
 # tool-decision path (default-on when the chat host is enabled). Distinct port from prod
 # (:18789) and the other live runners (:18791 fidelity-live).
 os.environ.setdefault("BASE_URL", "http://localhost:18792")
 os.environ.setdefault("SOAK_SERVER_MODE", "clone")
-os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
+os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".kopos-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # FORCE the LOCAL primary the source config pins (not setdefault): the whole point is
 # to exercise LittleLamb on a single-slot local-primary host, so an inherited DeepSeek
 # route from a prior export (the suite layers DEEPSEEK_ENV per-runner) must not silently
 # flip this runner off-local and make it vacuous.
-os.environ["SOAK_LOCAL_MODEL"] = "bundled-chat/bundled-local"
+# The GGUF this runner pins into the clone. The primary route is DERIVED from it
+# rather than written out again, so the route and the weights can never disagree.
+_CHAT_3B = {
+    "repo": "bartowski/Qwen2.5-3B-Instruct-GGUF",
+    "revision": "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
+    "file": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+    "sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+    "size": 1929903264,
+}
+# Name the MODEL, not a placeholder. This used to read
+# "bundled-llama.cpp/<retired opaque suffix>", which is what the runner then logged as
+# local_model=..., so every littlelamb soak result was labelled with a token that
+# identifies no weights at all. The run is only comparable to the next one if the
+# record says which model produced it, and the answer was sitting in _CHAT_3B the
+# whole time.
+os.environ["SOAK_LOCAL_MODEL"] = "bundled-llama.cpp/" + _CHAT_3B["file"]
 os.environ.pop("SOAK_ALLOW_NONLOCAL_MODEL", None)
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
 assert os.environ["SOAK_SERVER_MODE"] == "clone", \
@@ -69,19 +84,20 @@ _spec.loader.exec_module(bsoak)
 # the clone by copy_embedder_sidecar) with Metal offload, so LittleLamb runs on a fast,
 # representative local primary. This monkeypatches bsoak's config builder (there is no
 # seam between provision and boot in prepare_managed_server to inject it otherwise).
-_CHAT_3B = {
-    "repo": "bartowski/Qwen2.5-3B-Instruct-GGUF",
-    "revision": "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
-    "file": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
-    "sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
-    "size": 1929903264,
-}
 _orig_build_isolated_config = bsoak.build_isolated_config
 
 
 def _build_isolated_config_fast_local(mode, source_root, isolated_root, host, port):
     cfg = _orig_build_isolated_config(mode, source_root, isolated_root, host, port)
     text = cfg.read_text("utf-8")
+    # This soak makes bundled-llama.cpp the PRIMARY (SOAK_LOCAL_MODEL names the pinned GGUF),
+    # which requires the bundled chat host to actually be running -- the synthetic bundled-llama.cpp
+    # provider is only registered when local_chat_host is enabled. The dev config that seeds the clone
+    # pins a DeepSeek primary with local_chat_host.enable=false, so patching only the GGUF + gpu_layers
+    # (as this used to) left the host DISABLED: primary=bundled-llama.cpp with no chat host -> the "chat host
+    # validated" line never logs -> wait_for_chat_host hard-times-out at 600s. Enable the host we are
+    # about to depend on; the primary-provider preflight otherwise correctly flags the incoherence.
+    text = bsoak.upsert_toml_setting(text, "models.local_chat_host", "enable", True)
     for k, v in _CHAT_3B.items():
         text = bsoak.upsert_toml_setting(text, "models.local_chat_host.gguf", k, v)
     text = bsoak.upsert_toml_setting(text, "models.local_chat_host", "gpu_layers", 999)
@@ -158,7 +174,7 @@ import time
 # The daemon logs this once the bundled chat host has finished loading its GGUF and the
 # local chat route is live (internal/daemon/chat_sidecar.go). bsoak returns after HTTP
 # health, which precedes the async chat-host load — so a turn sent too early gets a canned
-# "providers unreachable" (primary=bundled-chat, no fallbacks) and LittleLamb never fires.
+# "providers unreachable" (primary=bundled-llama.cpp, no fallbacks) and LittleLamb never fires.
 CHAT_READY_LINE = "bundled chat host validated; local chat route live"
 CHAT_READY_TIMEOUT_S = int(os.environ.get("SOAK_LL_CHAT_READY_TIMEOUT", "600"))
 
@@ -267,8 +283,14 @@ def run():
                 "littlelamb_detail": ll_detail,
             })
     finally:
+        # Retain the failing clone db before teardown so a failure is RCA-able from the
+        # original recorded state, not a drifting reproduction (Rule 14). The gate signal
+        # (overfire / rate) is computed further below, so retain on ANY survival miss here --
+        # a superset that keeps state whenever a turn failed.
         if managed is not None:
-            bsoak.cleanup_managed_server(managed)
+            _failed = [x for x in results if not x["passed"]]
+            retain_reason = f"{len(_failed)} survival failure(s)" if _failed else None
+            bsoak.cleanup_managed_server(managed, retain_reason=retain_reason)
 
     # After condition-6: a context-answerable turn is handled adequately by a SKIP (the
     # narrowed trigger keeps the substantive answer) or a DIRECT_ANSWER; a FORCED tool on such

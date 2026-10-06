@@ -68,7 +68,7 @@ func (ks *Keystore) RefreshIfChanged() bool {
 // keystore to the current machine passphrase.
 //
 // Legacy formats tried:
-//  1. "roboticus-machine-key:{hostname}"
+//  1. "kopos-machine-key:{hostname}"
 //  2. "dawn-machine-key:{hostname}" (pre-rebrand)
 //
 // Returns true if a legacy passphrase worked and re-keying succeeded.
@@ -87,7 +87,7 @@ func (ks *Keystore) TryLegacyPassphrases() bool {
 	}
 
 	legacyPhrases := []string{
-		"roboticus-machine-key:" + hostname,
+		"kopos-machine-key:" + hostname,
 		"dawn-machine-key:" + hostname,
 	}
 

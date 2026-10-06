@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars turns. Calibrates the REQUIRES_TOOL
@@ -77,17 +77,7 @@ func TestTurnTopicShiftCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
-	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
-	}
+	ec := sidecarEmbeddingClient(t, ctx)
 	tc := NewTurnClassifier(ec)
 
 	margin := func(turns []string) []float64 {
@@ -194,17 +184,7 @@ func TestTurnIntentCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
-	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
-	}
+	ec := sidecarEmbeddingClient(t, ctx)
 	tc := NewTurnClassifier(ec)
 
 	type margins struct{ action, question []float64 }
@@ -280,52 +260,84 @@ var turnLiveWebHeldOut = []string{
 	"how hot is it in Lugano right now?",
 	"what's trending in the AI news cycle?",
 	"grab the latest release notes from the vendor site",
-	"are the trains out of Zurich running on time?",
+	"are the trains out of Springfield running on time?",
 	"what did the central bank announce this morning?",
 	"look for reviews of that new laptop",
 }
 
+// turnDiscussionHeldOut: turns that DISCUSS agent behaviour, tools, interruptions or continuity, and
+// ask for no operation on the agent's scheduler. Taken from the release soak's continuity scenarios.
+// "Narrow it again to what happens after a user interrupts a topic with a tool request." leaned
+// scheduling over live-web, got the 4-tool scheduling envelope and a scheduling-proof obligation no
+// answer could discharge, and looped (suite at 13f4f191, 2026-10-02, and the same obligation at
+// cdc90ebe). A two-way scheduling-vs-web margin has no "neither" answer; these turns are the neither.
+var turnDiscussionHeldOut = []string{
+	"Narrow it again to what happens after a user interrupts a topic with a tool request.",
+	"Narrow that to agent behavior and continuity. What is the most important risk?",
+	"What should the agent preserve from the original topic while answering an unrelated tool request?",
+	"What should the agent preserve from the tool request when returning to the original topic?",
+	"What would a regression look like?",
+	"What evidence would make the regression undeniable?",
+	"What kind of prompt would stress that hypothesis without relying on magic phrases?",
+	"Give one release-gate metric for this behavior.",
+	"Name one way a compact capability hint could help without force-feeding tool details.",
+	"Name one way a too-large reflection block could make this problem worse.",
+	"What would a good outcome look like for continuity-under-interruption?",
+	"Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
+	"I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.",
+	"For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
+}
+
+// sidecarEmbeddingClient is the bundled embedder the product ships, on KOPOS_EMBEDDER_PORT (as
+// `kopos models embedder-check --hold` provides it), not an Ollama the product does not depend on.
+func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingClient {
+	t.Helper()
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)))
+	if err := llm.ValidateSidecarEmbeddings(ctx, ec); err != nil {
+		t.Skipf("bundled embedder unreachable (%v); run under `kopos models embedder-check --hold --`", err)
+	}
+	return ec
+}
+
+// The scheduling lean, measured on the embedder the product ships (the bundled nomic sidecar), not on
+// an Ollama the product does not depend on: this soak used to probe Ollama, so it skipped on every
+// run and its threshold was never re-measured. On the bundled embedder the old two-way margin
+// (scheduling minus live web, cut 0.02) let two discussion turns and one live-web turn through.
+// SchedulingMargin is scheduling minus the better of live web and self-contained; 2026-10-02
+// measurement: scheduler held-out min +0.029, live-web held-out max +0.021, discussion max +0.005.
 func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-
-	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
-	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
-	}
-	tc := NewTurnClassifier(ec)
+	tc := NewTurnClassifier(sidecarEmbeddingClient(t, ctx))
 
 	margin := func(turns []string) []float64 {
 		out := make([]float64, 0, len(turns))
 		for _, s := range turns {
-			out = append(out, tc.Classify(ctx, s).SchedulingVsWebMargin)
+			out = append(out, tc.Classify(ctx, s).SchedulingMargin)
 		}
 		sort.Float64s(out)
 		return out
 	}
 	sched := margin(turnSchedulingHeldOut)
 	web := margin(turnLiveWebHeldOut)
+	discuss := margin(turnDiscussionHeldOut)
+	t.Logf("SCHEDULING n=%d min=%+.4f max=%+.4f", len(sched), sched[0], sched[len(sched)-1])
+	t.Logf("LIVE_WEB   n=%d min=%+.4f max=%+.4f", len(web), web[0], web[len(web)-1])
+	t.Logf("DISCUSSION n=%d min=%+.4f max=%+.4f", len(discuss), discuss[0], discuss[len(discuss)-1])
 
-	t.Logf("SCHEDULING n=%d  min=%+.4f max=%+.4f", len(sched), sched[0], sched[len(sched)-1])
-	t.Logf("LIVE_WEB   n=%d  min=%+.4f max=%+.4f", len(web), web[0], web[len(web)-1])
-	t.Logf("SEPARATION: sched.min=%+.4f web.max=%+.4f gap=%+.4f", sched[0], web[len(web)-1], sched[0]-web[len(web)-1])
-
-	// Regression guards at the shipped threshold.
 	for i, m := range sched {
 		if m < TurnSchedulingThreshold {
-			t.Errorf("held-out marker-less scheduler turn %d below TurnSchedulingThreshold (%.4f < %.4f) — would lose the scheduling profile/tie-break", i, m, TurnSchedulingThreshold)
+			t.Errorf("held-out scheduler turn %d below TurnSchedulingThreshold (%.4f < %.4f): it would lose the scheduling profile", i, m, TurnSchedulingThreshold)
 		}
 	}
 	for i, m := range web {
 		if m >= TurnSchedulingThreshold {
-			t.Errorf("held-out live-web turn %d crossed TurnSchedulingThreshold (%.4f >= %.4f) — web request would be hijacked to the scheduling profile", i, m, TurnSchedulingThreshold)
+			t.Errorf("held-out live-web turn %d crossed TurnSchedulingThreshold (%.4f >= %.4f): a web request would get the scheduling profile", i, m, TurnSchedulingThreshold)
+		}
+	}
+	for i, m := range discuss {
+		if m >= TurnSchedulingThreshold {
+			t.Errorf("held-out discussion turn %d crossed TurnSchedulingThreshold (%.4f >= %.4f): it would get a scheduling-proof obligation no answer can discharge", i, m, TurnSchedulingThreshold)
 		}
 	}
 }
@@ -341,17 +353,7 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
-	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
-	}
+	ec := sidecarEmbeddingClient(t, ctx)
 	tc := NewTurnClassifier(ec)
 
 	margin := func(turns []string) []float64 {

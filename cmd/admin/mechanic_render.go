@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/viper"
 
-	"roboticus/internal/core"
-	buildversion "roboticus/internal/version"
+	"kopos/internal/core"
+	buildversion "kopos/internal/version"
 )
 
 func printMechanicBanner(repair bool) {

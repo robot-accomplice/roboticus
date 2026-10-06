@@ -3,7 +3,8 @@
 // workspaceDomain is the TierProposeOnly repair domain that tidies the agent's
 // working directory. It is SAFETY-FIRST and CONSERVATIVE because it MOVES the
 // operator's files: it flags ONLY unambiguous mechanical detritus by SIGNATURE
-// (never by name/age/size alone — the basalt-orchid over-match lesson), it is
+// (never by name/age/size alone — a name-matching cleanup once swept up an operator's own
+// file, so a name is never sufficient evidence), it is
 // propose-only (apply=false proposes and mutates nothing), and apply=true MOVES
 // each flagged file into a workspace quarantine dir (reversible) rather than
 // deleting. A false positive is therefore impossible to auto-destroy.
@@ -15,8 +16,8 @@
 //
 // EXPLICITLY OUT OF SCOPE (deterministic v1): "abandoned test fixtures" and
 // "orphaned vault notes". Both need judgment, not a deterministic signature —
-// fixtures look like real content, and orphaned-vault detection is exactly the
-// basalt-orchid name-match trap. They are the bounded propose-only
+// fixtures look like real content, and orphaned-vault detection is exactly the kind of
+// name-matching that has produced false positives before. They are the bounded propose-only
 // grounding-judge follow-up (see groundingJudgeWorkspaceSeam below); this domain
 // deliberately does not implement them.
 
@@ -29,7 +30,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const (
@@ -38,6 +39,13 @@ const (
 	// (internal/db/hygiene_recovery_artifacts.go) of a "mechanic-quarantine"
 	// sibling so removal is reversible. It is itself skipped by the scan.
 	workspaceQuarantineSubdir = "mechanic-quarantine"
+
+	// workspaceQuarantineKey is the SINGLE Selection key shared by every workspace
+	// proposal (structural detritus and judge-confirmed ambiguous files alike). The
+	// workspace domain accepts or declines its quarantine sweep as a whole through
+	// the per-item confirm surface; every move is reversible (quarantined, never
+	// deleted).
+	workspaceQuarantineKey = "workspace:quarantine"
 )
 
 // detritusExactNames are OS/editor artifacts matched by EXACT base name. These
@@ -167,6 +175,7 @@ func (d workspaceDomain) proposeJudgeActions(cands []ambiguousCandidate) []Actio
 	out := make([]Action, 0, len(cands))
 	for _, c := range cands {
 		out = append(out, Action{
+			Key:      workspaceQuarantineKey,
 			Summary:  fmt.Sprintf("%s: %s %s: %s", c.evidence.RelPath, judgeProposalMarker, "ambiguous file classified as detritus", c.evidence.WhyFlagged),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})
@@ -278,6 +287,7 @@ func (d workspaceDomain) proposeActions(names []string) []Action {
 	out := make([]Action, 0, len(names))
 	for _, name := range names {
 		out = append(out, Action{
+			Key:      workspaceQuarantineKey,
 			Summary:  fmt.Sprintf("%s: unambiguous workspace detritus (%s)", name, detritusReason(name)),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})

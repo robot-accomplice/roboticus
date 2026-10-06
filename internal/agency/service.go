@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // CandidateProvider supplies evidence-backed proactive work candidates from a

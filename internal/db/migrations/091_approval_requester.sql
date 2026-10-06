@@ -1,0 +1,21 @@
+-- Record WHO asked for an approval, not only who approved it.
+--
+-- approval_requests carried decided_by (the approver) and nothing identifying the requester. So the
+-- reconciler, resuming an approved turn, had only session_id and built its pipeline Input with no
+-- Claim -- and ResolveSecurityClaim(AuthorityChannel, nil) resolves to AuthorityExternal/anonymous.
+--
+-- That is NOT an escalation: stageAuthority's only mutation is the threat-caution DOWNGRADE and there
+-- is no elevation path, so External is the floor. It is the inverse defect -- an operator-APPROVED
+-- action resumed with anonymous authority, the tool it was approved for is refused, and under the
+-- at-most-once contract the claim is not released, so the row stays claimed and the turn strands.
+--
+-- The resume continues the ORIGINAL turn, so it must carry the original requester's authority. That
+-- was unreconstructible from stored state: sessions persist no authority or claim, and scope_key is
+-- only platform:chatID -- for a group chat the chat is not the sender. Recording the requester at
+-- creation is the only honest source.
+--
+-- Nullable on purpose: approvals created before this migration are still pending by design (they sit
+-- until decided or timed out), and they must keep reading. An empty requester means UNKNOWN, and the
+-- resume must treat it as unknown rather than build a claim for sender "".
+ALTER TABLE approval_requests ADD COLUMN requester_sender_id TEXT;
+ALTER TABLE approval_requests ADD COLUMN requester_platform TEXT;

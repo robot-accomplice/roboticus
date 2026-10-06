@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 func TestStoreSemanticMemory_BumpsVersionOnValueChange(t *testing.T) {
@@ -15,8 +15,8 @@ func TestStoreSemanticMemory_BumpsVersionOnValueChange(t *testing.T) {
 	mm := NewManager(DefaultConfig(), store)
 	ctx := context.Background()
 
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days")
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "60 days")
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days", ProvenanceAsserted)
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "60 days", ProvenanceAsserted)
 
 	var version int
 	var value string
@@ -39,9 +39,9 @@ func TestStoreSemanticMemory_IdempotentRewriteKeepsVersion(t *testing.T) {
 	mm := NewManager(DefaultConfig(), store)
 	ctx := context.Background()
 
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days")
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days")
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days")
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days", ProvenanceAsserted)
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days", ProvenanceAsserted)
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days", ProvenanceAsserted)
 
 	var version int
 	if err := store.QueryRowContext(ctx,
@@ -133,7 +133,7 @@ func TestMarkSemanticSuperseded_FlipsOriginalAndSetsPointer(t *testing.T) {
 	mm := NewManager(DefaultConfig(), store)
 	ctx := context.Background()
 
-	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days")
+	mm.storeSemanticMemory(ctx, "policy", "refund_window", "30 days", ProvenanceAsserted)
 	var oldID string
 	if err := store.QueryRowContext(ctx,
 		`SELECT id FROM semantic_memory WHERE category = ? AND key = ?`,

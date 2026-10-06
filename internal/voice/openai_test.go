@@ -13,7 +13,7 @@ const (
 	testOpenAIAPIKey     = "voice-test-key"
 	testOpenAITTSModel   = "tts-test-model"
 	testOpenAITTSVoice   = "voice-test"
-	testOpenAITTSText    = "Roboticus voice output"
+	testOpenAITTSText    = "Kopos voice output"
 	testOpenAITTSAudio   = "fake-audio"
 	testOpenAITTSFailure = `{"error":"tts failed"}`
 )

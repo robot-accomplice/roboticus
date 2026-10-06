@@ -1,6 +1,6 @@
 # Operator Identity And Authority
 
-Roboticus treats messages differently depending on who sent them. Authority is a
+Kopos treats messages differently depending on who sent them. Authority is a
 finite trust level resolved for every message, not a vague sense of who is
 trusted. The operator is the owner of the agent: the identity allowed to drive
 operator-level tool use.
@@ -27,18 +27,28 @@ limits, confirmation rules, and audit recording still apply on top of authority.
 
 ## Claiming Your Channel
 
-Roboticus recognizes its operator by configured sender/chat IDs
+Kopos recognizes its operator by configured sender/chat IDs
 (`security.operator_sender_ids`). When a message's sender or chat ID matches,
 the agent grants operator authority to that channel, so your own channel is
 treated as the owner without hand-wiring `trusted_sender_ids`. This is the fix
 that lets a recognized operator channel (for example your Telegram chat, which
 would otherwise resolve to peer) drive operator-level tool use.
 
+**Email is the exception, and it is deliberate.** Inbound email is capped below
+operator authority no matter what `operator_sender_ids` says, because an email's
+`From:` header is unauthenticated text chosen by whoever sent the message and
+nothing in Kopos verifies it: DKIM verification is not implemented. Claiming an
+email address will not give email operator-level tool use, and that is the point:
+otherwise anyone who knows your address could type it into a `From:` header and
+act as you. Use a channel with an authenticated account identity for
+operator-level work, and restrict who may mail the agent at all with
+`channels.email.allowed_senders`.
+
 Claim your channel from the host:
 
 ```bash
-roboticus operator claim          # auto-detect your channel identities
-roboticus operator claim --id <sender-or-chat-id>   # claim a specific id
+kopos operator claim          # auto-detect your channel identities
+kopos operator claim --id <sender-or-chat-id>   # claim a specific id
 ```
 
 `claim` detects your channel identities from session history and records them in
@@ -83,9 +93,9 @@ way.
 
 A preset is a turnkey role: a code-defined authority level plus a starting tool
 policy, so you can confer a ready-made role instead of hand-listing tools.
-`/grant <preset> <target>` (or, from the host, `roboticus user grant-preset
+`/grant <preset> <target>` (or, from the host, `kopos user grant-preset
 <channel> <sender_id> <preset>`) binds the identity, assigns the preset as its
-role, and installs the preset's starting tool policy — without clobbering a
+role, and installs the preset's starting tool policy - without clobbering a
 policy you have already customized.
 
 | Preset | Role | Starting tool policy |
@@ -101,13 +111,13 @@ gates on.
 ### Per-Role Tool Policy
 
 You can restrict which tools the agent may call on behalf of a bound user of a
-given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE — a
+given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE - a
 policy can only forbid tools, never grant one the role's authority would deny.
 
 ```bash
-roboticus user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
-roboticus user role-policy <role> --allow <t1,t2>  # allow ONLY these
-roboticus user role-policy <role> --clear          # authority gating only
+kopos user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
+kopos user role-policy <role> --allow <t1,t2>  # allow ONLY these
+kopos user role-policy <role> --clear          # authority gating only
 ```
 
 `--deny` and `--allow` are mutually exclusive, and an empty allow-list denies
@@ -117,18 +127,18 @@ command prints the current policy. Every change is audited.
 ## Admitting a Group In-Chat
 
 To let the agent operate in a group chat, run `/admit` inside that chat. It takes
-no arguments — it onboards the chat the message was sent in, replacing
+no arguments - it onboards the chat the message was sent in, replacing
 hand-edited `allowed_chat_ids`. Like `/grant` it is operator-initiated: the
 connector only recognizes the verb, and the daemon authority-gates it on operator
 authority (a non-operator's `/admit` is refused and audit-logged, never silently
-dropped). It is idempotent — re-admitting a chat keeps the original admitter — and
+dropped). It is idempotent - re-admitting a chat keeps the original admitter - and
 the admission is audited.
 
 Manage admissions from the host:
 
 ```bash
-roboticus user admitted-chats <channel>            # list admitted chats (admitter + when)
-roboticus user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
+kopos user admitted-chats <channel>            # list admitted chats (admitter + when)
+kopos user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
 ```
 
 ## Operator Was Formerly Creator
@@ -142,7 +152,7 @@ validates, parsing to the same `Operator` level. Prefer `Operator` in new config
 ## Troubleshooting
 
 - If your channel is being treated as a peer and cannot drive operator-level
-  actions, run `roboticus operator claim` on the host so your sender/chat ID is
+  actions, run `kopos operator claim` on the host so your sender/chat ID is
   recorded in `security.operator_sender_ids`.
 - If a message you expected to be trusted was downgraded, check whether a
   caution-level threat scan applied a ceiling; the strictest restriction wins.

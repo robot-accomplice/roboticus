@@ -1,0 +1,15 @@
+# Line endings are part of this repository's test contract, not a local preference.
+#
+# Several gates byte-compare a committed file against freshly generated text, or find a
+# section with a `\n`-anchored regular expression. With no .gitattributes a Windows
+# checkout under core.autocrlf gets CRLF, and those gates then fail on the line endings
+# rather than on the thing they exist to check. The first Windows CI run this branch had
+# reported docs/CONFIG.md as STALE while printing both sides identically, and the
+# release-notes `## Known gaps` regex matched nothing at all and concluded the section had
+# been renamed. Neither finding was true, and neither was about line endings on its face.
+#
+# So the working tree is LF on every platform. text=auto still detects binary content and
+# leaves it alone. PowerShell is deliberately NOT excepted: both Windows PowerShell and
+# PowerShell 7 run LF-terminated scripts, and scripts/*.ps1 are themselves read by contract
+# tests that would hit this same problem if they were the one CRLF island.
+* text=auto eol=lf

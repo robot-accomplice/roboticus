@@ -9,10 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hardware"
-	"roboticus/internal/llm"
-	"roboticus/internal/proc"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/proc"
 )
 
 // chatSidecarValidateTimeout bounds a SINGLE generation validation attempt after
@@ -31,7 +30,7 @@ const chatSidecarStopTimeout = 15 * time.Second
 // provisioning + supervised llama-server run on the daemon runtime context under
 // its WaitGroup so shutdown reaps them.
 //
-// Note on registration: the bundled-chat route is ALWAYS registered as a routing
+// Note on registration: the bundled-llama.cpp route is ALWAYS registered as a routing
 // candidate at buildLLMService time (a last-resort fallback), so this supervisor only
 // OWNS THE PROCESS. While the process is stopped/starting/unhealthy the route's loopback
 // calls fail and the circuit breaker skips it — the router simply has no usable local
@@ -66,6 +65,11 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 // (the new process must not race the loopback port the old one held). The goroutine joins
 // the daemon WaitGroup so shutdown reaps it.
 func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	// wg.Add after Stop() has begun wg.Wait() panics. Stop sets stopping first, so
+	// this load is the same shutdown gate daemon_agency.go and sidecar_quiesce.go use.
+	if d.stopping.Load() {
+		return
+	}
 	sidecarCtx, cancel := context.WithCancel(parentCtx)
 	done := make(chan struct{})
 	d.chatSidecarMu.Lock()
@@ -141,6 +145,21 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // CPU binary) so it goes straight to runChatSidecar. The fallback is INFORMED (logged + surfaced via
 // the chat-sidecar state), never a silent degrade.
 func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	// Provision the pinned GGUF up front on the durable ctx, BEFORE the probe-timed GPU attempt
+	// below. chatGPUProbeWindowFor sizes its window for MODEL LOAD (base 90s + 4s/GB), but the GPU
+	// goroutine runs ProvisionGGUF (the DOWNLOAD) inside that same probe-timed gpuCtx. For a large
+	// model on anything but a fast link the download alone exceeds the load window (a ~8.5GB GGUF at
+	// ~46MB/s is ~185s vs a 122s window), so the probe timer fires mid-download, cancels gpuCtx, and
+	// aborts the in-flight download (context canceled) -- discarding the file so the model can NEVER
+	// provision on the GPU path. Downloading here on ctx (cancelled only by daemon shutdown) means the
+	// probe-timed serve times only the load; the inner ProvisionGGUF calls are then fast idempotent
+	// no-ops (sha256 already matches). The download stays interruptible by shutdown via ctx.
+	if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
+		log.Info().Str("chat_host", "provision").Msg(msg)
+	}, nil); err != nil {
+		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+		return
+	}
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
 		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
 		// backend that failed instead of a hardcoded "Vulkan" (an RCA-blind mislabel on an AMD/
@@ -192,9 +211,7 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			defer probeTimer.Stop()
 			select {
 			case <-served:
-				label := chatGPUBackendLabel(d.cfg)
-				log.Info().Str("backend", label).Msg("bundled chat host serving on the GPU binary")
-				d.publishChatBackend(label)
+				d.publishChatBackend(chatGPUBackendLabel(d.cfg))
 				<-gpuDone   // GPU served; keep it until ctx is cancelled (restart/shutdown)
 				cancelGPU() // releases the context; a no-op here since ctx is already done
 				return
@@ -248,8 +265,20 @@ func chatCPUBackendLabel() string {
 }
 
 // publishChatBackend records the active chat-host offload backend on the LLM service so
-// /status can report which binary actually served (vulkan-gpu / metal / cpu).
+// /status can report which binary actually served (vulkan-gpu / metal / cpu), and LOGS it
+// so the fact survives into recorded state.
+//
+// The log line is not decoration (KOP-190 (#438)). Only the GPU path used to log, while the
+// CPU/Metal path published silently — and macOS takes the CPU/Metal path, where the
+// bundled binary is Metal-accelerated. So on the platform where offload status matters
+// most, no artifact recorded whether offload happened, and a v1.7.0 gate RCA into local
+// latency could not answer it. Publishing and logging in one place keeps every future
+// backend from reintroducing the gap.
 func (d *Daemon) publishChatBackend(backend string) {
+	log.Info().
+		Str("backend", backend).
+		Bool("gpu_accelerated", llm.ChatHostBackendIsGPUAccelerated(backend)).
+		Msg("bundled chat host: active offload backend")
 	if d.llm != nil {
 		d.llm.SetChatHostBackend(backend)
 	}
@@ -300,6 +329,23 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 						onStartErr()
 					}
 					return
+				}
+				// Ask the running template whether it accepts a system message after the user turn.
+				// Only a proven yes turns off system-message consolidation for this sidecar; a no or
+				// an unknown keeps the strict-template-safe shape (see llm.ProbeSidecarAcceptsTrailingSystem).
+				// Probed on every healthy start, so a restart onto another GGUF is re-measured.
+				baseURL := llm.SidecarBaseURL(port)
+				shapeCtx, shapeCancel := context.WithTimeout(ctx, embedderSidecarHealthTimeout)
+				accepts, shapeErr := llm.ProbeSidecarAcceptsTrailingSystem(shapeCtx, port)
+				shapeCancel()
+				if shapeErr != nil {
+					llm.ForgetTrailingSystemSupport(baseURL)
+					log.Warn().Str("model", spec.File).Err(shapeErr).
+						Msg("bundled chat host: could not probe whether the template accepts a trailing system message; keeping system-message consolidation")
+				} else {
+					llm.RecordTrailingSystemSupport(baseURL, accepts)
+					log.Info().Str("model", spec.File).Bool("template_accepts_trailing_system", accepts).Bool("system_consolidation", !accepts).
+						Msg("bundled chat host: probed chat-template message shape")
 				}
 				// A one-shot completion proves it actually GENERATES before we trust the
 				// route. The route is already a routing candidate, so this is a diagnostic
@@ -408,58 +454,6 @@ const (
 // with no multi-slot KV-cache multiplication. threads is the resolved CPU generation
 // thread count (see resolveChatThreads): host-scaled, not a fixed value that
 // throttled a large model on a many-core host.
-// chatSidecarTuning is the resolved, config-overridable llama-server invocation
-// tuning for the chat sidecar. Every value is config-driven (models.local_chat_host.*)
-// with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
-// site. Resolved once per (re)launch by resolveChatTuning.
-type chatSidecarTuning struct {
-	Threads         int
-	CtxSize         int
-	BatchSize       int
-	UbatchSize      int
-	GpuLayers       int
-	FlashAttn       bool
-	ReasoningBudget int
-	RepeatPenalty   float64
-}
-
-// resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
-// llama-server tuning, applying the built-in defaults wherever the operator left a
-// knob unset. The host-ADAPTIVE knobs (RAM-sized --ctx-size, backend-gated
-// --flash-attn) are derived by the mechanic-owned functions in sidecar_tuning.go
-// from a host snapshot (internal/hardware), so the same derivation the daemon launches
-// is the one the mechanic reports.
-func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
-	return resolveChatTuningFor(cfg, hardware.Detect(context.Background(), cfg))
-}
-
-// resolveChatTuningFor is resolveChatTuning with the host snapshot injected, so the
-// host-adaptive derivation is deterministically testable without touching the real
-// machine. resolveChatTuning passes a live hardware.Detect; the mechanic passes the
-// assessment it already computed.
-func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
-	lh := cfg.Models.LocalChatHost
-	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
-	return chatSidecarTuning{
-		Threads:         resolveChatThreads(cfg),
-		CtxSize:         ctxSize,
-		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
-		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:       resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
-		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
-		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
-		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
-	}
-}
-
-// knobOrDefault returns the operator's explicit value when set (>0), else the default.
-func knobOrDefault(knob, def int) int {
-	if knob > 0 {
-		return knob
-	}
-	return def
-}
-
 // probeChatHealth is the supervisor health probe: a bounded GET of llama-server's
 // /health on the chat port. Reuses the embedder's health-timeout and status-error
 // contract.

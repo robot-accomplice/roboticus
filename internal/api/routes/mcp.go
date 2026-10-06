@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/core"
-	"roboticus/internal/mcp"
-	"roboticus/internal/mcpstate"
+	"kopos/internal/core"
+	"kopos/internal/mcp"
+	"kopos/internal/mcpstate"
 )
 
 type MCPToolSurface interface {

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
-	scheduler "roboticus/internal/schedule"
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
+	"kopos/internal/db"
+	scheduler "kopos/internal/schedule"
 )
 
-func CreateJob(ctx context.Context, store *db.Store, name, expr, configuredAgentID string) (map[string]any, error) {
+func CreateJob(ctx context.Context, store *db.Store, name, expr, configuredAgentID string, creatorAuthority core.AuthorityLevel) (map[string]any, error) {
 	if store == nil {
 		return nil, errors.New("cron database unavailable")
 	}
@@ -30,9 +33,10 @@ func CreateJob(ctx context.Context, store *db.Store, name, expr, configuredAgent
 	id := db.NewID()
 	// Empty payload + delivery_mode "none": a bare scheduled job with no task
 	// generates no user-facing output, so the output/delivery guards do not fire.
-	if err := db.NewCronRepository(store).CreateJob(ctx, id, name, "", "cron", expr, nil, agentID, "{}", "none", "", ""); err != nil {
+	if err := db.NewCronRepository(store).CreateJob(ctx, id, name, "", "cron", expr, nil, agentID, "{}", "none", "", "", creatorAuthority); err != nil {
 		return nil, err
 	}
+	logJobCreated(id, name, creatorAuthority)
 	return map[string]any{
 		"id":            id,
 		"name":          name,
@@ -99,10 +103,19 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		input.DeliveryMode,
 		input.DeliveryChannel,
 		input.DeliveryRecipient,
+		input.CreatorAuthority,
 	); err != nil {
 		return "", err
 	}
+	logJobCreated(id, input.Name, input.CreatorAuthority)
 	return id, nil
+}
+
+// logJobCreated records who a job's runs are capped by, at the moment that is decided.
+func logJobCreated(id, name string, creator core.AuthorityLevel) {
+	log.Info().Str("job_id", id).Str("job", name).
+		Str("creator_authority", core.AuthorityName(creator)).
+		Msg("cron job created; runs are capped at the creator's authority")
 }
 
 func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobUpdate) error {
@@ -162,7 +175,23 @@ func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobU
 	if len(setClauses) == 0 {
 		return ErrNoChanges
 	}
-	return db.NewCronRepository(store).UpdateJob(ctx, strings.TrimSpace(id), setClauses, args)
+	// Any change lowers the stored creator authority to the updater's, in the same statement.
+	lowerClause, lowerArgs := db.CronCreatorAuthorityLowerClause(input.UpdaterAuthority)
+	setClauses = append(setClauses, lowerClause)
+	args = append(args, lowerArgs...)
+	id = strings.TrimSpace(id)
+	repo := db.NewCronRepository(store)
+	if err := repo.UpdateJob(ctx, id, setClauses, args); err != nil {
+		return err
+	}
+	event := log.Info().Str("job_id", id).Str("updater_authority", core.AuthorityName(input.UpdaterAuthority))
+	if stored, err := repo.CreatorAuthority(ctx, id); err == nil {
+		event = event.Str("creator_authority", core.AuthorityName(stored))
+	} else {
+		event = event.AnErr("creator_authority_read_error", err)
+	}
+	event.Msg("cron job updated; creator authority lowered to min(stored, updater)")
+	return nil
 }
 
 func DeleteJob(ctx context.Context, store *db.Store, id string) error {

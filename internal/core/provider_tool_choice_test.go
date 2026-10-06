@@ -61,7 +61,7 @@ func TestMergeBundledProviders_BackfillsRejectRequiredOntoEmptyBehavior(t *testi
 // behavior block, silently stripping reject_required_tool_choice from the
 // running daemon and re-introducing the local tool-turn hard-fail.
 func TestLoadEffectiveConfigFromFile_MergesBundledProviderBehavior(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	content := "agent.id = \"test-id\"\nagent.name = \"test-agent\"\n\n" +
 		"[providers.ollama]\nurl = \"http://127.0.0.1:11434\"\nformat = \"openai\"\nis_local = true\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

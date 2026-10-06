@@ -3,7 +3,9 @@ package llm
 import (
 	"strings"
 
-	"roboticus/internal/core"
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/core"
 )
 
 // ProvidersFromConfig maps the configured providers into routing Providers and
@@ -30,6 +32,21 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 	for _, d := range cfg.DisabledBundledProviders {
 		disabled[strings.ToLower(strings.TrimSpace(d))] = true
 	}
+	// Rates come from the pricing catalog and NOWHERE else. Reading them from each provider's
+	// config block is what made the daily spend ceiling inert on every real instance: a
+	// serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which
+	// shadowed the shipped rates, so live installs priced all inference at zero and the ceiling
+	// could never fire. One owner means there is no second place to set it and be silently wrong.
+	//
+	// A malformed instance pricing file leaves the table EMPTY rather than falling back to the
+	// seed: every metered provider then reads as unmeasurable and unattended runs refuse it,
+	// which is loud and safe. Quietly serving stale seed rates under an operator who believes
+	// their edit took effect is neither.
+	pricing, perr := core.LoadPricing(core.ConfigDir())
+	if perr != nil {
+		log.Error().Err(perr).Msg(
+			"provider pricing failed to load; every metered provider is now UNMEASURABLE and unattended runs will refuse it until this is fixed")
+	}
 	for name, pc := range cfg.Providers {
 		if disabled[strings.ToLower(name)] {
 			continue
@@ -40,12 +57,14 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 			Format:           APIFormat(pc.Format),
 			APIKeyRef:        pc.APIKeyRef,
 			ChatPath:         pc.ChatPath,
+			BalancePath:      pc.BalancePath,
 			EmbeddingPath:    pc.EmbeddingPath,
 			EmbeddingModel:   pc.EmbeddingModel,
 			IsLocal:          pc.IsLocal,
 			X402Enabled:      pc.X402Enabled,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
+			CostPerInputTok:  pricedInput(pricing, name),
+			CostPerOutputTok: pricedOutput(pricing, name),
+			UnmeteredReason:  pc.UnmeteredReason,
 			AuthHeader:       pc.AuthHeader,
 			ExtraHeaders:     pc.ExtraHeaders,
 			TPMLimit:         pc.TPMLimit,
@@ -55,6 +74,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
 				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
 				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
+				FixedTemperatureModels:              pc.Behavior.FixedTemperatureModels,
 			},
 		})
 	}
@@ -71,7 +91,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		fallbacks = append(fallbacks, spec)
 	}
 	if _, enabled := EffectiveChatHost(cfg); enabled {
-		// Honor the configurable chat-sidecar port (ROBOTICUS_CHAT_SIDECAR_PORT) so the
+		// Honor the configurable chat-sidecar port (KOPOS_CHAT_SIDECAR_PORT) so the
 		// inference provider points at the SAME port the sidecar is spawned and validated on.
 		// The spawn (chat_sidecar.go) and probe already resolve via the env; this provider had
 		// hardcoded DefaultChatSidecarPort, so a co-located instance with a custom port (a
@@ -79,11 +99,24 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		// refused. Prod (env unset) still resolves to DefaultChatSidecarPort.
 		providers = append(providers, *SidecarChatProvider(SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)))
 		// Add the bundled route with the REAL resolved GGUF filename, never the
-		// "bundled-local" placeholder (#28/#2): IsBundledChatRoute keys on the provider
+		// an opaque placeholder (#28/#2): IsBundledChatRoute keys on the provider
 		// prefix so routing is identical, but the routing chain — and everything that
 		// displays it (models diagnostics/list/policy, /status) — now names the actual
 		// model instead of the placeholder the operator must never see.
 		fallbacks = append(fallbacks, SidecarChatRoutingSpecForSpec(BundledChatFloorSpec(cfg)))
 	}
 	return providers, fallbacks
+}
+
+// pricedInput / pricedOutput read a provider's rate from the catalog. A provider with no entry
+// yields 0, which SpendMeasurable reads as unmeasurable (not free) because the provider is not
+// local and carries no unmetered_reason -- so the zero cannot be mistaken for a real price.
+func pricedInput(p core.Pricing, provider string) float64 {
+	in, _, _ := p.For(provider)
+	return in
+}
+
+func pricedOutput(p core.Pricing, provider string) float64 {
+	_, out, _ := p.For(provider)
+	return out
 }

@@ -41,7 +41,7 @@ func subgoalIsFrameworkScaffold(subgoal string) bool {
 // evidence), so counting them as content coverage is double-jeopardy. Conservative
 // by design — matches only unambiguous directives so genuine content (even with a
 // brevity modifier, e.g. "return briefly to the topic") is never excluded.
-// (soak RCA: subgoal_coverage false-negatives, issue #172.)
+// (soak RCA: subgoal_coverage false-negatives, issue KOP-11 (#172).)
 func subgoalIsNonContentDirective(subgoal string) bool {
 	g := strings.TrimSpace(strings.ToLower(subgoal))
 	if g == "" {
@@ -76,7 +76,7 @@ func subgoalIsNonContentDirective(subgoal string) bool {
 // must carry, excluding non-content directives (see subgoalIsNonContentDirective)
 // that the keyword coverage matcher cannot credit and that dedicated gates already
 // enforce. Used to size the subgoal_coverage denominator so form/method directives
-// never fire a false coverage failure on a complete answer (issue #172).
+// never fire a false coverage failure on a complete answer (issue KOP-11 (#172)).
 func contentCoverageSubgoals(subgoals []string) []string {
 	out := make([]string, 0, len(subgoals))
 	for _, goal := range subgoals {

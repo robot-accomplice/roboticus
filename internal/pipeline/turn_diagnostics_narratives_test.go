@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestStoreTurnDiagnostics_DerivesInterpretiveNarratives(t *testing.T) {

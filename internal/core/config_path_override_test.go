@@ -8,18 +8,18 @@ import (
 	"testing"
 )
 
-// A non-default instance (a dev daemon, --config, ROBOTICUS_CONFIG, or --profile) records
+// A non-default instance (a dev daemon, --config, KOPOS_CONFIG, or --profile) records
 // the config file it loaded via SetConfigFilePathOverride. A config WRITE must then land
-// in THAT file, never the hardcoded ~/.roboticus default — that leak let a dev daemon
-// mutate the production config (it wrote a chat-host pin into ~/.roboticus on 2026-06-22).
+// in THAT file, never the hardcoded ~/.kopos default — that leak let a dev daemon
+// mutate the production config (it wrote a chat-host pin into ~/.kopos on 2026-06-22).
 func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)   // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
-	defaultPath := ConfigFilePath() // no override yet -> <home>/.roboticus/roboticus.toml
+	setHome(t, home)
+	setHome(t, home)                // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
+	defaultPath := ConfigFilePath() // no override yet -> <home>/.kopos/kopos.toml
 
 	instanceDir := t.TempDir()
-	instancePath := filepath.Join(instanceDir, "roboticus.toml")
+	instancePath := filepath.Join(instanceDir, "kopos.toml")
 	if err := os.WriteFile(instancePath, []byte("[wallet]\nchain_id = 8453\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -58,10 +58,10 @@ func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 // case, no override) are completely unaffected.
 func TestConfigFilePath_FallsBackToDefaultWhenNoOverride(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
+	setHome(t, home)
+	setHome(t, home) // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
 	SetConfigFilePathOverride("")
-	want := filepath.Join(home, ".roboticus", "roboticus.toml")
+	want := filepath.Join(home, ".kopos", "kopos.toml")
 	if got := ConfigFilePath(); got != want {
 		t.Fatalf("ConfigFilePath() = %q, want default %q", got, want)
 	}

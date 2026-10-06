@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"kopos/internal/redact"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/workspacestate"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/workspacestate"
 )
 
 // GetWorkspaceState returns live runtime state for the workspace page.
@@ -94,7 +95,7 @@ func unsafeConfigConfirmed(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Roboticus-Confirm-Unsafe")))
+	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Kopos-Confirm-Unsafe")))
 	return v == "true" || v == "1" || v == "yes"
 }
 
@@ -174,6 +175,9 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to persist keystore: "+err.Error())
 			return
 		}
+		// Re-arm redaction immediately: a key written here is resolvable and in use at once, so it
+		// must be scrubbable at once -- not only after the next daemon restart.
+		redact.RefreshFromKeystore(ks, redact.IdentityKeyPrefix, redact.CredentialKeyPrefix)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "key_ref": secretName})
 	}
 }

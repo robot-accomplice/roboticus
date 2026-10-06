@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/update"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/update"
 	"runtime"
 	"strings"
 )
@@ -78,15 +78,86 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	return true, nil
 }
 
+// bundledSidecarRuntime describes one packaged sidecar runtime the upgrade installs
+// under its own subdirectory of ConfigDir. The embedder (llama-server) and whisper
+// (whisper-server) runtimes differ ONLY in these values, so they share one installer:
+// a second copy of the fetch/verify/skip-if-current/extract/sign/record sequence is
+// where the two would drift on the next change to any step in it.
+type bundledSidecarRuntime struct {
+	// label names the runtime in operator output ("Embedder", "Whisper").
+	label string
+	// assetPrefix is the release asset's name up to the version ("kopos-embedder").
+	assetPrefix string
+	// subdir is the install root under ConfigDir; serverName is the executable the
+	// archive must land in <subdir>/bin, and whose presence means "installed".
+	subdir     string
+	serverName string
+	// record reaches the state entry recording what is installed, so the shared
+	// installer can read the skip check and write the result through one accessor.
+	record func(*updateState) **contentRecord
+}
+
+var (
+	embedderSidecarRuntime = bundledSidecarRuntime{
+		label:       "Embedder",
+		assetPrefix: "kopos-embedder",
+		subdir:      embedderRuntimeSubdir,
+		serverName:  embedderRuntimeServerName,
+		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.EmbedderRuntime },
+	}
+	whisperSidecarRuntime = bundledSidecarRuntime{
+		label:       "Whisper",
+		assetPrefix: "kopos-whisper",
+		subdir:      whisperRuntimeSubdir,
+		serverName:  core.WhisperServerBinaryName,
+		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.WhisperRuntime },
+	}
+	// The macOS Speech helper is bundled exactly like the whisper sidecar: a pinned,
+	// SHA256-verified archive containing bin/kopos-speech, ad-hoc signed at install. The
+	// release carries the asset only for darwin (Speech.framework is macOS-only, so the CI job
+	// builds it on a Mac runner); on every other platform findAsset reports it absent, which is a
+	// warning rather than a broken upgrade, exactly as whisper is absent on macOS.
+	speechSidecarRuntime = bundledSidecarRuntime{
+		label:       "Speech",
+		assetPrefix: "kopos-speech",
+		subdir:      speechRuntimeSubdir,
+		serverName:  speechRuntimeServerName,
+		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.SpeechRuntime },
+	}
+)
+
 // applyEmbedderRuntimeUpdate fetches and installs the bundled embedder sidecar
-// (llama-server + libs) for this platform, mirroring applyVoiceRuntimeUpdate:
-// SHA256-verified against the release SHA256SUMS.txt, skipped when the recorded
-// version/hash already matches an installed runtime. Like the voice runtime it
-// is fetched unconditionally on upgrade so the binary is in place when the
-// bundled embedder engine is active; the model GGUF is fetched separately at
-// runtime (it is far too large to bundle per platform).
+// (llama-server + libs) for this platform.
 func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
-	assetName := embedderRuntimeAssetName(rel.TagName)
+	return applyBundledSidecarRuntimeUpdate(ctx, rel, embedderSidecarRuntime)
+}
+
+// applyWhisperRuntimeUpdate fetches and installs the bundled whisper.cpp speech-to-text
+// sidecar (whisper-server + libs) for this platform. The release carries the asset only
+// for platforms whisper.cpp publishes a whisper-server for
+// (core.WhisperSidecarPackagedForPlatform); elsewhere findAsset reports it absent, which
+// is a warning rather than a broken upgrade, and config validation independently refuses
+// to let the sidecar be enabled on such a box.
+func applyWhisperRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	return applyBundledSidecarRuntimeUpdate(ctx, rel, whisperSidecarRuntime)
+}
+
+// applySpeechRuntimeUpdate fetches and installs the macOS on-device Speech helper
+// (kopos-speech). The release carries the asset only for darwin (Speech.framework is
+// macOS-only); elsewhere findAsset reports it absent, a warning rather than a broken upgrade,
+// and config validation independently refuses macos_speech on a non-darwin box.
+func applySpeechRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	return applyBundledSidecarRuntimeUpdate(ctx, rel, speechSidecarRuntime)
+}
+
+// applyBundledSidecarRuntimeUpdate installs one packaged sidecar runtime, mirroring
+// applyVoiceRuntimeUpdate: SHA256-verified against the release SHA256SUMS.txt, skipped
+// when the recorded version/hash already matches an installed runtime. Like the voice
+// runtime the binary is fetched unconditionally on upgrade so it is in place when the
+// engine is turned on; the model weights are fetched separately at runtime (far too
+// large to bundle per platform).
+func applyBundledSidecarRuntimeUpdate(ctx context.Context, rel LatestRelease, spec bundledSidecarRuntime) (bool, error) {
+	assetName := bundledSidecarAssetName(spec.assetPrefix, rel.TagName)
 	asset, err := findAsset(rel, assetName)
 	if err != nil {
 		return false, err
@@ -112,11 +183,12 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if state.InstalledContent.EmbedderRuntime != nil &&
-		state.InstalledContent.EmbedderRuntime.Version == normalizeVersion(rel.TagName) &&
-		state.InstalledContent.EmbedderRuntime.SHA256 == expectedHash &&
-		embedderRuntimeInstalled(core.ConfigDir()) {
-		cmdutil.PrintNote("Embedder runtime already at version %s", normalizeVersion(rel.TagName))
+	installed := spec.record(&state)
+	if *installed != nil &&
+		(*installed).Version == normalizeVersion(rel.TagName) &&
+		(*installed).SHA256 == expectedHash &&
+		bundledSidecarRuntimeInstalled(core.ConfigDir(), spec) {
+		cmdutil.PrintNote("%s runtime already at version %s", spec.label, normalizeVersion(rel.TagName))
 		return false, nil
 	}
 	archivePath, err := downloadReleaseAsset(ctx, asset)
@@ -129,10 +201,10 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	}
 	// Reuse the generic, traversal-safe archive extractor (shared with the voice
 	// runtime pending the tracked internal/update unification). Destination is
-	// <ConfigDir>/embedder, so the archive's bin/ lands at embedder/bin/.
-	destRoot := filepath.Join(core.ConfigDir(), embedderRuntimeSubdir)
+	// <ConfigDir>/<subdir>, so the archive's bin/ lands at <subdir>/bin/.
+	destRoot := filepath.Join(core.ConfigDir(), spec.subdir)
 	// Quiesce a running daemon's bundled sidecars first (Windows only) so their
-	// open handles on embedder/bin do not block the in-place replacement.
+	// open handles on <subdir>/bin do not block the in-place replacement.
 	// extractEmbedderRuntime delegates to the shared extractVoiceRuntimeArchive
 	// extractor, so the runtime-extract unification is preserved under the quiesce.
 	if err := extractEmbedderRuntime(ctx, archivePath, assetName, destRoot); err != nil {
@@ -141,7 +213,7 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	if err := llm.EnsureRuntimeBinariesSigned(filepath.Join(destRoot, "bin")); err != nil {
 		return false, fmt.Errorf("sign %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
-	state.InstalledContent.EmbedderRuntime = &contentRecord{
+	*installed = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
 		SHA256:      expectedHash,
 		InstalledAt: nowRFC3339(),
@@ -149,25 +221,25 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	if err := saveUpdateState(state); err != nil {
 		return false, err
 	}
-	cmdutil.PrintOK("Embedder runtime updated: %s", assetName)
+	cmdutil.PrintOK("%s runtime updated: %s", spec.label, assetName)
 	return true, nil
 }
 
-func embedderRuntimeAssetName(version string) string {
+func bundledSidecarAssetName(prefix, version string) string {
 	version = strings.TrimPrefix(normalizeVersion(version), "v")
 	ext := ".tar.gz"
 	if runtime.GOOS == "windows" {
 		ext = ".zip"
 	}
-	return fmt.Sprintf("roboticus-embedder-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+	return fmt.Sprintf("%s-%s-%s-%s%s", prefix, version, runtime.GOOS, runtime.GOARCH, ext)
 }
 
-func embedderRuntimeInstalled(root string) bool {
-	server := embedderRuntimeServerName
+func bundledSidecarRuntimeInstalled(root string, spec bundledSidecarRuntime) bool {
+	server := spec.serverName
 	if runtime.GOOS == "windows" {
 		server += ".exe"
 	}
-	_, err := os.Stat(filepath.Join(root, embedderRuntimeSubdir, "bin", server))
+	_, err := os.Stat(filepath.Join(root, spec.subdir, "bin", server))
 	return err == nil
 }
 
@@ -195,7 +267,7 @@ func voiceRuntimeAssetName(version string) string {
 	if runtime.GOOS == "windows" {
 		ext = ".zip"
 	}
-	return fmt.Sprintf("roboticus-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+	return fmt.Sprintf("kopos-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
 }
 
 // extractVoiceRuntimeArchive unpacks the piper voice runtime into destRoot via
@@ -227,7 +299,7 @@ func brokenRuntimeArtifact(err error) error {
 }
 
 // runtimeExtractFailure classifies a runtime (embedder/voice) EXTRACTION error. A
-// transient file-lock — the target binary is held open by the running Roboticus daemon
+// transient file-lock — the target binary is held open by the running Kopos daemon
 // or a sidecar, the normal case when upgrading on Windows without stopping first (Windows
 // cannot overwrite an in-use file) — is NOT a broken artifact. It is retryable after a
 // stop, so it stays a non-fatal warning (matching the absent/transient-asset convention)
@@ -236,28 +308,36 @@ func brokenRuntimeArtifact(err error) error {
 // is tagged errRuntimeArtifactBroken and fails loud.
 func runtimeExtractFailure(err error) error {
 	if isFileInUseErr(err) {
-		return fmt.Errorf("%w (held by the running Roboticus; stop it (`roboticus daemon stop`) and re-run `roboticus upgrade all` to finish provisioning)", err)
+		return fmt.Errorf("%w (held by the running Kopos; stop it (`kopos daemon stop`) and re-run `kopos upgrade all` to finish provisioning)", err)
 	}
 	return brokenRuntimeArtifact(err)
 }
 
-// runtimeRefreshError combines present-but-broken voice/embedder provisioning
+// runtimeRefreshError combines present-but-broken voice/embedder/whisper/speech provisioning
 // failures into a single fail-loud error. A degraded runtime (no local TTS /
-// embeddings stuck on the n-gram floor) must never masquerade as a clean upgrade,
-// so the caller surfaces this as a non-zero exit AFTER persisting state and
-// running cleanup — loud, but not a half-upgrade abort. Absent/transient asset
-// failures (not tagged errRuntimeArtifactBroken) are intentionally ignored here;
-// they were already surfaced as warnings and do not fail the upgrade.
-func runtimeRefreshError(voiceErr, embedderErr error) error {
+// embeddings stuck on the n-gram floor / no bundled speech-to-text / no on-device mac
+// transcription) must never masquerade as a clean upgrade, so the caller surfaces this as a
+// non-zero exit AFTER persisting state and running cleanup - loud, but not a half-upgrade abort.
+// Absent/transient asset failures (not tagged errRuntimeArtifactBroken) are
+// intentionally ignored here; they were already surfaced as warnings and do not fail
+// the upgrade, which is also what a platform with no packaged whisper-server (or no macOS
+// Speech helper off darwin) produces.
+func runtimeRefreshError(voiceErr, embedderErr, whisperErr, speechErr error) error {
 	var failed []string
 	var causes []error
-	if errors.Is(voiceErr, errRuntimeArtifactBroken) {
-		failed = append(failed, "voice")
-		causes = append(causes, voiceErr)
-	}
-	if errors.Is(embedderErr, errRuntimeArtifactBroken) {
-		failed = append(failed, "embedder")
-		causes = append(causes, embedderErr)
+	for _, candidate := range []struct {
+		name string
+		err  error
+	}{
+		{"voice", voiceErr},
+		{"embedder", embedderErr},
+		{"whisper", whisperErr},
+		{"speech", speechErr},
+	} {
+		if errors.Is(candidate.err, errRuntimeArtifactBroken) {
+			failed = append(failed, candidate.name)
+			causes = append(causes, candidate.err)
+		}
 	}
 	if len(failed) == 0 {
 		return nil

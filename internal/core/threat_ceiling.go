@@ -41,6 +41,20 @@ func ParseAuthorityLevel(name string) (AuthorityLevel, bool) {
 	return level, ok
 }
 
+// AuthorityName is the inverse of ParseAuthorityLevel: the canonical config NAME for a level
+// (External, Peer, SelfGenerated, Operator). It is derived from SettableAuthorityNames, so a
+// stored name always parses back to the same level and never to a legacy alias. An unknown
+// level returns the External name, the lowest authority, so a bad value can only lose power.
+func AuthorityName(level AuthorityLevel) string {
+	names := SettableAuthorityNames() // authority order: names[0] is the lowest (External)
+	for _, name := range names {
+		if parsed, _ := ParseAuthorityLevel(name); parsed == level {
+			return name
+		}
+	}
+	return names[0]
+}
+
 // ValidAuthorityNames returns the authoritative, ordered list of authority names
 // that may be SET on the authority config fields (security.allowlist_authority,
 // trusted_authority, api_authority). It is derived from the SAME
@@ -137,18 +151,19 @@ func NormalizeThreatCautionCeiling(v string) (healed string, didHeal bool) {
 // A field whose value parses to a known authority is left unchanged. A non-empty
 // UNKNOWN value — notably the phantom "None" the old hand-typed UI schema offered
 // for these fields, which never mapped to a real AuthorityLevel — is healed to
-// the field's documented default so an existing roboticus.toml carrying it does
+// the field's documented default so an existing kopos.toml carrying it does
 // not newly fail Validate() and brick every save. The heal logs loudly
 // (Rule 13/14) what it changed.
 func (c *Config) healSecurityAuthorities() {
+	shipped := defaultSecurityConfig()
 	fields := []struct {
 		name string
 		ptr  *string
 		def  string
 	}{
-		{"allowlist_authority", &c.Security.AllowlistAuthority, "Peer"},
-		{"trusted_authority", &c.Security.TrustedAuthority, "Operator"},
-		{"api_authority", &c.Security.APIAuthority, "Operator"},
+		{"allowlist_authority", &c.Security.AllowlistAuthority, shipped.AllowlistAuthority},
+		{"trusted_authority", &c.Security.TrustedAuthority, shipped.TrustedAuthority},
+		{"api_authority", &c.Security.APIAuthority, shipped.APIAuthority},
 	}
 	for _, f := range fields {
 		v := *f.ptr

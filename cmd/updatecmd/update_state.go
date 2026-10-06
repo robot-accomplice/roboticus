@@ -12,14 +12,27 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"kopos/cmd/internal/cmdutil"
 )
 
-func roboticusHome() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ".roboticus"
+// koposHome is the directory of the EFFECTIVE config (--config,
+// KOPOS_CONFIG and --profile honored), never a hardcoded ~/.kopos:
+// update artifacts (update_state.json, providers.toml, skills/,
+// product-knowledge/) must land beside the config that selected the instance
+// being updated, or `kopos update --config ~/.kopos-dev` reads and
+// writes another instance's state — the exact hazard core.ConfigDir's doc
+// comment records as having once written dev secrets into prod.
+//
+// The Abs variant, deliberately: EffectiveConfigPath returns the path AS TYPED,
+// so `--config kopos.toml` would otherwise resolve home to "." and scatter
+// artifacts into whatever the process CWD happens to be.
+func koposHome() string {
+	abs, err := cmdutil.EffectiveConfigPathAbs()
+	if err != nil {
+		return filepath.Dir(cmdutil.EffectiveConfigPath())
 	}
-	return filepath.Join(home, ".roboticus")
+	return filepath.Dir(abs)
 }
 
 func nowRFC3339() string {
@@ -27,11 +40,11 @@ func nowRFC3339() string {
 }
 
 func updateStatePath() string {
-	return filepath.Join(roboticusHome(), "update_state.json")
+	return filepath.Join(koposHome(), "update_state.json")
 }
 
 func legacyUpdateStatePath() string {
-	return filepath.Join(roboticusHome(), "update-state.json")
+	return filepath.Join(koposHome(), "update-state.json")
 }
 
 func loadUpdateState() (updateState, error) {

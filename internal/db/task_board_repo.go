@@ -71,6 +71,12 @@ type BoardTask struct {
 	Lane            string `json:"lane"`
 	CreatedAt       string `json:"created_at"`
 	UpdatedAt       string `json:"updated_at"`
+	// Agent is the agent/subagent that performed the work (work-output tasks); empty for durable tasks.
+	Agent string `json:"agent,omitempty"`
+	// Summary is the background-LLM card summary as a JSON object
+	// {"understood","done","product","location"}. Empty when not yet generated; the UI then falls
+	// back to Title/Description.
+	Summary string `json:"summary,omitempty"`
 }
 
 // BoardColumn is a status column within a lane.
@@ -167,7 +173,8 @@ func (r *TaskBoardRepository) BoardSnapshot(ctx context.Context, filters BoardFi
 	}
 
 	query := `SELECT id, COALESCE(title,''), COALESCE(description,''), status, priority,
-	                 COALESCE(source,''), COALESCE(origin_session_id,''), created_at, updated_at
+	                 COALESCE(source,''), COALESCE(origin_session_id,''), created_at, updated_at,
+	                 COALESCE(agent,''), COALESCE(summary,'')
 	            FROM tasks`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
@@ -184,7 +191,7 @@ func (r *TaskBoardRepository) BoardSnapshot(ctx context.Context, filters BoardFi
 	for rows.Next() {
 		var t BoardTask
 		if err := rows.Scan(&t.ID, &t.Title, &t.Description, &t.Status, &t.Priority,
-			&t.Source, &t.OriginSessionID, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			&t.Source, &t.OriginSessionID, &t.CreatedAt, &t.UpdatedAt, &t.Agent, &t.Summary); err != nil {
 			return BoardSnapshot{}, err
 		}
 		t.Lane, _ = laneForSource(t.Source)
@@ -285,7 +292,7 @@ func (r *TaskBoardRepository) distinctSources(ctx context.Context) ([]string, er
 // or Failed, because the agent has ceased this turn's work. Each capture is its
 // own row: a work-output task records a concluded delivery attempt, so there is
 // no open-task continuation to dedup against. Returns the new task id.
-func (r *TaskBoardRepository) RecordWorkOutputTask(ctx context.Context, originSessionID, title, description, status string, durationSeconds int) (string, error) {
+func (r *TaskBoardRepository) RecordWorkOutputTask(ctx context.Context, originSessionID, title, description, status, agent, summary string, durationSeconds int) (string, error) {
 	if strings.TrimSpace(originSessionID) == "" {
 		return "", fmt.Errorf("task board: origin_session_id required for work-output capture")
 	}
@@ -299,9 +306,9 @@ func (r *TaskBoardRepository) RecordWorkOutputTask(ctx context.Context, originSe
 	// created_at is back-dated by the turn duration so the task carries a real
 	// span (start..end) for the Gantt view; updated_at is the completion time.
 	if _, err := r.q.ExecContext(ctx,
-		`INSERT INTO tasks (id, title, description, status, priority, source, origin_session_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 0, ?, ?, datetime('now', ?), datetime('now'))`,
-		id, title, description, status, SourceWorkOutput, originSessionID,
+		`INSERT INTO tasks (id, title, description, status, priority, source, origin_session_id, agent, summary, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, datetime('now', ?), datetime('now'))`,
+		id, title, description, status, SourceWorkOutput, originSessionID, agent, summary,
 		fmt.Sprintf("-%d seconds", durationSeconds)); err != nil {
 		return "", err
 	}

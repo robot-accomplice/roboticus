@@ -7,13 +7,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/agentstate"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agentstate"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // GetRoster returns the agent roster with rich personality data.
-// Rust parity: workspace_roster.rs — includes voice, missions, firmware rules,
 // skill breakdown, capabilities, and subagent metadata in the response envelope.
 func GetRoster(store *db.Store, cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

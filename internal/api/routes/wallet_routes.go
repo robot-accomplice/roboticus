@@ -3,8 +3,8 @@ package routes
 import (
 	"net/http"
 
-	"roboticus/internal/db"
-	"roboticus/internal/walletstate"
+	"kopos/internal/db"
+	"kopos/internal/walletstate"
 )
 
 // GetWalletBalance returns cached on-chain wallet balances.

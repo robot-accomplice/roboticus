@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
-  "pack_version": "1.5.1.0",
-  "release": "v1.5.1",
+  "pack_version": "1.6.0.0",
+  "release": "v1.7.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -262,6 +262,22 @@
       ]
     },
     {
+      "id": "config-reference",
+      "path": "docs/CONFIG.md",
+      "audience": "operator",
+      "surfaces": [
+        "cli",
+        "config"
+      ],
+      "categories": [
+        "configuration",
+        "models",
+        "providers",
+        "security",
+        "channels"
+      ]
+    },
+    {
       "id": "mail-operations",
       "path": "docs/operations/mail-integration.md",
       "audience": "operator",
@@ -349,7 +365,7 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.5.1-release-notes.md",
+      "path": "docs/releases/v1.7.0-release-notes.md",
       "audience": "operator",
       "surfaces": [
         "release"
@@ -371,7 +387,7 @@
       "id": "cli-root-help",
       "kind": "cli_help",
       "command": [
-        "roboticus",
+        "kopos",
         "--help"
       ],
       "categories": [
@@ -382,7 +398,7 @@
       "id": "cli-subcommand-help",
       "kind": "cli_help_recursive",
       "command": [
-        "roboticus",
+        "kopos",
         "<command>",
         "--help"
       ],

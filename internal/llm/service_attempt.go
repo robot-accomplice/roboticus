@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
 	"strings"
 	"time"
 
@@ -82,7 +82,6 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
 	if obs != nil {
 		attemptEndResources := hostresources.Sample(ctx)
-		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
 		details := map[string]any{
 			"provider":       pm.provider,
 			"model":          resp.Model,
@@ -99,10 +98,7 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 			details["kv_prompt_n"] = promptN
 			details["kv_prompt_ms"] = promptMs
 		}
-		if responseJSON != "" {
-			details["provider_response_json"] = responseJSON
-			details["provider_response_truncated"] = responseTruncated
-		}
+		addTraceEnvelope(details, "provider_response", rawResponse)
 		obs.RecordTimedEvent("model_attempt_finished", "ok",
 			"inference attempt succeeded",
 			"One model candidate completed successfully.",
@@ -203,7 +199,8 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			// not penalize a healthy provider's breaker (that sidelines a funded
 			// provider and cascades the same guaranteed-400 down the chain). Fail
 			// loud as a framework bug instead.
-			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built): provider is healthy; breaker NOT tripped, fix the request shape")
+			// Record WHAT we built, not just that it was wrong: see logFrameworkContractError.
+			logFrameworkContractError(err, pm.provider, pm.model, req.Messages)
 		case breakerSkipLoadTimeout:
 			// Slow/loading local model: failing this attempt is honest, but tripping
 			// the breaker would block the sole local route. The route self-recovers
@@ -224,7 +221,6 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	}
 	if obs != nil {
 		reasonCode, pressure := classifyInferenceError(err)
-		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
 		details := map[string]any{
 			"provider":       pm.provider,
 			"model":          pm.model,
@@ -239,20 +235,14 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			details["timeout_stage"] = inferenceTimeoutStage(rawResponse)
 			details["elapsed_ms"] = time.Since(start).Milliseconds()
 		}
-		if responseJSON != "" {
-			details["provider_response_json"] = responseJSON
-			details["provider_response_truncated"] = responseTruncated
-		}
+		addTraceEnvelope(details, "provider_response", rawResponse)
 		// Attach the EXACT request bytes that failed so the failure record is
 		// self-contained for RCA (Rule 14): a framework-built invalid request
 		// (orphaned tool_calls, an un-normalized tool schema, an incompatible
 		// tool_choice) is provable from this one event without joining back to the
 		// model_attempt_started event — which, after a no-tools retry, holds the
 		// original request rather than the re-prepared one that actually failed.
-		if requestJSON, requestTruncated := traceEnvelopeValue(requestBody); requestJSON != "" {
-			details["provider_request_json"] = requestJSON
-			details["provider_request_truncated"] = requestTruncated
-		}
+		addTraceEnvelope(details, "provider_request", requestBody)
 		eventDescription := "One model attempt failed, so the system will try another option."
 		if req.NoEscalate {
 			eventDescription = "The directly measured model failed; fallback is disabled for this request."
@@ -261,6 +251,16 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		} else {
 			eventDescription = "The model attempt failed and no fallback route remained."
 		}
+		// The time a FAILED attempt spent is still model time, and it is recorded under the same
+		// key the success path uses. The failure path set only `elapsed_ms` (and only
+		// conditionally), while the aggregator reads `latency_ms` -- one fact under two names, so a
+		// failed attempt contributed ZERO to TotalInferenceMs. The consequence is not cosmetic: the
+		// model's own failed time is then billed to the FRAMEWORK, because framework latency is
+		// derived as total minus inference. Measured in the 2026-08-08 baseline-primary soak: a
+		// 157.7s attempt that ended in a provider 400 was attributed to the framework, making that
+		// turn read as 60.3% framework-bound when the framework spent ~1s of it. 173s across the
+		// run. Same class as e6753b01, which fixed it for calls killed in flight.
+		details["latency_ms"] = time.Since(start).Milliseconds()
 		obs.RecordTimedEvent("model_attempt_finished", "error",
 			"inference attempt failed",
 			eventDescription,
@@ -278,6 +278,7 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 					"provider":    pm.provider,
 					"model":       pm.model,
 					"reason_code": reasonCode,
+					"llm_caller":  callerTag(ctx),
 				},
 			)
 		}
@@ -345,17 +346,14 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		return ""
 	}
 	attemptStartResources := hostresources.Sample(ctx)
-	requestJSON, requestTruncated := traceEnvelopeValue(prepared.body)
 	details := map[string]any{
 		"provider":       pm.provider,
 		"model":          pm.model,
 		"tools":          len(inferReq.Tools),
 		"host_resources": attemptStartResources,
+		"llm_caller":     callerTag(ctx),
 	}
-	if requestJSON != "" {
-		details["provider_request_json"] = requestJSON
-		details["provider_request_truncated"] = requestTruncated
-	}
+	addTraceEnvelope(details, "provider_request", prepared.body)
 	if prepared.messageNormalization.Transformer != "" {
 		details["tool_message_transformer"] = prepared.messageNormalization.Transformer
 		details["tool_message_disposition"] = string(prepared.messageNormalization.Disposition)
@@ -441,6 +439,7 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 					"provider":    pm.provider,
 					"model":       pm.model,
 					"reason_code": reasonCode,
+					"llm_caller":  callerTag(ctx),
 				},
 			)
 			obs.SetSummaryField("resource_pressure", pressure)

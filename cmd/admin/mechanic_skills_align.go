@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
 )
 
 // skillsAlignment describes how the configured skills directory relates to the
@@ -160,7 +160,7 @@ func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool
 			"current": a.Current, "options": []string{"move-to-canonical", "adopt-current", "skip"},
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: summary + "; re-run `roboticus mechanic repair` interactively to resolve"})
+			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: summary + "; re-run `kopos mechanic repair` interactively to resolve"})
 		}
 		return
 	}

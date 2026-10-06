@@ -24,6 +24,9 @@ func TestModelsExercise_DoesNotUseAgentMessageAPILoopback(t *testing.T) {
 		"daemon.NewBenchmarkRuntime",
 		"modelbench.PipelinePromptSender",
 		"modelbench.PipelineWarmupSender",
+		// The CLI is a control surface: its exercise runs as the operator, explicitly, not through
+		// a claim fallback.
+		"pipeline.PresetBenchmarkControlSurface()",
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("models exercise missing direct pipeline marker %q", want)

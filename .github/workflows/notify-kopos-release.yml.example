@@ -1,0 +1,31 @@
+# Place this file in Outrider-Labs/kopos-engine/.github/workflows/notify-kopos.yml
+#
+# Requires a PAT with repo scope stored as KOPOS_DISPATCH_TOKEN secret
+# in the kopos repo settings.
+
+name: Notify Goboticus of Release
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger kopos parity audit
+        env:
+          GH_TOKEN: ${{ secrets.KOPOS_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            repos/Outrider-Labs/kopos-engine/dispatches \
+            -f event_type=kopos-release \
+            -F client_payload[tag]='${{ github.ref_name }}' \
+            -F client_payload[release_name]='${{ github.event.release.name || github.ref_name }}' \
+            -F client_payload[sha]='${{ github.sha }}'

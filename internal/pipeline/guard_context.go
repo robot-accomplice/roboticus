@@ -2,10 +2,11 @@ package pipeline
 
 import (
 	"encoding/json"
+	"kopos/internal/db"
 	"strconv"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // GuardContext provides rich context for guards that need more than just the
@@ -57,15 +58,6 @@ type GuardContext struct {
 
 	// AgentName is the configured agent display name.
 	AgentName string
-
-	// Autonomous marks a turn executed by the agency/cron path (not a user
-	// message). On autonomous tasks an honest capability denial ("I can't fully
-	// do this — the tool I'd need isn't available") must be allowed to complete
-	// with an honest result instead of being retried into exhaustion: the coarse
-	// capability-denial false-denial over-fires here (recorded: production wasted
-	// 11 retries on an agency memory-diagnose; revived cron briefings exhausted
-	// the guard). Other truth guards still apply on autonomous turns.
-	Autonomous bool
 
 	// ResolvedModel is the LLM model used for this inference.
 	ResolvedModel string
@@ -123,59 +115,53 @@ type GuardContext struct {
 
 // ToolResultEntry pairs a tool name with its output.
 type ToolResultEntry struct {
-	ToolName      string
-	Output        string
+	ToolName string
+	Output   string
+	// CallFailed is the executor's verdict on this call, carried through from
+	// Session.AddToolResult rather than inferred from Output. It answers only
+	// "did the call fail"; whether a SUCCESSFUL call returned a failure payload
+	// (an HTTP error page, a policy denial) is a separate, typed question.
+	CallFailed bool
+	// Status is the executor's TYPED outcome (db.ToolCallStatus*). It answers WHICH outcome,
+	// which is how a framework denial is told from a tool that broke -- a question that used to
+	// be answered by matching phrases in Output.
+	Status        string
 	Metadata      json.RawMessage
 	ArtifactProof *agenttools.ArtifactProof
 	ReadProof     *agenttools.ArtifactReadProof
 	Inspection    *agenttools.InspectionProof
 }
 
-func toolOutputContainsAny(output string, markers []string) bool {
-	lower := strings.ToLower(output)
-	for _, marker := range markers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-var policyOrSandboxDenialMarkers = []string{
-	"invoked policy:",
-	"policy denied:",
-	"not allowed",
-	"classified as forbidden",
-	"requires operator authority",
-	"requires self-generated or higher authority",
-	"requires peer or higher authority",
-	"approval denied",
-	"approval required",
-	"absolute paths must be in allowed_paths list",
-	"not in allowed paths",
-	"home-directory shortcuts are not allowed",
-	"path escapes workspace boundary",
-	"path resolves outside workspace",
-	"path traversal detected",
-}
-
-var toolFailureMarkers = []string{
-	"error:",
-	"failed",
-	"failure",
-	"insufficient",
-	"rejected",
-	"denied",
-	"signal: killed",
-}
-
+// toolResultSignalsPolicyOrSandboxDenial reports whether the FRAMEWORK refused this call --
+// policy authority, sandbox confinement, or the tool not being on this turn's surface.
+//
+// It reads the executor's recorded status. It previously matched the tool OUTPUT against a list
+// of sentences ("absolute paths must be in allowed_paths list", "not in allowed paths",
+// "requires operator authority", "path escapes workspace boundary", ...), reconstructing by
+// grepping English a fact that internal/agent/policy and internal/agent/tools had each already
+// established. That coupling was invisible and unfalsifiable: reword any one of those errors and
+// the guard silently stopped detecting the denial, with no test and no log to say so.
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
-	return toolOutputContainsAny(tr.Output, policyOrSandboxDenialMarkers)
+	return db.ToolCallStatusIsDenial(tr.Status)
 }
 
+// toolResultSignalsFailure reports whether this tool result can ground an answer.
+// It combines exactly two kinds of evidence, and deliberately no third:
+//
+//   - CallFailed -- the executor's own verdict, authoritative on whether the call ran.
+//   - A TYPED failure payload from a call that did run: a parsed HTTP status line, or
+//     the policy/sandbox denial marker set, which matches a refusal the sandbox itself
+//     emits in a fixed form.
+//
+// It does NOT scan the output for free-text failure words. That scan
+// ("error:", "failed", "failure", "insufficient", "rejected", "denied") was how the
+// call outcome used to be recovered before CallFailed carried it, and it misclassified
+// any tool whose legitimate output contains those words -- measured on a CODING prompt,
+// where the output is Go source and its error-handling branches tripped the detector,
+// so the guard chain destroyed a correct answer over the artifact it was grading.
 func toolResultSignalsFailure(tr ToolResultEntry) bool {
-	return toolResultSignalsPolicyOrSandboxDenial(tr) ||
-		toolOutputContainsAny(tr.Output, toolFailureMarkers) ||
+	return tr.CallFailed ||
+		toolResultSignalsPolicyOrSandboxDenial(tr) ||
 		toolOutputHTTPStatusSignalsFailure(tr.Output)
 }
 

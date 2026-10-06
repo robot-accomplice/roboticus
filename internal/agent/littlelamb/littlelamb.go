@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // nPredict caps the constrained completion's generated tokens. A single tool
@@ -17,7 +17,7 @@ import (
 // the constrained-router call. temperature 0 makes the forced selection deterministic.
 const (
 	nPredict       = 256
-	temperature    = 0.0
+	temperature    = llm.DeterministicTemperature
 	requestTimeout = 60 * time.Second
 )
 
@@ -29,8 +29,8 @@ const (
 // calls. It fires as the last step of a no-native-call turn.
 //
 // It is fail-open: every "I could not force a call" outcome returns (zero, false, nil)
-// or (zero, false, err) so the call site can fall through to the existing honest-failure
-// path (WeakModelFloorGuard) rather than block the turn.
+// or (zero, false, err) so the call site falls through with the model's own draft rather
+// than block the turn.
 type ConstrainedCaller struct {
 	baseURL    string
 	httpClient *http.Client

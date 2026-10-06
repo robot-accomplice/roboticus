@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The Rule-14 counterpart to termination: when a same-route no-progress streak was
@@ -27,9 +27,12 @@ func TestLoop_RecordsSameRouteStreakRecovery(t *testing.T) {
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
 	loop := NewLoop(cfg, LoopDeps{
-		LLM:     mock,
-		Tools:   NewToolRegistry(),
-		Context: NewContextBuilder(DefaultContextConfig()),
+		// The churning route produces a draft that is not an answer; the recovery turn produces one
+		// that is. Scripted in that order, so the streak reset is driven by the verdict.
+		DraftJudge: &scriptedJudge{verdicts: []bool{false, true}},
+		LLM:        mock,
+		Tools:      NewToolRegistry(),
+		Context:    NewContextBuilder(DefaultContextConfig()),
 	})
 	session := NewSession("sess-recover", "agent-1", "TestBot")
 	session.AddUserMessage("answer the question")
@@ -73,7 +76,7 @@ func TestLoop_LengthTruncationForcesBoundedAnswer(t *testing.T) {
 			{Model: "qwen3", Provider: "bundled-llama.cpp", Content: "The answer is 42.", FinishReason: llm.FinishReasonStop},
 		},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())})
 	session := NewSession("sess-len", "agent-1", "TestBot")
 	session.AddUserMessage("what is the answer")
 	obs := &recordingObserver{}
@@ -101,7 +104,7 @@ func TestLoop_LengthTruncationTerminatesHonestlyAfterRetry(t *testing.T) {
 			{Model: "qwen3", Provider: "bundled-llama.cpp", Content: "", FinishReason: llm.FinishReasonLength},
 		},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())})
 	session := NewSession("sess-len2", "agent-1", "TestBot")
 	session.AddUserMessage("what is the answer")
 	obs := &recordingObserver{}

@@ -7,7 +7,6 @@
 // without knowing whether they're executed via CDP WebSocket, an external
 // process, or a mock.
 //
-// Ported from Rust: crates/roboticus-browser/src/backend.rs
 
 package browser
 
@@ -28,21 +27,3 @@ type Backend interface {
 	// IsAvailable reports whether the backend is currently available.
 	IsAvailable() bool
 }
-
-// CdpBackend wraps the existing Browser as a Backend implementation.
-type CdpBackend struct {
-	browser *Browser
-}
-
-// NewCdpBackend creates a Backend that delegates to the native CDP Browser.
-func NewCdpBackend(b *Browser) *CdpBackend {
-	return &CdpBackend{browser: b}
-}
-
-func (cb *CdpBackend) Execute(ctx context.Context, action *BrowserAction) ActionResult {
-	return cb.browser.Execute(ctx, action)
-}
-
-func (cb *CdpBackend) Name() string { return "cdp" }
-
-func (cb *CdpBackend) IsAvailable() bool { return cb.browser.IsRunning() }

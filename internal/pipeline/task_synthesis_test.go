@@ -220,7 +220,7 @@ func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.
 }
 
 func TestSynthesizeTaskState_FilesystemAliasDefinitionIsContextSettingNotInspection(t *testing.T) {
-	prompt := "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup."
+	prompt := "For the rest of this session, 'target docs dir' means /Users/operator/code/kopos/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup."
 	if looksLikeFocusedInspectionTurn(prompt) {
 		t.Fatal("filesystem alias definition should not be classified as focused inspection")
 	}
@@ -235,7 +235,7 @@ func TestSynthesizeTaskState_FilesystemAliasDefinitionIsContextSettingNotInspect
 }
 
 func TestSynthesizeTaskState_CountPromptIsTaskNotConversation(t *testing.T) {
-	result := SynthesizeTaskState("Count markdown files recursively in /Users/jmachen/code and return only the number.", 1, nil)
+	result := SynthesizeTaskState("Count markdown files recursively in /Users/operator/code and return only the number.", 1, nil)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}
@@ -245,7 +245,7 @@ func TestSynthesizeTaskState_CountPromptIsTaskNotConversation(t *testing.T) {
 }
 
 func TestSynthesizeTaskState_ComplexRepoInspectionStaysDirect(t *testing.T) {
-	prompt := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
+	prompt := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
 	result := SynthesizeTaskState(prompt, 1, nil)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
@@ -319,7 +319,7 @@ func TestSynthesizeTaskState_DesktopVaultSummaryUsesInspectionTaskPath(t *testin
 }
 
 func TestSynthesizeTaskState_PathProjectListingUsesInspectionTaskPath(t *testing.T) {
-	result := SynthesizeTaskState("What about a list of the projects in /Users/jmachen/code?", 1, nil)
+	result := SynthesizeTaskState("What about a list of the projects in /Users/operator/code?", 1, nil)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}

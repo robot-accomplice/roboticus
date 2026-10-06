@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // Per-SESSION trust-boundary rotation must satisfy two opposing properties at once:

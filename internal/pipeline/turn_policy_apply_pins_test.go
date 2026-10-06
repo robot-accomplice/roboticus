@@ -5,9 +5,9 @@ import (
 	"context"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
 func TestApplyToolPolicy_ToolDemonstrationOverridesUnsafePins(t *testing.T) {
@@ -365,7 +365,7 @@ func TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap(t *testing.T
 		{Function: llm.ToolFuncDef{Name: "request_tools"}}, // pinned floor -> keep
 		{Function: llm.ToolFuncDef{Name: "write_file"}},    // neither -> drop
 	}
-	got, removed := filterToolDefsForFocusedWebRead(defs)
+	got, removed := filterToolDefsForFocusedWebRead(defs, nil)
 	names := map[string]bool{}
 	for _, d := range got {
 		names[d.Function.Name] = true

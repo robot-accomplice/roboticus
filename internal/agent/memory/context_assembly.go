@@ -20,8 +20,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/session"
+	"kopos/internal/db"
+	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // AssembledContext is the structured output of the context assembler.
@@ -257,7 +258,7 @@ func truncateForArtifact(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max] + "…"
+	return textutil.TruncateBytes(s, max) + "…"
 }
 
 // loadExecutiveState reads the latest executive state for a session. Split

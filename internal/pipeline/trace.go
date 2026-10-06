@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"kopos/internal/textutil"
 	"sync"
 	"time"
 )
@@ -296,7 +297,7 @@ func previewForTrace(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max] + "…"
+	return textutil.TruncateBytes(s, max) + "…"
 }
 
 // AnnotatePerceptionTrace writes the unified perception artifact onto the

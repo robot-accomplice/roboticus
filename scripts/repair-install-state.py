@@ -49,15 +49,15 @@ def collect_skill_hashes(skills_dir: Path) -> tuple[dict[str, str], str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fallback utility: repair Roboticus updater state from an existing local install when automatic reconciliation was not enough.")
-    parser.add_argument("--root", default=str(Path.home() / ".roboticus"), help="Roboticus home directory (default: ~/.roboticus)")
+    parser = argparse.ArgumentParser(description="Fallback utility: repair Kopos updater state from an existing local install when automatic reconciliation was not enough.")
+    parser.add_argument("--root", default=str(Path.home() / ".kopos"), help="Kopos home directory (default: ~/.kopos)")
     parser.add_argument("--binary-version", default="", help="Binary version to record when update_state.json is missing or incomplete")
     parser.add_argument("--registry-url", default="", help="Registry URL override to record in repaired state")
     parser.add_argument("--apply", action="store_true", help="Write the repaired update_state.json back to disk after previewing the fallback repair")
     args = parser.parse_args()
 
     root = Path(args.root).expanduser()
-    config_path = root / "roboticus.toml"
+    config_path = root / "kopos.toml"
     state_path = root / "update_state.json"
     raw = load_toml(config_path)
 

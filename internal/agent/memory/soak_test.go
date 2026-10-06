@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // TestSoak_EpisodicCrossTierWaste measures how many non-episodic results

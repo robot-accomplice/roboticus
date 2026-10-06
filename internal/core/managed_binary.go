@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/osutil"
 )
 
-// installMarker records where an installer placed the roboticus binary. Under the
+// installMarker records where an installer placed the kopos binary. Under the
 // "trust the invocation, not a persisted hint" model the marker is ADVISORY: it is used
 // only to DETECT drift between where the installer put the binary and where the running
 // process actually is (see RecordedInstallPath), never to authoritatively resolve a
@@ -20,12 +22,12 @@ type installMarker struct {
 	Path string `json:"path"`
 }
 
-// InstallMarkerPath is the on-disk marker the installers write: ~/.roboticus/install_path.json.
+// InstallMarkerPath is the on-disk marker the installers write: ~/.kopos/install_path.json.
 func InstallMarkerPath() string {
 	return filepath.Join(ConfigDir(), "install_path.json")
 }
 
-// ManagedBinaryPath returns the trusted path of the running roboticus binary: the
+// ManagedBinaryPath returns the trusted path of the running kopos binary: the
 // symlink-resolved current executable. Both the service registration and the self-updater
 // key off the binary the operator actually invoked — which is what closes the planted-marker
 // trust boundary, because the privileged `service install` path never reads the user-writable
@@ -45,12 +47,9 @@ func managedBinaryPath(execFn func() (string, error)) string {
 	if err != nil || exe == "" {
 		return ""
 	}
-	// Resolve symlinks so the service Executable and the self-updater's replace target
-	// (which also EvalSymlinks os.Executable) are the same real file, not link vs. target.
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		return resolved
-	}
-	return exe
+	// Canonicalize so the service Executable and the self-updater's replace target are compared
+	// as the same real file, not link vs. target (or, on Windows, 8.3-short vs long spelling).
+	return osutil.CanonicalPath(exe)
 }
 
 // RecordedInstallPath returns the binary location the installer recorded in the marker,
@@ -85,8 +84,5 @@ func readInstallMarker(markerPath string) string {
 	if err != nil || info.IsDir() {
 		return ""
 	}
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		return resolved
-	}
-	return p
+	return osutil.CanonicalPath(p)
 }

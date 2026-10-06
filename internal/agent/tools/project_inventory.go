@@ -182,16 +182,13 @@ func shouldSkipProjectDir(name string) bool {
 	if name == "" {
 		return true
 	}
-	lower := strings.ToLower(name)
+	// Hidden directories are skipped wholesale, which is broader than the shared prune set and
+	// deliberately so: an inventory reports what a human would call "the projects here", and a
+	// dot-directory is configuration or tooling state either way.
 	if strings.HasPrefix(name, ".") {
 		return true
 	}
-	switch lower {
-	case "node_modules", "vendor", "dist", "build", "target", "out", "coverage", ".next", "tmp":
-		return true
-	default:
-		return false
-	}
+	return PruneNonAuthoredDir(strings.ToLower(name))
 }
 
 func languageForPath(path string) string {

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func seedDelegationSubagent(t *testing.T, store *db.Store, id, name string, skillsJSON string) {

@@ -3,6 +3,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,22 +15,85 @@ import (
 // config.go — LoadConfigFromFile, MarshalTOML, Validate branches, env alias
 // ---------------------------------------------------------------------------
 
-func TestLoadConfigFromFile_NonexistentReturnsDefaults(t *testing.T) {
-	cfg, err := LoadConfigFromFile("/nonexistent/path/roboticus.toml")
-	if err != nil {
-		t.Fatalf("nonexistent file should return defaults, got err: %v", err)
+// A missing config file must be reported as an ERROR, not silently answered with defaults.
+//
+// This test previously asserted the OPPOSITE (nonexistent => defaults, nil error), which let any
+// caller act on a fabricated config while believing it had read the operator's. The sharpest
+// consequence is a silent security-posture swap: a reader handed a non-resolving path gets
+// the filesystem allowlist / sandbox limits / agency authority at DEFAULTS and proceeds as though
+// the operator chose them.
+//
+// A loader must never answer "the config is missing" by inventing one. Only a caller can know
+// whether seeding is legitimate, so only a caller may ask for it (LoadConfigOrSeed).
+func TestLoadConfigFromFile_NonexistentFailsClosed(t *testing.T) {
+	_, err := LoadConfigFromFile("/nonexistent/path/kopos.toml")
+	if err == nil {
+		t.Fatal("nonexistent config returned nil error: callers cannot distinguish first-run from " +
+			"a bad path, and a Load->Write round-trip will shred the real config")
 	}
-	if cfg.Agent.Name != "roboticus" {
-		t.Errorf("agent.name = %q, want roboticus", cfg.Agent.Name)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want it to wrap ErrNotFound so callers can opt into seeding", err)
+	}
+}
+
+// LoadConfigOrSeed is the EXPLICIT opt-in: a caller that has decided seeding is correct still gets
+// normalized defaults. This keeps genuine first-run paths working without arming every other caller.
+func TestLoadConfigOrSeed_NonexistentReturnsDefaults(t *testing.T) {
+	cfg, err := LoadConfigOrSeed("/nonexistent/path/kopos.toml")
+	if err != nil {
+		t.Fatalf("explicit seed opt-in should succeed, got err: %v", err)
+	}
+	if cfg.Agent.Name != "kopos" {
+		t.Errorf("agent.name = %q, want kopos", cfg.Agent.Name)
 	}
 	if cfg.Server.Port != DefaultServerPort {
 		t.Errorf("server.port = %d, want %d", cfg.Server.Port, DefaultServerPort)
 	}
 }
 
+// Contract test for the load-A / write-B round-trip.
+//
+// Every config writer in the tree today loads and writes the SAME path, where a missing file means
+// "create it" and no data is at risk. This test pins the contract for the shape that is NOT safe:
+// a writer that loads one path and writes another must not be handed fabricated defaults it can
+// then persist over a real config. It guards the seam rather than a known incident -- it is not
+// evidence for the cause of any particular config loss.
+func TestConfigRoundTrip_MissingPathCannotShredRealConfig(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "kopos.toml")
+	const operatorConfig = "[agent]\nname = \"kopos\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"
+	if err := os.WriteFile(real, []byte(operatorConfig), ConfigFilePerm); err != nil {
+		t.Fatal(err)
+	}
+
+	// A writer aimed at a path that does not resolve (the wrong-path bug), following the standard
+	// Go idiom of aborting on error.
+	wrongPath := filepath.Join(dir, "does-not-exist", "kopos.toml")
+	cfg, err := LoadConfigFromFile(wrongPath)
+	if err == nil {
+		// The old behavior: no error, so the writer proceeds and shreds a real config.
+		data, mErr := MarshalTOML(&cfg)
+		if mErr != nil {
+			t.Fatal(mErr)
+		}
+		if wErr := os.WriteFile(real, data, ConfigFilePerm); wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+
+	got, err := os.ReadFile(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != operatorConfig {
+		t.Fatalf("operator config was overwritten by a writer aimed at a missing path\n got: %q\nwant: %q",
+			got, operatorConfig)
+	}
+}
+
 func TestLoadConfigFromFile_ValidTOML(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	content := `
 [agent]
 name = "test-agent"
@@ -72,7 +136,7 @@ func TestLoadConfigFromFile_InvalidTOML(t *testing.T) {
 
 func TestLoadConfigFromFile_WorkingBudgetPctOverride(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 
 	// First, marshal a config with WorkingBudgetPct set to find the correct TOML key.
 	cfg := DefaultConfig()
@@ -109,7 +173,7 @@ func TestMarshalTOML(t *testing.T) {
 		t.Error("marshaled data should not be empty")
 	}
 	// Should be valid TOML that we can round-trip.
-	if !strings.Contains(string(data), "roboticus") {
+	if !strings.Contains(string(data), "kopos") {
 		t.Error("marshaled TOML should contain agent name")
 	}
 }
@@ -133,7 +197,6 @@ func TestNormalizePaths_ExpandsTilde(t *testing.T) {
 	cfg.Obsidian.VaultPath = "~/vault"
 	cfg.Daemon.PIDFile = "~/daemon.pid"
 	cfg.Security.AllowedPaths = []string{"~/allowed"}
-	cfg.Security.ProtectedPaths = []string{"~/protected"}
 	cfg.Security.ScriptAllowedPaths = []string{"~/scripts"}
 
 	cfg.NormalizePaths()
@@ -166,7 +229,6 @@ func TestNormalizePaths_ExpandsTilde(t *testing.T) {
 	assertNoTilde("Obsidian.VaultPath", cfg.Obsidian.VaultPath)
 	assertNoTilde("Daemon.PIDFile", cfg.Daemon.PIDFile)
 	assertNoTilde("Security.AllowedPaths[0]", cfg.Security.AllowedPaths[0])
-	assertNoTilde("Security.ProtectedPaths[0]", cfg.Security.ProtectedPaths[0])
 	assertNoTilde("Security.ScriptAllowedPaths[0]", cfg.Security.ScriptAllowedPaths[0])
 }
 
@@ -237,15 +299,15 @@ func TestConfigDir(t *testing.T) {
 	if dir == "" {
 		t.Error("ConfigDir should not be empty")
 	}
-	if !strings.HasSuffix(dir, ".roboticus") {
-		t.Errorf("ConfigDir should end with .roboticus, got %q", dir)
+	if !strings.HasSuffix(dir, ".kopos") {
+		t.Errorf("ConfigDir should end with .kopos, got %q", dir)
 	}
 }
 
 func TestConfigFilePath(t *testing.T) {
 	path := ConfigFilePath()
-	if !strings.HasSuffix(path, "roboticus.toml") {
-		t.Errorf("ConfigFilePath should end with roboticus.toml, got %q", path)
+	if !strings.HasSuffix(path, "kopos.toml") {
+		t.Errorf("ConfigFilePath should end with kopos.toml, got %q", path)
 	}
 }
 

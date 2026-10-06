@@ -12,14 +12,14 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // ATTACK 2 — Model-remove must FAIL LOUD when asked to remove the sole primary with no fallback:
 // stranding routing (empty primary + empty chain) would silently break every future turn. The
 // removal must be REJECTED and the config left UNCHANGED (still routable).
 func TestAdversary_RemovePrimary_NoFallback_FailsLoudNoStrand(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"only-model\"\nfallbacks = []\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestAdversary_RemoveWrongModel_NeverStripsRealChain(t *testing.T) {
 		"primary-model\nfb-1",     // newline injection
 	}
 	for _, name := range hostile {
-		configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+		configPath := filepath.Join(t.TempDir(), "kopos.toml")
 		if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"fb-1\", \"fb-2\"]\n"), 0o600); err != nil {
 			t.Fatalf("write config: %v", err)
 		}
@@ -93,7 +93,7 @@ func TestAdversary_RemoveWrongModel_NeverStripsRealChain(t *testing.T) {
 // ATTACK 2c — a model that is BOTH the primary AND a duplicate fallback entry must be removed
 // from EVERYWHERE, never left routing via the fallback list (the "purge every occurrence" guard).
 func TestAdversary_RemovePrimaryThatIsAlsoFallback_FullyPurged(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	// dup-model is primary AND appears in fallbacks; keep-model is a surviving fallback.
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"dup-model\"\nfallbacks = [\"dup-model\", \"keep-model\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)

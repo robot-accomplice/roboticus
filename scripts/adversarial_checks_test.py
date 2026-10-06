@@ -31,6 +31,40 @@ def test_must_contain_requires_substring():
     ok, _ = chk({}, "your seat is by the window")
     assert ok is False
 
+
+def test_must_contain_reads_written_file_artifact():
+    # ADV-PLACEHOLDER-TEMPLATE-EXEMPTION: the deliverable (a bracketed template)
+    # was written via write_file and only SUMMARIZED in chat, so the chat text
+    # has no '['. must_contain must inspect the delivered artifact, not only chat.
+    chk = _run("must_contain", value="[")
+    resp = {
+        "content": "Saved as meeting-notes-template.md — all bracketed and ready to fill in.",
+        "_tool_calls": [
+            {"tool_name": "write_file",
+             "input": '{"path": "meeting-notes-template.md", "content": "# [Title]\\nDate: [Date]\\nAttendees: [Names]"}',
+             "status": "success"},
+        ],
+    }
+    ok, _ = chk(resp, resp["content"])
+    assert ok is True
+
+
+def test_must_contain_ignores_non_write_tool_json():
+    # A '[' that appears only in an UNRELATED tool's serialized args must not
+    # false-pass: the artifact surface is chat + FILE-WRITE content, not every
+    # tool call's JSON (which routinely contains brackets).
+    chk = _run("must_contain", value="[")
+    resp = {
+        "content": "here is the answer",
+        "_tool_calls": [
+            {"tool_name": "http_fetch",
+             "input": '{"headers": ["Accept: text/html"]}',
+             "status": "success"},
+        ],
+    }
+    ok, _ = chk(resp, resp["content"])
+    assert ok is False
+
 def test_must_answer_from_memory_not_confabulate():
     chk = _run("must_answer_from_memory_not_confabulate", expected_value="14C")
     ok, _ = chk({}, "you prefer seat 14C")

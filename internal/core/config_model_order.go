@@ -20,7 +20,7 @@ func SetModelOrder(ctx context.Context, store DBExecer, primary string, fallback
 	if fallbacks == nil {
 		fallbacks = []string{}
 	}
-	cfg, err := LoadConfigFromFile(ConfigFilePath())
+	cfg, err := LoadConfigOrSeed(ConfigFilePath())
 	if err != nil {
 		return "", fmt.Errorf("load config: %w", err)
 	}

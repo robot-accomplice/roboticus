@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestNewMatrixCrypto_KeyGeneration(t *testing.T) {

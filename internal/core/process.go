@@ -5,6 +5,8 @@ import (
 	"context"
 	"os/exec"
 	"time"
+
+	"kopos/internal/proc"
 )
 
 // ProcessRunner abstracts subprocess execution. Enables mock injection
@@ -14,7 +16,15 @@ type ProcessRunner interface {
 }
 
 // OSProcessRunner is the real implementation using exec.CommandContext.
-type OSProcessRunner struct{}
+//
+// Sandbox optionally confines the child before it starts. It carries the same
+// func(*exec.Cmd) shape as proc.Options.Sandbox so a supervised child and a
+// script child are confined through one contract, and it lives on the runner
+// because Run is the only place an exec.Cmd exists for a sandbox to act on.
+// nil leaves the child unconfined (the posture when sandboxing is disabled).
+type OSProcessRunner struct {
+	Sandbox func(*exec.Cmd)
+}
 
 // maxCapturedOutputBytes bounds the in-memory capture of a subprocess's stdout
 // and stderr at WRITE time. Without it a chatty or runaway child (an allowlisted
@@ -47,23 +57,32 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Run executes a subprocess and captures its (write-time-bounded) output. The
-// child runs in its own process group so a timeout/cancel kills the whole tree
-// (child + grandchildren, e.g. cargo -> rustc -> linker) rather than orphaning
-// grandchildren to PID 1.
-func (OSProcessRunner) Run(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, []byte, error) {
+// Run executes a subprocess and captures its (write-time-bounded) output.
+//
+// The turn owns this process group so a cancelled turn reaps the whole tree, not just the direct
+// child. exec.CommandContext kills only the child, which leaves a shell's children and a browser's
+// renderers running after the turn that started them has gone. proc.RunInTurn puts the child in its
+// own group AND registers that group with the turn carried by ctx, which covers the case the
+// per-command cancel below cannot: a child that exits normally after spawning something long-lived
+// leaves it behind, and by then there is no command left for a context cancel to act on.
+//
+// Grouping is a Unix guarantee; on Windows proc.InGroup is a no-op and only the direct child is
+// killed (see internal/proc/group.go).
+func (r OSProcessRunner) Run(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	if len(env) > 0 {
 		cmd.Env = env
 	}
-	configureProcessGroup(cmd)
-	cmd.Cancel = func() error { return killProcessGroup(cmd) }
+	if r.Sandbox != nil {
+		r.Sandbox(cmd)
+	}
+	cmd.Cancel = func() error { return proc.KillGroup(cmd.Process) }
 	cmd.WaitDelay = processWaitDelay
 	stdout := &cappedBuffer{limit: maxCapturedOutputBytes}
 	stderr := &cappedBuffer{limit: maxCapturedOutputBytes}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := cmd.Run()
+	err := proc.RunInTurn(ctx, cmd)
 	return stdout.buf.Bytes(), stderr.buf.Bytes(), err
 }

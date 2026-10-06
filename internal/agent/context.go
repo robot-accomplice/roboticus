@@ -2,10 +2,11 @@ package agent
 
 import (
 	"strings"
+	"sync/atomic"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // CompactionStage controls how aggressively context is compressed.
@@ -37,9 +38,8 @@ func stageFromExcess(ratio float64) CompactionStage {
 
 // ContextConfig controls context window management.
 type ContextConfig struct {
-	MaxTokens    int                       // Token budget for context (used if BudgetTier not set)
-	BudgetTier   int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
-	BudgetConfig *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
+	MaxTokens    int                       // Flat token budget, used when neither the model window nor BudgetConfig resolves one
+	BudgetConfig *core.ContextBudgetConfig // Tier budgets (nil = use MaxTokens); see fallbackContextBudgetTier
 
 	// ModelContextWindow is the resolved model's input context window in tokens
 	// (0 = unknown). When known, the budget tracks the model's real capacity
@@ -59,7 +59,7 @@ type ContextConfig struct {
 	// PromptCompression controls the Rust-parity ratio-based prompt
 	// compression pass (SYS-01-005). When true, BuildRequest runs
 	// CompressContextMessages on the assembled []llm.Message before
-	// returning the request — preserves the last user message and
+	// returning the request, preserves the last user message and
 	// compresses every other message over ~200 chars through
 	// llm.SmartCompress at CompressionTargetRatio.
 	//
@@ -69,7 +69,7 @@ type ContextConfig struct {
 	// current runtime. It is not recommended as a live operator-facing
 	// optimization.
 	//
-	// Rust gate anchor: context_builder.rs:436-445.
+	// Rust gate anchor: the Rust implementation.
 	PromptCompression bool
 
 	// CompressionTargetRatio is the fraction of tokens to retain when
@@ -85,7 +85,6 @@ type ContextConfig struct {
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
 		MaxTokens:         8192,
-		BudgetTier:        1, // L1 default
 		SoulMaxContextPct: 0.4,
 		SoftTrimRatio:     0.8,
 		HardClearRatio:    0.95,
@@ -98,31 +97,20 @@ func DefaultContextConfig() ContextConfig {
 // the budget is derived from ModelContextWindow.
 const defaultInputBudgetFraction = 0.75
 
-// completionSafetyMargin reserves a few tokens between the assembled input plus the
-// completion budget and the hard context window, so BOS/formatting/off-by-a-few token
-// counting never tips a request over the sidecar's --ctx-size (which 400s on overflow).
-const completionSafetyMargin = 256
+// completionSafetyMargin / minCompletionBudget alias the canonical constants in the llm
+// package so the pre-routing budget here and the per-attempt executing-model recompute in
+// the service share ONE definition instead of two drifting copies.
+const completionSafetyMargin = llm.CompletionSafetyMargin
+const minCompletionBudget = llm.MinCompletionBudget
 
-// minCompletionBudget is the floor answer budget: even on a RAM-tight window a turn must
-// get enough room for a short answer rather than a zero/negative cap.
-const minCompletionBudget = 512
-
-// completionBudget bounds generation (max_tokens) to the real answer headroom so a model —
-// especially a THINKING model — cannot run generation to the full context window before
-// producing an answer (the finish_reason=length empty pass). It is the resolved context
-// window minus the assembled input minus a safety margin, floored to minCompletionBudget.
-// Returns 0 (no cap, let the provider decide) when the window is unknown, so a cloud route
-// with no resolved window is never handed a wrong ceiling. Pairs with the sidecar
-// --reasoning-budget (which reserves answer room WITHIN this budget for thinking models).
+// completionBudget returns the response-space headroom (window - input - margin, floored) used
+// to SHAPE generation length, not to cap it: the request defaults to no-limit and length is
+// controlled by an in-prompt size directive (responseSpaceShaping) rather than a hard max_tokens
+// guillotine that severed in-flight output. Returns 0 (no reliable budget → no hint) when the
+// window is unknown. Thinking-model answer room is reserved server-side by the sidecar
+// --reasoning-budget (ctxSize-derived), independent of this value.
 func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
-	window := cb.config.ModelContextWindow
-	if window <= 0 {
-		return 0
-	}
-	if headroom := window - cb.sumMessageTokens(messages) - completionSafetyMargin; headroom > minCompletionBudget {
-		return headroom
-	}
-	return minCompletionBudget
+	return llm.CompletionBudgetForWindow(cb.config.ModelContextWindow, cb.sumMessageTokens(messages))
 }
 
 // residentMemoryCeiling bounds the always-resident memory block in tokens. A
@@ -132,10 +120,15 @@ func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
 // avoid.
 const residentMemoryCeiling = 4096
 
+// residentMemoryDivisor is the share of the budget resident memory may take before
+// the ceiling binds: one quarter. It is the historical split kept for continuity, so
+// the ceiling above (not this divisor) is what actually bounds large windows.
+const residentMemoryDivisor = 4
+
 // residentMemoryCap returns the smaller of the legacy budget/4 share and the
 // fixed ceiling, so resident memory cannot scale up with a large window.
 func residentMemoryCap(budget int) int {
-	if c := budget / 4; c < residentMemoryCeiling {
+	if c := budget / residentMemoryDivisor; c < residentMemoryCeiling {
 		return c
 	}
 	return residentMemoryCeiling
@@ -148,19 +141,48 @@ func residentMemoryCap(budget int) int {
 // genuinely small model must get a small budget so input cannot crowd out its
 // output headroom.
 func (cc ContextConfig) effectiveBudget() int {
-	if cc.ModelContextWindow > 0 {
-		frac := cc.InputBudgetFraction
-		if frac <= 0 || frac > 1 {
-			frac = defaultInputBudgetFraction
-		}
-		if budget := int(float64(cc.ModelContextWindow) * frac); budget > 0 {
-			return budget
-		}
+	if budget := cc.windowBudget(); budget > 0 {
+		return budget
 	}
 	if cc.BudgetConfig != nil {
-		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
+		return cc.BudgetConfig.BudgetForTier(fallbackContextBudgetTier)
 	}
 	return cc.MaxTokens
+}
+
+// fallbackContextBudgetTier is the tier used when the serving model's window is unknown (an
+// unrecognized model with no bundled ctx-size, where clampContextWindow returns 0).
+//
+// It is a constant rather than a ContextConfig field because the field it replaces was inert:
+// ContextConfig.BudgetTier was assigned the L1 default at construction in buildAgentContext and
+// never assigned anywhere else in the tree, so the pipeline's per-preset tier, cron's declared L0
+// included, never reached the budget. A settable knob that silently held one value is worse than
+// a named constant: it reads as the mechanism by which a turn chooses its size, so nobody looks
+// for the reason their choice had no effect.
+//
+// Per-turn sizing has two real owners now, and neither is a tier: ModelContextWindow, which the
+// executor sets from the model that will actually serve the turn, and Session.ContextBudgetCap,
+// which a preset sets when the turn must stay small. A caller wanting a smaller budget wants the
+// ceiling.
+const fallbackContextBudgetTier = 1 // L1 (standard), the value the dead field always held
+
+// windowBudget is how many input tokens the SERVING MODEL can physically hold, reserving output
+// headroom via InputBudgetFraction. It returns 0 when the window is unknown.
+//
+// It is the one owner of that fact. Every path that sizes or RESIZES the budget must clamp to it,
+// because a budget above it is not a generous budget: it is a request the provider rejects. The
+// soul-cap expansion used to clamp to the L3 tier instead, a policy number with no relationship to
+// the host: on a 16384-token model that permits a 32000-token budget, i.e. roughly double what the
+// model can accept.
+func (cc ContextConfig) windowBudget() int {
+	if cc.ModelContextWindow <= 0 {
+		return 0
+	}
+	frac := cc.InputBudgetFraction
+	if frac <= 0 || frac > 1 {
+		frac = defaultInputBudgetFraction
+	}
+	return int(float64(cc.ModelContextWindow) * frac)
 }
 
 // ContextBuilder constructs LLM requests from session state with progressive
@@ -169,15 +191,21 @@ type ContextBuilder struct {
 	config       ContextConfig
 	systemPrompt string
 	toolDefs     []llm.ToolDef
-	memory       string // current memory block
-	memoryIndex  string // lightweight memory index for recall_memory
-	toolCatalog  string // thin tool catalog injected so the model can call request_tools
+
+	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
+	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a
+	// build and read by the turn's diagnostics; see InputBudget for why the nominal budget was
+	// not good enough to record.
+	operativeBudget atomic.Int64
+	memory          string // current memory block
+	memoryIndex     string // lightweight memory index for recall_memory
+	toolCatalog     string // thin tool catalog injected so the model can call request_tools
 
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that
 	// BuildSystemPromptParts splits off from the stable system prefix. It is injected as its
-	// OWN system message positioned AFTER the tool catalog — past the byte-stable static
-	// framework — so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
+	// OWN system message positioned AFTER the tool catalog, past the byte-stable static
+	// framework, so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
 	// bust the llama.cpp prefix cache. Concatenating it into the system prompt (the pre-fix
 	// behavior) kept the cache capped at the Local-time offset inside msg[0]; splitting it into
 	// a distinct message is what lets the whole static prefix cache cross-turn (Duncan+Neufreund
@@ -221,6 +249,40 @@ func (cb *ContextBuilder) SetTools(defs []llm.ToolDef) {
 	cb.toolDefs = defs
 }
 
+// InputBudget is the token budget the LAST assembled request was actually built against, exposed
+// so the turn can RECORD it. See the context_budget_resolved event: the budget was previously
+// observable only when it was exceeded, which made a correct budget indistinguishable from an
+// absent one.
+//
+// It reports the OPERATIVE budget, not the nominal one. It used to return effectiveBudget(), which
+// is only the starting value: injectPreamble then lowers it on a slow local route and raises it for
+// an oversized soul, so the event faithfully recorded a number no assembly had used. A turn that
+// shipped 20268 tokens into a 16384-token window recorded "input_budget: 12288" four times, and the
+// instrument's agreement with itself read as evidence that the budget was not the problem. Falls
+// back to the nominal budget before the first build, so a caller never reads a bare zero.
+func (cb *ContextBuilder) InputBudget() int {
+	if cb == nil {
+		return 0
+	}
+	if operative := cb.operativeBudget.Load(); operative > 0 {
+		return int(operative)
+	}
+	return cb.config.effectiveBudget()
+}
+
+// Tools returns the tool set this builder will put on the request.
+//
+// It exists so a caller that must reason about the turn's tools (the context-window sizer: routing
+// eligibility is tool-gated, so the serving model depends on them) reads the SAME set that ships
+// rather than re-deriving it from the session. Re-deriving is how the sizer ended up asking the
+// router about a tool-free request and getting a different model than the one that served the turn.
+func (cb *ContextBuilder) Tools() []llm.ToolDef {
+	if cb == nil {
+		return nil
+	}
+	return cb.toolDefs
+}
+
 // SetMemory sets the memory block to inject after the system prompt.
 func (cb *ContextBuilder) SetMemory(mem string) {
 	cb.memory = mem
@@ -237,7 +299,7 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
 
 // SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
-// message after the tool catalog (see the field doc). Empty leaves it off — a turn whose
+// message after the tool catalog (see the field doc). Empty leaves it off: a turn whose
 // prompt has no dynamic tail keeps the same message shape as before.
 func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroundingTail = tail }
 
@@ -246,13 +308,16 @@ func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroun
 // 0 (unknown model) leaves the tier fallback in effect.
 func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
 
+// ModelContextWindow returns the resolved model's input context window in tokens (0 = unknown).
+func (cb *ContextBuilder) ModelContextWindow() int { return cb.config.ModelContextWindow }
+
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
 // Intended for pipeline-owned ambient context (hippocampus summary,
 // checkpoint restore note, runtime diagnostics) that does not belong inside
 // the main system prompt but should reach the model on every turn.
 //
-// Empty notes are silently ignored — upstream stages emit "" when the
+// Empty notes are silently ignored: upstream stages emit "" when the
 // source is empty, and threading those through to the request would
 // produce dead system messages the model reads as "intentionally
 // blank."
@@ -290,7 +355,7 @@ func (cb *ContextBuilder) BuildRequest(session *Session) *llm.Request {
 // (preserves bullets and section headers) before injection, so an extreme
 // brief cannot crowd out the entire conversation.
 //
-// Empty / whitespace-only overlay entries are silently skipped — upstream
+// Empty / whitespace-only overlay entries are silently skipped: upstream
 // callers occasionally pass an empty instruction string when the artifact
 // has no finalization text, and threading those through would produce
 // "intentionally blank" system messages.

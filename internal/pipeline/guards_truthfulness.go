@@ -5,7 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 var artifactPathMentionRE = regexp.MustCompile(`(?i)([\w./-]+\.[a-z0-9]{1,8})`)
@@ -225,7 +226,7 @@ func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return textutil.TruncateBytes(s, maxLen) + "..."
 }
 
 // stripSentencesContaining removes sentences that contain any of the markers.

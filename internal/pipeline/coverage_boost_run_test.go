@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // ---------------------------------------------------------------------------
@@ -50,15 +50,20 @@ func TestPipeline_Run_UnknownInferenceMode(t *testing.T) {
 
 func TestPipeline_Run_SkillMatch(t *testing.T) {
 	store := testutil.TempStore(t)
+	// Skill-first dispatch is Operator-only, so the API must be configured at Operator. It used to
+	// get there through the claim fallback, which granted the API Operator whatever it shipped at.
+	sec := core.DefaultClaimSecurityConfig()
+	sec.APIAuthority = core.AuthorityOperator
 	pipe := New(PipelineDeps{
 		Store: store,
 		Skills: &testSkillMatcher{
 			result: &SkillDispatch{Outcome: &Outcome{Content: "skill handled it"}},
 		},
+		SecurityClaimCfg: sec,
 	})
 	cfg := PresetAPI()
 	cfg.SkillFirstEnabled = true
-	cfg.AuthorityMode = AuthorityAPIKey // resolves to creator
+	cfg.AuthorityMode = AuthorityAPIKey
 
 	input := Input{
 		Content: "Use my skill",
@@ -128,51 +133,5 @@ func TestTokenOverlapRatio_EmptyInputs(t *testing.T) {
 	}
 	if tokenOverlapRatio("hello", "") != 0 {
 		t.Error("empty b should return 0")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// config.go — ResolveAuthority with claim
-// ---------------------------------------------------------------------------
-
-func TestResolveAuthority_WithClaim_Allowlisted(t *testing.T) {
-	// Allowlisted → Peer (DefaultClaimSecurityConfig.AllowlistAuthority)
-	claim := &ChannelClaimContext{
-		SenderID:            "user123",
-		SenderInAllowlist:   true,
-		AllowlistConfigured: true,
-	}
-	got := ResolveAuthority(AuthorityChannel, claim)
-	if got != core.AuthorityPeer {
-		t.Errorf("allowlisted sender = %v, want peer", got)
-	}
-}
-
-func TestResolveAuthority_WithClaim_TrustedSender(t *testing.T) {
-	// Trusted sender → Operator (DefaultClaimSecurityConfig.TrustedAuthority)
-	claim := &ChannelClaimContext{
-		SenderID:         "user456",
-		TrustedSenderIDs: []string{"user456"},
-	}
-	got := ResolveAuthority(AuthorityChannel, claim)
-	if got != core.AuthorityOperator {
-		t.Errorf("trusted sender = %v, want creator", got)
-	}
-}
-
-func TestResolveAuthority_WithClaim_Untrusted(t *testing.T) {
-	claim := &ChannelClaimContext{
-		SenderID: "unknown",
-	}
-	got := ResolveAuthority(AuthorityChannel, claim)
-	if got != core.AuthorityExternal {
-		t.Errorf("untrusted sender = %v, want external", got)
-	}
-}
-
-func TestResolveAuthority_SelfGen(t *testing.T) {
-	got := ResolveAuthority(AuthoritySelfGen, nil)
-	if got != core.AuthoritySelfGenerated {
-		t.Errorf("SelfGen = %v, want self_generated", got)
 	}
 }

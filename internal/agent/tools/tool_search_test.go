@@ -211,12 +211,12 @@ func TestSearchAndPrune_PreservesDescriptorOrderOnEqualScores(t *testing.T) {
 // deliberate choice that breaks the test, not an accidental drift.
 //
 // The ranking knobs (TopK/TokenBudget) mirror Rust's
-// SearchConfig::default in crates/roboticus-agent/src/tool_search.rs.
+// SearchConfig::default in the Rust implementation.
 //
 // AlwaysInclude is deliberately NOT Rust's SearchConfig::default value
 // (`["memory_store", "delegate"]`) — that Rust default is an agent-crate
 // test fixture, not the runtime pin list. Rust's runtime owner
-// (crates/roboticus-pipeline/src/core/tool_prune.rs) overrides it with
+// (the Rust implementation) overrides it with
 // `always_include_operational_tools()` — a 12-item list of subagent,
 // task-lifecycle, skill-management, and memory-write tools. Go now restores
 // seven more of those operational inventory surfaces directly:

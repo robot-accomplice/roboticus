@@ -3,12 +3,12 @@ package channels
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/channelstate"
-	"roboticus/internal/core"
-	"roboticus/internal/mail"
-	"roboticus/internal/mailruntime"
-	"roboticus/internal/workspacestate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/channelstate"
+	"kopos/internal/core"
+	"kopos/internal/mail"
+	"kopos/internal/mailruntime"
+	"kopos/internal/workspacestate"
 	"strings"
 	"time"
 
@@ -98,8 +98,8 @@ var mailSmokeOptions struct {
 	timeout       time.Duration
 }
 
-const defaultMailSmokeSubject = "Roboticus mail smoke"
-const defaultMailSmokeBody = "Roboticus mail smoke test."
+const defaultMailSmokeSubject = "Kopos mail smoke"
+const defaultMailSmokeBody = "Kopos mail smoke test."
 
 var channelsMailSmokeCmd = &cobra.Command{
 	Use:   "mail-smoke",
@@ -125,14 +125,14 @@ TelegramTokenEnv = "TELEGRAM_BOT_TOKEN"
 TelegramAllowedChatIDs = []
 
 # Set your bot token:
-#   roboticus keystore set telegram_bot_token YOUR_TOKEN`,
+#   kopos keystore set telegram_bot_token YOUR_TOKEN`,
 
 			"discord": `[channels]
 DiscordTokenEnv = "DISCORD_BOT_TOKEN"
 DiscordAllowedGuildIDs = []
 
 # Set your bot token:
-#   roboticus keystore set discord_bot_token YOUR_TOKEN`,
+#   kopos keystore set discord_bot_token YOUR_TOKEN`,
 
 			"whatsapp": `[channels]
 WhatsAppTokenEnv = "WHATSAPP_API_TOKEN"
@@ -140,7 +140,7 @@ WhatsAppPhoneNumberID = ""
 WhatsAppVerifyToken = ""
 
 # Set your API token:
-#   roboticus keystore set whatsapp_api_token YOUR_TOKEN`,
+#   kopos keystore set whatsapp_api_token YOUR_TOKEN`,
 
 			"signal": `[channels]
 SignalCLIPath = "/usr/local/bin/signal-cli"
@@ -171,11 +171,11 @@ allowed_senders = ["operator@example.com"]
 #   smtp_host = "127.0.0.1", smtp_port = 1025, smtp_security = "starttls"
 #
 # Store your email or Proton Bridge password in the local keystore:
-#   roboticus keystore set email_password
+#   kopos keystore set email_password
 #
 # Validate against a live mailbox:
-#   roboticus channels mail-smoke --poll --protocol imap
-#   roboticus channels mail-smoke --send-to operator@example.com`,
+#   kopos channels mail-smoke --poll --protocol imap
+#   kopos channels mail-smoke --send-to operator@example.com`,
 
 			"matrix": `[channels]
 MatrixHomeserver = "https://matrix.example.com"
@@ -183,7 +183,7 @@ MatrixUserID = "@bot:example.com"
 MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
 
 # Set your access token:
-#   roboticus keystore set matrix_access_token YOUR_TOKEN`,
+#   kopos keystore set matrix_access_token YOUR_TOKEN`,
 		}
 
 		platform := strings.ToLower(args[0])
@@ -255,8 +255,8 @@ var channelsConnectCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Channel adapters are currently managed at startup.\n")
-		fmt.Printf("To enable %s, configure its credentials and restart: roboticus serve\n", args[0])
-		fmt.Printf("Use `roboticus channels guide %s` for setup instructions.\n", args[0])
+		fmt.Printf("To enable %s, configure its credentials and restart: kopos serve\n", args[0])
+		fmt.Printf("Use `kopos channels guide %s` for setup instructions.\n", args[0])
 		return nil
 	},
 }
@@ -268,7 +268,7 @@ var channelsDisconnectCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Channel adapters are currently managed at startup.\n")
-		fmt.Printf("To disable %s, remove its credentials and restart: roboticus serve\n", args[0])
+		fmt.Printf("To disable %s, remove its credentials and restart: kopos serve\n", args[0])
 		return nil
 	},
 }

@@ -4,16 +4,16 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 var keystoreCmd = &cobra.Command{
@@ -43,7 +43,7 @@ var keystoreStatusCmd = &cobra.Command{
 		if configured > 0 {
 			printUpdateField("Keystore status", "accessible (provider keys configured)")
 		} else {
-			printUpdateField("Keystore status", "no provider keys configured; use `roboticus keystore set <provider>` to add API keys")
+			printUpdateField("Keystore status", "no provider keys configured; use `kopos keystore set <provider>` to add API keys")
 		}
 
 		return nil
@@ -322,8 +322,8 @@ var keystoreRekeyCmd = &cobra.Command{
 	Use:   "rekey",
 	Short: "Re-encrypt the keystore with a new master key",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		currentPass := strings.TrimSpace(os.Getenv("ROBOTICUS_MASTER_KEY"))
-		newPass := strings.TrimSpace(os.Getenv("ROBOTICUS_NEW_MASTER_KEY"))
+		currentPass := strings.TrimSpace(os.Getenv("KOPOS_MASTER_KEY"))
+		newPass := strings.TrimSpace(os.Getenv("KOPOS_NEW_MASTER_KEY"))
 
 		if currentPass == "" {
 			fmt.Print("Current passphrase: ")
@@ -353,7 +353,7 @@ var keystoreRekeyCmd = &cobra.Command{
 			return fmt.Errorf("new passphrase cannot be empty")
 		}
 
-		confirmPass := strings.TrimSpace(os.Getenv("ROBOTICUS_NEW_MASTER_KEY_CONFIRM"))
+		confirmPass := strings.TrimSpace(os.Getenv("KOPOS_NEW_MASTER_KEY_CONFIRM"))
 		if confirmPass == "" {
 			fmt.Print("Confirm new passphrase: ")
 			scanner := bufio.NewScanner(os.Stdin)

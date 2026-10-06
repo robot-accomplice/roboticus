@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // TestBuildGraphPathEvidence_IgnoresNonCanonicalRelations is the M5 follow-on

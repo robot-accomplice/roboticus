@@ -2,7 +2,7 @@ package agency
 
 import (
 	"context"
-	"math"
+	"kopos/internal/vecmath"
 	"strings"
 )
 
@@ -135,23 +135,12 @@ func noteEmbedText(note VaultNote) string {
 	return strings.Join(parts, " ")
 }
 
-// cosineSimilarity computes cosine similarity between two equal-length vectors,
-// returning 0 for mismatched or empty vectors. Kept package-local (stdlib-only)
-// so the agency package needs no dependency on internal/llm; it mirrors
-// llm.CosineSimilarity and the skills-package copy exactly.
+// cosineSimilarity is a package-local name for the shared implementation.
+//
+// It used to be a COPY, kept local "so the package needs no dependency on internal/llm". That
+// reason was sound and the conclusion was not: the answer to shared code living in a package you
+// should not depend on is to move the shared code. internal/vecmath imports nothing but math, so
+// depending on it costs what the copy cost.
 func cosineSimilarity(a, b []float32) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		dot += float64(a[i]) * float64(b[i])
-		normA += float64(a[i]) * float64(a[i])
-		normB += float64(b[i]) * float64(b[i])
-	}
-	denom := math.Sqrt(normA) * math.Sqrt(normB)
-	if denom == 0 {
-		return 0
-	}
-	return dot / denom
+	return vecmath.CosineSimilarity(a, b)
 }

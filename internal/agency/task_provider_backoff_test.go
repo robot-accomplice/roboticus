@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // The runaway re-discovery loop: a high-priority pending task was re-selected on

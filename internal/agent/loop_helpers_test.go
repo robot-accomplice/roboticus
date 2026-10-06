@@ -7,11 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // mockCompleter returns predetermined responses.
@@ -67,25 +68,72 @@ func (m *requestCapturingCompleter) Stream(_ context.Context, _ *llm.Request) (<
 type observerEvent struct {
 	eventType string
 	status    string
-	details   map[string]any
+	// summary/detail are the human-readable account of the event. They are CAPTURED, not dropped:
+	// discarding them here is why an event whose prose said a draft "was not committed" could be
+	// recorded verbatim on three paths that shipped that draft as the turn's answer, with nothing
+	// in the suite able to see the contradiction.
+	summary string
+	detail  string
+	details map[string]any
+	// timed/started record WHICH recorder path produced the event. They matter because the two
+	// paths give duration_ms different provenance: a timed event carries the measured elapsed of
+	// the work it reports, while a bare milestone's duration is synthesized as the gap since the
+	// previous event ended. An event that concludes a non-framework wait (a tool running, an
+	// operator deciding) must take the timed path, or that wait is billed to the framework.
+	timed   bool
+	started time.Time
 }
 
+// recordingObserver is written by the goroutine under test and read by the test, so every
+// accessor is guarded. It was unguarded while every reader happened to run after the
+// goroutine had finished; a test that needs to OBSERVE progress while the turn is still
+// running -- which is the only honest way to synchronise on "the wait has begun" -- makes
+// that a real data race rather than a latent one.
 type recordingObserver struct {
+	mu      sync.Mutex
 	events  []observerEvent
 	summary map[string]any
 }
 
-func (r *recordingObserver) RecordEvent(eventType, status, _, _ string, details map[string]any) string {
-	r.events = append(r.events, observerEvent{eventType: eventType, status: status, details: details})
+func (r *recordingObserver) RecordEvent(eventType, status, summary, detail string, details map[string]any) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, observerEvent{
+		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
+	})
 	return ""
 }
 
-func (r *recordingObserver) RecordTimedEvent(eventType, status, _, _ string, _ time.Time, _ string, details map[string]any) string {
-	r.events = append(r.events, observerEvent{eventType: eventType, status: status, details: details})
+func (r *recordingObserver) RecordTimedEvent(eventType, status, summary, detail string, started time.Time, _ string, details map[string]any) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, observerEvent{
+		eventType: eventType, status: status, summary: summary, detail: detail, details: details,
+		timed: true, started: started,
+	})
 	return ""
+}
+
+// snapshot returns a copy of the events recorded so far, safe to read while the turn runs.
+func (r *recordingObserver) snapshot() []observerEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]observerEvent(nil), r.events...)
+}
+
+// sawEvent reports whether an event of this type has been recorded yet.
+func (r *recordingObserver) sawEvent(eventType string) bool {
+	for _, ev := range r.snapshot() {
+		if ev.eventType == eventType {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *recordingObserver) SetSummaryField(key string, value any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.summary == nil {
 		r.summary = make(map[string]any)
 	}
@@ -93,6 +141,8 @@ func (r *recordingObserver) SetSummaryField(key string, value any) {
 }
 
 func (r *recordingObserver) IncrementSummaryCounter(key string, delta int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.summary == nil {
 		r.summary = make(map[string]any)
 	}
@@ -345,7 +395,7 @@ func assertReflectContinueLeavesNoSentinelInSession(t *testing.T, sessionID, ref
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,

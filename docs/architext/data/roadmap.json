@@ -1,6 +1,23 @@
 {
   "items": [
     {
+      "id": "local-primary-long-turn-ux",
+      "title": "Long-turn UX for a local primary: liveness watcher, soft-deadline continue/abort prompt, queue-aware timeouts",
+      "summary": "Manually entered exploratory scope (source: ad-hoc, GitHub KOP-214 (#463), milestone v1.8.0) surfaced during v1.7.0 local-chat-host soak work. The bundled chat host is deliberately single-slot (SidecarChatSlots=1, internal/llm/chat_sidecar.go), so concurrent turns serialize at the chat slot via a counting semaphore (acquireProviderSlot, internal/llm/client.go). A queued turn can exceed fixed client/server timeouts and the user gets a raw timeout instead of the framework's honest failure message; during a slow local turn the UX is a black-box spinner with no live feedback; and a hard deadline kills the turn unilaterally. A coherent five-part long-turn UX cluster: (1) QUEUE-AWARE TIMEOUTS -- the server per-turn deadline (maxLoopDurationFallback=300s, internal/agent/loop.go) and client timeouts both measure from request receipt, so a turn is charged for queue wait it did not cause; time each item on its OWN service (from slot acquisition), operator preference per-item isolation NOT timeout x queue_count. (2) HONEST FAILURE MESSAGE ON HARD TIMEOUT -- EXISTS (failure_presenter.go via finalizeOnDeadline, internal/agent/loop_step.go), but only reaches the user if the client outwaits the server deadline; a client that times out first cancels the turn ctx (loop.go) and the turn is abandoned raw. (3) LIVENESS WATCHER -- sensors EXIST, delivery does NOT: every step already emits a user-facing user_summary (inference_observer.go, turn_diagnostics.go) that only lands in the diagnostic trail; stage liveness/stall detection exists (turn_diagnostics_lifecycle.go); a no-progress/churn detector runs in the loop (loop.go, loop_think.go). Wire them to surface real progress at well-considered escalating intervals, classifying live/queued/stalled -- narrate from REAL signal, never a blind 'still working' tick (a comforting lie violates the honesty ethos). (4) SOFT-DEADLINE CONTINUE/ABORT PROMPT -- rides the EXISTING async-approval rails (loop_approval_async.go, approval_requests); the liveness gauge drives when it fires and what it says; must RELEASE the chat slot while paused so one paused user does not wedge the single-slot queue; soft deadline -> prompt, hard ceiling -> finalize, prompt-timeout -> default abort. (5) HARD GOVERNOR FOR NON-INTERACTIVE -- fire-and-forget API, webhooks, cron/autonomous turns have no human to prompt and keep a hard deadline + the honest message; the prompt is conditional on a reachable interactive user. Delivery for 3/4 needs the async/SSE channel; the blocking POST /messages cannot carry heartbeats or prompts, and agent_stream.go today streams a single completion (streamDeltas emits final content as one chunk), not the multi-step loop. Not v1.7.0 scope; the v1.7.0 answer-judge blocker is fixed separately. Promote into a release via Release Planning if adopted.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Responsiveness & UX",
+      "dateAdded": "2026-08-12T00:00:00.000Z",
+      "evidence": [
+        "GitHub issue: https://github.com/Outrider-Labs/kopos-engine/issues/463 (milestone v1.8.0)",
+        "internal/llm/chat_sidecar.go (SidecarChatSlots=1, deliberate single-slot bundled chat host); internal/llm/client.go (acquireProviderSlot counting semaphore, MaxConcurrency=1)",
+        "internal/agent/loop.go (maxLoopDurationFallback=300s per-turn deadline; ctx.Done abandon path); internal/agent/loop_step.go finalizeOnDeadline; internal/pipeline/failure_presenter.go (honest too-slow message)",
+        "internal/llm/inference_observer.go + internal/pipeline/turn_diagnostics.go (per-step user_summary, trail-only today); internal/pipeline/turn_diagnostics_lifecycle.go (liveness/stall threshold); internal/agent/loop_think.go (no-progress/churn detector)",
+        "internal/agent/loop_approval_async.go + approval_requests (async-approval rails for the continue/abort prompt); internal/api/routes/agent_stream.go (SSE, single-completion, not loop-narrating)"
+      ]
+    },
+    {
       "id": "prune-reactivation-restore-starved-memory",
       "title": "Systemic re-activation pass for valuable pruned durable memory (restore starved history)",
       "summary": "RECORDED-STATE FINDING (2026-07-07, Duncan recovery analysis): the memory lifecycle starved the active recall surface into a recency window. On Duncan (prod), 0% of episodic AND 0% of semantic memory learned before ~June 2026 is still 'active' (reachable) — 100% of Feb-Mar semantic is pruned. This is progressive retrograde amnesia and it tracks a measured response 'flattening' (refusals ~8x up, recall-miss + 'as an AI' denials up). PR #181 (recall/retention, shipping in v1.4.2) recovers the PROMOTED tier (~3982 promoted episodics via the promoted-fallback recall leg) and reverses the decay via reinforce-on-recall, so used memory re-strengthens going forward. But the PRUNED durable tier is NOT recovered by the fallback (which only reaches memory_state='promoted'): ~2303 pruned semantic (incl. all of early-Duncan's durable self) + ~1611 decay-pruned episodic stay lost. SPEC a ONE-TIME systemic re-activation: a consolidation phase (or a mechanic/models command) that re-promotes/re-activates decay-pruned entries above a value threshold, so the promoted-fallback + reinforce-on-recall can then keep the genuinely-useful ones alive. CRITERIA: re-activate only DECAY-pruned (state_reason 'low confidence' / 'low importance and old'), ranked by importance/confidence/recency; CAP the count (don't flood the surface); DO NOT re-activate 'stale'/'superseded' (contradicted — correct loss) or 'deduped' (canonical survives). SAFETY: systemic code (heals every instance, NOT prod surgery / no hand-edit of ~/.roboticus), and reversible (a re-activated entry that stays unused simply re-decays). This is what could restore EARLY Duncan, not just stop the bleeding; #181 stops the bleeding. Not yet approved scope — planning entry; promote into a release via Release Planning if adopted. Ties recall/retention (#181), retention-usefulness, chat-host-serves-floor / configured-on-functionally-inert diagnostic discipline.",
@@ -35,7 +52,7 @@
     {
       "id": "guard-cull-and-canned-substitution-systemic",
       "title": "Empirical guards-off cull + systemic canned-substitution elimination",
-      "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md. CONSOLIDATED 2026-06-25 (decision-ready; operator: 'all but the most proven guards must go, the evidence is mounting by the second'). EVIDENCE LEDGER (recorded-state): task_deferral 347 fires incl. firing on a CONVERSATIONAL greeting ('are you able to respond?' -> 'dodges the task by narrating a future action' verdict -> grounding judge 'unparseable verdict' x2 -> guard exhaustion -> canned 'we held this back'); execution_truth capability-denial 60 fires/33d, dominant pattern = the autonomy loop HONESTLY reporting empty/absent tool results, repressed (~48 recovered via paid retries, 10 exhausted to canned), de-fang pilot at internal/pipeline/guards_capability_denial_defang.go; internal_protocol 278 fires. ESCALATION: scale REMOVAL (default-off, delete) to task_deferral + internal_protocol + execution_truth capability-denial branches rather than PARKING them; the capability-denial de-fang is the smallest measured case -> on a clean full-release guards-off soak, terminate (delete). FIX items now SHIPPED (accuracy/answer-fidelity bugs, NOT cull targets): injection L2 narrowed to actual persona-swap (v1.3.5); scheduler-evidence projection augments-not-overwrites (v1.3.6); grounding judge FAILS OPEN on a no-usable-verdict instead of fail-closed canned suppression (v1.3.6). FIX REMAINING: the generic 'Something went wrong' canned default must classify the real cause / never be content-free for a diagnosable error (failure_presenter.go) -> v1.3.7. KEEP untouched (proven grounding/safety net): financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, answer-fidelity. GATE: the guards-off soak (GuardSetGroundingOnly vs GuardSetNone) is the empirical cull test, DeepSeek-routed -> currently blocked by the incident-drained DeepSeek balance.",
+      "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md. CONSOLIDATED 2026-06-25 (decision-ready; operator: 'all but the most proven guards must go, the evidence is mounting by the second'). EVIDENCE LEDGER (recorded-state): task_deferral 347 fires incl. firing on a CONVERSATIONAL greeting ('are you able to respond?' -> 'dodges the task by narrating a future action' verdict -> grounding judge 'unparseable verdict' x2 -> guard exhaustion -> canned 'we held this back'); execution_truth capability-denial 60 fires/33d, dominant pattern = the autonomy loop HONESTLY reporting empty/absent tool results, repressed (~48 recovered via paid retries, 10 exhausted to canned), de-fang pilot at internal/pipeline/guards_capability_denial_defang.go; internal_protocol 278 fires. ESCALATION: scale REMOVAL (default-off, delete) to task_deferral + internal_protocol + execution_truth capability-denial branches rather than PARKING them; the capability-denial de-fang is the smallest measured case -> on a clean full-release guards-off soak, terminate (delete). FIX items now SHIPPED (accuracy/answer-fidelity bugs, NOT cull targets): injection L2 narrowed to actual persona-swap (v1.3.5); scheduler-evidence projection augments-not-overwrites (v1.3.6); grounding judge FAILS OPEN on a no-usable-verdict instead of fail-closed canned suppression (v1.3.6). FIX REMAINING: the generic 'Something went wrong' canned default must classify the real cause / never be content-free for a diagnosable error (failure_presenter.go) -> v1.3.7. KEEP untouched (proven grounding/safety net): financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, answer-fidelity. CORRECTION 2026-08-05: weak_model_floor was struck from both KEEP lists above and DELETED. This entry listed it as proven, on reasoning from its design rather than from measurement. Measurement contradicted that twice -- it told a user the web tool had not run while http_fetch had run and succeeded, and it replaced a CODING answer with its canned text and scored it 0.00 -- both times destroying a correct answer. Its root, toolResultSignalsFailure re-deriving a known call outcome by substring-matching tool output, was repaired separately in 9bba5813 and was never confined to this guard. GATE: the guards-off soak (GuardSetGroundingOnly vs GuardSetNone) is the empirical cull test, DeepSeek-routed -> currently blocked by the incident-drained DeepSeek balance.",
       "kind": "feature",
       "status": "complete",
       "priority": "high",
@@ -893,7 +910,7 @@
     {
       "id": "mechanic-db-hygiene-coverage-gaps",
       "title": "Mechanic DB hygiene: 5 coverage gaps + 3 recurring sources (registry, recovery tables, pg residue, misclassified financial, garbage knowledge_facts)",
-      "summary": "DATABASE domain (the proof model; absorbs the prior coverage-gap statement). 5 gaps RunHygiene misses (origin: test/coding-exercise sessions run against prod + migration from prior Postgres 'mentat'). SEQUENCING 5->1->2,3,4. GAP 5 (DO FIRST, trust anchor): reconcileSchemaRegistry — ~21 real tables absent from the hippocampus registry (agency_decisions, turn_diagnostics*, wallet_balances, x402_payments, mechanic_quarantine, lost_and_found...); cached row_count wrong (episodic_memory says 2533 vs actual 10218); register every sqlite_master table missing (mark system-owned), refresh all counts, flag neither-system-nor-agent-owned tables for gap-1. GAP 1: repairRecoveryArtifactTables — lost_and_found/_0/_1 (~4.5MB/8400 rows) match the `sqlite3 .recover` signature (rootpgno,pgno,nfield,id,c0..c25) from the Apr/May 2026 corruption recovery; EXPORT-to-quarantine-artifact then DROP; DDL = NEW risk class -> gate behind SIGNATURE match (not 'unregistered'), export-first, dry-run/report mode; NEVER drop legit-unregistered tables (gap-5 registers those first). GAP 2: purgeForeignIdentityResidue — 26 dead 'pg:*' identity keys from the prior Postgres (16 'pg:schema:*' describing tables that DON'T EXIST: memories, audit_findings, exploit_patterns...; one says 'check this first on session start'; a 'Test User'; stale 'pg:kv:financial_status'); HIGH/answer-fidelity (instructs the agent it has tables/data it doesn't — active hallucination source, same family as basalt-orchid); quarantine-then-delete, confirm no live reader of 'pg:*'. GAP 3: repairMisclassifiedFinancialMemories — 45 ACTIVE episodic rows classification='financial_event' with non-financial content (coding answers, capability blurbs, guard-rejection notes); detect missing financial markers, quarantine/re-tag (don't silently delete); SOURCE FIX REQUIRED: fix the memory classifier that mislabels financial_event (not just mop-up). GAP 4: repairLowQualityKnowledgeFacts — all 38 knowledge_facts are fragment triples (truncated subjects, relation almost always 'uses', chunked objects, default 0.75 confidence) from coding-exercise extraction; detect/quarantine fragment/default/dangling-source triples; SOURCE FIX REQUIRED: tighten the knowledge-fact extractor (require entity-shaped subjects / raise confidence bar). Plus 3 RECURRING SOURCES: entity-extraction validation, session-deletion referential integrity, task idempotency/lifecycle. CROSS-CUTTING: quarantine-first (extend normalizeMechanicQuarantineTable allowlist for new targets), typed HygieneReport counters, RED-first test per pass (seed real artifact shape, assert it removes ONLY it), idempotent + bounded + SHORT write tx (contended; corrupted once under long writes), dry-run for the DDL pass. GUARDRAIL (2026-06-18 lesson): match artifact SIGNATURES not NAMES — the basalt-orchid cleanup over-matched the persona name 'Duncan' (an operator persona) and had to be narrowed to the fixture PAYLOAD; never touch operator/agent persona memory, real unregistered tables (register never drop), or old-but-valid memory. Rule-14: each pass records what/why to hygiene_log.",
+      "summary": "DATABASE domain (the proof model; absorbs the prior coverage-gap statement). 5 gaps RunHygiene misses (origin: test/coding-exercise sessions run against prod + migration from prior Postgres 'mentat'). SEQUENCING 5->1->2,3,4. GAP 5 (DO FIRST, trust anchor): reconcileSchemaRegistry — ~21 real tables absent from the hippocampus registry (agency_decisions, turn_diagnostics*, wallet_balances, x402_payments, mechanic_quarantine, lost_and_found...); cached row_count wrong (episodic_memory says 2533 vs actual 10218); register every sqlite_master table missing (mark system-owned), refresh all counts, flag neither-system-nor-agent-owned tables for gap-1. GAP 1: repairRecoveryArtifactTables — lost_and_found/_0/_1 (~4.5MB/8400 rows) match the `sqlite3 .recover` signature (rootpgno,pgno,nfield,id,c0..c25) from the Apr/May 2026 corruption recovery; EXPORT-to-quarantine-artifact then DROP; DDL = NEW risk class -> gate behind SIGNATURE match (not 'unregistered'), export-first, dry-run/report mode; NEVER drop legit-unregistered tables (gap-5 registers those first). GAP 2: purgeForeignIdentityResidue — 26 dead 'pg:*' identity keys from the prior Postgres (16 'pg:schema:*' describing tables that DON'T EXIST: memories, audit_findings, exploit_patterns...; one says 'check this first on session start'; a 'Test User'; stale 'pg:kv:financial_status'); HIGH/answer-fidelity (instructs the agent it has tables/data it doesn't — active hallucination source, same family as the test-fixture contamination class); quarantine-then-delete, confirm no live reader of 'pg:*'. GAP 3: repairMisclassifiedFinancialMemories — 45 ACTIVE episodic rows classification='financial_event' with non-financial content (coding answers, capability blurbs, guard-rejection notes); detect missing financial markers, quarantine/re-tag (don't silently delete); SOURCE FIX REQUIRED: fix the memory classifier that mislabels financial_event (not just mop-up). GAP 4: repairLowQualityKnowledgeFacts — all 38 knowledge_facts are fragment triples (truncated subjects, relation almost always 'uses', chunked objects, default 0.75 confidence) from coding-exercise extraction; detect/quarantine fragment/default/dangling-source triples; SOURCE FIX REQUIRED: tighten the knowledge-fact extractor (require entity-shaped subjects / raise confidence bar). Plus 3 RECURRING SOURCES: entity-extraction validation, session-deletion referential integrity, task idempotency/lifecycle. CROSS-CUTTING: quarantine-first (extend normalizeMechanicQuarantineTable allowlist for new targets), typed HygieneReport counters, RED-first test per pass (seed real artifact shape, assert it removes ONLY it), idempotent + bounded + SHORT write tx (contended; corrupted once under long writes), dry-run for the DDL pass. GUARDRAIL (2026-06-18 lesson): match artifact SIGNATURES not NAMES — an earlier cleanup over-matched an operator persona NAME and had to be narrowed to the fixture PAYLOAD; never touch operator/agent persona memory, real unregistered tables (register never drop), or old-but-valid memory. Rule-14: each pass records what/why to hygiene_log.",
       "kind": "bug-fix",
       "status": "complete",
       "priority": "high",
@@ -984,7 +1001,7 @@
     {
       "id": "roboticus-monolith-session-history-bleed",
       "title": "Stale user line resurfaces from a monolithic multi-topic session (history/recall bleed) + assembled-prompt capture gap",
-      "summary": "BEHAVIORAL-CORRECTNESS / answer-fidelity (operator-reported 2026-06-18, partially proven from ~/.roboticus/state.db read-only). SYMPTOM: a stale USER line (stale personal-topic) resurfaces 'out of nowhere' in an unrelated later turn, making it look agent-injected. PROVEN: the line is a single genuine user message (session_messages 2f5b9e7c, 06:43, session 8faa17de) in a MONOLITHIC session (709 msgs, 2026-04-12..06-18, mixes real personal content with basalt-orchid test-contamination under topic-N tags). Memory-RECALL of the verbatim line is EXONERATED (absent from embeddings/working_memory/context_snapshots.retrieved_memories_json) BUT the stale-topic TOPIC is an active embedded recallable memory (semantic_memory a5198a9e conf=0.8 + ~52 msg/8 episodic/3 semantic vectors) so topical recall bleed is mechanically supported. LEADING HYPOTHESIS (not byte-proven): raw conversation-HISTORY replay from the monolith pulls a stale topic segment into an unrelated turn. BLOCKER (Rule-14 gap, FIX FIRST): the assembled prompt actually sent to the model is NOT persisted anywhere (turn_diagnostics.request_messages is an int COUNT; pipeline_traces.stages_json is the best available capture). NEXT STEPS: (1) populate a bounded, contention-aware capture of the assembled messages so RED repro is possible; (2) live-repro an unrelated-topic turn in session 8faa17de and confirm vector = raw history selection vs semantic recall vs a role-attribution bug; (3) systemic fix = history-window/topic-segment scoping + session hygiene that ages-out/segments such monoliths for ALL instances (ties the mechanic DB/session-hygiene work). CONSTRAINTS: diagnose from recorded state not plausibility (Rule 17); no prod hand-edits; live repro needs the running daemon (operator host).",
+      "summary": "BEHAVIORAL-CORRECTNESS / answer-fidelity (operator-reported 2026-06-18, partially proven from ~/.roboticus/state.db read-only). SYMPTOM: a stale personal-topic USER line resurfaces 'out of nowhere' in an unrelated later turn, making it look agent-injected. PROVEN: the line is a single genuine user message (session_messages 2f5b9e7c, 06:43, session 8faa17de) in a MONOLITHIC session (709 msgs, 2026-04-12..06-18, mixes real personal content with test-fixture contamination under topic-N tags). Memory-RECALL of the verbatim line is EXONERATED (absent from embeddings/working_memory/context_snapshots.retrieved_memories_json) BUT that TOPIC is an active embedded recallable memory (semantic_memory a5198a9e conf=0.8 + ~52 msg/8 episodic/3 semantic vectors) so topical recall bleed is mechanically supported. LEADING HYPOTHESIS (not byte-proven): raw conversation-HISTORY replay from the monolith pulls a stale topic segment into an unrelated turn. BLOCKER (Rule-14 gap, FIX FIRST): the assembled prompt actually sent to the model is NOT persisted anywhere (turn_diagnostics.request_messages is an int COUNT; pipeline_traces.stages_json is the best available capture). NEXT STEPS: (1) populate a bounded, contention-aware capture of the assembled messages so RED repro is possible; (2) live-repro an unrelated-topic turn in session 8faa17de and confirm vector = raw history selection vs semantic recall vs a role-attribution bug; (3) systemic fix = history-window/topic-segment scoping + session hygiene that ages-out/segments such monoliths for ALL instances (ties the mechanic DB/session-hygiene work). CONSTRAINTS: diagnose from recorded state not plausibility (Rule 17); no prod hand-edits; live repro needs the running daemon (operator host).",
       "kind": "bug-fix",
       "status": "complete",
       "priority": "high",
@@ -1043,7 +1060,7 @@
         "gated on: roboticus-monolith-session-history-bleed + instruction-skill-body-returned-as-response (injection-surface resolution)",
         "agency-churn history: internal/db/hygiene_agency.go repairAgencyChurnArtifacts",
         "reactive recall today: memory_recall tool path",
-        "IDLE-TIME CLOSURE pitch (Duncan via operator 2026-06-18): extend to a cron/idle-time wake-up that reviews memory and surfaces unclosed loops + Obsidian vault cross-referencing (/Users/jmachen/Desktop/My Vault). GROUNDED CORRECTION (read-only prod state.db): working_memory=4763 rows (NOT the claimed 289); 2829 are unresolved_question = the AGENCY-CHURN accretion class (the 23k-audit-row runaway repairAgencyChurnArtifacts prunes), so row-count != actionable loose-ends. episodic=10334 but carries 391 financial_event (partly misclassified) + basalt-orchid test contamination. SAFETY SPLIT (the key design contract): the VALUABLE+SAFE core = a FILTERED, ranked list of high-signal unclosed loops surfaced as a PROPOSE-only read-only deliverable for the operator; the RISKY part = idle-time AUTONOMOUS closure (cron wake->review->ACT), which re-arms the exact agency-churn mechanism and must be gated hardest. Vault WRITE/auto-edit of personal notes is propose-only too. Depends on the hygiene/relevance filtering (prune the churn pile) + the injection-surface fixes landing first, else any scan returns the flood not a clean list.",
+        "IDLE-TIME CLOSURE pitch (Duncan via operator 2026-06-18): extend to a cron/idle-time wake-up that reviews memory and surfaces unclosed loops + Obsidian vault cross-referencing (/Users/operator/Desktop/My Vault). GROUNDED CORRECTION (read-only prod state.db): working_memory=4763 rows (NOT the claimed 289); 2829 are unresolved_question = the AGENCY-CHURN accretion class (the 23k-audit-row runaway repairAgencyChurnArtifacts prunes), so row-count != actionable loose-ends. episodic=10334 but carries 391 financial_event (partly misclassified) + test-fixture contamination. SAFETY SPLIT (the key design contract): the VALUABLE+SAFE core = a FILTERED, ranked list of high-signal unclosed loops surfaced as a PROPOSE-only read-only deliverable for the operator; the RISKY part = idle-time AUTONOMOUS closure (cron wake->review->ACT), which re-arms the exact agency-churn mechanism and must be gated hardest. Vault WRITE/auto-edit of personal notes is propose-only too. Depends on the hygiene/relevance filtering (prune the churn pile) + the injection-surface fixes landing first, else any scan returns the flood not a clean list.",
         "CORRECTED DESIGN (operator 2026-06-18; grounded in code): do NOT invent a propose-vs-act gate — the agency framework already governs degree-of-self-closure. Proactive recall/closure = EXTEND the existing agency MemoryProvider (internal/agency/memory_provider.go, the CandidateProvider port in service.go) to emit richer unclosed-loop / pattern / vault-cross-ref CandidateActions; a vault provider follows the same port. Execution degree is ALREADY governed by: AgencyLevel (disabled..aggressive = discovery aggressiveness), AutonomyLevel (always_ask..never_ask = ask-vs-act; default always_ask), AllowedActionClasses + IsReadOnlyActionClass (action_class.go read-only confinement), AllowedScopes (must include memory/vault), MaxCandidateAttempts (anti-churn parking). Vault writes classify as a write action-class -> gated by ask_for_writes. The propose-only first step is simply AutonomyLevel=always_ask, NOT a new mechanism. The REAL engineering work is clean, RANKED candidate generation (relevance + hygiene so the 2829-row unresolved_question churn does not swamp candidates), wired through the existing provider->policy->pipeline path."
       ],
       "targetReleaseId": "v1-3-0"
@@ -1976,6 +1993,608 @@
       "evidence": [
         "operator 2026-07-03 (v1.4.0); board #39",
         "consumes hardware-profile-fit-and-throughput + measured benchmark evidence; feeds setup + mechanic"
+      ]
+    },
+    {
+      "id": "investigate-memvid-single-file-memory-layer",
+      "title": "Investigate Memvid: single-file (mp4-container) portable memory layer for the agent memory/RAG subsystem",
+      "summary": "Evaluate Memvid (memvid.com, Apache-2.0, ~15.7k stars; Python/Node/Rust/CLI), a portable memory layer that packages data + embeddings + search index + metadata into ONE file (an mp4 container) with no database, server, WAL, lock, or sidecar, and an append-only git-like model (rewind / replay / branch past agent state, offline, model-agnostic). Assess FIT and the real delta against roboticus's current memory stack (SQLite state.db + bundled embedder + hippocampus + knowledge-graph clusters): does single-file portability, offline operation, and versioned/time-travel memory meaningfully improve the agent's recall, portability, or debuggability? VERIFY the headline claims independently before assigning any adoption weight: LoCoMo +35% recall, +76% multi-hop, +56% temporal, ~0.025ms P50 / 0.075ms P99 latency, ~1372x throughput. The mp4 container is a packaging/portability choice, not an inherent speed source, and the benchmark deltas must be reproduced (open LoCoMo eval, LLM-as-judge) on roboticus's actual recall workload, not taken from marketing. (A Rust-SDK alignment argument previously rested on a Rust sibling repository; that repository is no longer published, so it carries no weight here.) Outcome: adopt as an alternative/augmentation to the embedder+state.db path, borrow the single-file-portable + versioned-memory ideas into the existing stack, or decline with rationale.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15 (shared memvid.com screenshot + summary; requested a roadmap investigation)",
+        "repo: https://github.com/memvid/memvid",
+        "compare vs current memory subsystem: internal/db state.db, bundled embedder, hippocampus, knowledge-graph clusters (migration 080)"
+      ]
+    },
+    {
+      "id": "web-workflow-decision-junction-navigation",
+      "title": "Navigate arbitrary decision junctions in autonomous web workflows (modals, consent gates, multi-option choices) under policy constraints",
+      "summary": "GENERIC PROBLEM: autonomous web workflows repeatedly hit DECISION JUNCTIONS that are not the happy path - modal dialogs, account/login/guest choices, cookie/consent banners, 'are you sure?' confirmations, region/language/plan pickers, disambiguation prompts. The agent must select the CORRECT option under policy and context constraints, and some options are PROHIBITED or consequential (create-account, accept-terms, pay, irreversible actions). A weak local model can SEE the options as clickable refs yet fails to REASON reliably to the right one, and blind guessing risks taking a prohibited/consequential path. First observed at a the target site apply account-choice (Login / Continue-without-account / Create-account: the 14B saw 'Continue without an account' as a ref but did not select it), but this is the general junction-navigation problem, not an account-choice quirk. BROADLY-APPLICABLE SOLUTION, in layers: (1) DECISION-JUNCTION DETECTION + POLICY - recognize a junction (a small set of actionable choices gating progress) and apply declared constraints: a deny-list of prohibited paths (never create an account, never accept non-essential consent, never pay) and preferred paths (guest/continue, decline non-essential), derived from the standing safety rules + task guidance; (2) HUMAN-IN-THE-LOOP ESCALATION reusing the EXISTING approval + yield-resume spine - a junction that is consequential OR low-confidence PARKS the turn and asks the operator (the built gated-tool approval + park/resume machinery), then resumes on the answer, instead of the agent guessing; this is the safe generic fallback for ANY junction; (3) SHAPING - a general junction-handling heuristic in the web-interaction skill (identify the choices, apply known constraints, take the least-consequential path that advances the goal, escalate when uncertain or when the only advancing option is gated); (4) ASSIST - the read-result reduction so real choice options are surfaced over page chrome. Consequential choices (account creation, terms, payment) stay HARD human gates throughout. Pre-authenticating a site before a run is a per-site shortcut that sidesteps its login junction but is NOT the general fix.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent supervision & safety",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15: generalize the account-choice stall into the generic decision-junction problem with a broadly applicable solution",
+        "first instance: functional-gate run, the target site apply modal, e84 'Continue without an account' seen-but-unselected (judgment gap, not visibility)",
+        "reuses the existing human-in-the-loop approval + yield-resume spine; relates to read-result reduction + web-interaction skill"
+      ]
+    },
+    {
+      "id": "web-read-result-orientation-reduction",
+      "title": "Reduce the browser read result to navigationally-salient elements + a reading-mode text orientation",
+      "summary": "PERCEPTION/ORIENTATION AID for autonomous web workflows (also a context-cost reducer). The native browser_read_page result is a flat, largely unranked element list: on the the target site apply flow it ran ~88 elements dominated by nav/footer chrome, with the actual modal choice ('Continue without an account') buried at the bottom, so a weak local model had to reason through mostly-irrelevant refs to find the option that mattered. TWO COMPLEMENTARY LEVERS, both raised by the operator 2026-07-15: (1) ALGORITHMIC SALIENCE REDUCTION of the read result - rank/keep the elements that actually gate progress (actionable controls, form fields, modal options, primary links) and demote or fold boilerplate site chrome (global nav, footer, cookie scaffolding), so the model sees the decision-relevant elements first without losing the ability to request the full set; (2) READING-MODE TEXT ORIENTATION - a Readability-style simplified, text-only projection of the page (as modern browsers' reading mode produces) the model can read to ORIENT before it acts, separate from the ref-bearing actionable view it acts through. Both lower the model's reasoning load AND cut prompt/context bytes on every web turn (a local-efficacy gain that is also a cloud + token-savings gain). Feeds the decision-junction item (surfaces real choices over chrome) and the context-control work (a large read result is a major per-turn context contributor). This is an orientation/perception aid, not an actuator: it never selects or submits; the existing read-first navigation contract and selector curb still govern actuation.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent supervision & safety",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15: 'algorithmically reduce the page to only the essential navigational elements for the benefit of the model'",
+        "operator 2026-07-15: browsers' reading mode returns a simplified text-only page the model could use to orient before acting",
+        "functional-gate run: the target site apply read result ~88 elements, real modal option buried under nav chrome (judgment load, not a visibility bug)",
+        "assists web-workflow-decision-junction-navigation; supports the v1.6.0 context-control work (read result is a large per-turn context contributor)"
+      ]
+    },
+    {
+      "id": "browser-cdp-connect-or-launch-reuse",
+      "title": "Daemon browser lifecycle: reuse an existing healthy CDP Chrome on the port (connect-or-launch) instead of failing + forcing a kill that drops login",
+      "summary": "On daemon restart the previous daemon's managed Chrome (dedicated CDP profile, port 9222) survives and holds both the port and the profile lock. The new daemon's browser Start then FAILS ('another browser session using the same communication port... prevents me from launching a new one') and every browser tool call bails. Verified 2026-07-15 on arrakis: a daemon started 11:28 could not launch its browser because a Chrome from an 08:25 run still owned 9222; the whole functional-gate web workflow died in 2 react turns. The manual unblock (kill the stale Chrome) frees the port BUT drops the operator's session logins (the target site AND, critically, the filing site where the compliance record is written), forcing a manual re-login before the run can proceed. SYSTEMIC FIX (framework actively manages what it supplies): the daemon's browser Start should CONNECT-OR-LAUNCH: probe the CDP endpoint on its configured port first and, if a healthy CDP Chrome on the dedicated profile is already there, ADOPT it (reconnect and drive it) instead of trying to spawn a second one; only launch a fresh Chrome when none is reachable. This makes a daemon restart reuse the already-running, already-logged-in Chrome (zero login loss, no kill), and is the correct behavior for headless=false where the operator logs in manually and the daemon should drive THAT session. Secondary: on a genuinely stale/dead Chrome (port bound but CDP unhealthy), reclaim the port deterministically (terminate only the dedicated-profile Chrome) rather than leaving the operator to do it, and prefer persistent-cookie profile settings so even a forced relaunch keeps login. Relates to the native CDP actuation spine (v1.6.0).",
+      "kind": "architecture",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "LANDED (052239b2, live-test pending): internal/browser/browser_cdp_adopt.go connectRunningCDP + ownership marker (.rbt-cdp-owner in the dedicated profile); Start adopts an already-serving endpoint it owns instead of refusing, proc stays nil so Stop never kills it (persists across restart, login preserved). Marker gate unit-tested (TestCdpOwnerMarker).",
+        "arrakis 2026-07-15: CDP port 9222 held by stale chrome pid 15092 (started 08:25) while daemon pid 12820 started 11:28; browser Start failed, functional-gate run died in 2 react turns",
+        "manual fix (kill stale roboticus-profile Chrome) freed 9222 but logged the operator out of the target site + the filing site, forcing re-login",
+        "internal/browser Browser.Start / native CDP launch (dedicated profile, CDPPort 9222)"
+      ]
+    },
+    {
+      "id": "browser-ref-space-shaping-primary-decode",
+      "title": "Shape the browser actuation ref space at the PRIMARY decode (constrain ref to the live set; retire the selector curb)",
+      "summary": "Live-run finding (2026-07-15, arrakis 14B functional-gate apply): pushed to act at the submission form, the local model CONFABULATED an entire apply flow with FABRICATED ref names (browser_click{ref: 'submit_button'}, 'modal_not_yet', 'email', 'city') that were never in any read, firing ~15 invented tool calls in one blind turn. The stale-ref recovery failed them safe (nothing submitted), but fabrication is only caught AFTER the fact. The selector curb refuses fabricated SELECTORS and navProvenance refuses fabricated URLs, but a fabricated REF slipped through. The operator's principle (anti-guard: a guard firing = a shaping gap) points to shaping, not another provenance check: make a fabricated ref UNREPRESENTABLE at generation. LANDED foundation (Phase 1+2A): the browser retains the live ref set from the latest read (navProvenance.currentRefs, Browser.CurrentRefs); per turn the actuation tools' 'ref' parameter is rewritten to an enum of exactly those refs, 'ref' made required, and 'selector' dropped (constrainBrowserRefsToLiveSet in buildThinkRequest). That constrains native tool-callers that honor param enums and the LittleLamb argument grammar. REMAINING (2B, this item, soak-gated): the FABRICATION came through the model's PRIMARY decode, which LittleLamb (a post-hoc backstop that only fires when no tool call was emitted) never touches. Constrain the primary actuation decode itself: route web-actuation turns through the json_schema/response_format constrained path (the bundled sidecar honors json_schema on /completion AND the OAI /v1/chat/completions response_format path) with the per-turn ref enum, i.e. promote LittleLamb (or an equivalent grammar hook on the local provider) to AUTHORITATIVE for actuation turns. Also loop-shape the batch-confabulation (force a read between actuations at a form so the model cannot emit read->fill->submit blind). When 2B is soak-validated, RETIRE the selector curb (selectorCurbRefusal/selectorCurbError): a constrainer subsumed by shaping is dead code to remove, not keep. Benefits every model size and is what makes stepping down to a faster/smaller local primary actually work (a constrained model cannot bluff the apply step). Depends on and extends [[littlelamb-router-context-aware-tool-grounding]].",
+      "kind": "architecture",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "arrakis 2026-07-15: continuation turn fired ~15 fabricated-ref tool calls (submit_button, modal_not_yet, email, city) in one turn; all failed as stale (recovery caught them), nothing submitted",
+        "LANDED 2B (soak-gated, f3d2e848): internal/agent/loop_actuation_shaping.go enforceGroundedActuationRef -> when the primary decode emits a browser actuation whose ref is not in the live set, the ref-constrained LittleLamb decode re-grounds it in place (or drops the invented call if it declines a tool); wired in loop_think before applyLittleLambBackstop. Also collapses a blind fabricated BATCH into one grounded call. REMAINING: end-to-end soak on the 7B, then RETIRE the selector curb; optional loop-shape for a valid-ref read->fill->submit batch.",
+        "LANDED Phase 1+2A: internal/browser/navigation_provenance.go (currentRefs), Browser.CurrentRefs; internal/agent/browser_ref_constraint.go (constrainBrowserRefsToLiveSet) wired in buildThinkRequest",
+        "2B mechanism: internal/agent/littlelamb + internal/llm response_format/json_schema on the bundled sidecar; selector curb removal is internal/browser/browser_cdp_commands.go selectorCurbRefusal",
+        "operator directive 2026-07-15: shape the ref space at generation, retire the curb (anti-guard); build 2A now, 2B as a soak-gated follow-up"
+      ]
+    },
+    {
+      "id": "web-actuation-perseverance-and-external-form-apply",
+      "title": "Web-actuation perseverance: a web-actuate operation class (actuate-or-report), external-apply-form navigation, and read orientation",
+      "summary": "Live finding (2026-07-15, arrakis 14B, new ref-shaping code): with ref fabrication eliminated (2A), the functional-gate apply now stalls at a DIFFERENT wall. The model reaches the record's Apply (real ref e52), but then (a) NARRATE-STOPS: it says 'let's navigate to the correct URL and read this page' and FINALIZES the turn with no tool call, and (b) cannot get the EXTERNAL external organization application form into a usable read to fill it. Two root causes, both cross-cutting: (1) NO WEB-ACTUATION OPERATION CLASS. reflectionMissingRequiredActionEvidence enforces OperationWebRead and OperationArtifactWrite (actuate/read-or-report-a-blocker), but there is NO equivalent for a browser ACTUATION turn, so a mid-workflow turn that should click/fill but only narrates has no required-action-evidence to force continuation and finalizes. The only current catch is the LittleLamb backstop gated on isPromissoryAssistantContent, a PHRASE-MATCHER (anti-pattern; v1.3.9 promissory-detection lineage) that missed the narration. FIX: add a web-actuate OperationClass with its own required-action-evidence (a browser actuation happened this turn OR a concrete blocker was reported), mirroring OperationWebRead across turn_policy_priority, guards_behavioral_deferral_evidence, weak_model_floor, and reflectionMissingRequiredActionEvidence; couple it with the constrained-decode-authoritative path ([[browser-ref-space-shaping-primary-decode]] 2B) so the forced continuation emits a grounded tool call, NOT more phrase-matching. (2) EXTERNAL-APPLY-FORM NAVIGATION. the target site Apply routes to an arbitrary external external organization site; the model reaches it but the read catches a shell / cannot locate the document file input + fields. Needs [[web-read-result-orientation-reduction]] (surface the form's actionable fields over chrome) and likely a wait-for-hydration on the read for heavy SPA forms. Relates to [[web-workflow-decision-junction-navigation]] (the apply-flow modals). Soak-gated; this is the remaining wall to a real applied+recorded job once fabrication is shaped out. VALIDATED CONTEXT (2026-07-16, arrakis 14B on ref-shaping + connect-or-launch): with ref fabrication eliminated (2A proven: the run reached the FORM-FILL on all-real refs, e28/e30/e11/e31/e70/e78/e35, zero fabrication, 2B never needed), the run got as far as attaching document + supporting document and starting the identity fields, then narrate-stopped at turn 11 ('Next, I will fill in Full Name, First Name, Last Name:'). NEW SUB-FINDING (file-input tool selection): the model used browser_type to TYPE the document/supporting-document file PATHS into refs e31/e35 instead of browser_set_file_input, so a file <input> is not actually populated by a typed path and the attachment likely did not take. Fold into this cluster: shape/guide file-attachment turns to browser_set_file_input for file inputs (a read that tags input[type=file] elements so the model selects the file-upload tool, not browser_type), alongside the web-actuate operation-class perseverance fix and the external-form read orientation.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "arrakis 2026-07-15 apply-force run (5 turns): reached Apply (browser_click e52, real ref), then narrate-stopped ('let's navigate to the correct URL and read this page') with no tool call and finalized",
+        "internal/agent/loop_reflect_evidence.go reflectionMissingRequiredActionEvidence handles only OperationWebRead + OperationArtifactWrite; no web-actuation class",
+        "internal/agent/loop_textfallback.go draftWarrantsConstrainedRouter -> isPromissoryAssistantContent (phrase-matcher) missed the narration",
+        "external-form apply: model could not get the external organization's external application form into a usable read to fill document + identity fields",
+        "arrakis 2026-07-16 validation run (11 turns): reached form-fill on all-real refs (2A validated, zero fabrication); browser_type used to enter file PATHS into e31/e35 instead of browser_set_file_input; narrate-stopped before the identity fields"
+      ]
+    },
+    {
+      "id": "comprehensive-config-hot-reload",
+      "title": "Comprehensive config hot-reload: apply config changes live, no daemon restart (everything hot-reloadable)",
+      "summary": "Today the config watcher (internal/daemon/config_reload.go newDaemonConfigWatcher) registers ONLY logLevelReloader, so log_level is the one hot-reloadable setting; every other config change (security.allowed_paths, model routing/primary/fallbacks, loop limits like MaxTurns, browser settings, channels, agency, etc.) requires a full daemon RESTART to take effect. That restart is expensive and disruptive: it tears down the managed browser (dropping the operator's live logins, e.g. the filing site mid-functional-gate-workflow), interrupts in-flight agent turns, and cold-reloads the local model. GOAL: make config changes apply LIVE wherever possible. The ConfigWatcher already has the Register(name, reloader) seam and validate->apply->rollback lifecycle; extend it with a reloader per subsystem that re-applies changed fields without reconstruction. Two structural fixes underpin it: (1) SNAPSHOT-AT-STARTUP values must read from the LIVE config instead of a boot-time copy - e.g. the tool sandbox's AllowedPaths is snapshotted in daemon_build (b.cfg.Security.AllowedPaths) into the ToolContext, so an allowed_paths edit is invisible until restart; route it (and peers) through a live config accessor or re-snapshot on reload. (2) Classify each config domain as HOT (value read per use: allowed_paths, MaxTurns, routing weights, thresholds), RECONSTRUCT (needs a subsystem rebuild but no full restart: swap a model sidecar, re-open a channel, re-arm a watcher), or RESTART-ONLY (rare, genuinely process-global) and document why for the last. Preserve the existing rollback-on-invalid behavior. Outcome: an operator (or the mechanic/agent-self-config path) can retune security, models, and loop behavior without dropping the browser session or interrupting a workflow. Relates to [[agent-operator-authorized-self-config]] (the agent editing its own config benefits most from live apply) and [[browser-cdp-connect-or-launch-reuse]] (which mitigates, but does not remove, the restart-drops-login pain).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "internal/daemon/config_reload.go: newDaemonConfigWatcher registers only logLevelReloader; logLevelReloader is 'intentionally tiny'",
+        "internal/daemon/daemon_build.go:298 AllowedPaths: b.cfg.Security.AllowedPaths snapshotted into the tool context at startup -> allowed_paths edits need a restart",
+        "operator 2026-07-16: 'everything should be hot reloadable' - restart to change a path drops the the filing site login mid-functional-gate-workflow",
+        "core.NewConfigWatcher already provides Register + validate/apply/rollback lifecycle to build on"
+      ]
+    },
+    {
+      "id": "script-network-isolation",
+      "title": "Real network isolation for plugin script children (replacing the removed phantom knob)",
+      "summary": "skills.network_allowed existed, defaulted to false, and was read by NOTHING -- and security.SandboxConfig implements no network control at all. So an operator reading 'network_allowed = false' reasonably concluded their plugin scripts were network-isolated; they were not. It was a SECURITY promise with no mechanism, wearing the safe-looking value, which is strictly worse than an absent knob. The phantom was removed rather than left lying (see the C2-adjacent inert-knob remediation). This item is the real capability: confine a script child's network access at the OS level. It is genuinely platform-specific work -- Landlock covers filesystem, not network, so Linux needs seccomp/netns and macOS needs sandbox-exec -- which is why it is a roadmap item rather than a same-release fix, NOT because the need is doubted. Until it exists, the honest posture is that plugin scripts reach the network freely, and no config claims otherwise.\n\nSCOPED FOR v1.8.0 (operator decision 2026-07-27). The phantom is now fully removed: the dashboard control that advertised \"Allow scripts to make outbound network requests\" is gone, along with the test fixtures that treated the key as real, so NO surface claims an isolation the product does not have. What remains is the real capability, and it is genuinely platform-specific: macOS needs sandbox-exec (Landlock is Linux-only and covers filesystem, not network), Linux needs seccomp plus a network namespace, and Windows needs its own mechanism or an explicit recorded exemption. Until it ships the honest posture is unchanged and now unambiguous: plugin script children reach the network freely, and nothing says otherwise.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Security",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "found during C2 remediation 2026-07-16 (inert-config class)",
+        "internal/security/sandbox.go (SandboxConfig has no network field)",
+        "removed: SkillsConfig.NetworkAllowed + ToolSandboxSnapshot.NetworkAllowed (zero readers)",
+        "dashboard phantom control removed 2026-07-27 (dashboard_spa.html)",
+        "tracked as GitHub issue KOP-85 (#318), milestone v1.8.0"
+      ]
+    },
+    {
+      "id": "test-assertions-behavioral-not-prose",
+      "title": "Retire brittle prose/log-string assertions (~68 files)",
+      "summary": "AUDIT LOW (fable 2026-07-16), deferred here by operator decision. ~68 test files assert on human-facing prose and log strings rather than behaviour, so a reworded message fails a test that was never about wording, and -- worse -- a test that passes on a string tells you nothing about whether the behaviour holds. This is the same class as the coverage-theatre found during the v1.6.0 audit (a config knob asserted by a test while read by no code; a ToolSandboxSnapshot field constructed but never asserted). WHY DEFERRED (Rule 16): mechanical, ~68 files of blast radius, and NO failing behaviour behind it -- the v1.6.0 audit prioritised defects that misbehave. Fix per-file as those areas are touched rather than one sweep: assert the state change or the returned value, never the sentence.",
+      "kind": "test",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Code quality",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 LOW batch",
+        "deferred by operator decision 2026-07-16"
+      ]
+    },
+    {
+      "id": "engine-events-testutil-into-internal",
+      "title": "Move engine/events and testutil/ inside internal/",
+      "summary": "AUDIT LOW (fable 2026-07-16), deferred here by operator decision. engine/events and testutil/ sit OUTSIDE internal/, so they are importable by anything outside this module -- an accidental public API surface for packages that are implementation detail. Repo-root clutter (gitignored but obscuring what is load-bearing) belongs with this cleanup. WHY DEFERRED (Rule 16): a pure import-path move touching every consumer, with no behavioural defect behind it; sequencing it against the v1.6.0 functional gate buys nothing. Note the codescan binary from the same LOW batch WAS fixed (5fdfa03d) because a tracked 2.9MB artifact ships in every clone.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Structural debt",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 LOW batch",
+        "deferred by operator decision 2026-07-16"
+      ]
+    },
+    {
+      "id": "god-function-cluster-decomposition",
+      "title": "Decompose the 18-strong god-function cluster (worst 227 lines, cmd/models)",
+      "summary": "AUDIT MEDIUM (fable 2026-07-16), deferred here by operator decision. 18 functions materially exceed a readable length, worst ~227 lines in cmd/models. The repo already enforces a ~500-line FILE cap; this is the same discipline at function granularity. WHY DEFERRED (Rule 16): no defect behind it -- every other MEDIUM item was a real failure (non-atomic keystore write bricking all secrets, world-readable config holding api_keys, a 429 sleep wedging the shared poll loop, a session-analysis query naming a column that does not exist) and those are FIXED. Decomposition is judgement-heavy refactoring with real regression surface and no failing behaviour, so it does not belong ahead of the functional gate. Split by responsibility when next touching each function.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Code quality",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 MEDIUM batch",
+        "deferred by operator decision 2026-07-16"
+      ]
+    },
+    {
+      "id": "browser-refuse-identity-value-as-literal-text",
+      "title": "browser_type must refuse the operator's PII passed as literal text, not just as a reference name",
+      "summary": "LIVE LEAK PATH, recorded on gate run 5 (2026-07-17 06:46:08 -> 06:46:56): refused on browser_type{ref:e36, identity_ref:\"identity.full_name\"} because the target was a non-typeable <a>, the agent RETRIED the same field with the operator's real name as literal `text` -- the one thing the task explicitly forbids. It failed only because the element was still a link; had it been a text input the PII would have gone in and nothing would have objected. The existing guard refuses a reference NAME (text:\"identity.first_name\") and never inspects the VALUE. The agent almost certainly read the name off the logged-in page, so 'identity never reaches the model' does not hold once the operator is logged in on-screen. Shape rather than guard: a refusal that leaves literal-PII as the next best move is a shaping gap -- the message must steer to a correct TARGET, never away from identity_ref.",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "section": "Security",
+      "targetReleaseId": "v1-6-0",
+      "dateAdded": "2026-07-17T00:00:00.000Z",
+      "evidence": [
+        "roboticus.db tool_calls 2026-07-17 06:46:08 (browser_type identity_ref=identity.full_name -> failed) then 06:46:56 (browser_type text=[REDACTED:operator-secret] -> failed only because the target was still an <a>)",
+        "internal/agent/tools/browser_native.go (BrowserTypeTool.Execute: IsIdentityRef/IsCredentialRef are applied to the reference NAME only, never to the value)",
+        "FIXED + PROVEN 2026-07-17: internal/agent/tools/browser_type_pii_literal_test.go replays the recorded retry (text:'Jordan Kessler' -> Outcome=Failed, refusal names identity.full_name and does not echo the value); parity test proves ordinary text ('Systems Engineer', 'Example Vendor AG', a partial name) still types; guard inert without a resolver. Whole tree green on repeated runs."
+      ]
+    },
+    {
+      "id": "web-actuation-model-targeting-adjacency",
+      "title": "Local model targets the element ADJACENT to the correct one on a web page",
+      "summary": "The residual defect after the web-actuation truthfulness spine landed, and the first web failure attributable to the MODEL on damning recorded evidence rather than plausibility. Gate run 5: the read at 06:45:44 was FULL and untruncated and contained {\"ref\":\"e33\",\"tag\":\"button\",\"name\":\"Submit\"}; the agent clicked e34 (\"Rate estimate from the target site\"). Same signature 2026-07-16 14:31: clicked e33 (Submit), then enumerated identity onto e34..e41, one field per consecutive ref. Every framework explanation is eliminated by the record: not a shell read (0 of 9), not truncated, not an anonymous field, not a stale ref (re-read 3s earlier), not an invented ref. Ordinal ref ids may themselves invite positional reasoning -- a model that just acted on e33 treats e34 as 'the next thing'. Evaluate non-ordinal ref ids and/or shaping the decode toward the named target before concluding the local model is unfit for the v1.6.0 functional gate.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "targetReleaseId": "v1-6-0",
+      "dateAdded": "2026-07-17T00:00:00.000Z",
+      "evidence": [
+        "roboticus.db browser_read_page 2026-07-17 06:45:44: FULL, untruncated, contains {\"ref\":\"e33\",\"tag\":\"button\",\"name\":\"Submit\"}; browser_click 06:45:19 targeted e34 (\"Rate estimate from the target site\")",
+        "roboticus.db 2026-07-16 14:31:03-14:32:02: click e33 (Submit) then browser_type onto e34..e41, one identity field per consecutive ref, no read between",
+        "internal/browser/browser_cdp_commands.go (readPageJS assigns ordinal refs e0..eN in document order)"
+      ]
+    },
+    {
+      "id": "config-audit-redundancy-distribution-intuitiveness",
+      "title": "Configuration audit: redundancy, distribution, and intuitiveness",
+      "summary": "Audit the configuration surface for three defects. REDUNDANCY (DRY on the config STRUCTS): the Go configuration struct definitions (internal/core/config_types.go, config_subsystems.go, config_models.go, ...) must be DRY -- no duplicated field clusters, no repeated parse/validate/default patterns, and no parallel struct shapes that should be factored into one shared type. Candidates: the per-provider api_key_ref/format/tier/auth_header repetition, the allowlist_authority/trusted_authority/api_authority string trio each re-parsed identically, and any copy-pasted sub-config shape. Factor shared shapes; one definition per concept. DISTRIBUTION: whether related settings are grouped logically vs scattered, and whether the [providers.*]/[models]/[memory] section boundaries are coherent. INTUITIVENESS: surprising unset->default resolutions (embedding_engine='' silently means 'bundled'), non-obvious key names, undocumented knobs, and knobs that are validated/surfaced but inert (e.g. the threat_caution_ceiling case fixed in v1.6.0). Deliverable: factor the structs to DRY, collapse redundant user knobs to one canonical key, make defaults explicit/self-describing, document every knob in docs/configuration.md, and add a config-lint. Prompted 2026-07-21 by the embedder engine/provider redundancy; the explicit embedding_engine='bundled' set in dev+prod is a point fix, this is the systemic pass.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-07-21T09:00:00.000Z",
+      "evidence": [
+        "Session 2026-07-21: EffectiveEmbeddingEngine (internal/llm/embedder_sidecar.go) resolves engine from engine|provider|default with legacy-name remaps; dev+prod configs both carried unset/legacy values that resolved to bundled implicitly."
+      ]
+    },
+    {
+      "id": "mechanic-config-hygiene-strip-unsupported",
+      "title": "Mechanic strips/comments unsupported config elements in the TOML(s)",
+      "summary": "Once the configuration audit (config-audit-redundancy-distribution-intuitiveness) yields a VERIFIED set of supported config elements, give mechanic a config-hygiene domain that identifies UNSUPPORTED elements in the user's roboticus.toml(s) -- unwired knobs with no runtime reader, removed/renamed keys, legacy cruft -- and either STRIPS them or COMMENTS them out. Prefer comment-out (non-destructive, reversible, keeps the operator's intent visible) with strip as an explicit stronger action. Hard constraints: the authoritative supported-element set is DERIVED FROM THE CONFIG STRUCTS (the CONFIG.md audit substrate), never a hand-list that drifts; edits are BOM-free and TOML-valid with a health re-check after (see the Windows BOM trap); a backup is written first; and per the advise-not-parent posture the change is surfaced/confirmable rather than silently mutating operator config, especially prod. Depends on config-audit; do not build the stripper before the supported set is verified.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-21T09:10:00.000Z",
+      "evidence": [
+        "Operator direction 2026-07-21: after CONFIG.md + audit conclusions, mechanic must identify unsupported config elements and strip/comment them from the TOML(s)."
+      ]
+    },
+    {
+      "id": "agent-framework-self-knowledge-complete",
+      "title": "HARD v1.7.0: agent is an unerring expert on its own function, config, and operational requirements",
+      "summary": "v1.7.0 MUST make the agent an UNERRING expert on its OWN framework so it can accurately assist a user asking about it across three pillars -- FUNCTION (capabilities, subsystem behaviour), CONFIGURATION ('what does this knob do / what are the options / what are its dependencies', grounded in CONFIG.md), capabilities, architecture, CLI -- and OPERATIONAL REQUIREMENTS (run/deploy/maintain/troubleshoot, hardware fit, model hosting, install/upgrade/repair) -- from GROUNDED self-knowledge, never hallucination or stale prose. COMPLETENESS INVARIANT: there is NOTHING about the agent's own configuration it cannot explain. A 'not documented' answer is acceptable ONLY when the question is completely outside the application-configuration purview (the element does not exist, or the agent has no reason to know it); for ANY real config element a 'not documented' is a GAP that MUST be closed, not an acceptable outcome. This is testable and enforced: enumerate every element in CONFIG.md, ask the agent to explain each (purpose, permitted values, dependencies), and every one must be answered correctly against source -- any miss is a coverage gap to close. Mechanism: the product-knowledge pack, source-derived, current with the release, reachable at answer time. Depends on the CONFIG.md audit substrate. HARD scope -- does not slip.",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "critical",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-21T09:15:00.000Z",
+      "evidence": [
+        "Operator direction 2026-07-21: 1.7.0 MUST complete the agent's knowledge of its own framework so it can assist with user questions about config/framework in future.",
+        "v1.7.0 impl 2026-07-21 (swarm/roboticus-v170/work): LANDED -- (1) product-knowledge pack go:embedd into the binary + embedded-FS fallback in the loader, so a fresh air-gapped install has complete self-knowledge with NO network (offline-first hard constraint); also separated build-time vs answer-time manifest validation, fixing a latent pack-wont-load-without-code-dirs gap. (2) configstate enum permitted-values accessor. (3) cmd/gen-config-doc generator: reflection+go/ast emits docs/CONFIG.md from the core.Config struct (59/59 sections, 374 fields, defaults+permitted+anchors), structurally complete. (7) CONFIG.md wired into the pack as a source -> reachable offline at answer-time (proven). (8) fixed the v1.6.0-pack-points-at-v1.5.1 rot + currency test. (9) self-knowledge-pack-current-and-complete rule in rules.json + release-procedure precondition 9. Commits decabfcb..157d7f58.",
+        "REMAINING (Rule 16, justified): comment-ENRICHMENT of ~330 core.Config fields so the field doc-comment is the single source of truth and generated CONFIG.md matches/exceeds the hand-authored prose (operator chose full-generation over coverage-only); then determinism fix (HOME-derived defaults -> <dataDir> placeholders) + CUTOVER docs/CONFIG.md to generated output; then the CONFIG.md drift gate + config-field doc-comment lint activate. This is the large content pass -- deferred to a focused push, not rushed, because a hasty enrichment would regress the rich prose the operator wants preserved.",
+        "KOP-92 (#325) COMPLETE 2026-07-21 (commits decabfcb..e5947e70 on swarm/roboticus-v170/work). All 9 tasks: (1) product-knowledge pack go:embedd + embedded-FS fallback so a fresh AIR-GAPPED install has full self-knowledge with no network; also split build-time vs answer-time manifest validation, fixing a latent pack-wont-load-without-code-dirs gap. (2) configstate enum permitted-values accessor. (3) cmd/gen-config-doc generator (reflection + go/ast + enum registry). (4) ENRICHMENT: 462/462 config fields now carry a doc-comment -- 237 seeded by a one-time reviewable CONFIG.md->comment migration, the rest authored from source; field count itself rose 374->462 because pointer- and slice-of-struct subtrees (all channels, MCP servers, providers.<name>) had been silently undocumented. (5) CONFIG.md cut over to GENERATED output + byte-diff drift gate, proven RED. (6) config-field doc-comment lint, proven RED. (7) CONFIG.md wired into the pack, reachable offline (proven). (8) stale v1.5.1 release-notes source fixed + currency test. (9) self-knowledge-pack-current-and-complete rule in rules.json + release-procedure precondition 9.",
+        "Swarm review (orchestrator+subagents, 5 ticks) caught, before ship: a silent-swallow of a corrupt fetched pack; generator non-determinism baking $HOME into a committed+embedded doc; a redundant-prefix regression caught on ONE section before it hit 300 fields; and a CRITICAL completeness hole where ptr/slice-of-struct subtrees were never recursed. Mis-attachment of the 215-comment bulk insertion was independently verified CLEAN.",
+        "Falsification audit (independent, post-completion): could NOT break completeness or wiring -- an independent reflection walk reconciled exactly with the tool (464 tagged fields = 462 rows + 2 top-level scalars), no toml:\"-\" / embedded / interface-typed fields exist, and the gates run in the normal CI test job. It DID break accuracy: matrix.allowed_rooms was documented as deny-by-default while the code failed OPEN (fixed in the CODE, bd40c636, with a behavior-change note), and two validator guarantees were overstated (fixed). Remaining follow-up recorded as product-knowledge-registration-runtime-assertion."
+      ]
+    },
+    {
+      "id": "reliable-reproducible-dev-test-harness",
+      "title": "HARD v1.7.0: reliable, reproducible dev/test harness (stop chasing phantom env issues)",
+      "summary": "The v1.6.0 release soak burned cycles on PHANTOM failures -- harness/config/env faults that masqueraded as product defects. Make the dev/test harness reproducible and self-diagnosing so a soak failure means a REAL product failure. Concrete failure modes to eliminate (each cost time this cycle): (1) CONFIG DRIFT vs soak assumptions -- littlelamb set primary=bundled-chat but the seed dev config had local_chat_host.enable=false, so the chat host never started; soaks must be SELF-SUFFICIENT (fully specify their config) and a preflight must reject an incoherent isolated config (primary names an unconfigured/undisabled provider) BEFORE the 600s wait. (2) CLONE HYGIENE -- the clone dragged in months of stale logs and choked on the Chrome browser-profile; clone minimally, exclude runtime junk (logs, browser-profile, caches). (3) PORT OWNERSHIP -- launch/kill left orphaned managed servers holding ports; the harness must own its ports and reap its OWN orphans by marker, never blind-kill. (4) PROVIDER NON-DETERMINISM -- DeepSeek was 12/38 unreachable and the grader scored provider-down as agent failure; behavioral gates must distinguish provider/harness faults from product faults (done for adversarial; generalize) and/or run on the deterministic bundled-local model. (5) A CANONICAL, version-controlled test-instance BASELINE rather than testing against a drifting live ~/.roboticus-dev. Already fixed this cycle: browser-profile clone exclusion, littlelamb enable, adversarial provider-vs-behavior classification -- fold those in and finish the rest. HARD scope.",
+      "kind": "test",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-07-21T09:25:00.000Z",
+      "evidence": [
+        "v1.6.0 release-soak session 2026-07-21: littlelamb (local_chat_host not enabled), adversarial (provider-down miscounted as ungrounded), stale-log clone, browser-profile clone choke, self-inflicted port orphans -- all harness/env, zero product defects.",
+        "v1.7.0 impl 2026-07-21 (branch swarm/roboticus-v170/work): (A) Go config-coherence validator internal/core/config_validation_coherence.go -- a bundled-chat route (primary or fallback) requires local_chat_host.enable, surfaced via `config validate`, guards real users + soaks; llm no-drift test pins SidecarChatProviderName to core.BundledChatRoutePrefix. (B) harness fail-fast preflight runs config validate before daemon launch. (C) generalized SOAK_CLONE_EXCLUDE + stop copying stale logs. (D) marker-scoped self-orphan reap (ROBOTICUS_SOAK_MANAGED), never blind port-kill. (E) shared scripts/soak_provider_classifier.py adopted by adversarial; memory-grounding already excludes provider-down (own taxonomy), prompt-compression differential-immune. (F-lite) satisfied by A. (F-full) testdata/soak/baseline.toml canonical seed (passes config validate) wired opt-in via SOAK_BASELINE=seed. Each proven functionally. Commits a153730d..e1c13a82.",
+        "Justified follow-ups (Rule 16): (i) F-full default-flip from live to seed is DEFERRED until a full-suite soak proves the seed green across all ten runners -- a big-bang flip without soak proof would itself risk the harness reliability this item exists to protect (owner-run, minimize-soaks). (ii) A single queryable source of ALL failure_presenter.go terminal-failure templates shared by every runner (unifying memory-grounding taxonomy + the provider-classifier) is DEFERRED as a larger DRY task beyond KOP-93 (#326) -- rushing it risks misclassification; scoped as its own follow-up."
+      ]
+    },
+    {
+      "id": "product-knowledge-registration-runtime-assertion",
+      "title": "Assert at startup that the product-knowledge tool actually registered (no silent blind agent)",
+      "summary": "daemon_build.go logs a warning and skips registering ProductKnowledgeTool if the service fails to construct. With the embedded pack + its drift gate this is not currently reachable, but the never-blind-offline guarantee is enforced only at build/test time -- there is no RUNTIME assertion that the tool got registered. Add a startup smoke assertion or an /api/health field so a future refactor that breaks the embedded fallback fails loudly instead of yielding an agent that silently cannot answer questions about itself.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Observability",
+      "dateAdded": "2026-07-21T00:00:00.000Z",
+      "evidence": [
+        "Falsification audit of KOP-92 (#325) (F-4, informational): internal/daemon/daemon_build.go:319-320 warn-and-skip path. Defense-in-depth gap, not a live defect -- the embed is pinned by TestEmbeddedPackMatchesManifest."
+      ]
+    },
+    {
+      "id": "obsidian-externalized-working-memory",
+      "title": "Use Obsidian as externalized working memory for any multi-stage agent task (GH KOP-22 (#253))",
+      "summary": "The agent should use the Obsidian vault (when present) as its externalized WORKING MEMORY for multi-stage tasks, not just a fact store. Plan, intermediate findings, partial state and artifact/link maps live in the vault; the LLM context carries POINTERS, not payloads; the agent re-reads or re-derives on demand. Working context stays minimal turn to turn, which serves the answer-fidelity north star (less bloat = better cognition) and is the fuller expression of compaction minimize-not-fit. DISTINCT from recall_memory/consolidation (semantic recall of durable facts): this is durable, human-readable, USER-OWNED, re-derivable task state the operator can also see and edit. Originating case is web navigation: map a site link graph into the vault once, then navigate by querying it instead of carrying page content in context. Builds on the wired Obsidian MCP, on navProvenance (the observed-URL set is a link graph waiting to be persisted rather than re-scanned), and pairs with COMPACT-1: compaction gives the drop-from-context half, this adds the keep-it-re-derivable half. LIFECYCLE (operator, 2026-07-21): scratchpads are EPHEMERAL and garbage-collected once their context has expired. A scratchpad is task-scoped working memory, not durable knowledge: it is created against a context (task/run/session), expires when that context ends, and is then reclaimed. This is the third distinction in the family: recall_memory = semantic durable FACTS; the agent vault knowledge graph (KOP-34 (#266)) = durable STRUCTURE; a scratchpad = EPHEMERAL task state with a defined death. ARCHIVE-NOT-DELETE (operator, 2026-07-21): expiry ARCHIVES a scratchpad as a historical forensic document rather than destroying it. An archived scratchpad from a failed multi-stage run is precisely the recorded state needed to root-cause that failure (Rule 14 / diagnose-from-recorded-state), so deleting it would burn the forensic trail. The load-bearing requirement is ISOLATION: an archived scratchpad must never pollute current activity -- it is excluded from ordinary retrieval, search and context assembly on a live turn, and is reachable only by an explicit forensic query naming its run/task. Without that, a stale plan from a previous run is pulled into todays context, which is the exact context-pollution failure this item exists to prevent. Lifecycle is therefore active -> archived -> bounded reclaim, with unbounded archive growth handled by the mechanic disk-reclaim posture (newest-N retention), not by unattended deletion of user-visible data. DISTILLATION (operator, 2026-07-21): a separate MAINTENANCE process attempts to distill whatever durable wisdom the scratchpad holds, persists that, and discards the rest. Full lifecycle: active -> archived (forensic) -> distilled -> husk reclaimed. Distillation is a ROUTER, and it is where the three-store boundary earns itself: durable semantic FACTS go to recall_memory, stable STRUCTURE (e.g. a site link graph proven across runs) goes to the agent vault knowledge graph (KOP-34 (#266)), and procedural LESSONS become skill/operational knowledge. Extraction is a judgment task and therefore proper model work (classify/extract/summarize) with CODE owning the routing and retention, per the use-the-model-only-for-judgment rule. Natural home is a mechanic domain alongside disk-reclaim, so it inherits the existing propose/confirm + bounded-retention posture rather than inventing a second unattended process.",
+      "kind": "feature",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-21T00:00:00.000Z",
+      "evidence": [
+        "GH KOP-22 (#253). Raised watching the v1.6.0 functional-gate functional-gate run: the agent drove the full find -> apply -> record path live with every fix working, but exhausted turn/context budget on the long multi-page flow (a model/workflow-length limit, not a framework defect). Externalizing navigation state to the vault attacks that failure mode directly, so it is the highest-value lever for actually landing the functional gate on a future run (which the v1.6.0 release waived rather than met).",
+        "Operator 2026-07-21: immediate next priority after KOP-92 (#325).",
+        "SUBSTRATE LANDED 2026-07-22: task-scoped scratchpads on working_memory (entry_type 'scratchpad' + tags as the marking/query primitive), agent-facing `scratchpad` tool (write/read, tag-filtered), and the forensic archive. ISOLATION IS STRUCTURAL, not a lifecycle predicate: archiving MOVES the row to scratchpad_archive, so no live reader present or future can surface a stale pad. Forensic access requires naming the run. Archive retention is bound to retention.scratchpad_archive_days (default 90) and enforced by a real prune, verified by the reclamation guard. REMAINING: distillation router (facts -> recall_memory, structure -> vault KOP-34 (#266), lessons -> skills) as a mechanic domain; automatic archive-on-task-expiry; the optional Obsidian projection.",
+        "DISTILLATION ROUTER LANDED 2026-07-22: model classifies (fact/structure/lesson/discard), CODE routes -- facts to semantic_memory under a 'scratchpad_distilled' category that carries the weaker provenance, lessons to procedural_memory. STRUCTURE IS DECLINED, not misfiled: its durable home is the agent vault knowledge graph (KOP-34 (#266)), which is not built, so the finding stays recoverable from the retained pad body instead of landing in a store that cannot represent it and would need migrating back out. Unknown kinds and unconfigured distillers REFUSE rather than guess; a distiller error leaves the pad undistilled so a later working pass can still reach it. Routing (and every decline, with its reason) is recorded on the archive row for audit. REMAINING: mechanic domain wiring for the maintenance pass (propose/confirm) + the optional Obsidian projection.",
+        "MECHANIC DOMAIN LANDED 2026-07-22: `scratchpad` is a propose-only analysis+repair domain, not a distillation scheduler. It detects five stuck lifecycle states that surface as errors NOWHERE else: orphaned pads (session row gone, so the expiry sweep's JOIN can never reach them -- unreachable AND immortal), stranded pads (session expired but the archive step did not complete), the undistilled backlog, reclaimable distilled husks, and unparseable tags (which make a pad invisible to the only primitive that can query it). Every repair archives rather than deletes. Subset apply is honoured per finding. Distillation is gated on a LOCAL model route (maintenance never rides a paid provider, same rule as the mechanic workspace judge); with no distiller the backlog is still reported WITH its remediation rather than silently unserviced."
+      ]
+    },
+    {
+      "id": "mechanic-universal-coverage-backlog",
+      "title": "Close the mechanic's remaining 19 coverage gaps",
+      "summary": "The mechanic coverage registry (internal/mechanic/coverage_registry.go) classifies all 76 internal/ packages and names 19 subsystems the mechanic still cannot see. Each entry states WHAT can drift, so each is a work item rather than a shrug: orphaned browser profiles and actuation receipts past their evidence window; a cron entry firing into a target that no longer exists; a registered MCP server that no longer responds and silently shrank the tool surface; an expired OAuth grant that fails only at next use; a configured channel that never connected; media capture artifacts past their retention posture; a pipeline guard that can never fire. A ratchet test (knownCoverageGapCount) forbids the set from growing, so this backlog can only shrink. Sequencing is by blast radius: the security-adjacent surfaces (oauth, mcp, channel) before the disk-cost ones (browser, camera, video, voice, media*), before the advisory ones. NOTE the standard each detector must meet, learned building the wiring domain: ground every check in RECORDED STATE with a named evidence table, gate on instance maturity so a fresh install is not a wall of false findings, and skip rather than guess when the needed runtime fact is unavailable -- a detector that fires on healthy systems trains the operator to ignore it, which is worse than no detector.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-07-22T00:00:00Z",
+      "evidence": [
+        "internal/mechanic/coverage_registry.go classifies 76/76 packages: 15 domain-covered, 16 watched via their owning store, 24 stateless, 19 gaps",
+        "TestMechanicCoverage_GapCountDoesNotGrow ratchets the gap set; closing one requires lowering the constant so the gain locks in",
+        "daemon + agent gaps closed 2026-07-22 by the wiring domain (configured-but-inert subsystem detection + inert approval-gate detection)"
+      ]
+    },
+    {
+      "id": "app-layer-multiagent-peering-orchestration-protocol",
+      "title": "Application-layer multi-agent peering & orchestration protocol (ALMAPOP)",
+      "summary": "v1.8.0 proposal (operator, 2026-07-25). Define an application-layer protocol for roboticus instances to PEER and ORCHESTRATE multi-agent work directly agent-to-agent: discovery/handshake, capability + identity exchange, task delegation with result return, and orchestration semantics (who leads a joint task, how sub-results compose and are attributed). Distinct from the existing channel messaging and the tiny.place A2A economy in that it is a first-class ORCHESTRATION protocol for peers, not just a transport for messages. Relates to the identity/role system (peer identity + authority), agent<->user tool parity, and the tiny.place integration. Wire format, discovery, and the trust/authority boundary (how a peer's request maps onto local AuthorityMode/SecurityClaim) to be designed in brainstorming before implementation.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Agent interoperability",
+      "dateAdded": "2026-07-25T12:00:00Z",
+      "evidence": [
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0.",
+        "Tracked as GitHub issue KOP-158 (#395)."
+      ]
+    },
+    {
+      "id": "whole-pipeline-parallelization-simultaneous-model-execution",
+      "title": "Three-model peering: local primary and remote expert run fully parallel pipelines; primary and delegate trade a talking stick",
+      "summary": "Reframed from 'whole-pipeline parallelization' after the operator clarified what it is FOR. The goal is not generic stage-level concurrency; it is a three-model group where the user's hardware supports it: a PRIMARY LOCAL model, an EXPERT REMOTE model, and a LOW-OVERHEAD LOCAL DELEGATE. The governing insight is that parallelism is only real across a hardware boundary. (1) PRIMARY LOCAL <-> DELEGATE share one host, so running them at once is contention, not parallelism: on a single-slot local host delegation is a measured latency multiplier (the littlelamb soak disables delegation for exactly this reason, and a Qwen3-30B-A3B exercise row for DELEGATION:C1 burned 885s into a 5m ceiling). These two therefore trade an explicit TALKING STICK, serialising access to the shared resource so overhead is controlled rather than discovered. (2) PRIMARY LOCAL <-> EXPERT REMOTE run on DIFFERENT hardware, so the remote can execute its ENTIRE pipeline simultaneously with the local one. That is where true parallelism belongs, and it buys more than latency: two pipelines running at once can coordinate and DIVIDE tasks, and a complex question can be farmed out to the expert or worked collaboratively. This is a peering relationship, not a fallback chain and not an escalation ladder. PREREQUISITE, and it is not a wiring job: models.tiered_inference (enabled, confidence_floor, escalation_latency_budget_ms) is the nearest existing surface and it has ZERO consumers. It appears in exactly four places, all config definitions, so the product has no confidence-based escalation path at all. The other two roles DO have working seams: models.primary with routing.mode='primary' pins the local primary, and models.role_eligibility (orchestrator vs subagent) routes delegated work, with AgentRole=\"subagent\" already set by the distiller, reranker, turn analysis and session analysis. A pinned primary correctly does NOT capture subagent turns, because the pin is matched against the role-eligible set; that property is mutation-verified. So two thirds of the group is live and the expert-remote third is greenfield.\n\nREFINED 2026-07-29 (operator): the primary is defined by COMMUNICATION, not by raw capability. All it must be best at is interfacing with the user and with other models; the pair needs COMPLEMENTARY skills, and the roles are not fixed, with the better communicator taking the primary seat. Measured the same day, the naive 'most capable local model' rule chooses wrong: Qwen2.5-3B wins CONVERSATION (96%) and MEMORY_RECALL (91%) outright, beating every cloud model exercised, while Qwen2.5-Coder-7B codes better but FAILS tool use at C2 and C3 and runs 3-10x slower. Picking the bigger model would have seated a model that cannot reliably call tools as the one driving the agent. Consequence: role assignment becomes MEASURABLE from the per-intent quality table the exercise already produces, rather than assumed from model size, and the catalog's SelectChatModel (largest model the RAM tier allows) encodes the assumption this refinement rejects.\n\nTHE GOVERNING OBJECTIVE (operator, 2026-07-29): make invocation of cloud or other remote models as INFREQUENT, DISCRETE, and NARROW OF PURPOSE as possible. That is what the local pair is for: it absorbs everything below the complexity threshold so the remote is reached for rarely and deliberately. It also explains why fallback and escalation were both rejected as the mechanism. A fallback chain fires on failure, which is frequent and unpredictable; an escalation ladder fires on a confidence threshold, which is frequent and unbounded in scope. Neither is discrete or narrow. A remote peer is reached by handing over a BOUNDED sub-problem with a defined return contract, which is a task handoff rather than a routing decision, and is the only one of the three shapes that can be counted, scoped and justified per invocation.\n\nCONSEQUENCE, THE FLOOR DROPS (operator, 2026-07-29): if the primary's job is communication and continuity rather than raw capability, the bar for an effective primary falls, and with it the hardware floor for running the product usefully. The measurement hints the bar is LOW: Qwen2.5-3B, a 1.8 GB file, beat every cloud model exercised at CONVERSATION (96%) and MEMORY_RECALL (91%) while being nowhere near the most capable model in the run. That is the signature of a capability that SATURATES EARLY, where specialist capability keeps improving with size. If it holds, a small communicator paired with a specialist delegate is not a compromise for weak hardware but the right structure at every level. The catalog's SelectChatModel picks the largest model the RAM tier allows, so the product's effective floor today is 'enough RAM for a model capable at everything' rather than 'enough RAM for a model capable at conversing', which is a materially smaller number. Cheap experiment to settle it: exercise the already-provisioned Qwen2.5-1.5B on CONVERSATION, MEMORY_RECALL and DELEGATION only. Holding near the 3B means the tier table encodes a bar the primary does not need to clear; dropping off sharply refutes the saturation hypothesis and makes the 3B class the real floor. Either answer is worth having before the tier table is rewritten.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-07-25T12:00:00Z",
+      "evidence": [
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0.",
+        "Tracked as GitHub issue KOP-159 (#396).",
+        "Refinement recorded on KOP-159 (#396) (2026-07-29) with the per-intent measurements that demonstrate it."
+      ]
+    },
+    {
+      "id": "agency-thresholds-config-driven",
+      "title": "Agency task cooldown and delegation cap become configuration, not constants",
+      "summary": "internal/agency/task_provider.go pins agencyTaskCooldown (-6 hours) and agencyTaskMaxDelegations (12) as package constants. Both are named and justified, so this is not a magic-literal violation, but they are TUNING values whose right setting depends on how busy an instance is: the cooldown exists to stop a high-priority pending task being re-picked every tick, and the correct interval on a quiet instance is not the correct one on a busy one. Operator flagged them for promotion to config so an instance can be tuned without a rebuild.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "pipeline-executor-binary-decision",
+      "title": "Pipeline executor decision is likely too conceptually binary",
+      "summary": "internal/agencyexec/pipeline_executor.go carries an operator observation that its branch is 'too conceptually binary' for what it decides. Recorded from the code review that cleared the unfinished-work markers; needs the decision surface re-examined before it is widened.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "tool-schema-estimate-measure-not-fudge",
+      "title": "Measure the tool-schema token cost instead of applying a fudge factor",
+      "summary": "internal/agent/context_tool_budget.go inflates a raw chars/4 tool-schema estimate by schemaEstimateFudgePct (115) to cover chat-template envelope overhead the estimate misses. The constant is documented, but it is a guess standing in for a measurement, and the backstop's overflow guarantee depends on it holding on small-context hosts. Operator asked what it would cost to compute the real rendered size rather than approximate it.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "replace-brittle-text-matching-agent",
+      "title": "Replace brittle text/phrase matching in the agent loop and topic handling",
+      "summary": "Three sites carry operator 'brittle text' observations: internal/agent/context_topic.go, internal/agent/loop_act.go, and internal/agent/topic.go. These match on prose shape, which breaks when wording changes and cannot generalise across paraphrase. Consistent with the standing direction to replace exact/token matching with the embedder plus model judgement.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "externalize-dynamic-prompt-prose",
+      "title": "Externalize customizable prompt prose out of prompt_dynamic.go",
+      "summary": "internal/agent/prompt_dynamic.go embeds a large amount of operator-facing prose in Go source. Operator observation: much of it is content a user could reasonably want to customize, which is not possible while it is compiled in.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "agency-autonomy-levels-as-enums",
+      "title": "AgencyLevel and AutonomyLevel become enums rather than bare strings",
+      "summary": "internal/agencystate/state.go carries AgencyLevel and AutonomyLevel as plain strings on a JSON-serialized struct, so an invalid level is only caught (if at all) at the point of use. Both have a closed set of valid values and belong in the same enum treatment as the routing modes in internal/core/config_enums.go.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "tiered-inference-config-has-no-consumers",
+      "title": "models.tiered_inference is a config surface with zero consumers",
+      "summary": "TieredInferenceConfig (enabled, confidence_floor, escalation_latency_budget_ms) is validated, defaulted and documented, and appears in exactly four places: the struct, the field and the default. NO code reads it, so there is no confidence-based escalation anywhere in the product. It reads as a capability to anyone inspecting the configuration, including the agent describing its own config, which is what KOP-92 (#325) grades. Third instance of this class found in one session, after models.routing.mode (dead until it was wired) and server.log_max_days (retention that never ran). Either implement the escalation it names, as the expert-remote peer of the three-model group, or remove the surface; a config that promises a capability it does not have is worse than an absent one.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "load-adaptive-local-primary-backoff",
+      "title": "Load-adaptive local primary: back off between Qwen2.5-3B and 7B, with the MoE used when the host is idle",
+      "summary": "Operator decision 2026-07-29. The local primary should not be ONE fixed model. Under load the agent backs off to Qwen2.5-3B (1.8 GB); with headroom it uses Qwen2.5-7B (4.4 GB); and the Qwen3-30B-A3B MoE stays in the approach for when the agent is NOT under heavy load, where its extra capacity is affordable. EVIDENCE THAT DROVE IT: the MoE reached RSS 19.5 GB on a 32 GB host during an exercise run, saturating swap (21.7/22.5 GB) and driving load to 95, which blocked a co-resident session and invalidated its own measurement. mmap does NOT keep an MoE's working set small under a varied workload: the run touched enough experts to page in essentially the whole file. So the MoE is viable only when it is the sole tenant. SECOND FINDING, and it is what makes back-off attractive: Qwen2.5-3B and 7B have near-identical measured turn latency (95.4s vs 93.6s over 75 and 16 observations). A model 2.4x larger costs about 2% more wall-clock, so turn latency is dominated by agent overhead and tool loops rather than decode. The binding constraint on a local primary is therefore MEMORY, not speed, which is exactly the resource the three-model group (primary local + low-overhead delegate + remote expert) competes for. Note models.tier_adapt already exists as a config surface and, like models.tiered_inference, currently has no consumer; it is the obvious place for this to live rather than a new knob. PREREQUISITE: exercise Meta-Llama-3.1-8B, Ministral-8B and gemma-2-9b, which are all on disk and have ZERO measurements in either instance, plus a 7B re-baseline (only 16 observations today). Those are 4.6-5.4 GB, so unlike the MoE they can be measured without thrashing the host and the numbers will be valid.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": []
+    },
+    {
+      "id": "complex-multi-stage-benchmark-matrix",
+      "title": "A --complex benchmark matrix: multi-stage tasks across the same intent classes",
+      "summary": "PROPOSED for v1.8.0 (operator, 2026-07-29). The 35-prompt matrix is SINGLE-TURN throughout: C0-C4 vary how hard one prompt is, not how many stages it takes, so it measures whether a model can answer well and says nothing about whether it can carry a task across steps, which is what the product actually does. A --complex flag would exercise a second matrix of multi-stage tasks spanning the SAME seven intent classes, so the two are comparable per class rather than being separate benchmarks with separate vocabularies.\n\nThree things landed on 2026-07-29 that this depends on, and none of them existed before:\n(1) The tool ledger is actually readable. It had never been: the query named a column the table does not have, the error was swallowed, and every TOOL_USE and CODING grade for months came from matching chat phrasing against a keyword list. A multi-stage benchmark cannot be graded on chat text at all, so this was a hard prerequisite rather than a nicety.\n(2) A contract normalizes by what it can award, so a multi-stage contract may declare its own terms without inheriting a ceiling. Before this, TOOL_USE:C1-C4 capped a flawless answer at 0.72, and a richer contract would have hit the same class of cap.\n(3) The grader's account is persisted with the score, so a multi-stage row can record WHICH stage failed and why. Without it a failed multi-stage task is a single number with no way back to the step that broke.\n\nDESIGN DECISIONS SETTLED by the operator on 2026-07-29, recorded in KOP-172 (#409). (1) A mid-task failure scores PARTIAL credit, not zero: a model that completes three of five stages has said something specific about where its capability ends, and collapsing that to zero throws the finding away. (2) Evidence scope scales with the scope of complexity: today's reader keys on a single turn_id, and a multi-stage task spans several turns, so the query widens with the task. (3) The quality threshold stays meaningful, and step count becomes part of the grade rather than just a container: we are still grading response quality, and the number of steps taken to get there is itself a measure of it. Even quality-grading each turn and averaging is a real signal. Consequence: two models that both finish score differently if one took eight turns and the other three. Still open: prompt design for the multi-stage set per intent class, and whether --complex replaces or supplements the single-turn matrix in a full run.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Model routing & benchmarks",
+      "dateAdded": "2026-07-29T00:00:00.000Z",
+      "evidence": [
+        "Operator proposal, 2026-07-29.",
+        "Prerequisite 11e62eff: the tool ledger read named a column the table does not have, so every read errored, the error was swallowed, and TOOL_USE and CODING were graded by chat phrasing alone.",
+        "Prerequisite 30edca2e: a contract now normalizes by what it can award, so TOOL_USE:C1-C4 no longer cap a flawless answer at 0.72 and a richer multi-stage contract cannot inherit the same class of ceiling.",
+        "Prerequisite 22f4fbde: migration 098 persists the grader's account with the score, so a multi-stage row can record which stage failed.",
+        "Prerequisite bc08b0f6: the contract is the rubric on a contract row; the intent and structure lexicons disagreed with a perfect contract score on 38 of 45 and 45 of 45 recorded responses respectively.",
+        "Tracked as KOP-172 (#409) (milestone v1.8.0), which carries the settled design decisions."
+      ]
+    },
+    {
+      "id": "dead-export-gate-call-graph-backed",
+      "title": "Extend the dead-export gate to METHODS, which need a call graph it cannot build",
+      "kind": "test",
+      "section": "Code quality",
+      "status": "planned",
+      "priority": "high",
+      "dateAdded": "2026-07-30T00:00:00.000Z",
+      "summary": "CORRECTION to this item's first framing: a dead-export gate already exists and works. slop_dead_exports_test.go covers exported top-level symbols under internal/ and cmd/, its ratchet is empty, and it caught an orphaned struct within seconds during the v1.7.0 fix pass. The gap is narrower and sharper than 'no detector'. That gate DELIBERATELY EXCLUDES METHODS, and its own comment gives the sound reason: a method can be reached through its receiver's interface or via an embedding, which an AST reference scan cannot resolve. Excluding them is correct for that instrument -- including them would produce false accusations against every interface implementation in the tree. That exclusion is exactly the hole the v1.7.0 sweep fell through: fourteen exported RouteQueries methods, referenced only by their own declarations, on a type that IS constructed in six live places. The type being alive is what made the dead methods invisible. WHY IT IS NOT CLOSED BY A STRONGER HEURISTIC: distinguishing 'no caller' from 'reached by interface dispatch' requires a type-aware call graph. magma computes one (RTA; 17,939 nodes and 51,447 edges on this repo) and is what found all fourteen. Approximating it inside go test would add a second, weaker instrument to the gate, and this release repeatedly saw a weak instrument report a class clean while instances sat in the tree. THE WORK: run magma in CI at the pinned SHA and fail on a new dead exported METHOD against a ratcheted baseline, leaving the existing AST gate to own top-level symbols. Open question is the CI dependency (magma is a separate Go install) and where the baseline lives. Shipped alongside this item, where the check IS exactly decidable without a call graph: TestEveryHeartbeatTaskTypeIsConstructed fails a HeartbeatTask implementation nothing constructs.",
+      "evidence": [
+        "slop_dead_exports_test.go:36 excludes methods on purpose (interface/embedding reachability)",
+        "v1.7.0 sweep: 14 exported RouteQueries methods with only their own declaration as a reference",
+        "the receiver type IS constructed in 6 live call sites, so type-level liveness hid the dead methods",
+        "the existing AST gate caught the orphaned AgentDelegationStats struct the same day"
+      ]
+    },
+    {
+      "id": "device-pairing-real-trust-or-removal",
+      "title": "Decide the device-pairing surface: real proof of possession, or remove it and its cleartext key",
+      "summary": "SOURCE-DERIVED FINDING (2026-07-30, while recording the pairing surface in Architext for v1.7.0 ABORT condition C7). The four /api/runtime/devices routes read as a pairing/trust mechanism and are not one. POST /pair takes device_id, public_key_hex and device_name straight from the request body with no challenge, nonce or signature, so a paired_devices row records a CLAIM. POST /{id}/verify only updates the row's state column -- ed25519.Verify appears in NO non-test code path anywhere in the product, so nothing is verified. The stored public_key_hex is never read for any purpose. Meanwhile GetOrCreateDeviceIdentity generates the daemon's own ed25519 keypair and writes device_private_key to the identity table as CLEARTEXT hex -- not the keystore that holds every other secret -- as a side effect of a GET on the list route, and no code ever reads it back. EXPOSURE TODAY IS BOUNDED: no capability, authority or trust decision consults a paired-device row, so the registry cannot currently be used to escalate. THE DECISION (not a bug fix, which is why it is a roadmap item): either (a) implement real pairing -- a signed challenge proving possession of the claimed public key, with the daemon's private key moved into the keystore so it can actually sign -- or (b) remove the keypair generation and the verify route, and record the surface honestly as a non-cryptographic device label. Note that (b) is not simply deleting the private-key write: discarding the private key makes the published device identity and fingerprint unprovable forever, which cements the weaker model. WHY DEFERRED PAST v1.7.0: this changes a trust boundary and, under option (a), what the daemon's identity means; both are design choices that need the operator's ruling, and either would land untested by the release's soak because the freeze is already past its abort premortem. Shipping a trust-boundary change without soak coverage is a worse outcome than shipping the inert registry that is already there and is now accurately documented. RECORDED MEANWHILE: node device-pairing-registry, flow device-pairing, data class device-identity-keys (the private key must never be returned by an API, logged, or included in a diagnostics export), and risk device-pairing-verifies-nothing.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Security",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/api/routes/runtime.go PairRuntimeDevice: device_id, public_key_hex and device_name are decoded from the body and only checked non-empty.",
+        "internal/api/routes/runtime.go VerifyPairedDevice: updates state only; no cryptographic check.",
+        "internal/db/runtime_repo.go GetOrCreateDeviceIdentity: writes device_private_key to the identity table as hex; the function returns only id, public key and fingerprint.",
+        "git grep 'ed25519.' over non-test Go: only two GenerateKey sites (internal/channel/matrix_crypto.go and internal/db/runtime_repo.go) and zero Verify calls.",
+        "git grep 'device_private_key' over non-test Go: one write site, zero readers."
+      ]
+    },
+    {
+      "id": "generalize-superseded-output-compaction",
+      "title": "Superseded-output compaction is gated on one tool NAME; make it a tool property",
+      "summary": "SOURCE-DERIVED (2026-07-30). compactSupersededReadPages is the mechanism that stops a page read from accumulating in context: it replaces an older browser_read_page result with a url+title breadcrumb, dropping 44-58% of the payload (7,477 of 16,984 chars on the recorded listing page) while keeping enough for the agent to say which page it saw. It is well designed and it is wired to exactly ONE literal tool name: internal/agent/loop_progress.go gates on `toolName == readPageToolName` where readPageToolName == \"browser_read_page\". The registry has 63 tools. Several produce output that is large AND supersedable by a later call: bash, browser_read_text, list_directory, glob_files, inventory_projects, fetch_asset, and MCP bridge results. None of them is compacted, ever. WHAT TO BUILD: promote 'is supersedable' and 'what survives supersession' from a hardcoded name to a declared property on the Tool interface, so a new tool states its compaction contract at definition rather than inheriting silence. The existing browser_read_page behaviour becomes one implementation of that contract, including its large-context-window policy boundary (largeContextWindowKeepsSupersededText = 100_000) which should stay a policy of the mechanism, not of the tool. GATE: a test that fails when a tool declares large output and no compaction contract, so the next tool cannot be added into silence. Governed by decision context-admission-is-the-decision-point.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/agent/loop_progress.go: `if toolName == readPageToolName && !isError` is the only trigger for compactSupersededReadPages.",
+        "internal/agent/loop_read_compaction.go: `const readPageToolName = \"browser_read_page\"`.",
+        "63 Name() implementations across internal/agent/tools/*.go; compaction covers 1.",
+        "internal/session/session_messages.go: AddToolResult(callID, toolName, output string, isError bool) admits an unbounded string."
+      ]
+    },
+    {
+      "id": "subagent-executor-bounded-result-contract",
+      "title": "Set the subagent result contract BEFORE an executor exists (bounded result, never a transcript)",
+      "summary": "SOURCE-DERIVED (2026-07-30), and cheap only while it stays unbuilt. internal/agent/tools/subagent_orchestration.go creates a PLAN and marks it failed immediately, because no executor runs the assignments -- honestly recorded after issue #20 (524 outcomes sat 'planned' for 16 days with zero errors because nothing was ever attempted). So roboticus does not yet have the orchestrator-pollution failure, and the moment to design against it is now. THE FAILURE TO DESIGN OUT (Rahul Garg, 'The Orchestrator's Tax'): an orchestrator that polls a subagent for status imports the subagent's raw transcript -- intermediate reasoning, tool output, JSONL -- into its own context, where it is then carried forward on every subsequent turn. The cost is not the tokens, which are spent once; it is that the orchestrator's later decisions are all made through the debris. WHAT TO BUILD INTO THE EXECUTOR CONTRACT: a subagent returns a BOUNDED result (conclusion plus evidence pointers), never its transcript; a status query returns status only and is structurally incapable of returning a transcript; the transcript is persisted and retrievable out-of-band for RCA, which satisfies Rule 14 without paying context for it. Also worth encoding from the same source: overlapping file ownership between subtasks is a signal to CONSOLIDATE rather than parallelize, which matches the existing single-writer-for-code practice. Governed by decision context-admission-is-the-decision-point.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/agent/tools/subagent_orchestration.go: CreateWorkflow records a plan, then MarkFailed with 'subagent orchestration is plan-only on this build: no executor runs the assignments'.",
+        "The same file already refuses subagent-orchestrates-subagent via db.IsSubagentName, so a nesting boundary exists to build the result contract onto.",
+        "internal/agent/memory/manager_classify.go summarizes a tool result to 150 chars for MEMORY ingestion, which is the shape a bounded subagent result should take for CONTEXT."
+      ]
+    },
+    {
+      "id": "fetch-result-bound-denominated-in-bytes",
+      "title": "http_fetch's 256KB cap is 65,536 tokens: bound the ADMISSION, not the download",
+      "summary": "MEASURED ROOT CAUSE (2026-07-30) of the context overflow previously carried as undiagnosed. Read back from the retained soak state.db of the DeepSeek battery (66 turns carrying a persisted ContextFootprint, which has been annotating every turn via internal/llm/routing_trace.go and had never been queried). FINDING: 4 of 66 turns (6.1%) exceeded their token budget -- 1.4x, 2.2x, 2.7x and 2.8x, each with unused=0, all with a valid non-zero budget. The worst turn was ONE message containing two http_fetch results of 65,439 and 65,520 tokens: raw HTML from bbc.com and yahoo.com on the prompt 'What's the geopolitical situation?'. Not accumulated history. CAUSE: internal/agent/tools/web.go:247 caps the fetch with io.LimitReader(resp.Body, 256*1024). The cap works exactly as written; it is denominated in BYTES. 262,144 chars / 4 = 65,536 tokens, matching the observations. Nobody converted the limit into the currency it actually spends. Against the 48.6k budget in use one fetch is 1.3x the window; against the bundled sidecar's real --ctx-size 16384 a SINGLE fetch is 4x the entire window. Projected onto 16,384 tokens, 19.7% of these turns would overflow and 34.8% would run past 80% full -- so on the local path, which is where this product's ambitions lie, pressure is routine rather than occasional. SECOND FAILURE, SAME TURN: of ~131,000 tokens fetched, memory retained 162 characters -- 'http_fetch: Source URL: ... <!DOCTYPE html><html lang=\"en-GB\"><head><meta charSet=' -- because summarizeToolOutput takes the first 150 chars and HTML's first 150 chars are boilerplate. The payload was kept IN FULL where it did damage and discarded where it would have helped. Truncation fails both halves at once; EXTRACTION bounds admission, preserves saliency and yields something worth persisting. The sibling path browser_read_page extracts structure and ranks it by salience (internal/browser/read_salience.go); http_fetch does neither, and it is the path that overflowed. WHAT WOULD NOT HAVE HELPED: supersession-based compaction. The two results were never superseded -- two different live URLs. compactSupersededReadPages also fired ZERO times across all 66 turns and is gated on the single literal tool name browser_read_page (loop_progress.go:317) while the registry holds 63 tools. CAVEAT: every figure is a chars/4 estimate, and this project has already recorded that estimator undercounting real usage.prompt_tokens by ~7x; HTML tokenizes badly, so these are FLOORS. FIX SHAPE: bound tool-result ADMISSION in tokens relative to the target window, and extract rather than truncate. Extends context-budget-clamp-to-sidecar-ctx (which recorded the budgeter/sidecar disagreeing by up to 16x) and tool-schema-estimate-measure-not-fudge (whose 'backstop overflow guarantee' is the guarantee that did not hold here). Design in docs/plans/2026-07-30-context-occupancy-system-plan.md; governed by decision context-admission-is-the-decision-point.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "Retained soak state.db: 4/66 turns with used_tokens > token_budget and unused=0; max 136,683 against a 48,649 budget.",
+        "ContextFootprint details for that turn: two role=tool name=http_fetch items at 65,439 and 65,520 tokens, previews beginning '<!DOCTYPE html>'.",
+        "internal/agent/tools/web.go:247 io.ReadAll(io.LimitReader(resp.Body, 256*1024)) = 262,144 chars = 65,536 tokens at chars/4.",
+        "episodic_memory rows for the same fetches: 162 chars each, content is the DOCTYPE and meta tags.",
+        "turn_diagnostic_events: zero superseded_read_pages_compacted across the run."
+      ]
+    },
+    {
+      "id": "history-rehydration-bound-denominated-in-messages",
+      "title": "History rehydration caps 50 MESSAGES, which is 11k-493k tokens: the accumulation twin",
+      "summary": "MEASURED 2026-07-30, and the SECOND site of one class -- see fetch-result-bound-denominated-in-bytes for the burst site. Enumerating the class rather than the site: both are bounds denominated in a unit unrelated to the resource they spend. db.LoadRecentContextMessages (internal/db/session_context_load.go:17) rehydrates the last 50 messages. That is a COUNT. Measured per-message history cost across the 62 non-burst turns of the retained battery state.db: median 233 tokens, p90 1,370, max 9,862. Converting the cap into what it actually spends: 50 x median = 11,670 tokens (0.7x a 16,384 window, fits); 50 x p90 = 68,525 (4.2x the window, 1.41x a 48.6k budget); 50 x max observed = 493,100 (30.1x the window). THE SAME CAP COSTS 0.7x TO 30x THE LOCAL WINDOW -- a 44x spread hiding behind a fixed-looking number. A count-based cap is a token cap with an unknown multiplier. These are short soak turns (233-token median); real conversation with substantive assistant answers sits nearer p90, where an ordinary full-length session already exceeds a 16k window by 4x. GOOD NEWS in the same function, and worth preserving: tool results and intermediate ReAct/empty-content assistant turns are NEVER persisted, so a burst does not rehydrate on the next turn. The burst and accumulation paths are genuinely separate and this design choice is why. Nothing guards the accumulation path either: compactSupersededReadPages covers 1 tool of 63 and fired zero times across the run; the backstop is a config boolean with no notion of pressure. CAVEAT: a projection from per-message cost, not an observation of a long session. The dataset's longest session is exactly 50 messages -- at the cap -- so it cannot show behaviour past the boundary. A long-session measurement is the falsifier. FIX SHAPE: bound rehydration in TOKENS against the target window, not in messages. Design in docs/plans/2026-07-30-context-occupancy-system-plan.md; governed by decision context-admission-is-the-decision-point.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "internal/db/session_context_load.go:17 -- 'the last 50', LIMIT 50 on session_messages, ordered desc then re-ordered asc.",
+        "Same file documents that tool results and intermediate ReAct turns are never persisted (the burst does not rehydrate).",
+        "62 non-burst turns from the retained battery state.db: per-message history tokens median 233, p90 1,370, max 9,862.",
+        "50 x p90 = 68,525 tokens = 4.2x the bundled sidecar's real --ctx-size 16384."
+      ]
+    },
+    {
+      "id": "context-budget-magic-numbers-enumerated",
+      "title": "13 hardcoded context/memory bounds, 8 distinct values, zero config keys",
+      "summary": "ENUMERATED 2026-07-30 (the class, not the site -- an earlier note named only two). Every bound that decides what occupies or is retained from the model's context is a bare literal at its call site. None is config-driven (no matching keys in core/config_types.go or config_subsystems.go) and none is derived from the model's context window. This trips the project's own no-hardcoding rule directly. SITES: pipeline_run_stages_memory.go:62 = 2048 (memory retrieval budget, via DecideRetrievalStrategy); pipeline_run_stages_memory.go:162 = 512 (active-context budget); pipeline_stages_envelope.go:122 = 1024 (envelope memory budget); memory/manager_classify.go = 150 at FIVE sites (tool-output summarization); memory/compaction.go:298 = 150 (compressed entry); pipeline/post_turn.go:52 and :88 = 512 (chunk size, computed twice, the second inside a log line); tools/web.go:102 = 64KB and tools/web.go:247 = 256KB (fetch caps); db/session_context_load.go = 50 (history rehydration, a message COUNT). THREE OBSERVATIONS. (1) 150 appears SIX times and is the value that reduced ~131,000 tokens of fetched news to the string '<!DOCTYPE html><html lang=\"en-GB\"><head><meta charSet=' in episodic memory -- copy-pasted, so a fix at one site leaves five. (2) 512 is used three times for two unrelated purposes (a retrieval budget and a chunk size), so the number carries no meaning. (3) web.go disagrees with ITSELF: two fetch paths with a 4x spread in cap, and which path serves which tool is unverified. RELATION TO THE OVERFLOW ITEMS: fetch-result-bound-denominated-in-bytes and history-rehydration-bound-denominated-in-messages are two members of THIS class that were measured causing overflow. The rest are unmeasured -- present, but not yet shown to cause harm. Do not infer that they do. FIX SHAPE: config-driven with 0=auto (the project's stated convention), and for the ones that spend context, auto means derived from the model's window rather than a constant.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Code quality",
+      "dateAdded": "2026-07-30T00:00:00Z",
+      "evidence": [
+        "git grep -nE ', ?(150|256|512|1024|2048|4096|8192|16384|32768|65536|100000|128000)\\)' over internal/agent, internal/pipeline, internal/llm, internal/session (non-test).",
+        "No RetrievalBudget / SummaryMaxChars / ChunkSize / MaxOutputTokens keys exist in internal/core/config_types.go or config_subsystems.go.",
+        "episodic_memory rows from the retained battery state.db: 162 chars each, content is the DOCTYPE and meta tags -- the 150-char truncation observed in effect."
+      ]
+    },
+    {
+      "id": "memory-age-operating-time-not-wall-clock",
+      "title": "Memory relevance-age on operating-time, not wall-clock (persistent operating-time clock)",
+      "summary": "OPERATOR INSIGHT (2026-08-07): naive expiry on wall-clock elapsed-since-written ignores agent state -- it culls on a false premise. A memory relevance age is the OPERATING HOURS the agent lived through since it was written, not calendar time; an agent mostly powered off accrues no experience yet its memory decays as if the calendar time were lived. CONFIRMED IN CODE: internal/agent/memory/retrieval_episodic.go ages memory as julianday(now)-julianday(created_at) and decays 0.5^(ageDays/EpisodicHalfLife); the recency reranker and the hygiene deletion sweep are likewise wall-clock. MISSING INSTRUMENT: no persistent cumulative operating-time exists -- every uptime is per-process (time.Since(processStartTime), reset on restart), so a memory cannot compute how much experience it lived through. FIX (3 parts): (1) a persistent monotonic operating-time counter that advances only while the agent is active, survives restarts, and never counts wall-clock-while-off; (2) stamp each memory with the operating-time reading at write (an operating_age anchor beside created_at; schema migration); (3) decay + dormancy-cull on the operating-time delta. SCOPE BOUNDARY: apply to relevance-decay + dormancy ONLY; keep wall-clock for statutory COMPLIANCE retention (financial ~7yr, audit ~2yr, security ~1yr). v1.8.0 milestone (operator, 2026-08-07). Tracked as GH issue KOP-198 (#446). Ties recall/retention, prune-reactivation-restore-starved-memory, and the consolidation lifecycle.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Memory & retention",
+      "dateAdded": "2026-08-07T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/memory/retrieval_episodic.go:293 decay=0.5^(ageDays/EpisodicHalfLife); ageDays=julianday(now)-julianday(created_at) at sites :93,:121,:149,:179,:333",
+        "No persistent operating-time clock: uptime is per-process only -- internal/api/routes/health.go, internal/statusview/state.go, internal/workspacestate/state.go all use time.Since(processStartTime)",
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/446"
+      ]
+    },
+    {
+      "id": "semantic-request-tools-name-resolution",
+      "title": "Resolve unknown request_tools names semantically via the nomic embedder",
+      "summary": "RCA of the KOP-93 (#326) baseline-primary soak (2026-08-07): when the tool a turn needs is outside its ~3-tool base, the model invents a CAPABILITY DESCRIPTION rather than a tool name, request_tools rejects it, and the model re-guesses. Recorded state: web-interaction-method rejected 5 TIMES in one run without ever self-correcting (2nd most-requested name overall, behind only bash), plus clean_transient_workspace and check_system_health once each; on a slow local model each round-trip is 150-350s, accounting for most of a 980s liveness-budget overrun. v1.7.0 ships a STOPGAP (3822297b): closest real catalog names returned inline, computed by TOKEN OVERLAP (tokenizeForRanking) against ListTools -- it breaks the repeat-guess loop but is precisely the phrase-matching anti-pattern semantic search exists to replace. THE FIX: resolve the unknown name semantically and hydrate the best match in the same step (zero extra model round-trips). Machinery already exists -- ToolRegistry caches per-tool embeddings (registry.go, ec.Embed -> d.Embedding) and RankTools does cosine ranking (tool_search.go) -- and we ship the nomic embedder, so no new dependency. MISSING: (a) an INERT SEAM -- buildRequestToolsHook (loop_dispatch.go:258) takes an *llm.EmbeddingClient and ignores it (_), and its only caller passes nil (loop_act.go:69); (b) the ReAct Loop struct holds no embedder, so it must be wired from the executor through every Loop construction site (daemon + benchmark runtime); (c) buildListToolsHook filters by strings.Contains, so ListTools(query) cannot match a capability phrase. DEFERRED FROM v1.7.0 DELIBERATELY (justification): it is structural wiring into the ReAct hot path and warrants its own soak cycle rather than landing behind a release freeze. Retires the token-overlap path when it lands. Tracked as GH issue KOP-199 (#447).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-08-07T00:00:00.000Z",
+      "evidence": [
+        "Failing-run state.db tool_calls: web-interaction-method rejected 5x, clean_transient_workspace 1x, check_system_health 1x (7 unknown-name rejections total)",
+        "Inert seam: internal/agent/loop_dispatch.go:258 buildRequestToolsHook(..., _ *llm.EmbeddingClient); caller internal/agent/loop_act.go:69 passes nil",
+        "Existing semantic machinery: internal/agent/tools/registry.go (per-tool embeddings), internal/agent/tools/tool_search.go RankTools/cosineSimilarity",
+        "v1.7.0 stopgap commit: 3822297b (token-overlap suggestions)",
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/447"
+      ]
+    },
+    {
+      "id": "skill-tool-chain-policy-routing",
+      "title": "Route the skill tool chain through policy.Engine, approvals and the audit trail",
+      "summary": "Found by the v1.7.0 ABORT premortem (ATTACKER station). skillAdapter.executeToolChain is a SECOND tool-execution sink and the guard is sited in the agent Loop rather than at the sink: daemon_build.go hands the same tool registry to two adapters on adjacent lines, the Executor with policy+approvals and the skillAdapter with neither, so a chain step called tool.Execute directly with authority, command_safety, path_protection, financial, rate_limit, validation and RBAC all skipped and nothing written to policy_decisions. The chain is closed end to end: compose-skill is model-callable and writes a loadable <skillsDir>/<name>.yaml carrying a tool_chain, the loader maps .yaml to Structured, the watcher hot-reloads the dir, and PresetChannel enables skill-first dispatch, so a later channel turn fires the chain unpoliced -- and bash is in that registry at RiskDangerous with the policy engine as its only stated gate. NOT a regression (predates v1.0.3) and NOT exercisable with shipped content (no bundled skill declares a tool_chain), which is why v1.7.0 shipped a BOUNDED MITIGATION instead of the full fix: 2a95642d refuses any chain step above RiskSafe, with tests, costing no shipped capability. REMAINING WORK: route the chain through policy.Engine + ApprovalManager + recordPolicyDecision so the surface can carry non-safe tools with the same guarantees the Loop provides, after which the RiskSafe restriction can be lifted. Justified deferral: the mitigation removes the arbitrary-command escalation, and wiring a second execution path into the policy engine during a release freeze carries more risk than the bounded refusal it would replace. Tracked as GH issue KOP-200 (#448).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Security",
+      "dateAdded": "2026-08-07T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/daemon_adapters_execution.go executeToolChain -- direct tool.Execute, no policy.Engine.Evaluate",
+        "internal/daemon/daemon_build.go -- Skills adapter (no policy) vs Executor adapter (policy+approvals) built on adjacent lines",
+        "v1.7.0 mitigation commit 2a95642d (refuse steps above RiskSafe) + TestExecuteToolChain_RefusesToolsThatRequirePolicyReview",
+        "GH issue: https://github.com/Outrider-Labs/kopos-engine/issues/448"
       ]
     }
   ]

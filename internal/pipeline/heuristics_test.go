@@ -126,7 +126,7 @@ func TestContextualizeShortFollowup_ContradictionExpands(t *testing.T) {
 func TestContextualizeShortFollowup_ReferentialExecutionTask(t *testing.T) {
 	sess := newTestSession("s-reference")
 	sess.AddUserMessage("Can you read my vault and give me an executive summary?")
-	sess.AddAssistantMessage("The observed vault contains a `Duncan/` directory inside `/Users/jmachen/Desktop/My Vault`, which the operator identified as the shared-knowledge section.", nil)
+	sess.AddAssistantMessage("The observed vault contains a `Duncan/` directory inside `/Users/operator/Desktop/My Vault`, which the operator identified as the shared-knowledge section.", nil)
 
 	expanded, correction := ContextualizeShortFollowup(sess, "I want you to examine it")
 
@@ -136,7 +136,7 @@ func TestContextualizeShortFollowup_ReferentialExecutionTask(t *testing.T) {
 	for _, want := range []string{
 		"referential execution request",
 		"Duncan/",
-		"/Users/jmachen/Desktop/My Vault",
+		"/Users/operator/Desktop/My Vault",
 		"child of an allowed path",
 		"attempt the relevant tool",
 	} {
@@ -221,7 +221,7 @@ func TestContextualizeShortFollowup_GreetingOffersResumeWithoutExecuting(t *test
 	// stale MeteoSwiss weather task. Persistence is good; silently resuming and
 	// running tools is the defect. Greet + offer to resume, never auto-execute.
 	sess := newTestSession("s-greeting-pending")
-	sess.AddUserMessage("Get me the weather forecast for Meyrin from MeteoSwiss.")
+	sess.AddUserMessage("Get me the weather forecast for Springfield from MeteoSwiss.")
 	sess.AddAssistantMessage("The next step is to navigate the MeteoSwiss page and click the Geneve / Cointrin station to read the forecast.", nil)
 
 	expanded, correction := ContextualizeShortFollowup(sess, "Welcome back, Duncan")
@@ -392,10 +392,10 @@ func TestContextualizeShortFollowup_IMeantVaultWriteCorrectionIncludesOriginalTa
 
 func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *testing.T) {
 	sess := newTestSession("s-retry-path")
-	sess.AddUserMessage("Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault.")
+	sess.AddUserMessage("Draft a short Markdown interview prep note about Acme and agent workflows under /private/kopos-soak-denied-vault.")
 	sess.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
 
-	expanded, correction := ContextualizeShortFollowup(sess, "please retry using the explicit path of /Users/jmachen/Desktop/My Vault")
+	expanded, correction := ContextualizeShortFollowup(sess, "please retry using the explicit path of /Users/operator/Desktop/My Vault")
 
 	if !correction {
 		t.Fatal("explicit path retry should be treated as correction/continuation")
@@ -408,7 +408,7 @@ func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *te
 		"Resolved pending action",
 		"Retry the requested artifact write",
 		"do not ask what action to retry",
-		"/Users/jmachen/Desktop/My Vault",
+		"/Users/operator/Desktop/My Vault",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("expanded retry missing %q: %q", want, expanded)

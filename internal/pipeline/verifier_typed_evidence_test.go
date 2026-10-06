@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // TestBuildVerificationContext_PrefersTypedEvidence is the v1.0.6 P2-C
@@ -51,7 +51,7 @@ func TestBuildVerificationContext_PrefersTypedEvidence(t *testing.T) {
 		StoppingCriteria:    []string{"All subgoals checked off."},
 	})
 
-	vctx := BuildVerificationContext(sess)
+	vctx := BuildVerificationContext(sess, nil)
 
 	if !vctx.HasEvidence || !vctx.HasGaps || !vctx.HasFreshnessRisk ||
 		!vctx.HasContradictions || !vctx.HasCanonicalEvidence {
@@ -96,7 +96,7 @@ func TestBuildVerificationContext_CompatibilityDerivesTypedEvidence(t *testing.T
 		"- missing tier X",
 	}, "\n"))
 
-	vctx := BuildVerificationContext(sess)
+	vctx := BuildVerificationContext(sess, nil)
 	if !vctx.HasEvidence {
 		t.Fatalf("expected session-boundary compatibility derivation to set HasEvidence")
 	}
@@ -129,7 +129,7 @@ func TestBuildVerificationContext_CompatibilityCanonicalNoFalsePositive(t *testi
 		"1. [semantic, 0.77, via=fts] the rfc describes a protocol",
 	}, "\n"))
 
-	vctx := BuildVerificationContext(sess)
+	vctx := BuildVerificationContext(sess, nil)
 	if vctx.HasCanonicalEvidence {
 		t.Fatalf("compatibility derivation should NOT false-positive on prose mentions of 'canonical'")
 	}

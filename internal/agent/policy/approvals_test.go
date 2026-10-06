@@ -1,6 +1,9 @@
 package policy
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestApprovalManager_ClassifyTool(t *testing.T) {
 	mgr := NewApprovalManager(ApprovalsConfig{
@@ -45,7 +48,7 @@ func TestApprovalManager_RequestAndApprove(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	req := mgr.RequestApproval("req1", "bash", `{"cmd":"ls"}`, "session1", "turn1")
+	req := mgr.RequestApproval("req1", "bash", `{"cmd":"ls"}`, "session1", "turn1", Requester{})
 	if req == nil {
 		t.Fatal("should return approval request")
 	}
@@ -73,7 +76,7 @@ func TestApprovalManager_RequestAndDeny(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req2", "bash", `{"cmd":"rm -rf /"}`, "s1", "t1")
+	mgr.RequestApproval("req2", "bash", `{"cmd":"rm -rf /"}`, "s1", "t1", Requester{})
 	err := mgr.Deny("req2", "admin", "too dangerous")
 	if err != nil {
 		t.Fatalf("deny: %v", err)
@@ -98,7 +101,7 @@ func TestApprovalManager_Get(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req3", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req3", "bash", `{}`, "s1", "t1", Requester{})
 	approval := mgr.Get("req3")
 	if approval == nil {
 		t.Fatal("should find approval")
@@ -123,10 +126,34 @@ func TestApprovalManager_ExpireTimedOut(t *testing.T) {
 		TimeoutSeconds: 1,
 	})
 
-	mgr.RequestApproval("req4", "bash", `{}`, "s1", "t1")
-	mgr.ExpireTimedOut() // Exercise the code path. With 1s timeout, may not expire yet.
-	// Just verify it doesn't panic and ListPending works after.
-	_ = mgr.ListPending()
+	mgr.RequestApproval("req4", "bash", `{}`, "s1", "t1", Requester{})
+
+	// Before the timeout, the request must SURVIVE. Expiring early would cancel an approval the
+	// operator is still looking at, which reads to the agent as a denial.
+	mgr.ExpireTimedOut()
+	if got := mgr.Status("req4"); got != ApprovalPending {
+		t.Fatalf("status = %q before the timeout elapsed, want %q: the request was expired early", got, ApprovalPending)
+	}
+
+	// After it, the request must be gone from pending and reported as timed out -- silence is not
+	// consent, and a request that stays pending forever holds the turn open.
+	//
+	// The clock is MOVED rather than waited out. This used to sleep 1.1 real seconds because
+	// ExpireTimedOut had no seam; the seam now exists, so the branch is reached in no time at all
+	// and the assertion is about the timeout rather than about the test's patience. Everything in
+	// the manager reads the same seam, so the deadline this request was created with moves with it.
+	mgr.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+	if n := mgr.ExpireTimedOut(); n != 1 {
+		t.Fatalf("ExpireTimedOut expired %d request(s) past the deadline, want 1", n)
+	}
+	if got := mgr.Status("req4"); got != ApprovalTimedOut {
+		t.Errorf("status = %q past the timeout, want %q", got, ApprovalTimedOut)
+	}
+	for _, p := range mgr.ListPending() {
+		if p.ID == "req4" {
+			t.Error("a timed-out request is still listed as pending")
+		}
+	}
 }
 
 func TestApprovalManager_JSON(t *testing.T) {
@@ -136,7 +163,7 @@ func TestApprovalManager_JSON(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req5", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req5", "bash", `{}`, "s1", "t1", Requester{})
 
 	if len(mgr.ListAllJSON()) != 1 {
 		t.Errorf("ListAllJSON = %d", len(mgr.ListAllJSON()))
@@ -156,7 +183,7 @@ func TestApprovalManager_ClearDecided(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req6", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req6", "bash", `{}`, "s1", "t1", Requester{})
 	_ = mgr.Approve("req6", "admin")
 	mgr.ClearDecided()
 

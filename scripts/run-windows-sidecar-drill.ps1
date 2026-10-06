@@ -3,7 +3,7 @@ param(
   [string]$Mode = "Auto",
   [switch]$AllowSynthetic,
   [switch]$KeepEvidenceDirectory,
-  [string]$RoboticusPath = "",
+  [string]$KoposPath = "",
   [string]$EvidenceRoot = ""
 )
 
@@ -83,7 +83,7 @@ function Assert-SafeEvidenceRoot {
   }
 }
 
-function Resolve-RoboticusProofBinary {
+function Resolve-KoposProofBinary {
   param(
     [string]$RequestedPath,
     [string]$EvidenceRoot,
@@ -101,7 +101,7 @@ function Resolve-RoboticusProofBinary {
   }
 
   if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
-    throw "No repository root detected. Run this script from the Roboticus checkout or pass -RoboticusPath explicitly."
+    throw "No repository root detected. Run this script from the Kopos checkout or pass -KoposPath explicitly."
   }
 
   $repoMain = Join-Path $RepoRoot "main.go"
@@ -109,7 +109,7 @@ function Resolve-RoboticusProofBinary {
   if ((Test-Path -LiteralPath $repoMain) -and (Test-Path -LiteralPath $repoMod)) {
     $proofBinDir = Join-Path $EvidenceRoot "bin"
     New-Item -ItemType Directory -Force -Path $proofBinDir | Out-Null
-    $proofBin = Join-Path $proofBinDir "roboticus.exe"
+    $proofBin = Join-Path $proofBinDir "kopos.exe"
     Write-Step "Building current checkout proof binary"
     & go build -o $proofBin $RepoRoot
     if ($LASTEXITCODE -ne 0) {
@@ -123,7 +123,7 @@ function Resolve-RoboticusProofBinary {
     }
   }
 
-  throw "Repository root $RepoRoot does not look like a Roboticus checkout. Pass -RoboticusPath explicitly only for an installed test binary."
+  throw "Repository root $RepoRoot does not look like a Kopos checkout. Pass -KoposPath explicitly only for an installed test binary."
 }
 
 function Test-BlockedOutputShape {
@@ -140,10 +140,10 @@ function Test-BlockedOutputShape {
   if ($manualCount -gt 1) {
     $errors.Add("stale_sidecars manual-action output repeated $manualCount times")
   }
-  if (-not $Text.Contains("Stop Roboticus and rerun ``roboticus upgrade all``") -and -not $Text.Contains("Stop Roboticus, then run in an elevated PowerShell")) {
+  if (-not $Text.Contains("Stop Kopos and rerun ``kopos upgrade all``") -and -not $Text.Contains("Stop Kopos, then run in an elevated PowerShell")) {
     $errors.Add("missing stop/rerun guidance")
   }
-  if (-not $Text.Contains("Repair command: Stop Roboticus, then run in an elevated PowerShell: Remove-Item")) {
+  if (-not $Text.Contains("Repair command: Stop Kopos, then run in an elevated PowerShell: Remove-Item")) {
     $errors.Add("missing elevated PowerShell fallback command")
   }
   if (-not $Text.Contains($SidecarPath)) {
@@ -159,7 +159,7 @@ if ($env:OS -ne "Windows_NT") {
 $RunId = [guid]::NewGuid().ToString()
 $RepoRoot = Resolve-RepoRoot
 if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
-  $EvidenceRoot = Join-Path $PWD "roboticus-v1.1.0-windows-sidecar-evidence"
+  $EvidenceRoot = Join-Path $PWD "kopos-v1.1.0-windows-sidecar-evidence"
 }
 Assert-SafeEvidenceRoot $EvidenceRoot $RepoRoot
 if (Test-Path -LiteralPath $EvidenceRoot) {
@@ -167,17 +167,17 @@ if (Test-Path -LiteralPath $EvidenceRoot) {
 }
 New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
 
-$Before = Join-Path $EvidenceRoot "roboticus-upgrade-sidecar-before.txt"
-$AfterStop = Join-Path $EvidenceRoot "roboticus-upgrade-sidecar-after-stop.txt"
-$Final = Join-Path $EvidenceRoot "roboticus-upgrade-sidecar-final-check.txt"
-$Meta = Join-Path $EvidenceRoot "roboticus-windows-sidecar-meta.txt"
-$Summary = Join-Path $EvidenceRoot "roboticus-windows-sidecar-summary.txt"
+$Before = Join-Path $EvidenceRoot "kopos-upgrade-sidecar-before.txt"
+$AfterStop = Join-Path $EvidenceRoot "kopos-upgrade-sidecar-after-stop.txt"
+$Final = Join-Path $EvidenceRoot "kopos-upgrade-sidecar-final-check.txt"
+$Meta = Join-Path $EvidenceRoot "kopos-windows-sidecar-meta.txt"
+$Summary = Join-Path $EvidenceRoot "kopos-windows-sidecar-summary.txt"
 
-$ProofBinary = Resolve-RoboticusProofBinary $RoboticusPath $EvidenceRoot $RepoRoot
-$RoboticusPath = $ProofBinary.Path
+$ProofBinary = Resolve-KoposProofBinary $KoposPath $EvidenceRoot $RepoRoot
+$KoposPath = $ProofBinary.Path
 
-$InstallDir = Split-Path -Parent $RoboticusPath
-$Sidecar = Join-Path $InstallDir "roboticus.exe.old"
+$InstallDir = Split-Path -Parent $KoposPath
+$Sidecar = Join-Path $InstallDir "kopos.exe.old"
 $sidecarExistsBefore = Test-Path -LiteralPath $Sidecar
 
 $selectedMode = $Mode
@@ -205,7 +205,7 @@ if ($selectedMode -eq "Synthetic" -and -not $AllowSynthetic) {
   "Repository root: $RepoRoot"
   "Proof binary source: $($ProofBinary.Source)"
   "Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)"
-  "Roboticus command: $RoboticusPath"
+  "Kopos command: $KoposPath"
   "Install dir: $InstallDir"
   "Sidecar path: $Sidecar"
   "Sidecar existed before: $sidecarExistsBefore"
@@ -215,7 +215,7 @@ if ($selectedMode -eq "Synthetic" -and -not $AllowSynthetic) {
   "PowerShell: $($PSVersionTable.PSVersion)"
   "Version:"
 ) | Tee-Object -FilePath $Meta | Out-Null
-& $RoboticusPath version 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
+& $KoposPath version 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
 "Git commit:" | Tee-Object -FilePath $Meta -Append | Out-Null
 if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) {
   git -C $RepoRoot rev-parse HEAD 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
@@ -230,13 +230,13 @@ $lock = $null
 try {
   if ($selectedMode -eq "Synthetic") {
     Write-Step "Stopping daemon before synthetic sidecar setup"
-    & $RoboticusPath daemon stop 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
+    & $KoposPath daemon stop 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
 
     "synthetic stale sidecar for v1.1.0 drill" | Set-Content -LiteralPath $Sidecar -Encoding ASCII
     $lock = [System.IO.File]::Open($Sidecar, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 
     try {
-      [void](Invoke-CapturedCommand "Running upgrade with locked synthetic sidecar" $Before { & $RoboticusPath upgrade all })
+      [void](Invoke-CapturedCommand "Running upgrade with locked synthetic sidecar" $Before { & $KoposPath upgrade all })
     } finally {
       if ($null -ne $lock) {
         $lock.Dispose()
@@ -245,8 +245,8 @@ try {
     }
   } else {
     Write-Step "Starting daemon for natural sidecar proof"
-    & $RoboticusPath daemon start 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
-    [void](Invoke-CapturedCommand "Running upgrade with natural sidecar state" $Before { & $RoboticusPath upgrade all })
+    & $KoposPath daemon start 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
+    [void](Invoke-CapturedCommand "Running upgrade with natural sidecar state" $Before { & $KoposPath upgrade all })
   }
 
   $beforeText = Read-TextOrEmpty $Before
@@ -255,8 +255,8 @@ try {
   }
 
   Write-Step "Stopping daemon before rerun"
-  & $RoboticusPath daemon stop 2>&1 | Tee-Object -FilePath $AfterStop | Out-Null
-  [void](Invoke-CapturedCommand "Rerunning upgrade after daemon stop / lock release" $AfterStop { & $RoboticusPath upgrade all })
+  & $KoposPath daemon stop 2>&1 | Tee-Object -FilePath $AfterStop | Out-Null
+  [void](Invoke-CapturedCommand "Rerunning upgrade after daemon stop / lock release" $AfterStop { & $KoposPath upgrade all })
 
   $afterText = Read-TextOrEmpty $AfterStop
   $finalExists = Test-Path -LiteralPath $Sidecar

@@ -1,7 +1,6 @@
 // Revenue swap task lifecycle — operates on the tasks table,
 // filtering by source JSON type "revenue_swap".
 //
-// Ported from Rust: crates/roboticus-db/src/revenue_swap_tasks.rs
 
 package db
 

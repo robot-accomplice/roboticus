@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
-func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
+func TestLoop_ToolsStayLiveAfterObservation(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	contextBuilder.SetTools([]llm.ToolDef{{
 		Type: "function",
@@ -41,7 +41,7 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -59,7 +59,7 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if result != "The tool returned hello." {
-		t.Fatalf("result = %q, want final reflected answer", result)
+		t.Fatalf("result = %q, want final answer", result)
 	}
 	if len(mock.requests) != 2 {
 		t.Fatalf("requests = %d, want 2", len(mock.requests))
@@ -67,8 +67,11 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 	if len(mock.requests[0].Tools) == 0 {
 		t.Fatal("initial think request unexpectedly had no tools")
 	}
-	if len(mock.requests[1].Tools) != 0 {
-		t.Fatalf("reflect request tools = %d, want 0", len(mock.requests[1].Tools))
+	// The multi-step-chaining fix: after a tool observation the loop returns to THINK with tools LIVE
+	// so the model can chain the next tool, instead of reflect (which nil'd tools) and cut multi-step
+	// workflows off after one tool. The non-empty answer then finalizes directly in think.
+	if len(mock.requests[1].Tools) == 0 {
+		t.Fatalf("post-observation request tools = 0, want tools LIVE for chaining")
 	}
 	for i, req := range mock.requests {
 		if req.Model != "ollama/phi4-mini:latest" {
@@ -81,37 +84,24 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 			t.Fatalf("request[%d] timeout = %s, want 42s", i, req.ModelCallTimeout)
 		}
 	}
-	// Contract: reflect request layers the TOTOF brief as a TRAILING
-	// SYSTEM OVERLAY on top of full conversation history rather than
-	// replacing history with a synthetic 2-message scaffold. The brief
-	// (reflect instruction + TOTOF.Render()) lands as system messages at
-	// the END of the request so it stays prominent as the model's most
-	// recent contextual instruction. See R-AGENT-195 / R-AGENT-199.
-	foundReflectInstruction := false
-	foundTOTOFTask := false
+	// Contract: the post-observation continuation request layers the continuation brief as a TRAILING
+	// SYSTEM OVERLAY on top of full conversation history rather than replacing history with a synthetic
+	// scaffold — the original user task must still be present. See R-AGENT-195 / R-AGENT-199.
+	foundContinuationInstruction := false
 	foundOriginalUserTask := false
 	for _, msg := range mock.requests[1].Messages {
-		if msg.Role == "system" && strings.Contains(msg.Content, "Post-observation reflection mode") {
-			foundReflectInstruction = true
-		}
-		if msg.Role == "system" && strings.Contains(msg.Content, "FINALIZATION INSTRUCTION") {
-			foundTOTOFTask = true
+		if msg.Role == "system" && strings.Contains(msg.Content, "Post-observation continuation mode") {
+			foundContinuationInstruction = true
 		}
 		if msg.Role == "user" && strings.Contains(msg.Content, "run the tool and tell me what happened") {
 			foundOriginalUserTask = true
 		}
 	}
-	if !foundReflectInstruction {
-		t.Fatal("reflect request missing reflection contract system message")
-	}
-	if !foundTOTOFTask {
-		// Post-RCA-#1 the overlay is compact (finalization + open issues only); the
-		// task/observed/tool sections are dropped as history duplicates. It must still be
-		// a trailing SYSTEM overlay, never a synthetic user message.
-		t.Fatal("reflect request missing the trailing reflect overlay (finalization instruction)")
+	if !foundContinuationInstruction {
+		t.Fatal("post-observation request missing continuation contract system message")
 	}
 	if !foundOriginalUserTask {
-		t.Fatal("reflect request missing original user message — history was replaced instead of layered (regression)")
+		t.Fatal("post-observation request missing original user message — history was replaced instead of layered (regression)")
 	}
 }
 
@@ -126,6 +116,9 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 		},
 	}})
 
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> synthesize from
+	// observed tool evidence. The post-tool think (tools live, for chaining) consumes one response, so an
+	// empty answer is scripted for both the post-tool think and the reflect pass.
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{
 			{
@@ -139,11 +132,12 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 				}},
 			},
 			{Content: ""},
+			{Content: ""},
 		},
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -196,7 +190,7 @@ func TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence(t
 	}
 	reg := NewToolRegistry()
 	reg.Register(&namedTestTool{name: "http_fetch"})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -223,8 +217,10 @@ func TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence(t
 			t.Fatalf("result leaked %q instead of preserving reflected answer: %q", forbidden, result)
 		}
 	}
-	if got := session.LastAssistantPhase(); got != "reflect" {
-		t.Fatalf("last assistant phase = %q, want reflect", got)
+	// Post-fix: a non-empty grounded answer finalizes directly in the post-observation think turn
+	// (tools were live for chaining; the model chose to answer), so the terminal phase is "think".
+	if got := session.LastAssistantPhase(); got != "think" {
+		t.Fatalf("last assistant phase = %q, want think", got)
 	}
 }
 
@@ -257,7 +253,7 @@ func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -280,11 +276,13 @@ func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	if len(mock.requests) != 3 {
 		t.Fatalf("requests = %d, want 3", len(mock.requests))
 	}
-	if len(mock.requests[1].Tools) != 0 {
-		t.Fatalf("reflect request tools = %d, want 0", len(mock.requests[1].Tools))
+	// Post-fix: after the tool observation the loop returns to THINK with tools live (requests[1]); the
+	// model emits CONTINUE_EXECUTION there, and the post-continuation think (requests[2]) also has tools.
+	if len(mock.requests[1].Tools) == 0 {
+		t.Fatalf("post-observation request tools = 0, want tools LIVE for chaining")
 	}
 	if len(mock.requests[2].Tools) == 0 {
-		t.Fatal("post-reflection think request unexpectedly had no tools")
+		t.Fatal("post-continuation think request unexpectedly had no tools")
 	}
 	for i, req := range mock.requests {
 		if req.Model != "deepseek/deepseek-v4-flash" {

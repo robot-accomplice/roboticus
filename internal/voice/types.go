@@ -3,11 +3,12 @@ package voice
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 type AudioFormat string
@@ -27,7 +28,14 @@ const (
 	BackendWhisperCPP = "whisper.cpp"
 	BackendPiper      = "piper"
 	BackendMacOSSay   = "macos_say"
-	BackendAliasCloud = "cloud"
+	// BackendMacOSSpeech is the honest friendly name for the first-party helper over
+	// Apple's on-device recognizer. It names a helper-over-the-OS-engine, NOT a bundled
+	// speech model: there is no bundled-speech.cpp, because no speech engine or model is
+	// shipped. The recognizer and locale model are the operating system's. It aliases
+	// core.MacOSSpeechBackendName rather than restating the literal, so the bundled-sidecar
+	// contract's one-name rule holds: the string is declared exactly once (in core).
+	BackendMacOSSpeech = core.MacOSSpeechBackendName
+	BackendAliasCloud  = "cloud"
 
 	FailureDisabled      = "disabled"
 	FailureUnsupported   = "unsupported"
@@ -46,13 +54,15 @@ const (
 	AudioMediaTypePrefix  = "audio/"
 	CurrentTurnStorageRef = llm.EphemeralVoiceStoragePrefix + "current-turn"
 
-	BackendAliasWhisperCPPBare = "whispercpp"
-	BackendAliasWhisperCPPDash = "whisper-cpp"
-	BackendAliasLocal          = "local"
-	BackendAliasLocalWhisper   = "local_whisper"
-	BackendAliasPiperTTS       = "piper_tts"
-	BackendAliasDarwinSay      = "darwin_say"
-	BackendAliasSay            = "say"
+	BackendAliasWhisperCPPBare  = "whispercpp"
+	BackendAliasWhisperCPPDash  = "whisper-cpp"
+	BackendAliasLocal           = "local"
+	BackendAliasLocalWhisper    = "local_whisper"
+	BackendAliasPiperTTS        = "piper_tts"
+	BackendAliasDarwinSay       = "darwin_say"
+	BackendAliasSay             = "say"
+	BackendAliasMacOSSpeechDash = "macos-speech"
+	BackendAliasDarwinSpeech    = "darwin_speech"
 )
 
 type Config struct {
@@ -61,16 +71,32 @@ type Config struct {
 	STTBackend string
 	TTSBackend string
 	STTModel   string
-	TTSModel   string
-	TTSVoice   string
-	TTSPath    string
+	// STTLocale is the BCP-47 recognizer locale the macOS Speech helper is invoked with
+	// (--locale). Only the macos_speech backend reads it; empty means the helper default.
+	STTLocale string
+	TTSModel  string
+	TTSVoice  string
+	TTSPath   string
 
 	WhisperPath      string
 	WhisperModelPath string
-	FFmpegPath       string
-	InputDeviceID    string
-	OutputDeviceID   string
-	RuntimeDir       string
+
+	// WhisperSidecarEnable selects the kopos-managed whisper.cpp sidecar as THE
+	// transcriber: a daemon-owned long-running process instead of an exec-per-call
+	// whisper.cpp binary the operator installed. WhisperSidecarBaseURL is the
+	// daemon-owned endpoint it is reached at, and WhisperSidecarSpec is the pinned
+	// artifact the transcriber requires that endpoint to attest before sending audio.
+	// The whole spec is carried rather than a copy of two of its fields: the model
+	// name labels transcripts, the SHA256 is the integrity comparison, and the file
+	// name is where readiness looks for the provisioned artifact.
+	WhisperSidecarEnable  bool
+	WhisperSidecarBaseURL string
+	WhisperSidecarSpec    WhisperSpec
+
+	FFmpegPath     string
+	InputDeviceID  string
+	OutputDeviceID string
+	RuntimeDir     string
 
 	SampleRate    int
 	MinConfidence float64
@@ -84,19 +110,28 @@ func ConfigFromCore(cfg core.Config) Config {
 		STTBackend:       cfg.Voice.STTBackend,
 		TTSBackend:       cfg.Voice.TTSBackend,
 		STTModel:         cfg.Voice.STTModel,
+		STTLocale:        cfg.Voice.STTLocale,
 		TTSModel:         cfg.Voice.TTSModel,
 		TTSVoice:         cfg.Voice.TTSVoice,
 		TTSPath:          cfg.Voice.TTSPath,
 		WhisperPath:      cfg.Voice.WhisperPath,
 		WhisperModelPath: cfg.Voice.WhisperModelPath,
-		FFmpegPath:       cfg.Voice.FFmpegPath,
-		InputDeviceID:    cfg.Voice.InputDeviceID,
-		OutputDeviceID:   cfg.Voice.OutputDeviceID,
-		RuntimeDir:       core.InstanceDir(&cfg),
-		SampleRate:       cfg.Voice.SampleRate,
-		MinConfidence:    cfg.Voice.MinConfidence,
-		APIKey:           "",
-		APIBaseURL:       cfg.Voice.APIBaseURL,
+		// The base URL is derived from the shared port helper the daemon binds, so the
+		// two sides cannot disagree about where the sidecar lives. Knowing the address
+		// confers no trust on whoever answers there: this mapping runs in processes with
+		// no daemon at all (`kopos media transcribe`), so the transcriber requires
+		// the endpoint to attest the pinned artifact before it sends any audio.
+		WhisperSidecarEnable:  cfg.Voice.WhisperSidecarEnable,
+		WhisperSidecarBaseURL: llm.WhisperSidecarBaseURL(),
+		WhisperSidecarSpec:    cfg.Voice.WhisperSidecarSpec(),
+		FFmpegPath:            cfg.Voice.FFmpegPath,
+		InputDeviceID:         cfg.Voice.InputDeviceID,
+		OutputDeviceID:        cfg.Voice.OutputDeviceID,
+		RuntimeDir:            core.InstanceDir(&cfg),
+		SampleRate:            cfg.Voice.SampleRate,
+		MinConfidence:         cfg.Voice.MinConfidence,
+		APIKey:                "",
+		APIBaseURL:            cfg.Voice.APIBaseURL,
 	}
 }
 
@@ -187,16 +222,35 @@ type Synthesizer interface {
 	Synthesize(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error)
 }
 
+// normalizeLocalBackend resolves the generic "local" speech backend to the engine that
+// actually has a binary on this platform. whisper.cpp publishes no macOS whisper-server,
+// so on darwin the local speech-to-text engine is Apple's on-device recognizer (the
+// first-party helper); everywhere else it stays whisper.cpp. goos is a parameter, not
+// runtime.GOOS read inline, so the platform gate is testable by injection.
+func normalizeLocalBackend(goos string) string {
+	if goos == "darwin" {
+		return BackendMacOSSpeech
+	}
+	return BackendWhisperCPP
+}
+
 func NormalizeBackend(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", BackendOpenAI, BackendAliasCloud:
 		return BackendOpenAI
-	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
+	case BackendAliasLocal:
+		// The generic "local" choice is whatever local engine this platform can run. A
+		// caller who NAMES whisper (below) is not platform-gated: naming the engine is an
+		// explicit choice this must not override.
+		return normalizeLocalBackend(runtime.GOOS)
+	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocalWhisper:
 		return BackendWhisperCPP
 	case BackendPiper, BackendAliasPiperTTS:
 		return BackendPiper
 	case BackendMacOSSay, BackendAliasDarwinSay, BackendAliasSay:
 		return BackendMacOSSay
+	case BackendMacOSSpeech, BackendAliasMacOSSpeechDash, BackendAliasDarwinSpeech:
+		return BackendMacOSSpeech
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
 	}
@@ -246,7 +300,26 @@ func AudioContentPart(req TranscriptionRequest, result *TranscriptionResult) llm
 		Consent:    llm.ConsentGranted,
 		Retention:  llm.RetentionEphemeral,
 		Text:       transcriptSummary(result),
+		Backend:    transcriptBackend(result),
+		Model:      transcriptModel(result),
 	}
+}
+
+// transcriptBackend and transcriptModel surface the STT engine that produced a
+// transcript onto the content part, so a turn record names the engine instead of
+// discarding it. They are nil-safe: an absent result names no engine.
+func transcriptBackend(result *TranscriptionResult) string {
+	if result == nil {
+		return ""
+	}
+	return result.Backend
+}
+
+func transcriptModel(result *TranscriptionResult) string {
+	if result == nil {
+		return ""
+	}
+	return result.Model
 }
 
 func transcriptSummary(result *TranscriptionResult) string {

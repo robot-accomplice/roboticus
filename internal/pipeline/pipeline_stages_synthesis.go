@@ -4,9 +4,10 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/textutil"
 	"strconv"
 	"strings"
 )
@@ -68,7 +69,7 @@ func (p *Pipeline) expandShortFollowup(session *Session, content string) string 
 // tryShortcut dispatches shortcuts via the ShortcutHandler system.
 // trySkillFirst attempts to match user input against registered skill triggers.
 // Skills are only dispatched if skill-first is enabled, authority is Operator,
-// and the skill matcher is wired. Mirrors Rust's try_skill_first() in inference.rs.
+// and the skill matcher is wired
 func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core.AuthorityLevel, session *Session, content string) *SkillDispatch {
 	if !cfg.SkillFirstEnabled || authority != core.AuthorityOperator || p.skills == nil {
 		return nil
@@ -128,8 +129,15 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		if agenttools.ToolOutputLacksReadableContent(content) {
 			continue
 		}
+		// A DISCOVERY tool's output describes what the agent could do, never what it found. The
+		// readability filter above cannot catch it, because a tool catalogue is readable prose:
+		// asked to review a week of email, the agent handed the user the catalogue itself. Which
+		// tool produced the text settles it; how the text looks does not.
+		if agenttools.ToolIsDiscoveryScaffolding(msgs[i].Name) {
+			continue
+		}
 		if len(content) > 200 {
-			content = content[:200] + "..."
+			content = textutil.TruncateBytes(content, 200) + "..."
 		}
 		toolResults = append(toolResults, content)
 	}

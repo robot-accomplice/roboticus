@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestRemoveModelFromRouting_RemovesFallbackPreservesPrimary(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRemoveModelFromRouting_RemovesFallbackPreservesPrimary(t *testing.T) {
 
 func TestRemoveModelFromRouting_PromotesFallbackWhenRemovingPrimary(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestRemoveModelFromRouting_PurgesModelThatIsPrimaryAndFallback(t *testing.T
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := testutil.TempStore(t)
-			t.Setenv("HOME", t.TempDir())
+			testutil.SetHome(t, t.TempDir())
 			if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +111,7 @@ func TestRemoveModelFromRouting_PurgesModelThatIsPrimaryAndFallback(t *testing.T
 
 func TestRemoveModelFromRouting_RejectsRemovingOnlyModel(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestRemoveModelFromRouting_RejectsRemovingOnlyModel(t *testing.T) {
 
 func TestRemoveModelFromRouting_ClearsPerModelSettings(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestRemoveModelFromRouting_ClearsPerModelSettings(t *testing.T) {
 
 func TestRemoveModelFromRouting_ClearsCanaryModel(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestRemoveModelFromRouting_ClearsCanaryModel(t *testing.T) {
 
 func TestRemoveModelFromRouting_PreservesOtherModelsConfig(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ size = 42
 
 func TestRemoveModelFromRouting_NotFound(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -9,12 +9,33 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/listen"
 )
+
+// shutdownDrainMargin is the settling slack the shutdown drain allows on top of the listen barge-in
+// quiesce budget: time for the barge-in dispatch goroutine to observe its cancelled turn's return and
+// call dispatchWG.Done, and for the listen session's Run to unwind, after the turn itself has settled.
+const shutdownDrainMargin = 5 * time.Second
+
+// shutdownDrainTimeout bounds the wait for tracked worker goroutines to finish before Stop proceeds to
+// close the store, MCP connections, and browser. It must be at least the listen barge-in quiesce
+// budget: a barge-in-interrupted turn can legitimately run that long reaping its process group before
+// its dispatch goroutine returns, and the listen session is joined to the same WaitGroup this waits on.
+// If the drain gave up sooner (the previous fixed 15s did, against a 30s quiesce budget), Stop would
+// close those shared connections out from under a turn still using them - the very race the listen
+// session's dispatch drain exists to prevent, reopened by an outer deadline that undercut it.
+// bgWorkerDrainTimeout bounds the pre-cancel drain. Named rather than inline: it is the
+// window in which queued background work -- an inbound message already taken off the wire,
+// post-turn memory ingest, embeddings, checkpoints -- gets to finish before shutdown
+// cancellation reaches it.
+const bgWorkerDrainTimeout = 5 * time.Second
+
+const shutdownDrainTimeout = listen.DefaultQuiesceTimeout + shutdownDrainMargin
 
 // Start implements service.Interface. Called by the OS service manager.
 func (d *Daemon) Start(s service.Service) error {
-	// Final boot step: HTTP server starting (Rust parity: serve.rs step 12).
+	// Final boot step: HTTP server starting (
 	bootStep(12, 12, "HTTP server starting")
 	bindAddr := fmt.Sprintf("localhost:%d", d.cfg.Server.Port)
 	bootDetail("bind", bindAddr)
@@ -35,25 +56,41 @@ func (d *Daemon) Start(s service.Service) error {
 
 	bootReady(time.Since(d.startupStart))
 
-	// v1.0.6: write the PID file so `roboticus daemon stop` can find
+	// v1.0.6: write the PID file so `kopos daemon stop` can find
 	// us via SIGTERM without reaching for launchctl/systemctl. Failure
 	// to write is logged but does not block startup — the daemon can
 	// still serve requests, the operator just won't be able to use
 	// the PID-file path of `daemon stop` (they can still kill -9 or
 	// use the OS service manager). Surfacing the failure rather than
 	// burying it is what makes operator triage tractable.
+	// The instance lock comes BEFORE the PID file and, unlike it, is fatal. A PID file that cannot
+	// be written costs the operator a convenient `daemon stop`; a second instance running against
+	// the same state.db costs correctness -- the wallet's spend serialization is an in-process mutex
+	// that assumes it is the only writer, and the database is opened single-writer for the same
+	// reason. Refusing to start is the cheap outcome here.
+	if err := AcquireInstanceLock(d.pidFilePath); err != nil {
+		return err
+	}
+
 	if err := WritePIDFile(d.pidFilePath); err != nil {
 		log.Warn().
 			Err(err).
 			Str("path", d.pidFilePath).
-			Msg("could not write pid file; `roboticus daemon stop` will fall back to OS service manager (which may not work for foreground/serve invocations)")
+			Msg("could not write pid file; `kopos daemon stop` will fall back to OS service manager (which may not work for foreground/serve invocations)")
 	} else {
 		log.Info().Str("path", d.pidFilePath).Int("pid", os.Getpid()).Msg("pid file written")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	d.cancel = cancel
-	d.runtimeCtx = ctx
+	// Reuse the context the BUILDER created (see phaseInfra). Minting a second one here is what
+	// orphaned bgWorker's tree from the daemon's: the worker had already been constructed against
+	// the builder's context by the time Start ran. Only fall back for a daemon assembled without
+	// the builder (tests), which must still be cancellable.
+	if d.runtimeCtx == nil || d.cancel == nil {
+		builtCtx, builtCancel := context.WithCancel(context.Background())
+		d.cancel = builtCancel
+		d.runtimeCtx = builtCtx
+	}
+	ctx := d.runtimeCtx
 
 	// Expose runtime chat-sidecar restart to the dashboard controls (install / enable /
 	// disable) so an installed or toggled model activates without a daemon restart.
@@ -68,7 +105,7 @@ func (d *Daemon) Start(s service.Service) error {
 		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
 	}
 
-	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
+	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("kopos starting")
 	d.lifecycleMu.Lock()
 	d.wg.Add(1)
 	go func() {
@@ -85,7 +122,7 @@ func (d *Daemon) Stop(s service.Service) error {
 	// foreground operator who hit Ctrl-C sees we are shutting down instead of
 	// "^C" then silence while graceful drain runs (which only logs).
 	bootShutdown()
-	log.Info().Msg("roboticus stopping")
+	log.Info().Msg("kopos stopping")
 
 	// Mark shutdown BEFORE anything else so late wg.Add sites (the agency
 	// evaluation loop, restartable via WS control) refuse to register new
@@ -104,9 +141,7 @@ func (d *Daemon) Stop(s service.Service) error {
 		cancel()
 	}
 
-	if d.cancel != nil {
-		d.cancel()
-	}
+	d.stopBackgroundWork()
 
 	// Startup registers subsystem goroutines asynchronously. Wait until that
 	// registration path completes before waiting on the worker group; sync.WaitGroup
@@ -130,14 +165,11 @@ func (d *Daemon) Stop(s service.Service) error {
 	select {
 	case <-done:
 		log.Info().Msg("graceful shutdown complete")
-	case <-time.After(15 * time.Second):
+	case <-time.After(shutdownDrainTimeout):
 		log.Warn().Msg("shutdown timed out")
 	}
 
-	// Drain background worker pool.
-	if d.bgWorker != nil {
-		d.bgWorker.Drain(5 * time.Second)
-	}
+	// The background worker was drained above, before d.cancel().
 
 	// Close MCP server connections so their subprocess children are killed and
 	// reaped. StdioTransport binds child lifetime to an explicit Close (not the
@@ -148,6 +180,16 @@ func (d *Daemon) Stop(s service.Service) error {
 		d.appState.MCP.CloseAll()
 	}
 
+	// Stop the managed browser so its CDP session (and any spawned child process)
+	// is released. Lazy-started on first tool use, so it may never have run — Stop
+	// is a no-op when it is not running. Done after the worker pool drains so no
+	// in-flight turn is still actuating the browser.
+	if d.appState != nil && d.appState.Browser != nil && d.appState.Browser.IsRunning() {
+		if err := d.appState.Browser.Stop(); err != nil {
+			log.Warn().Err(err).Msg("failed to stop managed browser on shutdown")
+		}
+	}
+
 	// Drain error bus last — it processes events from all other subsystems,
 	// so it must be the last to shut down.
 	if d.errBus != nil {
@@ -156,7 +198,7 @@ func (d *Daemon) Stop(s service.Service) error {
 
 	_ = d.store.Close()
 
-	// v1.0.6: remove PID file as the FINAL cleanup step so `roboticus
+	// v1.0.6: remove PID file as the FINAL cleanup step so `kopos
 	// daemon stop` (which polls liveness via the PID file) sees a
 	// clean state immediately after we exit. RemovePIDFile is
 	// idempotent — missing-file is not an error — so a kill -9 that
@@ -167,6 +209,9 @@ func (d *Daemon) Stop(s service.Service) error {
 			log.Warn().Err(err).Str("path", d.pidFilePath).Msg("failed to remove pid file on shutdown; next start may report stale-pid warning")
 		}
 	}
+	// Exiting would release this anyway -- that is what makes it crash-safe -- but an orderly
+	// release lets a test, or a restart inside one process, take it again immediately.
+	ReleaseInstanceLock()
 	return nil
 }
 
@@ -183,4 +228,38 @@ func (d *Daemon) RunInteractive() error {
 		return fmt.Errorf("daemon: create service: %w", err)
 	}
 	return svc.Run()
+}
+
+// stopBackgroundWork drains the background worker and THEN cancels the runtime context.
+//
+// THE ORDER IS THE INVARIANT, and it is extracted into its own method so it can be tested as
+// one. Both premortems constrain it and only this order satisfies both:
+//
+//   - the earlier finding: shutdown cancellation MUST reach in-flight work, so the worker
+//     stays rooted in the runtime context (bgworker_context_test.go pins that)
+//   - v1.7.0's DOMAIN/INTEGRITY finding: cancelling FIRST makes Drain dead code, because every
+//     worker goroutine returns on ctx.Done and dropQueuedTasks discards the queue
+//
+// Detaching the worker from the runtime context satisfies the second and silently re-breaks
+// the first; that was tried and reverted. A property held by the order of two lines is exactly
+// the kind a later edit undoes, so it is guarded rather than commented.
+//
+// What is at stake is not abstract: the poller POPS an inbound message off the adapter and
+// only THEN submits it, so a dropped submit loses a message already taken off the wire — the
+// user gets no answer and no error.
+func (d *Daemon) stopBackgroundWork() {
+	// Drained FIRST, and drained rather than cancelled: a rejected reload writes
+	// the last-good config back over the rejected one, so a shutdown that only
+	// cancels can exit part-way through that write and leave the operator's
+	// config file half-written. Stopping it before the worker drain also means
+	// no config change can land on a subsystem that is already going away.
+	if d.configWatcher != nil {
+		d.configWatcher.Stop()
+	}
+	if d.bgWorker != nil {
+		d.bgWorker.Drain(bgWorkerDrainTimeout)
+	}
+	if d.cancel != nil {
+		d.cancel()
+	}
 }

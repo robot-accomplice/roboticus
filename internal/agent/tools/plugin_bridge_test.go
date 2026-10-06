@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/plugin"
+	"kopos/internal/plugin"
 )
 
 type testPlugin struct {

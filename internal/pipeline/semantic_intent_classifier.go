@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // SemanticIntentClassifier replaces the substring-keyword intent matching with
@@ -167,12 +167,16 @@ var intentExemplars = map[Intent][]string{
 		"what do you think about that?",
 		"thanks for the help earlier",
 	},
-	// Delegation is a COMMAND to hand work to a subagent. Exemplars are imperatives so the
-	// centroid separates from capability/introspection QUERIES about subagents ("what can
-	// your subagents do", "discover your subagent functionality"), which land in
-	// IntentQuestion/IntentChat — the embedding distinguishes command from question where a
-	// substring keyword cannot. Honoring this is user-intent sovereignty; the orchestrator
-	// still self-delegates on its own judgment when the user says nothing.
+	// Delegation is a COMMAND to hand work to a subagent. Honoring it is user-intent
+	// sovereignty; the orchestrator still self-delegates on its own judgment when the user says
+	// nothing.
+	//
+	// Imperative exemplars alone did NOT separate commands from questions. Measured 2026-10-01 on
+	// the pinned nomic embedder: 7 of 8 held-out subagent QUESTIONS classified as delegation,
+	// including "what can your subagents do" (margin 0.096), because the embedding groups by
+	// topic. IntentSubagentQuery below gives the same topic a question-shaped centroid, so the
+	// nearest exemplar is decided by command versus question. Pinned by
+	// TestSemanticDelegationVersusSubagentQuestionSoak.
 	IntentDelegation: {
 		"have a subagent create a report and save it to the workspace",
 		"delegate this analysis to a specialist subagent",
@@ -184,6 +188,20 @@ var intentExemplars = map[Intent][]string{
 		"get a subagent to write the summary for me",
 		"use a sub-agent to gather the sources and compile them",
 		"task one of your specialists with building this",
+	},
+	// Questions ABOUT subagents: what exists, what they can do, how delegation works. Written to
+	// differ from the held-out questions in the soak test, so the test measures generalisation.
+	IntentSubagentQuery: {
+		"what subagents do you have",
+		"describe your subagent setup",
+		"inspect your current subagent configuration and report back",
+		"show me what your specialist agents are capable of",
+		"summarize how your sub-agents are organized",
+		"check which subagents are registered in this runtime",
+		"report on your delegation capabilities",
+		"are subagents enabled for you?",
+		"give me an overview of the agents you can hand work to",
+		"what kinds of tasks can your helper agents take on?",
 	},
 }
 

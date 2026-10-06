@@ -20,8 +20,8 @@ func TestRuntimeExtractFailure_TransientLockIsNotFatal_Windows(t *testing.T) {
 		t.Fatalf("a non-lock extract failure must be tagged broken (fail-loud), got %v", broken)
 	}
 
-	// A sharing-violation (the DLL is held open by the running Roboticus) must NOT be
-	// tagged broken — it is retryable after `roboticus daemon stop`.
+	// A sharing-violation (the DLL is held open by the running Kopos) must NOT be
+	// tagged broken — it is retryable after `kopos daemon stop`.
 	lockErr := &os.PathError{Op: "open", Path: "embedder\\bin\\llama-server.exe", Err: errorSharingViolation}
 	if !isFileInUseErr(lockErr) {
 		t.Fatalf("ERROR_SHARING_VIOLATION must be recognized as an in-use lock")
@@ -42,10 +42,10 @@ func TestRuntimeExtractFailure_TransientLockIsNotFatal_Windows(t *testing.T) {
 	}
 
 	// The fatal-vs-warning gate: a transient lock never fails the upgrade; a broken runtime does.
-	if runtimeRefreshError(nil, transient) != nil {
+	if runtimeRefreshError(nil, transient, nil, nil) != nil {
 		t.Fatalf("a transient embedder lock must not fail the upgrade")
 	}
-	if runtimeRefreshError(nil, broken) == nil {
+	if runtimeRefreshError(nil, broken, nil, nil) == nil {
 		t.Fatalf("a genuinely broken embedder runtime must fail the upgrade")
 	}
 }

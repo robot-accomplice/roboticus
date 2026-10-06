@@ -3,8 +3,8 @@ package modelbench
 import (
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // TestExecutionGroundedCodingScoreReachesRecommendation proves the

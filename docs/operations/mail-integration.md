@@ -1,6 +1,6 @@
 # Mail integration
 
-Roboticus mail support is runtime-owned and connector-agnostic. Mail receive
+Kopos mail support is runtime-owned and connector-agnostic. Mail receive
 and send behavior must flow through the central mail capability/service seam;
 channels, dashboard routes, and agency actions consume the resulting capability
 facts instead of implementing mail-specific business logic.
@@ -15,7 +15,7 @@ facts instead of implementing mail-specific business logic.
   `channels.email.smtp_port`, and `channels.email.from_address`.
 
 Credential proof is separate from endpoint configuration. A configured endpoint
-means the runtime knows where to connect. It does not mean Roboticus has proven
+means the runtime knows where to connect. It does not mean Kopos has proven
 authenticated read or send access.
 
 ## Runtime ownership
@@ -33,7 +33,7 @@ runtime service seam.
 
 ## Proton Bridge
 
-Proton Bridge exposes mail through local IMAP and SMTP services. Roboticus does
+Proton Bridge exposes mail through local IMAP and SMTP services. Kopos does
 not need a Proton-specific runtime path for this case. Configure the bridge as
 ordinary local IMAP/SMTP endpoints:
 
@@ -48,10 +48,10 @@ username = "your-proton-address@example.com"
 from_address = "your-proton-address@example.com"
 ```
 
-Store the bridge password in the Roboticus keystore:
+Store the bridge password in the Kopos keystore:
 
 ```sh
-roboticus keystore set email_password
+kopos keystore set email_password
 ```
 
 Use the actual host, ports, and bridge credentials shown by Proton Bridge on

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestProviderRemove_StaysGoneAfterEffectiveReload reproduces the operator's recurring
@@ -18,7 +18,7 @@ import (
 // replace persists and (b) the bundled re-merge honors the disabled list. This proves both.
 func TestProviderRemove_StaysGoneAfterEffectiveReload(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}

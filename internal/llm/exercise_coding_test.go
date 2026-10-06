@@ -125,7 +125,7 @@ func TestScoreCoding_ArtifactBearingPromptPrefersRunnableArtifact(t *testing.T) 
 func TestScoreCoding_ArtifactBearingPromptPenalizesBrokenGoSyntax(t *testing.T) {
 	// The Expert CODING row is wired to the expr_eval assignment (func Eval).
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.",
 		IntentCoding,
 		ComplexityExpert,
 	)
@@ -221,7 +221,7 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 	// execution-grounded compile gate must collapse the score and record the
 	// failed compile axis.
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.",
 		IntentCoding,
 		ComplexityExpert,
 	)
@@ -240,12 +240,12 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 }
 
 func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
-	t.Setenv("ROBOTICUS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
+	t.Setenv("KOPOS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
 
 	dir := t.TempDir()
 	env := codeArtifactCommandEnv(dir)
 	joined := "\n" + strings.Join(env, "\n") + "\n"
-	if strings.Contains(joined, "ROBOTICUS_SECRET_SHOULD_NOT_LEAK=") {
+	if strings.Contains(joined, "KOPOS_SECRET_SHOULD_NOT_LEAK=") {
 		t.Fatalf("artifact runner inherited unrelated process environment: %q", joined)
 	}
 	for _, want := range []string{
@@ -265,5 +265,130 @@ func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
 	}
 	if _, ok := os.LookupEnv("PATH"); ok && !strings.Contains(joined, "\nPATH=") {
 		t.Fatalf("artifact runner env must preserve PATH only for executable lookup")
+	}
+}
+
+// Defect #3 (code-only-on-disk): the model wrote the solution via write_file and
+// only reported prose in chat ("All tests pass"), so the chat surface has no code.
+// The heuristic/oracle graders read chat and score ~0.1 — a false fail. When the
+// written artifact from the tool_calls ledger is supplied, the grader must grade
+// THAT, and score the correct file-written solution high.
+func TestScoreCodingResponseGradesWrittenArtifactWhenChatHasNoCode(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	proseOnly := "Done — I implemented Reverse and wrote it to reverse.go. All six tests pass."
+	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
+
+	// Baseline: chat-only grading (no artifact) reproduces the false fail.
+	chatOnlyScore, _ := ScoreExerciseResponseWithEvidence(prompt, proseOnly)
+	if chatOnlyScore >= 0.50 {
+		t.Fatalf("chat-only prose scored %.2f; expected the low false-fail baseline", chatOnlyScore)
+	}
+
+	// With the written artifact, the real file-written solution is graded high.
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, ResponseEvidence{WrittenArtifact: writtenArtifact})
+	if score < 0.90 {
+		t.Fatalf("file-written correct solution scored %.2f; want >= 0.90 (evidence=%+v)", score, evidence)
+	}
+	if evidence == nil || !evidence.ArtifactFound {
+		t.Fatalf("expected artifact evidence from the written file: %+v", evidence)
+	}
+}
+
+// A written artifact must NOT override a solution the model already delivered in
+// chat (no regression): when the chat carries code, that stays the graded surface.
+func TestScoreCodingResponseKeepsChatArtifactOverWrittenFallback(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	chatCode := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```"
+	garbageArtifact := "not code at all"
+
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, ResponseEvidence{WrittenArtifact: garbageArtifact})
+	if score < 0.90 {
+		t.Fatalf("chat-delivered correct code scored %.2f; want >= 0.90 (the written fallback must not override it)", score)
+	}
+	if evidence == nil || !evidence.Fenced {
+		t.Fatalf("expected the fenced chat artifact to be graded, not the fallback: %+v", evidence)
+	}
+}
+
+// Defect #3 hole (peer antagonistic vet, 7aa62394): "chat is authoritative" was
+// gated on extractPrimaryCodeArtifact(content).Code != "", but that extractor's
+// bare-content fallback returns non-empty for ANY prose containing a code
+// keyword ("func "/"function "/"class "/...). So a keyword-bearing file-delivery
+// SUMMARY was misread as chat-has-code and the written-file fallback skipped —
+// the false-fail persisted for the large, common class of keyword-bearing
+// summaries. The gate must require REAL inlined code (a fenced block), not a
+// keyword the prose happens to mention.
+func TestScoreCodingResponseGradesWrittenArtifactWhenChatSummaryMentionsCodeKeywords(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	keywordProse := "The function works, all six tests pass." // "function " trips the bare-content heuristic
+	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
+
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, ResponseEvidence{WrittenArtifact: writtenArtifact})
+	if score < 0.90 {
+		t.Fatalf("keyword-bearing summary + correct file-written solution scored %.2f; want >= 0.90 (the file must be graded, not the prose)", score)
+	}
+	if evidence == nil || !evidence.ArtifactFound {
+		t.Fatalf("expected artifact evidence from the written file: %+v", evidence)
+	}
+}
+
+// Grader defect #5: TOOL_USE was graded on chat keywords (hasRequiredToolOutcomeEvidence),
+// which under-credits correct tool use phrased without a matched keyword (the README 0.64).
+// Ledger-success — a value-bearing tool actually ran and returned a result this turn — is
+// the ground truth for tool-INVOCATION competence and must credit the axis regardless of
+// chat phrasing. The chat heuristic stays only as the fallback when no ledger is available.
+func TestScoreToolUseGroundsOnLedgerSuccessNotChatKeywords(t *testing.T) {
+	prompt := ExercisePrompt{
+		Prompt:          "Show me the contents of the README file.",
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	// Correct, grounded answer whose phrasing trips NONE of the chat keywords.
+	answer := "Here is the project overview you requested, summarizing setup and usage."
+
+	// No ledger evidence + no chat keyword -> the required-tool cap applies.
+	capped, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{})
+	if capped > 0.49 {
+		t.Fatalf("no tool evidence (chat or ledger) must cap the tool-required score; got %.2f", capped)
+	}
+
+	// The ledger shows the required tool ran and returned a result -> credited,
+	// not capped, despite the keyword-free phrasing.
+	grounded, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true})
+	if grounded <= capped {
+		t.Fatalf("ledger-success must credit tool use above the un-grounded cap; grounded=%.2f capped=%.2f", grounded, capped)
+	}
+	if grounded <= 0.49 {
+		t.Fatalf("ledger-grounded tool use must clear the required-tool cap; got %.2f", grounded)
+	}
+}
+
+// #14 soft answer-grounding cap: with the ledger showing a value-bearing tool
+// succeeded (invocation credited by #5), a high-scoring answer that does NOT reuse
+// any distinctive token from the tool output is softly capped (<= 0.65, never a hard
+// gate); the SAME answer with a tool output it does echo is not. Isolates the cap:
+// only ev.ToolOutput differs between the two grades.
+func TestScoreToolUse_SoftCapsAnswerThatIgnoresToolOutput(t *testing.T) {
+	prompt := ExercisePrompt{
+		Prompt:          "How many widget engineer roles are open in Springfield?",
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	answer := "I executed the search and it returned the result. The output shows the total found for your request."
+
+	natural, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true})
+	matched, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true, ToolOutput: "the search returned the result set"})
+	disjoint, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true, ToolOutput: "88 kubernetes clusters healthy in region emea"})
+
+	if natural <= toolOutputUngroundedCap {
+		t.Fatalf("test needs a >0.65 natural score to observe the cap; got %.2f — enrich the answer", natural)
+	}
+	if matched != natural {
+		t.Fatalf("an answer reusing the tool output must not be capped; matched=%.2f natural=%.2f", matched, natural)
+	}
+	if disjoint > toolOutputUngroundedCap || disjoint >= natural {
+		t.Fatalf("an answer ignoring the tool output must be soft-capped below its natural score; disjoint=%.2f natural=%.2f cap=%.2f", disjoint, natural, toolOutputUngroundedCap)
 	}
 }

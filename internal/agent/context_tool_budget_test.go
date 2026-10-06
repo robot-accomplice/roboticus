@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // estimateForTest mirrors the chars/4 schema estimate used by the real preamble
@@ -71,18 +71,25 @@ func TestFudgeSchemaEstimate(t *testing.T) {
 func TestToolPreambleBudget(t *testing.T) {
 	// budget 12288 (0.75 x 16384), sys 2000, mem 3072 (residentMemoryCap on this budget):
 	// reserve = budget/4 = 3072; tools get 12288 - 2000 - 3072 - 3072 = 4144.
-	if got := toolPreambleBudget(12288, 2000, 3072); got != 4144 {
-		t.Fatalf("toolPreambleBudget(12288,2000,3072) = %d, want 4144", got)
+	if got := toolPreambleBudget(12288, 2000, 3072, 0); got != 4144 {
+		t.Fatalf("toolPreambleBudget(12288,2000,3072,0) = %d, want 4144", got)
 	}
 	// A modest turn (small sys+mem) leaves a generous tool allotment (no over-eviction
 	// on the common case).
-	if got := toolPreambleBudget(12288, 800, 500); got <= 6000 {
+	if got := toolPreambleBudget(12288, 800, 500, 0); got <= 6000 {
 		t.Fatalf("a light turn must leave a generous tool budget; got %d", got)
 	}
 	// Never negative: a tiny host whose reserves exceed the budget yields 0, so the
 	// backstop collapses tools to the inviolable floor rather than computing nonsense.
-	if got := toolPreambleBudget(1000, 800, 400); got != 0 {
+	if got := toolPreambleBudget(1000, 800, 400, 0); got != 0 {
 		t.Fatalf("toolPreambleBudget must floor at 0 when reserves exceed budget; got %d", got)
+	}
+	// A trailing overlay is preamble the turn did not choose, so it comes out of the TOOL
+	// allotment, never out of the conversation floor. Omitting this term is what let turn
+	// 3c28a7a0 keep every tool while the overlay ate the reserve: same budget as the first
+	// case, minus a 3044-token brief.
+	if got := toolPreambleBudget(12288, 2000, 3072, 3044); got != 1100 {
+		t.Fatalf("toolPreambleBudget must charge the overlay to tools, not to history; got %d, want 1100", got)
 	}
 }
 

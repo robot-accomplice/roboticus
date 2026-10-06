@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // TestPresetBenchmark_NoDedup pins the fix for the parallel-exercise dedup
@@ -113,14 +113,16 @@ func TestPresetCron(t *testing.T) {
 	}
 }
 
-func TestResolveAuthority_APIKey(t *testing.T) {
-	auth := ResolveAuthority(AuthorityAPIKey, nil)
-	if auth != core.AuthorityOperator {
-		t.Errorf("API key should resolve to Operator, got %v", auth)
+// An unconfigured API resolves to the shipped Peer default, never to Operator: the HTTP API cannot
+// say who is calling.
+func TestResolveSecurityClaim_APIKey(t *testing.T) {
+	auth := ResolveSecurityClaim(AuthorityAPIKey, nil, core.DefaultClaimSecurityConfig()).Authority
+	if auth != core.AuthorityPeer {
+		t.Errorf("API key should resolve to Peer, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Allowlisted(t *testing.T) {
 	// Allowlisted sender gets Peer (DefaultClaimSecurityConfig.AllowlistAuthority).
 	// Rust default: allowlist → Peer, trusted → Operator.
 	claim := &ChannelClaimContext{
@@ -128,30 +130,55 @@ func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 		SenderInAllowlist:   true,
 		AllowlistConfigured: true,
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityPeer {
 		t.Errorf("allowlisted sender should be Peer, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Trusted(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Trusted(t *testing.T) {
 	// Trusted sender gets Operator (DefaultClaimSecurityConfig.TrustedAuthority).
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456", "user789"},
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityOperator {
 		t.Errorf("trusted sender should be Operator, got %v", auth)
 	}
 }
 
-func TestResolveAuthority_Channel_Unknown(t *testing.T) {
+func TestResolveSecurityClaim_Channel_Unknown(t *testing.T) {
 	claim := &ChannelClaimContext{
 		SenderID: "stranger",
 	}
-	auth := ResolveAuthority(AuthorityChannel, claim)
+	auth := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig()).Authority
 	if auth != core.AuthorityExternal {
 		t.Errorf("unknown sender should be External, got %v", auth)
+	}
+}
+
+func TestResolveSecurityClaim_SelfGen(t *testing.T) {
+	// A scheduled/internal turn authors itself: no sender to authenticate, so it gets its own
+	// level rather than inheriting an operator's. Claim is nil because there is no channel.
+	auth := ResolveSecurityClaim(AuthoritySelfGen, nil, core.DefaultClaimSecurityConfig()).Authority
+	if auth != core.AuthoritySelfGenerated {
+		t.Errorf("self-generated turn should be SelfGenerated, got %v", auth)
+	}
+}
+
+// An exercise started from a control surface (CLI, dashboard control channel) runs as that surface,
+// at Operator; nothing else about the benchmark pipeline changes with it.
+func TestPresetBenchmarkControlSurface_DiffersOnlyByAuthority(t *testing.T) {
+	ctl := PresetBenchmarkControlSurface()
+	if ctl.AuthorityMode != AuthorityControlSurface {
+		t.Fatalf("authority mode = %v, want AuthorityControlSurface", ctl.AuthorityMode)
+	}
+	if got := ResolveSecurityClaim(ctl.AuthorityMode, nil, core.DefaultClaimSecurityConfig()).Authority; got != core.AuthorityOperator {
+		t.Fatalf("control-surface benchmark resolves to %v, want Operator", got)
+	}
+	ctl.AuthorityMode = PresetBenchmark().AuthorityMode
+	if !reflect.DeepEqual(ctl, PresetBenchmark()) {
+		t.Fatal("control-surface benchmark preset must differ from PresetBenchmark only by authority mode")
 	}
 }

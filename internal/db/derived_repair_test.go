@@ -92,10 +92,10 @@ func TestRebuildDerivedStructures_RecreatesTracesAndBackfillsFTS(t *testing.T) {
 	ctx := context.Background()
 
 	mustExecDB(t, store, `INSERT INTO episodic_memory (id, classification, content) VALUES ('ep1', 'observation', 'observed content')`)
-	mustExecDB(t, store, `INSERT INTO semantic_memory (id, category, key, value) VALUES ('sem1', 'project', 'name', 'roboticus')`)
+	mustExecDB(t, store, `INSERT INTO semantic_memory (id, category, key, value) VALUES ('sem1', 'project', 'name', 'kopos')`)
 	mustExecDB(t, store, `INSERT INTO procedural_memory (id, name, steps) VALUES ('proc1', 'deploy', 'step one')`)
 	mustExecDB(t, store, `INSERT INTO relationship_memory (id, entity_id, entity_name, interaction_summary) VALUES ('rel1', 'ent1', 'john', 'spoke yesterday')`)
-	mustExecDB(t, store, `INSERT INTO knowledge_facts (id, subject, relation, object) VALUES ('kf1', 'roboticus', 'uses', 'sqlite')`)
+	mustExecDB(t, store, `INSERT INTO knowledge_facts (id, subject, relation, object) VALUES ('kf1', 'kopos', 'uses', 'sqlite')`)
 	mustExecDB(t, store, `INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json) VALUES ('pt1', 'turn1', 'sess1', 'api', 10, '[]')`)
 	mustExecDB(t, store, `INSERT INTO turn_diagnostic_events (id, turn_id, seq, event_type, at_ms) VALUES ('ev1', 'turn1', 1, 'foo', 0)`)
 	mustExecDB(t, store, `INSERT INTO react_traces (id, pipeline_trace_id, react_json, created_at) VALUES ('rt1', 'pt1', '{}', datetime('now'))`)

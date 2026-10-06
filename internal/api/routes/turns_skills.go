@@ -8,9 +8,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/db"
-	"roboticus/internal/sessionstate"
-	"roboticus/internal/skillstate"
+	"kopos/internal/db"
+	"kopos/internal/sessionstate"
+	"kopos/internal/skillstate"
 )
 
 // --- Turns ---

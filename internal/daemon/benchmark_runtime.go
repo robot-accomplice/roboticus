@@ -8,15 +8,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
@@ -34,18 +34,60 @@ type BenchmarkRuntime struct {
 	bgWorker *core.BackgroundWorker
 	errBus   *core.ErrorBus
 	cancel   context.CancelFunc
+	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
+	// serving, so a runtime never stops a sidecar it does not own.
+	stopSidecar func()
+}
+
+// pipelineRuntimeOptions distinguishes the isolated benchmark runtime from the
+// real-workspace local runtimes that share this constructor. The benchmark must
+// act in a throwaway workspace; a tui or media-capture turn acts in the operator's
+// real one.
+type pipelineRuntimeOptions struct {
+	isolateWorkspace bool
 }
 
 func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
-	return NewBenchmarkRuntime(ctx, cfg, store)
+	// A local CLI turn (tui, media capture) acts in the operator's REAL workspace.
+	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{})
 }
 
 func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*BenchmarkRuntime, error) {
+	// A benchmark turn acts in an isolated scratch workspace so a model-invented
+	// write neither litters production nor moves the score (establishBenchmarkWorkspace).
+	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{isolateWorkspace: true})
+}
+
+func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, opts pipelineRuntimeOptions) (*BenchmarkRuntime, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("benchmark runtime: config is required")
 	}
 	if store == nil {
 		return nil, fmt.Errorf("benchmark runtime: store is required")
+	}
+
+	// Resolve the workspace the model acts in. A benchmark gets an isolated scratch
+	// dir; every other local runtime uses the operator's real workspace. The agent's
+	// persona config (OS/FIRMWARE/OPERATOR/DIRECTIVES.toml) is still read from the
+	// real workspace below, so an isolated benchmark still measures the real agent.
+	// Resolve it BEFORE the sidecar spins up so a workspace failure aborts cheaply.
+	modelWorkspace := cfg.Agent.Workspace
+	if opts.isolateWorkspace {
+		scratch, err := establishBenchmarkWorkspace(cfg)
+		if err != nil {
+			return nil, err
+		}
+		modelWorkspace = scratch
+	}
+
+	// Start the bundled chat host if nothing is serving, BEFORE the provider list is built:
+	// the prune below probes reachability, and a benchmark that silently drops the local
+	// provider measures a different set of models than the operator asked for.
+	stopSidecar, startedSidecar, sidecarErr := ensureBenchmarkChatSidecar(ctx, cfg)
+	if sidecarErr != nil {
+		// Fail the run rather than measure. A benchmark that cannot attribute its rows to a known
+		// model produces numbers that are all plausible and all about the wrong thing.
+		return nil, sidecarErr
 	}
 
 	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
@@ -56,19 +98,16 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}
-	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string {
-			return ks.GetOrEmpty(keystoreKey)
-		}
-	}
+	llm.InstallKeystoreResolver(ks)
 
 	bgWorker := core.NewBackgroundWorker(32)
 	errBusCtx, cancel := context.WithCancel(ctx)
 	errBus := core.NewErrorBus(errBusCtx, 256, &core.LogSubscriber{}, core.NewMetricSubscriber(), core.NewRingBufferSubscriber(1000))
 
-	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, bgWorker, errBus)
+	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, errBus)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, err
 	}
 	llmSvc.SeedStartup(ctx, store)
@@ -112,39 +151,46 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	loadedSkills, err := skillInv.Reload(ctx)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: skill inventory reload: %w", err)
 	}
 
-	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills)
+	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills, modelWorkspace)
 	if err != nil {
 		cancel()
+		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
 	}
 	pipe := newBenchmarkPipeline(benchmarkPipelineParams{
-		cfg:           cfg,
-		store:         store,
-		llmSvc:        llmSvc,
-		tools:         tools,
-		injection:     injection,
-		policyEngine:  policyEngine,
-		approvalMgr:   approvalMgr,
-		memMgr:        memMgr,
-		retriever:     retriever,
-		embedClient:   embedClient,
-		skillMatcher:  skillMatcher,
-		skillInv:      skillInv,
-		basePromptCfg: basePromptCfg,
-		bgWorker:      bgWorker,
-		errBus:        errBus,
+		cfg:            cfg,
+		modelWorkspace: modelWorkspace,
+		store:          store,
+		llmSvc:         llmSvc,
+		tools:          tools,
+		injection:      injection,
+		policyEngine:   policyEngine,
+		approvalMgr:    approvalMgr,
+		memMgr:         memMgr,
+		retriever:      retriever,
+		embedClient:    embedClient,
+		skillMatcher:   skillMatcher,
+		skillInv:       skillInv,
+		basePromptCfg:  basePromptCfg,
+		bgWorker:       bgWorker,
+		errBus:         errBus,
 	})
 
-	return &BenchmarkRuntime{
+	rt := &BenchmarkRuntime{
 		Pipeline: pipe,
 		Store:    store,
 		bgWorker: bgWorker,
 		errBus:   errBus,
 		cancel:   cancel,
-	}, nil
+	}
+	if startedSidecar {
+		rt.stopSidecar = stopSidecar
+	}
+	return rt, nil
 }
 
 func (r *BenchmarkRuntime) Close() {
@@ -160,16 +206,27 @@ func (r *BenchmarkRuntime) Close() {
 	if r.errBus != nil {
 		r.errBus.Drain(3 * time.Second)
 	}
+	// Last: the sidecar outlives the pipeline that was using it, so it is stopped only after
+	// in-flight work has drained.
+	if r.stopSidecar != nil {
+		r.stopSidecar()
+	}
 }
 
 // newBenchmarkLLMService constructs the LLM service for the benchmark runtime
 // from the resolved provider list and routing config.
-func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: cfg.Models.Fallback,
-		Policies:  llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
+		// The service resolves keys through the keystore it was HANDED, rather than whatever was
+		// last installed process-wide (KOP-120 (#354)).
+		KeyResolver: resolveKey,
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   cfg.Models.Fallback,
+		// Every service in the process spends against the SAME daily total, so each one carries
+		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
+		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		Policies:             llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,
@@ -204,21 +261,24 @@ func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Sto
 // benchmarkPipelineParams carries the constructed runtime dependencies into
 // newBenchmarkPipeline so the pipeline wiring lives apart from NewBenchmarkRuntime.
 type benchmarkPipelineParams struct {
-	cfg           *core.Config
-	store         *db.Store
-	llmSvc        *llm.Service
-	tools         *agent.ToolRegistry
-	injection     *agent.InjectionDetector
-	policyEngine  *policy.Engine
-	approvalMgr   *policy.ApprovalManager
-	memMgr        *memory.Manager
-	retriever     *memory.Retriever
-	embedClient   *llm.EmbeddingClient
-	skillMatcher  *skills.Matcher
-	skillInv      *skillInventory
-	basePromptCfg agent.PromptConfig
-	bgWorker      *core.BackgroundWorker
-	errBus        *core.ErrorBus
+	cfg *core.Config
+	// modelWorkspace is the workspace the model's tool writes resolve against --
+	// scratch for a benchmark, the real workspace otherwise. It is NOT cfg.Agent.Workspace.
+	modelWorkspace string
+	store          *db.Store
+	llmSvc         *llm.Service
+	tools          *agent.ToolRegistry
+	injection      *agent.InjectionDetector
+	policyEngine   *policy.Engine
+	approvalMgr    *policy.ApprovalManager
+	memMgr         *memory.Manager
+	retriever      *memory.Retriever
+	embedClient    *llm.EmbeddingClient
+	skillMatcher   *skills.Matcher
+	skillInv       *skillInventory
+	basePromptCfg  agent.PromptConfig
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
 }
 
 // newBenchmarkPipeline assembles the benchmark pipeline from already-constructed
@@ -230,26 +290,36 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Store:     p.store,
 		LLM:       p.llmSvc,
 		Injection: &injectionAdapter{det: p.injection},
-		Retriever: &retrieverAdapter{r: p.retriever},
+		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
 		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
 		Executor: &executorAdapter{
-			llmSvc:             p.llmSvc,
-			store:              p.store,
-			tools:              p.tools,
-			policy:             p.policyEngine,
-			approvals:          p.approvalMgr,
-			injection:          p.injection,
-			memMgr:             p.memMgr,
-			embedClient:        p.embedClient,
-			toolSearchCfg:      toolSearchCfg,
-			promptConfig:       p.basePromptCfg,
-			budgetCfg:          &cfg.ContextBudget,
-			bundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
-			cacheCfg:           &cfg.Cache,
-			useDigest:          false,
-			maxTurnDuration:    time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:       &toolCallRecorderAdapter{store: p.store},
-			skillNames:         p.skillInv.Names,
+			llmSvc:                   p.llmSvc,
+			draftJudge:               newDraftAnswerJudge(p.llmSvc, cfg),
+			store:                    p.store,
+			tools:                    p.tools,
+			policy:                   p.policyEngine,
+			approvals:                p.approvalMgr,
+			injection:                p.injection,
+			memMgr:                   p.memMgr,
+			embedClient:              p.embedClient,
+			toolSearchCfg:            toolSearchCfg,
+			promptConfig:             p.basePromptCfg,
+			budgetCfg:                &cfg.ContextBudget,
+			bundledChatCtxSize:       resolveChatTuning(cfg).CtxSize,
+			cacheCfg:                 &cfg.Cache,
+			useDigest:                false,
+			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
+			maxTurnContinuations:     cfg.Agent.AutonomyMaxTurnContinuations,
+			toolResultContextBytes:   cfg.Agent.ToolResultContextBytes,
+			overflowParker:           newScratchpadOverflowParker(p.store),
+			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
+			receiptRetentionMaxCount: cfg.Browser.ReceiptRetentionMaxCount,
+			browserActuation:         browserActuationLabel(cfg.Browser),
+			bashUnconfined:           bashUnconfined(cfg.Sandbox),
+			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
+			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
+			skillNames:               p.skillInv.Names,
 		},
 		Ingestor: &ingestorAdapter{m: p.memMgr},
 		Refiner:  &nicknameAdapter{llm: p.llmSvc, store: p.store},
@@ -284,7 +354,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		BGWorker:      p.bgWorker,
 		Embeddings:    p.embedClient,
 		ErrBus:        p.errBus,
-		Workspace:     cfg.Agent.Workspace,
+		Workspace:     p.modelWorkspace,
 		AllowedPaths:  cfg.Security.AllowedPaths,
 		ObsidianVault: cfg.Obsidian.VaultPath,
 		CheckpointPolicy: &pipeline.CheckpointPolicy{
@@ -317,8 +387,9 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.RequestToolsTool{})
 	tools.Register(&agenttools.GetToolListTool{})
 	tools.Register(&agenttools.FetchAssetTool{})
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
-	tools.Register(agenttools.NewMemoryRecallTool(store))
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
+	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
+	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
@@ -344,94 +415,4 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 		log.Warn().Err(err).Msg("benchmark runtime: plugin registry unavailable")
 	}
 	return tools
-}
-
-func benchmarkPolicyConfig(cfg *core.Config) policy.Config {
-	policyCfg := policy.DefaultConfig()
-	policyCfg.MaxTransferCents = int64(cfg.Treasury.PerPaymentCap * 100)
-	policyCfg.RateLimitPerMinute = 30
-	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
-	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
-	return policyCfg
-}
-
-func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
-	retrievalCfg := memory.DefaultRetrievalConfig()
-	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
-	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
-	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
-	retrievalCfg.Reranker.AuthorityBoost = cfg.Memory.RerankerAuthorityBoost
-	retrievalCfg.Reranker.RecencyPenalty = cfg.Memory.RerankerRecencyPenalty
-	retrievalCfg.Reranker.CollapseSpread = cfg.Memory.RerankerCollapseSpread
-	retrievalCfg.LLMReranker.Enabled = cfg.Memory.LLMRerankerEnabled
-	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
-	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
-	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
-	return retrievalCfg
-}
-
-func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
-	embedProviderName := cfg.Memory.EmbeddingProvider
-	if embedProviderName == "" {
-		for name, pc := range cfg.Providers {
-			if pc.EmbeddingModel != "" || pc.EmbeddingPath != "" {
-				embedProviderName = name
-				break
-			}
-		}
-	}
-	if embedProviderName != "" {
-		if pc, ok := cfg.Providers[embedProviderName]; ok {
-			return llm.NewEmbeddingClient(&llm.Provider{
-				Name:           embedProviderName,
-				URL:            pc.URL,
-				Format:         llm.APIFormat(pc.Format),
-				EmbeddingPath:  pc.EmbeddingPath,
-				EmbeddingModel: pc.EmbeddingModel,
-				IsLocal:        pc.IsLocal,
-			})
-		}
-	}
-	return llm.NewEmbeddingClient(nil)
-}
-
-func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) (agent.PromptConfig, error) {
-	boundaryKey, err := newBoundarySecret()
-	if err != nil {
-		return agent.PromptConfig{}, err
-	}
-	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
-	if err != nil {
-		osCfg = core.DefaultOsConfig()
-	}
-	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
-	if err != nil {
-		fwCfg = core.DefaultFirmwareConfig()
-	}
-	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")
-	if err != nil {
-		opCfg = core.DefaultOperatorConfig()
-	}
-	dirCfg, err := core.LoadDirectivesConfig(cfg.Agent.Workspace, "DIRECTIVES.toml")
-	if err != nil {
-		dirCfg = core.DefaultDirectivesConfig()
-	}
-	skillNames := make([]string, 0, len(loadedSkills))
-	for _, s := range loadedSkills {
-		skillNames = append(skillNames, s.Name())
-	}
-	return agent.PromptConfig{
-		AgentName:   cfg.Agent.Name,
-		Firmware:    core.FormatFirmwareRules(fwCfg),
-		Personality: core.FormatOsPersonality(osCfg),
-		Operator:    core.FormatOperatorContext(opCfg),
-		Directives:  core.FormatDirectives(dirCfg),
-		Workspace:   cfg.Agent.Workspace,
-		Skills:      skillNames,
-		Model:       cfg.Models.Primary,
-		ToolNames:   tools.Names(),
-		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: boundaryKey,
-	}, nil
 }

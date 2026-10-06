@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // SchemaField describes a single config field for the settings UI.
@@ -207,7 +207,6 @@ var fieldDescriptions = map[string]string{
 	"session.ttl_seconds":                         "Session time-to-live in seconds. 0 = no expiry.",
 	"security.workspace_only":                     "Restrict all file operations to the workspace.",
 	"security.filesystem.deny_on_empty_allowlist": "When true (default), deny all when allowlist is empty. When false, fail-open and requires explicit confirmation when saving.",
-	"security.sandbox_required":                   "Require sandboxed execution for all tools.",
 	"wallet.chain_id":                             "Blockchain chain ID. Requires restart.",
 	"wallet.rpc_url":                              "RPC endpoint URL for blockchain. Requires restart.",
 	"wallet.balance_poll_seconds":                 "Seconds between wallet balance checks.",

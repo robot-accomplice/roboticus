@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func TestAgentStatus(t *testing.T) {
@@ -43,7 +43,7 @@ func TestAgentCard(t *testing.T) {
 		t.Errorf("status = %d", rec.Code)
 	}
 	body := jsonBody(t, rec)
-	if body["name"] != "roboticus" {
+	if body["name"] != "kopos" {
 		t.Errorf("name = %v", body["name"])
 	}
 	if body["version"] != "dev" {
@@ -105,6 +105,8 @@ type erringStreamFinalizer struct{}
 func (e erringStreamFinalizer) FinalizeStream(_ context.Context, _ *pipeline.Outcome, _ string) error {
 	return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
 }
+
+func (e erringStreamFinalizer) FailStream(_ context.Context, _ *pipeline.Outcome, _ error) {}
 
 func TestAgentMessageIncludesModelShiftNotice(t *testing.T) {
 	runner := &captureRunner{outcome: &pipeline.Outcome{

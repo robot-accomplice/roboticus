@@ -1,24 +1,25 @@
 package daemon
 
 import (
+	"kopos/testutil"
 	"os/user"
 	"runtime"
 	"strings"
 	"testing"
 )
 
-// TestRoboticusSystemdScript pins the I5 fix: the custom unit corrects the
+// TestKoposSystemdScript pins the I5 fix: the custom unit corrects the
 // kardianos default's RestartSec=120 (a 2-minute restart blackout) to a sane
 // value, while preserving User= templating and the install target.
-func TestRoboticusSystemdScript(t *testing.T) {
-	if !strings.Contains(roboticusSystemdScript, "RestartSec=3") {
+func TestKoposSystemdScript(t *testing.T) {
+	if !strings.Contains(koposSystemdScript, "RestartSec=3") {
 		t.Error("custom systemd unit must set a sane RestartSec=3")
 	}
-	if strings.Contains(roboticusSystemdScript, "RestartSec=120") {
+	if strings.Contains(koposSystemdScript, "RestartSec=120") {
 		t.Error("custom systemd unit must NOT keep the kardianos default RestartSec=120")
 	}
 	for _, want := range []string{"{{if .UserName}}User={{.UserName}}{{end}}", "[Install]", "WantedBy=multi-user.target", "ExecStart="} {
-		if !strings.Contains(roboticusSystemdScript, want) {
+		if !strings.Contains(koposSystemdScript, want) {
 			t.Errorf("custom systemd unit missing %q (must mirror the kardianos default)", want)
 		}
 	}
@@ -29,7 +30,7 @@ func TestRoboticusSystemdScript(t *testing.T) {
 func TestInstallingUserHome(t *testing.T) {
 	// SUDO_USER unset -> no User=, HOME from env (the non-sudo path).
 	t.Setenv("SUDO_USER", "")
-	t.Setenv("HOME", "/home/tester")
+	testutil.SetHome(t, "/home/tester")
 	if u, h := installingUserHome(); u != "" || h != "/home/tester" {
 		t.Errorf("no SUDO_USER: got (%q,%q), want (\"\",\"/home/tester\")", u, h)
 	}
@@ -62,7 +63,7 @@ func TestServiceInstallConfigResolvesSudoUser(t *testing.T) {
 		t.Skip("needs a resolvable non-root current user")
 	}
 	t.Setenv("SUDO_USER", cur.Username)
-	cfg := ServiceInstallConfig(nil, "/etc/roboticus/roboticus.toml")
+	cfg := ServiceInstallConfig(nil, "/etc/kopos/kopos.toml")
 	if cfg.UserName != cur.Username {
 		t.Errorf("UserName=%q, want %q (run as the installing user, not root)", cfg.UserName, cur.Username)
 	}
@@ -70,7 +71,7 @@ func TestServiceInstallConfigResolvesSudoUser(t *testing.T) {
 		t.Errorf("HOME=%q, want %q (the installing user's home, not /root)", cfg.EnvVars["HOME"], cur.HomeDir)
 	}
 	if runtime.GOOS == "linux" {
-		if cfg.Option[optionSystemdScriptKey] != roboticusSystemdScript {
+		if cfg.Option[optionSystemdScriptKey] != koposSystemdScript {
 			t.Error("linux install must use the RestartSec-corrected systemd unit")
 		}
 	}

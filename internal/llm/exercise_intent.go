@@ -42,6 +42,11 @@ type CodingArtifactEvidence struct {
 	// RUNNING THE TOOLCHAIN or comparing model output to the in-process oracle
 	// over randomized inputs — never an LLM-judge, never model self-report.
 	Contract string `json:"contract,omitempty"` // the function-call contract the model had to satisfy
+	// ToolchainMissing means the grading toolchain was ABSENT, so the axes below are ungradable.
+	// It is NOT a statement about the model's code. Distinct from Compiled=false, which is a real
+	// verdict; conflating the two accuses a model of writing broken code because the grader lacked a
+	// compiler. A row carrying this must never count as model-quality evidence.
+	ToolchainMissing bool `json:"toolchain_missing,omitempty"`
 	// axis 1: compile.
 	Compiled bool `json:"compiled,omitempty"`
 	// axis 2: correctness over randomized inputs (property/fuzz oracle).

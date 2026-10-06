@@ -38,16 +38,6 @@ func (rq *RouteQueries) GetSkillByID(ctx context.Context, id string) *sql.Row {
 		 FROM skills WHERE id = ?`, id)
 }
 
-// CountSkills returns total and enabled skill counts.
-func (rq *RouteQueries) CountSkills(ctx context.Context) (total, enabled int, err error) {
-	err = rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM skills`).Scan(&total)
-	if err != nil {
-		return
-	}
-	err = rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM skills WHERE enabled = 1`).Scan(&enabled)
-	return
-}
-
 // CountEnabledSkills returns the number of enabled skills.
 func (rq *RouteQueries) CountEnabledSkills(ctx context.Context) (int64, error) {
 	var count int64
@@ -83,34 +73,7 @@ func (rq *RouteQueries) ListSkillsFull(ctx context.Context) (*sql.Rows, error) {
 		 FROM skills ORDER BY name`)
 }
 
-// ListEnabledSkillNames returns names of enabled skills.
-func (rq *RouteQueries) ListEnabledSkillNames(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT name FROM skills WHERE enabled = 1 ORDER BY name LIMIT ?`, limit)
-}
-
 // --- Sub-agents ---
-
-// ListSubAgents returns all sub-agents with full detail.
-func (rq *RouteQueries) ListSubAgents(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, name, display_name, model, role, description, skills_json, enabled, session_count, last_used_at, created_at
-		 FROM sub_agents ORDER BY name ASC`)
-}
-
-// GetSubAgentByName returns a sub-agent by name.
-func (rq *RouteQueries) GetSubAgentByName(ctx context.Context, name string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
-		`SELECT id, name, display_name, model, role, description, skills_json, enabled, session_count, last_used_at, created_at
-		 FROM sub_agents WHERE name = ?`, name)
-}
-
-// ListSubAgentsAdmin returns subagents for the admin page (fewer columns).
-func (rq *RouteQueries) ListSubAgentsAdmin(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, name, display_name, model, role, description, enabled, created_at
-		 FROM sub_agents ORDER BY created_at DESC`)
-}
 
 // ListRetirementCandidates returns sub-agents not used in 30+ days.
 func (rq *RouteQueries) ListRetirementCandidates(ctx context.Context) (*sql.Rows, error) {
@@ -121,20 +84,7 @@ func (rq *RouteQueries) ListRetirementCandidates(ctx context.Context) (*sql.Rows
 		 ORDER BY created_at ASC`)
 }
 
-// ListAgentsFull returns all agents for the agents list page.
-func (rq *RouteQueries) ListAgentsFull(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, name, display_name, model, role, description, enabled, created_at
-		 FROM sub_agents ORDER BY created_at DESC`)
-}
-
 // --- Workspace ---
-
-// ListSubAgentNamesModels returns subagent name/model/enabled for workspace state.
-func (rq *RouteQueries) ListSubAgentNamesModels(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT name, model, enabled FROM sub_agents ORDER BY name`)
-}
 
 // ListSubAgentRoster returns subagent roster data.
 func (rq *RouteQueries) ListSubAgentRoster(ctx context.Context) (*sql.Rows, error) {
@@ -170,31 +120,7 @@ func (rq *RouteQueries) ListSkillNamesAndKinds(ctx context.Context) (*sql.Rows, 
 		`SELECT name, kind, enabled FROM skills ORDER BY name`)
 }
 
-// CountSubAgents returns total and enabled sub-agent counts.
-func (rq *RouteQueries) CountSubAgents(ctx context.Context) (total, enabled int, err error) {
-	err = rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sub_agents`).Scan(&total)
-	if err != nil {
-		return
-	}
-	err = rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sub_agents WHERE enabled = 1`).Scan(&enabled)
-	return
-}
-
-// CountRunningSubAgents returns the number of sub-agents with status 'running'.
-func (rq *RouteQueries) CountRunningSubAgents(ctx context.Context) (int, error) {
-	var count int
-	err := rq.q.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM sub_agents WHERE status = 'running' OR (enabled = 1 AND status = 'registered')`).Scan(&count)
-	return count, err
-}
-
 // --- Themes ---
-
-// ListThemes returns installed themes.
-func (rq *RouteQueries) ListThemes(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, name, source, version, active, created_at FROM installed_themes ORDER BY name ASC`)
-}
 
 // InstallTheme inserts or replaces an installed theme.
 func (rq *RouteQueries) InstallTheme(ctx context.Context, id, name, content string) error {
@@ -246,20 +172,6 @@ func (rq *RouteQueries) ListInstalledThemeIDs(ctx context.Context) (*sql.Rows, e
 }
 
 // --- Discovery / Runtime ---
-
-// ListDiscoveredAgents returns discovered agents.
-func (rq *RouteQueries) ListDiscoveredAgents(ctx context.Context, limit int) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, did, agent_card_json, capabilities, endpoint_url, trust_score, last_verified_at, created_at
-		 FROM discovered_agents ORDER BY created_at DESC LIMIT ?`, limit)
-}
-
-// ListPairedDevices returns paired devices.
-func (rq *RouteQueries) ListPairedDevices(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, device_name, state, paired_at, verified_at, last_seen
-		 FROM paired_devices ORDER BY paired_at DESC`)
-}
 
 // ListDiscoveredAgentsFull returns discovered agents with full detail.
 func (rq *RouteQueries) ListDiscoveredAgentsFull(ctx context.Context, limit int) (*sql.Rows, error) {
@@ -327,12 +239,6 @@ func (rq *RouteQueries) UpsertRuntimeSetting(ctx context.Context, key, value str
 }
 
 // --- Generic fallbacks (to be eliminated) ---
-
-// QueryRow executes a single-row query. Use for simple COUNT/SUM aggregations
-// that don't yet have a dedicated method.
-func (rq *RouteQueries) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
-	return rq.q.QueryRowContext(ctx, query, args...)
-}
 
 // Query executes a multi-row query. Use sparingly — prefer dedicated methods.
 func (rq *RouteQueries) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {

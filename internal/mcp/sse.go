@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/textutil"
 	"net/http"
 	neturl "net/url"
 	"strings"
@@ -340,5 +341,5 @@ func truncateEvidencePreview(s string) string {
 	if len(s) <= 240 {
 		return s
 	}
-	return s[:240] + "..."
+	return textutil.TruncateBytes(s, 240) + "..."
 }

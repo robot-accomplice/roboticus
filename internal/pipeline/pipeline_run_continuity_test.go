@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {
@@ -63,14 +63,14 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWitho
 	store := testutil.TempStore(t)
 	exec := &executionNoteCaptureExecutor{
 		responses: []string{
-			"The wttr.in request did not return usable weather data for Meyrin.",
-			"The wttr.in source was checked, but weather in Meyrin could not be retrieved.",
-			"No current weather info returned for Meyrin.",
+			"The wttr.in request did not return usable weather data for Springfield.",
+			"The wttr.in source was checked, but weather in Springfield could not be retrieved.",
+			"No current weather info returned for Springfield.",
 		},
 		toolResultsBy: [][]ToolResultEntry{{
 			{
 				ToolName: "http_fetch",
-				Output: "URL: https://wttr.in/Meyrin,Switzerland?format=%C+%t+%w+%h\n" +
+				Output: "URL: https://wttr.in/Springfield,Switzerland?format=%C+%t+%w+%h\n" +
 					"Overcast  +21°C ↙10km/h 54%",
 			},
 		}},
@@ -87,7 +87,7 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWitho
 	cfg := PresetAPI()
 
 	out, err := pipe.Run(context.Background(), cfg, Input{
-		Content: "What is the current weather in Meyrin, Switzerland?",
+		Content: "What is the current weather in Springfield, Switzerland?",
 		AgentID: "duncan",
 	})
 	if err != nil {
@@ -294,7 +294,7 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
 	}
-	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	workspace := filepath.Join(repoRoot, ".kopos-test-workspace")
 	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{

@@ -14,9 +14,13 @@ type Guard interface {
 // GuardVerdict classifies the type of guard action taken.
 type GuardVerdict int
 
+// There is deliberately no "rewritten" verdict. weak_model_floor was the only guard that
+// replaced a model's answer with guard-authored prose, and it was removed for destroying
+// correct answers; nothing emits that classification any more. A guard that returns
+// replacement Content is still classified as a rewrite by defaultGuardRecoveryAction, which
+// keys on the Content itself -- the fact, rather than a label a caller has to remember to set.
 const (
 	GuardPass           GuardVerdict = iota // Content passed without modification
-	GuardRewritten                          // Content was rewritten by the guard
 	GuardRetryRequested                     // Guard requests a full re-inference
 	GuardBlocked                            // Guard blocks the response without synthesizing prose
 )

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // ---------------------------------------------------------------------------

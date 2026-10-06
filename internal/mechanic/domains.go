@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // DomainDatabase and DomainConfig are the stable domain names used by the
@@ -37,6 +38,11 @@ func ReportableDomains() []string {
 		DomainModelFit,
 		DomainToolBloat,
 		DomainDisk,
+		DomainScratchpad,
+		DomainScratchpadDrift,
+		DomainCapability,
+		DomainWiring,
+		DomainLoops,
 	}
 }
 
@@ -127,8 +133,14 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 			report.Err = err
 			return report, err
 		}
-		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs}
+		unsupported, _, uerr := core.CommentOutUnsupportedKeys(d.path, false)
+		if uerr != nil {
+			report.Err = uerr
+			return report, uerr
+		}
+		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported}
 		report.Proposed = append(configActions(repairs, false), deadRefActions(deadRefs)...)
+		report.Proposed = append(report.Proposed, unsupportedKeyActions(unsupported)...)
 		return report, nil
 	}
 
@@ -140,10 +152,56 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 		report.Err = err
 		return report, err
 	}
-	report.Detail = ConfigApplyResult{Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs}
+	// Unsupported keys are COMMENTED OUT rather than deleted, on the same confirmed-apply pass.
+	// Their own backup + atomic write + re-parse + re-validate live in core; a commenting bug
+	// restores from backup rather than leaving a config that does not load.
+	commented, commentBackup, cerr := core.CommentOutUnsupportedKeys(d.path, true)
+	if cerr != nil {
+		report.Err = cerr
+		return report, cerr
+	}
+	if commentBackup != "" {
+		backupPath = commentBackup
+	}
+
+	report.Detail = ConfigApplyResult{
+		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented,
+	}
 	report.Applied = configActions(applied, true, backupPath)
+	report.Applied = append(report.Applied, commentedKeyActions(commented)...)
 	report.Proposed = deadRefActions(deadRefs)
 	return report, nil
+}
+
+// unsupportedKeyActions renders keys the runtime cannot read as proposals.
+//
+// They are reported as their own actions rather than folded into the repair list because the remedy
+// differs: a healable field has a correct value to write, while an unsupported key has no valid value
+// at all -- it is a typo, or a setting this version removed or renamed. The proposal says which,
+// because "unsupported" alone does not tell an operator whether to fix the spelling or drop the line.
+func unsupportedKeyActions(keys []string) []Action {
+	out := make([]Action, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Action{
+			Key: "config-unsupported:" + k,
+			Summary: fmt.Sprintf("%s is set but this version has no such setting, so it has no effect "+
+				"(a typo, or a key an earlier version used)", k),
+			Reversal: "commented out, not deleted: the line and its value stay in the file behind a #",
+		})
+	}
+	return out
+}
+
+// commentedKeyActions renders what the confirmed apply actually commented.
+func commentedKeyActions(keys []string) []Action {
+	out := make([]Action, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("commented out %s (no such setting in this version)", k),
+			Reversal: "remove the leading # to restore the line",
+		})
+	}
+	return out
 }
 
 // ConfigProposeResult is the typed Detail of a config domain PROPOSE: the
@@ -151,20 +209,38 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 type ConfigProposeResult struct {
 	Repairs  []core.ConfigRepair `json:"repairs"`
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
+	// UnsupportedKeys are set in the file but readable by no struct field: a typo, or a key an
+	// earlier version used. They have no effect and nothing said so before this (KOP-91 (#324)).
+	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
 }
 
-// deadRefActions renders dead model references as report-only Proposed actions.
-// Their reversal is explicit: the mechanic never auto-removes them; the operator
-// either configures the missing provider or removes the ref by hand.
+// deadRefActions renders dead model references as report-only Proposed actions,
+// each carrying the EXACT operator steps to resolve it. The mechanic deliberately
+// does NOT auto-edit a model reference: a "dead" ref becomes live the moment the
+// operator adds the missing provider (or re-enables the bundled chat host), so
+// silently removing it would discard their intent. Instead of dead-ending on
+// "needs your action", it hands over the precise next step so the finding is
+// actionable (charter: conclude -> recommend -> ACT).
 func deadRefActions(refs []core.DeadModelRef) []Action {
 	out := make([]Action, 0, len(refs))
 	for _, r := range refs {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
-			Reversal: "manual: needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
+			Summary:     fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
+			Reversal:    "the mechanic does not edit model references automatically",
+			Remediation: deadRefRemediation(r),
 		})
 	}
 	return out
+}
+
+// deadRefRemediation returns the exact steps to resolve a dead model reference:
+// repoint it to a configured provider, add the missing provider, or (for the
+// bundled chat host) re-enable the local host that provides it.
+func deadRefRemediation(r core.DeadModelRef) string {
+	if r.Provider == llm.BundledRuntimeName {
+		return "re-enable the bundled chat host that serves this route: `kopos config set models.local_chat_host.enable true` (or repoint " + r.Field + " to a configured provider)"
+	}
+	return fmt.Sprintf("repoint %s to a configured provider (e.g. `kopos config set %s <provider>/<model>`), or add the missing [providers.%s] entry so the reference resolves", r.Field, r.Field, r.Provider)
 }
 
 // ConfigApplyResult is the typed Detail of a config domain APPLY: the repairs
@@ -174,15 +250,28 @@ type ConfigApplyResult struct {
 	Repairs    []core.ConfigRepair `json:"repairs"`
 	BackupPath string              `json:"backup_path"`
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
+	// UnsupportedKeys are the keys this pass COMMENTED OUT: set in the file, readable by nothing.
+	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
 }
+
+// configRepairsKey is the SINGLE Selection key shared by every config repair. The
+// config heal (core.ApplyConfigRepairs) rewrites the healable fields atomically —
+// applying a subset would leave a half-healed TOML — so config is accepted or
+// declined as a whole, not per field. One shared key gives the operator exactly
+// that all-or-nothing choice through the same per-item confirm surface.
+const configRepairsKey = "config:repairs"
 
 // configActions renders config repairs as unified Actions. Applied actions carry
 // the backup path as their reversal (restore the .bak); proposals describe the
-// would-be apply as the reversal path.
+// would-be apply as the reversal path. Every repair shares configRepairsKey so the
+// operator's confirm is one all-or-nothing decision for the atomic heal.
 func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...string) []Action {
 	out := make([]Action, 0, len(repairs))
 	for _, r := range repairs {
 		summary := fmt.Sprintf("%s: %s -> %s", r.Field, quote(r.Current), quote(r.Proposed))
+		if reason := strings.TrimSpace(r.Reason); reason != "" {
+			summary += " (" + reason + ")"
+		}
 		reversal := "decline the proposal; nothing is written until confirmed"
 		if applied {
 			bak := ""
@@ -195,7 +284,7 @@ func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...stri
 				reversal = "restore the previous config from backups/"
 			}
 		}
-		out = append(out, Action{Summary: summary, Reversal: reversal})
+		out = append(out, Action{Key: configRepairsKey, Summary: summary, Reversal: reversal})
 	}
 	return out
 }

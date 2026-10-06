@@ -1,18 +1,18 @@
 package pipeline
 
-import "testing"
+import (
+	"testing"
 
-func TestResolveAuthority_APIKey_Coverage(t *testing.T) {
-	got := ResolveAuthority(AuthorityAPIKey, nil)
-	if got.String() != "operator" {
-		t.Errorf("APIKey = %s, want operator", got.String())
-	}
-}
+	"kopos/internal/core"
+)
 
-func TestResolveAuthority_Channel_Coverage(t *testing.T) {
-	got := ResolveAuthority(AuthorityChannel, nil)
-	if got.String() != "external" {
-		t.Errorf("Channel = %s, want external", got.String())
+// A channel turn with NO claim at all -- distinct from the unknown-sender case in config_test.go,
+// which supplies a claim that simply matches nothing. Nil must fall to the least authority rather
+// than skipping resolution.
+func TestResolveSecurityClaim_Channel_NilClaim(t *testing.T) {
+	got := ResolveSecurityClaim(AuthorityChannel, nil, core.DefaultClaimSecurityConfig()).Authority
+	if got != core.AuthorityExternal {
+		t.Errorf("channel turn with no claim = %v, want external", got)
 	}
 }
 

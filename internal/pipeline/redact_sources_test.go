@@ -22,8 +22,8 @@ func TestRedactSourceForLog_StripsSecretsAndUserinfo(t *testing.T) {
 			wantNotIn: []string{"p4ssw0rd", "user:", "@"},
 		},
 		{
-			in:        "https://www.meteoswiss.admin.ch/weather/meyrin.html",
-			wantHas:   "https://www.meteoswiss.admin.ch/weather/meyrin.html",
+			in:        "https://www.meteoswiss.admin.ch/weather/springfield.html",
+			wantHas:   "https://www.meteoswiss.admin.ch/weather/springfield.html",
 			wantNotIn: []string{"?"},
 		},
 	}

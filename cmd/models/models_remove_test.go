@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 
 	"github.com/spf13/viper"
 )
@@ -37,7 +37,7 @@ func withModelsRemoveConfig(t *testing.T, configPath string) {
 }
 
 func TestModelsRemoveCmd_RemovesFallbackFromConfig(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"fb-1\", \"fb-2\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestModelsRemoveCmd_RemovesFallbackFromConfig(t *testing.T) {
 }
 
 func TestModelsRemoveCmd_DeleteAliasWorks(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"fb-1\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestModelsRemoveCmd_DeleteAliasWorks(t *testing.T) {
 }
 
 func TestModelsRemoveCmd_ResolvesAliasForConfiguredFallback(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"ollama/phi4-mini\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestModelsRemoveCmd_ResolvesAliasForConfiguredFallback(t *testing.T) {
 }
 
 func TestModelsRemoveCmd_ScorecardOnlySuggestsReset(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"fb-1\"]\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestModelsRemoveCmd_ScorecardOnlySuggestsReset(t *testing.T) {
 }
 
 func TestModelsRemoveCmd_NotFound(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
 	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\n"), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}

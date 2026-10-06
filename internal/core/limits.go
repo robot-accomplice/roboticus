@@ -17,6 +17,52 @@ const (
 	// MaxInterviewTurns caps interview sessions to prevent unbounded growth.
 	MaxInterviewTurns = 200
 
+	// DefaultMaxReactTurns is the ReAct turn ceiling for one autonomous run when
+	// agent.autonomy_max_react_turns is 0 (auto). Headroom matters: a complex web workflow
+	// (v1.6.0 find -> apply many fields -> record) takes ~30 turns, and a ceiling below that
+	// ends the run mid-workflow. Set well ABOVE the previously hardcoded 40 so the observed
+	// worst case keeps real margin rather than sitting just under the cap. This is the SINGLE
+	// source for that number -- it must never be re-spelled as a literal in the loop.
+	DefaultMaxReactTurns = 100
+
+	// DefaultMaxTurnContinuations bounds how many times ONE run may be extended past the turn
+	// ceiling by operator approval when agent.autonomy_max_turn_continuations is 0 (auto). Each
+	// grant adds another DefaultMaxReactTurns allotment, so this is the difference between "the
+	// operator can rescue a nearly-finished workflow" and "an approve-loop runs forever". It is a
+	// bound on OPERATOR-approved extensions, not on the agent: the agent cannot self-extend.
+	DefaultMaxTurnContinuations = 3
+
+	// DefaultToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the
+	// model as "already done" when session.tool_work_ledger_entries is 0 (auto). It bounds a real
+	// tradeoff: too few and a resumed long workflow redoes steps it already completed; too many and
+	// the ledger crowds the turn's context. Sized for one long web workflow, not a whole session.
+	DefaultToolWorkLedgerEntries = 40
+
+	// DefaultMemoryRecallBatchMax bounds one batched recall when memory.recall_batch_max is 0
+	// (auto). A batch exists to collapse the round trips an agent spends gathering facts; too low
+	// and it keeps paying per fact, too high and one call dumps the store into the turn, trading a
+	// call-count problem for the worse context problem. Sized for the facts a multi-step task needs
+	// up front (brief, profile, artifact locations), not for bulk retrieval.
+	DefaultMemoryRecallBatchMax = 8
+
+	// DefaultToolResultContextBytes bounds what ONE tool result may inject into the model's context
+	// when agent.tool_result_context_bytes is 0 (auto).
+	//
+	// Sized against the SMALLEST window the framework supports serving (a 32k local model), not the
+	// largest: a budget that only holds on a big cloud window is not a budget. At ~4 bytes/token
+	// this is ~4k tokens, so one result costs about an eighth of that window and a handful of tool
+	// calls still coexist with the prompt and the conversation. For contrast, the http_fetch result
+	// that motivated this was 256 KiB -- ~64k tokens, twice the entire window, from a single call.
+	DefaultToolResultContextBytes = 16 * 1024
+
+	// MaxParkedOverflowPerTask bounds how many oversized tool results one task may park. Content
+	// addressing already collapses the dominant case -- the SAME payload returned repeatedly, which
+	// was 77% of all large tool output in the measured sessions -- so this bounds the remaining one:
+	// a long-lived session fetching many DIFFERENT oversized things. working_memory is deliberately
+	// age-exempt in retention (its lifecycle is session-owned, not clock-owned), so without a cap
+	// there is nothing to stop an active session growing it without limit.
+	MaxParkedOverflowPerTask = 32
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

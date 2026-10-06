@@ -9,9 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 type ProviderStatus struct {
@@ -100,6 +101,48 @@ func (s *Service) ApplyModelPolicies(policies map[string]ModelPolicy) {
 // the live ACTIVE backend (which binary actually served), not the configured GpuLayers.
 func (s *Service) SetChatHostBackend(backend string) {
 	s.chatHostBackend.Store(backend)
+	activeChatHostBackend.Store(backend)
+}
+
+// activeChatHostBackend mirrors the serving Service's backend at package scope so
+// callers that hold no Service reference can still tell the truth about the host.
+// The failure presenter is the motivating caller: it runs from pipeline code that
+// reaches llm through package-level probes (see BundledChatSidecarLoading), and
+// before this it simply ASSERTED the local model "runs on CPU today" (KOP-190 (#438)). On
+// macOS that is false: the bundled CPU binary is Metal-accelerated, so the honest
+// answer was available and never asked for.
+var activeChatHostBackend atomic.Value
+
+// Backend labels published by the daemon when the bundled chat sidecar serves.
+const (
+	ChatHostBackendMetal     = "metal"
+	ChatHostBackendVulkanGPU = "vulkan-gpu"
+	ChatHostBackendCPU       = "cpu"
+)
+
+// ActiveChatHostBackend reports the backend that actually served, or "" when the
+// bundled chat host has not reported one (no bundled host, or not started/served).
+// Empty means UNKNOWN and callers must not assert hardware facts from it.
+func ActiveChatHostBackend() string {
+	if v, ok := activeChatHostBackend.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+// ChatHostBackendIsGPUAccelerated reports whether the named backend offloads to the GPU.
+//
+// Derived from the daemon's publishing CONVENTION rather than an enumeration of known
+// backends: chatGPUBackendLabel emits "<id>-gpu" for every GPU binary it can build
+// (cuda, rocm, sycl, vulkan), so a hardcoded list silently goes stale the moment another
+// backend ships. An earlier version listed only metal and vulkan-gpu, which would have
+// told a CUDA or ROCm user their GPU-offloaded host was not accelerated — reintroducing
+// the exact false hardware claim KOP-190 (#438) exists to remove.
+//
+// Metal is special-cased because it is the one GPU path NOT published with the suffix:
+// on macOS the bundled "CPU" binary embeds Metal and publishes plain "metal".
+func ChatHostBackendIsGPUAccelerated(backend string) bool {
+	return backend == ChatHostBackendMetal || strings.HasSuffix(backend, "-gpu")
 }
 
 // ChatHostBackend returns the active bundled chat-host offload backend, or "" when the
@@ -173,11 +216,25 @@ func (s *Service) RouteIsLocal(model string) bool {
 //
 // This is the SINGLE systemic resolution of the effective route; callers must not
 // re-derive "is local" from Primary() (the F28 blind spot: a cloud-primary host with
-// an agency/prefer-local turn overrides to the bundled-local route, yet a Primary()-
+// an agency/prefer-local turn overrides to the bundled chat route, yet a Primary()-
 // based gate still read the cloud primary and let the post-success guard/verifier
 // re-runs storm the one slow local slot).
-func (s *Service) EffectiveRouteIsLocal(ctx context.Context) bool {
+// tools must be the turn's selected tool set, because routing eligibility is tool-gated and the
+// serving model changes with it.
+//
+// It used to fall back to s.Primary(), the CONFIGURED primary, which is not a claim about routing.
+// That is the same wrong authority the context-window sizer used, and here it did real damage:
+// every turn served by a cloud model was still marked a slow LOCAL route, so the #29 latency clamp
+// applied. The clamp only bites when its ceiling is below the budget, and with the window wrongly
+// sized to the local 3B (12288) the ceiling (DefaultSlowRouteContextBudget, also 12288) never bit.
+// The moment the window was corrected to 65536/49152, this misclassification clamped it straight
+// back to 12288 and silently undid the fix. Recorded live: context_budget_resolved reported
+// input_budget=49152 while the assembly still worked from ~12288.
+func (s *Service) EffectiveRouteIsLocal(ctx context.Context, tools []ToolDef) bool {
 	model := core.ModelOverrideFromCtx(ctx)
+	if model == "" {
+		model = s.PlannedModel(ctx, tools)
+	}
 	if model == "" {
 		model = s.Primary()
 	}

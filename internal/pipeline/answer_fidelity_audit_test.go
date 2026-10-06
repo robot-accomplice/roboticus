@@ -8,24 +8,12 @@ import (
 	"testing"
 )
 
-// B2: a substantial, structured synthesis that paraphrases the evidence must NOT
-// be flagged "evidence not used" by the literal-marker grounding check — that
-// false-positive overwrote a correct 3285-char sitrep with `From <url>: <url>`.
-func TestAnswerFidelity_GroundingExemptsSubstantialSynthesis(t *testing.T) {
-	long := strings.Repeat("This is a synthesized geopolitical sitrep paragraph that paraphrases the gathered evidence without quoting a raw marker. ", 8)
-	if !webReadAnswerIsSubstantialSynthesis(long) {
-		t.Fatalf("a long multi-sentence synthesis must be treated as substantial; len=%d", len(long))
-	}
-	for _, thin := range []string{
-		"It is 72F and sunny.",
-		"From https://example.com: generic",
-		"",
-	} {
-		if webReadAnswerIsSubstantialSynthesis(thin) {
-			t.Fatalf("a thin answer must NOT be exempted: %q", thin)
-		}
-	}
-}
+// B2 RETIRED (2026-07-13): the literal-marker web-read grounding check
+// (checkWebReadEvidenceGrounding) was culled — it destroyed correct concise
+// grounded answers (recorded: a 309-char example-target.test answer overwritten with the
+// navigate echo). Grounding is now shaped at generation via the web-read
+// continuation phrase, not policed after the fact, so the substantial-synthesis
+// exemption it required no longer exists.
 
 // C2: a bare URL or browser/transport noise must never be selected as the
 // web-evidence summary — that summary became both the false-positive marker and

@@ -3,7 +3,7 @@ package plugin
 import (
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestPluginCatalog_RegisterAndList(t *testing.T) {

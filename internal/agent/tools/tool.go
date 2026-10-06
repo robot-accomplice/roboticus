@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // Tool is the interface every agent tool must implement.
@@ -68,6 +69,52 @@ type Context struct {
 	Store                  db.Querier         // database access (narrow port, not the concrete *db.Store); may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
+	Browser                BrowserActuator    // native web-actuation (managed browser); nil disables the browser_* tools
+	Identity               IdentityResolver   // resolve-only, identity.*-scoped keystore view for form-fill reference injection; nil disables identity_ref
+	// BrowserActuation is the effective browser posture for this turn: "autonomous" when clicks and
+	// keystrokes really execute, or "shadow (plan-only)" when they are staged to a receipt and
+	// discarded. Empty when no browser is configured.
+	//
+	// It is model-VISIBLE state, not decoration. Without it the agent could only discover a plan-only
+	// browser by attempting a click and reading the failure, so it would plan and navigate toward an
+	// action it was never able to take and burn the turn finding out (KOP-154 (#391)). An operator working
+	// around that ends up asserting the posture in the prompt by hand, which is wrong the moment the
+	// config changes.
+	BrowserActuation string
+
+	// BashUnconfined is the operator's opt-out from bash confinement (sandbox.confine_bash = false).
+	// The zero value confines: every bash command can write only beneath Workspace, AllowedPaths and
+	// BashExtraWritableRoots, with a private TMPDIR, and bash refuses to run when it cannot confine.
+	// On 2026-09-30 a model-written rm run through bash deleted the agent's whole instance home,
+	// because only the cwd argument was checked, never the command text.
+	BashUnconfined bool
+	// BashExtraWritableRoots are sandbox.allowed_paths: roots bash may write that file tools may not.
+	BashExtraWritableRoots []string
+
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
+	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	ReceiptRetentionMaxCount int
+
+	// ConsentConfirmed reports whether an interactive per-call human confirmation actually cleared
+	// THIS tool call - i.e. an ENABLED approval gate approved it. It is false when approvals are
+	// disabled (the framework warn-and-proceeds, so no human confirmed the specific call). A
+	// consent-gated tool (camera_capture) reads this to decide the consent it submits: it may claim
+	// granted consent only when a human really granted it, so camera.require_consent is a live gate
+	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
+	ConsentConfirmed bool
+
+	// Authority is the turn's resolved authority (the session's security claim, after any
+	// injection-caution downgrade). A tool that persists work to run LATER, such as the cron
+	// tool, records it so the deferred run cannot exceed the authority of the turn that wrote
+	// it. The zero value is core.AuthorityExternal, so a caller that never sets it fails safe.
+	Authority core.AuthorityLevel
+
+	// ContextWindowTokens is the resolved model's input context window, so a tool can bound its
+	// OWN contribution in the currency the context actually spends. A byte cap protects bandwidth
+	// and says nothing about tokens: http_fetch's 256KB limiter is 65,536 tokens, measured at 5.6x
+	// an entire 11,785-token budget on the 3B that ships. Zero means unknown -- callers fall back to
+	// their previous fixed cap rather than guessing.
+	ContextWindowTokens int
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
@@ -126,4 +173,72 @@ type Result struct {
 	Output   string
 	Metadata json.RawMessage // optional structured data
 	Source   string          // "builtin", "plugin", "mcp" — for flight recorder
+
+	// ContentParts carries multimodal results a tool produces for the model to perceive
+	// directly, such as a camera_capture frame. When non-empty, the ReAct loop attaches
+	// them to the tool-result message so they enter the model's context as canonical
+	// llm.ContentPart values, the same representation a user-sent image carries. Text-only
+	// tools leave this nil and are unaffected.
+	ContentParts []llm.ContentPart
+
+	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
+	//
+	// Without it, the only structured channel is the (Result, error) pair -- and that pair is
+	// MUTUALLY EXCLUSIVE with useful feedback: the dispatcher's error branch replaces the tool's
+	// Output with "error: <err>", while its nil-error branch records status "success" no matter what
+	// the Output says. A tool therefore had to choose between reporting failure structurally and
+	// handing the model the context it needs to recover. Browser actuation chose recovery, so a
+	// failed document upload was recorded as:
+	//
+	//	browser_set_file_input | status=success | "Browser action failed: cdp: Node is not a file input element"
+	//
+	// Everything downstream then had to infer failure by string-matching that prose (three sites do
+	// today), the truthfulness guards could only check whether a tool RAN rather than whether it
+	// SUCCEEDED, and a model asserting "Submit Success: Yes" contradicted no fact the framework held
+	// -- because we destroyed the fact at this boundary. The browser layer knew: ActionResult.Success.
+	//
+	// Zero value is OutcomeUnknown, never OutcomeSuccess: an unmigrated tool must not be able to
+	// claim success by staying silent.
+	Outcome Outcome
+}
+
+// Outcome is a tool's structured report of its own result.
+//
+// An enum rather than a bool because prose is load-bearing here: "attached 2 of 3 files" is neither
+// success nor failure, and forcing it into a bool would recreate the same lossy choice the error
+// channel already forces.
+type Outcome int
+
+const (
+	// OutcomeUnknown is the zero value: the tool did not report an outcome. Callers MUST fall back
+	// to their existing inference for these, and must never read silence as success.
+	OutcomeUnknown Outcome = iota
+	// OutcomeSuccess: the tool did what was asked.
+	OutcomeSuccess
+	// OutcomeFailed: the tool ran and did NOT do what was asked. Distinct from a Go error, which
+	// means the tool could not run at all; a failed actuation is a normal, reportable result.
+	OutcomeFailed
+	// OutcomePartial: some of the requested work succeeded. Carries a claim of neither.
+	OutcomePartial
+	// OutcomeUnconfirmed: the action was DELIVERED to the browser but its result was not observed
+	// before the turn ended (a mid-flight cancellation/timeout). It MAY have taken effect. Distinct
+	// from OutcomeFailed on purpose: labelling a possibly-landed submit "failed" pulls a weak model
+	// to re-click (double-submit) and misrecords the state for an RCA. The honest answer is "unknown".
+	OutcomeUnconfirmed
+)
+
+// String renders the outcome for the recorded trail (tool_calls.status).
+func (o Outcome) String() string {
+	switch o {
+	case OutcomeSuccess:
+		return "success"
+	case OutcomeFailed:
+		return "failed"
+	case OutcomePartial:
+		return "partial"
+	case OutcomeUnconfirmed:
+		return "unconfirmed"
+	default:
+		return "unknown"
+	}
 }

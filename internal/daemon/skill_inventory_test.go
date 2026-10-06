@@ -7,16 +7,16 @@ import (
 	"runtime"
 	"testing"
 
-	"roboticus/internal/agent/skills"
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/agent/skills"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func setTestHome(t *testing.T, path string) {
 	t.Helper()
-	t.Setenv("HOME", path)
+	testutil.SetHome(t, path)
 	if runtime.GOOS == "windows" {
-		t.Setenv("USERPROFILE", path)
+		testutil.SetHome(t, path)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
 	setTestHome(t, tmp)
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()
-	cfg.Agent.Workspace = filepath.Join(tmp, ".roboticus", "workspace")
+	cfg.Agent.Workspace = filepath.Join(tmp, ".kopos", "workspace")
 	cfg.Skills.Directory = ""
 
 	expected := filepath.Join(core.ConfigDir(), "skills")
@@ -125,7 +125,7 @@ func TestSkillInventoryWorkspaceFallbackUsesConfiguredInstanceDir(t *testing.T) 
 	cfg.Skills.Directory = cfg.Agent.Workspace
 
 	expected := filepath.Join(instanceDir, "skills")
-	productionSkills := filepath.Join(productionHome, ".roboticus", "skills")
+	productionSkills := filepath.Join(productionHome, ".kopos", "skills")
 	if _, err := os.Stat(expected); !os.IsNotExist(err) {
 		t.Fatalf("expected instance skills dir to start missing, stat err=%v", err)
 	}

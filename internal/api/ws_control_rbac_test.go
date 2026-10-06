@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // The dashboard RBAC controls flow through the real dispatch switch. This exercises

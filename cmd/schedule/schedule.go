@@ -3,10 +3,11 @@ package schedule
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
+	"kopos/internal/pipeline"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -312,7 +313,9 @@ func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any,
 	if cfg, err := cmdutil.LoadConfig(); err == nil {
 		configuredAgentID = cfg.Agent.ID
 	}
-	return cronstate.CreateJob(ctx, store, name, expr, configuredAgentID)
+	// The CLI is a local operator control surface, so it records that surface's authority.
+	creator := pipeline.SurfaceAuthority(pipeline.AuthorityControlSurface, core.DefaultClaimSecurityConfig())
+	return cronstate.CreateJob(ctx, store, name, expr, configuredAgentID, creator)
 }
 
 func deleteLocalCronJob(ctx context.Context, id string) error {
@@ -360,9 +363,8 @@ func repairLocalCronDelivery(ctx context.Context, id, mode, channel, recipient s
 	return cronstate.RepairJobDelivery(ctx, store, id, mode, channel, recipient)
 }
 
+// commandContext delegates to cmdutil.Context, the single place cmd/* resolves a never-nil
+// command context. Kept as a thin local alias so this package's many call sites stay unchanged.
 func commandContext(cmd *cobra.Command) context.Context {
-	if cmd == nil || cmd.Context() == nil {
-		return context.Background()
-	}
-	return cmd.Context()
+	return cmdutil.Context(cmd)
 }

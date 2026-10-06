@@ -8,18 +8,11 @@ import (
 )
 
 // import.go supports bring-your-own-wallet / self-custody: a user can import
-// THEIR OWN private key instead of letting roboticus generate one. This is a
-// trust requirement — without it, an operator might conclude roboticus custodies
+// THEIR OWN private key instead of letting kopos generate one. This is a
+// trust requirement — without it, an operator might conclude kopos custodies
 // their funds. Once imported, the key is stored in the same encrypted format as
 // a generated one, so the normal load/sign path (including the x402
 // autonomous-payment signer) uses it transparently.
-
-// GeneratePassphrase returns a fresh random wallet-encryption passphrase. It is
-// the exported entry point for callers (e.g. the `wallet import` CLI) that must
-// create a passphrase when the keystore has none yet.
-func GeneratePassphrase() (string, error) {
-	return generatePassphrase()
-}
 
 // PassphraseStore is the minimal keystore surface ImportSelfCustodyKey needs to
 // resolve (or create) the wallet-encryption passphrase. *core.Keystore satisfies

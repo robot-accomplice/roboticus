@@ -5,7 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/operator"
+	"kopos/internal/operator"
 )
 
 // maybeNoticeOperatorIdentity emits a one-time startup nudge for EXISTING
@@ -31,7 +31,7 @@ func (d *Daemon) maybeNoticeOperatorIdentity(ctx context.Context) {
 	if !shouldNoticeOperatorIdentity(len(d.cfg.Security.OperatorSenderIDs), len(candidates)) {
 		return
 	}
-	log.Info().Msg("no operator identity configured; run `roboticus operator claim` so your own channel is recognized as the operator (currently treated as a peer)")
+	log.Info().Msg("no operator identity configured; run `kopos operator claim` so your own channel is recognized as the operator (currently treated as a peer)")
 }
 
 // shouldNoticeOperatorIdentity is the pure decision for the startup nudge: nudge

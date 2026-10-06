@@ -9,11 +9,12 @@ import (
 type TaskState int
 
 const (
-	TaskPending   TaskState = iota // created, waiting to execute
-	TaskRunning                    // actively being processed
-	TaskCompleted                  // finished successfully
-	TaskFailed                     // finished with error
-	TaskDelegated                  // handed off to a subagent
+	TaskPending     TaskState = iota // created, waiting to execute
+	TaskRunning                      // actively being processed
+	TaskCompleted                    // finished successfully
+	TaskFailed                       // finished with error
+	TaskDelegated                    // handed off to a subagent
+	TaskInterrupted                  // stopped before finishing, by cancellation rather than failure
 )
 
 // String returns the human-readable state name.
@@ -29,6 +30,8 @@ func (s TaskState) String() string {
 		return "failed"
 	case TaskDelegated:
 		return "delegated"
+	case TaskInterrupted:
+		return "interrupted"
 	default:
 		return "unknown"
 	}
@@ -140,6 +143,22 @@ func (tt *TaskTracker) Fail(id, errMsg string) {
 	}
 }
 
+// Interrupt transitions a task to interrupted, recording why.
+//
+// Interrupted is deliberately NOT Failed. A failure is the task's own; an interruption is something
+// that happened TO it, and a forensic reader distinguishing "this broke" from "we took the turn
+// away" needs the states to differ.
+func (tt *TaskTracker) Interrupt(id, reason string) {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
+	if t, ok := tt.tasks[id]; ok {
+		t.State = TaskInterrupted
+		t.Error = reason
+		now := time.Now()
+		t.CompletedAt = &now
+	}
+}
+
 // Delegate transitions a task to delegated state with agent assignment.
 func (tt *TaskTracker) Delegate(id, agentName string, subtaskIDs []string) {
 	tt.mu.Lock()
@@ -185,14 +204,14 @@ func (tt *TaskTracker) Active() []*Task {
 	return result
 }
 
-// Cleanup removes completed/failed tasks older than the given age.
+// Cleanup removes completed/failed/interrupted tasks older than the given age.
 func (tt *TaskTracker) Cleanup(maxAge time.Duration) int {
 	tt.mu.Lock()
 	defer tt.mu.Unlock()
 	cutoff := time.Now().Add(-maxAge)
 	removed := 0
 	for id, t := range tt.tasks {
-		if (t.State == TaskCompleted || t.State == TaskFailed) && t.CompletedAt != nil && t.CompletedAt.Before(cutoff) {
+		if (t.State == TaskCompleted || t.State == TaskFailed || t.State == TaskInterrupted) && t.CompletedAt != nil && t.CompletedAt.Before(cutoff) {
 			delete(tt.tasks, id)
 			removed++
 		}

@@ -2,23 +2,45 @@ package core
 
 // ModelsConfig holds LLM provider and model settings.
 type ModelsConfig struct {
-	Primary         string                       `json:"primary" toml:"primary" mapstructure:"primary"`
+	// Primary is primary model. Required. A `provider/model` spec whose provider is unknown is flagged as a dead ref (`config_dead_refs.go`).
+	Primary string `json:"primary" toml:"primary" mapstructure:"primary"`
+	// Fallback is ordered fallback models. (dead-ref scanned)
 	Fallback        []string                     `json:"fallbacks,omitempty" toml:"fallbacks" mapstructure:"fallbacks"`
 	Policy          map[string]ModelPolicyConfig `json:"policy,omitempty" toml:"policy" mapstructure:"policy"`
 	Routing         RoutingConfig                `json:"routing" toml:"routing" mapstructure:"routing"`
 	RoleEligibility map[string]ModelRoleConfig   `json:"role_eligibility,omitempty" toml:"role_eligibility" mapstructure:"role_eligibility"`
 	ModelOverrides  map[string]ModelOverride     `json:"model_overrides,omitempty" toml:"model_overrides" mapstructure:"model_overrides"`
-	StreamByDefault bool                         `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
-	TieredInference TieredInferenceConfig        `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
-	Timeouts        map[string]int               `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
-	ToolBlocklist   []string                     `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
-	ToolAllowlist   []string                     `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
-	LocalChatHost   LocalChatHostConfig          `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// StreamByDefault is stream responses by default.
+	StreamByDefault bool                  `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
+	TieredInference TieredInferenceConfig `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
+	// Timeouts overrides the per-request timeout in seconds, keyed by model name.
+	Timeouts map[string]int `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
+	// ToolBlocklist is globally blocked tools.
+	ToolBlocklist []string `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
+	// ToolAllowlist is global tool allowlist.
+	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// BenchmarkWorkspaceRetentionRuns bounds how many `models exercise` scratch
+	// workspaces are kept for triage before the oldest are pruned. A benchmark turn
+	// writes into a temporary workspace (never the operator's live one), so a model
+	// that invents a destination cannot litter production and a run's score cannot
+	// couple to whether that write happened to land. Retention is COUNT-based, not
+	// day-based: the requirement is a hard bound regardless of how often the
+	// benchmark runs, which an age window does not give. 0 = auto
+	// (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many
+	// most-recent runs.
+	BenchmarkWorkspaceRetentionRuns int `json:"benchmark_workspace_retention_runs,omitempty" toml:"benchmark_workspace_retention_runs" mapstructure:"benchmark_workspace_retention_runs"`
 }
+
+// DefaultBenchmarkWorkspaceRetentionRuns is how many `models exercise` scratch
+// workspaces are retained when the knob is unset (0 = auto). Five is enough to
+// triage the last several runs without accumulating without bound; each holds only
+// the handful of small files a benchmark turn may have written.
+const DefaultBenchmarkWorkspaceRetentionRuns = 5
 
 // LocalChatHostConfig configures the bundled llama.cpp chat sidecar — a
 // self-contained local chat-generation route that needs no Ollama. It is the
-// chat-generation counterpart to memory.embedding_engine="bundled".
+// chat-generation counterpart to memory.embedding_engine="bundled-llama.cpp".
 //
 // DISABLED BY DEFAULT: Enable is false and GGUF is empty in fresh installs, so
 // existing installs are unaffected. The host activates only when Enable is true
@@ -165,107 +187,208 @@ type GGUFSpecConfig struct {
 // ModelRoleConfig controls whether a configured model is eligible for the
 // operator-facing orchestrator, bounded subagents, or both.
 type ModelRoleConfig struct {
-	Orchestrator bool   `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
-	Subagent     bool   `json:"subagent" toml:"subagent" mapstructure:"subagent"`
-	Reason       string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
+	// Orchestrator marks this model eligible to run the operator-facing orchestrator turn.
+	Orchestrator bool `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
+	// Subagent marks this model eligible to run bounded subagent work.
+	Subagent bool `json:"subagent" toml:"subagent" mapstructure:"subagent"`
+	// Reason records why the eligibility was set, so a role restriction can be audited.
+	Reason string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
 }
 
 // ModelPolicyConfig controls lifecycle state for a routed model together with
 // the reason and evidence behind that state.
 type ModelPolicyConfig struct {
-	State             string   `json:"state" toml:"state" mapstructure:"state"`
-	PrimaryReasonCode string   `json:"primary_reason_code,omitempty" toml:"primary_reason_code" mapstructure:"primary_reason_code"`
-	ReasonCodes       []string `json:"reason_codes,omitempty" toml:"reason_codes" mapstructure:"reason_codes"`
-	HumanReason       string   `json:"human_reason,omitempty" toml:"human_reason" mapstructure:"human_reason"`
-	EvidenceRefs      []string `json:"evidence_refs,omitempty" toml:"evidence_refs" mapstructure:"evidence_refs"`
-	Source            string   `json:"source,omitempty" toml:"source" mapstructure:"source"`
+	// State is the policy decision for this model (e.g. whether it may be routed to).
+	State string `json:"state" toml:"state" mapstructure:"state"`
+	// PrimaryReasonCode is the single machine-readable code that most explains the state.
+	PrimaryReasonCode string `json:"primary_reason_code,omitempty" toml:"primary_reason_code" mapstructure:"primary_reason_code"`
+	// ReasonCodes are all machine-readable codes contributing to the state.
+	ReasonCodes []string `json:"reason_codes,omitempty" toml:"reason_codes" mapstructure:"reason_codes"`
+	// HumanReason is the operator-facing explanation of the state.
+	HumanReason string `json:"human_reason,omitempty" toml:"human_reason" mapstructure:"human_reason"`
+	// EvidenceRefs point at the recorded evidence behind the decision, so a policy state can be
+	// audited rather than taken on trust.
+	EvidenceRefs []string `json:"evidence_refs,omitempty" toml:"evidence_refs" mapstructure:"evidence_refs"`
+	// Source records who set the policy (e.g. operator vs an automated evaluation).
+	Source string `json:"source,omitempty" toml:"source" mapstructure:"source"`
+	// Tier is the routing tier declared for this model, overriding the name-substring guess.
+	//
+	// The router otherwise infers tier from the model's NAME, which cannot know a model it has never
+	// seen: Qwen2.5-7B reads as "small" and a 30B-A3B MoE reads as "large" on its total parameters
+	// even though ~3B are active and it outruns the 7B. A substring table is a guess about a string;
+	// this is the operator stating the answer (KOP-17 (#248)).
+	//
+	// Unset means "keep guessing from the name", so declaring nothing changes nothing.
+	Tier string `json:"tier,omitempty" toml:"tier" mapstructure:"tier"`
 }
 
 // ResolveModelTimeout returns the timeout for a specific model.
-// Priority: per-model Timeouts map → local provider default (300s) → global default (120s).
+// Priority: per-model Timeouts map → local provider default (600s) → global default (120s).
 func (mc ModelsConfig) ResolveModelTimeout(model string) int {
 	if mc.Timeouts != nil {
 		if t, ok := mc.Timeouts[model]; ok && t > 0 {
 			return t
 		}
 	}
-	// Default: 120s for cloud, 300s for local (caller determines based on provider).
+	// Default: 120s for cloud, 600s for local (caller determines based on provider).
 	return 0 // 0 means "use caller default"
 }
 
 // RoutingConfig holds model routing parameters.
 type RoutingConfig struct {
-	Mode                   string              `json:"mode" toml:"mode" mapstructure:"mode"`
-	ConfidenceThreshold    float64             `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
-	EstimatedOutputTokens  int                 `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
-	AccuracyFloor          float64             `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
-	AccuracyMinObs         int                 `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
-	LatencyBudgetFraction  float64             `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
-	CostWeight             *float64            `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
-	CostAware              bool                `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
-	CanaryFraction         float64             `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
-	CanaryModel            string              `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
-	BlockedModels          []string            `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
-	PerProviderTimeoutSecs int                 `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
-	MaxFallbackAttempts    int                 `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
-	LocalFirst             bool                `json:"local_first" toml:"local_first" mapstructure:"local_first"`
-	Profile                *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"` // persisted 6-axis profile (lossless)
+	// Mode selects the routing strategy. Empty resolves to the default strategy; a non-empty
+	// value must name a known mode (validateRouting).
+	Mode string `json:"mode" toml:"mode" mapstructure:"mode"`
+	// ConfidenceThreshold is the router confidence below which it escalates to a stronger
+	// model. Must be in [0,1].
+	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
+	// EstimatedOutputTokens is the assumed completion length used when scoring cost/latency
+	// before a response exists. Must be >= 1 when set.
+	EstimatedOutputTokens int `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
+	// AccuracyFloor is the minimum measured accuracy a model must hold to stay eligible. Must
+	// be in [0,1].
+	AccuracyFloor float64 `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
+	// AccuracyMinObs is how many recorded observations a model needs before its accuracy is
+	// trusted against the floor. Must be > 0 when set.
+	AccuracyMinObs int `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
+	// LatencyBudgetFraction is the share of the turn budget routing may spend on inference
+	// latency. Must be >= 0.
+	LatencyBudgetFraction float64 `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
+	// CostWeight overrides how heavily cost counts in the routing score. Nil uses the built-in
+	// weight (with cost_aware).
+	CostWeight *float64 `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
+	// CostAware makes routing factor per-token cost into model selection.
+	CostAware bool `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
+	// CanaryFraction is the share of traffic mirrored to canary_model. Must be in [0,1], and
+	// requires canary_model when > 0.
+	CanaryFraction float64 `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
+	// CanaryModel is the model receiving canary traffic. Requires canary_fraction > 0 and must
+	// not appear in blocked_models.
+	CanaryModel string `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
+	// BlockedModels names models the router may never select. Entries must be non-empty.
+	BlockedModels []string `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
+	// PerProviderTimeoutSecs bounds a single provider attempt before the router falls through.
+	// Must be >= 5.
+	PerProviderTimeoutSecs int `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
+	// MaxFallbackAttempts caps how many fallback providers are tried in one turn. Must be >= 1
+	// when set.
+	MaxFallbackAttempts int `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
+	// LocalFirst prefers a local route over a cloud one when both are eligible.
+	LocalFirst bool `json:"local_first" toml:"local_first" mapstructure:"local_first"`
+	// Profile is the persisted six-axis routing profile, stored losslessly so a restart does
+	// not discard learned routing weights.
+	Profile *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"`
 }
 
 // RoutingProfileData holds the 6-axis metascore profile for direct persistence.
 // Avoids lossy round-trip through derived config fields.
 type RoutingProfileData struct {
-	Efficacy     float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
-	Cost         float64 `json:"cost" toml:"cost" mapstructure:"cost"`
+	// Efficacy is the learned weight for answer quality on the routing profile.
+	Efficacy float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
+	// Cost is the learned weight for per-token spend on the routing profile.
+	Cost float64 `json:"cost" toml:"cost" mapstructure:"cost"`
+	// Availability is the learned weight for provider reachability on the routing profile.
 	Availability float64 `json:"availability" toml:"availability" mapstructure:"availability"`
-	Locality     float64 `json:"locality" toml:"locality" mapstructure:"locality"`
-	Confidence   float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
-	Speed        float64 `json:"speed" toml:"speed" mapstructure:"speed"`
+	// Locality is the learned weight preferring local routes on the routing profile.
+	Locality float64 `json:"locality" toml:"locality" mapstructure:"locality"`
+	// Confidence is the learned weight for router self-confidence on the routing profile.
+	Confidence float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
+	// Speed is the learned weight for latency on the routing profile.
+	Speed float64 `json:"speed" toml:"speed" mapstructure:"speed"`
 }
 
 // ProviderConfig describes a single LLM provider endpoint.
 type ProviderConfig struct {
-	URL    string `json:"url" toml:"url" mapstructure:"url"`
-	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
+	// URL is provider base URL.
+	URL string `json:"url" toml:"url" mapstructure:"url"`
+	// Tier is provider tier label.
+	Tier string `json:"tier" toml:"tier" mapstructure:"tier"`
+	// Format is wire-format id (e.g. openai-compat).
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
-	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
+	// APIKeyEnv removed: keys must come from the keystore, not environment variables.
+
+	// ChatPath is the provider-relative chat-completions endpoint path.
 	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
 	// BalancePath is the provider-relative endpoint that reports remaining
 	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
 	// without it does not support the `provider balance` command. Config-driven
 	// so no provider-name conditionals live in code.
-	BalancePath         string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
-	EmbeddingPath       string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
-	EmbeddingModel      string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
-	EmbeddingDimensions int    `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
-	IsLocal             bool   `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
+	BalancePath string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
+	// EmbeddingPath is embedding endpoint path.
+	EmbeddingPath string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
+	// EmbeddingModel is embedding model id.
+	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// EmbeddingDimensions is embedding vector dimensions.
+	EmbeddingDimensions int `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
+	// IsLocal marks a local provider (timeout/routing implications).
+	IsLocal bool `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
 	// X402Enabled opts this provider into x402 micropayment-on-402. OFF by default:
 	// a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account
 	// out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider
 	// that genuinely charges per call via x402, or a routine "out of credits" 402 is
 	// misread as a crypto payment request and an on-chain wallet payment is attempted.
-	X402Enabled        bool              `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
-	CostPerInputToken  float64           `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
-	CostPerOutputToken float64           `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
-	AuthHeader         string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
-	ExtraHeaders       map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
-	TPMLimit           uint64            `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
-	RPMLimit           uint64            `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
-	AuthMode           string            `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
-	OAuthClientID      string            `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
-	OAuthRedirectURI   string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
-	APIKeyRef          string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
-	TimeoutSecs        int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	Behavior           ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+	X402Enabled bool `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
+	// UnmeteredReason records WHY a non-local provider carries no per-token rate, for the case
+	// where per-token cost is not how the provider bills at all (a flat subscription capped by
+	// plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero
+	// rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a
+	// free local one, every call records cost 0.00, and the daily ceiling it should count against
+	// never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so
+	// it is treated as unmeasurable and fails closed, rather than being waved through at zero.
+	//
+	// Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see
+	// core.LoadPricing and pricing.toml), because a rate on the provider block could not survive:
+	// a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which
+	// shadowed the shipped rates so completely that live instances priced ALL inference at zero
+	// and the daily spend ceiling could never fire. Keeping those keys here as a
+	// settable-but-unread surface would be worse than removing them: an operator would set a
+	// price and be silently wrong.
+	UnmeteredReason string `json:"unmetered_reason,omitempty" toml:"unmetered_reason" mapstructure:"unmetered_reason"`
+	// AuthHeader is auth header name override.
+	AuthHeader string `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	// ExtraHeaders are additional HTTP headers sent on every request to this provider.
+	ExtraHeaders map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
+	// TPMLimit is tokens-per-minute limit.
+	TPMLimit uint64 `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
+	// RPMLimit is requests-per-minute limit.
+	RPMLimit uint64 `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
+	// AuthMode is auth mode (e.g. oauth). (may pair with oauth fields)
+	AuthMode string `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
+	// OAuthClientID is OAuth client id. (with `auth_mode`)
+	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	// OAuthRedirectURI is OAuth redirect URI. (with `auth_mode`)
+	OAuthRedirectURI string `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
+	// APIKeyRef is keystore reference for the API key (keys never in TOML/env).
+	APIKeyRef string `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
+	// TimeoutSecs is per-provider timeout. 0 = auto (the client's own default).
+	TimeoutSecs int              `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior    ProviderBehavior `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire
 // format. It is configuration-owned so provider drift does not require
 // hardcoded model/provider conditionals.
 type ProviderBehavior struct {
+	// RequireReasoningContentForToolCalls marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown.
 	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
-	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
-	RejectRequiredToolChoice            *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
+	// RejectImageContent marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped.
+	RejectImageContent *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
+	// RejectRequiredToolChoice marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown.
+	RejectRequiredToolChoice *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
+	// FixedTemperatureModels maps an exact model id served by this provider to the
+	// only temperature that model accepts; any other value is rejected at the wire.
+	//
+	// Keyed per MODEL, not per provider, because the constraint is not provider-wide:
+	// measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto
+	// accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it
+	// ("invalid temperature: only 1 is allowed for this model", HTTP 400). A
+	// provider-wide flag would strip determinism from the moonshot-v1 line.
+	//
+	// Exact ids only, never globs: a pattern like "kimi-*" would silently assert
+	// compatibility with unvetted future models we have no control over, and a false
+	// compatibility claim is worse than an honest gap. An undeclared model keeps its
+	// requested temperature and fails loudly at the provider rather than being guessed at.
+	FixedTemperatureModels map[string]float64 `json:"fixed_temperature_models,omitempty" toml:"fixed_temperature_models" mapstructure:"fixed_temperature_models"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must
@@ -288,9 +411,14 @@ func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
 
 // ModelOverride holds per-model override settings.
 type ModelOverride struct {
-	MaxTokens   int     `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
+	// MaxTokens overrides the completion-token ceiling for this model. Zero keeps the default.
+	MaxTokens int `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
+	// Temperature overrides the sampling temperature for this model. Zero keeps the default.
 	Temperature float64 `json:"temperature,omitempty" toml:"temperature" mapstructure:"temperature"`
-	TopP        float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
-	Provider    string  `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
-	TimeoutSecs int     `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// TopP overrides nucleus-sampling top-p for this model. Zero keeps the default.
+	TopP float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
+	// Provider pins which provider serves this model, overriding normal provider resolution.
+	Provider string `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
+	// TimeoutSecs overrides the per-request timeout for this model. Zero keeps the default.
+	TimeoutSecs int `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 }

@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/channel"
-	"roboticus/internal/daemon"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/voice"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/channel"
+	"kopos/internal/daemon"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/voice"
 
 	"github.com/spf13/cobra"
 )
@@ -90,7 +90,7 @@ var voiceConverseCmd = &cobra.Command{
 		defer runtime.Close()
 		agentName := cfg.Agent.Name
 		if strings.TrimSpace(agentName) == "" {
-			agentName = "Roboticus"
+			agentName = "Kopos"
 		}
 		audioPart := voice.AudioContentPart(voice.TranscriptionRequest{
 			Audio:         audio,

@@ -106,7 +106,7 @@ func TestKeystore_TryLegacyPassphrases_WithHostname(t *testing.T) {
 	}
 
 	// Create a keystore encrypted with hostname-based passphrase
-	legacyPhrase := "roboticus-machine-key:" + hostname
+	legacyPhrase := "kopos-machine-key:" + hostname
 	ks1, err := OpenKeystore(KeystoreConfig{Path: path, Passphrase: legacyPhrase})
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestKeystore_TryLegacyPassphrases_WithHostname(t *testing.T) {
 
 	// Try opening with machine passphrase (will differ from hostname-based)
 	// Set test machine-id dir to avoid using real machine-id
-	t.Setenv("ROBOTICUS_TEST_MACHINE_ID_DIR", dir)
+	t.Setenv("KOPOS_TEST_MACHINE_ID_DIR", dir)
 
 	ks2, err := OpenKeystore(KeystoreConfig{Path: path, Passphrase: MachinePassphrase()})
 	if err != nil {

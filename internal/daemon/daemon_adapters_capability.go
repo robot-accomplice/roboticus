@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
 )
 
 type capabilitySubagent struct {
@@ -180,6 +180,18 @@ func catalogToolNames(entries []agenttools.ToolCatalogEntry) []string {
 	return names
 }
 
+// workflowRecordingApplies reports whether THIS turn is a multi-step external workflow that must
+// be able to bank its progress as it goes.
+//
+// It is ONE fact with ONE owner, read by BOTH the tool-surface pin (resolvedSearchConfig) and the
+// recording obligation below. Two copies of this condition would be free to drift, and the whole of
+// 2026-08-10 was spent on defects of exactly that shape - including the first version of the
+// recording obligation, which was gated on a persistence tool that nothing ever put on the surface,
+// so the instruction was correct, inert, and silent.
+func workflowRecordingApplies(sess *session.Session) bool {
+	return hasRequiredOperation(sess, agenttools.OperationWebRead)
+}
+
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
 	if sess == nil {
 		return ""
@@ -212,6 +224,31 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 		)
 		if len(inspectionTools) > 0 {
 			obligations = append(obligations, "- Selected memory/runtime inspection tool(s): "+strings.Join(inspectionTools, " or ")+".")
+		}
+	}
+	// DURABLE PROGRESS. A multi-step external workflow must bank each completed item before
+	// starting the next, so the turn's value survives the turn.
+	//
+	// Measured 2026-08-10 on two gate runs: 85 and 97 react turns of real work, ZERO task-level
+	// durable writes between them, and the second ended at the turn ceiling
+	// (turn_ceiling_partial_answer) with all 97 turns discarded. Every other obligation here is
+	// about the FINAL message, so a long workflow is all-or-nothing and the "all" has to arrive in
+	// the least reliable moment of the turn. Recording as it goes also relieves the context the
+	// evidence would otherwise have to occupy until the end.
+	//
+	// Gated on a persistence tool actually being SELECTED, and it names that tool. An obligation
+	// the surface cannot satisfy is the defect fixed hours earlier the same day, where the prompt
+	// advertised 32 skills on surfaces that could not dispatch one.
+	if workflowRecordingApplies(sess) {
+		recordTools := selectedOperationNames(defs, agenttools.OperationArtifactWrite)
+		recordTools = append(recordTools, selectedOperationNames(defs, agenttools.OperationDataWrite)...)
+		if len(recordTools) > 0 {
+			obligations = append(obligations,
+				"- Record each completed item with "+strings.Join(recordTools, " or ")+
+					" BEFORE moving on to the next one; do not defer all recording to the end of the turn.",
+				"- A completed item is one whose outcome is settled: finished, decided against, or blocked for a stated reason. Record the outcome either way.",
+				"- The final answer must summarise what was recorded, not re-derive it from memory of earlier steps.",
+			)
 		}
 	}
 	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
@@ -255,4 +292,23 @@ func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) b
 		}
 	}
 	return false
+}
+
+// skillNamesForPrompt returns the skill names the prompt may advertise for THIS turn.
+//
+// It is the ONE rule deciding that, because the answer has two consumers - the "## Active Skills"
+// block and the capability snapshot's "Active skills (N)" line - populated at two sites, and a
+// rule copied to both is how they drift apart.
+//
+// The prompt used to list every skill in the inventory unconditionally. SkillFirstEnabled is true
+// for PresetChannel alone, so on the dashboard, API, CLI, TUI, voice, streaming and cron surfaces
+// no skill could ever be dispatched or its body injected: skill_steering_injected has ZERO rows in
+// recorded production history. Advertising 32 "active" skills a surface cannot apply makes the
+// agent wrong about its own capabilities, and it pays for the claim in the cacheable prefix on
+// every turn.
+func skillNamesForPrompt(sess *session.Session, names func() []string) []string {
+	if names == nil || sess == nil || !sess.SkillsDispatchable() {
+		return nil
+	}
+	return names()
 }

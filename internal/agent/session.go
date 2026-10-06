@@ -1,6 +1,6 @@
 package agent
 
-import "roboticus/internal/session"
+import "kopos/internal/session"
 
 // Session is an alias for the shared session type.
 type Session = session.Session

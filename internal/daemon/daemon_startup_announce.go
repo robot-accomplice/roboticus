@@ -25,7 +25,7 @@ func (d *Daemon) announceStartup() {
 	}
 	name := strings.TrimSpace(d.cfg.Agent.Name)
 	if name == "" {
-		name = "Roboticus"
+		name = "Kopos"
 	}
 	msg := name + " is online."
 	for _, p := range platforms {

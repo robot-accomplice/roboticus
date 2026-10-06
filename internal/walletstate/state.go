@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 const (

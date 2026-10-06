@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 // AgentMessageStream handles SSE streaming inference requests.
@@ -68,7 +68,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			return
 		}
 
-		chunks, errs := llmSvc.Stream(r.Context(), streamReq)
+		chunks, errs := llmSvc.Stream(outcome.StreamContext(r.Context()), streamReq)
 		outcome.Model = streamReq.Model
 		_ = writeSSEPayload(w, flusher, map[string]any{
 			"type": "stream_start", "session_id": outcome.SessionID, "turn_id": outcome.TurnID, "model": outcome.Model,
@@ -82,6 +82,9 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		select {
 		case streamErr := <-errs:
 			if streamErr != nil {
+				if len(finalizer) > 0 && finalizer[0] != nil {
+					finalizer[0].FailStream(r.Context(), outcome, streamErr)
+				}
 				_ = writeSSEPayload(w, flusher, map[string]any{"type": "error", "error": streamErr.Error()})
 				return
 			}

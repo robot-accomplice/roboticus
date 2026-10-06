@@ -253,7 +253,7 @@ func TestCheckForUpdate_DevBuildNeverClaimsUpToDate(t *testing.T) {
 // "dev" short-circuit does not apply; the comparator must order it BELOW the
 // release so `upgrade all` installs the real release instead of leaving the
 // dev build (and its "-dev" version) parked on the instance — the exact defect
-// the operator hit (`roboticus upgrade all` reporting 1.1.2-dev.06be37e8).
+// the operator hit (`kopos upgrade all` reporting 1.1.2-dev.06be37e8).
 func TestCheckForUpdate_StampedDevBuildUpgradesToSameBaseRelease(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

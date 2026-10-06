@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
+	"kopos/internal/agency"
+	"kopos/internal/core"
 )
 
 // Re-gate (D3 payoff): the decision basis restored at execute time must be

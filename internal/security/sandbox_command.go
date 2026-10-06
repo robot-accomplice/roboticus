@@ -1,0 +1,54 @@
+package security
+
+import (
+	"errors"
+	"path/filepath"
+)
+
+// ConfineCommand (one implementation per platform) rewrites a command so that it can write only
+// beneath writableRoots. It is the confinement for commands whose text the MODEL writes, which is
+// why it differs from Sandbox.Apply in three ways:
+//
+//   - It returns an error instead of degrading. The caller must not run the command when
+//     confinement is unavailable; an unconfined run is the failure this exists to prevent.
+//   - It never grants the shared /tmp. A caller that wants scratch space sets TMPDIR inside a root.
+//   - It is a pure rewrite of (name, args, env), applied before the command reaches a
+//     ProcessRunner, so a failure stops the command rather than being logged past.
+//
+// It exists because on 2026-09-30 a soak cron turn ran a model-written rm through the bash tool
+// and deleted every file in the agent's instance home, and on 2026-09-15 another ran
+// `rm -rf /tmp/* /var/tmp/*` on the host. The bash tool confined only its cwd argument, never the
+// command text.
+
+// errNoWritableRoots refuses a confinement that would allow nothing. An empty allowlist either
+// denies every write (so bash breaks in a way that looks like a bug) or, on a lax implementation,
+// allows every write; neither is a policy anyone chose.
+var errNoWritableRoots = errors.New("confine: no existing writable root")
+
+// resolveWritableRoots returns the roots that exist, symlinks resolved, duplicates removed.
+// Resolution matters on macOS, where Seatbelt matches resolved paths and temp dirs sit behind the
+// /var -> /private/var link. A root that does not exist is skipped, not fatal: an allowed path can
+// be absent on this host.
+func resolveWritableRoots(roots []string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+		abs, err := filepath.Abs(r)
+		if err != nil {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil || seen[real] {
+			continue
+		}
+		seen[real] = true
+		out = append(out, real)
+	}
+	if len(out) == 0 {
+		return nil, errNoWritableRoots
+	}
+	return out, nil
+}

@@ -52,10 +52,12 @@ package pipeline
 import (
 	"path/filepath"
 	"reflect"
+	"sort"
+	"strings"
 	"testing"
 
-	"roboticus/internal/agent/tools"
-	"roboticus/testutil"
+	"kopos/internal/agent/tools"
+	"kopos/testutil"
 )
 
 // TestSandboxPropagation_LessRestrictive verifies that adding paths
@@ -256,21 +258,65 @@ func TestSandboxPropagation_SnapshotIsolation(t *testing.T) {
 // the audit list above to remove the now-wired field, and add a
 // LessRestrictive/MoreRestrictive test pair for it (mirror the
 // AllowedPaths tests).
-func TestSandboxPropagation_UnwiredConfigFieldsAreDocumented(t *testing.T) {
-	// Compile-time guard: PipelineDeps has Workspace + AllowedPaths
-	// fields. If anyone adds ScriptAllowedPaths or InterpreterAllow
-	// to PipelineDeps (or any new wiring), this test should be
-	// updated to cover the new path.
-	tmp := t.TempDir()
-	deps := PipelineDeps{
-		Workspace:    tmp,
-		AllowedPaths: []string{filepath.Join(tmp, "a")},
+// The audit this replaces said, in its own words: "We deliberately do NOT have an assertion here --
+// this test's VALUE is the audit comment above... A future PR adding new wiring should turn the audit
+// into a real bidirectional test." This is that PR.
+//
+// The comment's claim was that PipelineDeps carries exactly two sandbox-propagation fields, Workspace
+// and AllowedPaths, and that adding a third (ScriptAllowedPaths, InterpreterAllow, or anything else)
+// needs matching propagation. A comment cannot enforce that; an enumeration can.
+//
+// The set is derived from the real struct by reflection, so a field added tomorrow appears here
+// whether or not anyone remembers this file -- which is the entire failure the audit comment was
+// written to prevent and could not.
+func TestSandboxPropagation_EveryDepsSandboxFieldIsPropagated(t *testing.T) {
+	// The fields that carry sandbox scope, and the pipeline field each must reach. A new entry in
+	// PipelineDeps that looks like sandbox scope and is absent from this map fails below.
+	propagated := map[string]string{
+		"Workspace":    "workspace",
+		"AllowedPaths": "allowedPaths",
 	}
-	_ = deps
 
-	// We deliberately do NOT have an assertion here — this test's
-	// VALUE is the audit comment above. If a reviewer wants to
-	// know what's wired and what isn't, this is the canonical
-	// answer location. A future PR adding new wiring should turn
-	// the audit into a real bidirectional test.
+	depsType := reflect.TypeOf(PipelineDeps{})
+	var unclassified []string
+	for i := 0; i < depsType.NumField(); i++ {
+		name := depsType.Field(i).Name
+		if !looksLikeSandboxScope(name) {
+			continue
+		}
+		if _, known := propagated[name]; !known {
+			unclassified = append(unclassified, name)
+		}
+	}
+	sort.Strings(unclassified)
+	if len(unclassified) > 0 {
+		t.Errorf("PipelineDeps carries sandbox-scope field(s) with no declared propagation: %s\n\n"+
+			"A sandbox field that never reaches the session is a restriction the operator configured and the\n"+
+			"tools never see. Add it to `propagated` and wire it, or rename it if it is not sandbox scope.",
+			strings.Join(unclassified, ", "))
+	}
+
+	// And the propagation itself: what the operator sets must reach the session the tools run under.
+	tmp := t.TempDir()
+	extra := filepath.Join(tmp, "a")
+	p := New(PipelineDeps{Workspace: tmp, AllowedPaths: []string{extra}})
+
+	if p.workspace != tmp {
+		t.Errorf("workspace = %q, want %q: the sandbox root never reached the pipeline", p.workspace, tmp)
+	}
+	if len(p.allowedPaths) != 1 || p.allowedPaths[0] != extra {
+		t.Errorf("allowedPaths = %v, want [%s]: the operator's extra path never reached the pipeline", p.allowedPaths, extra)
+	}
+}
+
+// looksLikeSandboxScope reports whether a PipelineDeps field name names filesystem scope. It is a
+// name heuristic on purpose: the point is to NOTICE a new scope-shaped field, and a false positive
+// costs one line in the map above while a false negative is the silent gap this replaces.
+func looksLikeSandboxScope(field string) bool {
+	for _, marker := range []string{"Workspace", "AllowedPath", "AllowedDir", "SandboxPath", "InterpreterAllow"} {
+		if strings.Contains(field, marker) {
+			return true
+		}
+	}
+	return false
 }

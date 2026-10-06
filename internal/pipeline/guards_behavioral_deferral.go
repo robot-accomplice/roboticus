@@ -27,7 +27,6 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 	if len(ctx.ToolResults) == 0 {
 		return GuardResult{Passed: true}
 	}
-	// Rust parity: behavioral.rs INTROSPECTION_TOOLS — 7 tools (no get_channel_health).
 	introspectionOnly := true
 	introspectionTools := map[string]bool{
 		"get_memory_stats":      true,

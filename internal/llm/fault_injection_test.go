@@ -10,7 +10,6 @@ import (
 )
 
 // --- Fault Injection / Chaos Tests ---
-// Ported from Rust: crates/roboticus-tests/src/fault_injection.rs
 // Verifies circuit breaker behavioral properties under failure conditions.
 
 func TestFaultInjection_CascadingFailure_FallbackSelected(t *testing.T) {

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
+
+	"kopos/internal/core"
 )
 
 const (
@@ -120,7 +122,7 @@ func (s *Service) Extract(ctx context.Context, input DescribeInput) (*DescribeRe
 		return nil, classify(FailureOversized, fmt.Errorf("video size %d exceeds limit %d", stat.Size(), s.cfg.MaxVideoSizeBytes))
 	}
 
-	workDir, err := os.MkdirTemp("", "roboticus-video-frames-*")
+	workDir, err := core.NewCaptureTempDir("video-frames")
 	if err != nil {
 		return nil, classify(FailureInvalidRequest, fmt.Errorf("create frame workdir: %w", err))
 	}

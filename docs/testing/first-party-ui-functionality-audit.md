@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This audit is the release-gate owner for Roboticus-owned user surfaces in
+This audit is the release-gate owner for Kopos-owned user surfaces in
 `v1.1.0`: the Web UI, CLI, and TUI. It complements
 [dashboard-api-boundary-validation.md](dashboard-api-boundary-validation.md),
 which is a transport-boundary ledger, by asking the stricter product question:
@@ -24,14 +24,14 @@ Production state is out of scope for this audit and for all automated
 validation. Development, test, soak, browser, CLI, and TUI checks MUST use an
 isolated profile, isolated config path, and isolated database. They MUST NOT
 start, stop, mutate, inspect, repair, or otherwise depend on the operator's
-production Roboticus instance or `~/.roboticus` state.
+production Kopos instance or `~/.kopos` state.
 
 ## Architecture Criteria
 
-First-party surfaces are Roboticus product surfaces, not external clients.
+First-party surfaces are Kopos product surfaces, not external clients.
 
-They MUST NOT use Roboticus HTTP API routes as an internal loopback transport.
-The HTTP API exists for external integration only until Roboticus has real
+They MUST NOT use Kopos HTTP API routes as an internal loopback transport.
+The HTTP API exists for external integration only until Kopos has real
 local authentication, authorization, and TLS support.
 
 Allowed first-party seams:
@@ -83,9 +83,9 @@ Current isolated Web UI evidence:
 - `go test ./cmd ./internal/tui -count=1` passes.
 - Dashboard script syntax check passes by extracting the embedded script and
   compiling it with `new Function`.
-- Isolated browser pass used `HOME=/tmp/roboticus-ui-audit.*`,
-  `ROBOTICUS_PROFILE=ui-audit`, and `localhost:18889`; it did not touch
-  `~/.roboticus` or the production daemon.
+- Isolated browser pass used `HOME=/tmp/kopos-ui-audit.*`,
+  `KOPOS_PROFILE=ui-audit`, and `localhost:18889`; it did not touch
+  `~/.kopos` or the production daemon.
 - Browser pass covered Overview, Sessions, Memory, Skills, Agents, Scheduler,
   Integrations, Observability, Prompt Performance, Wallet, and Settings.
   None rendered the API-loopback blocker.
@@ -124,8 +124,8 @@ Current isolated Web UI evidence:
   the model-order page from config alone and imply that unconfigured-but-known
   models have been deleted.
 - The May 13 isolated browser re-pass used
-  `HOME=/tmp/roboticus-ui-audit-home.TjchH0`,
-  `ROBOTICUS_PROFILE=ui-audit`, and `localhost:18889` after the
+  `HOME=/tmp/kopos-ui-audit-home.TjchH0`,
+  `KOPOS_PROFILE=ui-audit`, and `localhost:18889` after the
   turn-detail websocket seam landed. Overview, Sessions, Memory, Skills &
   Plugins, Agents, Scheduler, Integrations, Observability, Prompt Performance,
   Wallet, and Settings all rendered content with no API-loopback blocker and no
@@ -137,18 +137,18 @@ Current isolated Web UI evidence:
   user message through the Sessions page, observed thinking/streaming state,
   received a final assistant response, and confirmed the input returned to the
   enabled state. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-current-code-liveness.json`.
+  `/tmp/kopos-v1.1-web-ui-current-code-liveness.json`.
 - A later May 13 isolated browser audit used
-  `HOME=/tmp/roboticus-ui-audit-home.UaVLLy`,
-  `ROBOTICUS_PROFILE=ui-audit`, and `localhost:18889` from the current branch.
+  `HOME=/tmp/kopos-ui-audit-home.UaVLLy`,
+  `KOPOS_PROFILE=ui-audit`, and `localhost:18889` from the current branch.
   Overview, Sessions, Memory, Skills & Plugins, Agents, Scheduler,
   Integrations, Observability, Prompt Performance, Wallet, and Settings all
   rendered without the API-loopback blocker, a stuck websocket-loading panel,
   or browser console warnings/errors. The Help navigation item is a modal
   trigger, not a routed page; the same pass opened the Help modal and verified
-  the wiki link. Evidence: `/tmp/roboticus-v1.1-web-ui-current-audit.json`.
+  the wiki link. Evidence: `/tmp/kopos-v1.1-web-ui-current-audit.json`.
 - A May 13 representative control drill used
-  `HOME=/tmp/roboticus-ui-drill.MC3nd9` and `localhost:18891`. It covered
+  `HOME=/tmp/kopos-ui-drill.MC3nd9` and `localhost:18891`. It covered
   primary route rendering, Sessions new-session creation, Settings hard refresh,
   the Settings Agency authority panel, Skills Catalog refresh, and the
   Observability Pipeline Traces tab. The drill verified no API-loopback blocker,
@@ -156,7 +156,7 @@ Current isolated Web UI evidence:
   daily limit, plugin catalog rows with explicit install-unavailable copy when
   the hosted catalog lacks source metadata, and Pipeline Traces session labels
   derived from timestamp/agent evidence. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-representative-controls-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-representative-controls-20260513.json`.
 - The same isolated drill seeded `ui-drill-skill` under the temporary skills
   directory and proved the installed skill card, usage/last-used fields, source
   detail modal, confined source path, and source editor save path. It also
@@ -164,7 +164,7 @@ Current isolated Web UI evidence:
   refresh plus success feedback. Scheduler delete was cleaned up by CLI ID
   because the automation driver hung on the delete click, so full scheduler
   delete UI proof remains open. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-seeded-controls-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-seeded-controls-20260513.json`.
 - Follow-up scheduler validation proved delete through a deterministic browser
   dialog path, then exposed a release defect: the dashboard had a `cron.run`
   websocket handler but rendered no visible run control in the scheduler job
@@ -176,52 +176,52 @@ Current isolated Web UI evidence:
   visible truthful failure: "no model provider is currently available.
   Configure a model/provider, then retry." Cleanup through the browser delete
   dialog left zero scheduled jobs. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-scheduler-run-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-scheduler-run-20260513.json`.
 - Scheduler edit/update was then verified through the visible dashboard modal.
   The edit form populated from the existing cron snapshot, saving changed the
   job name to `ui-edit-proof-updated`, calendar/list state refreshed, and the
   UI showed `Updated "ui-edit-proof-updated"`. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-scheduler-edit-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-scheduler-edit-20260513.json`.
 - Session send/persistence validation then exposed and closed a route-stability
   and transcript durability defect. The Send control now suppresses delegated
   navigation side effects, and central pipeline terminal-failure persistence
   records framework-originated failure messages in `session_messages`. Browser
   proof showed the page remained on `#sessions`, the user message rendered, the
   framework error rendered, and both survived a hard refresh. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-session-send-persistence-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-session-send-persistence-20260513.json`.
 - A full isolated page/tab audit then exposed a release defect: the startup
   hint preference prompt reused the Help modal overlay and intercepted unrelated
   page controls. The startup hint preference prompt is non-modal; Help remains
   a modal dialog. This preserves the preference prompt without blocking Agents,
   Memory, Settings, Observability, and other tab/control clicks during the
   first browser session. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-hint-toast-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-hint-toast-20260513.json`.
 - The post-fix isolated browser audit on `localhost:18892` covered every
   visible top-level page plus representative Memory, Skills, Agents,
   Observability, and Settings tabs. It found no API-loopback blocker, no
   websocket loading dead panel, no reconnect state, and no near-empty routed
   page. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-full-audit-post-hint-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-full-audit-post-hint-20260513.json`.
 - A seeded trace-detail drill inserted a two-stage trace into the same isolated
   database and proved Pipeline Traces renders the session label, trace row,
   macro fallback, and detail stages from `traces.snapshot` without showing
   "No stages recorded". Evidence:
-  `/tmp/roboticus-v1.1-web-ui-seeded-trace-detail-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-seeded-trace-detail-20260513.json`.
 - A seeded session drill opened the same isolated session, rendered user and
   assistant messages, saved a four-star turn feedback grade through the
   websocket control, opened inline context detail, and rendered turn analysis
   output without any first-party REST fallback. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-session-feedback-analysis-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-session-feedback-analysis-20260513.json`.
 - A seeded memory drill inserted working, episodic, and semantic entries into
   the isolated database, then proved each Memory tab renders its seeded tier
   and the Search tab filters across all three tiers from the websocket snapshot
   without REST fallback. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-seeded-memory-search-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-seeded-memory-search-20260513.json`.
 - A Skills CRUD drill created `my-new-skill` through the dashboard, toggled it
   off and back on, edited its source through the confined skill editor, reloaded
   the skill list to prove the updated description rendered, and used the exact
   name confirmation dialog to remove it from the runtime view. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-skill-crud-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-skill-crud-20260513.json`.
 - An Agents lifecycle drill first reproduced a modal-destruction defect: a
   skills/subagents topic refresh hid the Add Sub-Agent form before fields could
   be edited. The fix guards Agents-page re-render while a subagent mutation
@@ -229,35 +229,35 @@ Current isolated Web UI evidence:
   edited display/description, deleted it through confirmation, and returned to
   the zero-subagent empty state without REST fallback or reconnect/loading
   blockers. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-agents-lifecycle-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-agents-lifecycle-20260513.json`.
 - An Integrations drill seeded a dead-letter row in the isolated delivery queue
   while no channel adapters were configured. The page rendered both the
   no-channel empty state and the Dead Letter Queue, and replay through the
   websocket control removed the row from the UI while resetting the database row
   to `pending` with cleared error state. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-integrations-deadletter-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-integrations-deadletter-20260513.json`.
 - A May 13 MCP catalog control drill used
-  `HOME=/tmp/roboticus-webui-audit.ZqlH8M`,
-  `ROBOTICUS_PROFILE=ui-audit`, `localhost:18894`, and an isolated registry
+  `HOME=/tmp/kopos-webui-audit.ZqlH8M`,
+  `KOPOS_PROFILE=ui-audit`, `localhost:18894`, and an isolated registry
   fixture at `http://127.0.0.1:18904/registry`. All top-level pages rendered
   without the API-loopback blocker, websocket disconnect state, or stuck
   loading panel. Settings rendered after hard refresh, Browse Catalog used the
   runtime-owned `mcp.catalog.list` websocket control, and Add Filesystem opened
   a populated MCP server form from the runtime catalog result. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-mcp-catalog-current-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-mcp-catalog-current-20260513.json`.
 - The same isolated MCP fixture then added and saved a configured
   `ui-failing-mcp` stdio server with `/bin/false` as a deterministic
   no-network failure. The Settings page rendered Test and Refresh Tools
   controls for the configured server; both controls reached the websocket MCP
   service seam and rendered visible truthful failures without API-loopback
   blocker or websocket disconnect state. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-mcp-configured-server-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-mcp-configured-server-20260513.json`.
 - A Recommendations drill rendered the prompt-performance recommendation
   snapshot in an isolated no-traffic fixture and used the visible Generate Deep
   Analysis button. The websocket response rendered a Deep Analysis panel with
   timestamp, recommendation count, and actionable text without REST fallback.
   Evidence:
-  `/tmp/roboticus-v1.1-web-ui-recommendations-analysis-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-recommendations-analysis-20260513.json`.
 - A Theme catalog drill first exposed a catalog-state regression: after a
   successful theme install, the catalog tab briefly rendered from an empty
   fallback because `renderSkills` did not wait for the required
@@ -267,7 +267,7 @@ Current isolated Web UI evidence:
   browser proof then installed and uninstalled a catalog theme through the
   `theme.catalog.*` websocket controls while the catalog remained populated and
   no API-loopback blocker or websocket disconnect state appeared. Evidence:
-  `/tmp/roboticus-v1.1-web-ui-theme-catalog-20260513.json`.
+  `/tmp/kopos-v1.1-web-ui-theme-catalog-20260513.json`.
 - Provider-key settings drills exposed two follow-up defects: websocket
   `config.snapshot` returned raw config while REST `GetConfig` enriched provider
   key status, and native `window.confirm` dialogs blocked repeatable dashboard
@@ -315,15 +315,15 @@ Static evidence:
   only the runtime blocker checks.
 - `internal/tui/app.go` depends on an injected local runner, and
   `cmd/tuicmd/tui.go` constructs the in-process runtime/session/pipeline seam.
-  TUI production code must not contain Roboticus `/api/**` loopback markers,
+  TUI production code must not contain Kopos `/api/**` loopback markers,
   API helper calls, or browser websocket client transport.
 - CLI command packages include local direct readers for durable state and an
   explicit daemon-control client for live provider breaker state.
-- `roboticus logs` reads the configured local `server.log_dir` directly and
+- `kopos logs` reads the configured local `server.log_dir` directly and
   supports tailing, level filtering, and follow mode without daemon API
   loopback. It remains scoped to local log files; it does not claim access to
   the daemon's in-memory ring buffer.
-- `roboticus metrics capacity` reads configured provider limits from local
+- `kopos metrics capacity` reads configured provider limits from local
   config and labels live usage/headroom as unavailable without runtime
   telemetry. It must not report a provider as live-healthy from config alone.
 - Dashboard capacity/headroom state labels use evidence-backed user language:
@@ -331,17 +331,17 @@ Static evidence:
   or `unknown`. The dashboard must not use vague labels such as `hot`, and it
   must not show `healthy` for capacity rows where the only evidence is a closed
   breaker or missing limits.
-- `roboticus memory consolidate` runs the central memory consolidation
+- `kopos memory consolidate` runs the central memory consolidation
   pipeline locally with the minimum interval disabled for explicit operator
   invocation.
-- `roboticus memory reindex` rebuilds `memory_index` through the central memory
+- `kopos memory reindex` rebuilds `memory_index` through the central memory
   backfill path without running dedupe, pruning, or promotion phases.
-- `roboticus sessions backfill-nicknames` uses the shared session-state
+- `kopos sessions backfill-nicknames` uses the shared session-state
   nickname backfill producer. It must not call `/api/sessions/**`, and it must
   not claim to perform live LLM nickname refinement.
-- `roboticus skills catalog-activate` enables already-installed catalog skills
+- `kopos skills catalog-activate` enables already-installed catalog skills
   through the shared skills repository and does not use internal HTTP loopback.
-- `roboticus skills plugins enable/disable` mutates durable plugin policy in
+- `kopos skills plugins enable/disable` mutates durable plugin policy in
   `plugins.deny`, which is consumed by the shared plugin registry constructor.
   It must not call `/api/plugins/**` and must not pretend a separate running
   daemon's in-memory registry has hot-reloaded.
@@ -350,22 +350,22 @@ Static evidence:
   producers that are also used by REST routes. The websocket bridge must not
   call REST route handlers through `httptest` or treat HTTP handlers as the
   state owner.
-- `roboticus mcp connect/test/validate-sse` run local MCP diagnostic
+- `kopos mcp connect/test/validate-sse` run local MCP diagnostic
   connections through `internal/mcp`. They must not call `/api/**` and must not
   claim to mutate a separate running daemon's connection manager.
-- `roboticus circuit status/reset` uses the explicit non-REST daemon-control
+- `kopos circuit status/reset` uses the explicit non-REST daemon-control
   seam for provider breaker state. A same-process CLI implementation still may
   not construct a new `llm.Service` to report status or reset breakers.
-- `roboticus agents start/stop` map to sub-agent enable/disable through the
+- `kopos agents start/stop` map to sub-agent enable/disable through the
   shared agent repository, matching the existing central semantics rather than
   inventing process lifecycle behavior.
-- `roboticus cron run` queues an enabled job through
-  `cronstate.QueueJobNow` for scheduler pickup; `roboticus cron recover`
+- `kopos cron run` queues an enabled job through
+  `cronstate.QueueJobNow` for scheduler pickup; `kopos cron recover`
   clears paused, failed, or stale leased scheduler state through
   `cronstate.RecoverJobs`.
 - Legacy CLI mock-API scaffolding has been converted into explicit forbidden
   loopback traps. The tests now set an HTTP listener only to fail if a
-  first-party command accidentally calls internal Roboticus `/api/**` routes.
+  first-party command accidentally calls internal Kopos `/api/**` routes.
 
 ## Gap Matrix
 
@@ -385,7 +385,7 @@ Static evidence:
 | Web UI | Prompt performance | Renders from `stats.snapshot` and `routing.snapshot`; routing diagnostics are pinned to a shared `routingview` producer; benchmark exercise summaries are pinned to shared `statsview` producers; recommendation generation remains disabled where no seam exists. Model-selection and model-shift events invalidate cached stats/routing snapshots and request fresh topic state before re-rendering, so the page does not present stale model-selection or routing diagnostics after inference. Benchmark exercise start/result/complete writers publish `stats.changed`; the dashboard invalidates cached stats and requests a fresh `stats.snapshot` before re-rendering prompt-performance views. | covered | Prompt-performance/model-selection/routing/exercise snapshot producers | Keep prompt-performance topic refresh tests and add richer per-prompt visual progress after release if needed. |
 | Web UI | Recommendations | Reads from recommendation snapshot; deep-analysis generation uses a WebSocket control backed by `statsview`, and the REST route is only an external adapter over the same producer. Browser proof covers generated analysis rendering from the websocket response against isolated state. | covered | Recommendation snapshot and generate control | Keep recommendation generation browser drill and shared-service control tests in release evidence. |
 | Web UI | Wallet/services | Wallet/service panels render from wallet/services/stats snapshots; wallet service task rows and status transitions are owned by `walletstate`; Web UI uses a websocket control and REST remains an external adapter over the same service. Revenue task actions collect operator input through dashboard-owned dialogs, not native browser prompts, so the websocket UI remains recoverable and testable. Browser drill seeded an isolated pending swap service request, clicked the visible `Start` control, and proved the row refreshed to `in_progress` with the next lifecycle actions from the `services.snapshot` path. | covered | Wallet/service snapshots and controls | Keep wallet service transition browser drill and shared-service control tests in release evidence. |
-| Web UI | Settings/config/keystore/provider keys | Settings render from normalized config and model snapshots; capabilities, schema, keystore status, and provider key status are pinned to shared `configstate` producers; config patch/raw update, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed websocket controls. REST and WebSocket adapters must not have separate provider-key status logic. The Settings hard-refresh path re-requests the same full topic set as page navigation, not a narrower ad hoc topic. The form renderer seeds absent editable channel sections before grouping so the shared channel renderer always runs. Channel settings render every known channel subsection with its full editable field shape, using explicit default values when the channel is not configured, so Telegram and similar integrations cannot collapse into a one-button placeholder or disappear when `[channels]` is absent. Agency controls now include the persisted `agency.cloud_token_daily_limit` budget so unattended cloud inference is blocked by default and budget increases remain authority-bearing. Browser drills proved hard refresh, agency authority-panel rendering, form config save into isolated `roboticus.toml`, and provider-key save into the isolated encrypted keystore with provider status re-rendered from `config.snapshot`. | covered | Config/security snapshots and confirmed controls | Keep isolated settings write drills and shared configstate tests in release evidence. |
+| Web UI | Settings/config/keystore/provider keys | Settings render from normalized config and model snapshots; capabilities, schema, keystore status, and provider key status are pinned to shared `configstate` producers; config patch/raw update, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed websocket controls. REST and WebSocket adapters must not have separate provider-key status logic. The Settings hard-refresh path re-requests the same full topic set as page navigation, not a narrower ad hoc topic. The form renderer seeds absent editable channel sections before grouping so the shared channel renderer always runs. Channel settings render every known channel subsection with its full editable field shape, using explicit default values when the channel is not configured, so Telegram and similar integrations cannot collapse into a one-button placeholder or disappear when `[channels]` is absent. Agency controls now include the persisted `agency.cloud_token_daily_limit` budget so unattended cloud inference is blocked by default and budget increases remain authority-bearing. Browser drills proved hard refresh, agency authority-panel rendering, form config save into isolated `kopos.toml`, and provider-key save into the isolated encrypted keystore with provider status re-rendered from `config.snapshot`. | covered | Config/security snapshots and confirmed controls | Keep isolated settings write drills and shared configstate tests in release evidence. |
 | Web UI | MCP management | MCP list renders from shared `mcpstate` snapshot; test and tool-refresh controls use WebSocket controls backed by shared `mcpstate` services; catalog browsing uses the runtime-owned `mcp.catalog.list` WebSocket control instead of direct dashboard registry fetches. Browser drills cover catalog browse/add-form hydration plus configured-server test/refresh feedback against isolated state. REST routes may expose the same services for external clients but must not own MCP lifecycle logic. | covered | MCP snapshot and controls | Keep configured-server browser drill and shared-service tests in release evidence. |
 | Web UI | Themes | Theme selection renders; catalog install/uninstall use WebSocket controls backed by shared `themestate` services and refresh both theme and catalog snapshots. Browser proof covers install and uninstall while the catalog remains populated after snapshot refresh. REST routes may expose the same services for external clients but must not own theme mutation logic. | covered | Theme snapshots and controls | Keep isolated theme catalog browser drill and shared-service tests in release evidence. |
 | Web UI | Context/turn tools/tips | Session detail uses websocket control; turn context/tools/tips/model-selection detail and turn analysis use the shared `turnstate` service through WebSocket controls. REST handlers are external adapters over the same producer, not dashboard dependencies. Seeded browser proof renders inline context footprint, model/cost metadata, and turn analysis output from isolated turn evidence. | covered | Session/turn/context snapshots and controls | Add richer tool/tip visual fixtures after release; keep current turn context and analysis drills in the gate. |
@@ -395,13 +395,13 @@ Static evidence:
 | CLI | Config/auth/keystore | Mostly local direct file/keystore operations with authority confirmation tests. | covered | Direct local services | Keep tests proving no config/provider-key API loopback. |
 | CLI | Sessions/memory/metrics/admin inventory/logs/skills/agents/cron | Mostly local direct readers; logs tail configured local log files directly, capacity reports configured limits without live-health overclaim, memory consolidate/reindex use central memory services, skill reload/install/activation use shared skill state or installer paths, agent start/stop uses shared sub-agent enablement semantics, and cron run/recover mutate central scheduler state for pickup. Legacy mock-API tests are now forbidden loopback traps. | covered | Direct state producers/services | Keep local reader/service tests and first-party loopback traps in the release gate. |
 | CLI | Channel probe/replay | Channel probe performs the shared configuration probe locally and explicitly does not prove outbound delivery; dead-letter replay resets persisted dead-letter rows for delivery-worker retry. | covered | Direct local application service/state | Keep copy/tests clear that probe means configured/enabled/reachable-from-config, not delivery. MCP live lifecycle remains a separate daemon-control gap, not a channel CLI gap. |
-| CLI | Models benchmark/exercise | Direct provider/model path, not Roboticus API loopback. | covered | Direct services/providers | Continue benchmark formatting/telemetry work separately; no internal REST issue found. |
+| CLI | Models benchmark/exercise | Direct provider/model path, not Kopos API loopback. | covered | Direct services/providers | Continue benchmark formatting/telemetry work separately; no internal REST issue found. |
 | CLI | Model circuit status/reset | Uses non-REST daemon-control websocket topic/control semantics to inspect and mutate the running daemon's breaker registry. | covered | Non-REST daemon-control seam backed by daemon `llm.Service.Breakers()` | Keep tests proving no `/api/**` loopback and no temporary unavailable guard. Do not fake status/reset with a fresh local service. |
 | CLI | Wallet | Wallet commands read local wallet state through `walletstate` and the configured store; tests guard against wallet API loopback. | covered | Direct wallet service | May 13 focused validation included `go test ./cmd/wallet -count=1`; no production `/api/**` loopback markers remain in wallet command code. |
-| CLI | Legacy mock API tests | Former mock API command tests now create forbidden loopback traps and fail if first-party commands call Roboticus HTTP routes. | covered | Test fixtures reflect direct local seams | Keep the trap tests so regressions fail loudly. |
-| TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | covered | Direct local application/pipeline seam | May 13 isolated lifecycle proof created session `e60c8d2a` under `/tmp/roboticus-ui-audit-home.TjchH0`; evidence: `/tmp/roboticus-v1.1-tui-current-code-lifecycle.txt`. |
-| TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline with `tui` telemetry labeling. | covered | Direct local session creation, message send, thinking/final/error rendering | May 13 isolated lifecycle proof sent `Hello from isolated TUI.`, rendered thinking, logged `channel=tui`, and rendered final assistant response `Hey there! How can I assist you today?`; evidence: `/tmp/roboticus-v1.1-tui-current-code-lifecycle.txt`. |
-| TUI | Error/terminal failure visibility | Pipeline user-visible failure messages are surfaced as TUI content from the `framework` role instead of silent death or assistant prose. | covered | Framework terminal-failure events rendered in TUI | May 13 isolated failure proof used missing local model `ollama/roboticus-missing-tui-smoke:latest` and rendered `framework: Error: model failed before producing a verified answer. Nothing further was completed.` Evidence: `/tmp/roboticus-v1.1-tui-terminal-failure.txt`. |
+| CLI | Legacy mock API tests | Former mock API command tests now create forbidden loopback traps and fail if first-party commands call Kopos HTTP routes. | covered | Test fixtures reflect direct local seams | Keep the trap tests so regressions fail loudly. |
+| TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | covered | Direct local application/pipeline seam | May 13 isolated lifecycle proof created session `e60c8d2a` under `/tmp/kopos-ui-audit-home.TjchH0`; evidence: `/tmp/kopos-v1.1-tui-current-code-lifecycle.txt`. |
+| TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline with `tui` telemetry labeling. | covered | Direct local session creation, message send, thinking/final/error rendering | May 13 isolated lifecycle proof sent `Hello from isolated TUI.`, rendered thinking, logged `channel=tui`, and rendered final assistant response `Hey there! How can I assist you today?`; evidence: `/tmp/kopos-v1.1-tui-current-code-lifecycle.txt`. |
+| TUI | Error/terminal failure visibility | Pipeline user-visible failure messages are surfaced as TUI content from the `framework` role instead of silent death or assistant prose. | covered | Framework terminal-failure events rendered in TUI | May 13 isolated failure proof used missing local model `ollama/kopos-missing-tui-smoke:latest` and rendered `framework: Error: model failed before producing a verified answer. Nothing further was completed.` Evidence: `/tmp/kopos-v1.1-tui-terminal-failure.txt`. |
 
 ## May 13 WebSocket Control-Seam Reconciliation
 
@@ -416,7 +416,7 @@ or click wiring.
 Command:
 
 ```sh
-go test ./internal/api ./cmd -run 'TestArchitecture_FirstPartySurfacesDoNotUseRoboticusAPILoopback|TestDashboard_InternalAPILoopbackIsRuntimeBlocked|TestFirstPartyCLIAndTUIDoNotUseRoboticusAPILoopback|TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI|TestFirstPartyUIFunctionalityAuditCoversDashboardPages' -count=1
+go test ./internal/api ./cmd -run 'TestArchitecture_FirstPartySurfacesDoNotUseKoposAPILoopback|TestDashboard_InternalAPILoopbackIsRuntimeBlocked|TestFirstPartyCLIAndTUIDoNotUseKoposAPILoopback|TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI|TestFirstPartyUIFunctionalityAuditCoversDashboardPages' -count=1
 go test ./internal/api -run 'TestWebSocketControl_(SkillMutationsUseCentralService|SkillSourceControlsUseConfinedSkillState|SubagentLifecycleUsesCentralService|CronLifecycleUsesSharedProducers|CronRunUsesWorkerLifecycle|DeadLetterReplayUsesCentralService|MCPControlsUseCentralServices|ThemeCatalogControlsUseCentralService|SessionLifecycleUsesSharedProducers|AgentMessageUsesDashboardPreset)' -count=1
 go test ./internal/api -run 'TestWebSocketControl_(TurnFeedbackUsesSessionState|TurnAnalyzeUsesTurnState|TurnDetailUsesTurnState|RecommendationsGenerateUsesStatsState|ServiceTaskTransitionUsesWalletState)' -count=1
 ```
@@ -504,7 +504,7 @@ Validation must cover both transport correctness and visible functionality.
 - Any visible Web UI control without an implemented websocket control seam is
   explicitly disabled with user-facing language and excluded from release
   capability claims.
-- CLI commands do not use Roboticus HTTP API loopback for internal behavior.
+- CLI commands do not use Kopos HTTP API loopback for internal behavior.
 - CLI commands that remain unavailable are documented, tested, and excluded
   from release claims or implemented before release.
 - TUI works through an approved direct local application/pipeline seam.

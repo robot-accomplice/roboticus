@@ -9,7 +9,7 @@ import (
 
 // deliverSignal delivers a stop signal to proc on Windows. Windows' os.Process.Signal
 // supports only os.Kill; syscall.SIGTERM/SIGKILL/SIGINT return "not supported by
-// windows", which broke `roboticus daemon stop` entirely (it errored before stopping
+// windows", which broke `kopos daemon stop` entirely (it errored before stopping
 // anything). Graceful cross-process shutdown is not available for a plain process on
 // Windows (no POSIX signals, and this process is not in a console group we can signal),
 // so a terminate/interrupt request maps to TerminateProcess (proc.Kill) — forceful but

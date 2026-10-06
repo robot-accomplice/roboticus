@@ -29,34 +29,6 @@ func TestDefaultShortcuts_DoNotAnswerRuntimeStateQueries(t *testing.T) {
 	}
 }
 
-func TestAcknowledgementShortcut_BasicMatches(t *testing.T) {
-	for _, input := range []string{"ok", "thanks", "got it", "ty", "cool", "np"} {
-		if !isAcknowledgementLike(input) {
-			t.Errorf("expected acknowledgement classifier to catch %q", input)
-		}
-	}
-}
-
-func TestAcknowledgementShortcut_SkipsOnCorrectionTurn(t *testing.T) {
-	handler := &AcknowledgementShortcut{}
-	ctx := &ShortcutContext{CorrectionTurn: true}
-
-	m := handler.TryMatch("sure", ctx)
-	if m != nil {
-		t.Error("should not match on correction turn")
-	}
-}
-
-func TestAcknowledgementShortcut_SkipsOnDelegation(t *testing.T) {
-	handler := &AcknowledgementShortcut{}
-	ctx := &ShortcutContext{DelegationProvenance: true}
-
-	m := handler.TryMatch("ok", ctx)
-	if m != nil {
-		t.Error("should not match on delegated turn")
-	}
-}
-
 func TestDirectedAcknowledgementShortcut_MatchesExplicitAcknowledgementRequest(t *testing.T) {
 	handler := &DirectedAcknowledgementShortcut{}
 	ctx := &ShortcutContext{}
@@ -68,34 +40,6 @@ func TestDirectedAcknowledgementShortcut_MatchesExplicitAcknowledgementRequest(t
 	resp := handler.Respond("", ctx)
 	if resp != "Acknowledged; standing by." {
 		t.Fatalf("unexpected directed acknowledgement response %q", resp)
-	}
-}
-
-func TestIdentityShortcut_Matches(t *testing.T) {
-	handler := &IdentityShortcut{}
-	ctx := &ShortcutContext{AgentName: "TestBot"}
-
-	for _, input := range []string{"who are you", "who are you?", "what are you?"} {
-		m := handler.TryMatch(input, ctx)
-		if m != nil {
-			t.Errorf("identity shortcut should be disabled for %q", input)
-		}
-	}
-
-	m := handler.TryMatch("tell me about yourself", ctx)
-	if m != nil {
-		t.Error("should not match non-identity query")
-	}
-}
-
-func TestHelpShortcut_Matches(t *testing.T) {
-	handler := &HelpShortcut{}
-
-	for _, input := range []string{"help", "/help"} {
-		m := handler.TryMatch(input, nil)
-		if m != nil {
-			t.Errorf("help shortcut should be disabled for %q", input)
-		}
 	}
 }
 
@@ -165,7 +109,7 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 
 func TestDispatchShortcut_DoesNotShortcutProductKnowledge(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{
+	result := DispatchShortcut(handlers, "How do I configure Kopos mail?", &ShortcutContext{
 		CapabilitySummary: "generic capability summary",
 	})
 	if result != nil {

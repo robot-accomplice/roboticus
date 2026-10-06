@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"kopos/internal/proc"
 )
 
 const gholaMaxStdoutBytes = 512 * 1024
@@ -185,7 +187,11 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	// The turn owns this process group, so anything ghola spawns dies with the turn rather than
+	// outliving it: exec.CommandContext cancels only the direct child, and only while it is still
+	// running. proc.RunInTurn is the same one call the shared process runner makes, so this path
+	// does not get its own rule.
+	runErr := proc.RunInTurn(execCtx, cmd)
 	// ghola is invoked with -i (include response headers) for GET/HEAD, so its
 	// stdout carries the raw HTTP header block. Strip it here — the single
 	// web-read sanitizer invariant — so transport headers never reach the model
@@ -207,5 +213,5 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	if len(out) > gholaMaxStdoutBytes {
 		out = out[:gholaMaxStdoutBytes] + "\n...[truncated]"
 	}
-	return &Result{Output: out, Source: "builtin"}, nil
+	return &Result{Output: out, Source: "builtin", Outcome: OutcomeForExecError(ctx, execCtx, runErr)}, nil
 }

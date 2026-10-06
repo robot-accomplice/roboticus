@@ -9,15 +9,26 @@ import (
 	"testing"
 	"time"
 
+	"kopos/engine/events"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"roboticus/engine/events"
 )
 
 // mockReloader records calls and reports success/failure on demand.
 type mockReloader struct {
 	applyCount atomic.Int32
 	accept     bool
+	owns       []string
+}
+
+// OwnedConfigFields reports what this reloader claims to live-apply. Defaults to agent.log_level
+// so existing tests exercise a realistic single-knob owner.
+func (m *mockReloader) OwnedConfigFields() []string {
+	if m.owns == nil {
+		return []string{"agent.log_level"}
+	}
+	return m.owns
 }
 
 func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error {
@@ -31,16 +42,37 @@ func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error 
 // writeConfigAtomic writes content to a WATCHED config path atomically (temp
 // file + rename) so one logical change produces exactly ONE mtime transition at
 // the destination. A direct os.WriteFile (truncate, then write) produces two,
-// and the mtime-poll watcher can legitimately observe both — or read the file
-// mid-write — under race/coverage slowdown on a loaded CI runner, double-firing
+// and the mtime-poll watcher can legitimately observe both, or read the file
+// mid-write, under race/coverage slowdown on a loaded CI runner, double-firing
 // reloaders and breaking exactly-once / skip-invalid assertions. Real config
 // writers land changes atomically as well. Every write to a path the watcher is
 // polling must go through this helper.
+// It delegates to atomicWriteFile, the production writer, rather than reimplementing temp+rename.
+// The duplicate did the same thing on POSIX and a DIFFERENT thing on Windows, where renaming onto a
+// path another handle holds open returns "Access is denied" -- and the watcher's own poll holds it
+// open with os.ReadFile. So the copy raced the watcher and went red intermittently on CI while the
+// production writer, which now retries that errno, would not have. Delegating inherits the retry and
+// keeps the test exercising the same code path the daemon uses.
 func writeConfigAtomic(t *testing.T, path, content string) {
 	t.Helper()
-	tmp := path + ".tmp"
-	require.NoError(t, os.WriteFile(tmp, []byte(content), 0o644))
-	require.NoError(t, os.Rename(tmp, path))
+	require.NoError(t, atomicWriteFile(path, []byte(content), 0o644))
+}
+
+// newWatcherForTest builds a watcher whose poll loop is guaranteed to be drained
+// before the harness removes the directory it watches.
+//
+// Registering the stop as cleanup is what makes it reliable: t.Cleanup runs LIFO
+// and t.TempDir registered its RemoveAll first, so the loop is always stopped
+// before the removal starts. Without it a rejected reload's file-level revert
+// can recreate the config file mid-RemoveAll and the package fails with
+// "directory not empty" -- observed under -race, with the recreated 21KB file
+// still on disk afterwards. Every watcher test goes through here so the next one
+// added inherits the drain instead of rediscovering this.
+func newWatcherForTest(t *testing.T, path string, hub *events.Hub) *ConfigWatcher {
+	t.Helper()
+	w := NewConfigWatcher(path, hub)
+	t.Cleanup(w.Stop)
+	return w
 }
 
 // writeTestConfig writes a minimal valid TOML config to the given path.
@@ -53,20 +85,25 @@ agent.id = "test-id"
 }
 
 func TestAgentEmptyTableFailsValidation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	path := filepath.Join(t.TempDir(), "kopos.toml")
 	require.NoError(t, os.WriteFile(path, []byte("agent.id = \"\"\nagent.name = \"\"\n"), 0o644))
-	cfg, err := LoadConfigFromFile(path)
-	require.NoError(t, err)
-	assert.Error(t, cfg.Validate())
+
+	// Loading now REJECTS an invalid config rather than handing back something the
+	// caller must remember to validate: the parser runs parse → validate → normalize
+	// as one pipeline, so there is no longer a window in which an unvalidated config
+	// is in a caller's hands.
+	_, err := LoadConfigFromFile(path)
+	require.Error(t, err, "an empty [agent] table must not load")
+	assert.ErrorIs(t, err, ErrConfig)
 }
 
 func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -95,11 +132,11 @@ func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 
 func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	first := &mockReloader{accept: true}
@@ -131,11 +168,11 @@ func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 
 func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -148,7 +185,7 @@ func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config (atomically — it is a watched path): clear required
+	// Write invalid config (atomically, it is a watched path): clear required
 	// agent identity fields.
 	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
@@ -163,7 +200,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 	// Verify that Validate is called before reloaders, so invalid changes
 	// never reach components even if they match the file mtime.
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -175,7 +212,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 		return nil
 	})
 
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -188,13 +225,13 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config (atomically — it is a watched path): clear required
+	// Write invalid config (atomically, it is a watched path): clear required
 	// agent identity fields.
 	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
 	select {
 	case <-gotValidateFailed:
-		// Good — validation failed event was emitted.
+		// Good, validation failed event was emitted.
 	case <-time.After(10 * time.Second):
 		t.Fatal("expected ConfigValidateFailed event but got none")
 	}
@@ -205,11 +242,11 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 
 func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "v1")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -241,7 +278,7 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 // deterministically on any OS by forcing v2 to reuse v1's exact mtime.
 func TestConfigWatcher_DetectsContentChangeWithUnchangedMtime(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "v1")
 
 	// Pin v1's mtime so we can force v2 to reuse it exactly.
@@ -249,7 +286,7 @@ func TestConfigWatcher_DetectsContentChangeWithUnchangedMtime(t *testing.T) {
 	require.NoError(t, os.Chtimes(cfgPath, fixed, fixed))
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(20 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -276,13 +313,13 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	// Watch is the daemon wiring entry point: the boot path has already
 	// loaded the config (with viper overlays) and constructed every
 	// subsystem from it, so Watch must NOT re-read the file or re-apply
-	// reloaders — only seed Current() and start polling for changes.
+	// reloaders, only seed Current() and start polling for changes.
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "boot-agent")
 
 	hub := events.NewHub()
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	reloader := &mockReloader{accept: true}
@@ -318,34 +355,34 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 func TestConfigWatcher_EmptyFilePathDefaults(t *testing.T) {
 	// NewConfigWatcher should not panic with zero-value file path.
 	hub := events.NewHub()
-	w := NewConfigWatcher("", hub)
+	w := newWatcherForTest(t, "", hub)
 	assert.NotNil(t, w)
 	assert.Equal(t, 5*time.Second, w.pollDelay)
 }
 
 func TestConfigWatcher_DoubleRegister(t *testing.T) {
 	hub := events.NewHub()
-	w := NewConfigWatcher("/tmp/test.toml", hub)
+	w := newWatcherForTest(t, "/tmp/test.toml", hub)
 
 	w.Register("foo", &mockReloader{accept: true})
-	assert.Equal(t, 1, len(w.reloaders))
+	assert.Equal(t, 1, len(w.lifecycle.reloaders))
 
-	// Register same name again — allowed but becomes separate entry.
+	// Register same name again, allowed but becomes separate entry.
 	w.Register("foo", &mockReloader{accept: true})
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 
 	// Register nil should be ignored.
 	w.Register("bar", nil)
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 
 	// Register empty name should be ignored.
 	w.Register("", &mockReloader{accept: true})
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 }
 
 func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "roboticus.toml")
+	cfgPath := filepath.Join(dir, "kopos.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -358,7 +395,7 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 		return nil
 	})
 
-	w := NewConfigWatcher(cfgPath, hub)
+	w := newWatcherForTest(t, cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -372,7 +409,14 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 
 	select {
 	case p := <-gotApplied:
-		assert.Equal(t, events.StatusApplied, p.Status)
+		// This test registers NO reloader and changes agent.name, which nothing live-applies.
+		// It previously asserted StatusApplied -- i.e. it encoded the H7 defect as the expected
+		// behaviour: the watcher claiming it had applied a change that in fact needed a restart.
+		// The honest report for an unowned change is restart_required.
+		assert.Equal(t, events.StatusRestartRequired, p.Status,
+			"a change no registered reloader owns must be reported restart-required, not applied")
+		assert.Contains(t, p.RestartRequired, "agent.name")
+		assert.Empty(t, p.Applied, "nothing was live-applied, so nothing may be claimed as applied")
 		assert.NotEmpty(t, p.Fields)
 		assert.NotNil(t, p.NewSnapshot)
 		assert.NotNil(t, p.OldSnapshot)
@@ -389,7 +433,7 @@ func TestChangedFields(t *testing.T) {
 	fields := changedFields(&a, &b)
 	assert.Contains(t, fields, "agent")
 
-	// Unchanged — empty slice.
+	// Unchanged, empty slice.
 	c := DefaultConfig()
 	fields = changedFields(&a, &c)
 	assert.Empty(t, fields)
@@ -398,4 +442,43 @@ func TestChangedFields(t *testing.T) {
 	assert.Nil(t, changedFields(nil, &a))
 	assert.Nil(t, changedFields(&a, nil))
 	assert.Nil(t, changedFields(nil, nil))
+}
+
+// TestReload_ReportsOnlyWhatItActuallyApplied pins H7: the daemon must not report success it
+// did not deliver.
+//
+// The watcher used to emit StatusApplied listing every CHANGED section, while exactly ONE
+// reloader was registered (agent.log_level). So an operator tightening cors.allowed_origins was
+// told "applied" and kept serving the old origins until they happened to restart, a false
+// recorded state about a SECURITY control, which is the worst place to be optimistic.
+//
+// Ownership is asserted at LEAF granularity on purpose: a reloader owning agent.log_level must
+// NOT be able to claim agent.workspace changed beside it.
+func TestReload_ReportsOnlyWhatItActuallyApplied(t *testing.T) {
+	old := DefaultConfig()
+	new := DefaultConfig()
+	new.Agent.LogLevel = "debug"                               // owned -> genuinely applied
+	new.CORS.AllowedOrigins = []string{"https://evil.example"} // NOT owned -> needs restart
+	new.Agent.Workspace = "/tmp/elsewhere"                     // in the SAME section as the owned knob, still not owned
+
+	changed := changedLeafPaths(&old, &new)
+	applied, restartRequired := partitionByOwnership(changed, []string{"agent.log_level"})
+
+	assert.Equal(t, []string{"agent.log_level"}, applied,
+		"only the knob a reloader genuinely applies may be reported as applied")
+	assert.Contains(t, restartRequired, "cors.allowed_origins",
+		"a changed security control with no reloader MUST be reported restart-required, not applied")
+	assert.Contains(t, restartRequired, "agent.workspace",
+		"owning agent.log_level must not let a reloader claim its section-mates")
+}
+
+// TestOwnedConfigFields_CannotClaimASectionItDoesNotApply guards the ownership semantics
+// themselves: a prefix claim covers its children, so declaring a section is a real commitment to
+// reconstruct the whole thing. This is the lever that makes an over-claim visible in review.
+func TestOwnedConfigFields_PrefixClaimCoversChildren(t *testing.T) {
+	changed := []string{"cors.allowed_origins", "cors.max_age_seconds", "agent.log_level"}
+	applied, restartRequired := partitionByOwnership(changed, []string{"cors"})
+
+	assert.ElementsMatch(t, []string{"cors.allowed_origins", "cors.max_age_seconds"}, applied)
+	assert.Equal(t, []string{"agent.log_level"}, restartRequired)
 }

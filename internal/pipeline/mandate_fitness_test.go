@@ -141,7 +141,7 @@ func TestMandate_DependenciesPointInward(t *testing.T) {
 			continue
 		}
 		content := string(data)
-		if strings.Contains(content, `"roboticus/internal/api"`) || strings.Contains(content, `"roboticus/internal/api/routes"`) {
+		if strings.Contains(content, `"kopos/internal/api"`) || strings.Contains(content, `"kopos/internal/api/routes"`) {
 			t.Errorf("pipeline/%s imports api package — dependencies must point inward (Rule 5.1)", file)
 		}
 	}

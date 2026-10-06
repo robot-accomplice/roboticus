@@ -3,15 +3,15 @@ package daemon
 
 import (
 	"context"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
+	"kopos/testutil"
 	"strings"
 	"testing"
 )
@@ -121,7 +121,7 @@ func TestBuildAgentContext_IntrospectionQueryGetsCapabilitySnapshot(t *testing.T
 
 func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
-	sess.AddUserMessage("count markdown files recursively in /Users/jmachen/code and return only the number")
+	sess.AddUserMessage("count markdown files recursively in /Users/operator/code and return only the number")
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{
 			Type: "function",

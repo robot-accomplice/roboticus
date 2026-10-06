@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func testPathInside(t *testing.T, root string, elems ...string) string {

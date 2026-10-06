@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestGetWalletAddress(t *testing.T) {

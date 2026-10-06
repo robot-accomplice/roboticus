@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // helpEngine builds an engine with the given (possibly nil) ChaffSummarizer.
@@ -130,9 +130,10 @@ func TestGuarantee_NoLoadBearingTokenEverDropped(t *testing.T) {
 // Test 3 — nil ChaffSummarizer: structured-only still preserves all wheat AND reduces size.
 func TestNilSummarizer_StructuredOnlyPreservesAndReduces(t *testing.T) {
 	msgs := []llm.Message{
-		{Role: "user", Content: "I really really appreciate it thank you so much this is wonderful and lovely and great and cheers."},
+		// Filler sits in assistant turns: a user turn is kept verbatim (TestCompact_KeepsUserTurnsVerbatim).
+		{Role: "assistant", Content: "I really really appreciate it thank you so much this is wonderful and lovely and great and cheers."},
 		{Role: "assistant", Content: "The build emitted 7 warnings and 0 errors and the path is internal/llm/compression.go for the change."},
-		{Role: "user", Content: "okay cool thanks a lot you are amazing have a great day really truly."},
+		{Role: "assistant", Content: "okay cool thanks a lot you are amazing have a great day really truly."},
 	}
 	d, err := helpEngine(nil).Compact(context.Background(), msgs, 20)
 	if err != nil {
@@ -182,7 +183,7 @@ func TestHostileSummarizer_SelfRepairGuarantees(t *testing.T) {
 // never at the cost of a dropped fact.
 func TestReductionProportionalToChaff(t *testing.T) {
 	chaffHeavy := []llm.Message{
-		{Role: "user", Content: strings.Repeat("thanks so much really appreciate it wonderful lovely great cheers anyway. ", 8) + "the count was 5."},
+		{Role: "assistant", Content: strings.Repeat("thanks so much really appreciate it wonderful lovely great cheers anyway. ", 8) + "the count was 5."},
 	}
 	wheatHeavy := []llm.Message{
 		{Role: "assistant", Content: "1 2 3 4 5 6 7 8 9 10 internal/a.go internal/b.go internal/c.go ID-1 ID-2 ID-3 $100 $200 v1.0 v2.0."},

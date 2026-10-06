@@ -11,15 +11,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/api"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 // smokeEnv bundles the shared smoke-test fixtures: a live httptest server backed
@@ -46,7 +46,7 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 			"choices": []map[string]any{{
 				"message": map[string]any{
 					"role":    "assistant",
-					"content": "Hello from Roboticus!",
+					"content": "Hello from Kopos!",
 				},
 				"finish_reason": "stop",
 			}},
@@ -110,7 +110,7 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 type smokeExecutor struct{}
 
 func (s *smokeExecutor) RunLoop(_ context.Context, session *session.Session) (string, int, error) {
-	content := "Hello from Roboticus!"
+	content := "Hello from Kopos!"
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil
 }

@@ -192,32 +192,7 @@ func TestStore_TruncateAllData(t *testing.T) {
 	}
 }
 
-// --- Memory Repository: uncovered methods ---
-
-func TestMemoryRepository_StoreProcedural(t *testing.T) {
-	store := openTestStore(t)
-	repo := NewMemoryRepository(store)
-	ctx := context.Background()
-
-	err := repo.StoreProcedural(ctx, "proc-1", "search_and_summarize", `["search","summarize"]`)
-	if err != nil {
-		t.Fatalf("StoreProcedural: %v", err)
-	}
-
-	// Upsert with same name should update.
-	err = repo.StoreProcedural(ctx, "proc-2", "search_and_summarize", `["search","filter","summarize"]`)
-	if err != nil {
-		t.Fatalf("StoreProcedural upsert: %v", err)
-	}
-
-	// Verify only 1 row.
-	var count int
-	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM procedural_memory WHERE name = 'search_and_summarize'`).Scan(&count)
-	if count != 1 {
-		t.Errorf("expected 1 procedural entry, got %d", count)
-	}
-}
-
+// TestMemoryRepository_StoreRelationship pins the relationship-memory upsert.
 func TestMemoryRepository_StoreRelationship(t *testing.T) {
 	store := openTestStore(t)
 	repo := NewMemoryRepository(store)

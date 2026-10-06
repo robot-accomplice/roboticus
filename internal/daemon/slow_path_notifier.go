@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/channel"
-	"roboticus/internal/pipeline"
+	"kopos/internal/channel"
+	"kopos/internal/pipeline"
 )
 
 // slowPathDeliverTimeout bounds the detached send of a proactive in-flight

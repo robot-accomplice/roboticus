@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kopos/internal/core"
+	"kopos/internal/mediadevices"
 )
 
 const (
-	ffmpegBinary             = "ffmpeg"
 	ffmpegAVFoundationFormat = "avfoundation"
 	ffmpegAudioSampleRate    = "16000"
 	ffmpegAudioChannels      = "1"
@@ -28,9 +30,9 @@ type FFmpegAVFoundationRecorder struct {
 }
 
 func NewFFmpegAVFoundationRecorder(cfg FFmpegAVFoundationRecorderConfig) (*FFmpegAVFoundationRecorder, error) {
-	exe, err := resolveFFmpegExecutable(cfg.ExecutablePath)
+	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath)
 	if err != nil {
-		return nil, err
+		return nil, classify(FailureUnavailable, err)
 	}
 	return &FFmpegAVFoundationRecorder{executablePath: exe}, nil
 }
@@ -51,7 +53,7 @@ func (r *FFmpegAVFoundationRecorder) Record(ctx context.Context, req RecordingRe
 	if format == "" {
 		format = AudioWav
 	}
-	dir, err := os.MkdirTemp("", "roboticus-voice-record-*")
+	dir, err := core.NewCaptureTempDir("voice-record")
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("create voice temp dir: %w", err))
 	}
@@ -98,18 +100,4 @@ func buildFFmpegAVFoundationRecordArgs(device string, duration time.Duration, ou
 		"-ac", ffmpegAudioChannels,
 		"-y", outputPath,
 	}
-}
-
-func resolveFFmpegExecutable(configured string) (string, error) {
-	if strings.TrimSpace(configured) != "" {
-		if _, err := os.Stat(configured); err != nil {
-			return "", classify(FailureUnavailable, fmt.Errorf("configured ffmpeg executable %q unavailable: %w", configured, err))
-		}
-		return configured, nil
-	}
-	path, err := exec.LookPath(ffmpegBinary)
-	if err != nil {
-		return "", classify(FailureUnavailable, fmt.Errorf("ffmpeg executable not found on PATH"))
-	}
-	return path, nil
 }

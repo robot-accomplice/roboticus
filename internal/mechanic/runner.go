@@ -2,6 +2,8 @@ package mechanic
 
 import (
 	"context"
+
+	"kopos/internal/browserruntime"
 )
 
 // RunMechanic is the mechanic shell entry point: it runs the selected repair
@@ -24,13 +26,46 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 	domains := selectDomains(deps, opts.Domains)
 
 	var report MechanicReport
-	for _, d := range domains {
+	for i, d := range domains {
+		// Liveness feedback (opt-in): announce the domain about to run so an
+		// interactive caller can spin while a slow domain (workspace LLM judge,
+		// disk scan) works. done() fires after Repair returns even on error, so
+		// the caller's spinner is always stopped. nil Progress = silent (heartbeat).
+		var done func()
+		if opts.Progress != nil {
+			done = opts.Progress(d.Name(), i+1, len(domains))
+		}
 		apply := shouldApply(d.Tier(), opts)
-		domainReport, _ := d.Repair(ctx, apply)
+		domainReport, _ := repairDomain(ctx, d, apply, opts.Selection, opts.Inputs)
+		if done != nil {
+			done()
+		}
 		// Repair already records its error in domainReport.Err; we keep iterating.
 		report.Domains = append(report.Domains, domainReport)
 	}
 	return report, nil
+}
+
+// repairDomain drives one domain for the pass. On the confirmed apply pass a
+// domain that supports subset apply (selectiveRepairer) is filtered by sel so the
+// operator's per-item accept/decline is honored; every other case (propose, or a
+// wholesale-apply domain) goes through the plain Repair path unchanged. The
+// tier-safety decision stays upstream in shouldApply — this only routes an
+// already-authorized apply to the selective variant.
+func repairDomain(ctx context.Context, d DomainRepairer, apply bool, sel Selection, inputs map[string]ActionInputs) (DomainReport, error) {
+	if apply {
+		// A domain that asks the operator questions is preferred over the plain
+		// selective path: routing it to RepairSelected would drop the answers it
+		// declared Action.Inputs to collect, and it would apply with the question
+		// unanswered rather than not at all.
+		if pr, ok := d.(parameterisedRepairer); ok {
+			return pr.RepairSelectedWithInputs(ctx, sel, inputs)
+		}
+		if sr, ok := d.(selectiveRepairer); ok {
+			return sr.RepairSelected(ctx, sel)
+		}
+	}
+	return d.Repair(ctx, apply)
 }
 
 // shouldApply is the centralized tier-safety decision. Auto-apply domains always
@@ -56,6 +91,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 				Prune:                   true,
 				FullVacuum:              false,
 				QuarantineRetentionDays: deps.QuarantineRetentionDays,
+				SessionRetentionDays:    deps.SessionRetentionDays,
 			},
 		})
 	}
@@ -91,6 +127,34 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	// config, not a writable ConfigPath.
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, modelFitDomain{store: deps.Store, cfg: deps.Config})
+	}
+	// Scratchpad lifecycle needs the store (the pads) and the config (the archive window). The
+	// distiller is optional: without one the domain still DETECTS and reports the undistilled
+	// backlog, which is the finding that matters -- an unserviced backlog is deleted unread when
+	// retention comes round, and a backlog nobody can see is how that happens quietly.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, scratchpadDomain{store: deps.Store, cfg: deps.Config, distiller: deps.ScratchpadDistiller})
+		// The auto-apply half: archiving an orphaned or stranded pad only MOVES rows, so it does not
+		// need a human in the loop, and holding it behind one meant it never ran at all (KOP-111 (#345)).
+		all = append(all, scratchpadDriftDomain{store: deps.Store, cfg: deps.Config})
+	}
+	// Wiring detects configured-but-inert features from recorded state. RegisteredToolNames is
+	// optional: without it the subsystem checks still run, and only the tool-gate checks are
+	// skipped -- a partial tool list would report correctly-gated tools as inert.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, wiringDomain{store: deps.Store, cfg: deps.Config, toolNames: deps.RegisteredToolNames})
+		// Capability: a configured EXTERNAL capability that cannot currently work (expired OAuth
+		// grants, MCP servers whose tools are never called, admissions on a channel that is gone,
+		// an API bound off loopback). The keystore is optional; without it the grant checks decline
+		// rather than reporting every grant as missing.
+		all = append(all, capabilityDomain{
+			store: deps.Store, cfg: deps.Config, keystore: deps.CapabilitySecrets,
+			liveProfile:  browserruntime.ResolveProfileDir(*deps.Config, deps.ConfigPath),
+			profileRoots: managedProfileRoots(deps.Config, deps.ConfigPath),
+		})
+		// Loops: recurring work that still RUNS but has stopped producing -- the case wiring's
+		// ever/never check passes forever, because the evidence table is not empty.
+		all = append(all, loopsDomain{store: deps.Store, cfg: deps.Config, guardNames: deps.ActiveGuardNames})
 	}
 
 	if len(filter) == 0 {

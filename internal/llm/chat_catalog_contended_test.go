@@ -2,7 +2,7 @@ package llm
 
 import "testing"
 
-// Contention-aware RAM-fit: the catalog tiers are 1.5B@4GiB, phi-3.5-mini@8GiB,
+// Contention-aware RAM-fit: the catalog tiers are the 3B floor@4GiB, phi-3.5-mini@8GiB,
 // 7B@16GiB, 14B@32GiB. WHY this matters: SelectChatModel(total) picks the 14B on a
 // 32GB box, which swapped into timeouts once the user's ~9GB app pile was live. The
 // SHARED profile reserves headroom so a shared desktop right-sizes down.
@@ -21,8 +21,11 @@ func TestSelectChatModelContended(t *testing.T) {
 		// 16GB shared -> phi-3.5-mini (0.6*16=9.6GiB clears the 8GiB tier, not 16GiB).
 		{"16GB shared reserves down to phi-3.5-mini", 16, HostProfileShared, "phi-3.5-mini"},
 		{"16GB dedicated allows the 7B", 16, HostProfileDedicated, "qwen2.5-7b"},
-		// Undetected RAM still resolves to the floor (no crash, something runnable).
-		{"undetected RAM -> floor", 0, HostProfileShared, "qwen2.5-1.5b"},
+		// Undetected RAM still resolves to the floor (no crash, something runnable). Named via
+		// FloorChatModel rather than by ID: the PROPERTY is "falls back to the floor", and pinning
+		// the floor's identity here made this test fail when the floor was raised to the 3B, which
+		// is a fixture change rather than a behaviour change.
+		{"undetected RAM -> floor", 0, HostProfileShared, FloorChatModel().ID},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

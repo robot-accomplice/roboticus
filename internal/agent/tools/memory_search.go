@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
+	"kopos/internal/agent/memory"
+	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 // memResult is one retrieved memory candidate. SourceTable/Category are internal
@@ -21,6 +22,10 @@ type memResult struct {
 	SourceID    string `json:"source_id"`
 	Content     string `json:"content"`
 	Category    string `json:"category,omitempty"`
+	// Provenance says where the row came from, and it is carried HERE rather than looked up at
+	// render time because the renderer no longer has the store. Empty means the source table
+	// records no provenance, which reads as asserted and stays silent -- see memory.Provenance.
+	Provenance string `json:"provenance,omitempty"`
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
@@ -28,13 +33,10 @@ const memoryPreviewCap = 300 // ceiling for a single preview line
 // truncateRunesSafe truncates s to at most maxBytes, walking back to a UTF-8
 // rune boundary so a multi-byte rune is never split into invalid UTF-8.
 func truncateRunesSafe(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See KOP-142 (#378).
+	return textutil.TruncateBytes(s, maxBytes)
 }
 
 // searchMemories runs the FTS5 + LIKE retrieval used by recall-by-topic. It is
@@ -62,6 +64,11 @@ func searchMemories(ctx context.Context, store *db.Store, query string, limit in
 	if len(results) < limit {
 		results = appendLikeMemoryMatches(ctx, store, query, limit, seen, results)
 	}
+
+	// The FTS leg cannot select provenance (memory_fts does not carry it), so it is filled in here,
+	// once, for whatever both legs produced. Doing it after the legs rather than inside them keeps
+	// it to one query per source table instead of one per hit.
+	backfillProvenance(ctx, store, results)
 
 	reinforceMemoryConfidence(ctx, store, results)
 
@@ -107,6 +114,58 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 	return results
 }
 
+// backfillProvenance fills in provenance for rows that came from the FTS index.
+//
+// memory_fts carries content, source_table, source_id and category -- no provenance -- so the FTS
+// leg cannot select it and must ask the source tables afterwards. Only semantic_memory and
+// procedural_memory record provenance (migration 095); anything else keeps the empty value, which
+// reads as asserted and stays silent.
+//
+// One query PER TABLE, not per row: state.db is always contended, and a recall that issued a
+// lookup for every hit would hold the read side open across the whole result set.
+func backfillProvenance(ctx context.Context, store *db.Store, results []memResult) {
+	byTable := map[string][]string{}
+	for _, r := range results {
+		switch r.SourceTable {
+		case "semantic_memory", "procedural_memory":
+			if r.Provenance == "" {
+				byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
+			}
+		}
+	}
+	for table, ids := range byTable {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			args[i] = id
+		}
+		// The table name is not user input: it comes from the closed switch above, so this
+		// interpolation cannot carry a caller's string into SQL.
+		rows, err := store.QueryContext(ctx,
+			`SELECT id, COALESCE(provenance, '') FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
+		if err != nil {
+			// A failed lookup must not silently downgrade a distilled row to "asserted" by
+			// omission. Say so, and leave the value empty rather than inventing one.
+			log.Debug().Err(err).Str("table", table).
+				Msg("recall: could not read provenance; those entries will not carry a disclosure")
+			continue
+		}
+		found := map[string]string{}
+		for rows.Next() {
+			var id, prov string
+			if rows.Scan(&id, &prov) == nil {
+				found[id] = prov
+			}
+		}
+		_ = rows.Close()
+		for i := range results {
+			if results[i].SourceTable == table && results[i].Provenance == "" {
+				results[i].Provenance = found[results[i].SourceID]
+			}
+		}
+	}
+}
+
 // appendLikeMemoryMatches runs the LIKE fallback across tiers not strongly
 // surfaced by FTS (knowledge_facts, relationship_memory, procedural_memory),
 // deduplicating against seen.
@@ -116,7 +175,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	collect := func(rows *sql.Rows) {
 		for rows.Next() {
 			var r memResult
-			if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
+			if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category, &r.Provenance) != nil {
 				continue
 			}
 			key := r.SourceTable + "|" + r.SourceID
@@ -133,7 +192,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
-		   'graph'
+		   'graph', ''
 		 FROM knowledge_facts
 		 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
 		 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
@@ -146,7 +205,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err = store.QueryContext(ctx,
 		`SELECT 'relationship_memory', id,
 		   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
-		   ''
+		   '', ''
 		 FROM relationship_memory
 		 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
 		 LIMIT ?`, likePattern, likePattern, remaining)
@@ -160,7 +219,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 		rows, err = store.QueryContext(ctx,
 			`SELECT 'procedural_memory', id,
 			   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
-			   ''
+			   '', COALESCE(provenance, '')
 			 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
 			 LIMIT ?`, likePattern, likePattern, remaining)
 		if err == nil {
@@ -214,7 +273,15 @@ func renderMemoryResults(query string, results []memResult) string {
 			// could split a multi-byte rune into invalid UTF-8 in model-facing output.
 			preview = truncateRunesSafe(preview, memoryPreviewCap) + "..."
 		}
-		fmt.Fprintf(&b, "%d. %s (recall id: %s)\n", i+1, preview, r.SourceID)
+		// Disclosed on the entry itself, matching the memory index exactly. This path is the one
+		// the tool description calls the way to "answer from directly", so an undisclosed
+		// distilled row here is read as trustworthy as an operator-asserted one -- which is the
+		// cross-session injection persistence KOP-109 (#343) exists to contain.
+		suffix := ""
+		if prov := memory.Provenance(r.Provenance); prov.NeedsDisclosure() {
+			suffix = " " + prov.Disclosure()
+		}
+		fmt.Fprintf(&b, "%d. %s (recall id: %s)%s\n", i+1, preview, r.SourceID, suffix)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -255,4 +322,63 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 		return nil
 	}
 	return b
+}
+
+// StripMemoryRecallEnvelope removes renderMemoryResults' self-narrating envelope, returning only
+// the recalled values. It returns "" when there is nothing but narration.
+//
+// It lives here, beside the function that writes that envelope, because it has to know the exact
+// format: a header line, then numbered "N. value (recall id: X)" entries. Anywhere else it would be
+// a guess about another file's output that drifts silently the first time the format changes.
+//
+// Needed because the envelope is written for the MODEL and was reaching the USER. The header and
+// the empty-signal are the memory subsystem describing its own lookup; neither is an answer to
+// anything a user asked. This is the second time this shape has been fixed here -- the first was
+// v1.3.10, when a weak local model echoed an in-result imperative verbatim as its reply, which is
+// why the guidance moved into the tool description. The echo no longer needs a model: the finalize
+// fallback joins tool output into prose directly when the model produced none.
+func StripMemoryRecallEnvelope(content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || strings.HasPrefix(trimmed, emptyRecallSignal) {
+		return ""
+	}
+	// A LOOKUP MISS carries no recalled values, whatever prefix it arrives with. The id-miss
+	// path now emits the empty signal above, but this form shipped as a user's answer before
+	// it did -- "No memory entry with id 'task_status_...'. Recall by topic instead: call
+	// recall_memory with a query describing what you need." was the reply to "What is 2+2?
+	// One word." (reproduced 2026-08-27). Recognising the narration is this function's whole
+	// job, so it is recognised here too rather than relying on one caller's prefix.
+	if strings.HasPrefix(trimmed, "No memory entry with id ") {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		l := strings.TrimSpace(line)
+		if l == "" || strings.HasPrefix(l, "recall_memory found ") {
+			continue
+		}
+		// "1. value (recall id: abc)" -> "value". The id is a handle for the model to fetch more
+		// with; to a reader it is noise that makes a recalled fact look like a database dump.
+		if i := strings.Index(l, ". "); i > 0 && i <= 3 && isAllDigits(l[:i]) {
+			l = l[i+2:]
+		}
+		if j := strings.LastIndex(l, " (recall id: "); j > 0 {
+			l = l[:j]
+		}
+		kept = append(kept, strings.TrimSpace(l))
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }

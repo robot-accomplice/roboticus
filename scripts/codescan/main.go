@@ -2,7 +2,7 @@
 // naming patterns, deprecated function usage, and TODO/FIXME/HACK annotation
 // counts across the Go source tree.
 //
-// It was formerly `roboticus mechanic defrag --mode=code`. It is a build/CI
+// It was formerly `kopos mechanic defrag --mode=code`. It is a build/CI
 // tool, not a runtime agent command, so it lives under scripts/ and is run with:
 //
 //	go run ./scripts/codescan
@@ -54,7 +54,7 @@ func scanTree(root string) (scanResult, error) {
 		pattern *regexp.Regexp
 	}{
 		{"snake_case exported func", regexp.MustCompile(`func\s+[A-Z][a-z]+_[A-Za-z]`)},
-		{"old 'roboticus_' prefix variable", regexp.MustCompile(`\b(roboticus_[a-z_]+)\b`)},
+		{"old 'kopos_' prefix variable", regexp.MustCompile(`\b(kopos_[a-z_]+)\b`)},
 	}
 
 	deprecatedPatterns := []struct {

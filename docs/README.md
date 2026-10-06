@@ -1,4 +1,4 @@
-# Roboticus documentation
+# Kopos documentation
 
 Central index for this repository’s docs. **Normative** items define what you must follow today; **reference** items support audits and deep dives; **historical** items record migration and completed programs.
 

@@ -2,13 +2,14 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // CronWorker polls for due cron jobs and executes them with lease-based locking.
@@ -121,7 +122,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
+		        COALESCE(run_occurrence_id, ''), creator_authority
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -131,15 +133,17 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 	var jobs []*CronJob
 	for rows.Next() {
 		var job CronJob
-		var lastRun, nextRun *string
+		var lastRun, nextRun, creatorAuthority *string
 		var intervalMs *int64
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
+			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
+			&job.RunOccurrenceID, &creatorAuthority); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
+		job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 		if intervalMs != nil {
 			job.IntervalMs = *intervalMs
 		}
@@ -159,6 +163,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time) error {
 	stopLeaseRenewal := w.startLeaseRenewal(ctx, job.ID)
 	defer stopLeaseRenewal()
+
+	w.ensureRunOccurrence(ctx, job)
 
 	start := time.Now()
 	err := w.executor.Execute(ctx, job)
@@ -181,6 +187,16 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		// runaway for a sticky/permanent failure that needs manual recovery.
 		if count := w.bumpConsecutiveErrors(ctx, job.ID); count >= cronCircuitBreakerThreshold {
 			w.applyCircuitBackoff(ctx, job, now, count)
+			return err
+		}
+		// AT-MOST-ONCE for anything that touched the outside world. A retry re-runs the entire
+		// agentic turn, so if a side-effecting tool already committed in this attempt -- the loop
+		// sent the mail and THEN tripped a guard -- replaying it would send that mail again, up to
+		// MaxRetries times. Such a failure is terminal for this run: it goes to the operator, not
+		// back on the queue. Every other failure still retries, which is the point of distinguishing
+		// them. (KOP-100 (#334))
+		if errors.Is(err, ErrSideEffectCommitted) {
+			w.deadLetter(ctx, job, now, err)
 			return err
 		}
 		w.handleRetry(ctx, job, now)
@@ -215,21 +231,23 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
+		        creator_authority
 		 FROM cron_jobs
 		 WHERE id = ? AND enabled = 1`,
 		jobID,
 	)
 
 	var job CronJob
-	var lastRun, nextRun *string
+	var lastRun, nextRun, creatorAuthority *string
 	var intervalMs *int64
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
+		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority); err != nil {
 		return nil, err
 	}
+	job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 	if intervalMs != nil {
 		job.IntervalMs = *intervalMs
 	}
@@ -392,9 +410,61 @@ func (w *CronWorker) handleRetry(ctx context.Context, job *CronJob, now time.Tim
 }
 
 // resetRetry resets the retry counter on successful execution.
+// resetRetry ends the current occurrence: the retry counter goes to zero and the occurrence id is
+// cleared, so the NEXT firing mints a fresh one and its delivery is not deduped against this one.
+//
+// Clearing here rather than at each caller is deliberate: resetRetry is already called from every
+// path that ends an occurrence (success, retry exhaustion, dead-letter), so the two facts stay
+// together instead of becoming a rule someone has to remember at three sites.
 func (w *CronWorker) resetRetry(ctx context.Context, jobID string) {
 	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET retry_count = 0 WHERE id = ?`, jobID); err != nil {
+		`UPDATE cron_jobs SET retry_count = 0, run_occurrence_id = NULL WHERE id = ?`, jobID); err != nil {
 		w.reportSchedulerErr(err, "reset_retry")
 	}
+}
+
+// ensureRunOccurrence mints an occurrence id when this is a job's FIRST attempt at a firing, and
+// leaves an existing one alone so every retry of that firing shares it.
+//
+// retry_count is the discriminator because it already has exactly the lifecycle needed: incremented
+// per retry, reset when the occurrence ends. Reusing it means there is one notion of "same firing"
+// rather than two that can disagree.
+func (w *CronWorker) ensureRunOccurrence(ctx context.Context, job *CronJob) {
+	if job.RunOccurrenceID != "" {
+		return
+	}
+	job.RunOccurrenceID = db.NewID()
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET run_occurrence_id = ? WHERE id = ?`, job.RunOccurrenceID, job.ID); err != nil {
+		// A failed write means a crash mid-occurrence would mint a new id on recovery and allow one
+		// duplicate delivery. Surface it rather than proceeding as if the guarantee holds.
+		w.reportSchedulerErr(err, "mint_run_occurrence")
+	}
+}
+
+// ErrSideEffectCommitted marks a cron failure that must NOT be retried because the attempt already
+// committed something the outside world saw: an email sent, a message delivered, a payment made.
+//
+// The executor decides this (it is the layer that knows which tools ran and how they are classified)
+// and signals it by wrapping. The worker only has to honour it, which keeps the scheduler free of
+// any knowledge of what a tool is.
+var ErrSideEffectCommitted = errors.New("cron run committed a side effect and cannot be retried")
+
+// deadLetter ends a job's current run terminally: the failure is recorded, the retry counter is
+// cleared, and the schedule advances to the next regular occurrence.
+//
+// It does NOT disable the job. A daily digest that failed after sending one mail must not be retried
+// today, and must still run tomorrow; disabling it would convert a single bad run into a silent
+// outage the operator discovers days later. The at-most-once guarantee is per RUN, not per job.
+func (w *CronWorker) deadLetter(ctx context.Context, job *CronJob, now time.Time, cause error) {
+	w.recordRun(ctx, &CronRun{
+		JobID:     job.ID,
+		Status:    CronRunDeadLettered,
+		ErrorMsg:  cause.Error(),
+		Timestamp: now,
+	})
+	w.resetRetry(ctx, job.ID)
+	w.updateLastRun(ctx, job, now)
+	log.Error().Str("job", job.Name).Str("job_id", job.ID).Err(cause).
+		Msg("cron job dead-lettered: the attempt already committed a side effect, so replaying it would repeat that side effect. The job stays enabled and runs again on its next schedule; review this run and re-run manually if needed.")
 }

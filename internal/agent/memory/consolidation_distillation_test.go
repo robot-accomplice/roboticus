@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/db"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/testutil"
 )
 
 // writeEpisodeSummary persists a reflection summary as episodic_memory for

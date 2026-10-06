@@ -1,16 +1,27 @@
 package llm
 
-import "testing"
+import (
+	"testing"
 
-// The config-repair migration in internal/core rewrites a stale "bundled-chat/…"
-// routing pin to the current canonical bundled chat id. core cannot import llm (import
-// cycle), so it hardcodes that target ("bundled-llama.cpp/bundled-local"). This test
-// pins the canonical id from the llm side: if the provider or model name changes, this
-// fails and the core migration target (currentBundledChatProvider + the model in
-// config_repair.go) must be updated in lockstep.
+	"kopos/internal/core"
+)
+
+// The config-repair migration in internal/core heals a stale "bundled-chat/bundled-local" routing
+// pin to the canonical bundled chat route, which names the REAL packaged-floor GGUF (the
+// bundled-local placeholder is retired). core cannot import llm, so the canonical route is declared
+// there (core.BundledChatCanonicalPrimary, built from core.BundledChatFloorGGUFFile) and the llm
+// catalog's floor entry derives its File from that same declaration.
+//
+// This test keeps the derivation honest from the llm side: it walks the OTHER route to the floor
+// filename - through the catalog entry, GGUFSpec and SidecarChatRoutingSpec - and requires the
+// result to equal what config repair will actually write. Re-literalising the catalog's File, or
+// pointing the floor at a different catalog entry, makes the two disagree and fails here. That is
+// the failure that matters: config repair healing live installs onto a route naming a GGUF that no
+// longer ships.
 func TestBundledChatCanonicalRouteID(t *testing.T) {
-	const want = "bundled-llama.cpp/bundled-local"
-	if got := SidecarChatProviderName + "/" + SidecarChatModelName; got != want {
-		t.Fatalf("canonical bundled chat route id is now %q, was %q — update the internal/core config-repair migration target to match", got, want)
+	if got := SidecarChatRoutingSpec(); got != core.BundledChatCanonicalPrimary {
+		t.Fatalf("bundled chat routing spec is %q, but config repair heals models.primary to %q; "+
+			"the catalog floor's File must derive from core.BundledChatFloorGGUFFile",
+			got, core.BundledChatCanonicalPrimary)
 	}
 }

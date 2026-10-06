@@ -19,8 +19,8 @@ func TestLoadOsConfig_DefaultOnMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing file should return defaults: %v", err)
 	}
-	if cfg.Identity.Name != "roboticus" {
-		t.Errorf("default name = %q, want roboticus", cfg.Identity.Name)
+	if cfg.Identity.Name != "kopos" {
+		t.Errorf("default name = %q, want kopos", cfg.Identity.Name)
 	}
 	if cfg.Voice.Formality != "balanced" {
 		t.Errorf("default formality = %q, want balanced", cfg.Voice.Formality)
@@ -254,7 +254,7 @@ func TestProfileRegistry_ActiveFallsBackToDefault(t *testing.T) {
 
 func TestDefaultOsConfig(t *testing.T) {
 	cfg := DefaultOsConfig()
-	if cfg.Identity.Name != "roboticus" {
+	if cfg.Identity.Name != "kopos" {
 		t.Errorf("default os name = %q", cfg.Identity.Name)
 	}
 	if cfg.Voice.Domain != "general" {

@@ -9,14 +9,15 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/agent"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/plugin"
-	"roboticus/internal/pluginstate"
+	"kopos/internal/agency"
+	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/camera"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/plugin"
+	"kopos/internal/pluginstate"
 )
 
 // vaultScanBootTimeout bounds the synchronous Obsidian vault scan at boot so a
@@ -199,6 +200,36 @@ func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
 	if cfg.GholaEnabled {
 		registerAvailableTool(tools, agenttools.NewGholaTool(cfg.GholaPath))
 	}
+}
+
+// buildCameraService constructs the runtime camera service the camera_capture tool
+// wraps, reusing the shared provider construction (camera.NewConfiguredService, the
+// same wiring the media CLI uses). It returns nil when camera capture is disabled or
+// when the configured provider's backing executable is unavailable -- either way the
+// tool is not advertised, so there is no capture path the model can reach. A missing
+// provider is a fail-loud skip (logged), not a silent capture of a blank frame.
+func buildCameraService(cfg core.CameraConfig) *camera.Service {
+	if !cfg.Enabled {
+		return nil
+	}
+	svc, err := camera.NewConfiguredService(camera.ConfigFromCore(cfg))
+	if err != nil {
+		log.Warn().Err(err).
+			Msg("camera_capture disabled because the configured camera provider is unavailable")
+		return nil
+	}
+	return svc
+}
+
+// registerCameraTool advertises camera_capture only when a runtime camera service is
+// available. A nil service means no tool and therefore no capture path, which is how
+// "on user direction only" is enforced structurally rather than by a guard the tool
+// polices itself.
+func registerCameraTool(registry *agent.ToolRegistry, svc *camera.Service) {
+	if registry == nil || svc == nil {
+		return
+	}
+	registry.Register(agenttools.NewCameraCaptureTool(svc))
 }
 
 func registerAvailableTool(registry *agent.ToolRegistry, tool agenttools.Tool) bool {

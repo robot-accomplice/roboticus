@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
 )
 
 const gib = 1 << 30
@@ -18,7 +18,7 @@ const gib = 1 << 30
 // RAM and a smaller catalog model fits; it never nags to upgrade and never fires when fitting.
 func TestConcludeModelFit(t *testing.T) {
 	// ~11.25GB footprint (a 14B-class model) on a box with ~6GB available -> downsize.
-	rec := concludeModelFit(uint64(11.25*gib), "Qwen2.5 14B", 6*gib)
+	rec := concludeModelFit(uint64(11.25*gib), "Qwen2.5 14B", 6*gib, false)
 	if rec == nil || rec.ReasonCode != modelFitDownsizeReason {
 		t.Fatalf("oversized model must recommend a downsize, got %+v", rec)
 	}
@@ -27,11 +27,11 @@ func TestConcludeModelFit(t *testing.T) {
 	}
 
 	// The same model on a box with ample available RAM -> no recommendation (fits; never nag up).
-	if concludeModelFit(uint64(11.25*gib), "Qwen2.5 14B", 40*gib) != nil {
+	if concludeModelFit(uint64(11.25*gib), "Qwen2.5 14B", 40*gib, false) != nil {
 		t.Fatal("a fitting model must not be re-sized")
 	}
 	// Zero inputs are quiet.
-	if concludeModelFit(0, "x", 6*gib) != nil || concludeModelFit(6*gib, "x", 0) != nil {
+	if concludeModelFit(0, "x", 6*gib, false) != nil || concludeModelFit(6*gib, "x", 0, false) != nil {
 		t.Fatal("zero footprint/available must be a no-op")
 	}
 }
@@ -104,5 +104,30 @@ func TestModelFitDomain(t *testing.T) {
 	}
 	if len(rep.Proposed) != 1 || !strings.Contains(rep.Proposed[0].Summary, "qwen2.5-7b") {
 		t.Fatalf("contended host must propose the fitting 7B, got %+v", rep.Proposed)
+	}
+}
+
+// A mixture-of-experts model must not be downsized on a footprint derived from its file size.
+//
+// THE DEFECT THIS PINS. The estimate is file size times a runtime-overhead ratio, which holds for
+// a dense model because every weight is touched on every token. A MoE routes each token through a
+// fraction of its experts, and llama.cpp maps the file rather than reading it, so what stays
+// resident is what is actually used. Qwen3-30B-A3B is 17.3 GB on disk and runs about 3B active:
+// sized by the file it appears to need ~20 GB, which on a contended host reads as "does not fit"
+// and yields a confident recommendation to abandon a model that is very likely fine and
+// measurably FASTER than the alternatives, since it already outruns the 4.4 GB 7B.
+//
+// Silence is the honest answer until the footprint is measured rather than derived. A wrong
+// recommendation is worse than none here, because this one tells the operator to give up their
+// best-performing local model.
+func TestConcludeModelFit_MoEIsNotDownsizedOnAFileSizeEstimate(t *testing.T) {
+	// Identical inputs to the dense case that DOES recommend a downsize, so the MoE flag is
+	// demonstrably the only thing that changed the answer.
+	dense := concludeModelFit(uint64(11.25*gib), "Qwen2.5 14B", 6*gib, false)
+	if dense == nil {
+		t.Fatal("fixture is wrong: these inputs must produce a downsize for a dense model")
+	}
+	if moe := concludeModelFit(uint64(11.25*gib), "Qwen3-30B-A3B", 6*gib, true); moe != nil {
+		t.Fatalf("a MoE was told to downsize on an estimate that cannot describe it: %+v", moe)
 	}
 }

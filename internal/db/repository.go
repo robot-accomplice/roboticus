@@ -49,13 +49,6 @@ func (r *SessionRepository) CreateSession(ctx context.Context, id, agentID, scop
 	return err
 }
 
-// ArchiveSession sets a session's status to 'archived'.
-func (r *SessionRepository) ArchiveSession(ctx context.Context, sessionID string) error {
-	_, err := r.q.ExecContext(ctx,
-		`UPDATE sessions SET status = 'archived' WHERE id = ?`, sessionID)
-	return err
-}
-
 // DeleteSession removes a session and all dependent records.
 // Must delete child rows in dependency order before the parent session,
 // because SQLite enforces FK constraints when foreign_keys=ON.
@@ -132,6 +125,7 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		// not ownership, and the agent's executive scratch state must outlive the
 		// session (its lifecycle is owned by repairAgencyChurnArtifacts).
 		{"turn_diagnostics", `DELETE FROM turn_diagnostics WHERE session_id = ?`},
+		{"turn_interruptions", `DELETE FROM turn_interruptions WHERE session_id = ?`},
 		{"model_selection_events", `DELETE FROM model_selection_events WHERE session_id = ?`},
 		{"approval_requests", `DELETE FROM approval_requests WHERE session_id = ?`},
 		{"session_model_performance", `DELETE FROM session_model_performance WHERE session_id = ?`},
@@ -139,6 +133,13 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
 		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},
+		// session_digests: the newest recurring-source #1 instance. Its session_id is
+		// NOT NULL REFERENCES sessions(id) with no ON DELETE CASCADE, so under
+		// foreign_keys=ON a digest made DELETE FROM sessions fail outright (error 787) —
+		// breaking BOTH the age reaper and the user's own "delete this conversation".
+		// Enumerating every sessions(id) FK against this list showed it was the only
+		// dependent still missing.
+		{"session_digests", `DELETE FROM session_digests WHERE session_id = ?`},
 		{"react_traces", `DELETE FROM react_traces WHERE pipeline_trace_id IN (SELECT id FROM pipeline_traces WHERE session_id = ?)`},
 		{"pipeline_traces", `DELETE FROM pipeline_traces WHERE session_id = ?`},
 		{"sessions", `DELETE FROM sessions WHERE id = ?`},
@@ -228,12 +229,6 @@ type SessionMessage struct {
 	Role      string
 	Content   string
 	CreatedAt string
-}
-
-// CacheStore is the persistence interface for the LLM semantic cache.
-type CacheStore interface {
-	GetCachedResponse(ctx context.Context, key string) (string, bool, error)
-	PutCachedResponse(ctx context.Context, key, model, response string, tokensIn, tokensOut int) error
 }
 
 // RecordInferenceCost stores inference cost data.

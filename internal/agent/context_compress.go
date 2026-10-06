@@ -1,5 +1,5 @@
 // Package agent — context_compress.go ports Rust's
-// `compress_context` from `crates/roboticus-agent/src/context.rs`.
+// `compress_context` from the Rust implementation.
 //
 // This is the authoritative Go prompt-compression wrapper. It operates
 // on an already-assembled []llm.Message, but intentionally compresses a
@@ -34,8 +34,8 @@
 package agent
 
 import (
-	"roboticus/internal/compaction"
-	"roboticus/internal/llm"
+	"kopos/internal/compaction"
+	"kopos/internal/llm"
 )
 
 // minCompressibleContentLen is the per-message content length below
@@ -49,8 +49,6 @@ const minCompressibleContentLen = 200
 // whose content is at least minCompressibleContentLen into their
 // SmartCompress output at the given targetRatio. Mutates the messages
 // slice in place.
-//
-// Rust parity: roboticus-agent/src/context.rs::compress_context.
 //
 // Invariants the caller relies on:
 //   - User messages are returned unchanged. Operator-authored turns may contain

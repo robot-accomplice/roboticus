@@ -2,6 +2,7 @@ package llm
 
 import (
 	"sync"
+	"sync/atomic"
 )
 
 // ModelTier classifies models by capability for routing decisions.
@@ -24,11 +25,16 @@ const (
 // heuristics. When MetascoreSelector is set, it overrides the heuristic
 // path with a runtime-feedback-driven selection.
 type Router struct {
-	modelsMu        sync.RWMutex
-	models          []RouteTarget
-	costAware       bool
-	localFirst      bool
-	roundRobin      bool
+	modelsMu   sync.RWMutex
+	models     []RouteTarget
+	costAware  bool
+	localFirst bool
+	roundRobin bool
+	// mode and primary carry the configured routing strategy. Without them the
+	// validated models.routing.mode setting reached config validation and stopped
+	// there, so `mode = "primary"` silently did nothing and scoring always ran.
+	mode            string
+	primary         string
 	accuracyFloor   float64
 	accuracyMinObs  int
 	latencyBudgetMs int64
@@ -36,7 +42,7 @@ type Router struct {
 	toolBlocklist   []string
 
 	// roundRobinIdx is atomically incremented for round-robin selection.
-	roundRobinIdx uint64
+	roundRobinIdx atomic.Uint64
 
 	// override, when set, bypasses all routing logic and returns the
 	// specified model directly. Protected by overrideMu.
@@ -84,19 +90,22 @@ type RouterConfig struct {
 	AccuracyMinObs        int
 	PerProviderTimeoutSec int
 	LatencyBudgetFraction float64
+	// Mode is the configured models.routing.mode strategy and Primary the model it
+	// pins to. Both must be supplied for RoutingModePrimary to have any effect.
+	Mode    string
+	Primary string
 }
 
 // NewRouter creates a model router with the given targets.
 func NewRouter(targets []RouteTarget, cfg RouterConfig) *Router {
-	minObs := cfg.AccuracyMinObs
-	if minObs < 0 {
-		minObs = 0
-	}
+	minObs := max(cfg.AccuracyMinObs, 0)
 	return &Router{
 		models:          targets,
 		costAware:       cfg.CostAware,
 		localFirst:      cfg.LocalFirst,
 		roundRobin:      cfg.RoundRobin,
+		mode:            cfg.Mode,
+		primary:         cfg.Primary,
 		accuracyFloor:   effectiveAccuracyFloor(cfg.AccuracyFloor),
 		accuracyMinObs:  minObs,
 		latencyBudgetMs: effectiveLatencyBudgetMs(cfg.PerProviderTimeoutSec, cfg.LatencyBudgetFraction),

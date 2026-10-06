@@ -8,8 +8,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
+
+// The drift test that used to live here (TestSidecarChatProviderName_MatchesCoreRoutePrefix) held
+// llm's copy of the bundled chat route prefix equal to core's. Both copies are gone:
+// core.BundledRuntimeName is now the single declaration, core.BundledChatRoutePrefix derives from
+// it and SidecarChatProviderName aliases it, so the assertion had become x == x - a test that
+// cannot fail, which is worse than no test because it reads like coverage. See
+// TestBundledSidecarContract (requirement 1) for what enforces the single declaration now.
 
 // freeLoopbackPort binds and immediately releases a loopback port, returning a
 // port number that (almost certainly) has nothing listening on it. Used for the
@@ -176,8 +183,11 @@ func TestSidecarChatProvider_ShapeAndRoutingSpec(t *testing.T) {
 	if DefaultChatSidecarPort == DefaultSidecarPort {
 		t.Fatal("chat sidecar port must differ from the embedder sidecar port")
 	}
-	if got, want := SidecarChatRoutingSpec(), SidecarChatProviderName+"/"+SidecarChatModelName; got != want {
-		t.Errorf("routing spec = %q, want %q", got, want)
+	// Against core's declaration, NOT against SidecarChatRoutingSpec's own inputs. Comparing the
+	// spec to the parts it is built from is x == x: it restates the definition instead of pinning
+	// it, which is how the canonical-route mirror went unguarded while a comment claimed otherwise.
+	if got, want := SidecarChatRoutingSpec(), core.BundledChatCanonicalPrimary; got != want {
+		t.Errorf("routing spec = %q, want %q (config repair heals models.primary to the latter)", got, want)
 	}
 }
 
@@ -192,7 +202,7 @@ func chatProbeServer(t *testing.T, content string) *Client {
 		}
 		resp := map[string]any{
 			"id":    "probe",
-			"model": SidecarChatModelName,
+			"model": BundledChatGGUF.File,
 			"choices": []map[string]any{{
 				"message":       map[string]any{"role": "assistant", "content": content},
 				"finish_reason": "stop",
@@ -216,14 +226,14 @@ func chatProbeServer(t *testing.T, content string) *Client {
 }
 
 func TestValidateSidecarGeneration_PassesWhenModelGenerates(t *testing.T) {
-	c := chatProbeServer(t, "roboticus")
+	c := chatProbeServer(t, "kopos")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("expected pass, got %v", err)
 	}
 }
 
 func TestValidateSidecarGeneration_PassesCaseInsensitively(t *testing.T) {
-	c := chatProbeServer(t, "Roboticus.")
+	c := chatProbeServer(t, "Kopos.")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("expected pass, got %v", err)
 	}
@@ -260,7 +270,7 @@ func chatProbeServerReasoning(t *testing.T, content, reasoning string) *Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]any{
 			"id":    "probe",
-			"model": SidecarChatModelName,
+			"model": BundledChatGGUF.File,
 			"choices": []map[string]any{{
 				"message":       map[string]any{"role": "assistant", "content": content, "reasoning_content": reasoning},
 				"finish_reason": "length",
@@ -290,7 +300,7 @@ func chatProbeServerReasoning(t *testing.T, content, reasoning string) *Client {
 // end (proving the wire's reasoning_content is read), or every thinking GGUF from the
 // Catalog kills local inference.
 func TestValidateSidecarGeneration_ThinkingModelEmptyContentIsAlive(t *testing.T) {
-	c := chatProbeServerReasoning(t, "", "Okay, the user wants me to reply with exactly the single word roboticus. Let me make sure I")
+	c := chatProbeServerReasoning(t, "", "Okay, the user wants me to reply with exactly the single word kopos. Let me make sure I")
 	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
 		t.Fatalf("a thinking model emitting reasoning must validate as alive; got %v", err)
 	}
@@ -306,8 +316,8 @@ func TestEvaluateSidecarGenerationProbe(t *testing.T) {
 		reasoning string
 		wantErr   bool
 	}{
-		{"non-thinking clean answer", "roboticus", "", false},
-		{"thinking model, empty content + reasoning (Qwen3 prod case)", "", "Okay, let me think about roboticus...", false},
+		{"non-thinking clean answer", "kopos", "", false},
+		{"thinking model, empty content + reasoning (Qwen3 prod case)", "", "Okay, let me think about kopos...", false},
 		{"thinking model, off-token content but reasoning present", "Sure thing", "reasoning about the request", false},
 		{"non-thinking garbage (no token, no reasoning) fails", "I am a teapot", "", true},
 		{"dead host: empty content and no reasoning fails", "", "", true},

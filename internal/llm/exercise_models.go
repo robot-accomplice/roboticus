@@ -1,5 +1,5 @@
 // exercise_models.go is the pipeline-mode exercise orchestrator — the
-// business logic behind `roboticus models exercise`. CLI commands and the
+// business logic behind `kopos models exercise`. CLI commands and the
 // `/api/models/exercise` route are thin connectors to this function so
 // baselines reflect the same runtime request path.
 //
@@ -27,8 +27,8 @@ import (
 	"io"
 	"time"
 
-	"roboticus/internal/hostresources"
-	"roboticus/internal/modelstate"
+	"kopos/internal/hostresources"
+	"kopos/internal/modelstate"
 )
 
 type ExerciseOutcomeClass string
@@ -50,7 +50,27 @@ const (
 	ExerciseOutcomeValidityAmbiguous     ExerciseOutcomeClass = "validity_ambiguous"
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
-	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
+	// ExerciseOutcomeCodingToolchainUnavailable means the GRADER lacked the toolchain, so the coding
+	// axes could not be evaluated. It is an environment fact, never a model verdict, and it is listed
+	// in db.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
+	// router priors. Previously this situation was indistinguishable from a compile failure and was
+	// recorded as quality_gate_failure at 0.00 with a rationale asserting the artifact did not
+	// compile -- an accusation the model had not earned.
+	ExerciseOutcomeCodingToolchainUnavailable ExerciseOutcomeClass = "coding_toolchain_unavailable"
+	ExerciseOutcomeResponseRejected           ExerciseOutcomeClass = "response_rejected"
+
+	// Framework-driving and precise provider failures. Before these existed,
+	// each fell through to transport_error (or provider_timeout via the latency
+	// heuristic) and was excluded from efficacy — which SILENTLY hid the
+	// framework's own inability to drive a model behind a "transport hiccup"
+	// label (grader defect #6). They stay excluded from the QUALITY mean (a
+	// model must not be penalized for a framework guard or a wrong model id),
+	// but the accurate class makes them VISIBLE in the degraded rows instead of
+	// invisible. A provider that RESPONDED is never transport_error.
+	ExerciseOutcomeModelNotFound               ExerciseOutcomeClass = "model_not_found"
+	ExerciseOutcomeForcedToolChoiceUnsupported ExerciseOutcomeClass = "forced_tool_choice_unsupported"
+	ExerciseOutcomeParseEmptyChoices           ExerciseOutcomeClass = "parse_empty_choices"
+	ExerciseOutcomeMaxTurnsExceeded            ExerciseOutcomeClass = "max_turns_exceeded"
 )
 
 type ExerciseWarmupMode string
@@ -88,9 +108,56 @@ type ExercisePhaseTimings struct {
 	StageMs                map[string]int64 `json:"stage_ms,omitempty"`
 }
 
+// ToolFault is one tool call the turn's ledger recorded as NOT succeeding, carried verbatim.
+//
+// It exists because a failed tool call used to reach the benchmark as silence. The refusal text
+// and the call's duration were both read out of the ledger and discarded, so a write the sandbox
+// refused was indistinguishable from a model that chose to write nothing -- and the framework's
+// refusal was scored as the model's quality (Qwen2.5-Coder-7B CODING, 0.76 -> 0.21, 2026-08-04).
+//
+// Status is the ledger's own value, not a normalized enum: a benchmark that renames the evidence
+// on the way out cannot afterwards be used to settle what happened.
+type ToolFault struct {
+	ToolName   string
+	Status     string
+	Output     string
+	DurationMs int64
+}
+
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
-	ResponseText     string
+	ResponseText string
+	// DecodeTokensPerSec is the generation rate the RUNTIME reported, zero when it did not.
+	// Carried rather than recomputed: only the runtime can separate prompt evaluation from
+	// generation, and a rate derived from total latency is a different quantity.
+	DecodeTokensPerSec float64
+	// WrittenArtifact is code the model delivered to disk via a file-writing
+	// tool this turn, recovered from the tool_calls ledger. The coding grader
+	// falls back to it when the chat response summarizes the work instead of
+	// echoing the code (defect #3), so a file-written solution is graded rather
+	// than scored ~0.1 as "no artifact found".
+	WrittenArtifact string
+	// ToolSucceeded is true when the tool_calls ledger recorded a value-bearing
+	// tool that succeeded this turn (status=success, non-empty output). It grounds
+	// the TOOL_USE grade on real tool INVOCATION rather than chat keywords (defect
+	// #5), so a correct tool use the phrasing happens to miss is still credited.
+	ToolSucceeded bool
+	// ToolAttempted is true when the turn invoked ANY tool, successful or not. Needed to tell a
+	// model that confabulated over a FAILED tool from one that never called a tool at all.
+	ToolAttempted bool
+	// ToolOutput is the concatenated output of the succeeded value-bearing tool
+	// calls, for the #14 answer-grounding check: a distinctive token echoed in the
+	// answer proves the model USED the result rather than confabulating past it.
+	ToolOutput string
+	// LedgerConsulted records that the ledger was actually read for this turn.
+	LedgerConsulted bool
+	// LedgerFault describes a failure to READ the tool ledger for this turn, empty when the read
+	// was clean. A missing signal and an absent one grade the same and mean opposite things, so
+	// the difference is carried to the grader and stated on the row.
+	LedgerFault string
+	// ToolFaults are the turn's non-success tool calls. A benchmark cannot attribute a low score
+	// to the framework rather than the model without them.
+	ToolFaults       []ToolFault
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings
@@ -114,6 +181,10 @@ type PromptOutcome struct {
 	LatencyMs       int64
 	ModelLatencyMs  int64
 	PromptTimeoutMs int64
+	// DecodeTokensPerSec is the model's real GENERATION rate as reported by the runtime that
+	// produced the tokens, zero when unreported. This is what "tok/s" means everywhere else,
+	// and it is the number a model comparison needs.
+	DecodeTokensPerSec float64
 	// TokensPerSec is the measured EFFECTIVE throughput of this prompt: estimated output
 	// tokens produced per model-attributable wall-second (end-to-end, so it reflects what a
 	// user experiences on this host, not raw generation eval rate). 0 when there is no
@@ -132,6 +203,22 @@ type PromptOutcome struct {
 	ModelStateStart  *modelstate.Snapshot
 	ModelStateEnd    *modelstate.Snapshot
 	ArtifactEvidence *CodingArtifactEvidence
+	// GradingReasons is the rubric's own account of the score: which expectation
+	// was met, which was missed, and what each was worth. A row shows this instead
+	// of the model's prose when it fails, because the question a failure raises is
+	// why it failed, and 80 truncated characters of response never answered it.
+	GradingReasons []string
+	// LedgerFault marks a row whose tool signals could not be READ. It is not a deduction: it
+	// says the grade, whatever it is, rests on less evidence than it should. That is worth
+	// stating even on a row that scored top marks, where a rationale is otherwise suppressed.
+	LedgerFault string
+	// ToolFaults are this row's non-success tool calls. Distinct from LedgerFault: that says the
+	// evidence could not be read, this says the evidence was read and records a tool that failed.
+	// Both bear on whether a low score belongs to the model or to the framework around it.
+	ToolFaults []ToolFault
+	// FrameworkFault is set when some of those faults were the FRAMEWORK refusing rather than the
+	// model calling a tool badly. Non-empty means this row's score may not measure the model.
+	FrameworkFault string
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call

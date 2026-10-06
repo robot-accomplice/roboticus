@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 // TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate proves the runner's
@@ -31,7 +31,7 @@ func TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate(t *testing.T) {
 	cfg.Plugins.Dir = pluginsDir
 	cfg.Learning.StaleProceduralDays = 30 // >0 keeps staleness detection enabled
 	cfg.Database.Path = filepath.Join(home, "state.db")
-	cfg.Security.ProtectedPaths = []string{"/"}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{"/"}
 
 	rep, err := RunMechanic(ctx, Deps{Store: store, Config: cfg}, Options{
 		Domains: []string{DomainPluginsSkills, DomainSecurity},
@@ -68,23 +68,26 @@ func TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate(t *testing.T) {
 // TestShell_Security_ApplyConfirmedRepairsButKeepsManual proves the new
 // repair-on-approval contract through the full shell apply path: Apply=true+
 // Confirmed (the only way a propose-only domain writes) APPLIES the safe
-// repairable findings (the blank protected_paths entry is removed and the
+// repairable findings (the blank script_allowed_paths entry is removed and the
 // fail-open sandbox is failed closed, with a backup written), while MANUAL
 // findings (the overbroad "/" allowlist) are NEVER applied and stay in Proposed.
 func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "roboticus.toml")
-	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	path := filepath.Join(home, "kopos.toml")
+	// sandbox + rate limiting already enabled so the only safe repairs are the
+	// blank-entry normalize + fail-open-sandbox tighten this test targets.
+	original := "[security.filesystem]\nscript_allowed_paths = [\"/etc/secrets\", \"\"]\ndeny_on_empty_allowlist = false\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cfg := &core.Config{}
 	cfg.Database.Path = filepath.Join(home, "state.db")
-	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{"/etc/secrets", ""}
 	cfg.Security.Filesystem.ToolAllowedPaths = []string{"/"}
 	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
 
 	rep, err := RunMechanic(ctx, Deps{Config: cfg, ConfigPath: path}, Options{
 		Domains:   []string{DomainSecurity},
@@ -114,7 +117,7 @@ func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload repaired config: %v", err)
 	}
-	if got := reloaded.Security.ProtectedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
+	if got := reloaded.Security.Filesystem.ScriptAllowedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
 		t.Fatalf("blank entry not normalized on disk: %+v", got)
 	}
 	if !reloaded.Security.Filesystem.DenyOnEmptyAllowlist {
@@ -131,15 +134,15 @@ func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 func TestShell_Security_HeartbeatApplyFalseNeverMutates(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := filepath.Join(home, "roboticus.toml")
-	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	path := filepath.Join(home, "kopos.toml")
+	original := "[security.filesystem]\nscript_allowed_paths = [\"/etc/secrets\", \"\"]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cfg := &core.Config{}
 	cfg.Database.Path = filepath.Join(home, "state.db")
-	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{"/etc/secrets", ""}
 	cfg.Sandbox.Enabled = true
 
 	rep, err := RunMechanic(ctx, Deps{Config: cfg, ConfigPath: path}, Options{

@@ -100,11 +100,16 @@ func OperationClassForName(name string) OperationClass {
 		return OperationTaskInspection
 	case "list-subagent-roster", "list-available-skills",
 		"introspect", "introspection",
-		"request_tools":
+		// get_tool_list is request_tools' sibling: both describe the agent's OWN tool
+		// surface and neither observes anything about the world. It was classified
+		// nowhere, so it fell to OperationUnknown and was invisible to
+		// DescribesAgentItself -- which is how "No tools match \"sum\". Try a broader
+		// query" was joined into a user's answer to "What is 2+2? One word."
+		"request_tools", "get_tool_list":
 		return OperationCapabilityInventory
 	case "recall_memory", "get_memory_stats",
 		"query_knowledge_graph", "find_workflow",
-		"search_roboticus_product_knowledge":
+		"search_kopos_product_knowledge":
 		return OperationMemoryRead
 	case "compose-subagent", "orchestrate-subagents", "retry-task":
 		return OperationDelegation
@@ -115,13 +120,20 @@ func OperationClassForName(name string) OperationClass {
 	case "create_table", "insert_row", "alter_table", "drop_table":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
-		"browser_navigate", "browser_snapshot", "browser_take_screenshot",
-		"browser_wait_for", "browser_tabs", "browser_console_messages",
+		"browser_navigate", "browser_read_page", "browser_screenshot",
+		"browser_snapshot", "browser_take_screenshot",
+		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
+		// browser_switch_tab only changes which already-open tab is active so the agent can OBSERVE
+		// it -- a read/observe operation, available on read-only surfaces. (browser_tabs lists them.)
 		return OperationWebRead
 	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
-		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload":
+		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
+		"browser_close_tab":
+		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
+		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
+		// OperationUnknown and was dropped from EVERY read-only surface silently.
 		return OperationExecution
 	default:
 		return OperationUnknown
@@ -224,7 +236,20 @@ func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (str
 // ReplayClassForName returns whether a tool can be safely replayed inside the
 // same turn after a prior success. This keeps replay protection centralized in
 // the same semantics map that already owns tool-shaping policy.
+// idempotentActuations are OperationExecution tools whose effect is IDEMPOTENT: running them again
+// leaves the world in the same state, so they are ReplaySafe even though they actuate. Browser
+// field-fills set a field to a value (however many times it runs, the field holds that one value), and
+// re-filling after a stale-ref failure (the page changed, the model re-reads, then re-fills the now
+// valid ref) is legitimate recovery, not replay-risky non-idempotent work. Replay protection is for
+// submit/send/pay style effects (browser_click can submit, so it stays protected), not field fills.
+var idempotentActuations = map[string]struct{}{
+	"browser_type": {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
+}
+
 func ReplayClassForName(name string) ReplayClass {
+	if _, ok := idempotentActuations[strings.ToLower(strings.TrimSpace(name))]; ok {
+		return ReplaySafe
+	}
 	switch OperationClassForName(name) {
 	case OperationInspection,
 		OperationRuntimeContextRead,
@@ -254,10 +279,6 @@ func WritesPersistentArtifact(name string) bool {
 
 func MutatesAuthorityLayer(name string) bool {
 	return OperationClassForName(name) == OperationAuthorityWrite
-}
-
-func ReadsRuntimeContext(name string) bool {
-	return OperationClassForName(name) == OperationRuntimeContextRead
 }
 
 func RequiresReplayProtection(name string) bool {
@@ -433,4 +454,47 @@ func resolveToolNameBySuffix(name string, candidates []string) string {
 		return match
 	}
 	return ""
+}
+
+// DescribesAgentItself reports whether a tool's output describes the AGENT'S OWN MACHINERY rather
+// than the world the user asked about.
+//
+// It exists for one narrow but load-bearing purpose: deciding what may be shown to a user as an
+// answer when the model produced none. Such output is legitimate and necessary AS INPUT TO THE
+// MODEL -- "Not in the catalog: playwright_mcp. Check the tool catalog for exact names." is how the
+// loop tells the model to pick a different tool, and a memory recall is how it grounds itself. It
+// is never an answer to a user's question, because it is not about their question.
+//
+// Measured 2026-08-02, baseline-primary soak, web_capability_truth: a turn asked to open
+// example.com returned, as its user-visible reply, that catalog instruction concatenated with three
+// recalled cron-job memories. The turn had made 58 tool calls over 30 attempts and ended degraded
+// with no answer, and the finalize fallback joined its last tool results into prose. Both filters
+// then in place passed the text -- it is readable, and it is not a serialized payload -- because
+// they ask whether output LOOKS like prose, and this output does. The missing question was whose
+// voice it is in.
+//
+// Keyed on the operation class rather than on phrases in the text, so a new introspective tool is
+// covered by classifying it (which it needs anyway) instead of by anyone remembering to add its
+// wording to a list of strings to suppress.
+//
+// Memory reads are deliberately NOT included, though the same soak turn leaked those too. Their
+// output is an envelope wrapped around genuine content: "recall_memory found 3 stored value(s)" is
+// the subsystem narrating itself, but the values under it can be exactly what was asked for -- a
+// deadline-bail turn recalling "Your mentor is Dr. Priya Venkataraman" must still answer with it.
+// Suppressing the whole tool would trade a leak for a silence. The envelope is stripped instead,
+// by StripMemoryRecallEnvelope, which lives next to the code that writes it.
+func DescribesAgentItself(toolName string) bool {
+	if OperationClassForName(toolName) == OperationCapabilityInventory {
+		return true
+	}
+	// get_memory_stats is classed OperationMemoryRead beside recall_memory, but the two differ in
+	// exactly the way that matters here: recall_memory returns remembered CONTENT, while this
+	// returns counts about the memory subsystem. "memory: 3 entries, 0 pending" answers no
+	// question a user asked.
+	//
+	// Named here rather than reclassified. Four subsystems key on OperationMemoryRead -- the
+	// weak-model floor guard, behavioural deferral evidence, tool selection and policy priority --
+	// and moving this tool between classes would silently change all of them to fix a finalize
+	// bug. The class is right for what it is used for; this predicate simply needs a finer cut.
+	return toolName == "get_memory_stats"
 }

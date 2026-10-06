@@ -26,8 +26,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 // TestBuildRequest_UserMessageSurvivesNegativeBudget is the
@@ -66,7 +66,7 @@ func TestBuildRequest_UserMessageSurvivesNegativeBudget(t *testing.T) {
 	cb.SetTools(defs)
 
 	sess := NewSession("s1", "agent-id", "Test")
-	const userPrompt = "Count markdown files in /Users/jmachen/code"
+	const userPrompt = "Count markdown files in /Users/operator/code"
 	sess.AddUserMessage(userPrompt)
 
 	req := cb.BuildRequest(sess)
@@ -214,7 +214,7 @@ func TestBuildRequest_RequiresToolChoiceForStructuredActionEvidence(t *testing.T
 	})
 
 	sess := NewSession("s1", "agent-id", "Test")
-	sess.AddUserMessage("What is the weather in Meyrin this week?")
+	sess.AddUserMessage("What is the weather in Springfield this week?")
 	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
 
 	req := cb.BuildRequest(sess)

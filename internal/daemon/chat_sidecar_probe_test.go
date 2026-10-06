@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // The GPU serve-probe window must SCALE with the GGUF size: a large model (recorded

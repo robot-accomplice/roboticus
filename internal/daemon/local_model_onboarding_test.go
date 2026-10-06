@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestLocalModelNudgeGuidance_PureDecision pins exactly when the nudge fires: only
@@ -66,7 +66,7 @@ func TestLocalModelNudgeGuidance_PureDecision(t *testing.T) {
 // flag; the second call is silent (no nagging).
 func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 	floor := llm.FloorChatModel().GGUF
 	if _, err := core.SetLocalChatHostModel(context.Background(), store, core.GGUFSpecConfig{
 		Repo: floor.Repo, Revision: floor.Revision, File: floor.File, SHA256: floor.SHA256, Size: floor.Size,
-	}, "bundled-chat"); err != nil {
+	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
 	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
@@ -96,7 +96,7 @@ func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 // install never nudges (and never even needs the flag).
 func TestLocalModelOnboardingGuidance_SilentWhenNotOnFloor(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestLocalModelOnboardingGuidance_SilentWhenNotOnFloor(t *testing.T) {
 		File:     upgraded.GGUF.File,
 		SHA256:   upgraded.GGUF.SHA256,
 		Size:     upgraded.GGUF.Size,
-	}, "bundled-chat"); err != nil {
+	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
 	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {

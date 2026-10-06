@@ -7,14 +7,14 @@ Last updated: 2026-05-16
 ## Purpose
 
 Release, soak, media, UI, CLI, TUI, and manual validation must never run against
-the operator's production Roboticus home. Production state may be read only to
+the operator's production Kopos home. Production state may be read only to
 produce a verified snapshot archive. All tests must run from a hydrated
 non-production home or from a clean fresh home created through the same test
 instance mechanic.
 
 ## Hard Boundary
 
-`~/.roboticus` is production state, even on a developer machine.
+`~/.kopos` is production state, even on a developer machine.
 
 Test tooling must not:
 
@@ -35,7 +35,7 @@ Production may be opened read-only for:
 
 ## Single Mechanic
 
-Use `scripts/manage-roboticus-test-instance.py` for all release/test instance
+Use `scripts/manage-kopos-test-instance.py` for all release/test instance
 state:
 
 | Mode | Purpose |
@@ -45,7 +45,7 @@ state:
 | `hydrate` | Expand an archive into a non-production test home. |
 | `refresh` | Wipe a non-production test home and rehydrate it from the archive. |
 | `fresh` | Create a clean non-production home for fresh-install tests. |
-| `verify-provider` | Verify provider access from a non-production home through Roboticus runtime key resolution. |
+| `verify-provider` | Verify provider access from a non-production home through Kopos runtime key resolution. |
 
 Behavior soaks, manual drills, and first-party UI validation must consume a home
 created by `hydrate`, `refresh`, or `fresh`. Ad hoc config-only copies are not
@@ -54,7 +54,7 @@ valid release evidence.
 Every CLI command that accepts `--config` must treat that path as the single
 read/write authority for the command. A release validation command that writes
 configuration while `--config` points at a hydrated or fresh test home must not
-fall back to `~/.roboticus/roboticus.toml` through defaults, environment
+fall back to `~/.kopos/kopos.toml` through defaults, environment
 resolution, Viper state, or any other secondary path. This is a release-gate
 invariant because state isolation is meaningless if a subcommand can bypass the
 selected test instance.
@@ -64,7 +64,7 @@ server, TUI, media drill, soak, or CLI command starts from an explicit
 non-production config, default runtime artifacts such as PID files, fallback
 skill directories, keystore files, machine identity files, logs, caches, and
 generated control-plane files must resolve inside the selected instance home
-derived from that config. They must not fall back to `~/.roboticus` merely
+derived from that config. They must not fall back to `~/.kopos` merely
 because `$HOME` still points at the operator account.
 
 The keystore is part of the hydrated instance, not a user-global side channel.
@@ -72,24 +72,24 @@ Commands and runtime services that resolve provider keys, channel tokens, or
 mail credentials must open the keystore at `<instance>/keystore.enc` using the
 machine identity at `<instance>/machine-id` when an explicit non-production
 config selects that instance. A test run that points `--config` at
-`~/.roboticus-dev/roboticus.toml` but reads `~/.roboticus/keystore.enc` or
-`~/.roboticus-dev/.roboticus/keystore.enc` is invalid release evidence.
+`~/.kopos-dev/kopos.toml` but reads `~/.kopos/keystore.enc` or
+`~/.kopos-dev/.kopos/keystore.enc` is invalid release evidence.
 
 Provider access must be proven through the same runtime path that inference
-uses. Do not use shell scripts that scrape `roboticus keystore get`, because
+uses. Do not use shell scripts that scrape `kopos keystore get`, because
 that command is intentionally status-only and never returns a secret. The
 repeatable provider proof is:
 
 ```sh
-scripts/manage-roboticus-test-instance.py verify-provider \
-  --target ~/.roboticus-dev \
-  --repo-root /path/to/roboticus \
+scripts/manage-kopos-test-instance.py verify-provider \
+  --target ~/.kopos-dev \
+  --repo-root /path/to/kopos \
   --provider deepseek \
   --model deepseek/deepseek-v4-pro \
   --json
 ```
 
-This delegates to `roboticus keystore verify-provider`, which opens the
+This delegates to `kopos keystore verify-provider`, which opens the
 selected instance config, resolves keys through the runtime provider lookup
 cascade, sends a minimal provider request through the LLM client, and reports
 only provider/model/status evidence. A provider diagnostic that bypasses this
@@ -152,7 +152,7 @@ Agency and autonomy validation uses the same isolated instance mechanic. The
 repeatable harness is:
 
 ```sh
-scripts/run-agency-autonomy-drill.py --target ~/.roboticus-dev --repo-root /path/to/roboticus
+scripts/run-agency-autonomy-drill.py --target ~/.kopos-dev --repo-root /path/to/kopos
 ```
 
 The default drill starts a foreground daemon against the selected non-production
@@ -168,8 +168,8 @@ seeded candidate and an intentionally configured model/provider:
 
 ```sh
 scripts/run-agency-autonomy-drill.py \
-  --target ~/.roboticus-dev \
-  --repo-root /path/to/roboticus \
+  --target ~/.kopos-dev \
+  --repo-root /path/to/kopos \
   --seed-memory-candidate \
   --expect-candidate \
   --cloud-token-daily-limit 1000
@@ -179,8 +179,8 @@ The harness must write an evidence bundle containing daemon logs, WebSocket
 control events, pre/post agency status, config copies, database agency
 evaluation rows, agency decision rows, source commit, selected target home, and
 an explicit production-path isolation assertion. The WebSocket config response
-path must match the selected target `roboticus.toml`; writing the default
-`~/.roboticus` path fails the drill. A drill that relies on a manual dashboard
+path must match the selected target `kopos.toml`; writing the default
+`~/.kopos` path fails the drill. A drill that relies on a manual dashboard
 click, a production daemon, or a copied config outside the managed test instance
 mechanic is not release evidence.
 

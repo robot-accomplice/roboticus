@@ -6,15 +6,30 @@ import (
 	"strings"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 type Service struct {
 	cfg       Config
 	providers map[string]Provider
+	now       func() time.Time
 }
 
-func NewService(cfg Config, providers map[string]Provider) *Service {
+// ServiceOption customizes a Service at construction.
+type ServiceOption func(*Service)
+
+// WithClock overrides the wall clock the service reads to measure capture latency.
+// Production uses time.Now; it exists so tests can make CaptureResult.Latency a
+// deterministic, non-zero value and thereby pin that the latency is actually recorded.
+func WithClock(now func() time.Time) ServiceOption {
+	return func(s *Service) {
+		if now != nil {
+			s.now = now
+		}
+	}
+}
+
+func NewService(cfg Config, providers map[string]Provider, opts ...ServiceOption) *Service {
 	cfg = DefaultConfig(cfg)
 	copied := make(map[string]Provider, len(providers))
 	for name, provider := range providers {
@@ -23,7 +38,11 @@ func NewService(cfg Config, providers map[string]Provider) *Service {
 		}
 		copied[strings.ToLower(strings.TrimSpace(name))] = provider
 	}
-	return &Service{cfg: cfg, providers: copied}
+	svc := &Service{cfg: cfg, providers: copied, now: time.Now}
+	for _, opt := range opts {
+		opt(svc)
+	}
+	return svc
 }
 
 func (s *Service) Capture(ctx context.Context, req CaptureRequest) (*CaptureResult, error) {
@@ -59,7 +78,7 @@ func (s *Service) Capture(ctx context.Context, req CaptureRequest) (*CaptureResu
 	req.Retention = retention
 	req.MaxBytes = firstNonZero(req.MaxBytes, s.cfg.MaxCaptureBytes)
 
-	start := time.Now()
+	start := s.now()
 	frame, err := provider.Capture(ctx, req)
 	if err != nil {
 		return nil, classify(FailureCaptureFailed, err)
@@ -90,7 +109,7 @@ func (s *Service) Capture(ctx context.Context, req CaptureRequest) (*CaptureResu
 	return &CaptureResult{
 		Frame:       *frame,
 		ContentPart: part,
-		Latency:     time.Since(start),
+		Latency:     s.now().Sub(start),
 	}, nil
 }
 

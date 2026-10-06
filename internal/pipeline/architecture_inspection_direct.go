@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 const directArchitectureInspectionLimit = 50
@@ -109,17 +109,8 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 			map[string]any{"root": resolved, "doc_count": len(docs)},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
 	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/inspection",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeInspection)
 }
 
 func looksLikeProjectRoot(root string) bool {
@@ -140,7 +131,7 @@ func findArchitectureDocs(root string, limit int) ([]string, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if name == ".git" || name == "node_modules" || name == "vendor" {
+			if agenttools.PruneNonAuthoredDir(name) {
 				return filepath.SkipDir
 			}
 			return nil

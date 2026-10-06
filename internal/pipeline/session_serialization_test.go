@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 type concurrencyProbeExecutor struct {

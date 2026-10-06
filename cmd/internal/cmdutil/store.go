@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // openResolved opens the state database from an already-loaded config — the
@@ -119,4 +119,20 @@ func OpenRuntimeStore(cfg *core.Config) (*db.Store, func(), error) {
 		return nil, noop, fmt.Errorf("open runtime database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
+}
+
+// StoreExecer adapts a *db.Store to core.DBExecer while PRESERVING a true nil interface.
+//
+// OpenStoreFromConfig/OpenStoreOptional legitimately return a nil *db.Store (no configured path,
+// or no database file). Passing that nil pointer straight into an interface-typed parameter
+// produces the classic Go typed-nil: a NON-nil interface holding a nil pointer. Every downstream
+// `if store != nil` guard -- including the audit-trail write in config_service.go -- then passes,
+// and the first method call dereferences the nil receiver and panics.
+//
+// Callers that hand an optional store to an interface parameter MUST route it through here.
+func StoreExecer(store *db.Store) core.DBExecer {
+	if store == nil {
+		return nil
+	}
+	return store
 }

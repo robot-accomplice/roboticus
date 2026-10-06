@@ -25,7 +25,7 @@ func Listen(srv *http.Server) (net.Listener, error) {
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		if isAddrInUse(err) {
-			// The usual cause is a stale/forgotten `roboticus serve` still holding the
+			// The usual cause is a stale/forgotten `kopos serve` still holding the
 			// port. Turn the cryptic EADDRINUSE into an actionable message so the operator
 			// can clear the stale instance rather than guess (housekeeping, not auto-kill —
 			// auto-killing risks taking down the wrong process or serving a stale build).
@@ -48,7 +48,7 @@ func isAddrInUse(err error) bool {
 		strings.Contains(s, "only one usage of each socket address")
 }
 
-// staleInstanceGuidance explains an in-use bind and how to clear it. Another roboticus
+// staleInstanceGuidance explains an in-use bind and how to clear it. Another kopos
 // instance on the same port is the common cause; we refuse to start a second one
 // (it would serve a different build behind the same URL — live incident 2026-06-11).
 func staleInstanceGuidance(addr string) string {
@@ -57,7 +57,7 @@ func staleInstanceGuidance(addr string) string {
 		port = p
 	}
 	return "Another instance is already serving on " + addr + ", almost certainly a stale or\n" +
-		"forgotten `roboticus serve`. Roboticus will not start a second instance on the same\n" +
+		"forgotten `kopos serve`. Kopos will not start a second instance on the same\n" +
 		"port (that would serve a different build behind the same URL).\n" +
 		"  - Find it:  lsof -nP -iTCP:" + port + " -sTCP:LISTEN   (macOS/Linux)\n" +
 		"  - Stop that process, then start again, or set a different [server] address in config."

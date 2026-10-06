@@ -27,7 +27,7 @@ func TestTelegramAdapter_AdmittedChatPassesGate(t *testing.T) {
 		t.Fatal("with DenyOnEmpty and no admission, an unknown chat must be denied")
 	}
 
-	adapter.SetChatAdmissionChecker(func(chatID int64) bool { return chatID == -100123 })
+	adapter.SetChatAdmissionChecker(func(scopeID string) bool { return scopeID == "-100123" })
 	if !adapter.isChatAllowed(-100123) {
 		t.Error("an admitted chat must pass the gate")
 	}

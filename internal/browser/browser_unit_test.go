@@ -40,8 +40,9 @@ func TestIsRecoverable(t *testing.T) {
 // --- isIdempotent ---
 
 func TestIsIdempotent(t *testing.T) {
+	// Read/observe kinds are safe to replay on socket recovery.
 	idempotent := []ActionKind{
-		ActionNavigate, ActionScreenshot, ActionPDF, ActionEvaluate,
+		ActionNavigate, ActionScreenshot, ActionPDF,
 		ActionGetCookies, ActionReadPage, ActionGoBack, ActionGoForward, ActionReload,
 	}
 	for _, k := range idempotent {
@@ -50,12 +51,15 @@ func TestIsIdempotent(t *testing.T) {
 		}
 	}
 
+	// Actuation kinds must NOT be idempotent (RETRY-1): auto-replaying them on recovery re-fires an
+	// approval-gated side effect below the approval layer. ActionEvaluate belongs here -- arbitrary
+	// JS can submit a form or POST -- not in the idempotent set where it shipped through v1.6.0 HEAD.
 	nonIdempotent := []ActionKind{
-		ActionClick, ActionType, ActionClearCookies,
+		ActionClick, ActionType, ActionSetFileInput, ActionEvaluate, ActionClearCookies,
 	}
 	for _, k := range nonIdempotent {
 		if isIdempotent(k) {
-			t.Errorf("isIdempotent(%q) should be false", k)
+			t.Errorf("isIdempotent(%q) should be false (actuation must not auto-replay)", k)
 		}
 	}
 

@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // chiRouter returns a chi router that dispatches to the handler with the given method and pattern.

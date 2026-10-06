@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // relationshipSource is the narrow, consumer-declared port the relationship

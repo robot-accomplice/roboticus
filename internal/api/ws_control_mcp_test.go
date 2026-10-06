@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestWebSocketControl_DeadLetterReplayUsesCentralService(t *testing.T) {

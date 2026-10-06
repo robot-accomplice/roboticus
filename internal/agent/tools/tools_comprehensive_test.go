@@ -355,7 +355,7 @@ func TestBashTool_InvalidJSON(t *testing.T) {
 func TestBashTool_ErrorExecution(t *testing.T) {
 	mr := &mockRunner{err: fmt.Errorf("exit code 1"), stderr: []byte("command failed")}
 	tool := &BashTool{}
-	tctx := &Context{Workspace: t.TempDir(), Runner: mr}
+	tctx := &Context{Workspace: t.TempDir(), Runner: mr, BashUnconfined: true} // not a confinement test
 	result, err := tool.Execute(context.Background(), `{"command":"false"}`, tctx)
 	if err != nil {
 		t.Fatalf("bash tool should not return error, got: %v", err)
@@ -368,7 +368,7 @@ func TestBashTool_ErrorExecution(t *testing.T) {
 func TestBashTool_TimeoutClamping(t *testing.T) {
 	mr := &mockRunner{stdout: []byte("ok")}
 	tool := &BashTool{}
-	tctx := &Context{Workspace: t.TempDir(), Runner: mr}
+	tctx := &Context{Workspace: t.TempDir(), Runner: mr, BashUnconfined: true} // not a confinement test
 
 	// timeout_seconds < 1 should be clamped to 1
 	result, err := tool.Execute(context.Background(), `{"command":"echo","timeout_seconds":0}`, tctx)

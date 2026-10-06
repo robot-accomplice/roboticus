@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agentstate"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agentstate"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 var ErrUnknownChannel = errors.New("unknown channel platform")

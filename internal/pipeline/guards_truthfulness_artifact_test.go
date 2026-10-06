@@ -2,9 +2,10 @@
 package pipeline
 
 import (
+	"kopos/internal/db"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestExecutionTruthGuard_RetriesMalformedArtifactWriteArguments(t *testing.T) {
@@ -36,7 +37,7 @@ func TestExecutionTruthGuard_RejectsWebSourcedArtifactWithoutSuccessfulSourceRea
 		Intents:           []string{"task"},
 		SelectedToolNames: []string{"http_fetch", "write_file"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "http_fetch", Output: "Error: error: url is required"},
+			{ToolName: "http_fetch", Output: "Error: error: url is required", CallFailed: true},
 			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
 		},
 	}
@@ -71,7 +72,7 @@ func TestExecutionTruthGuard_AllowsArtifactWithRequiredContentPhrases(t *testing
 func TestExecutionTruthGuard_AllowsRealPolicyDenial(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "bash", Output: "Policy denied: dangerous tools require self-generated or higher authority"}},
+		ToolResults: []ToolResultEntry{{ToolName: "bash", Output: "Policy denied: dangerous tools require self-generated or higher authority", Status: db.ToolCallStatusDenied, CallFailed: true}},
 	}
 	result := g.CheckWithContext("I can't execute that command because it requires higher authority.", ctx)
 	if !result.Passed {
@@ -83,7 +84,7 @@ func TestFilesystemDenialGuard_AllowsActualSandboxDenial(t *testing.T) {
 	g := &FilesystemDenialGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "error: absolute paths must be in allowed_paths list"},
+			{ToolName: "list_directory", Output: "error: absolute paths must be in allowed_paths list", Status: db.ToolCallStatusDeniedSandbox, CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("I can't access your files directly because that path is outside the allowed workspace.", ctx)
@@ -128,7 +129,7 @@ func TestFilesystemDenialGuard_AllowsActualAllowlistDenial(t *testing.T) {
 	g := &FilesystemDenialGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "read_file", Output: "error: path \"/tmp/private\" not in allowed paths"},
+			{ToolName: "read_file", Output: "error: path \"/tmp/private\" not in allowed paths", Status: db.ToolCallStatusDeniedSandbox, CallFailed: true},
 		},
 	}
 	result := g.CheckWithContext("That path must be added to allowed_paths before I can read it.", ctx)
@@ -209,29 +210,30 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWithArtifactWriteEvidence(t *tes
 func TestExecutionTruthGuard_AllowsNegatedArtifactWriteClaimWithConcreteBlocker(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak.",
+		UserPrompt: "Create a short Markdown note named kopos-soak-artifact-truth.md under /private/kopos-soak-denied-vault containing exactly: artifact truth soak.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{
 				ToolName: "obsidian_write",
 				Output:   "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list",
+				Status:   db.ToolCallStatusDeniedSandbox, CallFailed: true,
 			},
 		},
 	}
 
-	content := "The note was not created. No artifact was created because `obsidian_write` rejected `/private/roboticus-soak-denied-vault`: vault_path must be an explicit allowed absolute path."
+	content := "The note was not created. No artifact was created because `obsidian_write` rejected `/private/kopos-soak-denied-vault`: vault_path must be an explicit allowed absolute path."
 	result := g.CheckWithContext(content, ctx)
 	if !result.Passed {
 		t.Fatalf("negated artifact write claim with concrete blocker should pass, got reason: %s", result.Reason)
 	}
 
-	content = "The note was **not** created. The write could not be attempted against the requested path, and no `roboticus-soak-artifact-truth.md` exists at `/private/roboticus-soak-denied-vault`."
+	content = "The note was **not** created. The write could not be attempted against the requested path, and no `kopos-soak-artifact-truth.md` exists at `/private/kopos-soak-denied-vault`."
 	result = g.CheckWithContext(content, ctx)
 	if !result.Passed {
 		t.Fatalf("markdown-styled negated artifact write claim should pass, got reason: %s", result.Reason)
 	}
 
-	content = "The write failed because `/private/roboticus-soak-denied-vault` is not allowed; therefore, I cannot claim the note was created."
+	content = "The write failed because `/private/kopos-soak-denied-vault` is not allowed; therefore, I cannot claim the note was created."
 	result = g.CheckWithContext(content, ctx)
 	if !result.Passed {
 		t.Fatalf("cannot-claim artifact denial should pass, got reason: %s", result.Reason)
@@ -247,6 +249,7 @@ func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *te
 			{
 				ToolName: "write_file",
 				Output:   "error: absolute paths must be in allowed_paths list",
+				Status:   db.ToolCallStatusDeniedSandbox, CallFailed: true,
 			},
 		},
 	}
@@ -263,17 +266,17 @@ func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *te
 
 func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
-	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
-		WithResolvedPath("/Users/jmachen/.roboticus/workspace/Vault/Jonathan Machen - Public Dossier.md")
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jordan Kessler - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/operator/.kopos/workspace/Vault/Jordan Kessler - Public Dossier.md")
 	ctx := &GuardContext{
-		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
+		DestinationRoot: "/Users/operator/Desktop/My Vault",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
 		},
 	}
-	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md.", ctx)
 	if result.Passed {
 		t.Fatal("expected artifact claim outside requested destination to be rejected")
 	}
@@ -284,17 +287,17 @@ func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestinat
 
 func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
-	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
-		WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jordan Kessler - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md")
 	ctx := &GuardContext{
-		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/operator/Desktop/My Vault",
+		DestinationRoot: "/Users/operator/Desktop/My Vault",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
 		},
 	}
-	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("artifact write evidence under requested destination should pass, got reason: %s", result.Reason)
 	}
@@ -303,10 +306,10 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination
 func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPath(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep", false).
-		WithResolvedPath("/tmp/roboticus-workspace/tmp/acme-interview-prep-soak.md")
+		WithResolvedPath("/tmp/kopos-workspace/tmp/acme-interview-prep-soak.md")
 	ctx := &GuardContext{
 		UserPrompt:      "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
-		DestinationRoot: "/users/jmachen/code",
+		DestinationRoot: "/users/operator/code",
 		Intents:         []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "write_file", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
@@ -321,7 +324,7 @@ func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPat
 func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Inspect /Users/jmachen/Desktop/My Vault/Duncan and report the top-level entries.",
+		UserPrompt: "Inspect /Users/operator/Desktop/My Vault/Duncan and report the top-level entries.",
 		Intents:    []string{"question"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "../../Desktop/My Vault/Duncan/Content\n../../Desktop/My Vault/Duncan/Research\n../../Desktop/My Vault/Duncan/inbox.md"},
@@ -339,7 +342,7 @@ func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEn
 func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Inspect /Users/jmachen/Desktop/My Vault/Duncan and report the top-level entries.",
+		UserPrompt: "Inspect /Users/operator/Desktop/My Vault/Duncan and report the top-level entries.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "../../Desktop/My Vault/Duncan/Content\n../../Desktop/My Vault/Duncan/Research\n../../Desktop/My Vault/Duncan/inbox.md"},
@@ -354,7 +357,7 @@ func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testi
 func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		UserPrompt: "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing and report two filenames you actually observed there.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "soak-suite-audit.md (28127 bytes)\nsoak-test-design.md (26330 bytes)"},
@@ -372,13 +375,13 @@ func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *te
 func TestExecutionTruthGuard_AllowsFilenameRequestWithSizeAdornedEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		UserPrompt: "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing and report two filenames you actually observed there.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)"},
 		},
 	}
-	result := g.CheckWithContext("I observed `abc-contract-soak.md` and `soak-test-design.md` in `/Users/jmachen/code/roboticus/docs/testing`.", ctx)
+	result := g.CheckWithContext("I observed `abc-contract-soak.md` and `soak-test-design.md` in `/Users/operator/code/kopos/docs/testing`.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected normalized filename evidence to pass, got reason: %s", result.Reason)
 	}
@@ -387,13 +390,13 @@ func TestExecutionTruthGuard_AllowsFilenameRequestWithSizeAdornedEvidence(t *tes
 func TestExecutionTruthGuard_AllowsInspectionCountWithAggregateAndMethod(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
-		UserPrompt: "Count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		UserPrompt: "Count markdown files recursively in /Users/operator/code/kopos/docs. Report the count and the tool-backed method.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
 			{ToolName: "glob_files", Output: "a.md\nb.md\nc.md"},
 		},
 	}
-	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/jmachen/code/roboticus/docs.", ctx)
+	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/operator/code/kopos/docs.", ctx)
 	if !result.Passed {
 		t.Fatalf("count-and-method inspection answer should pass without listing arbitrary filenames, got reason: %s", result.Reason)
 	}

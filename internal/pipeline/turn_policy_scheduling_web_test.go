@@ -12,7 +12,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 		synthesis := SynthesizeTaskState(content, 1, nil)
 		return DeriveTurnEnvelopePolicyClassified(content, synthesis, BuildPerception(content, synthesis), 1, cl)
 	}
-	schedCl := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold}
+	schedCl := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold}
 
 	// (a) Marker-less scheduler action: no "cron"/"schedule "/"reminder" marker,
 	// lexically not a scheduling task. The decisive margin must put it on the
@@ -47,7 +47,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	}
 
 	// (d) Zero-value classification degrades to lexical behavior (no rescue).
-	if got := derive(markerless, TurnClassification{SchedulingVsWebMargin: 1}).ToolProfile; got == ToolProfileFocusedScheduling {
+	if got := derive(markerless, TurnClassification{SchedulingMargin: 1}).ToolProfile; got == ToolProfileFocusedScheduling {
 		t.Fatalf("unclassified margins must not fire the scheduling rescue")
 	}
 }

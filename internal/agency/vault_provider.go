@@ -6,7 +6,8 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // VaultNote is the typed result the vault provider receives from its search port:
@@ -205,7 +206,7 @@ func loopPreview(content string) string {
 	if len(content) <= maxPreview {
 		return content
 	}
-	return content[:maxPreview-3] + "..."
+	return textutil.TruncateBytesWithSuffix(content, maxPreview, "...")
 }
 
 // salientTerms extracts the deduplicated, lowercased lexical-search terms from an

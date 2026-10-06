@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // ConsolidationEntry is a memory candidate for deduplication with a relevance score.
@@ -128,6 +128,10 @@ type ConsolidationReport struct {
 	// Clustered is the number of knowledge-graph clusters formed by the clustering phase,
 	// which rebuilds the topical grouping over the freshly-backfilled embeddings.
 	Clustered int
+	// ToolEfficacy is the number of use-case clusters whose observed tool record was promoted into
+	// semantic memory, so a later turn can choose a tool from what has actually worked rather than
+	// from the tool descriptions alone.
+	ToolEfficacy int
 }
 
 // ReindexReport records a focused memory_index rebuild.
@@ -214,6 +218,9 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.Deduped = p.phaseWithinTierDedup(ctx, store)
 	report.Promoted = p.phaseEpisodicPromotion(ctx, store)
 	report.Distilled = p.phaseEpisodeDistillation(ctx, store)
+	// Runs after the episode distillation and on the same active-episode window: the two read the
+	// same rows for different facts, this one for the per-tool record the other flattens away.
+	report.ToolEfficacy = p.phaseToolEfficacyDistillation(ctx, store)
 	report.Superseded = p.phaseContradictionDetection(ctx, store)
 	report.ConfidenceDecayed = p.phaseConfidenceDecay(ctx, store)
 	report.TierSynced = p.Phase4_TierStateSync(ctx, store)
@@ -270,7 +277,6 @@ func ReindexMemorySearchIndex(ctx context.Context, store *db.Store) (ReindexRepo
 }
 
 // isQuiescent returns true if no sessions have been active in the last 5 seconds.
-// Rust parity: consolidation.rs is_quiescent() — gates data-moving phases.
 func isQuiescent(ctx context.Context, store *db.Store) bool {
 	var active int64
 	err := store.QueryRowContext(ctx,

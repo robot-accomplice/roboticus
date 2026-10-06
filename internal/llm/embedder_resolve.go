@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // EmbeddingTier reports the embedding strength resolved for a config. Status,
@@ -61,10 +61,21 @@ func SelectEmbeddingProvider(cfg *core.Config) string {
 		// bundled name itself, a stale/legacy name (e.g. 'llama-cpp' from before the
 		// bundled-embedder rename, the prod 2026-06-26 case), or a typo. Route to the
 		// packaged bundled embedder rather than stranding the correction layer on the
-		// n-gram floor: roboticus ships exactly one local llama.cpp embedder, the
+		// n-gram floor: kopos ships exactly one local llama.cpp embedder, the
 		// bundled sidecar; it provisions on demand and degrades to n-gram only if it
 		// genuinely cannot run. No-gated-empty-seam: the packaged embedder must not
 		// require the exact reserved name to activate.
+		return BundledEmbedderProviderName
+	}
+	// No explicit embedding_provider. The bundled runtime (bundled-llama.cpp) is the
+	// default whenever the resolved engine is bundled -- which includes the standing
+	// default (nothing configured). A turnkey provider (ollama, sglang, ...) is a
+	// SUPPORTED option, never a default: it is auto-selected ONLY when the engine
+	// explicitly resolves to a provider. Selecting a turnkey provider merely because
+	// MergeBundledProviders injected it is the defect that made an engine=bundled config
+	// -- naming no ollama -- probe http://localhost:11434 on boot and on every sidecar
+	// unavailability rebind. See rule bundled-llama-cpp-is-the-only-bundled-runtime-name.
+	if EffectiveEmbeddingEngine(cfg) == EngineBundled {
 		return BundledEmbedderProviderName
 	}
 	names := make([]string, 0, len(cfg.Providers))
@@ -237,7 +248,7 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 	}
 	if err := NewEmbeddingClient(p).Probe(probeCtx); err != nil {
 		log.Warn().Str("provider", tier.Provider).Str("model", tier.Model).Err(err).
-			Msg("local embedder unreachable; running on n-gram fallback (run `roboticus models provision-embedder`)")
+			Msg("local embedder unreachable; running on n-gram fallback (run `kopos models provision-embedder`)")
 		return nil, EmbeddingTier{
 			Mode:   EmbedModeFallback,
 			Detail: fmt.Sprintf("%s unreachable: %v", tier.Provider, err),
@@ -265,7 +276,7 @@ func resolveBundledSidecar(ctx context.Context, timeout time.Duration) (*Provide
 	}
 	if err := ValidateSidecarEmbeddings(probeCtx, NewEmbeddingClient(p)); err != nil {
 		log.Warn().Str("provider", p.Name).Int("port", port).Err(err).
-			Msg("bundled embedder selected but unavailable; running on n-gram fallback (start the daemon / run `roboticus models provision-embedder`)")
+			Msg("bundled embedder selected but unavailable; running on n-gram fallback (start the daemon / run `kopos models provision-embedder`)")
 		return nil, EmbeddingTier{
 			Mode:   EmbedModeFallback,
 			Detail: fmt.Sprintf("%s unavailable: %v", p.Name, err),

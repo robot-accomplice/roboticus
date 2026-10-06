@@ -3,8 +3,8 @@ package pipeline
 
 import (
 	"context"
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/llm"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/llm"
 	"strings"
 	"time"
 )

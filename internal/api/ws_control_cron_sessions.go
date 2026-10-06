@@ -7,25 +7,32 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"roboticus/internal/agentstate"
-	"roboticus/internal/api/routes"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
-	"roboticus/internal/mediaegress"
-	"roboticus/internal/mediaingress"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/schedule"
-	"roboticus/internal/sessionstate"
-	"roboticus/internal/statsview"
-	"roboticus/internal/turnstate"
-	"roboticus/internal/walletstate"
+	"kopos/internal/agentstate"
+	"kopos/internal/api/routes"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/cronstate"
+	"kopos/internal/db"
+	"kopos/internal/mediaegress"
+	"kopos/internal/mediaingress"
+	"kopos/internal/pipeline"
+	"kopos/internal/schedule"
+	"kopos/internal/sessionstate"
+	"kopos/internal/statsview"
+	"kopos/internal/turnanalysis"
+	"kopos/internal/turnstate"
+	"kopos/internal/walletstate"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 )
+
+// controlSurfaceAuthority is what the dashboard's control channel is worth: the same authority
+// its turns resolve to (pipeline.AuthorityControlSurface). Cron jobs written here record it.
+func controlSurfaceAuthority() core.AuthorityLevel {
+	return pipeline.SurfaceAuthority(pipeline.AuthorityControlSurface, core.DefaultClaimSecurityConfig())
+}
 
 func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
@@ -39,6 +46,7 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
+		CreatorAuthority:  controlSurfaceAuthority(),
 	}
 	if deps.Config != nil {
 		input.ConfiguredAgentID = deps.Config.Agent.ID
@@ -73,6 +81,7 @@ func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      optionalStringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   optionalStringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: optionalStringFromPatch(cmd.Patch, "delivery_recipient"),
+		UpdaterAuthority:  controlSurfaceAuthority(),
 	}
 	if err := cronstate.UpdateJobRecord(ctx, deps.Store, id, input); err != nil {
 		if errors.Is(err, cronstate.ErrNoChanges) {
@@ -115,7 +124,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	id := stringFromPatch(cmd.Patch, "id")
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, id, agentName, "dashboard-control")
 	if err != nil {
@@ -185,7 +194,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Roboticus"
+		agentName = "Kopos"
 	}
 	cfg := core.DefaultConfig()
 	if deps.Config != nil {
@@ -378,7 +387,7 @@ func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
-	result, err := turnstate.Analyze(ctx, deps.Store, deps.LLM, turnID)
+	result, err := turnanalysis.Analyze(ctx, deps.Store, deps.LLM, turnID)
 	if errors.Is(err, turnstate.ErrNotFound) {
 		return controlErrorWithRequest("turn.analyze.error", "not_found", "turn not found", nil, requestID)
 	}

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 func TestProvidersFromConfig_MapsProvidersAndFallbacks(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package appstate installs roboticus "app" packages (from the roboticus-apps
+// Package appstate installs kopos "app" packages (from the kopos-apps
 // collection) by materializing each into an isolated profile: its own config,
 // database, workspace/persona, skills, and subagents. An app is a complete agent
 // configuration package; installing one is creating a switchable profile, not an
@@ -28,7 +28,7 @@ type Package struct {
 	Description string `toml:"description"`
 	Author      string `toml:"author"`
 	License     string `toml:"license"`
-	MinVersion  string `toml:"min_roboticus_version"`
+	MinVersion  string `toml:"min_kopos_version"`
 	Homepage    string `toml:"homepage"`
 	Repository  string `toml:"repository"`
 }

@@ -6,8 +6,8 @@ package session
 import (
 	"strings"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // Session holds the state of an ongoing conversation.
@@ -16,12 +16,12 @@ type Session struct {
 	AgentID        string
 	AgentName      string
 	Authority      core.AuthorityLevel
-	SecurityClaim  *core.SecurityClaim // Full claim for audit — set by pipeline stage 8.
+	SecurityClaim  *core.SecurityClaim // Full claim for audit, set by pipeline stage 8.
 	Workspace      string
 	AllowedPaths   []string
 	Channel        string
 	ReplyRecipient string
-	ScopeKey       string // "platform:chatid" — used for cross-channel consent
+	ScopeKey       string // "platform:chatid", used for cross-channel consent
 
 	messages                []llm.Message
 	pendingCalls            []llm.ToolCall
@@ -31,6 +31,8 @@ type Session struct {
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
 	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
+	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
+	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string
@@ -40,22 +42,27 @@ type Session struct {
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk           string
-	taskSourceOfTruth  string
-	taskRequiredTiers  []string
-	taskFreshness      bool
-	agentRole          string
-	turnWeight         string
-	turnToolProfile    string
-	turnPolicyReason   string
-	turnRequiresTool   float64
-	turnTopicShift     float64
-	sourceArtifacts    []string
-	expectedArtifacts  []string
-	expectedSourceURLs []string
-	inspectionTarget   string
-	inspectionRoots    []string
-	destinationTarget  string
+	taskRisk            string
+	taskSourceOfTruth   string
+	taskRequiredTiers   []string
+	taskFreshness       bool
+	agentRole           string
+	turnWeight          string
+	turnToolProfile     string
+	turnPolicyReason    string
+	turnRequiresTool    float64
+	turnTopicShift      float64
+	sourceArtifacts     []string
+	expectedArtifacts   []string
+	expectedSourceURLs  []string
+	replyOnlyLiteral    string
+	outputContractNote  string
+	productKnowledge    string
+	priorFindings       []string
+	sessionFindingsNote string
+	inspectionTarget    string
+	inspectionRoots     []string
+	destinationTarget   string
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently
@@ -66,6 +73,7 @@ type Session struct {
 	// is the operator/model-facing hint listing those sources.
 	priorFailedSources        map[string]int
 	priorFailedSourcesSummary string
+	priorToolWorkSummary      string // ledger of actions already taken, rebuilt from tool_calls on session reload
 	destinationRoot           string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
@@ -89,13 +97,15 @@ type Session struct {
 	// nil means "no pipeline stage ran" (typical for non-pipeline
 	// callers such as isolated executor-adapter tests). An empty
 	// non-nil slice means "pipeline ran but produced no tools," which
-	// the consumer MAY treat as authoritative or MAY fall back — the
+	// the consumer MAY treat as authoritative or MAY fall back: the
 	// authoritative behavior is owned by the consumer.
 	selectedToolDefs   []llm.ToolDef
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
 	slowLocalRoute     bool
+	contextBudgetCap   int
+	skillsDispatchable bool
 	pendingAction      *PendingActionArtifact
 
 	// readOnlyToolSurface confines this turn to read-only tools. Set for
@@ -115,8 +125,8 @@ type Session struct {
 	// system message after the memory block so the model has ambient
 	// awareness of the database surface (agent-owned tables, knowledge
 	// sources, and system table count). Matches Rust's
-	// crates/roboticus-pipeline/src/core/context_builder.rs:356-369
-	// which calls roboticus_db::hippocampus::compact_summary at the
+	// the Rust implementation
+	// which calls kopos_db::hippocampus::compact_summary at the
 	// same position.
 	//
 	// Empty string means either (a) the pipeline stage didn't run, or
@@ -145,7 +155,7 @@ type Session struct {
 	// tools the model deliberately called but the embedding-pruned selected
 	// surface dropped (blocked tool_not_selected in the agent loop). It is the
 	// cross-layer signal that the per-turn selected surface was INSUFFICIENT for a
-	// tool the model genuinely wanted — distinct from an unknown/spurious call,
+	// tool the model genuinely wanted, distinct from an unknown/spurious call,
 	// which is never recorded here. The pipeline's guard-retry loop reads it to
 	// drive the design's Expanded() envelope-widening retry on a light+expandable
 	// envelope, so the next attempt runs on the wider surface instead of leaving
@@ -202,6 +212,23 @@ func (s *Session) SetSlowLocalRoute(slow bool) { s.slowLocalRoute = slow }
 
 // SlowLocalRoute reports whether this turn is on a slow local route.
 func (s *Session) SlowLocalRoute() bool { return s.slowLocalRoute }
+
+// SetContextBudgetCap records an explicit per-turn CEILING on the context budget, in tokens
+// (0 = uncapped). It travels the same road as SetSlowLocalRoute, which is the other per-turn
+// budget ceiling: the pipeline stamps it from the turn's preset and the context builder reads it
+// when it resolves the budget.
+//
+// It exists because a turn's declared tier could not express "this turn must stay small". The
+// budget tracks the serving model's window so a big model is not starved by a fixed tier, which is
+// right for a conversation and wrong for a scheduled task: a cron run is deterministic and
+// self-contained, and giving it a 49k budget because the model can hold one only invites it to
+// fill it. A cap is the opposite statement from a tier (a limit rather than a target) so it is a
+// separate fact rather than a reinterpretation of BudgetTier, which other readers still use as a
+// target.
+func (s *Session) SetContextBudgetCap(tokens int) { s.contextBudgetCap = tokens }
+
+// ContextBudgetCap returns this turn's explicit context-budget ceiling in tokens (0 = uncapped).
+func (s *Session) ContextBudgetCap() int { return s.contextBudgetCap }
 
 // ConsumeForceToolCall reports whether the next inference must force a tool call,
 // clearing the flag so it applies to a single inference only.
@@ -302,7 +329,7 @@ func (s *Session) BoundaryKey() []byte { return s.boundaryKey }
 // session. Per-SESSION rotation is the defense-in-depth second layer behind the
 // deterministic forged-boundary I/O strip: a [BOUNDARY] sig leaked in one session cannot
 // be replayed in another (each session holds a distinct key), shrinking the reuse window
-// from the whole process lifetime to a single session — while the key stays byte-stable
+// from the whole process lifetime to a single session, while the key stays byte-stable
 // WITHIN the session, so the signed system-prompt prefix's KV-cache is preserved (no
 // per-turn prompt recompute, which per-turn rotation would force on the local host).
 func (s *Session) SetBoundaryKey(key []byte) { s.boundaryKey = key }
@@ -357,7 +384,7 @@ func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
 // tool_not_selected). Deduplicates so repeated calls of the same tool record one
 // entry. The agent loop is the only writer; the pipeline reads it to decide
 // whether to widen the envelope and retry. Unknown/spurious tool names must NOT
-// be passed here — they keep the plain block.
+// be passed here: they keep the plain block.
 func (s *Session) NoteOffSurfaceRealToolBlocked(name string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -400,7 +427,7 @@ func (s *Session) SetSelectedToolDefs(defs []llm.ToolDef) { s.selectedToolDefs =
 
 // SelectedToolDefs returns the pipeline-selected tool set for this turn,
 // or nil if no pruning stage ran. Returns the underlying slice by
-// reference — callers must not mutate. Consumers that need to append
+// reference: callers must not mutate. Consumers that need to append
 // should copy first.
 func (s *Session) SelectedToolDefs() []llm.ToolDef { return s.selectedToolDefs }
 
@@ -419,7 +446,7 @@ func (s *Session) Autonomous() bool { return s.autonomous }
 
 // SetHippocampusSummary records the ambient database/table summary
 // produced by the pipeline's hippocampus stage. Empty string is valid
-// and is the signal "skip injection" — consumers must not append an
+// and is the signal "skip injection": consumers must not append an
 // empty summary message.
 func (s *Session) SetHippocampusSummary(summary string) { s.hippocampusSummary = summary }
 
@@ -429,3 +456,41 @@ func (s *Session) HippocampusSummary() string { return s.hippocampusSummary }
 
 // AddAssistantMessage and related message-history operations moved to
 // session_messages.go.
+
+// DowngradeAuthority lowers the session's authority to at most ceiling for the REST of the
+// turn, and reports whether it changed anything. It can only ever LOWER: passing a higher
+// ceiling is a no-op, so this can never be used to escalate.
+//
+// The turn's authority is resolved once, from the inbound message, before any tool runs. That
+// was sufficient when the only attacker-controlled text arrived with the request -- but the
+// agent now reads live web pages mid-turn, so hostile content can enter long after authority
+// was fixed. Detecting an injection in tool output and blanking that output left the turn
+// running at the authority its benign opening message earned. This is the missing half: a
+// mid-turn injection hit costs the turn its privileges, matching the ceiling the pipeline
+// would have applied had the same content arrived up front.
+func (s *Session) DowngradeAuthority(ceiling core.AuthorityLevel) bool {
+	if s.Authority <= ceiling {
+		return false
+	}
+	s.Authority = ceiling
+	if s.SecurityClaim != nil {
+		s.SecurityClaim.Authority = ceiling
+		s.SecurityClaim.ThreatDowngraded = true
+	}
+	return true
+}
+
+// SetSkillsDispatchable records whether skill-first dispatch can run for this turn, so the prompt
+// advertises only what this surface can actually do.
+//
+// Pipeline-owned and carried on the session, the same shape as SetSlowLocalRoute and
+// SetSkillGuidance. It exists because the prompt and the pipeline disagreed: the prompt listed
+// every skill in the inventory under "## Active Skills" on every surface, while SkillFirstEnabled
+// is true for PresetChannel alone, so on the dashboard, API, CLI, TUI, voice, streaming and cron
+// surfaces nothing could ever dispatch a skill or inject its body. skill_steering_injected has
+// ZERO rows in recorded production history. An agent told it has 32 active skills it cannot apply
+// is wrong about itself, which is the one thing it must never be.
+func (s *Session) SetSkillsDispatchable(v bool) { s.skillsDispatchable = v }
+
+// SkillsDispatchable reports whether skill-first dispatch can run for this turn.
+func (s *Session) SkillsDispatchable() bool { return s.skillsDispatchable }

@@ -9,11 +9,11 @@ import (
 
 // writeTempConfig writes raw TOML to a throwaway config file under t.TempDir and
 // returns its path. Tests use this so the config-repairer only ever touches a
-// disposable file, never ~/.roboticus or ~/.roboticus-dev.
+// disposable file, never ~/.kopos or ~/.kopos-dev.
 func writeTempConfig(t *testing.T, toml string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "roboticus.toml")
+	path := filepath.Join(dir, "kopos.toml")
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatalf("write temp config: %v", err)
 	}
@@ -200,4 +200,58 @@ func TestApplyConfigRepairs_ValidNoOp(t *testing.T) {
 	if !strings.Contains(string(after), "Peer") {
 		t.Fatalf("valid config was altered: %s", after)
 	}
+}
+
+// The retired bare "bundled" embedding-engine token is offered a prompt-first rewrite to the
+// canonical bundled-llama.cpp, carrying a deprecation Reason; the canonical value proposes nothing.
+func TestProposedConfigRepairs_MigratesLegacyBundledEngine(t *testing.T) {
+	path := writeTempConfig(t, "[memory]\nembedding_engine = \"bundled\"\n")
+	repairs, err := ProposedConfigRepairs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *ConfigRepair
+	for i := range repairs {
+		if repairs[i].Field == "memory.embedding_engine" {
+			got = &repairs[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("legacy \"bundled\" engine not proposed for rewrite; repairs=%+v", repairs)
+	}
+	if got.Proposed != BundledRuntimeName || got.Current != "bundled" {
+		t.Errorf("proposal = %q -> %q, want \"bundled\" -> %q", got.Current, got.Proposed, BundledRuntimeName)
+	}
+	if got.Reason == "" {
+		t.Error("migration must carry a deprecation Reason for the operator")
+	}
+
+	applied, backup, err := ApplyConfigRepairs(path, true)
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if backup == "" || len(applied) == 0 {
+		t.Fatalf("apply did not rewrite/back up: applied=%d backup=%q", len(applied), backup)
+	}
+	reparsed, _ := LoadConfigFromFile(path)
+	if reparsed.Memory.EmbeddingEngine != BundledRuntimeName {
+		t.Errorf("after apply, embedding_engine = %q, want %q", reparsed.Memory.EmbeddingEngine, BundledRuntimeName)
+	}
+
+	// The canonical value proposes nothing.
+	canon := writeTempConfig(t, "[memory]\nembedding_engine = \"bundled-llama.cpp\"\n")
+	for _, r := range mustRepairs(t, canon) {
+		if r.Field == "memory.embedding_engine" {
+			t.Errorf("canonical value should not be proposed for rewrite: %+v", r)
+		}
+	}
+}
+
+func mustRepairs(t *testing.T, path string) []ConfigRepair {
+	t.Helper()
+	r, err := ProposedConfigRepairs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

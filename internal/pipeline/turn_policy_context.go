@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 const priorLiveInfoPolicyNote = "\n\n[Prior live-info request context for turn policy only]\n"

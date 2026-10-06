@@ -31,7 +31,7 @@ package pipeline
 import (
 	"context"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // claimCertaintyExamples is the curated exemplar corpus. Keep examples

@@ -16,7 +16,7 @@ import (
 //
 // Best-effort and fast (2s cap): any transport error or a non-503 response returns
 // false (treat as "not loading" — either healthy, or down for a different reason the
-// caller attributes elsewhere). Honors ROBOTICUS_CHAT_SIDECAR_PORT like the daemon.
+// caller attributes elsewhere). Honors KOPOS_CHAT_SIDECAR_PORT like the daemon.
 func BundledChatSidecarLoading() bool {
 	port := SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)
 	client := &http.Client{Timeout: 2 * time.Second}

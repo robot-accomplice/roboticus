@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/core"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 )
 
 func parseDirectMemoryIntakeTarget(prompt string) (string, bool) {
@@ -141,14 +141,5 @@ func (p *Pipeline) finishDirectMemoryIntake(ctx context.Context, pc *pipelineCon
 			map[string]any{"target": target},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/memory-intake",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeMemoryIntake)
 }

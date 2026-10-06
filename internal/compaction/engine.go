@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // repairRole is the role used for the verbatim self-repair message appended when
@@ -83,6 +83,15 @@ func (e *Engine) assemble(ctx context.Context, window []llm.Message, budget int)
 	out := make([]llm.Message, 0, len(window))
 	for _, m := range window {
 		if len(m.ToolCalls) > 0 || strings.TrimSpace(m.Content) == "" {
+			out = append(out, m)
+			continue
+		}
+		// A user turn is never chaff: it carries what was asked, the names the user gave things
+		// and the constraints they set, none of which the proof can see (it checks digits, IDs
+		// and paths). Reduced to its first words it lost exactly the facts a later turn asks
+		// about (long_mixed_topic_continuity, 2026-10-02). Same rule as
+		// agent.CompressContextMessages: user messages are returned unchanged.
+		if m.Role == "user" {
 			out = append(out, m)
 			continue
 		}

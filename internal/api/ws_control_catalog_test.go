@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // TestCatalogFootprintGB_UsesAuthoritativeRatioNotInflated pins the catalog RAM

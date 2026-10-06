@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/db"
-	"roboticus/internal/wallet"
-	"roboticus/testutil"
+	"kopos/internal/db"
+	"kopos/internal/wallet"
+	"kopos/testutil"
 )
 
 // TestTreasuryPolicy_PerPaymentCap verifies that the TreasuryConfig

@@ -16,7 +16,7 @@ import (
 // full section, so this also confirms sibling fields survive the shallow merge.
 func TestApplyConfigPatch_WalletSectionPersists(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	patch := map[string]any{
@@ -48,7 +48,7 @@ func TestApplyConfigPatch_WalletSectionPersists(t *testing.T) {
 
 func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	patch := map[string]any{
@@ -83,7 +83,7 @@ func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 
 func TestApplyConfigPatch_LegacyFailOpenPathRequiresConfirmationAndMapsToFilesystem(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	patch := map[string]any{
@@ -113,7 +113,7 @@ func TestApplyConfigPatch_LegacyFailOpenPathRequiresConfirmationAndMapsToFilesys
 
 func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	patch := map[string]any{
@@ -160,7 +160,7 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 
 func TestApplyConfigPatch_AgencyCloudTokenBudgetIncreaseRequiresAuthoritySurface(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	patch := map[string]any{
@@ -181,7 +181,7 @@ func TestApplyConfigPatch_AgencyCloudTokenBudgetIncreaseRequiresAuthoritySurface
 
 func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	_, err := ApplyConfigSection(context.Background(), nil, "unknown_section", map[string]any{}, ConfigPatchOptions{})
@@ -196,7 +196,7 @@ func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 
 func TestWriteConfigRaw_AgencyAuthorityMutationRequiresAuthoritySurface(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	raw := []byte("[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\ncadence_minutes = 5\nmax_concurrent_tasks = 4\nallowed_scopes = [\"scheduler\", \"tasks\", \"memory\", \"vault\"]\nallowed_action_classes = [\"observe\", \"summarize\", \"diagnose\", \"queue_scheduler_job\"]\nnotification_policy = \"silent_audit\"\n")
@@ -212,7 +212,7 @@ func TestWriteConfigRaw_AgencyAuthorityMutationRequiresAuthoritySurface(t *testi
 
 func TestWriteConfigRaw_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 
 	raw := []byte("[security.filesystem]\ndeny_on_empty_allowlist = false\n")
 	_, err := WriteConfigRaw(raw)
@@ -234,7 +234,7 @@ func TestWriteConfigRaw_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 // left to brick the NEXT load. The raw path used to skip Validate() entirely.
 func TestWriteConfigRaw_RejectsInvalidWithoutBricking(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t) // a valid baseline on disk
 
 	bad := []byte("models = \"notatable\"\n") // a scalar where a [models] table belongs
@@ -252,7 +252,7 @@ func TestWriteConfigRaw_RejectsInvalidWithoutBricking(t *testing.T) {
 // the decoder. The fix recovers the go-toml panic into a rejection.
 func TestWriteConfigRaw_TableForScalarReturnsErrorNotPanic(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
 	bad := []byte("[models.primary]\nname = \"oops\"\n") // primary is a string, not a table
@@ -271,7 +271,7 @@ func writeDefaultConfigForServiceTest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal default config: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(ConfigDir(), "roboticus.toml"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ConfigDir(), "kopos.toml"), data, 0o644); err != nil {
 		t.Fatalf("write default config: %v", err)
 	}
 }

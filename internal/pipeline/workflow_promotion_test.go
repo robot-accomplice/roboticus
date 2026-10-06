@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/agent"
-	agentmemory "roboticus/internal/agent/memory"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	"kopos/internal/agent"
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func procedureFromSteps(steps []string, count int) agent.Procedure {

@@ -46,19 +46,6 @@ func NewPartitionedIndex(threshold int) *PartitionedIndex {
 	}
 }
 
-// NewPartitionedIndexBrute creates a partitioned index using BruteForceIndex
-// for both partitions (used when corpus is below HNSW threshold).
-func NewPartitionedIndexBrute(threshold int) *PartitionedIndex {
-	cfg := VectorIndexConfig{MinEntries: threshold}
-	return &PartitionedIndex{
-		partitions: map[string]VectorIndex{
-			"hot":  NewBruteForceIndex(cfg),
-			"warm": NewBruteForceIndex(cfg),
-		},
-		routeMap: defaultPartitionMap,
-	}
-}
-
 // route returns the partition name for a given source table.
 func (pi *PartitionedIndex) route(sourceTable string) string {
 	if name, ok := pi.routeMap[sourceTable]; ok {

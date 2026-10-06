@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // testEmbeddingClient builds a client with a caller-supplied http.Client and
@@ -22,6 +22,9 @@ func testEmbeddingClient(hc *http.Client, p *Provider) *EmbeddingClient {
 // providers are trusted as configured, so no network call is made).
 func cloudEmbedderCfg() *core.Config {
 	return &core.Config{
+		// A turnkey provider is used only when named explicitly; auto-select is retired
+		// (bundled-llama.cpp is the default). See rule bundled-llama-cpp-is-the-only-bundled-runtime-name.
+		Memory: core.MemoryConfig{EmbeddingProvider: "cloud"},
 		Providers: map[string]core.ProviderConfig{
 			"cloud": {
 				URL:            "https://embeddings.example",

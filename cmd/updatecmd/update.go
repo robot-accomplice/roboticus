@@ -3,30 +3,31 @@ package updatecmd
 import (
 	"context"
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
 	"net/http"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/cmdutil"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"roboticus/internal/productknowledge"
+	"kopos/internal/core"
+	"kopos/internal/productknowledge"
 )
 
 var (
-	updateCheckURL            = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
-	updateReleaseTagURLFormat = "https://api.github.com/repos/robot-accomplice/roboticus/releases/tags/%s"
+	updateCheckURL            = "https://api.github.com/repos/Outrider-Labs/kopos-engine/releases/latest"
+	updateReleaseTagURLFormat = "https://api.github.com/repos/Outrider-Labs/kopos-engine/releases/tags/%s"
 	UpdateHTTPClient          = &http.Client{Timeout: 30 * time.Second}
 	// UpdateDownloadHTTPClient is for large asset/pack/binary downloads (tens of MB).
 	// The 30s total timeout above is right for small JSON metadata but would abort a
 	// legitimate in-progress download on a slow link mid-body (the v1.3.0 "context
 	// deadline exceeded while reading body" upgrade failures). Downloads also retry.
 	UpdateDownloadHTTPClient   = &http.Client{Timeout: 15 * time.Minute}
-	updateReleasesURL          = "https://github.com/robot-accomplice/roboticus/releases"
-	UpdateRegistryURL          = "https://roboticus.ai/registry/manifest.json"
+	updateReleasesURL          = "https://github.com/Outrider-Labs/kopos-engine/releases"
+	UpdateRegistryURL          = "https://kopos.ai/registry/manifest.json"
 	updateBinaryFunc           = performUpdate
 	updateMaintenance          = runUpdateMaintenance
 	updateDownloadRetryDelays  = []time.Duration{1 * time.Second, 3 * time.Second}
@@ -106,6 +107,8 @@ type installedContent struct {
 	ProductKnowledge *contentRecord `json:"product_knowledge,omitempty"`
 	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
 	EmbedderRuntime  *contentRecord `json:"embedder_runtime,omitempty"`
+	WhisperRuntime   *contentRecord `json:"whisper_runtime,omitempty"`
+	SpeechRuntime    *contentRecord `json:"speech_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -140,10 +143,21 @@ const (
 	// must contain — both matching internal/llm.SidecarBinaryPath.
 	embedderRuntimeSubdir     = "embedder"
 	embedderRuntimeServerName = "llama-server"
+
+	// whisperRuntimeSubdir is the install root for the bundled whisper.cpp speech-to-text
+	// sidecar (under ConfigDir), matching core.WhisperSidecarDirName; the binary it must
+	// contain is core.WhisperServerBinaryName, which is what the daemon launches.
+	whisperRuntimeSubdir = core.WhisperSidecarDirName
+
+	// speechRuntimeSubdir is the install root for the macOS on-device Speech helper (under
+	// ConfigDir), matching core.SpeechHelperDirName; the binary it must contain is
+	// core.SpeechHelperBinaryName, which internal/voice resolves at transcription time.
+	speechRuntimeSubdir     = core.SpeechHelperDirName
+	speechRuntimeServerName = core.SpeechHelperBinaryName
 )
 
 func ResolveRegistryURL(configPath string) string {
-	if val := strings.TrimSpace(os.Getenv("ROBOTICUS_REGISTRY_URL")); val != "" {
+	if val := strings.TrimSpace(os.Getenv("KOPOS_REGISTRY_URL")); val != "" {
 		return val
 	}
 	raw, err := loadRawUpdateConfig(configPath)
@@ -158,7 +172,7 @@ func providersLocalPath(configPath string) string {
 	if err == nil && strings.TrimSpace(raw.ProvidersFile) != "" {
 		return strings.TrimSpace(raw.ProvidersFile)
 	}
-	return filepath.Join(roboticusHome(), "providers.toml")
+	return filepath.Join(koposHome(), "providers.toml")
 }
 
 func skillsLocalDir(configPath string) string {
@@ -166,16 +180,16 @@ func skillsLocalDir(configPath string) string {
 	if err == nil && strings.TrimSpace(raw.Skills.Directory) != "" {
 		return strings.TrimSpace(raw.Skills.Directory)
 	}
-	return filepath.Join(roboticusHome(), "skills")
+	return filepath.Join(koposHome(), "skills")
 }
 
 func productKnowledgeLocalRoot() string {
-	return filepath.Join(roboticusHome(), "product-knowledge")
+	return filepath.Join(koposHome(), "product-knowledge")
 }
 
 func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
-	cmdutil.PrintSection("Roboticus Upgrade")
-	cmdutil.PrintStep("roboticus %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
+	cmdutil.PrintSection("Kopos Upgrade")
+	cmdutil.PrintStep("kopos %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
 
 	rel, upToDate, err := resolveTargetRelease(ctx, currentVersion, pinnedVersion)
 	if err != nil {
@@ -224,6 +238,18 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		embedderRuntimeChanged = false
 	}
 
+	whisperRuntimeChanged, whisperRuntimeErr := applyWhisperRuntimeUpdate(ctx, rel)
+	if whisperRuntimeErr != nil {
+		cmdutil.PrintWarn("whisper runtime provisioning FAILED (the bundled speech-to-text sidecar cannot run until re-provisioned): %v", whisperRuntimeErr)
+		whisperRuntimeChanged = false
+	}
+
+	speechRuntimeChanged, speechRuntimeErr := applySpeechRuntimeUpdate(ctx, rel)
+	if speechRuntimeErr != nil {
+		cmdutil.PrintWarn("macOS Speech helper provisioning FAILED (on-device speech-to-text unavailable until re-provisioned): %v", speechRuntimeErr)
+		speechRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -245,15 +271,15 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged && !whisperRuntimeChanged && !speechRuntimeChanged {
 		cmdutil.PrintOK("Already up to date")
 	}
 	// Fail loud: the binary and content packs are now persisted, but a runtime
-	// (embedder/voice) that failed to provision must surface as a non-zero exit
+	// (embedder/voice/whisper) that failed to provision must surface as a non-zero exit
 	// rather than a swallowed warning, so a degraded agent is never reported as a
 	// clean upgrade. State and cleanup above already ran, so this is loud without
 	// being a half-upgrade abort.
-	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr)
+	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr, whisperRuntimeErr, speechRuntimeErr)
 }
 
 // applyContentPacks runs the providers, skills, and product-knowledge pack
@@ -335,7 +361,7 @@ var updateCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "Check for available updates",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Printf("roboticus %s (%s/%s)\n", cmdutil.Version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("kopos %s (%s/%s)\n", cmdutil.Version, runtime.GOOS, runtime.GOARCH)
 		rel, upToDate, err := checkForUpdate(cmd.Context(), cmdutil.Version)
 		if err != nil {
 			return fmt.Errorf("failed to check for updates: %w", err)
@@ -387,7 +413,7 @@ var updateBinaryCmd = &cobra.Command{
 
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade",
-	Short: "Upgrade the roboticus runtime",
+	Short: "Upgrade the kopos runtime",
 }
 
 var upgradeAllCmd = &cobra.Command{
@@ -401,7 +427,7 @@ var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print version information",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Printf("roboticus %s\n", cmdutil.Version)
+		fmt.Printf("kopos %s\n", cmdutil.Version)
 		fmt.Printf("go:        %s\n", runtime.Version())
 		fmt.Printf("os/arch:   %s/%s\n", runtime.GOOS, runtime.GOARCH)
 	},

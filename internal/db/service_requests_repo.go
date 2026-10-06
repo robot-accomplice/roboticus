@@ -133,11 +133,6 @@ func (r *ServiceRequestsRepository) ListByServicePattern(ctx context.Context, pa
 	return result, nil
 }
 
-// UpdateStatus updates a service request's status. Returns ErrNotFound if no row matched.
-func (r *ServiceRequestsRepository) UpdateStatus(ctx context.Context, id, status string) error {
-	return r.UpdateStatusDetails(ctx, id, status, "", "")
-}
-
 // UpdateStatusDetails updates service request status and optional lifecycle evidence.
 func (r *ServiceRequestsRepository) UpdateStatusDetails(ctx context.Context, id, status, paymentTxHash, failureReason string) error {
 	res, err := r.q.ExecContext(ctx,

@@ -1,6 +1,9 @@
 package llm
 
-import "strings"
+import (
+	"kopos/internal/textutil"
+	"strings"
+)
 
 const (
 	ContextKindSystem           = "system"
@@ -291,7 +294,7 @@ func boundedPreview(text string, limit int) string {
 		return text
 	}
 	if limit <= 3 {
-		return text[:limit]
+		return textutil.TruncateBytes(text, limit)
 	}
-	return text[:limit-3] + "..."
+	return textutil.TruncateBytesWithSuffix(text, limit, "...")
 }

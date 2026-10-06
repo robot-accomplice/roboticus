@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // modelFitMinSamples is the minimum number of recent available-RAM samples required before the
@@ -33,8 +33,24 @@ type ModelFitRecommendation struct {
 // recommends UPGRADING to a larger model: the everyday-assistant goal favors speed, and an
 // operator who deliberately picked a smaller model must not be nagged toward a slower one
 // (advise-not-parent). nil when the current model fits or nothing smaller helps.
-func concludeModelFit(currentFootprint uint64, currentLabel string, medianAvailable uint64) *ModelFitRecommendation {
+func concludeModelFit(currentFootprint uint64, currentLabel string, medianAvailable uint64, currentIsMoE bool) *ModelFitRecommendation {
 	if currentFootprint == 0 || medianAvailable == 0 {
+		return nil
+	}
+	// A mixture-of-experts model's footprint CANNOT be derived from its file size, so this
+	// comparison has nothing to stand on and must not produce advice.
+	//
+	// The estimate is file size times a runtime-overhead ratio, which is right for a dense model
+	// because every weight is touched on every token. A MoE routes each token through a fraction
+	// of its experts, and llama.cpp maps the file rather than reading it, so the pages that stay
+	// resident are the ones actually used. Qwen3-30B-A3B is 17.3 GB on disk and runs ~3B active.
+	// Sizing it by the file makes it look like it needs ~20 GB, which on a contended host reads
+	// as "does not fit" and produces a confident recommendation to abandon a model that is very
+	// likely fine, and measurably faster than the alternatives (it already outruns the 4.4 GB 7B).
+	//
+	// Silence is the honest answer until the footprint is MEASURED rather than derived. The
+	// resource snapshots recorded per exercise row are the material for that; the estimate is not.
+	if currentIsMoE {
 		return nil
 	}
 	if currentFootprint <= medianAvailable {

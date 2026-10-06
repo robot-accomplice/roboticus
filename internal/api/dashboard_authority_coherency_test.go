@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // The dashboard SPA hardcodes the authority/ceiling dropdown vocab as JS arrays

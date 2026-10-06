@@ -1,5 +1,5 @@
 // Package memory — compaction.go ports Rust's
-// crates/roboticus-agent/src/compaction.rs.
+// the Rust implementation.
 //
 // Compaction is the single authority that takes either
 //
@@ -51,7 +51,7 @@ import (
 	"sort"
 	"strings"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // ContextEntry is one piece of retrieved context on its way into the
@@ -306,14 +306,6 @@ func CompactText(text string, maxTokens int) string {
 	}
 
 	return strings.TrimRight(out.String(), "\n ")
-}
-
-// TextOverlapScore is the exported Jaccard-over-word-trigrams similarity.
-// Identical strings return 1.0; strings with no common trigrams return 0.0.
-// Used by the topic-boundary detector and by external callers that need
-// the same similarity measure the compactor uses internally.
-func TextOverlapScore(a, b string) float64 {
-	return textOverlap(a, b)
 }
 
 // ───── internals ────────────────────────────────────────────────────

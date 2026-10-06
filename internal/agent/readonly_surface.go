@@ -1,6 +1,6 @@
 package agent
 
-import agenttools "roboticus/internal/agent/tools"
+import agenttools "kopos/internal/agent/tools"
 
 // mutatingToolBlockedUnderReadOnlySurface reports whether a tool call must be
 // blocked because the turn runs under a read-only tool surface (an agency

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/testutil"
 )
 
 func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
@@ -31,7 +31,7 @@ func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
 func TestAuthStatusCmd_LocalConfigAndKeystore(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
 
 	if err := storeProviderKey("deepseek", "sk-test"); err != nil {
 		t.Fatalf("store provider key: %v", err)
@@ -45,9 +45,9 @@ func TestAuthStatusCmd_LocalConfigAndKeystore(t *testing.T) {
 func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
 
-	path := filepath.Join(home, ".roboticus", "keystore.enc")
+	path := filepath.Join(home, ".kopos", "keystore.enc")
 	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 func TestAuthLogoutCmd_MissingProviderKey(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
 
 	err := authLogoutCmd.RunE(authLogoutCmd, []string{"nonexistent"})
 	if err == nil {

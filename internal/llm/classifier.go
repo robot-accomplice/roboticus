@@ -37,13 +37,6 @@ type ClassificationResult struct {
 	Trust  TrustLevel
 }
 
-// ExemplarSet groups examples by category with an optional per-set threshold.
-type ExemplarSet struct {
-	Name      string
-	Examples  []ClassifierExample
-	Threshold float64 // per-set override; 0 means use global
-}
-
 // SemanticClassifier classifies text using embedding similarity.
 // Supports centroid-based classification (one vector per category) for
 // efficiency, and abstain policy for low-confidence results.

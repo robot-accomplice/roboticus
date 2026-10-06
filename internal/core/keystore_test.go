@@ -46,10 +46,10 @@ func TestKeystore_SetGetDelete(t *testing.T) {
 func TestKeystore_EnvFallback(t *testing.T) {
 	ks, _ := OpenKeystore(KeystoreConfig{})
 
-	_ = os.Setenv("TEST_ROBOTICUS_KEY", "from-env")
-	defer func() { _ = os.Unsetenv("TEST_ROBOTICUS_KEY") }()
+	_ = os.Setenv("TEST_KOPOS_KEY", "from-env")
+	defer func() { _ = os.Unsetenv("TEST_KOPOS_KEY") }()
 
-	val, err := ks.Get("TEST_ROBOTICUS_KEY")
+	val, err := ks.Get("TEST_KOPOS_KEY")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +59,8 @@ func TestKeystore_EnvFallback(t *testing.T) {
 
 	// v1.2.0 audit M-4: the env fallback is a weaker path than the encrypted
 	// keystore, so it must be surfaced (once per name) instead of silent.
-	_, _ = ks.Get("TEST_ROBOTICUS_KEY") // second read must not re-warn
-	if _, warned := ks.envWarned.Load("TEST_ROBOTICUS_KEY"); !warned {
+	_, _ = ks.Get("TEST_KOPOS_KEY") // second read must not re-warn
+	if _, warned := ks.envWarned.Load("TEST_KOPOS_KEY"); !warned {
 		t.Error("env-fallback should record a one-time warning for the secret name")
 	}
 }
@@ -127,7 +127,7 @@ func TestOpenKeystoreMachineForConfigUsesInstanceRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(instance, "machine-id")); err != nil {
 		t.Fatalf("expected instance machine-id: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(instance, ".roboticus", "keystore.enc")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(instance, ".kopos", "keystore.enc")); !os.IsNotExist(err) {
 		t.Fatalf("nested HOME keystore should not exist, err=%v", err)
 	}
 

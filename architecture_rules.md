@@ -1,7 +1,7 @@
 # Architecture Rules for Contributors and AI Assistants
 
 This document codifies the development requirements for clean code and clean
-architecture in Roboticus. It is both a normative rulebook and an
+architecture in Kopos. It is both a normative rulebook and an
 architectural explanation for human contributors and AI coding assistants
 working in this repository.
 
@@ -13,7 +13,7 @@ update both documents to remove the ambiguity before merging.
 The visual companion to this document is
 [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md).
 
-Roboticus is built around a simple architectural model:
+Kopos is built around a simple architectural model:
 
 - connectors are transport adapters
 - the pipeline is the single behavioral authority
@@ -52,7 +52,7 @@ These rules apply most strongly to:
 
 ### Rationale
 
-These are the areas where Roboticus is most vulnerable to architectural drift.
+These are the areas where Kopos is most vulnerable to architectural drift.
 The common failure mode is not missing code. It is code being added at the
 wrong seam.
 
@@ -75,7 +75,7 @@ architecture.
 
 ### Rationale
 
-Roboticus has multiple entry points into the same behavioral core. A bug in
+Kopos has multiple entry points into the same behavioral core. A bug in
 one path is often a divergence from the shared path, not a justification for a
 local patch. The correct first question is not "how do I fix this route?" but
 "where does this behavior actually belong?"
@@ -140,9 +140,9 @@ Moving helper functions into the connector package is not sufficient if the
 route still executes business sequencing through those helpers.
 
 Local first-party surfaces are not connectors merely because they are user
-interfaces. The CLI and TUI run in the local Roboticus process and SHOULD use
+interfaces. The CLI and TUI run in the local Kopos process and SHOULD use
 shared application services, local repositories, and `pipeline.RunPipeline()`
-directly. They MUST NOT call Roboticus `/api/**` as a loopback transport for
+directly. They MUST NOT call Kopos `/api/**` as a loopback transport for
 normal product behavior, and they MUST NOT be forced through browser-only
 websocket/webchannel seams when a direct local service seam exists.
 
@@ -286,7 +286,7 @@ predicate concatenation is not allowed.
 
 #### Rationale
 
-Roboticus uses a factory-oriented architecture. The unified pipeline is the
+Kopos uses a factory-oriented architecture. The unified pipeline is the
 factory. It takes normalized input, runs the behavioral stages of an agent
 turn, and produces an outcome. Connectors are adapters around that factory.
 They translate transport shapes into pipeline-friendly input and translate
@@ -350,7 +350,7 @@ one connector unless that exception is explicitly documented in
 #### Rationale
 
 The pipeline is the single behavioral authority for agent turns. It is where
-Roboticus expresses:
+Kopos expresses:
 
 - what an agent turn is
 - how turns are persisted
@@ -380,7 +380,7 @@ API and dashboard webchannels are distinct connector classes, not interchangeabl
 paths. `/api/**` routes MUST be treated as externally addressable,
 independently permission-controlled control/data surfaces for remote management,
 automation, debugging, bootstrap, and explicit API-client actions. They MUST NOT
-be used as an internal bus by Roboticus itself, including dashboard, TUI, CLI,
+be used as an internal bus by Kopos itself, including dashboard, TUI, CLI,
 mechanic, upgrade, scheduler, benchmark, or daemon-local control flows.
 Dashboard webchannels MUST be treated as dashboard-private delivery channels for
 state snapshots and UI event streams.
@@ -398,7 +398,7 @@ static, manually refreshed, or too expensive/noisy to maintain as a live event
 stream.
 
 TUI and CLI commands MUST use local repositories, in-process services, or an
-explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
+explicit daemon-control seam. They MUST NOT loop back into Kopos `/api/**`
 routes to perform work. A command that is intentionally acting as an external API
 client must say so in its command contract and tests.
 
@@ -411,7 +411,7 @@ requires an explicit non-REST daemon-control seam that delegates to the same
 runtime service instance the daemon uses. Until that seam exists, the command
 must fail loudly rather than report fake local success.
 
-This rule may only be reconsidered after Roboticus ships a real authentication
+This rule may only be reconsidered after Kopos ships a real authentication
 mechanism for local control plus SSL/TLS support for the exposed control
 surface. API-key-style headers, localhost assumptions, or UI adjacency are not
 sufficient justification for internal REST mutation paths.
@@ -481,7 +481,7 @@ shared logic. Pipeline-owned modules MUST NOT depend back on `internal/api`.
 
 #### Rationale
 
-Roboticus follows clean architecture by keeping dependencies pointed inward
+Kopos follows clean architecture by keeping dependencies pointed inward
 toward reusable behavior and away from transport-specific details.
 
 In practical terms:
@@ -525,6 +525,26 @@ under a different type name.
 Narrow dependency bundles prevent the pipeline from turning into a service bag.
 Renaming a broad dependency without narrowing it is not architecture; it is
 camouflage.
+
+#### Current state (recorded so the gap is not re-filled with a decoy)
+
+No pipeline stage currently takes a narrow dep interface; stages take `*Pipeline`.
+This section is therefore a stated preference for new work, not a description of
+the code.
+
+`internal/pipeline/stage_deps.go` used to make it look otherwise. It declared 11
+capability interfaces, 11 accessors on `*Pipeline` whose only purpose was to
+satisfy them, and 11 compile-time assertions that they were satisfied — with zero
+consumers anywhere. A satisfaction assertion is a real reference, so
+`staticcheck -unused` and the slop audit's dead-symbol pass both read the whole
+file as live: it was alive only because it asserted that it was alive. It was
+deleted rather than wired, because a mechanism nothing consumes is the camouflage
+this rationale names, and leaving it in place made §5.2 read as implemented at 0%
+implemented.
+
+Narrowing a stage for real means changing that stage's signature and its callers.
+Declaring an interface the orchestrator already satisfies costs nothing and
+changes nothing, which is exactly why it is not the work.
 
 ## 6. Clean Code Requirements
 
@@ -592,7 +612,7 @@ require a broader refactor.
 
 #### Rationale
 
-In Roboticus, duplication across connectors is especially dangerous because it
+In Kopos, duplication across connectors is especially dangerous because it
 creates false parity. Two entry points may appear equivalent while quietly
 drifting apart over time.
 
@@ -651,7 +671,7 @@ Contributors MUST NOT:
 
 #### Rationale
 
-Roboticus has many surfaces over the same engine. Without discipline, bug fixes
+Kopos has many surfaces over the same engine. Without discipline, bug fixes
 naturally drift toward connector-local patches. That is how parity rot happens.
 
 ### 7.2 Streaming Is Not a Separate Product
@@ -759,7 +779,7 @@ replace them.
 
 Architecture is not real unless the repository can defend it.
 
-Roboticus uses both structural tests and behavioral tests:
+Kopos uses both structural tests and behavioral tests:
 
 - structural tests protect boundaries and dependency direction
 - behavioral tests verify that the intended owner still owns the behavior

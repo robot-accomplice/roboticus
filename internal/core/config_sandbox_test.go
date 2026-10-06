@@ -1,13 +1,14 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
 
 // TestSandboxConfigMapping pins the config -> security.SandboxConfig mapping.
 // The mapping is load-bearing for confinement correctness: the writable
-// workspace MUST be the roboticus data dir, otherwise a confined child cannot
+// workspace MUST be the kopos data dir, otherwise a confined child cannot
 // reach state.db, the agent workspace, or provisioned artifacts and the daemon
 // breaks under Landlock. allowed_paths and the limits must carry through
 // verbatim or the operator's policy is silently dropped.
@@ -54,5 +55,33 @@ func TestSandboxApplierGatedOnEnabled(t *testing.T) {
 	cfg.Sandbox.Enabled = true
 	if cfg.SandboxApplier() == nil {
 		t.Error("SandboxApplier() must be non-nil when sandboxing is enabled")
+	}
+}
+
+// sandbox.confine_bash is ON unless the operator turns it off. The soak's source config sets
+// sandbox.enabled = false, so if bash confinement followed that key the 2026-09-30 incident
+// (a model-written rm deleting the instance home) would stay possible on the very host that
+// found it. A config written before the key existed must therefore load as confined.
+func TestConfineBashDefaultsOn(t *testing.T) {
+	if !DefaultConfig().Sandbox.ConfineBash {
+		t.Fatal("DefaultConfig must confine bash")
+	}
+	load := func(body string) Config {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "kopos.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfigFromFile(path)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		return cfg
+	}
+	if !load("[sandbox]\nenabled = false\n").Sandbox.ConfineBash {
+		t.Error("a config that predates confine_bash (and disables the child sandbox) must still confine bash")
+	}
+	if load("[sandbox]\nconfine_bash = false\n").Sandbox.ConfineBash {
+		t.Error("an explicit confine_bash = false must be honoured")
 	}
 }

@@ -123,7 +123,7 @@ func TestEventBus_PublishF(t *testing.T) {
 	ch := bus.Subscribe()
 	defer bus.Unsubscribe(ch)
 
-	bus.PublishF("status", "agent %s is %s", "roboticus", "running")
+	bus.PublishF("status", "agent %s is %s", "kopos", "running")
 
 	select {
 	case msg := <-ch:
@@ -139,7 +139,19 @@ func TestEventBus_PublishF(t *testing.T) {
 
 func TestEventBus_NoSubscribers(t *testing.T) {
 	bus := NewEventBus(16)
-	// Should not panic with no subscribers.
+
+	// Publishing into the void must not block and must not retain the event for a subscriber that
+	// arrives later: a bus that buffered orphans would replay stale state to the next client to
+	// connect, which is worse than dropping it.
 	bus.Publish("orphan")
 	bus.PublishEvent("test", nil)
+
+	ch := bus.Subscribe()
+	defer bus.Unsubscribe(ch)
+	select {
+	case got := <-ch:
+		t.Errorf("a subscriber that connected AFTER the publish received %q; orphaned events must be dropped, not replayed", got)
+	case <-time.After(200 * time.Millisecond):
+		// Nothing replayed: correct.
+	}
 }

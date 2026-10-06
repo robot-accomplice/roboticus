@@ -149,14 +149,12 @@ func TestEmbeddingClient_SetAuth(t *testing.T) {
 	ec.setAuth(req, ec.provider.Load()) // should not panic
 
 	// With bearer default via keystore.
-	origResolver := KeyResolver
-	defer func() { KeyResolver = origResolver }()
-	KeyResolver = func(key string) string {
+	defer WithKeyResolver(func(key string) string {
 		if key == "test-embed_api_key" {
 			return "testkey123"
 		}
 		return ""
-	}
+	})()
 	ec = NewEmbeddingClient(&Provider{
 		Name:         "test-embed",
 		ExtraHeaders: map[string]string{"X-Custom": "val"},

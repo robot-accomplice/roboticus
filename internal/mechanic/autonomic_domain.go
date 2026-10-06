@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
 )
 
 // DomainAutonomic is the stable name of the diagnostics-driven self-healing domain.
@@ -21,6 +21,11 @@ const DomainAutonomic = "autonomic"
 // A window, not all-time: a memory-pressure conclusion must reflect the host's RECENT
 // behavior (a config change or freed RAM should let a past episode age out).
 const autonomicDiagnosisWindow = 20
+
+// autonomicCtxSizeKey is the Selection key for the single ctx_size-reduction
+// proposal this domain ever emits. One item, so accept/decline is the whole
+// domain; the domain applies wholesale (no selectiveRepairer).
+const autonomicCtxSizeKey = "autonomic:ctx_size"
 
 // autonomicDomain reads the RCA instrumentation the framework already records
 // (turn_diagnostics), CONCLUDES a sustained memory-pressure pattern, RECOMMENDS a bounded
@@ -60,6 +65,7 @@ func (d autonomicDomain) Repair(ctx context.Context, apply bool) (DomainReport, 
 
 	if !apply {
 		report.Proposed = []Action{{
+			Key:      autonomicCtxSizeKey,
 			Summary:  summary,
 			Reversal: "decline the proposal; nothing is written until confirmed",
 		}}

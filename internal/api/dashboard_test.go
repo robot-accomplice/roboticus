@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // --- Existing DashboardHandler tests ---
@@ -116,15 +116,15 @@ func TestDashboardHandler_NonceInScriptTags(t *testing.T) {
 	}
 }
 
-func TestDashboardHandler_ContainsRoboticus(t *testing.T) {
+func TestDashboardHandler_ContainsKopos(t *testing.T) {
 	handler := DashboardHandler()
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
 	body := rec.Body.String()
-	if !strings.Contains(body, "Roboticus") {
-		t.Error("dashboard should contain 'Roboticus' branding")
+	if !strings.Contains(body, "Kopos") {
+		t.Error("dashboard should contain 'Kopos' branding")
 	}
 }
 

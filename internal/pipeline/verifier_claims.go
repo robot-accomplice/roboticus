@@ -22,7 +22,7 @@ package pipeline
 import (
 	"strings"
 
-	"roboticus/internal/session"
+	"kopos/internal/session"
 )
 
 // ClaimCertainty classifies how strongly a claim is asserted.

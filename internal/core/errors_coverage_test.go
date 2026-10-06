@@ -69,7 +69,6 @@ func TestHTTPStatusForError_InvalidProviderRequestIsBadGateway(t *testing.T) {
 	}
 }
 
-func TestOrDone_ContextCancelled(t *testing.T) {
-	// OrDone should close output when context done closes.
-	// This is a utility in core/ordone.go.
-}
+// TestOrDone_ContextCancelled was removed: its body was two comments describing what OrDone should
+// do, and no code. The behaviour it described is worth testing -- see the orDone coverage in
+// internal/core -- but a comment inside a Test function is documentation that reports as coverage.

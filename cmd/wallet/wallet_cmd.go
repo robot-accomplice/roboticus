@@ -3,9 +3,9 @@ package wallet
 import (
 	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/walletstate"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/walletstate"
 
 	"github.com/spf13/cobra"
 )
@@ -64,7 +64,11 @@ var walletShowCmd = &cobra.Command{
 
 		fmt.Println()
 		printWalletField("Per-payment cap", fmt.Sprintf("$%.2f", treasury.PerPaymentCap))
-		printWalletField("Daily budget", fmt.Sprintf("$%.2f", treasury.DailyCap))
+		// Both enforced windows, named. The daily figure alone hid a 402-retry runaway: the
+		// HOURLY gate is what bounds it, and printing only a daily number let an operator
+		// believe one cap governed when two do.
+		printWalletField("Hourly transfer cap", fmt.Sprintf("$%.2f", treasury.HourlyTransferLimit))
+		printWalletField("Daily transfer cap", fmt.Sprintf("$%.2f", treasury.DailyTransferLimit))
 		printWalletField("Minimum reserve", fmt.Sprintf("$%.2f", treasury.MinimumReserve))
 
 		// Tokens.

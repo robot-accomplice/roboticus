@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // agentScalarFacts is the shared fact-preservation table for the agent-layer

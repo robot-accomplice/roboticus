@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelstate"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/modelstate"
 )
 
 var (

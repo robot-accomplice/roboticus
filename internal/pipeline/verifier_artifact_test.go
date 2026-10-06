@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/session"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/session"
 )
 
 func TestVerifyResponse_FailsWhenSourceArtifactWasNotRead(t *testing.T) {
@@ -38,7 +38,7 @@ func TestBuildVerificationContext_ExtractsEvidenceItems(t *testing.T) {
 	sess.AddUserMessage("Find the root cause and identify the affected systems.")
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.90] Billing service cache invalidation failed\n2. [relationship, 0.80] Billing Service depends_on Ledger Service\n\n[Gaps]\n- No relevant procedures or workflows found")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.EvidenceItems) != 2 {
 		t.Fatalf("expected 2 evidence items, got %+v", ctx.EvidenceItems)
 	}
@@ -98,7 +98,7 @@ func TestBuildVerificationContext_ExtractsExecutiveSections(t *testing.T) {
 		"Stopping criteria:\n- ship PR with tests (all tests green)\n" +
 		"\n[Retrieved Evidence]\n1. [semantic, 0.9] deploy doc\n")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.UnresolvedQuestions) != 1 {
 		t.Fatalf("expected 1 unresolved question, got %+v", ctx.UnresolvedQuestions)
 	}
@@ -211,14 +211,14 @@ func TestVerifyResponse_PassesConciseArtifactBackedReportCompletion(t *testing.T
 		ArtifactProofs: []agenttools.ArtifactProof{{
 			ProofType:            "artifact_write",
 			ArtifactKind:         "file",
-			Path:                 "/Users/jmachen/Desktop/My Vault/development_projects_report.md",
+			Path:                 "/Users/operator/Desktop/My Vault/development_projects_report.md",
 			Bytes:                2048,
 			ContentSHA256:        "abc123",
 			ExactContentIncluded: false,
 		}},
 		EvidenceItems: []string{
-			"project inventory gathered from /Users/jmachen/code",
-			"written report saved to /Users/jmachen/Desktop/My Vault/development_projects_report.md",
+			"project inventory gathered from /Users/operator/code",
+			"written report saved to /Users/operator/Desktop/My Vault/development_projects_report.md",
 		},
 	}
 
@@ -234,12 +234,12 @@ func TestVerifyResponse_PassesConciseArtifactBackedReportCompletion(t *testing.T
 func TestVerifyResponse_RejectsPlaceholderPublicDossierArtifact(t *testing.T) {
 	proof := agenttools.NewArtifactProof(
 		"obsidian_note",
-		"Jonathan Machen - Public Dossier.md",
+		"Jordan Kessler - Public Dossier.md",
 		"# Dossier\n\n- Public Profile: [Profile Name] (if publicly available)\n",
 		false,
-	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+	).WithResolvedPath("/Users/operator/Desktop/My Vault/Jordan Kessler - Public Dossier.md")
 	ctx := VerificationContext{
-		UserPrompt:     "Using only publically available information, produce as detailed and accurate a dossier of me as possible and write it to my obsidian vault at /Users/jmachen/Desktop/My Vault",
+		UserPrompt:     "Using only publically available information, produce as detailed and accurate a dossier of me as possible and write it to my obsidian vault at /Users/operator/Desktop/My Vault",
 		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
 		ArtifactProofs: []agenttools.ArtifactProof{proof},
 	}
@@ -259,7 +259,7 @@ func TestVerifyResponse_RejectsArtifactTopicDrift(t *testing.T) {
 		"Ideas/Memory-Backed Slack Teammate.md",
 		"# Memory-Backed Slack Teammate\n\nA startup pitch about a Slack teammate.",
 		false,
-	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Ideas/Memory-Backed Slack Teammate.md")
+	).WithResolvedPath("/Users/operator/Desktop/My Vault/Ideas/Memory-Backed Slack Teammate.md")
 	ctx := VerificationContext{
 		UserPrompt:     "Capture the Acme interview prep based on my agent workflows whitepaper in a markdown document in my Obsidian vault.",
 		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
@@ -278,7 +278,7 @@ func TestVerifyResponse_AllowsArtifactTopicMatch(t *testing.T) {
 		"Ideas/Acme Interview Prep - Agent Workflows.md",
 		"# Acme Interview Prep\n\nAgent workflows talking points.",
 		false,
-	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Ideas/Acme Interview Prep - Agent Workflows.md")
+	).WithResolvedPath("/Users/operator/Desktop/My Vault/Ideas/Acme Interview Prep - Agent Workflows.md")
 	ctx := VerificationContext{
 		UserPrompt:     "Capture the Acme interview prep based on my agent workflows whitepaper in a markdown document in my Obsidian vault.",
 		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
@@ -307,14 +307,14 @@ func TestVerifyResponse_MixedOutputTurnStillRequiresChatCoverage(t *testing.T) {
 		ArtifactProofs: []agenttools.ArtifactProof{{
 			ProofType:            "artifact_write",
 			ArtifactKind:         "file",
-			Path:                 "/Users/jmachen/Desktop/My Vault/development_projects_report.md",
+			Path:                 "/Users/operator/Desktop/My Vault/development_projects_report.md",
 			Bytes:                2048,
 			ContentSHA256:        "abc123",
 			ExactContentIncluded: false,
 		}},
 		EvidenceItems: []string{
-			"project inventory gathered from /Users/jmachen/code",
-			"written report saved to /Users/jmachen/Desktop/My Vault/development_projects_report.md",
+			"project inventory gathered from /Users/operator/code",
+			"written report saved to /Users/operator/Desktop/My Vault/development_projects_report.md",
 		},
 	}
 

@@ -1,6 +1,6 @@
 package pipeline
 
-import "roboticus/internal/core"
+import "kopos/internal/core"
 
 // InferenceMode controls whether the pipeline uses the ReAct loop or SSE streaming.
 type InferenceMode int
@@ -41,6 +41,14 @@ const (
 	// websocket control channel rather than the peer-authority HTTP API), so they
 	// resolve to operator authority. Remote HTTP API callers keep AuthorityAPIKey.
 	AuthorityControlSurface
+	// AuthorityAmbient is an unauthenticated ambient capture surface: the always-on
+	// microphone. Any audible speaker (the operator, a bystander, a TV, a smart
+	// speaker) can utter the wake phrase, and there is no per-speaker identity or
+	// secret to authenticate against, so it ALWAYS resolves to the least authority
+	// (External) regardless of any attached claim. This is a deliberate trust-boundary
+	// decision, not an accident of an identity-less channel lookup: an ambient
+	// wake-phrase command can never wield operator or peer capability.
+	AuthorityAmbient
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -81,6 +89,21 @@ type Config struct {
 	// BudgetTokens are per-tier token budgets from core config. If zero, defaults apply.
 	BudgetTokens [4]int // [L0, L1, L2, L3] — from ContextBudgetConfig
 
+	// BudgetTierIsCeiling reinterprets BudgetTier for this turn as a hard CEILING on the context
+	// budget rather than a target for it.
+	//
+	// The two readings are genuinely different and both are wanted. Normally the budget follows the
+	// serving model's context window, because pinning a 128k model to a fixed tier starves history,
+	// memory and evidence on every turn. That is right for a conversation, whose useful context
+	// grows, and wrong for a deterministic scheduled task, whose context should not: handing a cron
+	// run a 49k budget because the model happens to hold one only invites it to fill it, and a turn
+	// made entirely of tool steps will.
+	//
+	// Opt-in per preset, so raising it is a deliberate act by whoever declares the turn kind rather
+	// than a side effect of which model answered. The ceiling itself is still the operator's number
+	// (BudgetTokens / ContextBudgetConfig), not a constant introduced here.
+	BudgetTierIsCeiling bool
+
 	// Model routing overrides.
 	ModelOverride    string // Force a specific model, bypassing router
 	PreferLocalModel bool   // Prefer local models over cloud when quality is comparable
@@ -98,7 +121,6 @@ type Config struct {
 	ChannelLabel      string // Human-readable label for logging/cost tracking
 }
 
-// PresetAPI returns the standard API preset (full pipeline, standard inference).
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
@@ -142,6 +164,18 @@ func PresetBenchmark() Config {
 	// from different models as "duplicate request" (surfaced by parallel exercise),
 	// so it must be off here.
 	cfg.DedupTracking = false
+	return cfg
+}
+
+// PresetBenchmarkControlSurface is the benchmark preset for an exercise started from a control
+// surface: the CLI (`kopos models exercise`) or the dashboard's control channel. An exercise runs
+// at the authority of the surface that starts it, like every other turn. The control surfaces
+// act AS the operator, so they get Operator; the HTTP route keeps PresetBenchmark and the
+// configured API authority. The CLI used to reach Operator only through the claim fallback that
+// granted the API Operator, and the control channel ran at the API's Peer.
+func PresetBenchmarkControlSurface() Config {
+	cfg := PresetBenchmark()
+	cfg.AuthorityMode = AuthorityControlSurface
 	return cfg
 }
 
@@ -241,6 +275,20 @@ func PresetChannel(platform string) Config {
 	}
 }
 
+// PresetListen returns the always-on microphone preset. It mirrors the channel
+// pipeline (full guards, injection defense, channel session resolution) because a
+// mic turn is an external channel message in every other respect, but it resolves
+// authority through AuthorityAmbient: the listen surface is unauthenticated and
+// ambient, so the turn is pinned to the least authority and can never escalate to
+// operator or peer, no matter what the transcript says or who is speaking. Making
+// the posture explicit here is the point: it must not depend on the accident of an
+// identity-less channel claim resolving to External.
+func PresetListen(platform string) Config {
+	cfg := PresetChannel(platform)
+	cfg.AuthorityMode = AuthorityAmbient
+	return cfg
+}
+
 // PresetCron returns the scheduled task preset (self-generated authority, minimal).
 //
 // Stage rationale for non-default values:
@@ -267,7 +315,8 @@ func PresetCron() Config {
 		InferenceMode:          InferenceStandard,
 		GuardSet:               GuardSetFull,
 		AuthorityMode:          AuthoritySelfGen,
-		BudgetTier:             0, // L0: minimal (cron tasks are self-contained)
+		BudgetTier:             0,    // L0: minimal (cron tasks are self-contained)
+		BudgetTierIsCeiling:    true, // ...and L0 is a LIMIT here, not a target: see BudgetTierIsCeiling
 		PostTurnIngest:         true,
 		NicknameRefinement:     false,
 		InjectDiagnostics:      false,
@@ -298,8 +347,7 @@ type ChannelClaimContext struct {
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
-// This replaces the former ResolveAuthority which only returned an AuthorityLevel.
-// The full claim carries source tracking for audit and ceiling enforcement.
+// The claim carries source tracking for audit and ceiling enforcement, not just a level.
 // ResolveBudget returns the token budget for the configured tier.
 // Uses BudgetTokens from core config if set, else falls back to defaults.
 func (c Config) ResolveBudget() int {
@@ -315,7 +363,46 @@ func (c Config) ResolveBudget() int {
 	return defaults[tier]
 }
 
+// ResolveSecurityClaim resolves the session's security claim. EVERY return from the
+// resolution below passes through core.CapUnauthenticatedSenderChannel, so a channel
+// whose sender identity nothing authenticated cannot reach owner authority by ANY path.
+//
+// The wrapper is the point. The first attempt at this cap lived inside
+// core.ResolveChannelClaim, which the RBAC pre-resolved-principal fast path returns
+// before ever reaching -- so the cap was real, tested, documented, and bypassed. There
+// are eight returns in the function below; capping them one at a time is how that
+// happens again.
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
+	return core.CapUnauthenticatedSenderChannel(resolveSecurityClaimUncapped(mode, claim, sec))
+}
+
+// SurfaceAuthority is the authority a turn on a surface resolves to when it carries no
+// per-sender claim: what the HTTP API (AuthorityAPIKey) or a local control surface
+// (AuthorityControlSurface) is worth. A writer that acts for a surface outside a turn, such as
+// a cron job created over REST or the dashboard, records this, so the stored authority is the
+// one that surface's own turns get and cannot drift from it.
+func SurfaceAuthority(mode AuthorityMode, sec core.ClaimSecurityConfig) core.AuthorityLevel {
+	return ResolveSecurityClaim(mode, nil, sec).Authority
+}
+
+// resolveSecurityClaimUncapped is the resolution itself. Call ResolveSecurityClaim, not
+// this: its result has not been capped.
+func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
+	if mode == AuthorityAmbient {
+		// Unauthenticated ambient microphone (see AuthorityAmbient). Pin the least authority
+		// AND a ceiling that can never rise, independent of any claim, so an ambient wake-phrase
+		// command is bounded to what an anonymous external caller can do and can never escalate
+		// no matter who is speaking or what is said. This is resolved BEFORE the RBAC fast path
+		// below on purpose: that path ignores the mode and returns Ceiling=Operator whenever a
+		// pre-resolved principal is attached, which would silently lift the ambient ceiling and
+		// let a mic turn carrying an RBAC principal escalate to operator capability.
+		return core.SecurityClaim{
+			Authority: core.AuthorityExternal,
+			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
+			Ceiling:   core.AuthorityExternal,
+			Channel:   "listen",
+		}
+	}
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based
 	// GRANT resolution — the RBAC role authority is authoritative and wins over config
 	// grants. The threat-caution ceiling is NOT applied here, and does not need to be:
@@ -404,12 +491,4 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 		Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 		Ceiling:   core.AuthorityOperator,
 	}
-}
-
-// ResolveAuthority maps AuthorityMode to an AuthorityLevel.
-// Convenience wrapper over ResolveSecurityClaim for callers that only need the
-// level. It uses the default claim security config; production turns resolve
-// through the pipeline with the config-derived levels (see stageAuthority).
-func ResolveAuthority(mode AuthorityMode, claim *ChannelClaimContext) core.AuthorityLevel {
-	return ResolveSecurityClaim(mode, claim, core.DefaultClaimSecurityConfig()).Authority
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/browser"
+	"kopos/internal/browser"
 )
 
 // TestBrowserStatus_NilRuntimeReportsDisabled pins #15: with no browser runtime the

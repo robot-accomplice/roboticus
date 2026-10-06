@@ -26,7 +26,7 @@ func NewChatModel() ChatModel {
 
 // Init satisfies tea.Model.
 func (m ChatModel) Init() tea.Cmd {
-	return tea.SetWindowTitle("roboticus chat")
+	return tea.SetWindowTitle("kopos chat")
 }
 
 // Update handles messages for the chat model.

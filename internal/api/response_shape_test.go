@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/llm"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/testutil"
 )
 
 // TestAPIResponseShapes validates that dashboard-critical endpoints return

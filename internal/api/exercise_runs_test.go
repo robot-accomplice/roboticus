@@ -65,5 +65,14 @@ func TestExerciseRunRegistry_ConcurrentProgress(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+
+	// Post-conditions the -race flag does not cover: the final progress must have landed, and the
+	// snapshot must still describe the run rather than a half-written entry.
+	if snap := r.snapshot(); len(snap) == 0 {
+		t.Fatal("the registry lost the run entirely under concurrent progress and snapshot")
+	}
 	r.finish("m")
+	if snap := r.snapshot(); len(snap) != 0 {
+		t.Errorf("finish left %d run(s) in the registry, want 0", len(snap))
+	}
 }

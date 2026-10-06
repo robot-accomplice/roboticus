@@ -3,7 +3,7 @@ package agency
 import (
 	"strings"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 const (

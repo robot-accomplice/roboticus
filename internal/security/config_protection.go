@@ -5,7 +5,7 @@ import "strings"
 // ProtectedConfigFiles are config filenames that should never be mutated by
 // generic tool calls when the payload references sensitive settings.
 var ProtectedConfigFiles = []string{
-	"roboticus.toml",
+	"kopos.toml",
 	"config-overrides.toml",
 }
 

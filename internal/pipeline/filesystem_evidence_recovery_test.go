@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
+	agenttools "kopos/internal/agent/tools"
 )
 
 // Live defect (manual exercise 2026-06-10): a vault-organization turn ran

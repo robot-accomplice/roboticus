@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline"
 )
 
 func TestAgentMessageStream_EmitsTypedLifecycleEvents(t *testing.T) {

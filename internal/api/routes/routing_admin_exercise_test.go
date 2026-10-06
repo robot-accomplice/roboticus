@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelsampler"
-	"roboticus/internal/modelstate"
-	"roboticus/internal/pipeline"
-	"roboticus/testutil"
+	"kopos/internal/core"
+	"kopos/internal/hostresources"
+	"kopos/internal/llm"
+	"kopos/internal/modelsampler"
+	"kopos/internal/modelstate"
+	"kopos/internal/pipeline"
+	"kopos/testutil"
 )
 
 func stubResourceSamplerForTest(t *testing.T) {
@@ -24,7 +24,7 @@ func stubResourceSamplerForTest(t *testing.T) {
 			CPUPercent:           55.5,
 			MemoryAvailableBytes: 9_000_000_000,
 			OllamaRSSBytes:       3_000_000_000,
-			RoboticusRSSBytes:    200_000_000,
+			KoposRSSBytes:        200_000_000,
 		}
 	})
 	t.Cleanup(restore)
@@ -58,10 +58,12 @@ func stubModelStateSamplerForTest(t *testing.T) {
 
 type stubExerciseRunner struct {
 	inputs []pipeline.Input
+	cfgs   []pipeline.Config
 }
 
-func (s *stubExerciseRunner) Run(_ context.Context, _ pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
+func (s *stubExerciseRunner) Run(_ context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
 	s.inputs = append(s.inputs, input)
+	s.cfgs = append(s.cfgs, cfg)
 	content := "ok"
 	if input.Content == llm.WarmupPrompt {
 		content = "ready"
@@ -95,6 +97,13 @@ func TestExerciseModel_UsesPipelineOwnedPath(t *testing.T) {
 	}
 	if got, want := len(runner.inputs), len(llm.ExerciseMatrix)+2; got != want {
 		t.Fatalf("pipeline calls = %d, want %d", got, want)
+	}
+	// The HTTP route cannot say who is calling, so its exercise runs at the configured API
+	// authority, never as a control surface.
+	for _, c := range runner.cfgs {
+		if c.AuthorityMode != pipeline.AuthorityAPIKey {
+			t.Fatalf("HTTP exercise ran authority mode %v, want AuthorityAPIKey", c.AuthorityMode)
+		}
 	}
 	for _, in := range runner.inputs {
 		if !in.NoEscalate {
@@ -322,5 +331,28 @@ func TestExerciseModel_RejectsUnknownIntent(t *testing.T) {
 	}
 	if len(runner.inputs) != 0 {
 		t.Fatalf("pipeline calls = %d, want 0", len(runner.inputs))
+	}
+}
+
+// RunModelExercise serves the dashboard's control channel, which acts AS the operator: it must run
+// the preset its caller passes, so a control-surface exercise is not quietly run at the HTTP API's
+// authority.
+func TestRunModelExercise_RunsTheCallersPreset(t *testing.T) {
+	stubResourceSamplerForTest(t)
+	stubModelStateSamplerForTest(t)
+	store := testutil.TempStore(t)
+	runner := &stubExerciseRunner{}
+	cfg := &core.Config{Providers: map[string]core.ProviderConfig{"ollama": {IsLocal: true}}}
+
+	if _, err := RunModelExercise(context.Background(), runner, pipeline.PresetBenchmarkControlSurface(), store, cfg, "ExerciseBot", "ollama/test-model", nil, nil); err != nil {
+		t.Fatalf("RunModelExercise: %v", err)
+	}
+	if len(runner.cfgs) == 0 {
+		t.Fatal("no pipeline calls")
+	}
+	for _, c := range runner.cfgs {
+		if c.AuthorityMode != pipeline.AuthorityControlSurface {
+			t.Fatalf("control-channel exercise ran authority mode %v, want AuthorityControlSurface", c.AuthorityMode)
+		}
 	}
 }

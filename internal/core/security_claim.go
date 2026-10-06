@@ -4,7 +4,7 @@ package core
 // layers. Constructed by claim resolvers (ResolveChannelClaim, ResolveAPIClaim,
 // ResolveA2AClaim) — callers receive it but cannot modify the authority decision.
 //
-// This is the Go port of Rust's roboticus-core SecurityClaim. The composition
+// This is the Go port of Rust's kopos-core SecurityClaim. The composition
 // algorithm is: effective = min(max(grants...), min(ceilings...)).
 // Positive grants OR across layers (any layer can grant authority).
 // Negative ceilings AND across layers (strictest restriction wins).
@@ -15,8 +15,17 @@ type SecurityClaim struct {
 	Sources []ClaimSource `json:"sources"`
 	// Ceiling is the effective ceiling applied by negative restrictions.
 	Ceiling AuthorityLevel `json:"ceiling"`
-	// ThreatDowngraded is true if the threat scanner applied a binding downgrade.
+	// ThreatDowngraded is true if the INJECTION-CAUTION ceiling bound this claim --
+	// i.e. the threat scanner actually fired. It gates durable-memory ingestion
+	// (pipeline.turnUnsafeToIngest), so anything else that borrows this flag silently
+	// destroys memory and writes an audit trail pointing at a detector that never ran.
 	ThreatDowngraded bool `json:"threat_downgraded"`
+	// SenderUnauthenticated is true if the claim was capped because the channel's
+	// sender identity is unverified (see CapUnauthenticatedSenderChannel). It is a
+	// STANDING property of the channel, not a threat signal: it is true on every email
+	// turn, including entirely benign ones, and must never gate memory or be reported
+	// as injection caution.
+	SenderUnauthenticated bool `json:"sender_unauthenticated,omitempty"`
 	// SenderID is the original sender identifier for audit trail.
 	SenderID string `json:"sender_id"`
 	// Channel is the channel that produced this claim.
@@ -108,17 +117,31 @@ type ClaimSecurityConfig struct {
 	OperatorAuthority AuthorityLevel
 }
 
-// DefaultClaimSecurityConfig returns the default claim security configuration.
-// Allowlist grants Peer, trusted grants Operator, API grants Operator, threat
-// ceiling downgrades to External.
+// DefaultClaimSecurityConfig returns the default claim security configuration. The three
+// configurable grants come from the shipped config defaults (defaultSecurityConfig), so an unset
+// field resolves to exactly what a fresh install ships with. They used to be a second, hand-kept
+// copy here, and when the API default was lowered to Peer this copy kept Operator: an empty
+// api_authority, or a nil config, still granted the API Operator. The threat ceiling downgrades
+// to External; the operator identity grants Operator.
 func DefaultClaimSecurityConfig() ClaimSecurityConfig {
+	shipped := defaultSecurityConfig()
 	return ClaimSecurityConfig{
-		AllowlistAuthority:   AuthorityPeer,
-		TrustedAuthority:     AuthorityOperator,
-		APIAuthority:         AuthorityOperator,
+		AllowlistAuthority:   mustParseShippedAuthority(shipped.AllowlistAuthority),
+		TrustedAuthority:     mustParseShippedAuthority(shipped.TrustedAuthority),
+		APIAuthority:         mustParseShippedAuthority(shipped.APIAuthority),
 		ThreatCautionCeiling: AuthorityExternal,
 		OperatorAuthority:    AuthorityOperator,
 	}
+}
+
+// mustParseShippedAuthority parses a compiled-in default. A default that does not parse is a
+// build defect, not an operator input, so it panics rather than falling back to some level.
+func mustParseShippedAuthority(name string) AuthorityLevel {
+	level, ok := ParseAuthorityLevel(name)
+	if !ok {
+		panic("core: shipped authority default " + name + " does not parse")
+	}
+	return level
 }
 
 // ClaimSecurityConfigFromConfig builds the runtime ClaimSecurityConfig that the
@@ -147,6 +170,15 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 	if level, ok := ParseAuthorityLevel(cfg.Security.APIAuthority); ok {
 		sec.APIAuthority = level
 	}
+	// The injection-caution ceiling is an operator-owned knob (security.threat_caution_ceiling):
+	// it caps authority once injection is suspected. It was surfaced (validated, healed, dashboard-
+	// rendered) but never read here, so the configured value had zero runtime effect and the ceiling
+	// was always the hardcoded External default -- a wired-but-inert seam. Read it like the others;
+	// validation already bounds it to {External, Peer, SelfGenerated} so it can never be raised to
+	// Operator (a hijacked operator turn is still capped below Operator).
+	if level, ok := ParseAuthorityLevel(cfg.Security.ThreatCautionCeiling); ok {
+		sec.ThreatCautionCeiling = level
+	}
 	return sec
 }
 
@@ -163,6 +195,61 @@ func MatchesOperatorIdentity(senderID, chatID string, operatorSenderIDs []string
 		}
 	}
 	return false
+}
+
+// UnauthenticatedSenderCeiling is the highest authority a channel may reach while its
+// sender identity is unverified, caller-supplied text rather than an authenticated
+// account. Peer, deliberately: the sender can still be recognised by an explicit
+// allowlist, but cannot reach the authority that clears RiskForbidden at the tool sink.
+const UnauthenticatedSenderCeiling = AuthorityPeer
+
+// ChannelSenderIdentityIsUnauthenticated reports whether a channel's sender identity
+// arrives as text the sender chose, rather than an account the transport authenticated.
+//
+// Email is the case this exists for. The SMTP `From:` header is unauthenticated, and
+// nothing in this process checks it: internal/channel/dkim.go's verifier has NO
+// production caller, so DKIM is dead code (and dkim.go:122 admits its canonicalization
+// would be wrong even if wired). Without that check, granting Operator on a `From:`
+// match makes an attacker-chosen header the owner's credential.
+//
+// This is a ceiling rather than a removed grant on purpose: the grant layers stay
+// intact and legible, and the cap states WHY the authority cannot be honoured, so
+// wiring real sender authentication later is one condition here rather than a rewrite.
+func ChannelSenderIdentityIsUnauthenticated(channel string) bool {
+	return channel == channelEmail
+}
+
+// channelEmail mirrors mail.PlatformEmail. core cannot import internal/mail, so
+// TestUnauthenticatedSenderCeilingCoversTheEmailPlatform pins the two together.
+const channelEmail = "email"
+
+// CapUnauthenticatedSenderChannel enforces UnauthenticatedSenderCeiling on a claim that
+// has ALREADY been resolved, whatever resolved it.
+//
+// It exists because the ceiling inside ResolveChannelClaim was not enough. That function
+// has exactly one production caller, inside one arm of pipeline.ResolveSecurityClaim's
+// mode switch, and that switch is skipped entirely when an RBAC principal is
+// pre-resolved -- which the daemon wires for EVERY inbound message. So an email sender
+// with any RBAC binding bypassed the ceiling and reached Operator, the level that clears
+// RiskForbidden at the tool sink. The guard was at the author's site, not at the class:
+// the same mistake this ceiling was written to fix.
+//
+// Applied to a resolved claim, this cannot be bypassed by adding another resolution
+// path, because a new path still has to produce a SecurityClaim. Both Authority and
+// Ceiling are capped: leaving Ceiling at Operator would let a later stage raise the
+// authority back up.
+func CapUnauthenticatedSenderChannel(claim SecurityClaim) SecurityClaim {
+	if !ChannelSenderIdentityIsUnauthenticated(claim.Channel) {
+		return claim
+	}
+	if claim.Authority > UnauthenticatedSenderCeiling {
+		claim.Authority = UnauthenticatedSenderCeiling
+	}
+	if claim.Ceiling > UnauthenticatedSenderCeiling {
+		claim.Ceiling = UnauthenticatedSenderCeiling
+	}
+	claim.SenderUnauthenticated = true
+	return claim
 }
 
 // ResolveChannelClaim resolves a SecurityClaim for a channel-originated message.
@@ -206,7 +293,14 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 		ceilings = append(ceilings, sec.ThreatCautionCeiling)
 	}
 
-	return composeClaim(grants, sources, ceilings, ctx.SenderID, ctx.Channel)
+	// The unauthenticated-sender cap is applied by CapUnauthenticatedSenderChannel, NOT
+	// as a ceiling here. Two reasons. It must record its own reason field rather than be
+	// indistinguishable from an injection-caution downgrade, and it must be the SAME
+	// mechanism the pipeline applies to every other resolution path -- a second copy
+	// here is how the two would drift.
+	return CapUnauthenticatedSenderChannel(
+		composeClaim(grants, sources, ceilings, ctx.ThreatIsCaution, ctx.SenderID, ctx.Channel),
+	)
 }
 
 // ResolveAPIClaim resolves a SecurityClaim for an HTTP API or WebSocket request.
@@ -219,7 +313,7 @@ func ResolveAPIClaim(threatIsCaution bool, channel string, sec ClaimSecurityConf
 		ceilings = append(ceilings, sec.ThreatCautionCeiling)
 	}
 
-	return composeClaim(grants, sources, ceilings, "api", channel)
+	return composeClaim(grants, sources, ceilings, threatIsCaution, "api", channel)
 }
 
 // ResolveA2AClaim resolves a SecurityClaim for an A2A (agent-to-agent) session.
@@ -233,7 +327,7 @@ func ResolveA2AClaim(threatIsCaution bool, senderID string, sec ClaimSecurityCon
 		ceilings = append(ceilings, sec.ThreatCautionCeiling)
 	}
 
-	return composeClaim(grants, sources, ceilings, senderID, "a2a")
+	return composeClaim(grants, sources, ceilings, threatIsCaution, senderID, "a2a")
 }
 
 // composeClaim applies the claim composition algorithm:
@@ -242,6 +336,7 @@ func composeClaim(
 	grants []AuthorityLevel,
 	sources []ClaimSource,
 	ceilings []AuthorityLevel,
+	threatIsCaution bool,
 	senderID, channel string,
 ) SecurityClaim {
 	// Best grant (OR — any layer can grant)
@@ -259,7 +354,11 @@ func composeClaim(
 	}
 
 	finalAuthority := minAuthority(effectiveGrant, effectiveCeiling)
-	threatDowngraded := len(ceilings) > 0 && finalAuthority < effectiveGrant
+	// ONLY the injection-caution ceiling sets this. It used to be `len(ceilings) > 0`,
+	// which meant any new ceiling -- such as the unauthenticated-sender cap -- silently
+	// became "the threat scanner fired", and every benign operator email turn was
+	// excluded from durable memory for a detector that never ran.
+	threatDowngraded := threatIsCaution && finalAuthority < effectiveGrant
 
 	return SecurityClaim{
 		Authority:        finalAuthority,

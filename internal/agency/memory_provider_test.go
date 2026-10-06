@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
+	"kopos/internal/agency"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func TestMemoryProvider_CandidatesFromExecutiveAndHighImportanceMemory(t *testing.T) {

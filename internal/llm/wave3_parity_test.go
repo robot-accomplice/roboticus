@@ -367,10 +367,12 @@ func TestReasoningExtractor_ExtractReasoning(t *testing.T) {
 	}
 }
 
-// ─── 10. MaxAutoPayUSDC ───
-
-func TestMaxAutoPayUSDC_Value(t *testing.T) {
-	if MaxAutoPayUSDC != 1.0 {
-		t.Errorf("MaxAutoPayUSDC: got %f, want 1.0", MaxAutoPayUSDC)
-	}
-}
+// ─── 10. x402 per-payment cap ───
+//
+// There was a TestMaxAutoPayUSDC_Value here asserting a constant equalled its own
+// literal. MaxAutoPayUSDC had ZERO call sites while its comment claimed "any single
+// payment request exceeding this amount is rejected", and the cap actually enforced
+// is the wallet's x402 PerPaymentCap -- far wider. The constant and its test are
+// removed rather than wired: raising enforcement to 1 USDC is a live money-path
+// behaviour change, which does not belong in a release freeze. The enforced cap is
+// tested where it is enforced, in internal/wallet.

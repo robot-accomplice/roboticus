@@ -7,21 +7,22 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agency"
-	"roboticus/internal/agent"
-	"roboticus/internal/agent/memory"
-	"roboticus/internal/agent/policy"
-	"roboticus/internal/agent/skills"
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/api"
-	"roboticus/internal/channel"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
-	"roboticus/internal/llm"
-	"roboticus/internal/mcp"
-	"roboticus/internal/pipeline"
-	"roboticus/internal/plugin"
-	"roboticus/internal/update"
+	"kopos/internal/agency"
+	"kopos/internal/agent"
+	"kopos/internal/agent/memory"
+	"kopos/internal/agent/policy"
+	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
+	"kopos/internal/browser"
+	"kopos/internal/channel"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/mcp"
+	"kopos/internal/pipeline"
+	"kopos/internal/plugin"
+	"kopos/internal/update"
 )
 
 // bootSteps is the total number of boot phases reported through bootStep —
@@ -59,7 +60,14 @@ type daemonBuilder struct {
 	startupStart time.Time
 	ready        bool
 
-	store         *db.Store
+	store *db.Store
+	// runtimeCtx/runtimeCancel are created HERE, in the builder, rather than in Start().
+	// bgWorker must be rooted in the same context tree as the rest of the daemon: it is constructed
+	// during phaseInfra and handed to subsystems at build time, so it cannot simply be deferred to
+	// Start(), and rooting it in context.Background() left inbound turns and the mail poller
+	// unreachable by d.cancel() at shutdown.
+	runtimeCtx    context.Context
+	runtimeCancel context.CancelFunc
 	bgWorker      *core.BackgroundWorker
 	errBus        *core.ErrorBus
 	errBusCancel  context.CancelFunc
@@ -88,6 +96,11 @@ type daemonBuilder struct {
 	mcpMgr         *mcp.ConnectionManager
 	pluginRegistry *plugin.Registry
 	inboundDeduper *db.InboundReceiptRepository
+	// browser is the shared managed browser runtime, constructed in phasePipeline
+	// when cfg.Browser.Enabled. Consumed by the executor adapter (native browser_*
+	// tools) and api.AppState (/api/browser/* routes); Stopped on shutdown. nil when
+	// the browser runtime is disabled.
+	browser *browser.Browser
 
 	appState  *api.AppState
 	agencySvc *agency.Service
@@ -111,9 +124,19 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// Initialize theme from CLI flags before any output.
 	initBootTheme(opts)
 
+	// Re-emit boot advisories structurally once logging is restored. Registered BEFORE the
+	// suppressor so it runs AFTER it: defers unwind last-in-first-out, and flushing into a still
+	// disabled logger would change nothing. Advisories raised during boot were previously written
+	// into the disabled logger and lost outright, so an RCE-equivalent-tool warning and the
+	// unattended-camera warning were never delivered to anyone.
+	defer flushBootAdvisories()
+
 	// Suppress structured logging during boot so the styled boot steps are not
 	// interleaved with JSON/console log lines (Rust parity: enable_stderr_logging
 	// is called only after "Ready"). Restored when boot returns.
+	//
+	// Advisories must NOT use log.Warn while this is in force; use bootAdvisory, which prints a
+	// styled line the operator actually sees and queues the structured event for the flush above.
 	defer core.SuppressLogging()()
 
 	printBanner()
@@ -140,6 +163,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	if err := b.phaseLLM(); err != nil {
 		return nil, err
 	}
+	b.preflightPrimaryModel()
 	b.activateX402()
 	b.phaseTools()
 	b.phasePolicyMemory()
@@ -148,7 +172,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}
 	b.phaseChannels()
 	b.phaseEmbeddings()
-	b.phasePipeline()
+	if err := b.phasePipeline(); err != nil {
+		return nil, err
+	}
 	if err := b.phaseSupport(); err != nil {
 		return nil, err
 	}
@@ -200,7 +226,16 @@ func (b *daemonBuilder) phaseWallet() error {
 // (whose cancel funds the ready-guard defer in New), and opens the keystore so
 // LLM providers can resolve API keys from it. (Boot phase 4 infrastructure.)
 func (b *daemonBuilder) phaseInfra() {
-	b.bgWorker = core.NewBackgroundWorker(32)
+	// THE DEFECT THIS CLOSES: bgWorker was built with core.NewBackgroundWorker(32), which roots its
+	// internal context in context.Background(). d.runtimeCtx/d.cancel were created later, in Start(),
+	// so the two trees were permanently disjoint and nothing re-parented them. Every inbound chat
+	// turn and the mail poller were submitted with the worker's own context, so d.cancel() at
+	// shutdown could not reach them; the only signal was Drain(5s), which WAITS the full timeout
+	// before cancelling. Stop() then closed the MCP connections and the store while a turn could
+	// still be mid-flight. Rooting the worker in the runtime context makes d.cancel() an immediate,
+	// real cancellation for that work, the same guarantee every other subsystem already has.
+	b.runtimeCtx, b.runtimeCancel = context.WithCancel(context.Background())
+	b.bgWorker = core.NewBackgroundWorkerWithContext(b.runtimeCtx, 32)
 
 	// Centralized error bus — all subsystems report errors here instead of
 	// silently discarding them. Subscribers log, count, and surface errors.
@@ -213,9 +248,12 @@ func (b *daemonBuilder) phaseInfra() {
 	b.errBusCancel = errBusCancel
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, ksErr := core.OpenKeystoreMachineForConfig(b.cfg)
+	ks, migration, ksErr := core.OpenKeystoreMachineForConfigWithReport(b.cfg)
+	adviseKeystoreMigration(migration)
 	if ksErr != nil {
-		log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
+		bootAdvisory("keystore failed to open: provider key management unavailable, so API keys cannot be resolved", func() {
+			log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
+		})
 	}
 	b.ks = ks
 }
@@ -252,7 +290,7 @@ func (b *daemonBuilder) phasePolicyMemory() {
 
 // ── Phase 7: Skills ─────────────────────────────────────────────────────────
 func (b *daemonBuilder) phaseSkills() error {
-	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools)
+	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
 	if err != nil {
 		return err
 	}
@@ -278,7 +316,7 @@ func (b *daemonBuilder) phaseVetMemory() {
 	}
 
 	// v1.0.6 self-audit P1-J: best-effort sweep of stale
-	// <roboticus>.old* sidecars left behind by Windows self-updates
+	// <kopos>.old* sidecars left behind by Windows self-updates
 	// whose MoveFileExW delete-on-reboot failed (privilege revoked,
 	// reboot never happened). Runs once per boot. The 24h minimum
 	// age discipline protects in-flight rollback windows. Unix
@@ -297,13 +335,18 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		cfg:                b.cfg,
 		configPath:         b.opts.ConfigPath,
 		store:              b.store,
+		ks:                 b.ks,
+		tools:              b.tools,
 		llm:                b.llmSvc,
 		pipe:               b.pipe,
 		router:             b.router,
 		appState:           b.appState,
+		approvalMgr:        b.approvalMgr,
 		eventBus:           b.eventBus,
 		inboundDeduper:     b.inboundDeduper,
 		bgWorker:           b.bgWorker,
+		runtimeCtx:         b.runtimeCtx,
+		cancel:             b.runtimeCancel,
 		errBus:             b.errBus,
 		embedClient:        b.embedClient,
 		memMgr:             b.memMgr,

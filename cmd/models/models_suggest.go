@@ -4,11 +4,11 @@ package models
 
 import (
 	"fmt"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/llm"
-	"roboticus/internal/modelbench"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -34,6 +34,12 @@ func suggestLess(iLocal, jLocal bool, iScore, jScore float64, iName, jName strin
 // runModelsSuggestScan probes configured providers, ranks available models by
 // quality baseline + locality + cost, and offers to apply the chain to config.
 // Folded into `models recommend --scan` (formerly the separate `suggest` command).
+//
+// The scoring and chain-selection policy lives in models_suggest_rank.go as pure
+// functions: this used to be one 228-line function mixing probing, scoring,
+// ranking, table rendering, a blocking fmt.Scanln and a three-way config
+// mutation, which meant the part worth testing could not be reached without
+// mocking terminal input.
 func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 	fmt.Println("  Scanning for available models...")
@@ -43,43 +49,11 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	providers := providerURLsFromCore(cfg)
-	if len(providers) == 0 {
+	available, providerNames := scanAvailableModels(cfg)
+	if providerNames == nil {
 		fmt.Println("  No providers configured. Nothing to suggest.")
 		return nil
 	}
-
-	type modelEntry struct {
-		name     string
-		local    bool
-		costRate float64
-		quality  llm.BaselineQualityInfo
-		score    float64 // composite ranking score
-	}
-	var available []modelEntry
-	providerNames := make([]string, 0, len(providers))
-
-	for provName, provURL := range providers {
-		providerNames = append(providerNames, provName)
-		models := probeProvider(provName, provURL)
-		isLocal := false
-		costRate := 0.0
-		if provider, ok := cfg.Providers[provName]; ok {
-			isLocal = provider.IsLocal
-			costRate = provider.CostPerOutputToken
-		}
-		for _, m := range models {
-			fullName := provName + "/" + m
-			qi := llm.LookupBaselineQuality(fullName)
-			available = append(available, modelEntry{
-				name:     fullName,
-				local:    isLocal,
-				costRate: costRate,
-				quality:  qi,
-			})
-		}
-	}
-
 	if len(available) == 0 {
 		fmt.Println("  No models discovered from any provider.")
 		return nil
@@ -89,60 +63,65 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 	_ = printBenchmarkField(os.Stdout, "Models", fmt.Sprintf("%d", len(available)))
 	_ = printBenchmarkField(os.Stdout, "Providers", strings.Join(providerNames, ", "))
 
-	// Compute composite score: quality baseline + locality bonus - cost penalty.
-	maxCost := 0.0
-	for _, m := range available {
-		if m.costRate > maxCost {
-			maxCost = m.costRate
-		}
-	}
-	for i := range available {
-		m := &available[i]
-		// Base quality: known baseline or unknown penalty.
-		if m.quality.Known {
-			m.score = m.quality.AvgQuality
-		} else {
-			m.score = 0.30 // unknown model penalty
-		}
-		// Locality bonus: local models are free and private.
-		if m.local {
-			m.score += 0.15
-		}
-		// Cost penalty: normalize to 0-0.2 range.
-		if maxCost > 0 && m.costRate > 0 {
-			m.score -= (m.costRate / maxCost) * 0.20
-		}
-	}
+	ranked := scoreAndRankModels(available)
+	chain := selectFallbackChain(ranked, recommendedChainLength)
+	presentRecommendation(ranked, chain)
 
-	// Sort by composite score descending.
-	sort.Slice(available, func(i, j int) bool {
-		return suggestLess(available[i].local, available[j].local, available[i].score, available[j].score, available[i].name, available[j].name)
-	})
-
-	// Recommend top models, ensuring at least one cloud model for resilience.
-	maxChain := 6
-	if len(available) < maxChain {
-		maxChain = len(available)
+	chainNames := make([]string, len(chain))
+	for i, m := range chain {
+		chainNames[i] = m.name
 	}
-	chain := available[:maxChain]
+	applyUserChoice(cmd, cfg, readSuggestChoice(), chainNames)
+	fmt.Println()
+	return nil
+}
 
-	// Check diversity: if all are local, swap the last for the best cloud model.
-	allLocal := true
-	for _, m := range chain {
-		if !m.local {
-			allLocal = false
-			break
+// scanAvailableModels probes every configured provider and returns what each one
+// actually serves, with the locality and cost facts ranking needs. A nil
+// providerNames means no providers are configured at all, which is a different
+// outcome from providers that served nothing.
+func scanAvailableModels(cfg core.Config) (available []modelEntry, providerNames []string) {
+	providers := providerURLsFromCore(cfg)
+	if len(providers) == 0 {
+		return nil, nil
+	}
+	providerNames = make([]string, 0, len(providers))
+	pricing, err := core.LoadPricing(core.ConfigDir())
+	if err != nil {
+		// Suggestion ranking is advisory, so a bad pricing file must not stop the scan -- but it
+		// must not silently rank every paid provider as free either. Unpriced providers simply
+		// carry no cost signal below.
+		fmt.Fprintf(os.Stderr, "warning: provider pricing unavailable, cost ranking omitted: %v\n", err)
+	}
+	for provName, provURL := range providers {
+		providerNames = append(providerNames, provName)
+		isLocal := false
+		costRate := 0.0
+		if provider, ok := cfg.Providers[provName]; ok {
+			isLocal = provider.IsLocal
+		}
+		// Rate from the pricing catalog, never from the provider block: the block is the surface
+		// that shadowed every shipped rate to zero on live instances, which would rank every
+		// paid provider as free here too.
+		if _, out, ok := pricing.For(provName); ok {
+			costRate = out
+		}
+		for _, m := range probeProvider(provName, provURL) {
+			fullName := provName + "/" + m
+			available = append(available, modelEntry{
+				name:     fullName,
+				local:    isLocal,
+				costRate: costRate,
+				quality:  llm.LookupBaselineQuality(fullName),
+			})
 		}
 	}
-	if allLocal && len(available) > maxChain {
-		for _, m := range available[maxChain:] {
-			if !m.local {
-				chain[maxChain-1] = m
-				break
-			}
-		}
-	}
+	return available, providerNames
+}
 
+// presentRecommendation renders the chain and the reason each model earned its
+// slot. ranked is the full scan, used only for the not-shown count.
+func presentRecommendation(ranked, chain []modelEntry) {
 	_ = printBenchmarkSectionTitle(os.Stdout, "Recommended fallback chain")
 	var recommendationRows [][]string
 	for i, m := range chain {
@@ -150,47 +129,46 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 		if i == 0 {
 			role = "primary"
 		}
-		locality := "Cloud"
-		if m.local {
-			locality = "Local"
-		}
-		costLabel := "unpriced"
-		if m.local {
-			costLabel = "free local"
-		} else if m.costRate > 0 {
-			costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
-		}
-
-		qualityLabel := "No baseline"
-		if m.quality.Known {
-			qualityLabel = fmt.Sprintf("%.2f (%s)", m.quality.AvgQuality, llm.BaselinePriorLabel)
-		}
-
-		rationale := fmt.Sprintf("%s; %s; quality %s", locality, costLabel, qualityLabel)
-		if m.quality.Known {
-			best := strings.ToLower(m.quality.BestIntent)
-			worst := strings.ToLower(m.quality.WorstIntent)
-			if best == worst {
-				rationale += "; even performance across intent classes"
-			} else {
-				bestQ := m.quality.ByIntent[m.quality.BestIntent]
-				worstQ := m.quality.ByIntent[m.quality.WorstIntent]
-				rationale += fmt.Sprintf("; strongest %s (%.0f%%), weakest %s (%.0f%%)", best, bestQ*100, worst, worstQ*100)
-			}
-		} else {
-			rationale += fmt.Sprintf("; no evaluation data, run 'roboticus models exercise %s'", m.name)
-		}
-		recommendationRows = append(recommendationRows, []string{role, m.name, rationale})
+		recommendationRows = append(recommendationRows, []string{role, m.name, suggestRationale(m)})
 	}
 	cmdutil.OutputTable([]string{"Role", "Model", "Rationale"}, recommendationRows)
 
-	remaining := len(available) - len(chain)
-	if remaining > 0 {
+	if remaining := len(ranked) - len(chain); remaining > 0 {
 		_ = printBenchmarkField(os.Stdout, "Not shown", fmt.Sprintf("%d lower-quality or unevaluated model(s)", remaining))
 	}
 	fmt.Println()
+}
 
-	// Interactive menu.
+// suggestRationale states why a model earned its slot, in the operator's terms:
+// where it runs, what it costs, and what the quality figure is actually based on.
+func suggestRationale(m modelEntry) string {
+	locality := "Cloud"
+	if m.local {
+		locality = "Local"
+	}
+	costLabel := "unpriced"
+	if m.local {
+		costLabel = "free local"
+	} else if m.costRate > 0 {
+		costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
+	}
+	if !m.quality.Known {
+		return fmt.Sprintf("%s; %s; quality No baseline; no evaluation data, run 'kopos models exercise %s'",
+			locality, costLabel, m.name)
+	}
+	rationale := fmt.Sprintf("%s; %s; quality %.2f (%s)", locality, costLabel, m.quality.AvgQuality, llm.BaselinePriorLabel)
+	best := strings.ToLower(m.quality.BestIntent)
+	worst := strings.ToLower(m.quality.WorstIntent)
+	if best == worst {
+		return rationale + "; even performance across intent classes"
+	}
+	return rationale + fmt.Sprintf("; strongest %s (%.0f%%), weakest %s (%.0f%%)",
+		best, m.quality.ByIntent[m.quality.BestIntent]*100, worst, m.quality.ByIntent[m.quality.WorstIntent]*100)
+}
+
+// readSuggestChoice prints the menu and blocks on the operator. Isolated so the
+// scoring and chain policy above it stay reachable without terminal input.
+func readSuggestChoice() string {
 	fmt.Println("  [A] Apply to config (replace current primary + fallbacks)")
 	fmt.Println("  [M] Merge with config (keep current primary, add as fallbacks)")
 	fmt.Println("  [T] Show TOML snippet only")
@@ -202,47 +180,21 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 	if _, err := fmt.Scanln(&input); err != nil && err.Error() != "unexpected newline" {
 		input = "n"
 	}
-	choice := strings.ToLower(strings.TrimSpace(input))
+	return strings.ToLower(strings.TrimSpace(input))
+}
 
-	chainNames := make([]string, len(chain))
-	for i, m := range chain {
-		chainNames[i] = m.name
-	}
-
+// applyUserChoice performs the operator's selection. Anything unrecognized
+// cancels: a mistyped key must never mutate the model chain.
+func applyUserChoice(cmd *cobra.Command, cfg core.Config, choice string, chainNames []string) {
 	switch choice {
 	case "a", "apply":
-		if _, err := applyModelChainConfig(cmd.Context(), cfg, chainNames[0], chainNames[1:]); err != nil {
-			_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
-		} else {
-			_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("primary=%s, %d fallback(s)", chainNames[0], len(chainNames)-1))
-			_ = printBenchmarkField(os.Stdout, "Next step", "Restart roboticus to pick up the new model chain.")
-		}
+		_, err := applyModelChainConfig(cmd.Context(), cfg, chainNames[0], chainNames[1:])
+		reportChainConfigResult(err, fmt.Sprintf("primary=%s, %d fallback(s)", chainNames[0], len(chainNames)-1))
 
 	case "m", "merge":
-		// Fetch current config to preserve existing primary.
-		currentPrimary := cfg.Models.Primary
-		currentFallbacks := append([]string(nil), cfg.Models.Fallback...)
-		if currentPrimary == "" {
-			currentPrimary = chainNames[0]
-		}
-		// Append new models that aren't already in the chain.
-		existing := map[string]bool{currentPrimary: true}
-		for _, f := range currentFallbacks {
-			existing[f] = true
-		}
-		merged := append([]string{}, currentFallbacks...)
-		for _, name := range chainNames {
-			if !existing[name] {
-				merged = append(merged, name)
-				existing[name] = true
-			}
-		}
-		if _, err := applyModelChainConfig(cmd.Context(), cfg, currentPrimary, merged); err != nil {
-			_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
-		} else {
-			_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("primary=%s (kept), %d total fallback(s)", currentPrimary, len(merged)))
-			_ = printBenchmarkField(os.Stdout, "Next step", "Restart roboticus to pick up the new model chain.")
-		}
+		primary, merged := mergeModelChain(cfg.Models.Primary, cfg.Models.Fallback, chainNames)
+		_, err := applyModelChainConfig(cmd.Context(), cfg, primary, merged)
+		reportChainConfigResult(err, fmt.Sprintf("primary=%s (kept), %d total fallback(s)", primary, len(merged)))
 
 	case "t", "toml":
 		fmt.Println()
@@ -259,8 +211,18 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 	default:
 		fmt.Println("  Cancelled.")
 	}
-	fmt.Println()
-	return nil
+}
+
+// reportChainConfigResult prints the outcome of a config write. A failure is
+// stated as a failure -- the operator must not be told the chain changed when
+// it did not.
+func reportChainConfigResult(err error, successDetail string) {
+	if err != nil {
+		_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
+		return
+	}
+	_ = printBenchmarkField(os.Stdout, "Config", successDetail)
+	_ = printBenchmarkField(os.Stdout, "Next step", "Restart kopos to pick up the new model chain.")
 }
 
 var modelsResetCmd = &cobra.Command{
@@ -299,9 +261,9 @@ current scoring regime. This exists so benchmark-rubric changes do not force
 blind reruns when raw prompt/response artifacts are already stored.
 
 Examples:
-  roboticus models rescore --dry-run
-  roboticus models rescore moonshot/kimi-k2.6
- roboticus models rescore --run-id <run_id>`,
+  kopos models rescore --dry-run
+  kopos models rescore moonshot/kimi-k2.6
+ kopos models rescore --run-id <run_id>`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		runID, _ := cmd.Flags().GetString("run-id")
@@ -334,6 +296,9 @@ Examples:
 			_ = printBenchmarkField(os.Stdout, "Dry run", fmt.Sprintf("%d quality change(s), %d pass flip(s), 0 rows updated", result.QualityChanged, result.PassFlips))
 		} else {
 			_ = printBenchmarkField(os.Stdout, "Updated", fmt.Sprintf("%d quality change(s), %d pass flip(s), %d row(s) updated", result.QualityChanged, result.PassFlips, result.Updated))
+		}
+		if result.EvidenceReaped > 0 {
+			_ = printBenchmarkField(os.Stdout, "Kept", fmt.Sprintf("%d row(s) at their original grade: retention has deleted the turns they were graded on", result.EvidenceReaped))
 		}
 
 		if len(result.PreviewChanges) > 0 {

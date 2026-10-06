@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"roboticus/internal/core"
+	"kopos/internal/core"
 )
 
 // PluginCatalogEntry represents a plugin available in the catalog.

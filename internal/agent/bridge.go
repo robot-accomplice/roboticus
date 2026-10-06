@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"roboticus/internal/agent/tools"
+	"kopos/internal/agent/tools"
 )
 
 // ToolRegistry is an alias for tools.Registry, used throughout the agent package.

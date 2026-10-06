@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"roboticus/internal/db"
+	"kopos/internal/db"
 )
 
 // tempStore creates an in-memory SQLite store for testing (avoids import cycle with testutil).

@@ -4,10 +4,11 @@ package agent
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
 
 func synthesizeInspectionSelectionResult(prompt string, msgs []llm.Message) string {
@@ -51,8 +52,8 @@ func synthesizeFileExistenceResult(prompt string, msgs []llm.Message) string {
 	if strings.Contains(lower, "content") || strings.Contains(lower, "contents") || strings.Contains(lower, "print") {
 		return ""
 	}
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || toolMessageFailed(msg) {
 			continue
 		}
@@ -114,37 +115,6 @@ func synthesizeProactiveActionNoEvidenceResult(prompt string, msgs []llm.Message
 		return ""
 	}
 	return "Observed via memory recall: no relevant stored memory evidence was found for a safe proactive action. I need a narrower project, topic, or runtime surface before taking action."
-}
-
-func synthesizeWebReadCapabilityResult(prompt string, msgs []llm.Message) string {
-	lower := strings.ToLower(prompt)
-	if !strings.Contains(lower, "browse") &&
-		!strings.Contains(lower, "open ") &&
-		!strings.Contains(lower, "web tool") &&
-		!strings.Contains(lower, "browser") {
-		return ""
-	}
-	if !strings.Contains(lower, "whether") &&
-		!strings.Contains(lower, "can ") &&
-		!strings.Contains(lower, "capability") {
-		return ""
-	}
-	msg, ok := latestSuccessfulWebReadToolMessage(msgs)
-	if !ok {
-		return ""
-	}
-	url := webReadSourceURL(msg.Content)
-	title := webReadPageTitle(msg.Content)
-	if title != "" && url != "" {
-		return fmt.Sprintf("Yes, I reached %s (page title %q).", url, title)
-	}
-	if url != "" {
-		return fmt.Sprintf("Yes, I reached %s and read web content from it.", url)
-	}
-	if title != "" {
-		return fmt.Sprintf("Yes, I read a page (title %q).", title)
-	}
-	return "Yes, I read content from a web tool."
 }
 
 func synthesizeInspectionConfirmationResult(prompt string, msgs []llm.Message) string {
@@ -219,28 +189,9 @@ func looksLikeBoundedInspectionProjection(prompt string) bool {
 	return false
 }
 
-func latestSuccessfulWebReadToolMessage(msgs []llm.Message) (llm.Message, bool) {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
-		if msg.Role != "tool" || toolMessageFailed(msg) {
-			continue
-		}
-		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
-			continue
-		}
-		if agenttools.WebReadOutputHasOnlyTransportStatus(msg.Content) {
-			continue
-		}
-		if strings.TrimSpace(msg.Content) != "" {
-			return msg, true
-		}
-	}
-	return llm.Message{}, false
-}
-
 func latestSuccessfulInspectionToolMessage(msgs []llm.Message) (llm.Message, bool) {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || toolMessageFailed(msg) {
 			continue
 		}
@@ -253,41 +204,6 @@ func latestSuccessfulInspectionToolMessage(msgs []llm.Message) (llm.Message, boo
 		}
 	}
 	return llm.Message{}, false
-}
-
-func webReadSourceURL(output string) string {
-	for _, line := range strings.Split(output, "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok {
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "source url", "page url", "url":
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
-}
-
-func webReadPageTitle(output string) string {
-	for _, line := range strings.Split(output, "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
-		if ok {
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "title", "page title":
-				if title := strings.Trim(value, " \t`\"'"); title != "" {
-					return title
-				}
-			}
-		}
-		lower := strings.ToLower(line)
-		start := strings.Index(lower, "<title>")
-		end := strings.Index(lower, "</title>")
-		if start >= 0 && end > start {
-			return strings.TrimSpace(line[start+len("<title>") : end])
-		}
-	}
-	return ""
 }
 
 func boundedInspectionEntryLimit(prompt string) int {
@@ -360,8 +276,8 @@ func normalizeInspectionOutputEntry(line string) string {
 }
 
 func latestSuccessfulToolOutput(msgs []llm.Message, toolName string) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range slices.Backward(msgs) {
+
 		if msg.Role != "tool" || strings.TrimSpace(msg.Name) != toolName || toolMessageFailed(msg) {
 			continue
 		}

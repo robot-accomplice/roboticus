@@ -33,7 +33,9 @@ func TestCIWorkflowPromotionControlIsExactShapeAndExactSHA(t *testing.T) {
 		`.headSha == \"${PROMOTION_HEAD_SHA}\"`,
 		"Missing develop CI evidence",
 		"required_jobs=(",
-		"Test (ubuntu-latest)",
+		"Test (ubuntu-latest, db)",
+		"Test (ubuntu-latest, rest-1)",
+		"Test (ubuntu-latest, rest-2)",
 		"Test (macos-latest)",
 		"Test (windows-latest)",
 		"Security (govulncheck)",
@@ -60,15 +62,46 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 
 	required := []string{
 		"uses: golangci/golangci-lint-action@v9",
-		"version: v2.12.2",
+		"version: v2.13.1",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
 			t.Fatalf("CI workflow missing golangci-lint marker %q", marker)
 		}
 	}
-	if strings.Contains(workflow, "version: v2.11.4") {
-		t.Fatal("CI workflow still pins stale golangci-lint v2.11.4")
+	for _, stale := range []string{"version: v2.11.4", "version: v2.12.2"} {
+		if strings.Contains(workflow, stale) {
+			t.Fatalf("CI workflow still pins stale golangci-lint %q", stale)
+		}
+	}
+
+	// THE PIN IS COUPLED TO go.mod, and that was learned the hard way rather than declared.
+	//
+	// golangci-lint refuses to load its configuration when the Go version it was BUILT with is
+	// lower than the version the module targets, and exits 3 without linting a single file:
+	// "the Go language version (go1.26) used to build golangci-lint is lower than the targeted
+	// Go version (1.27.0)". Lint gates every downstream job, so one stale pin skipped nine of
+	// them on the first CI run this branch ever had. The identical error appeared locally at the
+	// same time, from a stale golangci-lint shadowing a newer one on PATH: same coupling, two
+	// environments, stated nowhere.
+	//
+	// Asserted here rather than in a second file. A version pin duplicated across two tests is
+	// the same defect this suite already names elsewhere, where a third hand-written copy of a
+	// vocabulary is how the first two came to disagree.
+	const (
+		pinnedGo        = "1.27.0"
+		lintBuiltWithGo = "go1.27.0" // what v2.13.1 is built with
+	)
+	gomodRaw, err := os.ReadFile(filepath.Join(testDir, "..", "go.mod"))
+	if err != nil {
+		t.Fatalf("read go.mod: %v", err)
+	}
+	if !strings.Contains(string(gomodRaw), "\ngo "+pinnedGo+"\n") {
+		t.Fatalf("go.mod no longer targets Go %s.\n\n"+
+			"The golangci-lint pin above (v2.13.1, built with %s) is chosen for that target. "+
+			"Confirm the pinned linter is built with the new Go version or later, bump the pin, "+
+			"and update both constants here. Discovering this from a red CI run costs the whole "+
+			"downstream matrix, because Lint gates it.", pinnedGo, lintBuiltWithGo)
 	}
 }
 
@@ -89,7 +122,7 @@ func TestCIWorkflowCrossCompilesAllSupportedReleasePlatforms(t *testing.T) {
 		"linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64",
 		`if [ "${goos}" = "windows" ]; then`,
 		`GOOS="${goos}" GOARCH="${goarch}" go build -trimpath`,
-		"build/ci/roboticus-${goos}-${goarch}${suffix}",
+		"build/ci/kopos-${goos}-${goarch}${suffix}",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
@@ -110,12 +143,23 @@ func TestCIWorkflowRunsUnitTestsOnAllSupportedOSFamilies(t *testing.T) {
 	}
 	workflow := string(raw)
 
+	// The ubuntu leg is sharded: internal/db gets a dedicated runner (it alone consumed
+	// 1707-1800s under race+atomic coverage and blew the 30m ceiling on 2026-08-25) and the
+	// remaining packages split round-robin across two more. The pins below are what keep that
+	// structure from quietly collapsing back to one leg -- or losing an OS family.
 	required := []string{
-		"os: [ubuntu-latest, macos-latest, windows-latest]",
-		"if: matrix.os == 'ubuntu-latest'",
+		"os: ubuntu-latest",
+		"os: macos-latest",
+		"os: windows-latest",
+		"shard: db",
+		"shard: rest-1",
+		"shard: rest-2",
+		"if: matrix.os == 'ubuntu-latest' && matrix.shard == 'db'",
+		"if: matrix.os == 'ubuntu-latest' && matrix.shard != 'db'",
 		"if: matrix.os == 'macos-latest'",
 		"if: matrix.os == 'windows-latest'",
 		"run: go test -timeout 20m ./...",
+		"grep -v '^kopos/internal/db'",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {

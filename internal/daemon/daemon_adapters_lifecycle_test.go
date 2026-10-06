@@ -3,7 +3,7 @@ package daemon
 
 import (
 	"context"
-	"roboticus/internal/core"
+	"kopos/internal/core"
 	"testing"
 	"time"
 )
@@ -74,7 +74,10 @@ func TestDaemon_StopTimeout(t *testing.T) {
 	d.cancel = cancel
 	_ = ctx
 
-	// Stop should still return (via timeout) even though wg never reaches 0.
+	// Stop should still return (via timeout) even though wg never reaches 0. The drain deadline is
+	// shutdownDrainTimeout (coordinated with the listen barge-in quiesce budget), so the outer bound is
+	// derived from that constant plus slack for the subsequent background-worker and error-bus drains,
+	// rather than a bare literal that silently breaks when the drain budget changes.
 	done := make(chan error, 1)
 	go func() {
 		done <- d.Stop(nil)
@@ -85,7 +88,7 @@ func TestDaemon_StopTimeout(t *testing.T) {
 		if err != nil {
 			t.Errorf("stop returned error: %v", err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(shutdownDrainTimeout + 10*time.Second):
 		t.Fatal("stop should have returned within timeout")
 	}
 }
@@ -117,7 +120,7 @@ func TestDaemon_NewWithCustomPort(t *testing.T) {
 
 func TestServiceConfig_Fields(t *testing.T) {
 	cfg := ServiceConfig()
-	if cfg.Name != "roboticus" {
+	if cfg.Name != "kopos" {
 		t.Errorf("name = %q", cfg.Name)
 	}
 	if cfg.DisplayName == "" {

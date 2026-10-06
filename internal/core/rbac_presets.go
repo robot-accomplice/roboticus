@@ -7,7 +7,7 @@ package core
 // SECURITY: like RoleToAuthority, a preset's AUTHORITY is defined HERE in code, never in
 // config or the DB — a stored preset role can never silently escalate past the trust
 // level the pipeline gates on. The tool policy is only a purely-restrictive STARTING
-// point the operator can further tighten with `roboticus user role-policy`.
+// point the operator can further tighten with `kopos user role-policy`.
 
 // RolePreset is a packaged role definition.
 type RolePreset struct {

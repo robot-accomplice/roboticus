@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 func TestGetWorkingMemory(t *testing.T) {

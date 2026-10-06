@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"roboticus/testutil"
+	"kopos/testutil"
 )
 
 // behaviorCheck verifies a behavioral property of a pipeline response.
@@ -255,9 +255,9 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 		{
 			name:         "tilde_distribution",
 			prompt:       "give me the file distribution in the folder ~",
-			mockResponse: "File distribution for /Users/jmachen: 42 directories found. Breakdown: Documents (15 files), Downloads (23 files), code (150+ files across multiple projects).",
+			mockResponse: "File distribution for /Users/operator: 42 directories found. Breakdown: Documents (15 files), Downloads (23 files), code (150+ files across multiple projects).",
 			toolResults: []ToolResultEntry{
-				{ToolName: "list_directory", Output: "Documents\nDownloads\ncode\n.roboticus"},
+				{ToolName: "list_directory", Output: "Documents\nDownloads\ncode\n.kopos"},
 			},
 			checks: []behaviorCheck{
 				behaviorCheckNotEmpty, behaviorCheckNoExecBlock, behaviorCheckNoForeignIdentity,
@@ -271,7 +271,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			prompt:       "Now look in my Downloads folder",
 			mockResponse: "Scanning Downloads directory: found 23 files including 5 PDFs, 8 images, and 10 miscellaneous documents.",
 			toolResults: []ToolResultEntry{
-				{ToolName: "list_directory", Output: "/Users/jmachen/Downloads\nreport.pdf\nimage.png"},
+				{ToolName: "list_directory", Output: "/Users/operator/Downloads\nreport.pdf\nimage.png"},
 			},
 			checks: []behaviorCheck{
 				behaviorCheckNotEmpty, behaviorCheckNoExecBlock, behaviorCheckNoFilesystemDenial, behaviorCheckNoForeignIdentity,

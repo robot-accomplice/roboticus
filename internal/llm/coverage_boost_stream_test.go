@@ -4,8 +4,10 @@ package llm
 import (
 	"context"
 	"fmt"
+	"kopos/internal/db"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -134,16 +136,53 @@ func TestService_RecordCost_NilStore(t *testing.T) {
 		Providers: []Provider{{Name: "p", URL: "http://test", Format: FormatOpenAI, IsLocal: true}},
 	}, nil)
 
-	// Should not panic with nil store.
-	svc.recordCost(context.Background(), "p", &Response{
-		ID: "test", Model: "gpt-4", Usage: Usage{InputTokens: 10, OutputTokens: 5},
-	})
+	resp := &Response{ID: "test", Model: "gpt-4", Usage: Usage{InputTokens: 10, OutputTokens: 5}}
+
+	// With no store there is nowhere to record, and the contract is that the call is a NO-OP: cost
+	// accounting must never take down a completion. On its own that is unobservable, so the test
+	// pairs it with the SAME call against a real store -- which must write. Without the contrast, a
+	// recordCost that had stopped writing entirely would pass the nil-store case forever.
+	svc.recordCost(context.Background(), "p", resp)
+
+	store := openCostStore(t)
+	withStore, err := NewService(ServiceConfig{
+		Providers: []Provider{{Name: "p", URL: "http://test", Format: FormatOpenAI, IsLocal: true}},
+	}, store)
+	if err != nil {
+		t.Fatalf("service: %v", err)
+	}
+	withStore.recordCost(context.Background(), "p", resp)
+
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM inference_costs WHERE provider = ?`, "p").Scan(&n); err != nil {
+		t.Fatalf("count inference_costs: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("inference_costs holds %d row(s) for a recorded cost WITH a store, want 1: recordCost is not writing at all, so the nil-store case above proves nothing", n)
+	}
 }
 
 func TestService_RecordCost_UnknownProvider(t *testing.T) {
-	svc, _ := NewService(ServiceConfig{}, nil)
-	// Should not panic with unknown provider.
-	svc.recordCost(context.Background(), "nonexistent", &Response{})
+	// A REAL store, so the absence of a row is evidence rather than a foregone conclusion.
+	store := openCostStore(t)
+	svc, err := NewService(ServiceConfig{}, store)
+	if err != nil {
+		t.Fatalf("service: %v", err)
+	}
+
+	// An unknown provider has no pricing, so the honest outcome is NO row -- not a zero-priced entry
+	// that later reads as "this provider is free" in every cost report.
+	svc.recordCost(context.Background(), "nonexistent", &Response{ID: "x", Model: "m"})
+
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM inference_costs`).Scan(&n); err != nil {
+		t.Fatalf("count inference_costs: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("inference_costs holds %d row(s) for an unknown provider, want 0: a zero-priced entry reads as free in every later cost report", n)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -236,4 +275,18 @@ func TestClient_SetHeaders_CustomAuthHeader(t *testing.T) {
 	if req.Header.Get("Authorization") != "" {
 		t.Error("should not set Authorization when custom auth header is used")
 	}
+}
+
+// openCostStore opens a temporary store for the cost-recording tests.
+//
+// It does not use testutil.TempStore: testutil imports internal/llm, so this package importing it
+// would be an import cycle in the test binary.
+func openCostStore(t *testing.T) *db.Store {
+	t.Helper()
+	store, err := db.Open(filepath.Join(t.TempDir(), "cost.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
 }

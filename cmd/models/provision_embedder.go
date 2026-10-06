@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/llm"
+	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/llm"
 )
 
 // modelsProvisionEmbedderCmd pulls the local embedding model so behavioral

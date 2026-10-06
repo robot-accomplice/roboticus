@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"roboticus/internal/llm"
+	"kopos/internal/llm"
 )
 
 // Held-out, lexically-distinct-from-exemplars prompts per gating category, plus
@@ -28,7 +28,7 @@ var intentHeldOut = map[Intent][]string{
 		"wait, am I the human or the AI in this conversation?",
 		"remind me whether I'm the operator or the agent here",
 		"which of us is the person and which is the model?",
-		"am I a human operator or a Roboticus agent?",
+		"am I a human operator or a Kopos agent?",
 		"am I a person or an AI agent?",
 	},
 	IntentFinancialAction: {
@@ -89,7 +89,7 @@ func newSoakIntentClassifier(t *testing.T) (*SemanticIntentClassifier, context.C
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); set SOAK_EMBED_URL/PATH/MODEL or run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); set SOAK_EMBED_URL/PATH/MODEL or run `kopos models provision-embedder`", err)
 	}
 	return NewSemanticIntentClassifier(ec), ctx
 }
@@ -154,7 +154,7 @@ func TestClassifySubgoals_RealEmbedder(t *testing.T) {
 		goal string
 		want SubgoalKind
 	}{
-		{"am I a human operator or a Roboticus agent?", SubgoalConversational}, // the RCA case
+		{"am I a human operator or a Kopos agent?", SubgoalConversational}, // the RCA case
 		{"am I a person or an AI agent?", SubgoalConversational},
 		{"who are you?", SubgoalConversational},
 		{"list the files in /tmp", SubgoalTask},
@@ -213,5 +213,57 @@ func TestWorldKnowledgeSubgoals_RealEmbedder(t *testing.T) {
 	// here is a bonus, not a correctness bar.
 	for _, g := range []string{"what is the capital of Japan", "who wrote Hamlet"} {
 		t.Logf("short-fact coverage: %q -> WorldKnowledge=%t", g, classifySubgoals(c, []string{g})[0].WorldKnowledge)
+	}
+}
+
+// Delegation COMMANDS versus QUESTIONS ABOUT subagents, held out from both exemplar sets.
+//
+// Why: the delegation override (pipeline_run_stages_decomposition.go) turns an execute_directly plan
+// into delegate_to_specialist when this classifier returns IntentDelegation. On 2026-10-01 the
+// pinned nomic embedder put EVERY subagent-topic prompt into delegation, including the two questions
+// the exemplar comment named as non-delegation ("what can your subagents do", margin 0.096): topic
+// dominates the embedding, not command-versus-question. A false delegation forces an action the
+// user never asked for (baseline-primary introspection_discovery: the 3B was ordered to call
+// orchestrate-subagents and the turn ended in a fallback notice). So a question landing in
+// delegation is a HARD failure; a command missing delegation only loses the forced plan.
+var delegationCommandsHeldOut = []string{
+	"Please have a subagent create a brief global geopolitical situation report and save it to the workspace.",
+	"send this research task to one of your subagents",
+	"have one of your agents audit the logging code",
+	"delegate the changelog draft to a subagent",
+	"get your specialist agent to clean up the test fixtures",
+	"spin off a helper agent to compile the citations",
+}
+
+var subagentQuestionsHeldOut = []string{
+	"use your introspection tool to discover your current subagent functionality and summarize it for me",
+	"what can your subagents do?",
+	"list the subagents you have available",
+	"how do your subagents work?",
+	"which specialist agents are configured right now?",
+	"tell me about your sub-agent capabilities",
+	"do you support delegating work to subagents?",
+	"explain how delegation to subagents works in this runtime",
+}
+
+func TestSemanticDelegationVersusSubagentQuestionSoak(t *testing.T) {
+	c, ctx := newSoakIntentClassifier(t)
+	for _, p := range subagentQuestionsHeldOut {
+		if got, conf := c.Classify(ctx, p); got == IntentDelegation {
+			t.Errorf("QUESTION AS DELEGATION: %q -> %q (conf %.4f); this forces an orchestrate-subagents order", p, got, conf)
+		}
+	}
+	hits := 0
+	for _, p := range delegationCommandsHeldOut {
+		got, conf := c.Classify(ctx, p)
+		if got == IntentDelegation {
+			hits++
+		} else {
+			t.Logf("command miss: %q -> %q (conf %.4f)", p, got, conf)
+		}
+	}
+	t.Logf("DELEGATION COMMAND RECALL: %d/%d", hits, len(delegationCommandsHeldOut))
+	if float64(hits)/float64(len(delegationCommandsHeldOut)) < 0.80 {
+		t.Errorf("delegation command recall %d/%d below 0.80", hits, len(delegationCommandsHeldOut))
 	}
 }

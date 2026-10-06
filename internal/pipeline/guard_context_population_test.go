@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
-	"roboticus/testutil"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
+	"kopos/internal/session"
+	"kopos/testutil"
 )
 
 func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing.T) {
@@ -141,10 +141,10 @@ func TestBuildGuardContext_PreservesArtifactProofMetadata(t *testing.T) {
 func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
 	sess := session.New("sess-4", "agent-1", "TestBot")
-	sess.SetDestinationTargetRoot("/Users/jmachen/Desktop/My Vault")
+	sess.SetDestinationTargetRoot("/Users/operator/Desktop/My Vault")
 
 	ctx := pipe.buildGuardContext(sess)
-	if ctx.DestinationRoot != "/Users/jmachen/Desktop/My Vault" {
+	if ctx.DestinationRoot != "/Users/operator/Desktop/My Vault" {
 		t.Fatalf("DestinationRoot = %q", ctx.DestinationRoot)
 	}
 }

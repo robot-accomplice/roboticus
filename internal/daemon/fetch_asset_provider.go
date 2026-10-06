@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/channel"
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/channel"
 )
 
 // fetchAssetTimeout bounds a single fetch_asset download.
