@@ -234,3 +234,75 @@ func TestTagPhaseGatesAreEnforcedByReleaseWorkflow(t *testing.T) {
 		}
 	}
 }
+
+// TestAnchorGateTreatsChangelogAsDocumentation pins which commits may follow the release-notes
+// gate anchor. On 2026-10-07 the v1.7.0 tag waited on a full gate rerun (vet through
+// embedder-soak, about 45 minutes) for a one-line release-date fix in CHANGELOG.md, because the
+// gate counted CHANGELOG.md as code. A changelog edit cannot invalidate a build, test or soak
+// measurement, the same as the docs/ and README files the gate already accepts. A code change
+// after the anchor must still fail, or the gate stops defending the measured tree.
+func TestAnchorGateTreatsChangelogAsDocumentation(t *testing.T) {
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Skipf("uv is not installed on this host, so the gate registry cannot be driven: %v", err)
+	}
+	script, err := filepath.Abs("scripts/release_gates.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(path, body string) {
+		t.Helper()
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(msg string) {
+		git("add", "-A")
+		git("commit", "-q", "-m", msg)
+	}
+	gate := func() (string, error) {
+		cmd := exec.Command("uv", "run", "--no-project", "python", script,
+			"--check-release-notes-anchor", "--version", "9.9.9")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	git("init", "-q")
+	git("config", "user.email", "gate@test")
+	git("config", "user.name", "gate test")
+	write("main.go", "package main\n")
+	write("CHANGELOG.md", "## [9.9.9] - 2026-01-01\n")
+	commit("measured tree")
+	anchor := git("rev-parse", "--short=8", "HEAD")
+	write("docs/releases/v9.9.9-release-notes.md",
+		"<!-- gate-anchor: "+anchor+" -->\n\n- **Measured green at `"+anchor+"`.**\n")
+	commit("notes")
+
+	write("CHANGELOG.md", "## [9.9.9] - 2026-01-02\n")
+	commit("release date")
+	if out, err := gate(); err != nil {
+		t.Fatalf("a CHANGELOG.md-only change after the anchor must pass the gate, got %v:\n%s", err, out)
+	}
+
+	write("main.go", "package main\n\nfunc main() {}\n")
+	commit("code")
+	out, err := gate()
+	if err == nil || !strings.Contains(out, "main.go") {
+		t.Fatalf("a code change after the anchor must fail the gate and name the file, got err=%v:\n%s", err, out)
+	}
+}
