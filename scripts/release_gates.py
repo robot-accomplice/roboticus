@@ -408,10 +408,12 @@ def check_release_notes_anchor(version=None):
     # than strict -- every release edits the notes, editing the notes regenerates the mirror, and
     # the anchor could then never name any commit but one that does not yet exist. The invariant
     # the gate actually defends is "no commit after the anchor can invalidate the measured
-    # results", and a regenerated copy of documentation cannot.
+    # results", and a regenerated copy of documentation cannot. CHANGELOG.md is documentation in
+    # the same sense as README: on 2026-10-07 a one-line release-date fix in it forced a full gate
+    # rerun before the v1.7.0 tag.
     doc_only = (
-        "docs/", "README", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "architecture_rules.md",
-        "internal/productknowledge/embedded/",
+        "docs/", "README", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md",
+        "architecture_rules.md", "internal/productknowledge/embedded/",
     )
 
     def resolves(sha):
