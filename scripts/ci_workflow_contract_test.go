@@ -62,14 +62,14 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 
 	required := []string{
 		"uses: golangci/golangci-lint-action@v9",
-		"version: v2.13.1",
+		"version: v2.14.0",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
 			t.Fatalf("CI workflow missing golangci-lint marker %q", marker)
 		}
 	}
-	for _, stale := range []string{"version: v2.11.4", "version: v2.12.2"} {
+	for _, stale := range []string{"version: v2.11.4", "version: v2.12.2", "version: v2.13.1"} {
 		if strings.Contains(workflow, stale) {
 			t.Fatalf("CI workflow still pins stale golangci-lint %q", stale)
 		}
@@ -89,8 +89,8 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 	// the same defect this suite already names elsewhere, where a third hand-written copy of a
 	// vocabulary is how the first two came to disagree.
 	const (
-		pinnedGo        = "1.27.0"
-		lintBuiltWithGo = "go1.27.0" // what v2.13.1 is built with
+		pinnedGo        = "1.27.2"
+		lintBuiltWithGo = "go1.27.1" // what v2.14.0 is built with; it reads 1.27.2 export data
 	)
 	gomodRaw, err := os.ReadFile(filepath.Join(testDir, "..", "go.mod"))
 	if err != nil {
@@ -98,7 +98,7 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 	}
 	if !strings.Contains(string(gomodRaw), "\ngo "+pinnedGo+"\n") {
 		t.Fatalf("go.mod no longer targets Go %s.\n\n"+
-			"The golangci-lint pin above (v2.13.1, built with %s) is chosen for that target. "+
+			"The golangci-lint pin above (v2.14.0, built with %s) is chosen for that target. "+
 			"Confirm the pinned linter is built with the new Go version or later, bump the pin, "+
 			"and update both constants here. Discovering this from a red CI run costs the whole "+
 			"downstream matrix, because Lint gates it.", pinnedGo, lintBuiltWithGo)

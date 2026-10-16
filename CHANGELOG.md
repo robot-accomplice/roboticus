@@ -4,10 +4,14 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.7.0] - 2026-10-08
+## [1.7.0] - 2026-10-16
 
 ### Security
 
+- **Builds use Go 1.27.2.** `go.mod` required Go 1.27.0, which has ten net/http and HTTP/2
+  vulnerabilities that this code reaches (GO-2026-6603 to GO-2026-6617, published
+  2026-10-08), among them an HTTP/2 server crash and HTTP/2 memory exhaustion. Release builds
+  now use 1.27.2, which fixes them.
 - **An unset or invalid `security.api_authority` no longer gives the HTTP API Operator
   authority.** The shipped default is Peer, but three fallbacks still said Operator: an empty
   value, a value the config loader healed (for example the `"None"` that an older dashboard
