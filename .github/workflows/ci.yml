@@ -298,11 +298,14 @@ jobs:
           # Pinned, and the pin is coupled to go.mod: golangci-lint refuses to load its
           # config when the Go version it was BUILT with is lower than the version the
           # module targets. 2.12.2 is built with go1.26 and stopped loading the moment
-          # go.mod moved to 1.27.0. 2.13.1 is built with go1.27.0.
+          # go.mod moved to 1.27.0. 2.13.1 is built with go1.27.0, and it cannot read the
+          # export data of Go 1.27.2 ("export data version 5 is greater than maximum
+          # supported version 4"): a Go PATCH release can break it too. 2.14.0 is built with
+          # go1.27.1 and reads 1.27.2.
           #
           # So this line has to move whenever the toolchain does. It is not decoration
           # and it is not independent of go.mod.
-          version: v2.13.1
+          version: v2.14.0
 
   # --------------------------------------------------------------------------
   # Stage 2a: Unit Tests (matrix: linux + macOS + Windows)

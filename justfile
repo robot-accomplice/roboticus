@@ -1,6 +1,6 @@
 # Kopos — local tasks aligned with `.github/workflows/ci.yml`
 #
-# CI uses golangci-lint v2.13.1 (see workflow). Install: https://golangci-lint.run/welcome/install/
+# CI uses golangci-lint v2.14.0 (see workflow). Install: https://golangci-lint.run/welcome/install/
 #
 # The pin is COUPLED TO go.mod: golangci-lint refuses to load its config when the Go version it
 # was built with is lower than the version the module targets. Installing whatever is newest is
