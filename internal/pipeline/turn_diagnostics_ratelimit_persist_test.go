@@ -3,9 +3,9 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
-	"time"
 
 	"kopos/internal/llm"
 	"kopos/testutil"
@@ -168,12 +168,14 @@ func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T
 	dr.AttachRateLimitCollector(recordedObservation(t, 402))
 
 	// A probe that never answers: it burns its entire budget and returns UNKNOWN, which is
-	// exactly what a hung balance endpoint does.
-	var probeElapsed time.Duration
+	// exactly what a hung balance endpoint does. It records WHY its context ended. The budget
+	// clock starts when storeTurnDiagnostics creates the context, before the probe runs, so a
+	// duration measured inside the probe can read just under the budget (4.99994s on a CI run,
+	// 2026-10-16) even when the deadline is what ended it.
+	var probeEnd error
 	slowProbe := func(ctx context.Context, _ string) *bool {
-		start := time.Now()
 		<-ctx.Done()
-		probeElapsed = time.Since(start)
+		probeEnd = ctx.Err()
 		return nil
 	}
 
@@ -186,9 +188,9 @@ func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T
 
 	pipe.storeTurnDiagnostics(context.Background(), dr)
 
-	if probeElapsed < balanceProbeBudget {
-		t.Fatalf("probe returned after %v, so it did not exhaust its budget and this test "+
-			"is not exercising the starvation case", probeElapsed)
+	if !errors.Is(probeEnd, context.DeadlineExceeded) {
+		t.Fatalf("probe ended with %v, not its deadline, so it did not exhaust its budget and "+
+			"this test is not exercising the starvation case", probeEnd)
 	}
 
 	var raw string
