@@ -233,6 +233,42 @@ func TestTagPhaseGatesAreEnforcedByReleaseWorkflow(t *testing.T) {
 				"the failure mode these gates exist to prevent.", id)
 		}
 	}
+
+	// The anchor gate resolves every commit the notes cite and diffs anchor..HEAD, so it needs the
+	// repository's history. actions/checkout fetches one commit by default. On 2026-10-16 the
+	// v1.7.0 release run failed here with every cited SHA reported as "resolves to no git object":
+	// the step had been added after v1.6.0 and had never run in a real release.
+	anchorAt := -1
+	for i, line := range live {
+		if strings.Contains(line, "--check-release-notes-anchor") {
+			anchorAt = i
+			break
+		}
+	}
+	if anchorAt < 0 {
+		t.Fatal("release.yml no longer runs --check-release-notes-anchor")
+	}
+	checkoutAt := -1
+	for i := anchorAt; i >= 0; i-- {
+		if strings.Contains(live[i], "uses: actions/checkout") {
+			checkoutAt = i
+			break
+		}
+	}
+	if checkoutAt < 0 {
+		t.Fatal("release.yml runs the anchor gate with no checkout before it")
+	}
+	stepEnd := len(live)
+	for i := checkoutAt + 1; i < len(live); i++ {
+		if strings.HasPrefix(strings.TrimSpace(live[i]), "- name:") {
+			stepEnd = i
+			break
+		}
+	}
+	if !strings.Contains(strings.Join(live[checkoutAt:stepEnd], "\n"), "fetch-depth: 0") {
+		t.Errorf("the checkout before the release-notes anchor gate is shallow (no fetch-depth: 0), " +
+			"so no cited commit resolves and the gate fails every release")
+	}
 }
 
 // TestAnchorGateTreatsChangelogAsDocumentation pins which commits may follow the release-notes
