@@ -6,6 +6,8 @@
 package appstate
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -71,8 +73,16 @@ func ReadManifest(path string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	// Strict decode: an unknown key (a removed key such as min_version, or a
+	// typo) refuses the manifest instead of being dropped without a signal.
 	var m Manifest
-	if err := toml.Unmarshal(data, &m); err != nil {
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		var strict *toml.StrictMissingError
+		if errors.As(err, &strict) {
+			return nil, fmt.Errorf("parse manifest: unknown keys:\n%s", strict.String())
+		}
 		return nil, fmt.Errorf("parse manifest: %w", err)
 	}
 	if err := validatePackageName(m.Package.Name); err != nil {

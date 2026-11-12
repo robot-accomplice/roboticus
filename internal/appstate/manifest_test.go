@@ -37,3 +37,26 @@ metrics = [
 		t.Errorf("metric 0: %+v", mt)
 	}
 }
+
+// A manifest key the engine does not know must refuse the manifest. Without
+// this, a manifest that still uses a removed key (min_version,
+// behavior_pass_rate) or a misspelled key loads, and the engine drops the value
+// with no signal. For min_version, that silently disables the version check.
+func TestReadManifest_RejectsUnknownKeys(t *testing.T) {
+	cases := map[string]string{
+		"old min_version": "[package]\nname = \"m\"\nmin_version = \"9.0.0\"\n",
+		"old pass rate":   "[package]\nname = \"m\"\n[[tested]]\nmodel = \"x\"\nbehavior_pass_rate = 0.9\n",
+		"misspelled key":  "[package]\nname = \"m\"\nmin_kopos_verison = \"9.0.0\"\n",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "manifest.toml")
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadManifest(p); err == nil {
+				t.Fatal("ReadManifest accepted a manifest with an unknown key")
+			}
+		})
+	}
+}
