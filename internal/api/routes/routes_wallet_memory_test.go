@@ -66,7 +66,7 @@ func TestTriggerConsolidation(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/memory/consolidate?force=true", nil)
 	rec := httptest.NewRecorder()
 
-	TriggerConsolidation(store).ServeHTTP(rec, req)
+	TriggerConsolidation(store, nil).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)

@@ -311,13 +311,14 @@ func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error
 }
 
 func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := cmdutil.OpenStore()
+	store, cfg, closeStore, err := cmdutil.OpenStoreWithConfig()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
 	pipe := memorycore.NewConsolidationPipeline()
 	pipe.MinInterval = 0
+	pipe.Retention = &cfg.Memory.Retention
 	report := pipe.Run(ctx, store)
 	return map[string]any{
 		"source":              "local_memory_curation",

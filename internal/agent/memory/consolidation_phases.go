@@ -129,14 +129,6 @@ const (
 	// episodic entries before promotion to semantic.
 	// Rust: groups entries with similarity > 0.5 before merging into semantic.
 	PromotionGroupThreshold = 0.5
-
-	// DecayFactor is the per-consolidation-pass multiplier applied to confidence.
-	// Rust: 0.995 constant multiplier per 24h gate.
-	DecayFactor = 0.995
-
-	// DecayFloor is the minimum confidence after decay.
-	// Rust: WHERE confidence > 0.1.
-	DecayFloor = 0.1
 )
 
 // Phase 1: Index backfill — scan episodic and semantic entries missing from memory_index.

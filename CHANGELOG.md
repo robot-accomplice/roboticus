@@ -6,6 +6,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Memory decay, demotion and pruning thresholds are configurable (KOP-286).** The new
+  `[memory.retention]` section sets `decay_factor`, `decay_floor`, `cold_days` and `stale_days`.
+  The defaults are the old hard-coded values (0.995, 0.1, 90 and 45), so nothing changes without
+  config. An `[[memory.retention.override]]` entry sets any of them for one category, so an app
+  can keep its decisions from aging out. A days value of `0` disables that rule.
+
 ### Security
 
 - **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in

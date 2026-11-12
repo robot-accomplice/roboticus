@@ -117,6 +117,9 @@ type RetentionPolicy struct {
 	SecurityDays  int
 	// ScratchpadArchiveDays bounds the forensic scratchpad archive (retention.scratchpad_archive_days).
 	ScratchpadArchiveDays int
+	// Memory holds the memory lifecycle thresholds (memory.retention). nil = the built-in defaults,
+	// so a zero-value policy keeps the pre-KOP-286 behaviour.
+	Memory *core.MemoryRetentionConfig
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -126,6 +129,10 @@ type RetentionPolicy struct {
 // (its own connection) instead of opening the live database from a second process.
 func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time.Time) (HygieneReport, error) {
 	retentionDays := policy.QuarantineDays
+	memoryRetention := core.DefaultMemoryRetention()
+	if policy.Memory != nil {
+		memoryRetention = *policy.Memory
+	}
 	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene) // tag every hygiene write for per-subsystem contention accounting
 	var r HygieneReport
 	var err error
@@ -198,10 +205,10 @@ func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time
 	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
 		return r, err
 	}
-	if r.ColdMemoryDemoted, err = s.repairColdMemory(ctx, now); err != nil {
+	if r.ColdMemoryDemoted, err = s.repairColdMemory(ctx, memoryRetention, now); err != nil {
 		return r, err
 	}
-	if r.AgedStaleMemoryRemoved, err = s.repairAgedStaleMemory(ctx, now); err != nil {
+	if r.AgedStaleMemoryRemoved, err = s.repairAgedStaleMemory(ctx, memoryRetention, now); err != nil {
 		return r, err
 	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {

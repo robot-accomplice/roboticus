@@ -295,6 +295,8 @@ type MemoryConfig struct {
 	// an unbounded batch trades that for a context-bloat problem, which is worse because it
 	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
 	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
+	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
+	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
 }
 
 // CacheConfig holds prompt-compression settings. The semantic response cache

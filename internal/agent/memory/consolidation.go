@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
@@ -168,6 +169,9 @@ type ConsolidationPipeline struct {
 	// CC-3): a large dark corpus heals faster at a higher batch, bounded to protect a
 	// slow local embedder.
 	EmbeddingBackfillBatch int
+	// Retention holds the confidence decay factor and floor (memory.retention), with
+	// per-category overrides. nil = core.DefaultMemoryRetention().
+	Retention *core.MemoryRetentionConfig
 }
 
 // defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the

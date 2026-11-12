@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"kopos/internal/core"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ func TestRepairAgedStaleMemory(t *testing.T) {
 	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-old-active", "x", "c", "active", old, nil)
 	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?,?)`, "sm-old-stale", "c", "k", "v", "stale", old, old)
 
-	removed, err := store.repairAgedStaleMemory(ctx, now)
+	removed, err := store.repairAgedStaleMemory(ctx, core.DefaultMemoryRetention(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
