@@ -15,6 +15,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/skillstate"
 	"kopos/internal/themestate"
+	"kopos/internal/version"
 )
 
 // InstallOptions configures a local-source app install.
@@ -42,6 +43,9 @@ type InstallResult struct {
 func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, error) {
 	manifest, err := ReadManifest(filepath.Join(opts.SourceDir, "manifest.toml"))
 	if err != nil {
+		return nil, err
+	}
+	if err := checkMinVersion(manifest, engineVersion); err != nil {
 		return nil, err
 	}
 	name := manifest.Package.Name
@@ -331,4 +335,29 @@ func deepMerge(base, override map[string]any) map[string]any {
 		out[k] = ov
 	}
 	return out
+}
+
+// engineVersion is the running engine version; tests override it.
+var engineVersion = version.Version
+
+// checkMinVersion enforces package.min_kopos_version. An empty value means no
+// constraint. A source build ("dev", "dev-<sha>") has no release number to
+// compare, so it always passes; otherwise every developer would be blocked from
+// installing any app that declares a minimum.
+func checkMinVersion(m *Manifest, running string) error {
+	min := strings.TrimSpace(m.Package.MinVersion)
+	if min == "" {
+		return nil
+	}
+	if !version.Valid(min) {
+		return fmt.Errorf("app %q: invalid min_kopos_version %q (want a version like 1.7.0)", m.Package.Name, min)
+	}
+	if version.IsDevBuild(running) {
+		return nil
+	}
+	if version.Compare(running, min) < 0 {
+		return fmt.Errorf("app %q requires kopos %s or newer, but this is kopos %s: upgrade kopos first",
+			m.Package.Name, version.Normalize(min), version.Normalize(running))
+	}
+	return nil
 }

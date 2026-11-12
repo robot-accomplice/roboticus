@@ -48,13 +48,21 @@ type Requirements struct {
 	DelegationEnabled bool   `toml:"delegation_enabled"`
 }
 
-// TestResult is one row of the app's [[tested]] compatibility matrix.
+// TestResult is one row of the app's [[tested]] compatibility matrix: a model
+// and hardware pair with the app-defined metrics measured on it.
 type TestResult struct {
-	Model            string  `toml:"model"`
-	Hardware         string  `toml:"hardware"`
-	BehaviorPassRate float64 `toml:"behavior_pass_rate"`
-	GMPassRate       float64 `toml:"gm_pass_rate"`
-	Notes            string  `toml:"notes"`
+	Model    string       `toml:"model"`
+	Hardware string       `toml:"hardware"`
+	Metrics  []TestMetric `toml:"metrics"`
+	Notes    string       `toml:"notes"`
+}
+
+// TestMetric is one named measurement. The app chooses the name and unit; the
+// engine does not interpret them.
+type TestMetric struct {
+	Name  string  `toml:"name"`
+	Value float64 `toml:"value"`
+	Unit  string  `toml:"unit"`
 }
 
 // ReadManifest reads and parses an app manifest.toml.
