@@ -16,6 +16,10 @@ type FusionConfig struct {
 	MinFreshnessFactor     float64
 	CorroborationWeight    float64
 	MinSharedTerms         int
+
+	// ScopeBoostMultiplier scales the score of a row once per matched scope-boost constraint.
+	// A value of 0 or less means DefaultScopeBoostMultiplier.
+	ScopeBoostMultiplier float64
 }
 
 // DefaultFusionConfig returns the default fusion behavior for the live path.
@@ -28,6 +32,7 @@ func DefaultFusionConfig() FusionConfig {
 		MinFreshnessFactor:     0.65,
 		CorroborationWeight:    0.15,
 		MinSharedTerms:         2,
+		ScopeBoostMultiplier:   DefaultScopeBoostMultiplier,
 	}
 }
 

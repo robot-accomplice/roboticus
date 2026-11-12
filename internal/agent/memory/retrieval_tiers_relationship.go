@@ -65,6 +65,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 		}
 	}
 
+	scopeSQL, scopeArgs := scopeClause(ctx, "relationship_memory", "relationship_memory")
 	var rows *sql.Rows
 	var err error
 	likeAttempted := false
@@ -75,15 +76,16 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
-			 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
+			 WHERE (entity_name LIKE ? OR interaction_summary LIKE ?)`+scopeSQL+`
 			 ORDER BY interaction_count DESC, trust_score DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`,
-			like, like)
+			append([]any{like, like}, scopeArgs...)...)
 	} else {
 		rows, err = mr.store.QueryContext(ctx,
 			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`)
+			 WHERE 1=1`+scopeSQL+`
+			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -104,7 +106,8 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`)
+			 WHERE 1=1`+scopeSQL+`
+			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
 		if err != nil {
 			if isHybridMode && isSearch {
 				annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathEmpty)
@@ -135,7 +138,7 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, qu
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
-	results := db.HybridSearch(ctx, mr.store, query, queryEmbed, 30, weight, mr.vectorIndex)
+	results := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 30, weight, mr.vectorIndex, ScopeFiltersFrom(ctx))
 	hybridEmitted := 0
 	var hybridFTS, hybridVec int
 	for _, hr := range results {
@@ -150,13 +153,14 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, qu
 			lastInteraction          sql.NullString
 			ageDays                  float64
 		)
+		relScopeSQL, relScopeArgs := scopeClause(ctx, "relationship_memory", "relationship_memory")
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT id, entity_id, entity_name, trust_score, interaction_summary,
 			        interaction_count, last_interaction,
 			        julianday('now') - julianday(COALESCE(updated_at, created_at))
 			   FROM relationship_memory
-			  WHERE id = ?`,
-			hr.SourceID,
+			  WHERE id = ?`+relScopeSQL,
+			append([]any{hr.SourceID}, relScopeArgs...)...,
 		).Scan(&id, &entityID, &entityName, &trustScore, &interactionSummary,
 			&interactionCount, &lastInteraction, &ageDays)
 		if err != nil {

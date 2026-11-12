@@ -31,6 +31,28 @@ func HybridSearch(
 	hybridWeight float64,
 	vectorIndex VectorIndex,
 ) []VectorSearchResult {
+	return HybridSearchScoped(ctx, store, queryText, queryEmbedding, limit, hybridWeight, vectorIndex, nil)
+}
+
+// scopedVectorOverfetch widens the vector leg's candidate pool when a scope filter is set. The
+// in-memory index cannot filter inside its own search, so a filter applied after a narrow search
+// could leave too few survivors. The widening only helps recall; the filter itself never loosens.
+const scopedVectorOverfetch = 4
+
+// HybridSearchScoped is HybridSearch restricted to rows that carry EVERY scope in filters. The FTS
+// leg filters inside its SQL, before the limit, so out-of-scope rows cannot crowd in-scope rows out
+// of the top N. The vector leg post-filters through one batched scope lookup; if that lookup
+// fails the leg returns nothing (fail closed). With no filters it is exactly HybridSearch.
+func HybridSearchScoped(
+	ctx context.Context,
+	store *Store,
+	queryText string,
+	queryEmbedding []float32,
+	limit int,
+	hybridWeight float64,
+	vectorIndex VectorIndex,
+	filters []Scope,
+) []VectorSearchResult {
 	if limit <= 0 {
 		return nil
 	}
@@ -42,13 +64,14 @@ func HybridSearch(
 	// FTS5 leg: BM25-scored text search via memory_fts.
 	ftsQuery := SanitizeFTSQuery(queryText)
 	if ftsQuery != "" && hybridWeight < 1.0 {
+		scopeSQL, scopeArgs := ScopeFilterClauseCol("memory_fts.source_table", "memory_fts.source_id", filters)
 		rows, err := store.QueryContext(ctx,
 			`SELECT content, source_table, source_id, bm25(memory_fts) AS score
 			 FROM memory_fts
-			 WHERE memory_fts MATCH ?1
+			 WHERE memory_fts MATCH ?`+scopeSQL+`
 			 ORDER BY score
-			 LIMIT ?2`,
-			ftsQuery, limit*2)
+			 LIMIT ?`,
+			append(append([]any{ftsQuery}, scopeArgs...), limit*2)...)
 		if err == nil {
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
@@ -90,7 +113,7 @@ func HybridSearch(
 
 	// Vector leg: cosine similarity via vector index.
 	if len(queryEmbedding) > 0 && hybridWeight > 0.0 && vectorIndex != nil && vectorIndex.IsBuilt() {
-		vecResults := vectorIndex.Search(queryEmbedding, limit*2)
+		vecResults := scopedVectorResults(ctx, store, vectorIndex, queryEmbedding, limit, filters)
 		for _, r := range vecResults {
 			k := key(r.SourceTable, r.SourceID)
 			if c, ok := candidates[k]; ok {

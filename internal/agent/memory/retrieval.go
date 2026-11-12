@@ -106,7 +106,9 @@ func (mr *Retriever) RetrieveWithANN(ctx context.Context, embedding []float32, k
 		return nil
 	}
 
-	results := mr.vectorIndex.Search(embedding, k)
+	// Under a scope filter the index results are post-filtered (the index cannot filter itself);
+	// a failed scope lookup returns nothing.
+	results := db.ScopedVectorSearch(ctx, mr.store, mr.vectorIndex, embedding, k, ScopeFiltersFrom(ctx))
 	entries := make([]MemoryEntry, len(results))
 	for i, r := range results {
 		entries[i] = MemoryEntry{
@@ -150,6 +152,14 @@ type RetrievalMetrics struct {
 	AvgVectorScore float64 `json:"avg_vector_score"` // mean vector leg score across results
 	CorpusSize     int     `json:"corpus_size"`      // memory_index entries at query time
 	HybridWeight   float64 `json:"hybrid_weight"`    // effective weight used (adaptive)
+
+	// Scope constraints (E9). Filters and boosts are "kind:id" strings. ScopeFilterDropped counts
+	// only candidates removed in Go (the vector post-filter); SQL-side removals are not countable
+	// without a second query. ScopeBoostTouched counts rows whose score the boost multiplied.
+	ScopeFilters       []string `json:"scope_filters,omitempty"`
+	ScopeBoosts        []string `json:"scope_boosts,omitempty"`
+	ScopeFilterDropped int      `json:"scope_filter_dropped,omitempty"`
+	ScopeBoostTouched  int      `json:"scope_boost_touched,omitempty"`
 }
 
 // historyKeywords trigger inclusion of inactive/stale memories when present in query.
@@ -238,6 +248,15 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 		return "", metrics
 	}
 
+	// Record the scope constraints on the call, and count candidates the filter removes in Go.
+	metrics.ScopeFilters = scopeLabels(ScopeFiltersFrom(ctx))
+	metrics.ScopeBoosts = scopeLabels(scopeBoostsFrom(ctx))
+	annotateScopeConstraints(ctx, metrics.ScopeFilters, metrics.ScopeBoosts)
+	var drops *db.ScopeDropCounter
+	if len(metrics.ScopeFilters) > 0 {
+		ctx, drops = db.WithScopeDropCounter(ctx)
+	}
+
 	// Check if query requests historical/inactive memories.
 	includeInactive := false
 	if query != "" {
@@ -282,7 +301,8 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 
 	// 3.5–4. Fusion + rerank: centralize retrieval-quality scoring, then
 	// discard weak evidence and protect against collapse.
-	filtered := mr.fuseAndRerank(ctx, query, allEvidence, totalCharsAllowed)
+	filtered, boostSummary := mr.fuseAndRerank(ctx, query, allEvidence, totalCharsAllowed)
+	metrics.ScopeBoostTouched = boostSummary.Touched
 
 	// Record recall contact: bump last_contacted_at for the memories actually surfaced, so
 	// recalled memory resets its cold-demotion clock (it earns its place by contact, not age).
@@ -322,6 +342,12 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 		metrics.ScoreSpread = filtered[0].Score - filtered[len(filtered)-1].Score
 	}
 
+	if drops != nil {
+		metrics.ScopeFilterDropped = drops.Dropped()
+		if tracer := retrievalTracerFromContext(ctx); tracer != nil {
+			tracer.Annotate("retrieval.scope.filter_dropped", metrics.ScopeFilterDropped)
+		}
+	}
 	return result, metrics
 }
 
@@ -365,10 +391,12 @@ func (mr *Retriever) selectModeAndEmbedding(ctx context.Context, sessionID, quer
 // fuseAndRerank centralizes route weight, provenance, freshness, authority, and
 // corroboration into one retrieval-quality score, then applies LLM and
 // heuristic reranking to discard weak evidence and protect against collapse.
-func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidence []Evidence, totalCharsAllowed int) []Evidence {
+func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidence []Evidence, totalCharsAllowed int) ([]Evidence, ScopeBoostSummary) {
 	fuser := NewFuser(mr.config.Fusion)
 	fused, fusionSummary := fuser.Fuse(allEvidence)
 	annotateFusionSummary(ctx, fusionSummary)
+	fused, boostSummary := mr.applyScopeBoost(ctx, fused)
+	annotateScopeBoost(ctx, boostSummary)
 
 	llmReranker := NewLLMReranker(mr.config.LLMReranker, mr.completer)
 	rerankCandidates := fused
@@ -380,7 +408,7 @@ func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidenc
 	if maxEvidence < 5 {
 		maxEvidence = 5
 	}
-	return reranker.Filter(rerankCandidates, maxEvidence)
+	return reranker.Filter(rerankCandidates, maxEvidence), boostSummary
 }
 
 type tierRetrievalJob struct {

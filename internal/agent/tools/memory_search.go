@@ -82,10 +82,11 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 	if ftsQuery == "" {
 		return results
 	}
+	scopeSQL, scopeArgs := scopeSQLForIndexed(ctx, "memory_fts.source_table", "memory_fts.source_id")
 	rows, err := store.QueryContext(ctx,
 		`SELECT content, source_table, source_id, category
-		 FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`,
-		ftsQuery, limit*2)
+		 FROM memory_fts WHERE memory_fts MATCH ?`+scopeSQL+` LIMIT ?`,
+		append(append([]any{ftsQuery}, scopeArgs...), limit*2)...)
 	if err != nil {
 		log.Debug().Err(err).Str("query", ftsQuery).Msg("searchMemories: FTS5 failed")
 		return results
@@ -188,14 +189,19 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 		_ = rows.Close()
 	}
 
+	kfScope, kfArgs := scopeSQLForTable(ctx, "knowledge_facts", "knowledge_facts.id")
+	relScope, relArgs := scopeSQLForTable(ctx, "relationship_memory", "relationship_memory.id")
+	procScope, procArgs := scopeSQLForTable(ctx, "procedural_memory", "procedural_memory.id")
+
 	remaining := limit - len(results)
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
 		   'graph', ''
 		 FROM knowledge_facts
-		 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
-		 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
+		 WHERE (subject LIKE ? OR relation LIKE ? OR object LIKE ?)`+kfScope+`
+		 LIMIT ?`,
+		append(append([]any{likePattern, likePattern, likePattern}, kfArgs...), remaining)...)
 	if err == nil {
 		collect(rows)
 	}
@@ -207,8 +213,9 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 		   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
 		   '', ''
 		 FROM relationship_memory
-		 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
-		 LIMIT ?`, likePattern, likePattern, remaining)
+		 WHERE (entity_name LIKE ? OR interaction_summary LIKE ?)`+relScope+`
+		 LIMIT ?`,
+		append(append([]any{likePattern, likePattern}, relArgs...), remaining)...)
 	if err == nil {
 		collect(rows)
 	}
@@ -220,8 +227,9 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 			`SELECT 'procedural_memory', id,
 			   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
 			   '', COALESCE(provenance, '')
-			 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
-			 LIMIT ?`, likePattern, likePattern, remaining)
+			 FROM procedural_memory WHERE (name LIKE ? OR steps LIKE ?)`+procScope+`
+			 LIMIT ?`,
+			append(append([]any{likePattern, likePattern}, procArgs...), remaining)...)
 		if err == nil {
 			collect(rows)
 		}

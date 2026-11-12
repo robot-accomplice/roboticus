@@ -22,11 +22,13 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		return append(dst, ev)
 	}
 
+	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT id, subject, relation, object, confidence,
 		        julianday('now') - julianday(updated_at) AS age_days
 		 FROM knowledge_facts
-		 ORDER BY updated_at DESC, confidence DESC LIMIT 200`)
+		 WHERE 1=1`+scopeSQL+`
+		 ORDER BY updated_at DESC, confidence DESC LIMIT 200`, scopeArgs...)
 	if err != nil {
 		return nil
 	}
