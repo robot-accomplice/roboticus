@@ -133,6 +133,10 @@ type ConsolidationReport struct {
 	// semantic memory, so a later turn can choose a tool from what has actually worked rather than
 	// from the tool descriptions alone.
 	ToolEfficacy int
+	// ScopesCopied is the number of scope tags promotion copied onto new semantic rows.
+	ScopesCopied int
+	// ScopesSwept is the number of scope tags removed because their memory row no longer exists.
+	ScopesSwept int
 }
 
 // ReindexReport records a focused memory_index rebuild.
@@ -220,7 +224,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.Clustered = p.phaseClustering(ctx, store)
 	report.ObsidianScanned = p.Phase2_ObsidianVaultScan(ctx, store)
 	report.Deduped = p.phaseWithinTierDedup(ctx, store)
-	report.Promoted = p.phaseEpisodicPromotion(ctx, store)
+	report.Promoted, report.ScopesCopied = p.episodicPromotion(ctx, store)
 	report.Distilled = p.phaseEpisodeDistillation(ctx, store)
 	// Runs after the episode distillation and on the same active-episode window: the two read the
 	// same rows for different facts, this one for the per-tool record the other flattens away.
@@ -231,7 +235,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.SkillsConfSynced = p.phaseSkillsConfidenceSync(ctx, store)
 	report.ImportanceDecayed = p.phaseImportanceDecay(ctx, store)
 	report.Pruned = p.phasePruning(ctx, store)
-	report.Orphaned = p.phaseOrphanCleanup(ctx, store)
+	report.Orphaned, report.ScopesSwept = p.orphanCleanup(ctx, store)
 
 	// Record the run.
 	p.recordRun(ctx, store, report)
@@ -251,6 +255,8 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		Int("importance_decayed", report.ImportanceDecayed).
 		Int("pruned", report.Pruned).
 		Int("orphaned", report.Orphaned).
+		Int("scopes_copied", report.ScopesCopied).
+		Int("scopes_swept", report.ScopesSwept).
 		Msg("memory curation: complete")
 
 	return report

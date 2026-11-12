@@ -176,8 +176,10 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 		if !ok {
 			return nil, false
 		}
+		scopeSQL, scopeArgs := scopeSQLForTable(ctx, table, table+".id")
 		r := t.store.QueryRowContext(ctx,
-			fmt.Sprintf("SELECT %s FROM %s WHERE id = ?", columns, table), sid)
+			fmt.Sprintf("SELECT %s FROM %s WHERE id = ?", columns, table)+scopeSQL,
+			append([]any{sid}, scopeArgs...)...)
 		content, err := scanToMap(r, strings.Split(columns, ", "))
 		if err != nil {
 			return nil, false
@@ -334,15 +336,17 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	// Strategy 1: Search memory_index summaries directly (catches obsidian,
 	// semantic, and any tier regardless of FTS coverage).
 	likePattern := "%" + q + "%"
+	idxScope, idxArgs := scopeSQLForIndexed(ctx, "memory_index.source_table", "memory_index.source_id")
 	rows, err := store.QueryContext(ctx,
 		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
 		 FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
 		   `+activeMemoryIndexSourceFilter("memory_index")+`
-		   AND summary LIKE ?`+toolNoiseFilter()+`
+		   AND summary LIKE ?`+toolNoiseFilter()+idxScope+`
 		 ORDER BY confidence DESC, created_at DESC
-		 LIMIT ?`, likePattern, querySlots)
+		 LIMIT ?`,
+		append(append([]any{likePattern}, idxArgs...), querySlots)...)
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
@@ -363,6 +367,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 		ftsQuery := db.SanitizeFTSQuery(q)
 		if ftsQuery != "" {
 			remaining := querySlots - len(entries)
+			ftsScope, ftsArgs := scopeSQLForIndexed(ctx, "mi.source_table", "mi.source_id")
 			// After migration 037, memory_fts uses full table names matching memory_index.
 			rows, err = store.QueryContext(ctx,
 				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
@@ -371,8 +376,9 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 				 WHERE memory_fts MATCH ?
 				   AND mi.confidence > 0.1
 				   AND mi.source_table != 'system'
-				   `+activeMemoryIndexSourceFilter("mi")+toolNoiseFilter()+`
-				 LIMIT ?`, ftsQuery, remaining)
+				   `+activeMemoryIndexSourceFilter("mi")+toolNoiseFilter()+ftsScope+`
+				 LIMIT ?`,
+				append(append([]any{ftsQuery}, ftsArgs...), remaining)...)
 			if err == nil {
 				for rows.Next() {
 					var e memoryIndexEntry
@@ -387,52 +393,6 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 				_ = rows.Close()
 			}
 		}
-	}
-	return entries
-}
-
-// appendTierPriorityIndexEntries fills remaining slots with tier-priority top-N
-// (Rust parity: top_entries), deduplicating against seen and capping at limit.
-func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit int, seen map[string]struct{}, entries []memoryIndexEntry) []memoryIndexEntry {
-	remaining := limit - len(entries)
-	if remaining <= 0 {
-		return entries
-	}
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+` FROM memory_index
-		 WHERE confidence > 0.1
-		   AND source_table != 'system'
-		   `+activeMemoryIndexSourceFilter("memory_index")+toolNoiseFilter()+`
-		 ORDER BY
-		   CASE source_table
-		     WHEN 'semantic_memory' THEN 1
-		     WHEN 'semantic' THEN 1
-		     WHEN 'knowledge_facts' THEN 2
-		     WHEN 'learned_skills' THEN 3
-		     WHEN 'relationship_memory' THEN 4
-		     WHEN 'procedural_memory' THEN 5
-		     WHEN 'obsidian' THEN 6
-		     WHEN 'episodic_memory' THEN 7
-		     WHEN 'episodic' THEN 7
-		     ELSE 8
-		   END,
-		   confidence DESC, created_at DESC
-		 LIMIT ?`, remaining+10) // fetch extra to account for dedup
-	if err == nil {
-		for rows.Next() {
-			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
-				continue
-			}
-			if _, dup := seen[e.id]; !dup {
-				seen[e.id] = struct{}{}
-				entries = append(entries, e)
-				if len(entries) >= limit {
-					break
-				}
-			}
-		}
-		_ = rows.Close()
 	}
 	return entries
 }

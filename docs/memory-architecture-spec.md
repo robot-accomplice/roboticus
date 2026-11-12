@@ -315,6 +315,29 @@ CREATE INDEX idx_embeddings_source ON embeddings(source_table, source_id);
 - Stores f32 vectors as little-endian BLOBs.
 - Paired with in-memory HNSW index (AnnIndex) for ANN search.
 
+#### memory_scope (scope tags)
+```sql
+CREATE TABLE memory_scope (
+    memory_layer  TEXT NOT NULL,   -- one of the six memory tables
+    memory_row_id TEXT NOT NULL,
+    scope_kind    TEXT NOT NULL,
+    scope_id      TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (memory_layer, memory_row_id, scope_kind, scope_id)
+);
+```
+- Migration 101. A side table, so one row can carry many scopes (for example
+  `project:p`, `issue:i` and `person:x`) and the six memory tables stay unchanged.
+- `scope_kind` and `scope_id` are free text. The engine gives no kind a meaning. An app
+  defines its kinds: a project manager uses `project`, `issue` and `person`. An executive
+  assistant uses `principal` as a hard privacy boundary.
+- Tag rows with `db.MemoryScopeRepository` (`TagMemoryScope`, `UntagMemoryScope`,
+  `ListMemoryScopes`). Add constraints to a retrieval call with `memory.WithScopes`.
+- A row with no tags is unscoped. It is visible when no constraint is set.
+- The retention registry lists `memory_scope`, and one delete trigger per memory table
+  removes the tags of a deleted row.
+
+
 ### 2.2 FTS5 Triggers
 
 Multiple SQL triggers maintain FTS across the memory stores (see `internal/db/schema_ddl.go` + migrations 038/048); the pre-v1.0.2 "only two triggers on episodic_memory" state below is retained for history:
@@ -335,6 +358,10 @@ END;
   in `store_working()` and `store_semantic()` (DELETE + INSERT in transaction).
 - **No FTS for procedural/relationship/learned_skills**: These tiers use
   LIKE fallback in `fts_search()`.
+
+Scope tags have their own delete triggers (migration 101). Each memory table has an
+`<table>_scope_ad` AFTER DELETE trigger that deletes the row's `memory_scope` rows in the same
+statement. Phase 7 sweeps any tags left by a delete that skipped the triggers (see 4.1).
 
 ### 2.3 Table Name Inconsistency
 
@@ -447,8 +474,9 @@ compatibility, but operator-facing prose should call this Memory Curation.
   Phase 3: Memory consolidation [GATED ON QUIESCENCE]
             - Jaccard similarity >= 0.85
             - Never crosses tiers
+            - Never merges rows with different scope sets
             - Losers: stale (if has state) or tombstone confidence=-1.0
-            - Episodic promotion
+            - Episodic promotion (groups form only inside one scope set; the new row copies it)
             - Episode and relation distillation
   Phase 4: Memory governance [GATED ON QUIESCENCE]
             - Contradiction and supersession detection
@@ -468,6 +496,7 @@ compatibility, but operator-facing prose should call this Memory Curation.
             - Working memory for inactive sessions
             - Orphaned embeddings
             - Orphaned FTS entries
+            - Orphaned scope tags (rows in memory_scope whose memory row is gone)
 ```
 
 ### 4.2 Quiescence Detection
@@ -601,6 +630,42 @@ Default half-life: 7 days.
 | 14d | 0.25        | 0.20                 |
 | 30d | 0.055       | 0.044                |
 | 180d| 0.05 (floor)| 0.04                 |
+
+### 5.6a Scope Constraints: Filter and Boost
+
+A retrieval call can carry scope constraints on its context (`memory.WithScopes`). With no
+constraint, retrieval is unchanged. A constraint has one of two modes.
+
+| Mode | Effect | Use |
+|------|--------|-----|
+| `ScopeFilter` | Hard AND. A row that lacks the scope is excluded. An unscoped row is excluded too. | Privacy boundary (`principal:a`) |
+| `ScopeBoost` | Soft preference. A row with the scope scores higher. No row is removed. | Relevance (`project:x`) |
+
+**Filter.** The filter is an `EXISTS` fragment on `memory_scope` for each constraint, joined
+with AND. It applies inside every retrieval path: working memory, episodic, semantic,
+procedural, relationship and knowledge-fact tiers, the FTS path, the vector path, the ANN path,
+and the `recall_memory` tool. The vector path post-filters ANN hits and
+over-fetches by a fixed factor, so a narrow filter can lower recall. It cannot return a row
+that fails the filter.
+
+**Fail closed.** A filter never widens when something goes wrong. If the scope lookup fails, the
+path returns no rows. If a layer has no scope support, the filter fragment is `AND 0`. No
+fallback runs the query without the filter.
+
+**Boost.** One batched lookup reads the scope tags of the fused candidates. The score of a
+candidate is multiplied by `FusionConfig.ScopeBoostMultiplier` (default 1.25) once for each boost
+constraint it carries. The list is then re-sorted. A candidate that has no row identity
+(procedural and working lines) is counted as unresolved and not boosted. If the lookup fails,
+nothing is boosted and the failure is traced.
+
+**Instrumentation.** `RetrievalMetrics` records `ScopeFilters`, `ScopeBoosts`,
+`ScopeFilterDropped` and `ScopeBoostTouched`. The retrieval trace carries the matching
+`retrieval.scope.*` keys. `ScopeFilterDropped` counts only candidates that the Go-side vector
+post-filter removed. SQL-side removals are not counted.
+
+**Consolidation.** Curation keeps the boundary (see 4.1). It never merges rows with different
+scope sets. It promotes episodes into a semantic row only when all sources share one scope set,
+and the new row gets that set. It sweeps orphaned tags.
 
 ### 5.7 Token Budget Allocation
 

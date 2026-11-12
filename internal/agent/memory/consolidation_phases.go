@@ -252,6 +252,14 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 		return 0
 	}
 
+	// Rows with different scope sets are never duplicates (see consolidation_scope.go). Dedup
+	// deletes, so a lookup failure dedups nothing in this tier.
+	scopeKeys, serr := dedupScopeKeys(ctx, store, tier, entries)
+	if serr != nil {
+		log.Warn().Err(serr).Str("tier", tier).Msg("consolidation: dedup skipped, scope sets unreadable")
+		return 0
+	}
+
 	// Compute MinHash signatures for all entries.
 	for i := range entries {
 		entries[i].sig = MinHashSignature(entries[i].content, DefaultNumHashes)
@@ -265,6 +273,9 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 	for _, cp := range pairs {
 		a, b := entries[cp.i], entries[cp.j]
 		if removed[a.id] || removed[b.id] {
+			continue
+		}
+		if scopeKeys[a.id] != scopeKeys[b.id] {
 			continue
 		}
 		// Keep the higher-scored entry, mark the other as deduped.

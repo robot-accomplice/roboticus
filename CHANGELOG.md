@@ -8,6 +8,16 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Memory rows can carry scopes, and retrieval can filter or boost by scope (KOP-287).** A new
+  `memory_scope` table (migration 101) tags a memory row with one or more `kind:id` scopes. The
+  engine gives no kind a meaning. Put `memory.WithScopes` on the context of a retrieval call to add
+  constraints. A `ScopeFilter` constraint is a hard AND: it removes rows that lack the scope and
+  rows with no scope, in every tier and in the FTS, vector and ANN paths. If the scope lookup
+  fails, the filter returns nothing. A `ScopeBoost` constraint multiplies the score of a matching
+  row by `ScopeBoostMultiplier` (default 1.25) and removes nothing. A call with no constraint is
+  unchanged. Memory curation keeps the boundary: it does not merge rows with different scope
+  sets, it promotes episodes only inside one scope set and copies that set to the new row, and
+  it sweeps orphaned tags. The curation report and the retrieval metrics count scope work.
 - **Memory decay, demotion and pruning thresholds are configurable (KOP-286).** The new
   `[memory.retention]` section sets `decay_factor`, `decay_floor`, `cold_days` and `stale_days`.
   The defaults are the old hard-coded values (0.995, 0.1, 90 and 45), so nothing changes without

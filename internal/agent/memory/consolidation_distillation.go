@@ -2,7 +2,7 @@
 // phase: parse enriched episode_summary entries, detect patterns that recur
 // across multiple successful episodes, and promote them into semantic memory.
 //
-// Why a dedicated phase? The existing phaseEpisodicPromotion uses Jaccard
+// Why a dedicated phase? The existing episodicPromotion (phase 3) uses Jaccard
 // similarity over raw episodic content, which is good at clustering near-
 // duplicate episodes but loses the structured signal AnalyzeEpisode now
 // writes (Learnings, FixPatterns, EvidenceRefs, FailedHypotheses,

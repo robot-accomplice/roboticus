@@ -42,6 +42,7 @@ type Evidence struct {
 	FusionAuthorityFactor     float64
 	FusionFreshnessFactor     float64
 	FusionCorroborationFactor float64
+	FusionScopeFactor         float64 // product of matched scope-boost multipliers (0 when no boost ran)
 	FusionScore               float64
 
 	// LLM-stage diagnostics. When optional LLM reranking runs successfully, it
@@ -51,6 +52,12 @@ type Evidence struct {
 	LLMRank  int
 	LLMScore float64
 	LLMModel string
+
+	// scopeLayer and scopeRowID name the memory row when it differs from SourceTable and
+	// SourceID, so the scope boost can look it up. Episodic evidence uses them because setting
+	// SourceTable there would change contact-bump behaviour.
+	scopeLayer string
+	scopeRowID string
 }
 
 // RerankerConfig controls evidence filtering behavior.

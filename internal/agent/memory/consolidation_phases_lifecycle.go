@@ -11,7 +11,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, store *db.Store) int {
+// episodicPromotion promotes groups of similar episodes into semantic rows. It returns the groups
+// promoted and the scope rows copied onto the new semantic rows. A group forms only among episodes
+// with the same scope set (see consolidation_scope.go), so a promoted row never carries one
+// principal's text under another principal's scope.
+func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db.Store) (int, int) {
 	rows, err := store.QueryContext(ctx,
 		`SELECT id, content, classification FROM episodic_memory
 		 WHERE memory_state = 'active'
@@ -19,7 +23,7 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 		   AND content NOT LIKE '%Outcome: failure%'
 		   AND content NOT LIKE '%GuardViolations:%'`)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -37,8 +41,21 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 	}
 	_ = rows.Close()
 
-	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold).
-	promoted := 0
+	// Scope sets decide who may group. Promotion makes a new row from the group, so a lookup
+	// failure promotes nothing: guessing "unscoped" could move a principal's text into a row
+	// that everyone can read.
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i] = e.id
+	}
+	scopeSets, serr := scopeSetsFor(ctx, store, episodicLayer, ids)
+	if serr != nil {
+		log.Warn().Err(serr).Msg("consolidation: promotion skipped, scope sets unreadable")
+		return 0, 0
+	}
+
+	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold) with the same scope set.
+	promoted, scopesCopied := 0, 0
 	used := make(map[int]bool)
 	for i := 0; i < len(entries); i++ {
 		if used[i] {
@@ -46,7 +63,7 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 		}
 		group := []int{i}
 		for j := i + 1; j < len(entries); j++ {
-			if used[j] {
+			if used[j] || db.ScopeKey(scopeSets[entries[i].id]) != db.ScopeKey(scopeSets[entries[j].id]) {
 				continue
 			}
 			if jaccardSimilarity(entries[i].content, entries[j].content) > PromotionGroupThreshold {
@@ -92,19 +109,16 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 		// two distinct facts that share their first chars onto one (category,key), and
 		// the upsert must write value=excluded.value, or the colliding fact's value is
 		// silently discarded (load-bearing semantic-fact loss during consolidation).
-		key := semanticKey(best.content)
-		_, err := store.ExecContext(ctx,
-			`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, state_reason)
-			 VALUES (?, ?, ?, ?, 0.7, 'active', 'promoted from episodic')
-			 ON CONFLICT(category, key) DO UPDATE SET
-			   value = excluded.value,
-			   confidence = MAX(confidence, 0.7),
-			   updated_at = datetime('now')`,
-			db.NewID(), best.classification, key, semanticValue)
+		// The key also carries the scope set, and the new row gets the sources' scopes in the same
+		// transaction (consolidation_scope.go).
+		groupScopes := scopeSets[best.id]
+		copied, err := upsertPromotedSemantic(ctx, store, best.classification,
+			scopedSemanticKey(best.content, groupScopes), semanticValue, groupScopes)
 		if err != nil {
 			log.Warn().Err(err).Msg("consolidation: promotion insert failed")
 			continue
 		}
+		scopesCopied += copied
 
 		// Mark episodic entries as promoted.
 		for _, idx := range group {
@@ -116,7 +130,7 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 		}
 		promoted++
 	}
-	return promoted
+	return promoted, scopesCopied
 }
 
 // phaseContradictionDetection finds semantic entries that contradict others
@@ -364,8 +378,9 @@ func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Stor
 	return pruned
 }
 
-// Phase 7: Orphan cleanup — delete orphaned embeddings, index entries, and FTS rows.
-func (p *ConsolidationPipeline) phaseOrphanCleanup(ctx context.Context, store *db.Store) int {
+// Phase 7: Orphan cleanup: delete orphaned embeddings, index entries, and FTS rows. The scope sweep
+// that follows it lives in consolidation_scope.go (orphanCleanup).
+func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db.Store) int {
 	total := 0
 
 	// 7a: Orphaned embeddings — source_id not in any memory table.

@@ -118,6 +118,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	if isSearch {
 		ftsQuery := db.SanitizeFTSQuery(query)
 		if ftsQuery != "" {
+			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.id, sm.category, sm.key, sm.value, sm.confidence,
 				        julianday('now') - julianday(sm.updated_at) AS age_days,
@@ -126,20 +127,22 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 				   JOIN semantic_memory sm ON sm.id = fts.source_id
 				  WHERE fts.source_table = 'semantic_memory'
 				    AND memory_fts MATCH ?
-				    AND sm.memory_state = 'active'
+				    AND sm.memory_state = 'active'`+scopeSQL+`
 				  ORDER BY bm25(memory_fts), sm.is_canonical DESC, sm.confidence DESC, sm.updated_at DESC
 				  LIMIT 20`,
-				ftsQuery)
+				append([]any{ftsQuery}, scopeArgs...)...)
 		}
 	}
 	if err != nil || rows == nil {
+		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 		rows, err = mr.store.QueryContext(ctx,
 			`SELECT id, category, key, value, confidence,
 			        julianday('now') - julianday(updated_at) AS age_days,
 			        is_canonical, source_label
 			   FROM semantic_memory
-			  WHERE memory_state = 'active'
-			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT 20`)
+			  WHERE memory_state = 'active'`+scopeSQL+`
+			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT 20`,
+			scopeArgs...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -175,7 +178,7 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := db.HybridSearch(ctx, mr.store, query, queryEmbed, 20, weight, mr.vectorIndex)
+	results := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 20, weight, mr.vectorIndex, ScopeFiltersFrom(ctx))
 	var evidence []Evidence
 	var ftsHits, vecHits int
 	for _, hr := range results {
@@ -192,13 +195,14 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 			isCanonicalCol sql.NullInt64
 			sourceLabelCol sql.NullString
 		)
+		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT id, category, key, value, confidence,
 			        julianday('now') - julianday(updated_at),
 			        is_canonical, source_label
 			   FROM semantic_memory
-			  WHERE id = ? AND memory_state = 'active'`,
-			hr.SourceID).Scan(&id, &category, &key, &value, &confidence, &ageDays, &isCanonicalCol, &sourceLabelCol)
+			  WHERE id = ? AND memory_state = 'active'`+scopeSQL,
+			append([]any{hr.SourceID}, scopeArgs...)...).Scan(&id, &category, &key, &value, &confidence, &ageDays, &isCanonicalCol, &sourceLabelCol)
 		if err != nil {
 			continue
 		}
