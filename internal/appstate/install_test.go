@@ -198,3 +198,79 @@ func TestUninstall_RemovesProfileAndRegistry(t *testing.T) {
 		t.Error("uninstall of a missing app should error")
 	}
 }
+
+// setMinVersion rewrites the fixture manifest with a min_kopos_version line.
+func setMinVersion(t *testing.T, dir, min string) {
+	t.Helper()
+	p := filepath.Join(dir, "manifest.toml")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Replace(string(data), `description = "fixture"`, "description = \"fixture\"\nmin_kopos_version = \""+min+"\"", 1)
+	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func installWithEngine(t *testing.T, engine, min string) error {
+	t.Helper()
+	orig := engineVersion
+	engineVersion = engine
+	t.Cleanup(func() { engineVersion = orig })
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if min != "" {
+		setMinVersion(t, src, min)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	_, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		if _, statErr := os.Stat(filepath.Join(profilesRoot, "test-app")); statErr == nil {
+			t.Errorf("a refused install must not leave a profile behind")
+		}
+	}
+	return err
+}
+
+// An app that needs a newer engine than the one running must not install: it
+// would run on features the engine lacks. The error names both versions so the
+// operator knows what to upgrade to.
+func TestInstallFromDir_RefusesNewerMinVersion(t *testing.T) {
+	err := installWithEngine(t, "1.7.0", "1.8.0")
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	for _, want := range []string{"test-app", "1.8.0", "1.7.0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
+func TestInstallFromDir_AcceptsEqualOlderAndEmptyMinVersion(t *testing.T) {
+	for _, min := range []string{"1.7.0", "v1.7.0", "1.6.9", "1.7", ""} {
+		if err := installWithEngine(t, "1.7.0", min); err != nil {
+			t.Errorf("min %q should install on 1.7.0: %v", min, err)
+		}
+	}
+}
+
+// A source build ("dev") has no release number to compare. Blocking it would
+// stop every developer from installing any app that declares a minimum.
+func TestInstallFromDir_AllowsDevBuildWithMinVersion(t *testing.T) {
+	for _, engine := range []string{"dev", "dev-8605c0b3"} {
+		if err := installWithEngine(t, engine, "9.0.0"); err != nil {
+			t.Errorf("dev build %q should install: %v", engine, err)
+		}
+	}
+}
+
+func TestInstallFromDir_RefusesMalformedMinVersion(t *testing.T) {
+	for _, min := range []string{"latest", "1.x", ">=1.7", "1..2"} {
+		err := installWithEngine(t, "1.7.0", min)
+		if err == nil || !strings.Contains(err.Error(), "min_kopos_version") {
+			t.Errorf("min %q: want min_kopos_version error, got %v", min, err)
+		}
+	}
+}
