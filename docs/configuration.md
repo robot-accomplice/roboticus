@@ -457,6 +457,46 @@ relationship_budget = 10.0
 embedding_engine = "bundled"
 ```
 
+### `[memory.retention]` - Decay, Demotion and Pruning Windows
+
+These thresholds control how memory ages. The defaults are the values that were hard-coded before they became configurable, so a config with no `[memory.retention]` section behaves as before.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `decay_factor` | float | `0.995` | Multiplier applied to `semantic_memory.confidence` once per consolidation pass, for entries not updated in the last 24 hours. Must be in (0, 1]. `1.0` turns decay off. |
+| `decay_floor` | float | `0.1` | Confidence never decays below this value. Must be in [0, 1]. |
+| `cold_days` | int | `90` | Days an `active` memory may go without being recalled or reinforced before it is demoted to `stale`. `0` never demotes. |
+| `stale_days` | int | `45` | Days a `stale` memory is kept, counted from its demotion, before it is deleted. `0` never deletes. |
+
+A days value of `0` disables that rule. It does not mean "use the default".
+
+To exempt one category from the global values, add an `[[memory.retention.override]]` entry. A field left out inherits the global value, so an override can change one setting and leave the rest alone. Each `(tier, category)` pair may appear once.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `tier` | string | `"semantic"` matches `semantic_memory.category`. `"episodic"` matches `episodic_memory.classification`. |
+| `category` | string | The category or classification the override applies to (`memory.retention.override[].category`). Required. |
+| `cold_days` | int | Optional. Overrides `cold_days` for this category. `0` never demotes. |
+| `stale_days` | int | Optional. Overrides `stale_days` for this category. `0` never deletes. |
+| `decay_factor` | float | Optional. Semantic tier only. |
+| `decay_floor` | float | Optional. Semantic tier only. |
+
+```toml
+[memory.retention]
+cold_days = 90
+stale_days = 45
+
+# Keep the app's decisions: never demote, never prune, never decay.
+[[memory.retention.override]]
+tier = "semantic"
+category = "decision"
+cold_days = 0
+stale_days = 0
+decay_factor = 1.0
+```
+
+Invalid values (negative days, a `decay_factor` outside (0, 1], a `decay_floor` outside [0, 1], an unknown tier, an empty category, a duplicate `(tier, category)` pair, or a `decay_*` field on an episodic override) are rejected when the config loads.
+
 Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run

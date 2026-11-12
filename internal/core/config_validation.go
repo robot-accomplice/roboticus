@@ -23,6 +23,7 @@ func (c *Config) Validate() error {
 		c.validateSession,
 		c.validateContextBudget,
 		c.validateMemory,
+		c.validateMemoryRetention,
 		c.validateTreasury,
 		c.validateWallet,
 		c.validateSecurityPaths,

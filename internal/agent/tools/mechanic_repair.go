@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
 )
@@ -22,17 +23,19 @@ type MechanicRepairTool struct {
 	store                   *db.Store
 	quarantineRetentionDays int
 	sessionRetentionDays    int
+	memoryRetention         *core.MemoryRetentionConfig
 }
 
 // NewMechanicRepairTool creates a mechanic self-repair tool bound to the live
 // store and the configured quarantine- and session-retention windows. Both are
 // passed rather than defaulted so an agent-initiated repair reclaims on exactly
 // the operator's windows, not a second set the operator never configured.
-func NewMechanicRepairTool(store *db.Store, quarantineRetentionDays, sessionRetentionDays int) *MechanicRepairTool {
+func NewMechanicRepairTool(store *db.Store, quarantineRetentionDays, sessionRetentionDays int, memoryRetention *core.MemoryRetentionConfig) *MechanicRepairTool {
 	return &MechanicRepairTool{
 		store:                   store,
 		quarantineRetentionDays: quarantineRetentionDays,
 		sessionRetentionDays:    sessionRetentionDays,
+		memoryRetention:         memoryRetention,
 	}
 }
 
@@ -80,6 +83,7 @@ func (t *MechanicRepairTool) Execute(ctx context.Context, params string, _ *Cont
 		FullVacuum:              false, // daemon-resident: online-safe incremental vacuum only
 		QuarantineRetentionDays: t.quarantineRetentionDays,
 		SessionRetentionDays:    t.sessionRetentionDays,
+		MemoryRetention:         t.memoryRetention,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mechanic repair failed: %w", err)

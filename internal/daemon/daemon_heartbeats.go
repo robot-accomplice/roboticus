@@ -58,26 +58,6 @@ func (d *Daemon) consolidationHeartbeatInterval() time.Duration {
 	return time.Hour
 }
 
-func (d *Daemon) treasuryRefreshEnabled() bool {
-	return d.cfg.Heartbeat.TreasuryIntervalSeconds > 0
-}
-
-func (d *Daemon) treasuryRefreshInterval() time.Duration {
-	if secs := d.cfg.Heartbeat.TreasuryIntervalSeconds; secs > 0 {
-		return time.Duration(secs) * time.Second
-	}
-	return 0
-}
-
-func (d *Daemon) newTreasuryRefresh() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
-	task := &schedule.TreasuryLoopTask{Store: d.store}
-	interval := d.treasuryRefreshInterval()
-	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
-	intervals := schedule.DefaultDomainIntervals()
-	intervals.Financial = interval
-	return daemon, intervals, stableTickContext
-}
-
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
 	task := &schedule.MemoryLoopTask{
 		Consolidate: func(ctx context.Context, force bool) string {
@@ -93,6 +73,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				EmbedClient:            d.embedClient,
 				LLMService:             d.llm,
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
+				Retention:              &d.cfg.Memory.Retention,
 			})
 			event := log.Info()
 			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
@@ -153,6 +134,7 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 				AuditDays:             d.cfg.Retention.AuditDays,
 				SecurityDays:          d.cfg.Retention.SecurityDays,
 				ScratchpadArchiveDays: d.cfg.Retention.ScratchpadArchiveDays,
+				Memory:                &d.cfg.Memory.Retention,
 			}, time.Now().UTC())
 			if err != nil {
 				return "", err
@@ -210,12 +192,6 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 func (d *Daemon) runConsolidationHeartbeat(ctx context.Context) {
 	d.runHeartbeatLoop(ctx, d.newConsolidationHeartbeat, func(intervals schedule.DomainIntervals) {
 		log.Info().Dur("interval", intervals.Memory).Msg("memory curation heartbeat started")
-	})
-}
-
-func (d *Daemon) runTreasuryRefresh(ctx context.Context) {
-	d.runHeartbeatLoop(ctx, d.newTreasuryRefresh, func(intervals schedule.DomainIntervals) {
-		log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
 	})
 }
 

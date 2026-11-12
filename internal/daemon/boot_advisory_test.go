@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rs/zerolog"
 	"kopos/internal/core"
+
+	"github.com/rs/zerolog"
 )
 
 // An advisory raised while boot logging is suppressed must still reach the structured trail.

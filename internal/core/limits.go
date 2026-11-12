@@ -45,6 +45,21 @@ const (
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
 
+	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
+	// before they became configurable; an app that sets nothing gets exactly this behaviour.
+	//
+	// DefaultMemoryDecayFactor multiplies semantic confidence once per consolidation pass, so
+	// unreinforced facts fade slowly rather than vanish; DefaultMemoryDecayFloor stops the fade
+	// before a fact becomes unrecallable.
+	DefaultMemoryDecayFactor = 0.995
+	DefaultMemoryDecayFloor  = 0.1
+	// DefaultMemoryColdDays is how long an active memory may go without being recalled or
+	// reinforced before it is demoted to stale (demotion is reversible: stale rows still exist).
+	DefaultMemoryColdDays = 90
+	// DefaultMemoryStaleDays is how long a demoted memory is kept before it is deleted, counted
+	// from the demotion so the window starts when the memory went stale, not when it was created.
+	DefaultMemoryStaleDays = 45
+
 	// DefaultToolResultContextBytes bounds what ONE tool result may inject into the model's context
 	// when agent.tool_result_context_bytes is 0 (auto).
 	//

@@ -2,11 +2,12 @@ package db
 
 import (
 	"context"
+	"kopos/internal/core"
 	"testing"
 	"time"
 )
 
-// The demote->delete reversal window must be REAL, not nominal. staleMemoryRetentionDays documents
+// The demote->delete reversal window must be REAL, not nominal. core.DefaultMemoryStaleDays documents
 // a 45-day window in which a demoted memory can still be recovered, but RunHygiene runs
 // repairColdMemory (active -> stale at 90d uncontacted) and repairAgedStaleMemory (DELETE stale)
 // in the SAME sweep, and the delete cut on created_at -- so every row demoted in a sweep was
@@ -38,14 +39,14 @@ func TestRunHygiene_DemotedMemoryKeepsItsReversalWindowBeforeDeletion(t *testing
 	if err != nil {
 		t.Fatalf("the demoted memory was DELETED in the same sweep that demoted it -- the documented "+
 			"%d-day reversal window is zero days wide and the loss is irreversible: %v",
-			staleMemoryRetentionDays, err)
+			core.DefaultMemoryStaleDays, err)
 	}
 	if state != "stale" {
 		t.Fatalf("memory_state = %q, want stale (demoted but retained)", state)
 	}
 
 	// Past the window, it is reclaimed -- the window is a delay, not a reprieve.
-	if _, err := store.RunHygiene(ctx, RetentionPolicy{}, now.AddDate(0, 0, staleMemoryRetentionDays+1)); err != nil {
+	if _, err := store.RunHygiene(ctx, RetentionPolicy{}, now.AddDate(0, 0, core.DefaultMemoryStaleDays+1)); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -53,6 +54,6 @@ func TestRunHygiene_DemotedMemoryKeepsItsReversalWindowBeforeDeletion(t *testing
 		t.Fatal(err)
 	}
 	if n != 0 {
-		t.Fatalf("stale memory past the %d-day window must be reclaimed, still present", staleMemoryRetentionDays)
+		t.Fatalf("stale memory past the %d-day window must be reclaimed, still present", core.DefaultMemoryStaleDays)
 	}
 }

@@ -98,6 +98,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			FullVacuum:              true,
 			QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
 			SessionRetentionDays:    cfg.Sessions.RetentionDays,
+			MemoryRetention:         &cfg.Memory.Retention,
 		})
 		if repairErr != nil {
 			return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: repairErr.Error()}

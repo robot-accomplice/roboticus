@@ -3,6 +3,8 @@ package memory
 
 import (
 	"context"
+	"database/sql"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 
@@ -223,10 +225,27 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 
 // Phase 4: Exponential confidence decay on semantic entries not recently accessed.
 func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store *db.Store) int {
+	// The floor is per category now, so there is no SQL prefilter on confidence: a category may
+	// have a floor below the global one. The newConf < confidence check below skips rows already
+	// at their floor.
+	ret := core.DefaultMemoryRetention()
+	if p.Retention != nil {
+		ret = *p.Retention
+	}
+	overrides := map[string]core.MemoryRetentionOverride{}
+	for _, o := range ret.OverridesForTier(core.MemoryTierSemantic.String()) {
+		overrides[o.Category] = o
+	}
+	decayFor := func(category string) (factor, floor float64) {
+		if o, ok := overrides[category]; ok {
+			return ret.EffectiveDecay(o)
+		}
+		return ret.DecayFactor, ret.DecayFloor
+	}
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, confidence, julianday('now') - julianday(updated_at) as days_stale
+		`SELECT id, category, confidence, julianday('now') - julianday(updated_at) as days_stale
 		 FROM semantic_memory
-		 WHERE memory_state = 'active' AND confidence > 0.1`)
+		 WHERE memory_state = 'active'`)
 	if err != nil {
 		return 0
 	}
@@ -239,8 +258,9 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 	var updates []decayEntry
 	for rows.Next() {
 		var id string
+		var category sql.NullString
 		var confidence, daysStale float64
-		if rows.Scan(&id, &confidence, &daysStale) != nil {
+		if rows.Scan(&id, &category, &confidence, &daysStale) != nil {
 			continue
 		}
 		if daysStale < 1 {
@@ -249,9 +269,10 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 		// Rust parity: constant multiplier 0.995 applied once per 24h sentinel gate,
 		// not exponential per-day decay. Each consolidation pass applies one decay step
 		// for entries that haven't been updated in >= 24h.
-		newConf := confidence * DecayFactor
-		if newConf < DecayFloor {
-			newConf = DecayFloor
+		factor, floor := decayFor(category.String)
+		newConf := confidence * factor
+		if newConf < floor {
+			newConf = floor
 		}
 		if newConf < confidence {
 			updates = append(updates, decayEntry{id: id, newConfidence: newConf})

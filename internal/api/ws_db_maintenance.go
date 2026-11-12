@@ -28,6 +28,7 @@ func handleDBMaintenanceControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	// writes to the live database from a second process.
 	var policy db.RetentionPolicy
 	if deps.Config != nil {
+		policy.Memory = &deps.Config.Memory.Retention
 		policy.QuarantineDays = deps.Config.Mechanic.QuarantineRetentionDays
 		policy.SessionDays = deps.Config.Sessions.RetentionDays
 		policy.FinancialDays = deps.Config.Retention.FinancialDays
