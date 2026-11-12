@@ -89,8 +89,8 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 	// the same defect this suite already names elsewhere, where a third hand-written copy of a
 	// vocabulary is how the first two came to disagree.
 	const (
-		pinnedGo        = "1.27.2"
-		lintBuiltWithGo = "go1.27.1" // what v2.14.0 is built with; it reads 1.27.2 export data
+		pinnedGo        = "1.27.4"
+		lintBuiltWithGo = "go1.27.1" // what v2.14.0 is built with; it reads 1.27.4 export data
 	)
 	gomodRaw, err := os.ReadFile(filepath.Join(testDir, "..", "go.mod"))
 	if err != nil {
