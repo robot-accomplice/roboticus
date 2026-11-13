@@ -45,6 +45,17 @@ echo $$ >"$lock/pid"
 # Per-run scratch, so one run's output and binaries never overwrite another's (for example a
 # run with its own KOPOS_LOCAL_CI_LOCK).
 work=$(mktemp -d) || { rm -rf "$lock"; exit 1; }
+
+# A failed step keeps its FULL output, in a directory that survives the run. The
+# previous version kept tail -40 of a step inside $work and deleted $work on exit.
+# `go test ./...` prints each package as it finishes, so a FAIL early in the list
+# scrolls past 40 lines of trailing `ok` and the failing package name is lost. The
+# run then reports a failure nobody can name, which is worse than no report.
+# The default is OUTSIDE $work, because $work is deleted on exit and a log that
+# dies with the run is the bug this block fixes.
+keep=${LOCAL_CI_LOG_DIR:-${TMPDIR:-/tmp}/local-ci-$(date +%Y%m%d-%H%M%S)-$$}
+mkdir -p "$keep"
+echo "failed-step logs: $keep"
 trap 'rm -rf "$work" "$lock"' EXIT
 
 fail=0
@@ -55,7 +66,20 @@ step() {
     echo "    PASS  $name"
   else
     echo "    FAIL  $name"
-    tail -40 "$work/step.out" | sed 's/^/      /'
+    # Keep the whole thing first: the diagnosis must not depend on what the
+    # console shows.
+    local slug log
+    slug=$(echo "$name" | tr -c 'A-Za-z0-9' '-')
+    log="$keep/$slug.log"
+    cp "$work/step.out" "$log"
+    # Surface the failure lines themselves, not just the tail. `go test ./...`
+    # names the failing package on a FAIL line that the tail can miss.
+    echo "      --- failure lines ---"
+    grep -E '^(FAIL|---? FAIL|ok +[^ ]+ +\[build failed\])|^[[:space:]]*--- FAIL' "$log" |
+      head -40 | sed 's/^/      /'
+    echo "      --- last 40 lines ---"
+    tail -40 "$log" | sed 's/^/      /'
+    echo "      full output: $log"
     fail=1
   fi
 }
