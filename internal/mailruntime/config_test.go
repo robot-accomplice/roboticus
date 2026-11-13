@@ -139,3 +139,27 @@ func TestConfigFromCore_MailSenderPolicyIsItsOwnAndFailsClosed(t *testing.T) {
 		t.Fatalf("mail must fail closed when no allowed_senders is configured")
 	}
 }
+
+// An operator who sets smtp_security must get that transport on the send path. Before this
+// fix ConfigFromCore dropped the field, so DefaultConfig reset it to auto: a server that
+// needs STARTTLS on port 587 got the auto rule instead, and an operator's explicit choice
+// was ignored without any signal.
+func TestConfigFromCore_CarriesEverySecuritySetting(t *testing.T) {
+	cfg, err := ConfigFromCore(&core.EmailConfig{
+		SMTPHost:     "smtp.example.com",
+		SMTPPort:     587,
+		SMTPSecurity: core.MailSecurityStartTLS,
+		IMAPHost:     "imap.example.com",
+		IMAPSecurity: core.MailSecurityStartTLS,
+		POP3Host:     "pop.example.com",
+		POP3Security: core.MailSecurityStartTLS,
+	}, nil)
+	if err != nil {
+		t.Fatalf("config from core: %v", err)
+	}
+	for name, got := range map[string]string{"smtp": cfg.SMTPSecurity, "imap": cfg.IMAPSecurity, "pop3": cfg.POP3Security} {
+		if got != core.MailSecurityStartTLS {
+			t.Errorf("%s security = %q, want %q", name, got, core.MailSecurityStartTLS)
+		}
+	}
+}

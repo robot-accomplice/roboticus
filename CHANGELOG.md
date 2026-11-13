@@ -30,6 +30,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
   reaches. `govulncheck` in CI fails on 1.27.2.
 
+### Fixed
+
+- **The mail send path now uses `channels.email.smtp_security`.** The runtime did not copy this
+  setting, so SMTP always used `auto`. The IMAP and POP3 settings were not affected.
+
 ## [1.7.0] - 2026-10-16
 
 ### Security
