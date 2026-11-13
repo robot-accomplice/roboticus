@@ -19,10 +19,10 @@ import (
 
 // Manifest is the parsed manifest.toml of an app package.
 type Manifest struct {
-	Package      Package                          `toml:"package"`
-	Profile      Profile                          `toml:"profile"`
-	Requirements Requirements                     `toml:"requirements"`
-	Tested       []TestResult                     `toml:"tested"`
+	Package      Package                      `toml:"package"`
+	Profile      Profile                      `toml:"profile"`
+	Requirements Requirements                 `toml:"requirements"`
+	Tested       []TestResult                 `toml:"tested"`
 	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
