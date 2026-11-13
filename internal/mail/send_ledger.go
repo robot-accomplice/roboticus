@@ -2,8 +2,50 @@ package mail
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strconv"
 
 	"github.com/rs/zerolog/log"
+)
+
+// Outcomes recorded against a claim. The column is free text on purpose (the ledger owns no enum
+// the database could drift from), so the strings live here, once, for both sides to share.
+const (
+	OutcomeClaimed  = "claimed"  // the claim was taken and the send has not finished
+	OutcomeReleased = "released" // the server provably never accepted the message; a retry may send
+	OutcomeSent     = "sent"     // the server accepted the message
+	// OutcomeUnknown is a send whose result cannot be known: the body was written but the server's
+	// final reply never arrived. Only a human can resolve it (check the sent folder), so the claim
+	// is kept and the row is excluded from age pruning.
+	OutcomeUnknown = "unknown"
+)
+
+// ClaimStatus is the verdict of a ClaimSend.
+type ClaimStatus int
+
+const (
+	// ClaimWon means THIS caller owns the send.
+	ClaimWon ClaimStatus = iota
+	// ClaimDuplicate means the same key AND the same payload were already claimed: the message is
+	// already sent, or being sent, and must not go out again.
+	ClaimDuplicate
+	// ClaimPayloadMismatch means the key was already claimed for DIFFERENT content. The key is
+	// being reused for another message, which is never a retry.
+	ClaimPayloadMismatch
+)
+
+var (
+	// ErrLedgerUnavailable means a wired ledger could not answer. The send is stopped: without the
+	// answer there is no way to tell a first send from a duplicate.
+	ErrLedgerUnavailable = errors.New("mail send ledger unavailable")
+	// ErrPayloadMismatch means the idempotency key was already used for different content.
+	ErrPayloadMismatch = errors.New("mail idempotency key reused for a different payload")
+	// ErrSendOutcomeUnknown means the server may or may not have accepted the message. The claim is
+	// kept so a retry cannot send a second copy.
+	ErrSendOutcomeUnknown = errors.New("mail send outcome unknown")
 )
 
 // SendLedger records which logical messages have already been handed to SMTP.
@@ -16,17 +58,18 @@ import (
 //
 // Declared here, consumer-side, so internal/mail does not depend on internal/db.
 type SendLedger interface {
-	// ClaimSend atomically records an intent to send under this key and reports whether THIS caller
-	// won the claim. false means the message was already sent (or is being sent) and must not go out
-	// again.
+	// ClaimSend atomically records an intent to send under this key, bound to payloadHash, and
+	// reports who owns the send (see ClaimStatus). A claim whose earlier send was released and
+	// whose payload is unchanged is won again.
 	//
 	// It claims BEFORE the send rather than recording after, because the window this exists to close
 	// is precisely the one where a send succeeded and the process died before anything could be
 	// written down. A record-after ledger is blind to exactly the failure it is for.
-	ClaimSend(ctx context.Context, key, recipient string) (bool, error)
-	// ReleaseSend drops a claim whose send failed, so a legitimate retry is not locked out by the
-	// claim its own failed attempt left behind.
-	ReleaseSend(ctx context.Context, key string)
+	ClaimSend(ctx context.Context, key, recipient, payloadHash string) (ClaimStatus, error)
+	// RecordOutcome writes what became of a claim, with the exact error text (empty when there was
+	// none). Releasing a claim is an outcome ("released"), not a delete, so the failed attempt
+	// stays on record for root-cause analysis.
+	RecordOutcome(ctx context.Context, key, outcome, detail string) error
 }
 
 // SetSendLedger wires the outbox. Nil leaves the service dedup-free, which is the state for the
@@ -38,40 +81,89 @@ func (s *Service) SetSendLedger(ledger SendLedger) {
 	s.sendLedger = ledger
 }
 
-// claimSend reports whether this message may go out. A message with no key, or a service with no
-// ledger, is always allowed: those are the configurations where dedup is not possible, and silently
-// refusing to send would be a far worse failure than a duplicate.
+// PayloadHash identifies the CONTENT of a message: recipient, From address, subject and body, plus
+// the approval id when there is one. It is what binds a claim to the message that was approved.
 //
-// A ledger ERROR also allows the send, loudly. The alternative -- refusing to send when the outbox
-// is unreachable -- turns a database blip into silent mail loss, and a lost message the operator was
-// waiting for is worse than a duplicate they can see and delete.
-func (s *Service) claimSend(ctx context.Context, msg OutboundMessage) bool {
+// Message-ID, Date, In-Reply-To and References are deliberately NOT hashed. Send mints a fresh
+// Message-ID and Date on every attempt and derives the threading headers from earlier sends, so
+// they differ between an attempt and its own retry. Hashing them would make every legitimate retry
+// look like a different message and be refused.
+//
+// Each field is length-prefixed so that moving text across a field boundary (a subject that ends
+// where a body begins) cannot produce the same bytes. The approval id is hashed only when set, so
+// a message with no approval keeps one stable hash.
+func PayloadHash(to, from, subject, body, approvalID string) string {
+	h := sha256.New()
+	fields := []string{to, from, subject, body}
+	if approvalID != "" {
+		fields = append(fields, approvalID)
+	}
+	for _, f := range fields {
+		h.Write([]byte(strconv.Itoa(len(f))))
+		h.Write([]byte{':'})
+		h.Write([]byte(f))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// claimSend reports whether this message may go out. A message with no key, or a service with no
+// ledger, is always allowed: those are the two configurations that cannot produce a duplicate (no
+// key means no logical message to repeat, no ledger means nothing to consult), so refusing to send
+// there would only break callers that have nothing to offer.
+//
+// A wired ledger that ERRORS stops the send with ErrLedgerUnavailable. With the ledger unable to
+// answer, "first send" and "duplicate" look identical, and sending anyway is a guess that is wrong
+// exactly on the retry and crash paths the ledger exists for. The failure is loud and the caller
+// keeps the message: the delivery queue requeues it, so the cost is a delay, not a lost message.
+func (s *Service) claimSend(ctx context.Context, msg OutboundMessage, payloadHash string) (bool, error) {
 	s.mu.Lock()
 	ledger := s.sendLedger
 	s.mu.Unlock()
 	if ledger == nil || msg.IdempotencyKey == "" {
-		return true
+		return true, nil
 	}
-	claimed, err := ledger.ClaimSend(ctx, msg.IdempotencyKey, msg.To)
+	status, err := ledger.ClaimSend(ctx, msg.IdempotencyKey, msg.To, payloadHash)
 	if err != nil {
-		log.Warn().Err(err).Str("key", msg.IdempotencyKey).
-			Msg("mail: outbox claim failed; sending anyway, so a duplicate is possible for this message")
-		return true
+		log.Error().Err(err).Str("key", msg.IdempotencyKey).Str("to", msg.To).Str("payload_hash", payloadHash).
+			Str("error_text", err.Error()).
+			Msg("mail: send ledger claim failed; send stopped, nothing was handed to SMTP")
+		return false, fmt.Errorf("%w: %s", ErrLedgerUnavailable, err.Error())
 	}
-	if !claimed {
-		log.Info().Str("key", msg.IdempotencyKey).Str("to", msg.To).
+	switch status {
+	case ClaimDuplicate:
+		log.Info().Str("key", msg.IdempotencyKey).Str("to", msg.To).Str("payload_hash", payloadHash).
 			Msg("mail: send skipped, this message was already sent under the same idempotency key")
+		return false, nil
+	case ClaimPayloadMismatch:
+		log.Error().Str("key", msg.IdempotencyKey).Str("to", msg.To).Str("payload_hash", payloadHash).
+			Msg("mail: send refused, the idempotency key was already claimed for a different payload")
+		return false, fmt.Errorf("%w: key %q, payload hash %s", ErrPayloadMismatch, msg.IdempotencyKey, payloadHash)
 	}
-	return claimed
+	log.Info().Str("key", msg.IdempotencyKey).Str("to", msg.To).Str("payload_hash", payloadHash).
+		Str("outcome", OutcomeClaimed).Msg("mail: send claimed")
+	return true, nil
 }
 
-// releaseSend drops the claim after a failed send so the retry is not locked out.
-func (s *Service) releaseSend(ctx context.Context, msg OutboundMessage) {
+// recordOutcome writes a claim's outcome. A failure to write is logged at error level with the
+// exact text rather than returned: the send's own result is what the caller must see, and an
+// outcome that could not be recorded must not replace it. The log line carries the outcome and
+// detail that were lost, so the record can be rebuilt by hand.
+func (s *Service) recordOutcome(ctx context.Context, msg OutboundMessage, outcome, detail string) {
 	s.mu.Lock()
 	ledger := s.sendLedger
 	s.mu.Unlock()
 	if ledger == nil || msg.IdempotencyKey == "" {
 		return
 	}
-	ledger.ReleaseSend(ctx, msg.IdempotencyKey)
+	ev := log.Info()
+	if outcome == OutcomeUnknown {
+		ev = log.Warn()
+	}
+	ev.Str("key", msg.IdempotencyKey).Str("to", msg.To).Str("outcome", outcome).Str("detail", detail).
+		Msg("mail: send outcome")
+	if err := ledger.RecordOutcome(ctx, msg.IdempotencyKey, outcome, detail); err != nil {
+		log.Error().Err(err).Str("key", msg.IdempotencyKey).Str("outcome", outcome).Str("detail", detail).
+			Str("error_text", err.Error()).
+			Msg("mail: failed to record the send outcome in the ledger; the row still says claimed")
+	}
 }

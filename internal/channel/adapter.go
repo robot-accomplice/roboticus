@@ -38,6 +38,9 @@ type OutboundMessage struct {
 	// dies before MarkDelivered, recovery re-queues the row for one more attempt, and only the
 	// adapter is positioned to notice. Empty means no dedup is possible for this message.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// ApprovalID is the approval that authorised this message, when one did. The email adapter
+	// binds it into the send ledger's payload hash. Empty means the message needed no approval.
+	ApprovalID string `json:"approval_id,omitempty"`
 }
 
 // MediaAttachment represents multimodal content.
