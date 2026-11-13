@@ -189,7 +189,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		// v1.0.6: `baseline` consolidated into `exercise` — see
 		// cmd/models/models.go modelsExerciseCmd docstring.
 		{"models", []string{"list", "diagnostics", "scan", "exercise", "recommend", "remove", "reset"}},
-		{"config", []string{"show", "get", "validate"}},
+		{"config", []string{"show", "get", "validate", "set-persona-setting"}},
 		{"auth", []string{"status", "login", "logout"}},
 		{"mcp", []string{"list", "connect", "disconnect", "validate-sse"}},
 		{"circuit", []string{"status", "reset", "open"}},

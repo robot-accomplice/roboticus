@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"kopos/internal/core"
@@ -65,5 +68,33 @@ func TestWebSocketControl_CronCreateRecordsControlSurfaceAuthority(t *testing.T)
 	}
 	if got, err := repo.CreatorAuthority(ctx, id); err != nil || got != core.AuthorityOperator {
 		t.Fatalf("control-channel update moved creator authority to %v (err %v); want Operator", got, err)
+	}
+}
+
+// The dashboard channel must refuse a requires_feature no installed manifest declares.
+func TestWebSocketControl_CronCreateRejectsUndeclaredFeature(t *testing.T) {
+	store := testutil.TempStore(t)
+	cfg := core.DefaultConfig()
+	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlCronCreate,
+		Patch: map[string]any{
+			"request_id": "r1", "name": "typo-job", "schedule_kind": "cron", "schedule_expr": "0 8 * * *",
+			"agent_id": "duncan", "payload_json": `{}`, "requires_feature": "linear_snyc",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store, Config: &cfg}, payload)
+	if msg.Type != "cron.create.error" {
+		t.Fatalf("type = %s, want cron.create.error: %#v", msg.Type, msg.Data)
+	}
+	if !strings.Contains(fmt.Sprint(msg.Data), "linear_snyc") {
+		t.Fatalf("error must name the feature: %#v", msg.Data)
+	}
+	var n int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM cron_jobs`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rejected job was stored: n=%d err=%v", n, err)
 	}
 }

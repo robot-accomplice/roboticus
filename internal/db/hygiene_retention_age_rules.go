@@ -146,6 +146,7 @@ var userDecidedClasses = []userDecidedClass{
 		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
 		tables: []string{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
+			"setting_audit",
 			"approval_requests", "consent_requests",
 		},
 		days: func(p RetentionPolicy) int { return p.AuditDays },

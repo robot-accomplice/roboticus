@@ -8,6 +8,30 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A persona can declare required settings, and the engine blocks features until they are set (KOP-288).**
+  A persona manifest adds one `[[settings]]` table per setting with `key` (`[a-z0-9_.]+`, unique),
+  `type` (`string`, `int`, `bool` or `secret`), `description` and `feature`. A `default` is
+  refused, so no package ships a value. A skill (`requires_feature` in its frontmatter) or a cron
+  job (`requires_feature` on create) names a feature. While any setting of that feature is unset,
+  the engine does not load the skill and does not run the job (manual run-now returns 409), and it
+  logs the feature and every missing key. Both gates fail closed. Persona code calls
+  `configstate.FeatureReady` to get the missing keys. `kopos setup` asks for each unset setting
+  (hidden input for secrets, an empty answer skips) and lists the features that stay blocked.
+  `kopos config set-persona-setting <key> <value>` sets one without a prompt; `--stdin` keeps a secret
+  out of shell history. One central function, `configstate.SetPersonaSetting`, writes every value and
+  one `setting_audit` row (migration 102: key, redacted value, actor, source, time) in one
+  transaction. No REST route writes these settings. A secret goes to the keystore under
+  `persona_setting.<key>`; the database holds only a reference, and a locked keystore makes the set
+  fail. Migration 103 adds `requires_feature` to cron jobs. `kopos apps install` now keeps
+  `manifest.toml` in the profile directory, because the runtime reads the declared settings from
+  there. Reinstall an older profile with `--force`, then restart, to pick up its settings.
+  A feature that no manifest declares now fails closed: `configstate.FeatureReady` returns
+  `ErrUndeclaredFeature`, so a skill or job with a mistyped `requires_feature` (or whose persona is
+  not installed) does not load or run, cron create over REST and the dashboard rejects it, and
+  run-now answers 409. `configstate.PersonaSettingValue` reads a setting's value for persona code (a
+  non-secret from `runtime_settings`, a secret through the keystore); a locked or missing
+  keystore is an error, never an empty value.
+
 - **Memory rows can carry scopes, and retrieval can filter or boost by scope (KOP-287).** A new
   `memory_scope` table (migration 101) tags a memory row with one or more `kind:id` scopes. The
   engine gives no kind a meaning. Put `memory.WithScopes` on the context of a retrieval call to add

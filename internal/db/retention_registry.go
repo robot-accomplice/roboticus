@@ -43,6 +43,8 @@ type retentionClass struct {
 // classification entries themselves uncluttered.
 var retentionCutoffColumn = map[string]string{
 	"hygiene_log": "sweep_at",
+	// setting_audit stamps set_at: the moment the value was set is the moment the audit fact begins.
+	"setting_audit": "set_at",
 	// A pad's forensic life starts when it is ARCHIVED, not when it was written: a long-running
 	// task's pad would otherwise age out of the archive the moment it entered it.
 	"scratchpad_archive": "archived_at",
@@ -123,6 +125,7 @@ var retentionClassification = map[string]retentionClass{
 	"consent_requests":   {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
 	"approval_requests":  {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
 	"agency_decisions":   {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
+	"setting_audit":      {retentionUserDecided, "who set which app-required setting, when, and through which surface (secret values withheld); authority trail, user-set lifetime"},
 
 	// --- static / domain-bounded / derived (no independent age-retention) ---
 	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},

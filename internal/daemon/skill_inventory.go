@@ -26,8 +26,11 @@ type skillInventory struct {
 	loader  *skills.Loader
 	matcher *skills.Matcher
 
-	mu     sync.RWMutex
-	loaded []*skills.Skill
+	gate SkillFeatureGate
+
+	mu      sync.RWMutex
+	loaded  []*skills.Skill
+	blocked map[string][]string
 }
 
 func newSkillInventory(cfg *core.Config, store *db.Store, loader *skills.Loader, matcher *skills.Matcher) *skillInventory {
@@ -61,6 +64,7 @@ func (i *skillInventory) Reload(ctx context.Context) ([]*skills.Skill, error) {
 
 	repo := db.NewSkillsRepository(i.store)
 	reconciled := make([]*skills.Skill, 0, len(loaded))
+	blocked := map[string][]string{}
 	for _, skill := range loaded {
 		if skill == nil || strings.TrimSpace(skill.Name()) == "" {
 			continue
@@ -73,11 +77,16 @@ func (i *skillInventory) Reload(ctx context.Context) ([]*skills.Skill, error) {
 		if enabled, known := enabledByName[strings.ToLower(skill.Name())]; known && !enabled {
 			continue
 		}
+		if missing, blockedByFeature := i.featureBlock(ctx, skill); blockedByFeature {
+			blocked[skill.Name()] = missing
+			continue
+		}
 		reconciled = append(reconciled, skill)
 	}
 
 	i.mu.Lock()
 	i.loaded = append([]*skills.Skill(nil), reconciled...)
+	i.blocked = blocked
 	i.mu.Unlock()
 	if i.matcher != nil {
 		i.matcher.SetSkills(reconciled)

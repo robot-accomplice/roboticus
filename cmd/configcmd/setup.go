@@ -106,7 +106,7 @@ var setupCmd = &cobra.Command{
 			fmt.Printf("Local chat model: %s (downloads on first start)\n", chatChoice.File)
 			fmt.Println("Once running, ask the agent to recommend a local model for your hardware and it can switch for you.")
 		}
-		fmt.Println("Run 'kopos serve' to start.")
+		finishSetup(cmd, scanner)
 		return nil
 	},
 }
