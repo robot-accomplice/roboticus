@@ -101,6 +101,54 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	return true
 }
 
+// blockToolNotAllowedForSubagent refuses a call to a tool outside the running subagent's
+// allow-list (KOP-325). Returns true when the call was handled (skip it).
+//
+// This is the ENFORCEMENT layer; the daemon also trims the offered tool defs, but a model can
+// still name a tool it was never shown, so exposure alone is not a boundary.
+//
+// An operator-approved resumed call (ResumeToolCallIDPrefix) is NOT exempt, unlike in
+// blockToolNotOnSurface: an approval authorises one call of a tool the subagent may use, it does
+// not widen the subagent's scope.
+//
+// Fails CLOSED: if the scope cannot be resolved the call is refused and the lookup error is
+// recorded, because treating an unreadable scope as "unscoped" would silently grant every tool.
+func (l *Loop) blockToolNotAllowedForSubagent(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	scope, err := l.resolveSubagentToolScope(ctx, session.AgentID)
+	reason := "tool_not_in_subagent_allow_list"
+	detail := ""
+	switch {
+	case err != nil:
+		reason = "subagent_scope_unresolved"
+		detail = err.Error()
+	case scope.allowed == nil:
+		return false
+	default:
+		if _, ok := scope.allowed[execToolName]; ok {
+			return false
+		}
+	}
+	l.resetReadOnlyExploration()
+	output := subagentScopeRefusal(tc.Function.Name)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_blocked", "error",
+			"tool call blocked outside the subagent tool allow-list",
+			"The framework refused a tool call because the running subagent's tool allow-list does not include the tool (or the allow-list could not be read).",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"subagent":     session.AgentID,
+				"tool_name":    execToolName,
+				"arguments":    tc.Function.Arguments,
+				"reason_code":  reason,
+				"error":        detail,
+				"resumed_call": strings.HasPrefix(tc.ID, ResumeToolCallIDPrefix),
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedSubagentToolScope, true, 0)
+	return true
+}
+
 // blockMutatingToolUnderReadOnly blocks any state-changing tool when the turn
 // runs under an approved read-only agency action. Returns true when handled.
 //

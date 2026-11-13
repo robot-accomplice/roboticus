@@ -23,6 +23,11 @@ type InstallOptions struct {
 	SourceDir    string // app package dir containing manifest.toml
 	ProfilesRoot string // parent dir for profiles (e.g. <configDir>/profiles)
 	Force        bool   // overwrite an existing profile of the same name
+	// ValidateToolName reports whether a name is a real tool. It is injected, not looked up here,
+	// because the tool registry lives in agent/tools, which this package cannot import (cycle).
+	// nil FAILS CLOSED: a subagent manifest that sets allowed_tools is rejected rather than
+	// installed unchecked. A manifest without allowed_tools is unaffected.
+	ValidateToolName func(string) error
 }
 
 // InstallResult summarizes a completed install.
@@ -100,7 +105,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, err
 	}
-	subCount, err := installSubagents(ctx, store, filepath.Join(opts.SourceDir, "subagents"))
+	subCount, err := installSubagents(ctx, store, filepath.Join(opts.SourceDir, "subagents"), opts.ValidateToolName)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +265,7 @@ func installSkills(ctx context.Context, store *db.Store, cfg *core.Config, skill
 	return count, nil
 }
 
-func installSubagents(ctx context.Context, store *db.Store, subSrc string) (int, error) {
+func installSubagents(ctx context.Context, store *db.Store, subSrc string, validateToolName func(string) error) (int, error) {
 	entries, err := os.ReadDir(subSrc)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -286,15 +291,21 @@ func installSubagents(ctx context.Context, store *db.Store, subSrc string) (int,
 		if strings.TrimSpace(s.Name) == "" {
 			continue
 		}
+		// A bad tool name is a LOAD error: it names the file so the author can fix the manifest.
+		// Checked before the upsert so a rejected manifest leaves nothing half-installed.
+		if err := db.ValidateAllowedTools(s.AllowedTools, validateToolName); err != nil {
+			return count, fmt.Errorf("subagent %s: %w", e.Name(), err)
+		}
 		if _, _, err := repo.Upsert(ctx, db.SubagentSpec{
-			ID:          s.Name,
-			Name:        s.Name,
-			DisplayName: s.DisplayName,
-			Model:       s.Model,
-			Role:        s.Role,
-			Description: s.Description,
-			FixedSkills: s.Skills,
-			Enabled:     true,
+			ID:           s.Name,
+			Name:         s.Name,
+			DisplayName:  s.DisplayName,
+			Model:        s.Model,
+			Role:         s.Role,
+			Description:  s.Description,
+			FixedSkills:  s.Skills,
+			AllowedTools: s.AllowedTools,
+			Enabled:      true,
 		}); err != nil {
 			return count, fmt.Errorf("import subagent %s: %w", s.Name, err)
 		}

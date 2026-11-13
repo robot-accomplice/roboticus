@@ -283,6 +283,50 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	log.Info().Int("count", len(tools.Names())).Strs("tools", tools.Names()).Msg("[startup 5/12] identity resolved, tools registered")
 }
 
+// BuiltinToolNames returns the names registerBuiltinTools registers for cfg. It builds a throwaway
+// registry through that same call and reads the names back, so this list and the real boot
+// registration cannot drift. It needs no running daemon, which is why the CLI can use it to check
+// tool names in an app manifest. nil store and keystore are safe here: tool constructors only keep
+// them, and the registry is discarded without running anything.
+func BuiltinToolNames(cfg *core.Config) []string {
+	reg := agent.NewToolRegistry()
+	registerBuiltinTools(reg, cfg, nil, nil)
+	return reg.Names()
+}
+
+// ToolNameValidatorFromBuiltins returns a validator for tool names in an app manifest when no daemon
+// is running (the CLI install path). A name passes when it is a builtin tool for cfg, or when it has
+// the prefix of an MCP server that cfg declares.
+//
+// WHY the MCP exemption: an MCP tool name (mcp__<server>__<tool>) exists only after the server
+// connects and lists its tools, which needs a running daemon. Rejecting those names here would
+// break a legitimate install. The exemption is bounded to servers cfg names, so an arbitrary unknown
+// name is still an error, and with no MCP servers in cfg there is no exemption at all. The
+// running-daemon path validates against the live registry instead and has no exemption.
+func ToolNameValidatorFromBuiltins(cfg *core.Config) func(string) error {
+	builtin := map[string]bool{}
+	for _, n := range BuiltinToolNames(cfg) {
+		builtin[n] = true
+	}
+	var mcpPrefixes []string
+	for _, srv := range cfg.MCP.Servers {
+		if strings.TrimSpace(srv.Name) != "" {
+			mcpPrefixes = append(mcpPrefixes, agenttools.MCPToolName(srv.Name, ""))
+		}
+	}
+	return func(name string) error {
+		if builtin[name] {
+			return nil
+		}
+		for _, p := range mcpPrefixes {
+			if strings.HasPrefix(name, p) && len(name) > len(p) {
+				return nil
+			}
+		}
+		return fmt.Errorf("not a builtin tool and not under a configured MCP server")
+	}
+}
+
 // buildPolicyAndMemory constructs the policy engine, memory manager, and
 // retriever from config. (Boot phase 6.)
 func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *memory.Manager, *memory.Retriever) {
