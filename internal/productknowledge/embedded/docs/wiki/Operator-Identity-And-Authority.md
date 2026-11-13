@@ -34,15 +34,30 @@ treated as the owner without hand-wiring `trusted_sender_ids`. This is the fix
 that lets a recognized operator channel (for example your Telegram chat, which
 would otherwise resolve to peer) drive operator-level tool use.
 
-**Email is the exception, and it is deliberate.** Inbound email is capped below
-operator authority no matter what `operator_sender_ids` says, because an email's
-`From:` header is unauthenticated text chosen by whoever sent the message and
-nothing in Kopos verifies it: DKIM verification is not implemented. Claiming an
-email address will not give email operator-level tool use, and that is the point:
-otherwise anyone who knows your address could type it into a `From:` header and
-act as you. Use a channel with an authenticated account identity for
-operator-level work, and restrict who may mail the agent at all with
-`channels.email.allowed_senders`.
+**Email is the exception, and it is deliberate.** An email's `From:` header is
+text chosen by whoever sent the message. Unless Kopos authenticates the sender,
+inbound email is capped below operator authority no matter what
+`operator_sender_ids` says. Otherwise anyone who knows your address could type it
+into a `From:` header and act as you.
+
+Sender authentication is off by default. To turn it on, set BOTH of these:
+
+1. Set `channels.email.authserv_id` to the authserv-id of your own mail provider.
+   Read the value from the `Authentication-Results` header of mail you receive.
+   Kopos trusts only the topmost header that carries this id, because a sender can
+   write any header below it.
+2. Set `dkim.enabled` to `true`. Kopos then verifies the message signature itself.
+
+Either setting alone authenticates nobody. A sender passes only when both checks
+pass, the provider reports an aligned DMARC pass, and the sender matches an
+identity you bound (`operator_sender_ids`, `trusted_sender_ids`, or the channel
+allow list). Mail that does not pass stays at peer authority.
+
+Run `kopos security audit` to see the state of this control. A half-configured
+control is reported as a warning, not as OK.
+
+Restrict who may mail the agent at all with `channels.email.allowed_senders`.
+This applies whether or not sender authentication is on.
 
 Claim your channel from the host:
 

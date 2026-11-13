@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +48,7 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
-		from, subject, body, err := imapFetch(conn, uid)
+		from, subject, body, raw, err := imapFetch(conn, uid)
 		if err != nil {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
@@ -64,12 +65,13 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 			continue
 		}
 		s.PushMessage(InboundMessage{
-			ID:        fmt.Sprintf("email-imap-%d", uid),
-			From:      from,
-			Subject:   subject,
-			Body:      body,
-			Timestamp: time.Now(),
-			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
+			ID:         fmt.Sprintf("email-imap-%d", uid),
+			From:       from,
+			Subject:    subject,
+			Body:       body,
+			RawMessage: raw,
+			Timestamp:  time.Now(),
+			Metadata:   map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
 		})
 		report.Delivered++
 		if opts.MarkSeen {
@@ -240,28 +242,86 @@ func appendSampleSubject(samples []string, subject string) []string {
 	return append(samples, subject)
 }
 
-func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
+// imapFetch fetches the whole message so sender authentication can verify the exact signed
+// bytes. The old HEADER.FIELDS (FROM SUBJECT) + TEXT fetch discarded Authentication-Results
+// and every header a DKIM signature covers.
+//
+// It uses BODY[] and NOT BODY.PEEK[] on purpose. The previous BODY[TEXT] fetch also set \Seen
+// implicitly, and that is what keeps a message the allowlist or subject filter skipped (or
+// delivered with MarkSeen off) out of the next UNSEEN search. PEEK would stop that and the
+// same message would be re-fetched and re-delivered on every poll.
+func imapFetch(c *imapConn, uid int) (from, subject, body string, raw []byte, err error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[HEADER.FIELDS (FROM SUBJECT)] BODY[TEXT])\r\n", tag, uid)); err != nil {
-		return "", "", "", fmt.Errorf("imap: write failed: %w", err)
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[])\r\n", tag, uid)); err != nil {
+		return "", "", "", nil, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
-		return "", "", "", fmt.Errorf("imap: flush failed: %w", err)
+		return "", "", "", nil, fmt.Errorf("imap: flush failed: %w", err)
 	}
-	header, rawBody, err := readFetchResponse(c, tag)
+	raw, err = readFetchRaw(c, tag)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
-	from, subject = parseHeaderFields(header)
-	return from, subject, truncateBody(strings.TrimSpace(rawBody)), nil
+	from, subject, body = parseRawMessage(strings.ReplaceAll(string(raw), "\r\n", "\n"))
+	return from, subject, body, raw, nil
+}
+
+// readFetchRaw consumes a FETCH BODY[] response and returns the message with CRLF line ends.
+// It counts the bytes announced by the {n} literal marker instead of waiting for a lone ")",
+// because a message line that is exactly ")" would otherwise end the message early.
+// A message over MaxRawMessageBytes is drained (the connection must stay in sync) and returned
+// as nil: a truncated message cannot verify, so it fails closed as unauthenticated.
+func readFetchRaw(c *imapConn, tag string) ([]byte, error) {
+	var buf []byte
+	remaining, inLiteral, overflow := 0, false, false
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		if inLiteral {
+			remaining -= len(text) + 2
+			if !overflow {
+				if len(buf)+len(text)+2 > MaxRawMessageBytes {
+					overflow, buf = true, nil
+				} else {
+					buf = append(buf, text...)
+					buf = append(buf, '\r', '\n')
+				}
+			}
+			if remaining <= 0 {
+				inLiteral = false
+			}
+			continue
+		}
+		if strings.HasPrefix(text, tag+" OK") {
+			return buf, nil
+		}
+		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
+			return nil, fmt.Errorf("imap fetch: %s", text)
+		}
+		if n, ok := literalSize(text); ok {
+			remaining, inLiteral = n, n > 0
+		}
+	}
+	return nil, fmt.Errorf("imap: connection closed during fetch")
+}
+
+// literalSize reads the {n} octet count that ends a FETCH line announcing a literal.
+func literalSize(line string) (int, bool) {
+	if !strings.HasSuffix(line, "}") {
+		return 0, false
+	}
+	open := strings.LastIndexByte(line, '{')
+	if open < 0 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(line[open+1 : len(line)-1])
+	return n, err == nil && n >= 0
 }
 
 // readFetchResponse consumes a FETCH response after its command has been
 // written, returning the concatenated HEADER.FIELDS block and BODY[TEXT] block.
-// Shared by the inbound poll fetch (imapFetch) and the read-only inbox-read
-// fetch (imapFetchPeek): the server echoes BODY[...] for both BODY and
-// BODY.PEEK requests, so the same response markers drive both.
+// Used by the read-only inbox-read fetch (imapFetchPeek). The inbound poll fetch
+// (imapFetch) needs the whole message and uses readFetchRaw.
 func readFetchResponse(c *imapConn, tag string) (header, body string, err error) {
 	var inHeader, inBody bool
 	var headerBuf, bodyBuf strings.Builder

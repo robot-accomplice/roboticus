@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 	"unicode/utf8"
+
+	"kopos/internal/core"
 )
 
 // Adapter is the interface every channel implementation must satisfy.
@@ -24,6 +26,10 @@ type InboundMessage struct {
 	Timestamp time.Time         `json:"timestamp"`
 	Media     []MediaAttachment `json:"media,omitempty"`
 	Metadata  map[string]any    `json:"metadata,omitempty"`
+	// SenderAuth is the sender-authentication result, set by the email adapter only. It is a typed
+	// policy input and audit record, never message text, and it is never serialized because its
+	// Header holds sender-influenced bytes. Nil means no check ran.
+	SenderAuth *core.SenderAuthResult `json:"-"`
 }
 
 // OutboundMessage is a normalized message ready to send.

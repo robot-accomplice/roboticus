@@ -298,11 +298,13 @@ func postureRemediation(check string) string {
 		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
-	case "DKIM verification":
-		// The mechanic cannot repair this: the fix is wiring a verifier that does not
-		// exist yet, not flipping a setting. It previously OFFERED dkim.require_valid
-		// as an apply-on-confirm enable, which told the operator the hole was closed.
-		return "DKIM verification is not implemented, so no sender authentication runs on inbound mail. Inbound email is capped below operator authority for this reason. Restrict who may mail the agent: set channels.email.allowed_senders (an empty list now refuses all inbound mail), and do not rely on the dkim.* settings until a verifier is wired"
+	case "Inbound sender authentication":
+		// The mechanic must NOT auto-enable this. The check needs TWO settings, and one
+		// of them (channels.email.authserv_id) is the identity of the operator's own mail
+		// provider. The mechanic cannot know that value, and a wrong value authenticates
+		// nobody while reading as configured. It previously OFFERED dkim.require_valid as
+		// an apply-on-confirm enable, which told the operator the hole was closed.
+		return "inbound sender authentication needs BOTH settings; either one alone authenticates nobody. Set the authserv-id of your own mail provider, exactly as it appears in the Authentication-Results header of mail you receive: `kopos config set channels.email.authserv_id <PROVIDER-ID>`. Turn on local signature verification: `kopos config set dkim.enabled true`. Until both are set, inbound email stays capped at Peer authority. Restrict who may mail the agent in any case: set channels.email.allowed_senders (an empty list refuses all inbound mail)"
 	default:
 		return ""
 	}

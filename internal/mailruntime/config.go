@@ -33,7 +33,8 @@ const (
 // mail senders. The answer is mail's own policy, not the filesystem's, and it fails
 // CLOSED: an operator who has not said who may mail the agent has not authorised anyone.
 // Inbound mail is additionally capped below owner authority by
-// core.ChannelSenderIdentityIsUnauthenticated, because the From: header is unverified.
+// core.ChannelSenderIdentityIsUnauthenticated unless the sender passes authentication
+// (channels.email.authserv_id and dkim.enabled).
 //
 // FOLLOW-UP: there is deliberately no operator escape hatch for "accept mail from
 // anyone" -- that would need a mail-specific config key, and adding one to the schema
