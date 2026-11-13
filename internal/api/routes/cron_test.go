@@ -43,7 +43,7 @@ func TestListCronJobs(t *testing.T) {
 
 func TestCreateCronJob(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store, "", core.AuthorityPeer)
+	handler := CreateCronJob(store, "", core.AuthorityPeer, nil)
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -56,7 +56,7 @@ func TestCreateCronJob(t *testing.T) {
 
 func TestCreateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store, "", core.AuthorityPeer)
+	handler := CreateCronJob(store, "", core.AuthorityPeer, nil)
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}","delivery_mode":"push","delivery_channel":"telegram"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -133,7 +133,7 @@ func TestRunCronJobNow_UsesWorkerLifecycle(t *testing.T) {
 			gotInput = input
 			return &pipeline.Outcome{Content: "ok"}, nil
 		},
-	}, store, "CronBot")
+	}, store, nil, "CronBot")
 
 	req := httptest.NewRequest("POST", "/api/cron/jobs/cj-run/run", nil)
 	rec := httptest.NewRecorder()

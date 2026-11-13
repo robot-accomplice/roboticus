@@ -115,6 +115,7 @@ func (d *Daemon) run(ctx context.Context) {
 		instanceID, _ := os.Hostname()
 		worker := schedule.NewCronWorker(d.store, instanceID, 60*time.Second,
 			schedule.CronExecutorFunc(d.executeCronJob), d.errBus)
+		worker.SetFeatureGate(activeFeatureGate(d.cfg, d.store))
 		worker.Run(ctx)
 	}()
 

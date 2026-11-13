@@ -73,6 +73,11 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		return nil, err
 	}
 
+	// Keep the manifest so the daemon and CLI can read the declared required settings at runtime.
+	if err := copyIfExists(filepath.Join(opts.SourceDir, "manifest.toml"), filepath.Join(profileDir, InstalledManifestName)); err != nil {
+		return nil, err
+	}
+
 	// Persona: FIRMWARE.toml sits at the package root, OS.toml under workspace/.
 	if err := copyIfExists(filepath.Join(opts.SourceDir, "FIRMWARE.toml"), filepath.Join(workspaceDir, "FIRMWARE.toml")); err != nil {
 		return nil, err

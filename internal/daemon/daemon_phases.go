@@ -346,6 +346,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	skillLoader := skills.NewLoader()
 	skillMatcher := skills.NewMatcher(nil)
 	skillInv := newSkillInventory(cfg, store, skillLoader, skillMatcher)
+	skillInv.SetFeatureGate(activeFeatureGate(cfg, store))
 	loadedSkills, err := skillInv.Reload(context.Background())
 	if err != nil {
 		return nil, nil, agent.PromptConfig{}, fmt.Errorf("skill inventory reload: %w", err)

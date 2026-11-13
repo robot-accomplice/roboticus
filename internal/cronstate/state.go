@@ -43,6 +43,9 @@ type JobCreate struct {
 	// could. The zero value is core.AuthorityExternal, the lowest level: a caller that forgets to
 	// set it creates a job that can do almost nothing, rather than one that runs at SelfGenerated.
 	CreatorAuthority core.AuthorityLevel
+	// RequiresFeature gates the job on an app-declared feature: while any required setting of it is
+	// unset the worker does not run the job. Empty means no gate.
+	RequiresFeature string
 }
 
 type JobUpdate struct {

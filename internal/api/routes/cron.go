@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/db"
+	"kopos/internal/schedule"
 )
 
 // ListCronJobs returns all cron jobs.
@@ -28,7 +29,7 @@ func ListCronJobs(store *db.Store) http.HandlerFunc {
 // CreateCronJob creates a new cron job. apiAuthority is what an HTTP API caller is worth
 // (security.api_authority, default Peer); the job records it, so its runs can do no more than
 // the caller who wrote it.
-func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.AuthorityLevel) http.HandlerFunc {
+func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.AuthorityLevel, gate schedule.FeatureGate) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Name              string `json:"name"`
@@ -41,9 +42,14 @@ func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.
 			DeliveryMode      string `json:"delivery_mode"`
 			DeliveryChannel   string `json:"delivery_channel"`
 			DeliveryRecipient string `json:"delivery_recipient"`
+			RequiresFeature   string `json:"requires_feature"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if err := CheckCronFeatureDeclared(r.Context(), gate, req.RequiresFeature); err != nil {
+			writeCronStateError(w, err)
 			return
 		}
 		id, err := cronstate.CreateJobRecord(r.Context(), store, cronstate.JobCreate{
@@ -57,6 +63,7 @@ func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.
 			DeliveryMode:      req.DeliveryMode,
 			DeliveryChannel:   req.DeliveryChannel,
 			DeliveryRecipient: req.DeliveryRecipient,
+			RequiresFeature:   req.RequiresFeature,
 			ConfiguredAgentID: configuredAgentID,
 			CreatorAuthority:  apiAuthority,
 		})

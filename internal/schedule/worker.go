@@ -20,6 +20,7 @@ type CronWorker struct {
 	interval   time.Duration
 	executor   CronExecutor
 	errBus     *core.ErrorBus
+	gate       FeatureGate
 
 	leaseDuration   time.Duration
 	leaseRenewEvery time.Duration
@@ -90,6 +91,10 @@ func (w *CronWorker) tick(ctx context.Context) {
 		if !w.scheduler.IsDue(job, now) {
 			continue
 		}
+		if err := w.featureBlock(ctx, job); err != nil {
+			logFeatureBlock(job, err)
+			continue
+		}
 
 		if !w.claimJobExecution(ctx, job, now) {
 			continue
@@ -110,6 +115,10 @@ func (w *CronWorker) RunJobNow(ctx context.Context, jobID string) error {
 	if err != nil {
 		return err
 	}
+	if err := w.featureBlock(ctx, job); err != nil {
+		logFeatureBlock(job, err)
+		return err
+	}
 	if !w.acquireLease(ctx, job.ID) {
 		return &LeaseError{JobID: job.ID, Holder: "another instance"}
 	}
@@ -123,7 +132,7 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
-		        COALESCE(run_occurrence_id, ''), creator_authority
+		        COALESCE(run_occurrence_id, ''), creator_authority, COALESCE(requires_feature, '')
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -139,7 +148,7 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
-			&job.RunOccurrenceID, &creatorAuthority); err != nil {
+			&job.RunOccurrenceID, &creatorAuthority, &job.RequiresFeature); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
@@ -232,7 +241,7 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
-		        creator_authority
+		        creator_authority, COALESCE(requires_feature, '')
 		 FROM cron_jobs
 		 WHERE id = ? AND enabled = 1`,
 		jobID,
@@ -244,7 +253,7 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority); err != nil {
+		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority, &job.RequiresFeature); err != nil {
 		return nil, err
 	}
 	job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)

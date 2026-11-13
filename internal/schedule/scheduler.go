@@ -46,6 +46,9 @@ type CronJob struct {
 	// at min(SelfGenerated, CreatorAuthority). The zero value is External: a CronJob built
 	// without loading it runs with the least authority, not the most.
 	CreatorAuthority core.AuthorityLevel `json:"creator_authority"`
+	// RequiresFeature names an app-declared feature. While any required setting of it is unset the
+	// worker does not run the job. Empty means no gate.
+	RequiresFeature string `json:"requires_feature,omitempty"`
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).

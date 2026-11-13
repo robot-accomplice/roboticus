@@ -92,7 +92,7 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		return existing, nil
 	}
 	id := db.NewID()
-	if err := repo.CreateJob(ctx, id,
+	if err := repo.CreateJobRequiringFeature(ctx, id,
 		input.Name,
 		input.Description,
 		input.ScheduleKind,
@@ -104,6 +104,7 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		input.DeliveryChannel,
 		input.DeliveryRecipient,
 		input.CreatorAuthority,
+		input.RequiresFeature,
 	); err != nil {
 		return "", err
 	}

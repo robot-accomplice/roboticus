@@ -119,13 +119,20 @@ func (r *CronRepository) FindEquivalentJob(ctx context.Context, name, kind, expr
 // CreateJob inserts a new cron job. creatorAuthority is the authority of whoever is creating it;
 // every run of the job is capped at that level (see CronCreatorAuthorityFromColumn).
 func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string, creatorAuthority core.AuthorityLevel) error {
+	return r.CreateJobRequiringFeature(ctx, id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, creatorAuthority, "")
+}
+
+// CreateJobRequiringFeature is CreateJob plus the feature gate: while any required setting of
+// requiresFeature is unset the worker does not run the job. Empty means no gate. It is one INSERT,
+// so a job is never stored without the gate it was created with.
+func (r *CronRepository) CreateJobRequiringFeature(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string, creatorAuthority core.AuthorityLevel, requiresFeature string) error {
 	if err := validateCronJobWriteInput(payloadJSON); err != nil {
 		return err
 	}
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient, creator_authority)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, cronAuthorityColumnValue(creatorAuthority))
+		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient, creator_authority, requires_feature)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, cronAuthorityColumnValue(creatorAuthority), nullIfEmpty(requiresFeature))
 	return err
 }
 

@@ -26,7 +26,7 @@ func routeStoredCreatorAuthority(t *testing.T, store *db.Store, id string) core.
 // later do only what a Peer can.
 func TestCreateCronJob_RecordsAPIAuthority(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store, "", core.AuthorityPeer)
+	handler := CreateCronJob(store, "", core.AuthorityPeer, nil)
 	body := `{"name":"api-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}"}`
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body)))
@@ -84,7 +84,7 @@ func TestRunCronJobNow_PassesStoredCreatorAuthority(t *testing.T) {
 					got = input
 					return &pipeline.Outcome{Content: "ok"}, nil
 				},
-			}, store, "CronBot")
+			}, store, nil, "CronBot")
 			rec := httptest.NewRecorder()
 			chiRouter("POST", "/api/cron/jobs/{id}/run", handler).
 				ServeHTTP(rec, httptest.NewRequest("POST", "/api/cron/jobs/cj-run/run", nil))

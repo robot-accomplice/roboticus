@@ -60,3 +60,78 @@ func TestReadManifest_RejectsUnknownKeys(t *testing.T) {
 		})
 	}
 }
+
+// writeManifest writes body to a temp manifest.toml and returns its path.
+func writeManifest(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "manifest.toml")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestReadManifest_ParsesRequiredSettings(t *testing.T) {
+	m, err := ReadManifest(writeManifest(t, `
+[package]
+name = "m"
+[[settings]]
+key = "linear.team_id"
+type = "string"
+description = "Linear team the PM manages"
+feature = "linear_sync"
+[[settings]]
+key = "linear.api_key"
+type = "secret"
+description = "Linear API key"
+feature = "linear_sync"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Settings) != 2 {
+		t.Fatalf("want 2 settings, got %+v", m.Settings)
+	}
+	if s := m.Settings[1]; s.Key != "linear.api_key" || s.Type != "secret" || s.Feature != "linear_sync" {
+		t.Errorf("setting fields lost: %+v", s)
+	}
+}
+
+// An app never ships a default. A default would let a feature run on a value the operator never
+// chose, which is the exact failure the required-settings mechanism exists to prevent. The strict
+// decode must refuse the key, and this test pins that.
+func TestReadManifest_RejectsRequiredSettingDefault(t *testing.T) {
+	_, err := ReadManifest(writeManifest(t, `
+[package]
+name = "m"
+[[settings]]
+key = "linear.team_id"
+type = "string"
+description = "d"
+feature = "f"
+default = "ENG"
+`))
+	if err == nil {
+		t.Fatal("manifest with a settings default was accepted")
+	}
+}
+
+func TestReadManifest_RejectsInvalidSettings(t *testing.T) {
+	const head = "[package]\nname = \"m\"\n"
+	cases := map[string]string{
+		"duplicate key": head + "[[settings]]\nkey=\"a.b\"\ntype=\"string\"\ndescription=\"d\"\nfeature=\"f\"\n" +
+			"[[settings]]\nkey=\"a.b\"\ntype=\"int\"\ndescription=\"d\"\nfeature=\"f\"\n",
+		"unknown type":    head + "[[settings]]\nkey=\"a\"\ntype=\"float\"\ndescription=\"d\"\nfeature=\"f\"\n",
+		"missing feature": head + "[[settings]]\nkey=\"a\"\ntype=\"string\"\ndescription=\"d\"\n",
+		"missing desc":    head + "[[settings]]\nkey=\"a\"\ntype=\"string\"\nfeature=\"f\"\n",
+		"bad key chars":   head + "[[settings]]\nkey=\"A b\"\ntype=\"string\"\ndescription=\"d\"\nfeature=\"f\"\n",
+		"empty key":       head + "[[settings]]\ntype=\"string\"\ndescription=\"d\"\nfeature=\"f\"\n",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ReadManifest(writeManifest(t, body)); err == nil {
+				t.Fatal("invalid settings declaration was accepted")
+			}
+		})
+	}
+}

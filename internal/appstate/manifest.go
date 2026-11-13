@@ -13,14 +13,17 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"kopos/internal/configstate"
 )
 
 // Manifest is the parsed manifest.toml of an app package.
 type Manifest struct {
-	Package      Package      `toml:"package"`
-	Profile      Profile      `toml:"profile"`
-	Requirements Requirements `toml:"requirements"`
-	Tested       []TestResult `toml:"tested"`
+	Package      Package                          `toml:"package"`
+	Profile      Profile                          `toml:"profile"`
+	Requirements Requirements                     `toml:"requirements"`
+	Tested       []TestResult                     `toml:"tested"`
+	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
 // Package holds the app identity/metadata.
@@ -87,6 +90,9 @@ func ReadManifest(path string) (*Manifest, error) {
 	}
 	if err := validatePackageName(m.Package.Name); err != nil {
 		return nil, err
+	}
+	if err := configstate.ValidateAppSettingDecls(m.Settings); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
 	}
 	return &m, nil
 }

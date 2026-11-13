@@ -46,6 +46,7 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
+		RequiresFeature:   stringFromPatch(cmd.Patch, "requires_feature"),
 		CreatorAuthority:  controlSurfaceAuthority(),
 	}
 	if deps.Config != nil {
@@ -53,6 +54,9 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	}
 	if value, ok := int64FromPatch(cmd.Patch, "schedule_every_ms"); ok {
 		input.ScheduleEveryMs = &value
+	}
+	if err := routes.CheckCronFeatureDeclared(ctx, cronFeatureGate(deps.Store, deps.Config), input.RequiresFeature); err != nil {
+		return cronControlError("cron.create.error", err, requestID)
 	}
 	id, err := cronstate.CreateJobRecord(ctx, deps.Store, input)
 	if err != nil {
@@ -126,7 +130,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	if agentName == "" {
 		agentName = "Kopos"
 	}
-	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, id, agentName, "dashboard-control")
+	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.Config), id, agentName, "dashboard-control")
 	if err != nil {
 		return cronControlError("cron.run.error", err, requestID)
 	}
