@@ -87,7 +87,7 @@ func TestNewFeatureGate_ReflectsInstalledManifest(t *testing.T) {
 		t.Fatalf("want linear.team_id missing, got %v, %v", missing, err)
 	}
 	decls, _ := LoadInstalledSettings(cfg)
-	if err := configstate.SetPersonaSetting(context.Background(), store, nil, decls[0], "T1", "tester", "test"); err != nil {
+	if err := configstate.SetAppSetting(context.Background(), store, nil, decls[0], "T1", "tester", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if missing, _ = gate.FeatureReady(context.Background(), "linear_sync"); len(missing) != 0 {

@@ -17,7 +17,7 @@ const InstalledManifestName = "manifest.toml"
 
 // LoadInstalledSettings returns the required settings the active profile's app declares. A profile with
 // no kept manifest declares none. A manifest that exists but fails to parse is an error.
-func LoadInstalledSettings(cfg *core.Config) ([]configstate.PersonaSettingDecl, error) {
+func LoadInstalledSettings(cfg *core.Config) ([]configstate.AppSettingDecl, error) {
 	path := filepath.Join(core.InstanceDir(cfg), InstalledManifestName)
 	m, err := ReadManifest(path)
 	if err != nil {

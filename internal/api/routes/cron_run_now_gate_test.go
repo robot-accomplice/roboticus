@@ -22,7 +22,7 @@ func TestRunCronJobNow_BlockedByUnsetFeatureSetting(t *testing.T) {
 		 VALUES ('cj-gated', 'gated-job', 1, 'cron', '0 * * * *', 'agent1', '{}', 'linear_sync')`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	gate := configstate.NewFeatureGate(store, []configstate.PersonaSettingDecl{{
+	gate := configstate.NewFeatureGate(store, []configstate.AppSettingDecl{{
 		Key: "linear.team_id", Type: configstate.SettingTypeString, Description: "d", Feature: "linear_sync",
 	}})
 	ran := false
@@ -53,7 +53,7 @@ func TestCreateCronJob_StoresRequiresFeature(t *testing.T) {
 	store := testutil.TempStore(t)
 	body := `{"name":"j","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}","requires_feature":"linear_sync"}`
 	rec := httptest.NewRecorder()
-	gate := configstate.NewFeatureGate(store, []configstate.PersonaSettingDecl{{
+	gate := configstate.NewFeatureGate(store, []configstate.AppSettingDecl{{
 		Key: "linear.team_id", Type: configstate.SettingTypeString, Description: "d", Feature: "linear_sync",
 	}})
 	CreateCronJob(store, "", core.AuthorityPeer, gate).ServeHTTP(rec, httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body)))

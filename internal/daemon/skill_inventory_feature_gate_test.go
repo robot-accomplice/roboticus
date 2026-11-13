@@ -33,7 +33,7 @@ func TestSkillInventoryReload_GatedSkillBlockedUntilFeatureReady(t *testing.T) {
 	cfg.Skills.Directory = dir
 	writeGatedSkillFile(t, filepath.Join(dir, "gated.md"), "gated-skill", "gatedword", gatedSkillFeature)
 
-	decls := []configstate.PersonaSettingDecl{{
+	decls := []configstate.AppSettingDecl{{
 		Key: "linear.team_id", Type: configstate.SettingTypeString,
 		Description: "Linear team", Feature: gatedSkillFeature,
 	}}
@@ -56,7 +56,7 @@ func TestSkillInventoryReload_GatedSkillBlockedUntilFeatureReady(t *testing.T) {
 		t.Fatalf("blocked report must name the missing key, got %v", m)
 	}
 
-	if err := configstate.SetPersonaSetting(context.Background(), store, nil, decls[0], "TEAM-1", "tester", "test"); err != nil {
+	if err := configstate.SetAppSetting(context.Background(), store, nil, decls[0], "TEAM-1", "tester", "test"); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 	if _, err := inventory.Reload(context.Background()); err != nil {
@@ -79,7 +79,7 @@ func TestSkillInventoryReload_UndeclaredFeatureSkillDoesNotLoad(t *testing.T) {
 
 	matcher := skills.NewMatcher(nil)
 	inventory := newSkillInventory(&cfg, store, skills.NewLoader(), matcher)
-	inventory.SetFeatureGate(configstate.NewFeatureGate(store, []configstate.PersonaSettingDecl{{
+	inventory.SetFeatureGate(configstate.NewFeatureGate(store, []configstate.AppSettingDecl{{
 		Key: "linear.team_id", Type: configstate.SettingTypeString, Description: "d", Feature: gatedSkillFeature,
 	}}))
 	if _, err := inventory.Reload(context.Background()); err != nil {

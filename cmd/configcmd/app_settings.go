@@ -27,20 +27,20 @@ const (
 	sourceCLIConfig = "cli_config"
 )
 
-// personaSettingEnv is everything a CLI set needs: the store, the keystore for secrets, the declared
+// appSettingEnv is everything a CLI set needs: the store, the keystore for secrets, the declared
 // settings of the active app, and who is acting.
-type personaSettingEnv struct {
+type appSettingEnv struct {
 	store *db.Store
 	ks    *core.Keystore
-	decls []configstate.PersonaSettingDecl
+	decls []configstate.AppSettingDecl
 	actor string
 }
 
 // set writes one declared setting through the single central write path.
-func (e *personaSettingEnv) set(ctx context.Context, key, value, source string) error {
+func (e *appSettingEnv) set(ctx context.Context, key, value, source string) error {
 	for _, d := range e.decls {
 		if d.Key == key {
-			return configstate.SetPersonaSetting(ctx, e.store, e.ks, d, value, e.actor, source)
+			return configstate.SetAppSetting(ctx, e.store, e.ks, d, value, e.actor, source)
 		}
 	}
 	keys := make([]string, 0, len(e.decls))
@@ -56,8 +56,8 @@ func (e *personaSettingEnv) set(ctx context.Context, key, value, source string) 
 // promptUnset asks for each unset required setting. An empty answer skips it. A rejected value is
 // reported and skipped so one typo does not abort the rest of setup. It ends by naming every feature
 // that stays blocked and the keys it still needs.
-func (e *personaSettingEnv) promptUnset(ctx context.Context, in *bufio.Scanner, out io.Writer, readSecret func() (string, error)) error {
-	statuses, err := configstate.PersonaSettingStatuses(ctx, e.store, e.decls)
+func (e *appSettingEnv) promptUnset(ctx context.Context, in *bufio.Scanner, out io.Writer, readSecret func() (string, error)) error {
+	statuses, err := configstate.AppSettingStatuses(ctx, e.store, e.decls)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func (e *personaSettingEnv) promptUnset(ctx context.Context, in *bufio.Scanner, 
 }
 
 // reportBlocked prints each feature that still has unset required settings.
-func (e *personaSettingEnv) reportBlocked(ctx context.Context, out io.Writer) error {
+func (e *appSettingEnv) reportBlocked(ctx context.Context, out io.Writer) error {
 	byFeature := map[string][]string{}
 	for _, d := range e.decls {
 		missing, err := configstate.FeatureReady(ctx, e.store, e.decls, d.Feature)
@@ -127,7 +127,7 @@ func (e *personaSettingEnv) reportBlocked(ctx context.Context, out io.Writer) er
 	if _, err := fmt.Fprintf(out, "Features still blocked until set: %s\n", strings.Join(blocked, "; ")); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(out, "Set one later with: kopos config set-persona-setting <key> <value>  (--stdin for secrets)")
+	_, err := fmt.Fprintln(out, "Set one later with: kopos config set-app-setting <key> <value>  (--stdin for secrets)")
 	return err
 }
 
@@ -163,8 +163,8 @@ func readHiddenLine(scanner *bufio.Scanner) func() (string, error) {
 	}
 }
 
-// openPersonaSettingEnv loads the active profile, its kept persona manifest, its store and its keystore.
-func openPersonaSettingEnv() (*personaSettingEnv, func(), error) {
+// openAppSettingEnv loads the active profile, its kept app manifest, its store and its keystore.
+func openAppSettingEnv() (*appSettingEnv, func(), error) {
 	cfg, err := cmdutil.LoadConfig()
 	if err != nil {
 		return nil, func() {}, err
@@ -186,21 +186,21 @@ func openPersonaSettingEnv() (*personaSettingEnv, func(), error) {
 	if u, uerr := user.Current(); uerr == nil && u.Username != "" {
 		actor = u.Username
 	}
-	return &personaSettingEnv{store: store, ks: ks, decls: decls, actor: actor}, closeStore, nil
+	return &appSettingEnv{store: store, ks: ks, decls: decls, actor: actor}, closeStore, nil
 }
 
 func finishSetup(cmd *cobra.Command, scanner *bufio.Scanner) {
-	promptPersonaSettingsAfterSetup(cmd, scanner)
+	promptAppSettingsAfterSetup(cmd, scanner)
 	fmt.Println("Run 'kopos serve' to start.")
 }
 
-// promptPersonaSettingsAfterSetup asks for unset required persona settings. It never fails setup: problems
+// promptAppSettingsAfterSetup asks for unset required app settings. It never fails setup: problems
 // are warnings, because the config is already written. It is silent when the active profile declares
 // no required settings, and only lists blocked features when stdin is not a terminal.
-func promptPersonaSettingsAfterSetup(cmd *cobra.Command, scanner *bufio.Scanner) {
-	env, closeEnv, err := openPersonaSettingEnv()
+func promptAppSettingsAfterSetup(cmd *cobra.Command, scanner *bufio.Scanner) {
+	env, closeEnv, err := openAppSettingEnv()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: persona settings not checked: %v\n", err)
+		fmt.Fprintf(os.Stderr, "warning: app settings not checked: %v\n", err)
 		return
 	}
 	defer closeEnv()
@@ -210,22 +210,22 @@ func promptPersonaSettingsAfterSetup(cmd *cobra.Command, scanner *bufio.Scanner)
 	out := cmd.OutOrStdout()
 	var rerr error
 	if cmdutil.StdinIsInteractive() {
-		if _, rerr = fmt.Fprintln(out, "\nRequired persona settings (empty answer skips):"); rerr == nil {
+		if _, rerr = fmt.Fprintln(out, "\nRequired app settings (empty answer skips):"); rerr == nil {
 			rerr = env.promptUnset(cmd.Context(), scanner, out, readHiddenLine(scanner))
 		}
 	} else {
-		if _, rerr = fmt.Fprintln(out, "\nThis persona has required settings. Setup cannot ask without a terminal."); rerr == nil {
+		if _, rerr = fmt.Fprintln(out, "\nThis app has required settings. Setup cannot ask without a terminal."); rerr == nil {
 			rerr = env.reportBlocked(cmd.Context(), out)
 		}
 	}
 	if rerr != nil {
-		fmt.Fprintf(os.Stderr, "warning: persona settings: %v\n", rerr)
+		fmt.Fprintf(os.Stderr, "warning: app settings: %v\n", rerr)
 	}
 }
 
-var configSetPersonaSettingCmd = &cobra.Command{
-	Use:   "set-persona-setting <key> [value]",
-	Short: "Set a required setting declared by the installed persona",
+var configSetAppSettingCmd = &cobra.Command{
+	Use:   "set-app-setting <key> [value]",
+	Short: "Set a required setting declared by the installed app",
 	Long: `Sets one required setting that the installed app's manifest declares.
 Pass the value as an argument, or use --stdin (recommended for secrets, so the value stays out of
 shell history). Secrets are stored in the keystore, never in the database. Every set is audited.`,
@@ -240,7 +240,7 @@ shell history). Secrets are stored in the keystore, never in the database. Every
 		if err != nil {
 			return err
 		}
-		env, closeEnv, err := openPersonaSettingEnv()
+		env, closeEnv, err := openAppSettingEnv()
 		if err != nil {
 			return err
 		}
@@ -254,6 +254,6 @@ shell history). Secrets are stored in the keystore, never in the database. Every
 }
 
 func init() {
-	configSetPersonaSettingCmd.Flags().Bool("stdin", false, "read the value from stdin")
-	configCmd.AddCommand(configSetPersonaSettingCmd)
+	configSetAppSettingCmd.Flags().Bool("stdin", false, "read the value from stdin")
+	configCmd.AddCommand(configSetAppSettingCmd)
 }

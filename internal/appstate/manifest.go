@@ -23,7 +23,7 @@ type Manifest struct {
 	Profile      Profile                          `toml:"profile"`
 	Requirements Requirements                     `toml:"requirements"`
 	Tested       []TestResult                     `toml:"tested"`
-	Settings     []configstate.PersonaSettingDecl `toml:"settings"`
+	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
 // Package holds the app identity/metadata.
@@ -91,7 +91,7 @@ func ReadManifest(path string) (*Manifest, error) {
 	if err := validatePackageName(m.Package.Name); err != nil {
 		return nil, err
 	}
-	if err := configstate.ValidatePersonaSettingDecls(m.Settings); err != nil {
+	if err := configstate.ValidateAppSettingDecls(m.Settings); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
 	return &m, nil

@@ -1,7 +1,7 @@
 -- Audit trail for app-declared required settings (KOP-288).
 --
 -- An app manifest declares settings the operator must supply (see appstate.Manifest.Settings). Every
--- value set goes through configstate.SetPersonaSetting, which writes the value and one row here in ONE
+-- value set goes through configstate.SetAppSetting, which writes the value and one row here in ONE
 -- transaction, so a value never changes without evidence of who changed it, when, and through which
 -- surface.
 --

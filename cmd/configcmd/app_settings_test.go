@@ -13,17 +13,17 @@ import (
 	"kopos/testutil"
 )
 
-func testSettingsEnv(t *testing.T) *personaSettingEnv {
+func testSettingsEnv(t *testing.T) *appSettingEnv {
 	t.Helper()
 	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "pw"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &personaSettingEnv{
+	return &appSettingEnv{
 		store: testutil.TempStore(t),
 		ks:    ks,
 		actor: "tester",
-		decls: []configstate.PersonaSettingDecl{
+		decls: []configstate.AppSettingDecl{
 			{Key: "linear.team_id", Type: configstate.SettingTypeString, Description: "Linear team", Feature: "linear_sync"},
 			{Key: "linear.api_key", Type: configstate.SettingTypeSecret, Description: "Linear key", Feature: "linear_sync"},
 			{Key: "digest.hour", Type: configstate.SettingTypeInt, Description: "Digest hour", Feature: "digest"},
@@ -31,7 +31,7 @@ func testSettingsEnv(t *testing.T) *personaSettingEnv {
 	}
 }
 
-func countAudit(t *testing.T, env *personaSettingEnv, key string) int {
+func countAudit(t *testing.T, env *appSettingEnv, key string) int {
 	t.Helper()
 	var n int
 	if err := env.store.QueryRowContext(context.Background(),
@@ -41,7 +41,7 @@ func countAudit(t *testing.T, env *personaSettingEnv, key string) int {
 	return n
 }
 
-func TestSetPersonaSettingCLI_UnknownKeyNamesDeclaredKeys(t *testing.T) {
+func TestSetAppSettingCLI_UnknownKeyNamesDeclaredKeys(t *testing.T) {
 	env := testSettingsEnv(t)
 	err := env.set(context.Background(), "nope", "v", sourceCLIConfig)
 	if err == nil || !strings.Contains(err.Error(), "linear.team_id") {
@@ -49,7 +49,7 @@ func TestSetPersonaSettingCLI_UnknownKeyNamesDeclaredKeys(t *testing.T) {
 	}
 }
 
-func TestSetPersonaSettingCLI_WritesAuditWithCLISource(t *testing.T) {
+func TestSetAppSettingCLI_WritesAuditWithCLISource(t *testing.T) {
 	env := testSettingsEnv(t)
 	if err := env.set(context.Background(), "linear.team_id", "T1", sourceCLIConfig); err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestReadSettingValue_RequiresExactlyOneSource(t *testing.T) {
 }
 
 // Setup asks only for unset settings, hides secret input, allows skipping, and says which features stay blocked.
-func TestPromptUnsetPersonaSettings_AsksSkipsAndNamesBlockedFeatures(t *testing.T) {
+func TestPromptUnsetAppSettings_AsksSkipsAndNamesBlockedFeatures(t *testing.T) {
 	env := testSettingsEnv(t)
 	ctx := context.Background()
 	if err := env.set(ctx, "linear.team_id", "T1", sourceCLIConfig); err != nil {
@@ -117,7 +117,7 @@ func TestPromptUnsetPersonaSettings_AsksSkipsAndNamesBlockedFeatures(t *testing.
 	}
 }
 
-func TestPromptUnsetPersonaSettings_BadValueDoesNotSetAndSetupContinues(t *testing.T) {
+func TestPromptUnsetAppSettings_BadValueDoesNotSetAndSetupContinues(t *testing.T) {
 	env := testSettingsEnv(t)
 	env.decls = env.decls[2:] // only digest.hour (int)
 	var out bytes.Buffer

@@ -5,7 +5,7 @@ import (
 	"regexp"
 )
 
-// Setting value types a persona manifest may declare.
+// Setting value types a app manifest may declare.
 const (
 	SettingTypeString = "string"
 	SettingTypeInt    = "int"
@@ -14,24 +14,24 @@ const (
 	SettingTypeSecret = "secret"
 )
 
-// PersonaSettingDecl is one [[settings]] entry of a persona manifest: a value the operator must supply
+// AppSettingDecl is one [[settings]] entry of a app manifest: a value the operator must supply
 // before the named feature may run. There is deliberately no default field. An app package never
 // ships a value, and the manifest decode is strict, so a `default` key is refused.
-type PersonaSettingDecl struct {
+type AppSettingDecl struct {
 	Key         string `toml:"key"`
 	Type        string `toml:"type"`
 	Description string `toml:"description"`
 	Feature     string `toml:"feature"`
 }
 
-var personaSettingKeyRE = regexp.MustCompile(`^[a-z0-9_.]+$`)
+var appSettingKeyRE = regexp.MustCompile(`^[a-z0-9_.]+$`)
 
-// ValidatePersonaSettingDecls checks a manifest's declarations: unique well-formed keys, a known
+// ValidateAppSettingDecls checks a manifest's declarations: unique well-formed keys, a known
 // type, and a non-empty description and feature.
-func ValidatePersonaSettingDecls(decls []PersonaSettingDecl) error {
+func ValidateAppSettingDecls(decls []AppSettingDecl) error {
 	seen := make(map[string]bool, len(decls))
 	for i, d := range decls {
-		if !personaSettingKeyRE.MatchString(d.Key) {
+		if !appSettingKeyRE.MatchString(d.Key) {
 			return fmt.Errorf("settings[%d]: key %q must match [a-z0-9_.]+", i, d.Key)
 		}
 		if seen[d.Key] {

@@ -214,7 +214,7 @@ func TestConfigCmd_SubcommandRegistration(t *testing.T) {
 	for _, sub := range cmd.Commands() {
 		subcommands[sub.Name()] = true
 	}
-	for _, name := range []string{"show", "get", "validate", "set-persona-setting"} {
+	for _, name := range []string{"show", "get", "validate", "set-app-setting"} {
 		if !subcommands[name] {
 			t.Errorf("config command missing subcommand %q", name)
 		}
