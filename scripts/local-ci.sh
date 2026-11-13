@@ -14,17 +14,11 @@ set -uo pipefail
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 cd "${1:-$self/..}" || exit 1
 
-# Drop developer PATH shims that wrap python3. A shim that intercepts bare `python3` and
-# demands `uv run python3` makes CI-passing code fail here: the release-gate parity check and
-# the behavior-soak verifier both invoke `python3` the way CI does, and the shim exits 1 before
-# they run. The failures read as code defects and are not. CI has no shim, so neither do we.
-if python3 --version >/dev/null 2>&1; then :; else
-  clean=$(echo "$PATH" | tr ':' '\n' | grep -v '/\.claude/plugins/' | paste -sd: -)
-  if PATH="$clean" python3 --version >/dev/null 2>&1; then
-    echo "note: removed a plugin PATH shim that was intercepting python3"
-    export PATH="$clean"
-  fi
-fi
+# The PATH-shim strip and step() live in ci-common.sh, so this runner and scripts/precheck.sh
+# cannot drift apart on either one.
+# shellcheck source=scripts/ci-common.sh
+. "$self/ci-common.sh"
+ci_strip_python_shim
 
 # One run at a time on this machine. Two concurrent runs share the CPU, and the race suites then
 # hit their timeouts (internal/db reached its 45m limit under load). A second run waits here.
@@ -59,30 +53,6 @@ echo "failed-step logs: $keep"
 trap 'rm -rf "$work" "$lock"' EXIT
 
 fail=0
-step() {
-  local name="$1"; shift
-  echo "::: $name"
-  if "$@" >"$work/step.out" 2>&1; then
-    echo "    PASS  $name"
-  else
-    echo "    FAIL  $name"
-    # Keep the whole thing first: the diagnosis must not depend on what the
-    # console shows.
-    local slug log
-    slug=$(echo "$name" | tr -c 'A-Za-z0-9' '-')
-    log="$keep/$slug.log"
-    cp "$work/step.out" "$log"
-    # Surface the failure lines themselves, not just the tail. `go test ./...`
-    # names the failing package on a FAIL line that the tail can miss.
-    echo "      --- failure lines ---"
-    grep -E '^(FAIL|---? FAIL|ok +[^ ]+ +\[build failed\])|^[[:space:]]*--- FAIL' "$log" |
-      head -40 | sed 's/^/      /'
-    echo "      --- last 40 lines ---"
-    tail -40 "$log" | sed 's/^/      /'
-    echo "      full output: $log"
-    fail=1
-  fi
-}
 step "lint: go vet"            go vet ./...
 step "lint: test-sleeps guard" bash scripts/check-test-sleeps.sh
 step "lint: soak guards"       bash scripts/run-soak-guards.sh
