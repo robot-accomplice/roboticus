@@ -98,6 +98,11 @@ var channelRegistrars = []channelRegistrar{
 		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Voice != nil && b.cfg.Channels.Voice.Enabled },
 		register: (*daemonBuilder).registerVoice,
 	},
+	{
+		name:     "calendar",
+		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Calendar != nil && b.cfg.Channels.Calendar.Enabled },
+		register: (*daemonBuilder).registerCalendar,
+	},
 }
 
 func (b *daemonBuilder) telegramToken() string {
@@ -292,6 +297,22 @@ func (b *daemonBuilder) registerVoice() bool {
 	bootAdvisory("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter, so no message can "+
 		"arrive on it: use the top-level [voice] section for speech", func() {
 		log.Warn().Msg("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter: use the top-level [voice] section for speech; no message can arrive on this channel")
+	})
+	return false
+}
+
+// registerCalendar reports NOT wired, which is the truth today: KOP-352 landed the
+// [channels.calendar] config surface, the iCalendar codec and the free time search, but no CalDAV
+// client is constructed anywhere. KOP-358 wires the client and the approval gate behind it.
+//
+// The entry exists so the operator who sets channels.calendar.enabled is TOLD, rather than left to
+// discover by silence that no event will ever be read or written.
+func (b *daemonBuilder) registerCalendar() bool {
+	// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
+	// log.Warn here is written into a disabled logger and reaches nobody (KOP-155 (#392)).
+	bootAdvisory("channels.calendar.enabled is set but no calendar client is wired yet, so no event can be "+
+		"read or written: the adapter lands in KOP-358", func() {
+		log.Warn().Msg("channels.calendar.enabled is set but no calendar client is wired yet: no event can be read or written on this channel")
 	})
 	return false
 }
