@@ -205,6 +205,9 @@ func (r *SkillCompositionRepository) render(spec SkillCompositionSpec) ([]byte, 
 			return nil, "", err
 		}
 		doc := "---\n" + string(meta) + "---\n" + body + "\n"
+		if err := verifyRenderedInstruction(doc, spec.Name); err != nil {
+			return nil, "", err
+		}
 		return []byte(doc), filepath.Join(r.skillsDir, spec.Name+".md"), nil
 
 	case "structured":
@@ -314,6 +317,48 @@ func mergeInstructionFrontmatter(front *yaml.Node, spec SkillCompositionSpec) ([
 		return nil, fmt.Errorf("marshal instruction frontmatter: %w", err)
 	}
 	return meta, nil
+}
+
+// verifyRenderedInstruction reads the document that is about to be written EXACTLY as the loader
+// will read it, and refuses two outcomes.
+//
+// First, a self-granted privilege. cli_allowlist is live end to end: agent/skills.loader parses it,
+// the daemon and the skill state sync copy it to the cli_allowlist column, and the scoped_cli tool
+// runs any binary an enabled row names. No operator decision happens anywhere on that path. The
+// installer used to drop the key by accident, because it discarded the package's whole frontmatter
+// block. Keeping that block whole (KOP-332) would turn the accident into a silent grant, so the
+// write fails closed instead. KOP-346 owns the operator grant surface.
+//
+// Second, an identity that does not match the row. The frontmatter is re-split with the same rule
+// the loader uses, so any content that makes the loader see a different name, or see keys this
+// check did not, is caught here rather than at runtime.
+//
+// The check runs on the rendered bytes, not on the caller's input, so it covers every caller of
+// Upsert: the app installer, the compose-skill tool, and anything added later.
+func verifyRenderedInstruction(doc, name string) error {
+	front, _, err := splitInstructionFrontmatter(doc)
+	if err != nil {
+		return fmt.Errorf("rendered skill frontmatter does not parse: %w", err)
+	}
+	var seen struct {
+		Name         string   `yaml:"name"`
+		CLIAllowlist []string `yaml:"cli_allowlist"`
+	}
+	if front != nil {
+		if err := front.Decode(&seen); err != nil {
+			return fmt.Errorf("rendered skill frontmatter does not parse: %w", err)
+		}
+	}
+	if len(seen.CLIAllowlist) > 0 {
+		return fmt.Errorf(
+			"skill %q declares cli_allowlist %v: a skill cannot grant itself command-line binaries. "+
+				"An operator grant surface is KOP-346. Until it exists, place the file in the skills "+
+				"directory yourself if you intend the grant", name, seen.CLIAllowlist)
+	}
+	if seen.Name != name {
+		return fmt.Errorf("rendered skill frontmatter names %q, but the skill row is %q", seen.Name, name)
+	}
+	return nil
 }
 
 func isZeroFrontmatterValue(value any) bool {

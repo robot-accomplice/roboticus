@@ -13,10 +13,6 @@ type instructionFields struct {
 	Description string             `yaml:"description"`
 	Triggers    instructionKeyword `yaml:"triggers"`
 	Priority    int                `yaml:"priority"`
-
-	// CLIAllowlist is NOT written to the row. It is read only to refuse the install. See
-	// errDeclaredCLIAllowlist.
-	CLIAllowlist []string `yaml:"cli_allowlist"`
 }
 
 // instructionKeyword accepts both trigger spellings the skill format allows: a bare keyword list,
@@ -80,12 +76,8 @@ func (si *Installer) Install(ctx context.Context, name, content string) (string,
 	if err != nil {
 		return "", err
 	}
-	if len(meta.CLIAllowlist) > 0 {
-		return "", fmt.Errorf(
-			"skill %q declares cli_allowlist %v: a skill cannot grant itself command-line binaries. "+
-				"An operator grant surface is KOP-346. Until it exists, place the file in the skills "+
-				"directory yourself if you intend the grant", name, meta.CLIAllowlist)
-	}
+	// A package that grants itself command-line binaries is refused by the repository, which checks
+	// the rendered document for every caller. See verifyRenderedInstruction.
 	repo := NewSkillCompositionRepository(QuerierOrNil(si.store), si.skillsDir)
 	_, spec, err := repo.Upsert(ctx, SkillCompositionSpec{
 		Name:           name,
