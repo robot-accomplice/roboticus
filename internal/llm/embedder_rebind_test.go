@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"kopos/internal/core"
@@ -71,7 +72,12 @@ func TestRebindPropagatesToExistingHolders(t *testing.T) {
 // TestRebindToUnconfiguredFallsBack verifies Rebind degrades a previously
 // semantic client back to the honest n-gram floor when the new config has no
 // embedding provider, so the surfaced tier never overstates reality.
+// The empty config selects the bundled sidecar, so the port is pinned to a free
+// one: without it the result depends on whether a real sidecar holds
+// DefaultSidecarPort on the host running the test.
 func TestRebindToUnconfiguredFallsBack(t *testing.T) {
+	t.Setenv(EnvEmbedderPort, strconv.Itoa(freeLoopbackPort(t)))
+
 	ec := NewEmbeddingClient(nil)
 	if tier := ec.Rebind(context.Background(), cloudEmbedderCfg(), 0); tier.Mode != EmbedModeProvider {
 		t.Fatalf("precondition: want semantic after first Rebind, got %q", tier.Mode)
