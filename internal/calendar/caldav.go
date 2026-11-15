@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -249,6 +250,20 @@ func (c *Client) resolve(href string) (string, error) {
 			href, target.Scheme, target.Host, c.base.Scheme, c.base.Host)
 	}
 
+	// The path that is compared must be the path that is sent. A percent
+	// encoded separator survives ResolveReference, because "..%2f.." is one
+	// segment and not a dot segment, so the dot removal above does not see it.
+	// The decoded path then looks like it is inside the collection while the
+	// escaped path, which is what goes on the wire, leaves it as soon as the
+	// server decodes it.
+	if escaped := target.EscapedPath(); hasEncodedSeparator(escaped) {
+		return "", fmt.Errorf("caldav get: the href %q carries a percent encoded path separator in %q, which would resolve differently on the server than it does here",
+			href, escaped)
+	}
+	if cleaned := strings.TrimSuffix(target.Path, "/"); cleaned != "" && path.Clean(cleaned) != cleaned {
+		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is not a clean path", href, target.Path)
+	}
+
 	collection := c.base.Path
 	if !strings.HasSuffix(collection, "/") {
 		collection += "/"
@@ -258,6 +273,22 @@ func (c *Client) resolve(href string) (string, error) {
 			href, target.Path, collection)
 	}
 	return target.String(), nil
+}
+
+// encodedSeparators are the escapes that mean "/", "\" or "." to a server that
+// decodes a path before it routes the request. They are refused in a href
+// rather than decoded here, because what they mean is the server's choice and
+// the client cannot know it.
+var encodedSeparators = []string{"%2e", "%2f", "%5c"}
+
+func hasEncodedSeparator(escaped string) bool {
+	lower := strings.ToLower(escaped)
+	for _, esc := range encodedSeparators {
+		if strings.Contains(lower, esc) {
+			return true
+		}
+	}
+	return false
 }
 
 // readCapped reads at most responseMaxBytes and reports an oversize body as an

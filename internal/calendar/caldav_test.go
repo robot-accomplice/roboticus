@@ -461,6 +461,98 @@ func TestClient_GetEventRefusesAHrefOnAnotherOrigin(t *testing.T) {
 	}
 }
 
+// TestClient_GetEventRefusesAnEncodedTraversal pins the finding this guard was
+// written for.
+//
+// ResolveReference removes dot segments from the ESCAPED path, so "..%2F..%2F"
+// is one ordinary segment and survives. The decoded path then still begins with
+// the collection, and a guard that reads the decoded path sees a href inside
+// the calendar. What goes on the wire is the escaped path, and a server that
+// decodes "%2F" before it routes the request reads another collection of the
+// same account under the principal's credential.
+func TestClient_GetEventRefusesAnEncodedTraversal(t *testing.T) {
+	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, nil)
+
+	if _, err := client.GetEvent(context.Background(), "..%2F..%2Fother/secret.ics"); err == nil {
+		t.Fatal("an encoded traversal returned no error")
+	}
+	if seen.Path != "" {
+		t.Errorf("the client requested %q, want no request at all", seen.Path)
+	}
+}
+
+// TestClient_GetEventRefusesAnEncodedSeparator isolates the encoded separator
+// guard from the traversal guard beside it.
+//
+// This href decodes to a clean path inside the collection, so every other guard
+// in resolve accepts it. Only the escaped form is wrong: the client cannot know
+// whether the server reads "%2F" as a separator or as a character in a name, so
+// the two readings name two different resources and the href is refused.
+//
+// Both spellings of the escape are tested. RFC 3986 prefers upper case hex, so
+// an attacker writes "%2F", while a library that escapes a path writes "%2f":
+// a guard that compares one spelling only is open to the other.
+func TestClient_GetEventRefusesAnEncodedSeparator(t *testing.T) {
+	for _, href := range []string{
+		"sub%2fchild.ics", "sub%2Fchild.ics",
+		"sub%5cchild.ics", "sub%5Cchild.ics",
+		"sub%2e%2echild.ics", "sub%2E%2Echild.ics",
+	} {
+		t.Run(href, func(t *testing.T) {
+			srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+			client := testClient(t, srv, nil)
+
+			if _, err := client.GetEvent(context.Background(), href); err == nil {
+				t.Fatal("a href carrying an encoded separator returned no error")
+			}
+			if seen.Path != "" {
+				t.Errorf("the client requested %q, want no request at all", seen.Path)
+			}
+		})
+	}
+}
+
+// TestClient_GetEventRefusesAPathThatIsNotClean isolates the clean path guard.
+//
+// The href carries no percent encoding at all and sits under the collection, so
+// it passes every other guard. An empty segment is read by one server as
+// nothing and by another as a segment, which is the same differential the
+// encoded separator opens.
+func TestClient_GetEventRefusesAPathThatIsNotClean(t *testing.T) {
+	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, nil)
+
+	if _, err := client.GetEvent(context.Background(), "/calendars/zack/default//review.ics"); err == nil {
+		t.Fatal("a path that is not clean returned no error")
+	}
+	if seen.Path != "" {
+		t.Errorf("the client requested %q, want no request at all", seen.Path)
+	}
+}
+
+// TestClient_GetEventAcceptsAnEncodedAtSign pins that the guard refuses only
+// what is ambiguous.
+//
+// A provider that names a collection after an email address percent encodes the
+// at sign, and Go does not escape "@" in a path, so the escaped and the decoded
+// forms differ. Refusing every href whose escaped form differs from the decoded
+// one would refuse that provider, so the guard names the three escapes that
+// change where a path points instead.
+func TestClient_GetEventAcceptsAnEncodedAtSign(t *testing.T) {
+	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, func(c *Config) {
+		c.CalendarURL = srv.URL + "/calendars/zack%40kustum.ae/default/"
+	})
+
+	if _, err := client.GetEvent(context.Background(), "review.ics"); err != nil {
+		t.Fatalf("a href under a percent encoded collection was refused: %v", err)
+	}
+	if seen.Path == "" {
+		t.Fatal("the client made no request")
+	}
+}
+
 // TestClient_GetEventRefusesAHrefOutsideTheCollection pins the second half of
 // the same guard. A href on the right host but outside the calendar collection
 // is still a server-chosen target, so it reads another collection of the same
