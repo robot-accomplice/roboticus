@@ -141,19 +141,25 @@ func (r compiledApprovalRule) matchesValue(raw json.RawMessage) bool {
 	return r.gates()
 }
 
-// lookupArgField returns every value whose key is field, compared the way encoding/json compares
-// one: an exact match first, then a case-insensitive one.
+// lookupArgField returns EVERY value whose key equals field ignoring case, the exact key included.
 //
 // The lookup must follow encoding/json because the TOOL uses encoding/json to read the same
 // arguments. A struct tagged `json:"to"` accepts {"To": ...}, so an exact-only lookup here would
 // let one capital letter walk a call past its rule while the tool still acts on the recipient.
 //
-// Where several keys differ only in case, all of them are returned and the caller tests each. One
-// of them is what the tool will read, and which one is not worth guessing.
+// An exact match does NOT end the search, and the reason is the decoder's actual order of
+// preference. encoding/json does not pick the exact key and stop: it walks the object and assigns
+// every key that matches the tag, so the LAST one in document order wins. Given
+// {"to":"safe@corp.internal","To":"evil@example.com"} the tool sends to evil@example.com. An
+// exact-first lookup would test only safe@corp.internal and let the call through.
+//
+// The caller tests every value returned, in the rule's own direction: an "ask" or "deny" rule gates
+// when any candidate matches, an "allow" rule lifts only when every candidate matches. Which key
+// the tool will read is then not worth guessing, because both answers are covered.
+//
+// Duplicate EXACT keys need no handling here. Go collapses {"to":"a","to":"b"} to the last value in
+// both the map and the struct, so the matcher and the tool already agree on it.
 func lookupArgField(args map[string]json.RawMessage, field string) []json.RawMessage {
-	if raw, ok := args[field]; ok {
-		return []json.RawMessage{raw}
-	}
 	var out []json.RawMessage
 	for k, raw := range args {
 		if strings.EqualFold(k, field) {

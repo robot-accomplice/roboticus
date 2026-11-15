@@ -281,3 +281,42 @@ func TestClassifyCall_UnreadableArgumentsFailClosed(t *testing.T) {
 		t.Errorf("allow rule with unreadable args = %v, want gated by the name list", got)
 	}
 }
+
+// TestClassifyCall_CaseCollidingKeysAreAllTested pins the fix for a parser differential that an
+// exact-match-first lookup created.
+//
+// encoding/json does not prefer the exact key. It assigns every key that matches the field tag, so
+// the LAST one in document order wins. A matcher that found "to" and stopped would test
+// safe@corp.internal while the tool sent to evil@example.com. The rule must see both values.
+//
+// The two orders matter because only one of them puts the external address last. Both must gate:
+// the framework does not get to be right about only the ordering it happened to imagine.
+func TestClassifyCall_CaseCollidingKeysAreAllTested(t *testing.T) {
+	m := NewApprovalManager(mailRules())
+
+	for _, args := range []string{
+		`{"to":"safe@corp.internal","To":"zack@example.com"}`,
+		`{"To":"zack@example.com","to":"safe@corp.internal"}`,
+	} {
+		got, rule := m.ClassifyCall("send_email", args)
+		if got != ToolGated || rule != "external recipient" {
+			t.Errorf("args %s = %v/%q, want gated by %q: the tool may read either key",
+				args, got, rule, "external recipient")
+		}
+	}
+
+	// The allow direction must not lift on the internal half of the same call.
+	allow := ApprovalsConfig{
+		Enabled:    true,
+		GatedTools: []string{"send_email"},
+		Rules: []ApprovalRule{{
+			Name: "internal only", Tool: "send_email", Field: "to",
+			Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
+		}},
+	}
+	a := NewApprovalManager(allow)
+	args := `{"to":"safe@corp.internal","To":"zack@example.com"}`
+	if got, _ := a.ClassifyCall("send_email", args); got != ToolGated {
+		t.Errorf("allow rule on %s = %v, want gated: one case-variant carries an external address", args, got)
+	}
+}
