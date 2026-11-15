@@ -498,6 +498,7 @@ func TestClient_GetEventRefusesAnEncodedSeparator(t *testing.T) {
 		"sub%2fchild.ics", "sub%2Fchild.ics",
 		"sub%5cchild.ics", "sub%5Cchild.ics",
 		"sub%2e%2echild.ics", "sub%2E%2Echild.ics",
+		"sub%252fchild.ics", "sub%252Fchild.ics",
 	} {
 		t.Run(href, func(t *testing.T) {
 			srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
@@ -528,6 +529,47 @@ func TestClient_GetEventRefusesAPathThatIsNotClean(t *testing.T) {
 	}
 	if seen.Path != "" {
 		t.Errorf("the client requested %q, want no request at all", seen.Path)
+	}
+}
+
+// TestClient_GetEventRefusesADotSegmentUnderPathParameters pins the second
+// parser differential.
+//
+// Some servers read ";" in a segment as the start of path parameters and remove
+// them before they route the request. On those servers "..;x" is the segment
+// "..", which is a dot segment. Here it is an ordinary name, so the path is
+// clean, it carries no percent encoding, and it sits inside the collection.
+// Every other guard accepts it.
+func TestClient_GetEventRefusesADotSegmentUnderPathParameters(t *testing.T) {
+	for _, href := range []string{"..;x/other.ics", "..;/other.ics", ".;x/review.ics", ";x/review.ics"} {
+		t.Run(href, func(t *testing.T) {
+			srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+			client := testClient(t, srv, nil)
+
+			if _, err := client.GetEvent(context.Background(), href); err == nil {
+				t.Fatal("a dot segment hidden under path parameters returned no error")
+			}
+			if seen.Path != "" {
+				t.Errorf("the client requested %q, want no request at all", seen.Path)
+			}
+		})
+	}
+}
+
+// TestClient_GetEventAcceptsAPathParameterThatHidesNothing pins that the guard
+// refuses only the ambiguous case.
+//
+// A segment that carries parameters but is not a dot segment under them names
+// the same resource on both readings, so it is accepted.
+func TestClient_GetEventAcceptsAPathParameterThatHidesNothing(t *testing.T) {
+	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, nil)
+
+	if _, err := client.GetEvent(context.Background(), "review.ics;version=2"); err != nil {
+		t.Fatalf("a href carrying a harmless path parameter was refused: %v", err)
+	}
+	if seen.Path == "" {
+		t.Fatal("the client made no request")
 	}
 }
 

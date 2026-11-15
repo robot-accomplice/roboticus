@@ -260,6 +260,10 @@ func (c *Client) resolve(href string) (string, error) {
 		return "", fmt.Errorf("caldav get: the href %q carries a percent encoded path separator in %q, which would resolve differently on the server than it does here",
 			href, escaped)
 	}
+	if escaped := target.EscapedPath(); hasDotSegmentUnderParameters(escaped) {
+		return "", fmt.Errorf("caldav get: the href %q hides a dot segment under path parameters in %q, which would resolve differently on the server than it does here",
+			href, escaped)
+	}
 	if cleaned := strings.TrimSuffix(target.Path, "/"); cleaned != "" && path.Clean(cleaned) != cleaned {
 		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is not a clean path", href, target.Path)
 	}
@@ -279,12 +283,37 @@ func (c *Client) resolve(href string) (string, error) {
 // decodes a path before it routes the request. They are refused in a href
 // rather than decoded here, because what they mean is the server's choice and
 // the client cannot know it.
-var encodedSeparators = []string{"%2e", "%2f", "%5c"}
+// "%25" is the escape for "%" itself. A server that decodes a path twice reads
+// "%252f" as "%2f" and then as "/", so a single decode here sees an ordinary
+// name and the substring test for "%2f" does not match.
+var encodedSeparators = []string{"%2e", "%2f", "%5c", "%25"}
 
 func hasEncodedSeparator(escaped string) bool {
 	lower := strings.ToLower(escaped)
 	for _, esc := range encodedSeparators {
 		if strings.Contains(lower, esc) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDotSegmentUnderParameters reports a segment that is a dot segment once its
+// path parameters are removed.
+//
+// Some servers read ";" in a segment as the start of path parameters and remove
+// them before they route the request. On those servers "..;x" is the segment
+// "..", which is a dot segment. Here it is an ordinary name, so path.Clean
+// keeps it and the prefix test passes. Only the ambiguous segment is refused: a
+// segment that is not a dot segment under its parameters names the same
+// resource on both readings.
+func hasDotSegmentUnderParameters(escaped string) bool {
+	for _, segment := range strings.Split(escaped, "/") {
+		name, _, found := strings.Cut(segment, ";")
+		if !found {
+			continue
+		}
+		if name == "" || name == "." || name == ".." {
 			return true
 		}
 	}
