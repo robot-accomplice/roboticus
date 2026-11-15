@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -268,4 +269,118 @@ func parseOne(t *testing.T, text string) Event {
 		t.Fatalf("got %d events, want 1", len(events))
 	}
 	return events[0]
+}
+
+// A value that is not TEXT carries no escape, so a line break or a delimiter in
+// one would write structure. An attendee address and a status reach the engine
+// from an inbound invitation, which is untrusted (EA-R17).
+func TestUntrustedValuesCannotWriteNewLines(t *testing.T) {
+	source := Event{
+		UID:       "inject-2@kopos",
+		Start:     time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC),
+		Organizer: "zack@kustum.ae\r\nSUMMARY:Injected organizer",
+		Status:    "CONFIRMED\r\nDESCRIPTION:Injected status",
+		Attendees: []Attendee{
+			{
+				Email: "ops@kustum.ae\r\nLOCATION:Injected location",
+				Role:  "REQ-PARTICIPANT\r\nSEQUENCE:99",
+			},
+		},
+	}
+
+	text := SerializeCalendar(source)
+	for _, name := range []string{"SUMMARY:", "DESCRIPTION:", "LOCATION:", "SEQUENCE:"} {
+		if strings.Contains(text, crlf+name) {
+			t.Errorf("a value wrote a %s line:\n%s", name, text)
+		}
+	}
+
+	got := parseOne(t, text)
+	if got.Title != "" || got.Description != "" || got.Location != "" || got.Sequence != 0 {
+		t.Errorf("an injected line reached the event: %+v", got)
+	}
+	// The forged text stays in the value as inert characters. Only the
+	// delimiters are removed, which is what stops it becoming structure.
+	if strings.ContainsAny(got.Organizer, ":;,\r\n ") {
+		t.Errorf("Organizer = %q: a delimiter survived", got.Organizer)
+	}
+
+	// A delimiter left in ROLE would end the ATTENDEE line early, and the
+	// address would be read as part of the value instead of the address.
+	if len(got.Attendees) != 1 {
+		t.Fatalf("got %d attendees, want 1", len(got.Attendees))
+	}
+	if !strings.HasPrefix(got.Attendees[0].Email, "ops@kustum.ae") {
+		t.Errorf("attendee email = %q: an earlier parameter took the value", got.Attendees[0].Email)
+	}
+	if strings.ContainsAny(got.Attendees[0].Email, ":;,\r\n ") {
+		t.Errorf("attendee email = %q: a delimiter survived", got.Attendees[0].Email)
+	}
+}
+
+// writeFolded is the one function every content line passes through, so the
+// break guard lives there and not at the call sites. Today every value is also
+// covered by escapeText or by a sanitizer, so no end-to-end test can reach this
+// guard. It is tested directly, because it is what protects the next property
+// somebody adds.
+func TestWriteFoldedRemovesLineBreaks(t *testing.T) {
+	var b strings.Builder
+	writeFolded(&b, "X-TEST:value\r\nBEGIN:VEVENT")
+
+	got := b.String()
+	if got != "X-TEST:valueBEGIN:VEVENT"+crlf {
+		t.Errorf("writeFolded wrote %q: a line break survived", got)
+	}
+}
+
+// foldedDocument builds a document whose DESCRIPTION is folded into n segments.
+func foldedDocument(segments int) string {
+	var b strings.Builder
+	b.WriteString("BEGIN:VCALENDAR" + crlf + "BEGIN:VEVENT" + crlf + "DESCRIPTION:x" + crlf)
+	for i := 0; i < segments; i++ {
+		b.WriteString(" " + strings.Repeat("y", 70) + crlf)
+	}
+	b.WriteString("END:VEVENT" + crlf + "END:VCALENDAR" + crlf)
+	return b.String()
+}
+
+// unfoldedBytes reports the bytes the parse allocates for one document.
+func unfoldedBytes(t *testing.T, text string) uint64 {
+	t.Helper()
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	events, err := ParseCalendar(text, time.UTC)
+	runtime.ReadMemStats(&after)
+
+	if err != nil {
+		t.Fatalf("ParseCalendar: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1", len(events))
+	}
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A folded line must cost bytes in proportion to its length. Joining to the last
+// element of a slice would copy the whole logical line for every continuation,
+// so N segments would cost N squared bytes. The document comes from a remote
+// server, which makes that cost the server's to choose.
+//
+// The test doubles the segment count and compares the bytes allocated. Linear
+// work doubles. Quadratic work quadruples. An elapsed-time threshold was tried
+// first and verified nothing: the quadratic version still finished inside any
+// threshold loose enough to be safe on a slow host.
+func TestUnfoldingCostGrowsWithTheDocument(t *testing.T) {
+	const segments = 8000
+
+	small := unfoldedBytes(t, foldedDocument(segments))
+	large := unfoldedBytes(t, foldedDocument(segments*2))
+
+	// 3 sits between the 2 linear work costs and the 4 quadratic work costs.
+	if large > small*3 {
+		t.Errorf("doubling the document allocated %d bytes against %d, a factor of %.1f: the join is not linear",
+			large, small, float64(large)/float64(small))
+	}
 }

@@ -59,13 +59,13 @@ func SerializeEvent(ev Event) string {
 		writeFolded(&b, "LOCATION:"+escapeText(ev.Location))
 	}
 	if ev.Organizer != "" {
-		writeFolded(&b, "ORGANIZER:mailto:"+ev.Organizer)
+		writeFolded(&b, "ORGANIZER:mailto:"+sanitizeAddress(ev.Organizer))
 	}
 	for _, attendee := range ev.Attendees {
 		writeFolded(&b, formatAttendee(attendee))
 	}
 	if ev.Status != "" {
-		writeFolded(&b, "STATUS:"+ev.Status)
+		writeFolded(&b, "STATUS:"+sanitizeToken(ev.Status))
 	}
 	if ev.Sequence > 0 {
 		writeFolded(&b, "SEQUENCE:"+strconv.Itoa(ev.Sequence))
@@ -94,13 +94,43 @@ func formatAttendee(attendee Attendee) string {
 		b.WriteString(`;CN="` + escapeParamValue(attendee.Name) + `"`)
 	}
 	if attendee.Role != "" {
-		b.WriteString(";ROLE=" + attendee.Role)
+		b.WriteString(";ROLE=" + sanitizeToken(attendee.Role))
 	}
 	if attendee.PartStat != "" {
-		b.WriteString(";PARTSTAT=" + attendee.PartStat)
+		b.WriteString(";PARTSTAT=" + sanitizeToken(attendee.PartStat))
 	}
-	b.WriteString(":mailto:" + attendee.Email)
+	b.WriteString(":mailto:" + sanitizeAddress(attendee.Email))
 	return b.String()
+}
+
+// sanitizeToken keeps only the characters an iCalendar enumerated value may
+// hold. STATUS, ROLE and PARTSTAT are tokens and not TEXT, so they carry no
+// escape: a colon or a semicolon in one of them would read as structure. The
+// value is upper cased, which is the form the parse compares against.
+func sanitizeToken(value string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+			return r
+		case r >= 'a' && r <= 'z':
+			return r - ('a' - 'A')
+		}
+		return -1
+	}, value)
+}
+
+// sanitizeAddress keeps only the characters a mailto: value may hold. An address
+// is not TEXT and carries no escape, so a delimiter inside one would read as a
+// new parameter or a new value. An address that reaches here from an inbound
+// invitation is untrusted (EA-R17).
+func sanitizeAddress(value string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case ':', ';', ',', '"', ' ', '\t', '\r', '\n':
+			return -1
+		}
+		return r
+	}, value)
 }
 
 // escapeParamValue removes the characters a quoted parameter value may not hold.
@@ -129,8 +159,29 @@ func escapeText(value string) string {
 }
 
 func writeFolded(b *strings.Builder, line string) {
-	b.WriteString(foldLine(line))
+	b.WriteString(foldLine(stripLineBreaks(line)))
 	b.WriteString(crlf)
+}
+
+// stripLineBreaks removes CR and LF from a finished content line. This is the
+// one place every line passes through, so it is the one place the guard belongs.
+//
+// A line break inside a value would end the line early, and the rest of the
+// value would reach the server as a property of its own. That is the write side
+// of the defect the parse was designed against: content deciding structure.
+// escapeText already encodes a break inside a TEXT value, so a break that
+// arrives here came from a value that is not TEXT and has no encoding for one.
+// The character is dropped.
+func stripLineBreaks(line string) string {
+	if !strings.ContainsAny(line, "\r\n") {
+		return line
+	}
+	return strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' {
+			return -1
+		}
+		return r
+	}, line)
 }
 
 // foldLine breaks a line at the octet limit. The break never falls inside a UTF-8

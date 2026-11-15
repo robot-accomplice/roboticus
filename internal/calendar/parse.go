@@ -86,16 +86,34 @@ func ParseCalendar(text string, floating *time.Location) ([]Event, error) {
 // unfold joins every continuation line to the line before it. RFC 5545 folds a
 // long line by inserting CRLF and one space or tab, so a line that starts with
 // either is a continuation and never a property.
+//
+// Each logical line is built in one strings.Builder. Appending to the last
+// element of a slice instead would copy the whole line for every continuation,
+// so a document of N folded segments would cost N squared bytes of copying. The
+// document comes from a remote server, which makes that cost the server's to
+// choose. The transport caps the body size; this function removes the
+// amplification.
 func unfold(text string) []string {
 	raw := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(raw))
+
+	var logical strings.Builder
+	started := false
 	for _, line := range raw {
 		line = strings.TrimSuffix(line, "\r")
-		if len(line) > 0 && (line[0] == ' ' || line[0] == '\t') && len(out) > 0 {
-			out[len(out)-1] += line[1:]
+		if started && len(line) > 0 && (line[0] == ' ' || line[0] == '\t') {
+			logical.WriteString(line[1:])
 			continue
 		}
-		out = append(out, line)
+		if started {
+			out = append(out, logical.String())
+			logical.Reset()
+		}
+		logical.WriteString(line)
+		started = true
+	}
+	if started {
+		out = append(out, logical.String())
 	}
 	return out
 }
