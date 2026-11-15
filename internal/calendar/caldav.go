@@ -260,9 +260,13 @@ func (c *Client) resolve(href string) (string, error) {
 		return "", fmt.Errorf("caldav get: the href %q carries a percent encoded path separator in %q, which would resolve differently on the server than it does here",
 			href, escaped)
 	}
-	if escaped := target.EscapedPath(); hasDotSegmentUnderParameters(escaped) {
+	// The decoded path is tested here, not the escaped one. Both spellings of
+	// the delimiter reach it: a literal ";" is carried through, and "%3b"
+	// decodes to ";". The escaped path carries only one of the two, so a guard
+	// on it would miss the encoded spelling.
+	if hasDotSegmentUnderParameters(target.Path) {
 		return "", fmt.Errorf("caldav get: the href %q hides a dot segment under path parameters in %q, which would resolve differently on the server than it does here",
-			href, escaped)
+			href, target.Path)
 	}
 	if cleaned := strings.TrimSuffix(target.Path, "/"); cleaned != "" && path.Clean(cleaned) != cleaned {
 		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is not a clean path", href, target.Path)
@@ -307,8 +311,8 @@ func hasEncodedSeparator(escaped string) bool {
 // keeps it and the prefix test passes. Only the ambiguous segment is refused: a
 // segment that is not a dot segment under its parameters names the same
 // resource on both readings.
-func hasDotSegmentUnderParameters(escaped string) bool {
-	for _, segment := range strings.Split(escaped, "/") {
+func hasDotSegmentUnderParameters(decoded string) bool {
+	for _, segment := range strings.Split(decoded, "/") {
 		name, _, found := strings.Cut(segment, ";")
 		if !found {
 			continue

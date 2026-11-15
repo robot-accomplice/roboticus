@@ -541,7 +541,10 @@ func TestClient_GetEventRefusesAPathThatIsNotClean(t *testing.T) {
 // clean, it carries no percent encoding, and it sits inside the collection.
 // Every other guard accepts it.
 func TestClient_GetEventRefusesADotSegmentUnderPathParameters(t *testing.T) {
-	for _, href := range []string{"..;x/other.ics", "..;/other.ics", ".;x/review.ics", ";x/review.ics"} {
+	for _, href := range []string{
+		"..;x/other.ics", "..;/other.ics", ".;x/review.ics", ";x/review.ics",
+		"..%3bx/other.ics", "..%3Bx/other.ics",
+	} {
 		t.Run(href, func(t *testing.T) {
 			srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
 			client := testClient(t, srv, nil)
@@ -561,15 +564,21 @@ func TestClient_GetEventRefusesADotSegmentUnderPathParameters(t *testing.T) {
 //
 // A segment that carries parameters but is not a dot segment under them names
 // the same resource on both readings, so it is accepted.
+// The encoded spelling is accepted for the same reason: the guard names the
+// ambiguous segment, not the delimiter.
 func TestClient_GetEventAcceptsAPathParameterThatHidesNothing(t *testing.T) {
-	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
-	client := testClient(t, srv, nil)
+	for _, href := range []string{"review.ics;version=2", "review.ics%3bversion=2"} {
+		t.Run(href, func(t *testing.T) {
+			srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+			client := testClient(t, srv, nil)
 
-	if _, err := client.GetEvent(context.Background(), "review.ics;version=2"); err != nil {
-		t.Fatalf("a href carrying a harmless path parameter was refused: %v", err)
-	}
-	if seen.Path == "" {
-		t.Fatal("the client made no request")
+			if _, err := client.GetEvent(context.Background(), href); err != nil {
+				t.Fatalf("a href carrying a harmless path parameter was refused: %v", err)
+			}
+			if seen.Path == "" {
+				t.Fatal("the client made no request")
+			}
+		})
 	}
 }
 
