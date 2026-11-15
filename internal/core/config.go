@@ -131,6 +131,50 @@ func ConfigDir() string {
 	return filepath.Join(homeDir(), ".kopos")
 }
 
+// instanceConfigDirOverride records the config dir of the INSTANCE for the one case where
+// the loaded config file is NOT the instance's own: a `--profile <name>` run. Atomic for the
+// same reason as configFilePathOverride: set once at startup, read by later goroutines.
+var instanceConfigDirOverride atomic.Pointer[string]
+
+// SetInstanceConfigDir records the instance root the process is pointed at. The CLI root
+// calls it when it resolves a --profile, before the profile's own config becomes the
+// loaded config. Pass "" to clear (every other case, and tests).
+func SetInstanceConfigDir(dir string) {
+	trimmed := strings.TrimSpace(dir)
+	instanceConfigDirOverride.Store(&trimmed)
+}
+
+// InstanceConfigDir returns the configuration directory of the INSTANCE.
+//
+// It equals ConfigDir() in every case but one. A `--profile <name>` run loads
+// <instance>/profiles/<name>/kopos.toml, so ConfigDir() is then the PROFILE's own
+// directory. State that belongs to the instance and is SHARED by its profiles, above
+// all the profiles tree itself, must resolve from here instead.
+//
+// WHY this is a second function rather than a change to ConfigDir: ConfigDir must keep
+// following the loaded config, because the state it parents (keystore.enc, machine-id,
+// wallet.json, the plugin/skill/theme roots) is owned by the instance that --config or
+// KOPOS_CONFIG names. See ConfigDir for the incident that made it so. This function does
+// not hardcode ~/.kopos either: it falls back to ConfigDir, so --config and KOPOS_CONFIG
+// still move the profiles tree with the instance. Only --profile is corrected.
+//
+// Deriving the profiles root from ConfigDir() under --profile wrote a second profile tree
+// inside the selected profile, and with `apps install --force` deleted a directory inside
+// the wrong tree (KOP-335).
+func InstanceConfigDir() string {
+	if p := instanceConfigDirOverride.Load(); p != nil && *p != "" {
+		return *p
+	}
+	return ConfigDir()
+}
+
+// ProfilesRoot returns the directory that holds every installed app profile of this
+// instance. One authority, so install, list, uninstall and the registry readers cannot
+// disagree about where profiles live.
+func ProfilesRoot() string {
+	return filepath.Join(InstanceConfigDir(), "profiles")
+}
+
 // ConfigFilePath returns the config file the running instance loaded, falling back to
 // the default ~/.kopos/kopos.toml when no override was recorded (the common
 // single-instance case — unchanged behavior). This is the write target for config

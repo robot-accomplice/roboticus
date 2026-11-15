@@ -34,7 +34,7 @@ Provide a local app directory path, or an app name resolved against --source
 		source, _ := cmd.Flags().GetString("source")
 		force, _ := cmd.Flags().GetBool("force")
 		arg := args[0]
-		profilesRoot := filepath.Join(core.ConfigDir(), "profiles")
+		profilesRoot := core.ProfilesRoot()
 
 		// A direct local app directory (contains manifest.toml) installs as-is.
 		if info, err := os.Stat(arg); err == nil && info.IsDir() {
@@ -71,7 +71,7 @@ var appsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List installed app profiles",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		apps, err := appstate.ReadRegistry(filepath.Join(core.ConfigDir(), "profiles"))
+		apps, err := appstate.ReadRegistry(core.ProfilesRoot())
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ var appsUninstallCmd = &cobra.Command{
 	Short: "Uninstall an app profile (removes its data)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := appstate.Uninstall(filepath.Join(core.ConfigDir(), "profiles"), args[0]); err != nil {
+		if err := appstate.Uninstall(core.ProfilesRoot(), args[0]); err != nil {
 			return err
 		}
 		fmt.Printf("Uninstalled %q\n", args[0])
