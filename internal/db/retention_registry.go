@@ -140,4 +140,5 @@ var retentionClassification = map[string]retentionClass{
 	"rbac_admitted_chats":    {retentionStaticExempt, "in-chat /admit admissions; one row per admitted chat, bounded by chat cardinality, lifecycle owned by admit/revoke-chat not age"},
 	"sub_agents":             {retentionStaticExempt, "sub-agent registry; bounded by the configured sub-agent set"},
 	"delivery_queue":         {retentionStaticExempt, "outbound delivery queue; drains operationally, bounded by pending volume"},
+	"app_records":            {retentionStaticExempt, "durable app decisions, risks and actions; deliberately NOT memory, so the decay and prune lifecycle never reaches them. Lifecycle is owned by the app that wrote the record, and the only content erasure is explicit redaction in place (EA-R85), which keeps the row"},
 }
