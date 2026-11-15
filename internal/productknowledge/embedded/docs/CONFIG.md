@@ -6,55 +6,55 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 ---
 
-## `[agent]`: AgentConfig (`config_types.go:117`)
+## `[agent]`: AgentConfig (`config_types.go:139`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:119` |
-| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:121` |
-| `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:123` |
-| `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:127` |
-| `tool_result_context_bytes` | int | `0` | n/a | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent that does not know content was withheld cannot ask for it and re-runs the tool instead. 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely. | `config_types.go:133` |
-| `autonomy_max_turn_continuations` | int | `0` | n/a | Bounds how many times the OPERATOR may extend one autonomous run past the turn ceiling. Hitting the ceiling asks whether to continue rather than abandoning the work; this caps how many times that ask may be answered yes, so an approve-loop cannot run forever. 0 = auto (DefaultMaxTurnContinuations). Only the operator spends this budget; the agent has no path to extend its own run. | `config_types.go:139` |
-| `autonomy_max_turn_duration_seconds` | int | `90` | n/a | Per-turn wall-clock ceiling in seconds. Must be > 0. | `config_types.go:141` |
-| `log_level` | string | `"info"` | n/a | Zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info). | `config_types.go:143` |
-| `log_format` | string | `"console"` | n/a | Log output format: console (default, human-readable) \| json (structured, for log aggregation). | `config_types.go:145` |
-| `delegation_enabled` | bool | `true` | n/a | Enables subagent delegation; gates the delegation thresholds below. | `config_types.go:147` |
-| `delegation_min_complexity` | float64 | `0.35` | n/a | Min task complexity to delegate (with delegation_enabled). | `config_types.go:149` |
-| `delegation_min_utility_margin` | float64 | `0.15` | n/a | Min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled. | `config_types.go:151` |
-| `specialist_creation_requires_approval` | bool | `true` | n/a | Gates specialist-agent creation on approval (Rust parity, true default). | `config_types.go:153` |
-| `composition_policy` | string | `"propose"` | propose \| sequential \| parallel \| adaptive | Multi-agent orchestration strategy (empty -> default). | `config_types.go:155` |
-| `skill_creation_rigor` | string | `"validate"` | generate \| validate \| full | Rigor of the skill-creation pipeline (Rust parity; empty -> default). | `config_types.go:157` |
-| `output_validation_policy` | string | `"sample"` | strict \| sample \| off | Output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate. | `config_types.go:159` |
-| `output_validation_sample_rate` | float64 | `0.1` | n/a | Fraction of outputs validated under the sample policy (Rust parity, 0.1 default). | `config_types.go:161` |
-| `max_output_retries` | int | `2` | n/a | Max output-revalidation retries (Rust parity, 2 default). | `config_types.go:163` |
-| `retirement_success_threshold` | float64 | `0.7` | n/a | Success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations. | `config_types.go:165` |
-| `retirement_min_delegations` | int | `10` | n/a | Min delegations before retirement eligibility (Rust parity, 10 default). | `config_types.go:167` |
-| `grounding_judge_enabled` | bool | `true` | n/a | Enables grounding-judge adjudication; gates grounding_judge_model below. | `config_types.go:169` |
-| `grounding_judge_model` | string | `unset` | n/a | Model for the grounding judge (empty -> default route), with grounding_judge_enabled. | `config_types.go:171` |
-| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Zurich, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:178` |
+| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:141` |
+| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:143` |
+| `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:145` |
+| `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:149` |
+| `tool_result_context_bytes` | int | `0` | n/a | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent that does not know content was withheld cannot ask for it and re-runs the tool instead. 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely. | `config_types.go:155` |
+| `autonomy_max_turn_continuations` | int | `0` | n/a | Bounds how many times the OPERATOR may extend one autonomous run past the turn ceiling. Hitting the ceiling asks whether to continue rather than abandoning the work; this caps how many times that ask may be answered yes, so an approve-loop cannot run forever. 0 = auto (DefaultMaxTurnContinuations). Only the operator spends this budget; the agent has no path to extend its own run. | `config_types.go:161` |
+| `autonomy_max_turn_duration_seconds` | int | `90` | n/a | Per-turn wall-clock ceiling in seconds. Must be > 0. | `config_types.go:163` |
+| `log_level` | string | `"info"` | n/a | Zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info). | `config_types.go:165` |
+| `log_format` | string | `"console"` | n/a | Log output format: console (default, human-readable) \| json (structured, for log aggregation). | `config_types.go:167` |
+| `delegation_enabled` | bool | `true` | n/a | Enables subagent delegation; gates the delegation thresholds below. | `config_types.go:169` |
+| `delegation_min_complexity` | float64 | `0.35` | n/a | Min task complexity to delegate (with delegation_enabled). | `config_types.go:171` |
+| `delegation_min_utility_margin` | float64 | `0.15` | n/a | Min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled. | `config_types.go:173` |
+| `specialist_creation_requires_approval` | bool | `true` | n/a | Gates specialist-agent creation on approval (Rust parity, true default). | `config_types.go:175` |
+| `composition_policy` | string | `"propose"` | propose \| sequential \| parallel \| adaptive | Multi-agent orchestration strategy (empty -> default). | `config_types.go:177` |
+| `skill_creation_rigor` | string | `"validate"` | generate \| validate \| full | Rigor of the skill-creation pipeline (Rust parity; empty -> default). | `config_types.go:179` |
+| `output_validation_policy` | string | `"sample"` | strict \| sample \| off | Output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate. | `config_types.go:181` |
+| `output_validation_sample_rate` | float64 | `0.1` | n/a | Fraction of outputs validated under the sample policy (Rust parity, 0.1 default). | `config_types.go:183` |
+| `max_output_retries` | int | `2` | n/a | Max output-revalidation retries (Rust parity, 2 default). | `config_types.go:185` |
+| `retirement_success_threshold` | float64 | `0.7` | n/a | Success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations. | `config_types.go:187` |
+| `retirement_min_delegations` | int | `10` | n/a | Min delegations before retirement eligibility (Rust parity, 10 default). | `config_types.go:189` |
+| `grounding_judge_enabled` | bool | `true` | n/a | Enables grounding-judge adjudication; gates grounding_judge_model below. | `config_types.go:191` |
+| `grounding_judge_model` | string | `unset` | n/a | Model for the grounding judge (empty -> default route), with grounding_judge_enabled. | `config_types.go:193` |
+| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Zurich, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:200` |
 
-## `[server]`: ServerConfig (`config_types.go:182`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `port` | int | `18789` | n/a | HTTP listen port. | `config_types.go:184` |
-| `bind` | string | `"localhost"` | n/a | Bind address. | `config_types.go:186` |
-| `log_dir` | string | `"<dataDir>/logs"` | n/a | Log directory (tilde-expanded). | `config_types.go:188` |
-| `cron_max_concurrency` | int | `8` | n/a | Max concurrent cron jobs. | `config_types.go:190` |
-| `api_key` | string | `unset` | n/a | Dashboard/API bearer key. NOT ENFORCED YET: the daemon accepts the setting and warns at startup, but the HTTP API still admits any loopback caller without it, so do not treat the API as authenticated because this is set. Non-loopback callers are refused outright either way. Enforcing it requires client-side work no first-party client has yet (the dashboard cannot send a header or fetch a ticket, the CLI has no key flag); until that ships, turning enforcement on locks the operator out of their own dashboard. | `config_types.go:197` |
-| `log_max_days` | int | `7` | n/a | Log-file retention. | `config_types.go:199` |
-| `trusted_proxy_cidrs` | []string | `[]` | n/a | Proxies trusted for client-IP extraction. | `config_types.go:201` |
-| `rate_limit_requests` | int | `100` | n/a | Global request budget per window. (with `rate_limit_window_secs`) | `config_types.go:203` |
-| `rate_limit_window_secs` | int | `60` | n/a | Global rate-limit window. (with above) | `config_types.go:205` |
-| `per_ip_rate_limit_requests` | int | `300` | n/a | Per-IP request budget per window. | `config_types.go:207` |
-| `per_actor_rate_limit_requests` | int | `200` | n/a | Per-actor request budget per window. | `config_types.go:209` |
-
-## `[database]`: DatabaseConfig (`config_types.go:213`)
+## `[server]`: ServerConfig (`config_types.go:204`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:215` |
+| `port` | int | `18789` | n/a | HTTP listen port. | `config_types.go:206` |
+| `bind` | string | `"localhost"` | n/a | Bind address. | `config_types.go:208` |
+| `log_dir` | string | `"<dataDir>/logs"` | n/a | Log directory (tilde-expanded). | `config_types.go:210` |
+| `cron_max_concurrency` | int | `8` | n/a | Max concurrent cron jobs. | `config_types.go:212` |
+| `api_key` | string | `unset` | n/a | Dashboard/API bearer key. NOT ENFORCED YET: the daemon accepts the setting and warns at startup, but the HTTP API still admits any loopback caller without it, so do not treat the API as authenticated because this is set. Non-loopback callers are refused outright either way. Enforcing it requires client-side work no first-party client has yet (the dashboard cannot send a header or fetch a ticket, the CLI has no key flag); until that ships, turning enforcement on locks the operator out of their own dashboard. | `config_types.go:219` |
+| `log_max_days` | int | `7` | n/a | Log-file retention. | `config_types.go:221` |
+| `trusted_proxy_cidrs` | []string | `[]` | n/a | Proxies trusted for client-IP extraction. | `config_types.go:223` |
+| `rate_limit_requests` | int | `100` | n/a | Global request budget per window. (with `rate_limit_window_secs`) | `config_types.go:225` |
+| `rate_limit_window_secs` | int | `60` | n/a | Global rate-limit window. (with above) | `config_types.go:227` |
+| `per_ip_rate_limit_requests` | int | `300` | n/a | Per-IP request budget per window. | `config_types.go:229` |
+| `per_actor_rate_limit_requests` | int | `200` | n/a | Per-actor request budget per window. | `config_types.go:231` |
+
+## `[database]`: DatabaseConfig (`config_types.go:235`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:237` |
 
 ## `[models]`: ModelsConfig (`config_models.go:4`)
 
@@ -157,35 +157,35 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 - Type: `string`; Default: `"<dataDir>/providers.toml"`. Points at the refreshable provider metadata pack. Operator config wins over this pack; the pack wins over embedded defaults.
 
-## `[memory]`: MemoryConfig (`config_types.go:236`)
+## `[memory]`: MemoryConfig (`config_types.go:258`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `working_budget` | float64 | `30` | n/a | Working-memory budget %. (sum invariant) | `config_types.go:238` |
-| `working_budget_pct` | float64 | `0` | n/a | Alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`) | `config_types.go:240` |
-| `episodic_budget` | float64 | `25` | n/a | Episodic budget %. (sum invariant) | `config_types.go:242` |
-| `semantic_budget` | float64 | `20` | n/a | Semantic budget %. (sum invariant) | `config_types.go:244` |
-| `procedural_budget` | float64 | `15` | n/a | Procedural budget %. (sum invariant) | `config_types.go:246` |
-| `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_types.go:248` |
-| `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_types.go:250` |
-| `embedding_model` | string | `unset` | n/a | Embedding model. | `config_types.go:252` |
-| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_types.go:259` |
-| `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_types.go:267` |
-| `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_types.go:268` |
-| `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_types.go:270` |
-| `similarity_threshold` | float64 | `0` | n/a | Similarity cutoff. | `config_types.go:272` |
-| `vector_index_threshold` | int | `1000` | n/a | corpus size for HNSW promotion (default 1000) | `config_types.go:273` |
-| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_types.go:274` |
-| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_types.go:275` |
-| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_types.go:276` |
-| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_types.go:277` |
-| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_types.go:279` |
-| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_types.go:281` |
-| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_types.go:283` |
-| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_types.go:285` |
-| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_types.go:287` |
-| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_types.go:292` |
-| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_types.go:297` |
+| `working_budget` | float64 | `30` | n/a | Working-memory budget %. (sum invariant) | `config_types.go:260` |
+| `working_budget_pct` | float64 | `0` | n/a | Alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`) | `config_types.go:262` |
+| `episodic_budget` | float64 | `25` | n/a | Episodic budget %. (sum invariant) | `config_types.go:264` |
+| `semantic_budget` | float64 | `20` | n/a | Semantic budget %. (sum invariant) | `config_types.go:266` |
+| `procedural_budget` | float64 | `15` | n/a | Procedural budget %. (sum invariant) | `config_types.go:268` |
+| `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_types.go:270` |
+| `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_types.go:272` |
+| `embedding_model` | string | `unset` | n/a | Embedding model. | `config_types.go:274` |
+| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_types.go:281` |
+| `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_types.go:289` |
+| `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_types.go:290` |
+| `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_types.go:292` |
+| `similarity_threshold` | float64 | `0` | n/a | Similarity cutoff. | `config_types.go:294` |
+| `vector_index_threshold` | int | `1000` | n/a | corpus size for HNSW promotion (default 1000) | `config_types.go:295` |
+| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_types.go:296` |
+| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_types.go:297` |
+| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_types.go:298` |
+| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_types.go:299` |
+| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_types.go:301` |
+| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_types.go:303` |
+| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_types.go:305` |
+| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_types.go:307` |
+| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_types.go:309` |
+| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_types.go:314` |
+| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_types.go:319` |
 | `retention.decay_factor` | float64 | `0.995` | n/a | Per-consolidation-pass multiplier applied to semantic confidence. Must be in (0,1]; 1 means no decay. | `memory_retention.go:17` |
 | `retention.decay_floor` | float64 | `0.1` | n/a | Minimum semantic confidence that decay can reach. Must be in [0,1]. | `memory_retention.go:19` |
 | `retention.cold_days` | int | `90` | n/a | How many days an active memory may go without being recalled or reinforced before it is demoted to stale. 0 = never demote. | `memory_retention.go:21` |
@@ -197,24 +197,24 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:40` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:42` |
 
-## `[cache]`: CacheConfig (`config_types.go:305`)
+## `[cache]`: CacheConfig (`config_types.go:327`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `prompt_compression` | bool | `false` | n/a | Enables prompt compression. (with target ratio) | `config_types.go:307` |
-| `compression_target_ratio` | float64 | `0.5` | n/a | Target compression ratio. (with above) | `config_types.go:309` |
+| `prompt_compression` | bool | `false` | n/a | Enables prompt compression. (with target ratio) | `config_types.go:329` |
+| `compression_target_ratio` | float64 | `0.5` | n/a | Target compression ratio. (with above) | `config_types.go:331` |
 
-## `[treasury]`: TreasuryConfig (`config_types.go:313`)
+## `[treasury]`: TreasuryConfig (`config_types.go:335`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `daily_cap` | float64 | `2000` | n/a | Daily spend cap. It is an ALIAS: on load it is resolved against `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader of either sees the cap that is really in force. | `config_types.go:318` |
-| `per_payment_cap` | float64 | `100` | n/a | Per-payment cap. | `config_types.go:320` |
-| `transfer_limit` | float64 | `500` | n/a | Per-hour transfer cap. It is an ALIAS: on load it is resolved against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. | `config_types.go:324` |
-| `minimum_reserve` | float64 | `5` | n/a | Minimum wallet reserve. | `config_types.go:326` |
-| `hourly_transfer_limit` | float64 | `500` | n/a | Hourly transfer limit. | `config_types.go:328` |
-| `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:330` |
-| `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it an ATTENDED run asks the operator what to do about that turn (approval sentinel core.SpendContinuationApprovalTool); an UNATTENDED run -- an API session, a cron trigger, a benchmark -- has nobody to ask and stops instead. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:338` |
+| `daily_cap` | float64 | `2000` | n/a | Daily spend cap. It is an ALIAS: on load it is resolved against `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader of either sees the cap that is really in force. | `config_types.go:340` |
+| `per_payment_cap` | float64 | `100` | n/a | Per-payment cap. | `config_types.go:342` |
+| `transfer_limit` | float64 | `500` | n/a | Per-hour transfer cap. It is an ALIAS: on load it is resolved against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. | `config_types.go:346` |
+| `minimum_reserve` | float64 | `5` | n/a | Minimum wallet reserve. | `config_types.go:348` |
+| `hourly_transfer_limit` | float64 | `500` | n/a | Hourly transfer limit. | `config_types.go:350` |
+| `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:352` |
+| `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it an ATTENDED run asks the operator what to do about that turn (approval sentinel core.SpendContinuationApprovalTool); an UNATTENDED run -- an API session, a cron trigger, a benchmark -- has nobody to ask and stops instead. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:360` |
 | `revenue_swap.target_symbol` | string | `"USDC"` | n/a | Token symbol revenue is swapped into. | `config_subsystems.go:330` |
 | `revenue_swap.default_chain` | string | `"ETH"` | n/a | Chain used when a swap does not name one. | `config_subsystems.go:332` |
 | `revenue_swap.chains[].chain` | string | `unset` | n/a | Names the chain this swap route applies to. | `config_subsystems.go:339` |
@@ -225,70 +225,78 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:185` |
-| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:188` |
-| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:190` |
-| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout used when webhook_mode is false. | `config_channels.go:192` |
-| `telegram.webhook_mode` | bool | `false` | n/a | Receives updates via webhook instead of long polling; requires webhook_path. | `config_channels.go:194` |
-| `telegram.webhook_path` | string | `unset` | n/a | HTTP path the webhook is served on (with webhook_mode). | `config_channels.go:196` |
-| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls (with webhook_mode). | `config_channels.go:198` |
-| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:204` |
-| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:207` |
-| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:209` |
-| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:211` |
-| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:213` |
-| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:216` |
-| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:219` |
-| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:225` |
-| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:228` |
-| `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:230` |
-| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:232` |
-| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:238` |
-| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:240` |
-| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:242` |
-| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:244` |
-| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:250` |
-| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:252` |
-| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:254` |
-| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:258` |
-| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:260` |
-| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:262` |
-| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:264` |
-| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:266` |
-| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:268` |
-| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:271` |
-| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:274` |
-| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:276` |
-| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:278` |
-| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:281` |
-| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:283` |
-| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:285` |
-| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:287` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:363` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:365` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:367` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:369` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:371` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:373` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:375` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:377` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:379` |
-| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:176` |
+| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:187` |
+| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:190` |
+| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:192` |
+| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout used when webhook_mode is false. | `config_channels.go:194` |
+| `telegram.webhook_mode` | bool | `false` | n/a | Receives updates via webhook instead of long polling; requires webhook_path. | `config_channels.go:196` |
+| `telegram.webhook_path` | string | `unset` | n/a | HTTP path the webhook is served on (with webhook_mode). | `config_channels.go:198` |
+| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls (with webhook_mode). | `config_channels.go:200` |
+| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:206` |
+| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:209` |
+| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:211` |
+| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:213` |
+| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:215` |
+| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:218` |
+| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:221` |
+| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:227` |
+| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:230` |
+| `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:232` |
+| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:234` |
+| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:240` |
+| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:242` |
+| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:244` |
+| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:246` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:390` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:393` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:396` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:399` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:401` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:403` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:406` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:408` |
+| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:252` |
+| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:254` |
+| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:256` |
+| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:260` |
+| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:262` |
+| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:264` |
+| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:266` |
+| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:268` |
+| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:270` |
+| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:273` |
+| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:276` |
+| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:278` |
+| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:280` |
+| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:283` |
+| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:285` |
+| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:287` |
+| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:289` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:365` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:367` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:369` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:371` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:373` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:375` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:377` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:379` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:381` |
+| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:178` |
 
-## `[security]`: SecurityConfig (`config_types.go:383`)
+## `[security]`: SecurityConfig (`config_types.go:405`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_paths` | []string | `[]` | n/a | Filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`). | `config_types.go:385` |
-| `interpreter_allow` | []string | `[]` | n/a | Allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob)) | `config_types.go:387` |
-| `script_allowed_paths` | []string | `[]` | n/a | Paths scripts may access. | `config_types.go:389` |
-| `threat_caution_ceiling` | string | `unset` | External \| Peer \| SelfGenerated | Authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`. | `config_types.go:391` |
-| `allowlist_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to allowlisted peers. (healed + validated) | `config_types.go:393` |
-| `trusted_authority` | string | `"Operator"` | External \| Peer \| SelfGenerated \| Operator | Authority granted via trusted-sender grant. (healed + validated) | `config_types.go:395` |
-| `api_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to API/dashboard actors. (healed + validated) | `config_types.go:397` |
-| `script_fs_confinement` | bool | `false` | n/a | Confine scripts to workspace directory | `config_types.go:398` |
-| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:402` |
-| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:409` |
+| `allowed_paths` | []string | `[]` | n/a | Filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`). | `config_types.go:407` |
+| `interpreter_allow` | []string | `[]` | n/a | Allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob)) | `config_types.go:409` |
+| `script_allowed_paths` | []string | `[]` | n/a | Paths scripts may access. | `config_types.go:411` |
+| `threat_caution_ceiling` | string | `unset` | External \| Peer \| SelfGenerated | Authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`. | `config_types.go:413` |
+| `allowlist_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to allowlisted peers. (healed + validated) | `config_types.go:415` |
+| `trusted_authority` | string | `"Operator"` | External \| Peer \| SelfGenerated \| Operator | Authority granted via trusted-sender grant. (healed + validated) | `config_types.go:417` |
+| `api_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to API/dashboard actors. (healed + validated) | `config_types.go:419` |
+| `script_fs_confinement` | bool | `false` | n/a | Confine scripts to workspace directory | `config_types.go:420` |
+| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:424` |
+| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:431` |
 | `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:688` |
 | `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:690` |
 | `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:692` |
@@ -308,40 +316,40 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `script_max_memory_bytes` | int64 | `268435456` | n/a | Per-script memory cap; overrides sandbox mem ceiling for scripts. (`ScriptSandboxConfig`) | `config_subsystems.go:108` |
 | `workspace_dir` | string | `unset` | n/a | Script workspace dir override. | `config_subsystems.go:110` |
 
-## `[session]`: SessionConfig (`config_types.go:219`)
+## `[session]`: SessionConfig (`config_types.go:241`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `scope_mode` | string | `"peer"` | agent \| peer \| group | Session scoping. | `config_types.go:221` |
-| `ttl_seconds` | int | `86400` | n/a | Session TTL. | `config_types.go:223` |
-| `reset_schedule` | string | `unset` | n/a | Optional session reset schedule. | `config_types.go:225` |
-| `tool_work_ledger_entries` | int | `0` | n/a | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session rebuilt after a suspend, restart, or approval has no record of what the agent actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the ledger entirely. | `config_types.go:231` |
+| `scope_mode` | string | `"peer"` | agent \| peer \| group | Session scoping. | `config_types.go:243` |
+| `ttl_seconds` | int | `86400` | n/a | Session TTL. | `config_types.go:245` |
+| `reset_schedule` | string | `unset` | n/a | Optional session reset schedule. | `config_types.go:247` |
+| `tool_work_ledger_entries` | int | `0` | n/a | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session rebuilt after a suspend, restart, or approval has no record of what the agent actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the ledger entirely. | `config_types.go:253` |
 
-## `[wallet]`: WalletConfig (`config_types.go:343`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/wallet.enc"` | n/a | Encrypted wallet file (tilde-expanded). | `config_types.go:345` |
-| `chain_id` | uint64 | `8453` | n/a | EVM chain id. | `config_types.go:347` |
-| `rpc_url` | string | `"https://mainnet.base.org"` | n/a | Chain RPC endpoint. (scheme+host validated (`validateWallet`)) | `config_types.go:349` |
-| `balance_poll_seconds` | int | `60` | n/a | 0 = disabled, default 60 | `config_types.go:350` |
-| `usdc_address` | string | `unset` | n/a | USDC ERC-20 contract for this chain, used by the x402 autonomous-payment minimum-reserve gate to read the spendable balance. When empty, the reserve gate is disabled (per-payment + hourly/daily still enforce) and the daemon warns at activation. | `config_types.go:355` |
-
-## `[plugins]`: PluginsConfig (`config_types.go:359`)
+## `[wallet]`: WalletConfig (`config_types.go:365`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `dir` | string | `"<dataDir>/plugins"` | n/a | Plugin directory (tilde-expanded). | `config_types.go:361` |
-| `allow` | []string | `[]` | n/a | Plugin allowlist. | `config_types.go:363` |
-| `deny` | []string | `[]` | n/a | Plugin denylist. | `config_types.go:365` |
-| `strict_permissions` | bool | `true` | n/a | Enforces strict plugin permissions. | `config_types.go:367` |
-| `catalog_url` | string | `"https://kopos.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:369` |
+| `path` | string | `"<dataDir>/wallet.enc"` | n/a | Encrypted wallet file (tilde-expanded). | `config_types.go:367` |
+| `chain_id` | uint64 | `8453` | n/a | EVM chain id. | `config_types.go:369` |
+| `rpc_url` | string | `"https://mainnet.base.org"` | n/a | Chain RPC endpoint. (scheme+host validated (`validateWallet`)) | `config_types.go:371` |
+| `balance_poll_seconds` | int | `60` | n/a | 0 = disabled, default 60 | `config_types.go:372` |
+| `usdc_address` | string | `unset` | n/a | USDC ERC-20 contract for this chain, used by the x402 autonomous-payment minimum-reserve gate to read the spendable balance. When empty, the reserve gate is disabled (per-payment + hourly/daily still enforce) and the daemon warns at activation. | `config_types.go:377` |
 
-## `[apps]`: AppsConfig (`config_types.go:375`)
+## `[plugins]`: PluginsConfig (`config_types.go:381`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `source` | string | `"https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:377` |
+| `dir` | string | `"<dataDir>/plugins"` | n/a | Plugin directory (tilde-expanded). | `config_types.go:383` |
+| `allow` | []string | `[]` | n/a | Plugin allowlist. | `config_types.go:385` |
+| `deny` | []string | `[]` | n/a | Plugin denylist. | `config_types.go:387` |
+| `strict_permissions` | bool | `true` | n/a | Enforces strict plugin permissions. | `config_types.go:389` |
+| `catalog_url` | string | `"https://kopos.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:391` |
+
+## `[apps]`: AppsConfig (`config_types.go:397`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `source` | string | `"https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:399` |
 
 ## `[approvals]`: ApprovalsConfig (`config_types.go:78`)
 
@@ -352,23 +360,28 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `blocked_tools` | []string | `[]` | n/a | Tools always blocked. | `config_types.go:84` |
 | `timeout_seconds` | int | `300` | n/a | Approval wait timeout. (with `enabled`) | `config_types.go:86` |
 | `async` | bool | `false` | n/a | Switches gated-tool approval from the synchronous block (the turn goroutine waits on ApprovalManager.Wait) to yield-resume: the turn SUSPENDS at the gated call (freeing the goroutine, surviving a daemon restart) and a reconciler resumes it once the operator approves. Default false keeps the synchronous model. Requires Enabled. | `config_types.go:91` |
+| `rules[].name` | string | `unset` | n/a | Labels the rule in the approval row and in the diagnostics. Empty gets "rules[i]". | `config_types.go:102` |
+| `rules[].tool` | string | `unset` | n/a | Tool name the rule applies to. Required. | `config_types.go:104` |
+| `rules[].field` | string | `unset` | n/a | Top-level key of the call's JSON arguments. A string value matches the pattern directly; a list of strings matches when ANY element matches. | `config_types.go:107` |
+| `rules[].pattern` | string | `unset` | n/a | Go regular expression tested against the field value. It is not anchored, so "@example\\.com$" matches a suffix and "." matches everything. | `config_types.go:110` |
+| `rules[].action` | string | `unset` | n/a | "ask" (require approval), "allow" (run without approval even when the tool is in gated_tools) or "deny" (refuse the call). Required. | `config_types.go:113` |
 
-## `[abuse]`: AbuseConfig (`config_types.go:95`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Abuse tracking. (gates below) | `config_types.go:97` |
-| `window_minutes` | int | `0` | n/a | Tracking window. (with `enabled`) | `config_types.go:99` |
-| `slowdown_threshold` | float64 | `0` | n/a | Score triggering slowdown. (with `enabled`) | `config_types.go:101` |
-| `quarantine_threshold` | float64 | `0` | n/a | Score triggering quarantine. (with `enabled`) | `config_types.go:103` |
-
-## `[rate_limit]`: RateLimitConfig (`config_types.go:107`)
+## `[abuse]`: AbuseConfig (`config_types.go:117`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Per-IP HTTP rate limiting. (gates below) | `config_types.go:109` |
-| `requests_per_window` | int | `0` | n/a | Requests per window. (with `enabled`) | `config_types.go:111` |
-| `window_seconds` | int | `0` | n/a | Window length. (with `enabled`) | `config_types.go:113` |
+| `enabled` | bool | `false` | n/a | Abuse tracking. (gates below) | `config_types.go:119` |
+| `window_minutes` | int | `0` | n/a | Tracking window. (with `enabled`) | `config_types.go:121` |
+| `slowdown_threshold` | float64 | `0` | n/a | Score triggering slowdown. (with `enabled`) | `config_types.go:123` |
+| `quarantine_threshold` | float64 | `0` | n/a | Score triggering quarantine. (with `enabled`) | `config_types.go:125` |
+
+## `[rate_limit]`: RateLimitConfig (`config_types.go:129`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Per-IP HTTP rate limiting. (gates below) | `config_types.go:131` |
+| `requests_per_window` | int | `0` | n/a | Requests per window. (with `enabled`) | `config_types.go:133` |
+| `window_seconds` | int | `0` | n/a | Window length. (with `enabled`) | `config_types.go:135` |
 
 ## `[agency]`: AgencyConfig (`agency_config.go:75`)
 
@@ -481,13 +494,13 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:651` |
 | `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:653` |
 
-## `[revenue]`: RevenueConfig (`config_types.go:421`)
+## `[revenue]`: RevenueConfig (`config_types.go:443`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables revenue settlement. (gates below) | `config_types.go:423` |
-| `tax_rate` | float64 | `0` | n/a | Revenue tax rate. (with `enabled`) | `config_types.go:425` |
-| `destination_wallet` | string | `unset` | n/a | Settlement wallet. | `config_types.go:427` |
+| `enabled` | bool | `false` | n/a | Enables revenue settlement. (gates below) | `config_types.go:445` |
+| `tax_rate` | float64 | `0` | n/a | Revenue tax rate. (with `enabled`) | `config_types.go:447` |
+| `destination_wallet` | string | `unset` | n/a | Settlement wallet. | `config_types.go:449` |
 
 ## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:162`)
 
@@ -501,47 +514,47 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `session_interval_seconds` | int | `60` | n/a | Session loop cadence. | `config_subsystems.go:174` |
 | `discovery_interval_seconds` | int | `300` | n/a | Discovery loop cadence. | `config_subsystems.go:176` |
 
-## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:431`)
+## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:453`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:433` |
-| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:435` |
-| `cooldown_seconds` | int | `60` | n/a | Initial wait before an open breaker retries the provider. | `config_types.go:437` |
-| `max_cooldown_seconds` | int | `900` | n/a | Caps the backoff so a breaker cannot wait indefinitely before re-probing. | `config_types.go:439` |
+| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:455` |
+| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:457` |
+| `cooldown_seconds` | int | `60` | n/a | Initial wait before an open breaker retries the provider. | `config_types.go:459` |
+| `max_cooldown_seconds` | int | `900` | n/a | Caps the backoff so a breaker cannot wait indefinitely before re-probing. | `config_types.go:461` |
 
-## `[self_funding]`: SelfFundingConfig (`config_types.go:453`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `tax.enabled` | bool | `false` | n/a | Turns on the self-funding tax that diverts a share of revenue. | `config_types.go:445` |
-| `tax.rate` | float64 | `0` | n/a | Fraction of revenue diverted to the destination wallet (with enabled). | `config_types.go:447` |
-| `tax.destination_wallet` | string | `unset` | n/a | Receives the diverted share (with enabled). | `config_types.go:449` |
-
-## `[yield]`: YieldConfig (`config_types.go:458`)
+## `[self_funding]`: SelfFundingConfig (`config_types.go:475`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables DeFi yield. | `config_types.go:460` |
-| `protocol` | string | `"aave"` | aave | Yield protocol. | `config_types.go:462` |
-| `chain` | string | `"base"` | base | Yield chain. | `config_types.go:464` |
-| `min_deposit` | float64 | `50` | n/a | Min deposit. | `config_types.go:466` |
-| `withdrawal_threshold` | float64 | `30` | n/a | Withdrawal threshold. | `config_types.go:468` |
-| `chain_rpc_url` | string | `unset` | n/a | Yield chain RPC. | `config_types.go:470` |
-| `pool_address` | string | `unset` | n/a | Aave pool address. | `config_types.go:472` |
-| `usdc_address` | string | `unset` | n/a | USDC contract. | `config_types.go:474` |
-| `atoken_address` | string | `unset` | n/a | AToken contract. | `config_types.go:476` |
+| `tax.enabled` | bool | `false` | n/a | Turns on the self-funding tax that diverts a share of revenue. | `config_types.go:467` |
+| `tax.rate` | float64 | `0` | n/a | Fraction of revenue diverted to the destination wallet (with enabled). | `config_types.go:469` |
+| `tax.destination_wallet` | string | `unset` | n/a | Receives the diverted share (with enabled). | `config_types.go:471` |
 
-## `[a2a]`: A2AConfig (`config_types.go:480`)
+## `[yield]`: YieldConfig (`config_types.go:480`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:482` |
-| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:484` |
-| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:486` |
-| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:488` |
-| `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:490` |
-| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:492` |
+| `enabled` | bool | `false` | n/a | Enables DeFi yield. | `config_types.go:482` |
+| `protocol` | string | `"aave"` | aave | Yield protocol. | `config_types.go:484` |
+| `chain` | string | `"base"` | base | Yield chain. | `config_types.go:486` |
+| `min_deposit` | float64 | `50` | n/a | Min deposit. | `config_types.go:488` |
+| `withdrawal_threshold` | float64 | `30` | n/a | Withdrawal threshold. | `config_types.go:490` |
+| `chain_rpc_url` | string | `unset` | n/a | Yield chain RPC. | `config_types.go:492` |
+| `pool_address` | string | `unset` | n/a | Aave pool address. | `config_types.go:494` |
+| `usdc_address` | string | `unset` | n/a | USDC contract. | `config_types.go:496` |
+| `atoken_address` | string | `unset` | n/a | AToken contract. | `config_types.go:498` |
+
+## `[a2a]`: A2AConfig (`config_types.go:502`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:504` |
+| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:506` |
+| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:508` |
+| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:510` |
+| `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:512` |
+| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:514` |
 
 ## `[context]`: ContextConfig (`config_subsystems.go:375`)
 
@@ -647,33 +660,33 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `auto_transcribe_audio` | bool | `false` | n/a | Auto-transcribe audio. (with `audio`) | `config_subsystems.go:66` |
 | `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:68` |
 
-## `[voice]`: VoiceRuntimeConfig (`config_channels.go:293`)
+## `[voice]`: VoiceRuntimeConfig (`config_channels.go:295`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:295` |
-| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:297` |
-| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:299` |
-| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:301` |
-| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:303` |
-| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:305` |
-| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:307` |
-| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:309` |
-| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:311` |
-| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:313` |
-| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:315` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:325` |
-| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:328` |
-| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:332` |
-| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:335` |
-| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:338` |
-| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:343` |
-| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:346` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:348` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:350` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:352` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:354` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:356` |
+| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:297` |
+| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:299` |
+| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:301` |
+| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:303` |
+| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:305` |
+| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:307` |
+| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:309` |
+| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:311` |
+| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:313` |
+| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:315` |
+| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:317` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:327` |
+| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:330` |
+| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:334` |
+| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:337` |
+| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:340` |
+| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:345` |
+| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:348` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:350` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:352` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:354` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:356` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:358` |
 
 ## `[listen]`: ListenConfig (`config_channels.go:28`)
 

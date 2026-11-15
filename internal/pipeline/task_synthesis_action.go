@@ -135,7 +135,13 @@ func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, defaultB
 }
 
 // matchCapabilities compares capability tokens against available skills.
-// Returns (fit_ratio, missing_skills).
+// Returns (fit_ratio, unmatched_capability_tokens).
+//
+// The second return value is NOT a list of skills. A capability token is a word
+// of four or more letters taken from the turn content. A token that matches no
+// skill name is reported as it is, so the value holds words from the prompt. A
+// reader who wants the skills the turn needed cannot get them from here,
+// because this function never learns what the turn needed.
 func matchCapabilities(capTokens, skills []string) (float64, []string) {
 	if len(capTokens) == 0 {
 		return 1.0, nil

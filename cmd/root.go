@@ -235,6 +235,9 @@ func initConfig() {
 	// way to spot this from the CLI output — the daemon just silently
 	// opened the wrong DB.
 	var searchSource string
+	// Clear any instance root recorded by an earlier initConfig in this process, so a
+	// second call cannot inherit a stale value. Only the --profile branch records one.
+	core.SetInstanceConfigDir("")
 	switch {
 	case cfgFile != "":
 		viper.SetConfigFile(cfgFile)
@@ -248,7 +251,13 @@ func initConfig() {
 		// config under <configDir>/profiles/<name>/kopos.toml. An explicit
 		// --config / KOPOS_CONFIG above always wins over --profile.
 		name := profileName()
-		profileCfg := filepath.Join(core.ConfigDir(), "profiles", name, "kopos.toml")
+		// Record the INSTANCE root before the profile's own config becomes the loaded
+		// config. ConfigDir() is still the instance root here, because
+		// SetConfigFilePathOverride runs only after viper.ReadInConfig below. This is
+		// the only point in the process that knows both the instance root and the
+		// profile name, so core.ProfilesRoot() can stay correct for every later caller.
+		core.SetInstanceConfigDir(core.ConfigDir())
+		profileCfg := filepath.Join(core.ProfilesRoot(), name, "kopos.toml")
 		viper.SetConfigFile(profileCfg)
 		searchSource = "--profile " + name + ": " + profileCfg
 	default:

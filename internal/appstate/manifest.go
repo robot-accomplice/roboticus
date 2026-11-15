@@ -19,10 +19,10 @@ import (
 
 // Manifest is the parsed manifest.toml of an app package.
 type Manifest struct {
-	Package      Package                          `toml:"package"`
-	Profile      Profile                          `toml:"profile"`
-	Requirements Requirements                     `toml:"requirements"`
-	Tested       []TestResult                     `toml:"tested"`
+	Package      Package                      `toml:"package"`
+	Profile      Profile                      `toml:"profile"`
+	Requirements Requirements                 `toml:"requirements"`
+	Tested       []TestResult                 `toml:"tested"`
 	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
@@ -120,5 +120,8 @@ type subagentFile struct {
 		Model       string   `toml:"model"`
 		Description string   `toml:"description"`
 		Skills      []string `toml:"skills"`
+		// AllowedTools is the tool-name allow-list (KOP-325). Absent = nil = unset = every tool
+		// (today's behaviour); `allowed_tools = []` = set and empty = no tool.
+		AllowedTools []string `toml:"allowed_tools"`
 	} `toml:"subagent"`
 }

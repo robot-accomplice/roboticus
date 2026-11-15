@@ -99,6 +99,9 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 	}
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
+	if selectedSet {
+		selectedDefs = scopeToolSurfaceForSubagent(ctx, store, sess, ctxBuilder, selectedDefs)
+	}
 
 	// The boot-stable registry roster: the only valid source for capability facts in the
 	// byte-stable prompt prefix. The selected/catalog bands both vary with the turn's query,

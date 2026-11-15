@@ -56,6 +56,10 @@ type OutboundMessage struct {
 	// claims it before dialing SMTP, so a resend of the same message is skipped rather than
 	// delivered a second time. Empty means no dedup: the message is sent unconditionally.
 	IdempotencyKey string
+	// ApprovalID is the approval that authorised this message, when one did. It is part of the
+	// payload hash only when non-empty, so an approval for one message cannot be shown to match a
+	// different message sent under the same key. Empty for messages that needed no approval.
+	ApprovalID string
 }
 
 type PollOptions struct {

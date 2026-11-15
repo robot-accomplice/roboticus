@@ -12,6 +12,7 @@ import (
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/appstate"
 	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 var appsCmd = &cobra.Command{
@@ -34,13 +35,14 @@ Provide a local app directory path, or an app name resolved against --source
 		source, _ := cmd.Flags().GetString("source")
 		force, _ := cmd.Flags().GetBool("force")
 		arg := args[0]
-		profilesRoot := filepath.Join(core.ConfigDir(), "profiles")
+		profilesRoot := core.ProfilesRoot()
 
 		// A direct local app directory (contains manifest.toml) installs as-is.
 		if info, err := os.Stat(arg); err == nil && info.IsDir() {
 			if _, err := os.Stat(filepath.Join(arg, "manifest.toml")); err == nil {
 				res, err := appstate.InstallFromDir(context.Background(), appstate.InstallOptions{
 					SourceDir: arg, ProfilesRoot: profilesRoot, Force: force,
+					ValidateToolName: cliToolNameValidator(),
 				})
 				return reportInstall(res, err)
 			}
@@ -52,9 +54,22 @@ Provide a local app directory path, or an app name resolved against --source
 		}
 		res, err := appstate.InstallByName(context.Background(), appstate.InstallByNameOptions{
 			Name: arg, Source: source, ProfilesRoot: profilesRoot, Force: force,
+			ValidateToolName: cliToolNameValidator(),
 		})
 		return reportInstall(res, err)
 	},
+}
+
+// cliToolNameValidator checks subagent allowed_tools names against the builtin tools for the
+// operator's config (no daemon runs on this path). If the config cannot be loaded it returns nil,
+// which makes appstate FAIL CLOSED for any manifest that sets allowed_tools: an unchecked list is
+// never installed.
+func cliToolNameValidator() func(string) error {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil
+	}
+	return daemon.ToolNameValidatorFromBuiltins(&cfg)
 }
 
 func reportInstall(res *appstate.InstallResult, err error) error {
@@ -71,7 +86,7 @@ var appsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List installed app profiles",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		apps, err := appstate.ReadRegistry(filepath.Join(core.ConfigDir(), "profiles"))
+		apps, err := appstate.ReadRegistry(core.ProfilesRoot())
 		if err != nil {
 			return err
 		}
@@ -97,7 +112,7 @@ var appsUninstallCmd = &cobra.Command{
 	Short: "Uninstall an app profile (removes its data)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := appstate.Uninstall(filepath.Join(core.ConfigDir(), "profiles"), args[0]); err != nil {
+		if err := appstate.Uninstall(core.ProfilesRoot(), args[0]); err != nil {
 			return err
 		}
 		fmt.Printf("Uninstalled %q\n", args[0])

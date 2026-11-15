@@ -2231,7 +2231,7 @@
     var status = String(summary && summary.status || 'unknown').toLowerCase();
     switch (opts.kind) {
       case 'task':
-        return opts.missingSkills ? 'fair' : 'good';
+        return opts.unmatchedTokens ? 'fair' : 'good';
       case 'envelope':
         return opts.contextPressure === 'high' || opts.contextPressure === 'critical' || opts.expanded ? 'fair' : 'good';
       case 'routing':
@@ -2568,10 +2568,10 @@
         : fallbackEvents.length
           ? 'fallback used'
           : 'clean path';
-    var taskMissingSkills = diagEventValue(taskEv, 'missing_skills', []);
+    var taskUnmatchedTokens = diagEventValue(taskEv, 'unmatched_capability_tokens', []);
     var taskSeverity = classifyLaneHealth(summary, {
       kind: 'task',
-      missingSkills: Array.isArray(taskMissingSkills) ? taskMissingSkills.length : !!String(taskMissingSkills || '').trim()
+      unmatchedTokens: Array.isArray(taskUnmatchedTokens) ? taskUnmatchedTokens.length : !!String(taskUnmatchedTokens || '').trim()
     });
     var envelopeSeverity = classifyLaneHealth(summary, {
       kind: 'envelope',
@@ -2649,7 +2649,7 @@
         ['Planned action', diagEventValue(taskEv, 'planned_action', diagEventValue(pressureEv, 'task_planned_action', 'unknown'))],
         ['Retrieval needed', diagEventValue(taskEv, 'retrieval_needed', 'n/a')],
         ['Capability fit', diagEventValue(taskEv, 'capability_fit', 'n/a')],
-        ['Missing skills', diagEventValue(taskEv, 'missing_skills', 'none')]
+        ['Unmatched capability tokens', diagEventValue(taskEv, 'unmatched_capability_tokens', 'none')]
       ],
       '',
       '',
