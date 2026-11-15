@@ -16,12 +16,19 @@ import (
 	"kopos/internal/llm"
 )
 
+// enforceApprovalGate applies the operator's approval policy to one tool call. It
+// returns true when the call must NOT execute.
+//
+// The gate is FAIL CLOSED when approvals.enabled is true: a gated tool waits for an
+// operator decision, and an unknown, denied, cancelled or expired decision never runs
+// the tool. See awaitApprovalDecision (synchronous) and yieldForApproval (async).
 func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	if l.approvals == nil {
 		return false
 	}
-	// Blocked tools are rejected outright; gated tools currently log a warning
-	// and proceed until the API/UX human-approval flow is wired through.
+	// Blocked tools are rejected outright. A gated tool waits for an operator decision
+	// when approvals.enabled is true. It logs a warning and proceeds only when approval
+	// enforcement is off, which the branch below states again at the point it happens.
 	switch l.approvals.ClassifyTool(execToolName) {
 	case policy.ToolBlocked:
 		l.resetReadOnlyExploration()
