@@ -160,6 +160,34 @@ func TestInstallFromDir_StripsSecurityOverride(t *testing.T) {
 	}
 }
 
+// TestInstallFromDir_CarriesApprovalsOverride is the other half of
+// TestInstallFromDir_StripsSecurityOverride. The strip list in InstallFromDir is a
+// trust boundary, and its CONTENTS decide what an app package may set. The list
+// holds "security" alone, so an app CAN declare its own approval posture. An app
+// that ships a propose-and-approve posture (the project-manager package, KOP-339)
+// depends on this: without it the posture would have to be set by hand on every
+// install, and an operator who did not know to set it would run the app ungated.
+func TestInstallFromDir_CarriesApprovalsOverride(t *testing.T) {
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
+		[]byte("[approvals]\nenabled = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	if !cfg.Approvals.Enabled {
+		t.Fatal("app approvals override was dropped — approvals.enabled must reach the installed profile")
+	}
+}
+
 func TestInstallFromDir_RefusesOverwriteWithoutForce(t *testing.T) {
 	src := t.TempDir()
 	writeFixtureApp(t, src)
