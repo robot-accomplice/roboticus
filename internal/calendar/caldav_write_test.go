@@ -555,6 +555,15 @@ func TestNoAgentFacingCallerOfTheWriteMethods(t *testing.T) {
 		if filepath.Dir(path) == filepath.Join(root, "internal", "calendar") {
 			return nil
 		}
+		// internal/calsim's own tests are exempt. The simulator exists to be
+		// driven by the engine's real client, the write client included, and a
+		// fake that was never driven by it proves nothing. The guard forbids an
+		// agent turn reaching a write, and a conformance test is not an agent
+		// turn. Production files in that package are still read: the exemption
+		// names test files only.
+		if filepath.Dir(path) == filepath.Join(root, "internal", "calsim") && strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
 
 		raw, err := os.ReadFile(path)
 		if err != nil {
