@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"kopos/internal/core"
@@ -88,7 +89,7 @@ func configuredCalendarAccess(cal *core.CalendarConfig) ConfiguredAccessSurface 
 		evidence = append(evidence, "channels.calendar.enabled=false")
 	}
 	if endpointConfigured {
-		evidence = append(evidence, fmt.Sprintf("caldav endpoint configured at %s", strings.TrimSpace(cal.CalDAVURL)))
+		evidence = append(evidence, "caldav endpoint configured at "+calendarEndpointForEvidence(cal.CalDAVURL))
 	} else {
 		evidence = append(evidence, "caldav endpoint is missing")
 	}
@@ -113,6 +114,19 @@ func configuredCalendarAccess(cal *core.CalendarConfig) ConfiguredAccessSurface 
 		CredentialProof:     calendarCredentialProofState(cal),
 		Evidence:            evidence,
 	}
+}
+
+// calendarEndpointForEvidence reduces a CalDAV URL to scheme and host. The evidence
+// string reaches the model prompt, and a CalDAV URL can carry userinfo
+// (https://user:pass@host/path) and a path that names the principal. Neither belongs in
+// a prompt. A URL that does not parse is reported without its value.
+func calendarEndpointForEvidence(raw string) string {
+	raw = strings.TrimSpace(raw)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "an address that is not a valid URL"
+	}
+	return parsed.Scheme + "://" + parsed.Host
 }
 
 // calendarCredentialProofState reports which credential the config names, never whether

@@ -103,7 +103,7 @@ func TestConfiguredAccessFromConfig_CalendarConfiguredKeepsAuthUnverified(t *tes
 		"write=configured_auth_unverified",
 		"reachability=enabled_auth_unverified",
 		"credential_proof=credential_reference_configured_auth_unverified",
-		"caldav endpoint configured at https://caldav.example.com/calendars/assistant/work/",
+		"caldav endpoint configured at https://caldav.example.com",
 		"time zone is Asia/Dubai",
 	} {
 		if !strings.Contains(summary, want) {
@@ -134,5 +134,26 @@ func TestConfiguredAccessFromConfig_CalendarWithoutURLHasNoAccess(t *testing.T) 
 		if !strings.Contains(summary, want) {
 			t.Fatalf("summary missing %q:\n%s", want, summary)
 		}
+	}
+}
+
+// The evidence string reaches the model prompt. A CalDAV URL can carry userinfo and a
+// path that names the principal. Neither may leave the config.
+func TestConfiguredAccessFromConfig_CalendarURLCredentialsNeverReachThePrompt(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Channels.Calendar = &core.CalendarConfig{
+		Enabled:   true,
+		CalDAVURL: "https://assistant:hunter2@caldav.example.com/calendars/zack/private/",
+		Username:  "assistant@example.com",
+	}
+
+	summary := ConfiguredAccessFromConfig(&cfg).SummaryFor("what calendar access do you have?")
+	for _, leaked := range []string{"hunter2", "assistant:hunter2", "/calendars/", "zack"} {
+		if strings.Contains(summary, leaked) {
+			t.Fatalf("summary leaks %q:\n%s", leaked, summary)
+		}
+	}
+	if !strings.Contains(summary, "caldav endpoint configured at https://caldav.example.com") {
+		t.Fatalf("summary missing the host-only endpoint:\n%s", summary)
 	}
 }
