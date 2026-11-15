@@ -1,0 +1,311 @@
+package calendar
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// responseMaxBytes caps the body the client reads from one CalDAV response.
+//
+// A plain io.LimitReader truncates in silence, and a truncated multistatus
+// fails as an XML parse error that names the wrong cause. The client reads one
+// byte past the cap instead, so an oversize body is reported as an oversize
+// body. 8 MiB holds thousands of events, so a server that reaches the cap is a
+// server that is wrong (KOP-354, decision 42).
+const responseMaxBytes = 8 << 20
+
+// icalUTCLayout is the iCalendar UTC date-time form a time-range filter uses.
+const icalUTCLayout = "20060102T150405Z"
+
+// Config is what the CalDAV client needs to reach one calendar collection.
+//
+// It is deliberately not the engine's calendar settings type. The client has no
+// business knowing how the operator spells a setting, and the settings type
+// lives on a different branch. The wiring between them is KOP-358.
+type Config struct {
+	// CalendarURL is the calendar collection the client reads.
+	CalendarURL string
+
+	// Username and Password authenticate with HTTP Basic.
+	Username string
+	Password string
+
+	// BearerToken authenticates with HTTP Bearer. It cannot be combined with
+	// Username and Password.
+	BearerToken string
+
+	// HTTPClient is optional. The client uses http.DefaultClient when it is nil.
+	HTTPClient *http.Client
+
+	// Floating is the location an iCalendar floating time is read in. It is
+	// optional and defaults to UTC.
+	Floating *time.Location
+}
+
+// CalendarObject is one event as the server holds it.
+//
+// Href and ETag are transport identity and are not part of the event. The ETag
+// is the only thing that stops a blind overwrite: an update that does not send
+// If-Match destroys a change the principal made in their own client between the
+// read and the write.
+type CalendarObject struct {
+	Href  string
+	ETag  string
+	Event Event
+}
+
+// Client reads events from one CalDAV calendar collection.
+type Client struct {
+	base      *url.URL
+	doer      *http.Client
+	authorize func(*http.Request)
+	floating  *time.Location
+}
+
+// NewClient validates the configuration and returns the client.
+func NewClient(cfg Config) (*Client, error) {
+	if strings.TrimSpace(cfg.CalendarURL) == "" {
+		return nil, errors.New("caldav: the configuration must name a calendar url")
+	}
+	base, err := url.Parse(cfg.CalendarURL)
+	if err != nil {
+		return nil, fmt.Errorf("caldav: the calendar url is not a url: %w", err)
+	}
+	if !base.IsAbs() {
+		return nil, fmt.Errorf("caldav: the calendar url %q must be absolute", cfg.CalendarURL)
+	}
+
+	hasBasic := cfg.Username != ""
+	hasBearer := cfg.BearerToken != ""
+	if hasBasic && hasBearer {
+		return nil, errors.New("caldav: the configuration carries both a password and a bearer token, so the credential to send is ambiguous")
+	}
+
+	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating}
+	if c.doer == nil {
+		c.doer = http.DefaultClient
+	}
+	if c.floating == nil {
+		c.floating = time.UTC
+	}
+	switch {
+	case hasBearer:
+		token := cfg.BearerToken
+		c.authorize = func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+	case hasBasic:
+		encoded := base64.StdEncoding.EncodeToString([]byte(cfg.Username + ":" + cfg.Password))
+		c.authorize = func(r *http.Request) { r.Header.Set("Authorization", "Basic "+encoded) }
+	}
+	return c, nil
+}
+
+// ListEvents returns every event the collection holds that touches the range.
+//
+// The range is half open: an event that ends exactly at start is outside it.
+// The server applies the filter, so a server that expands a recurring series
+// returns one object per occurrence.
+func (c *Client) ListEvents(ctx context.Context, start, end time.Time) ([]CalendarObject, error) {
+	if !end.After(start) {
+		return nil, fmt.Errorf("caldav report: the range end %s is not after its start %s",
+			end.UTC().Format(time.RFC3339), start.UTC().Format(time.RFC3339))
+	}
+
+	body := calendarQuery(start, end)
+	req, err := http.NewRequestWithContext(ctx, "REPORT", c.base.String(), strings.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("caldav report: building the request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+	req.Header.Set("Depth", "1")
+	c.sign(req)
+
+	raw, _, err := c.send(req, "report")
+	if err != nil {
+		return nil, err
+	}
+
+	var ms multistatus
+	if err := xml.Unmarshal(raw, &ms); err != nil {
+		return nil, fmt.Errorf("caldav report: parsing the multistatus: %w", err)
+	}
+
+	objects := make([]CalendarObject, 0, len(ms.Responses))
+	for _, resp := range ms.Responses {
+		prop, ok := resp.okProp()
+		if !ok || strings.TrimSpace(prop.CalendarData) == "" {
+			continue
+		}
+		events, err := ParseCalendar(prop.CalendarData, c.floating)
+		if err != nil {
+			return nil, fmt.Errorf("caldav report: parsing the calendar data of %q: %w", resp.Href, err)
+		}
+		for _, ev := range events {
+			objects = append(objects, CalendarObject{
+				Href:  resp.Href,
+				ETag:  unquoteETag(prop.ETag),
+				Event: ev,
+			})
+		}
+	}
+	return objects, nil
+}
+
+// GetEvent reads one calendar object resource and returns it with its ETag.
+//
+// The href may be absolute or relative to the calendar url, which is the form a
+// multistatus returns. A resource that holds more than one event, which is how
+// a recurring series carries its overrides, returns the first. The update path
+// needs the whole resource and owns that case (KOP-358).
+func (c *Client) GetEvent(ctx context.Context, href string) (CalendarObject, error) {
+	target, err := c.resolve(href)
+	if err != nil {
+		return CalendarObject{}, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return CalendarObject{}, fmt.Errorf("caldav get: building the request: %w", err)
+	}
+	req.Header.Set("Accept", "text/calendar")
+	c.sign(req)
+
+	raw, header, err := c.send(req, "get")
+	if err != nil {
+		return CalendarObject{}, err
+	}
+
+	events, err := ParseCalendar(string(raw), c.floating)
+	if err != nil {
+		return CalendarObject{}, fmt.Errorf("caldav get: parsing the calendar data of %q: %w", href, err)
+	}
+	if len(events) == 0 {
+		return CalendarObject{}, fmt.Errorf("caldav get: the resource %q holds no event", href)
+	}
+	return CalendarObject{
+		Href:  href,
+		ETag:  unquoteETag(header.Get("ETag")),
+		Event: events[0],
+	}, nil
+}
+
+// send performs the request and returns the body and the response headers, with
+// the step named in every error so a failure says which call made it.
+func (c *Client) send(req *http.Request, step string) ([]byte, http.Header, error) {
+	resp, err := c.doer.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("caldav %s: %w", step, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	// The status is checked before the body is read. A failing server is the
+	// one most likely to answer with something enormous, and the useful error
+	// is the status it answered, not the size of its error page.
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, nil, fmt.Errorf("caldav %s: the server answered %s", step, resp.Status)
+	}
+	raw, err := readCapped(resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("caldav %s: %w", step, err)
+	}
+	return raw, resp.Header, nil
+}
+
+func (c *Client) sign(req *http.Request) {
+	if c.authorize != nil {
+		c.authorize(req)
+	}
+}
+
+func (c *Client) resolve(href string) (string, error) {
+	if strings.TrimSpace(href) == "" {
+		return "", errors.New("caldav get: the href is empty")
+	}
+	ref, err := url.Parse(href)
+	if err != nil {
+		return "", fmt.Errorf("caldav get: the href %q is not a url: %w", href, err)
+	}
+	return c.base.ResolveReference(ref).String(), nil
+}
+
+// readCapped reads at most responseMaxBytes and reports an oversize body as an
+// oversize body rather than letting it arrive as a parse failure.
+func readCapped(r io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, responseMaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading the response: %w", err)
+	}
+	if len(raw) > responseMaxBytes {
+		return nil, fmt.Errorf("the response is larger than the %d byte limit", responseMaxBytes)
+	}
+	return raw, nil
+}
+
+// calendarQuery builds the REPORT body: every event that touches the range,
+// with its ETag and its calendar data.
+func calendarQuery(start, end time.Time) string {
+	return `<?xml version="1.0" encoding="utf-8" ?>
+<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <D:prop>
+    <D:getetag/>
+    <C:calendar-data/>
+  </D:prop>
+  <C:filter>
+    <C:comp-filter name="VCALENDAR">
+      <C:comp-filter name="VEVENT">
+        <C:time-range start="` + start.UTC().Format(icalUTCLayout) +
+		`" end="` + end.UTC().Format(icalUTCLayout) + `"/>
+      </C:comp-filter>
+    </C:comp-filter>
+  </C:filter>
+</C:calendar-query>`
+}
+
+// unquoteETag strips the quotes an ETag is transmitted in, and the weak marker.
+// The value is compared and sent back, so one spelling must be stored.
+func unquoteETag(etag string) string {
+	v := strings.TrimSpace(etag)
+	v = strings.TrimPrefix(v, "W/")
+	return strings.Trim(v, `"`)
+}
+
+type multistatus struct {
+	XMLName   xml.Name      `xml:"DAV: multistatus"`
+	Responses []davResponse `xml:"DAV: response"`
+}
+
+type davResponse struct {
+	Href      string        `xml:"DAV: href"`
+	Propstats []davPropstat `xml:"DAV: propstat"`
+}
+
+type davPropstat struct {
+	Status string  `xml:"DAV: status"`
+	Prop   davProp `xml:"DAV: prop"`
+}
+
+type davProp struct {
+	ETag         string `xml:"DAV: getetag"`
+	CalendarData string `xml:"urn:ietf:params:xml:ns:caldav calendar-data"`
+}
+
+// okProp returns the properties the server actually answered.
+//
+// One response carries one propstat for each status, so a 200 block and a 404
+// block sit side by side. Taking the first block would read a property the
+// server said it does not have.
+func (r davResponse) okProp() (davProp, bool) {
+	for _, ps := range r.Propstats {
+		if strings.Contains(ps.Status, " 200 ") || strings.HasSuffix(ps.Status, " 200") {
+			return ps.Prop, true
+		}
+	}
+	return davProp{}, false
+}
