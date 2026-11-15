@@ -76,7 +76,7 @@ var retentionClassification = map[string]retentionClass{
 	// to how much mail the agent sends. A claim only has to outlive the retry chain that could
 	// resend the same message -- once no retry can still fire, the row is protecting nothing and is
 	// pure bloat, so age is the right basis and the window can be short.
-	"mail_outbox":                {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window"},
+	"mail_outbox":                {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},

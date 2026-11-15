@@ -55,9 +55,19 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 }
 
 func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
+	subject := defaultSubject
+	if subj, ok := msg.Metadata["subject"].(string); ok && subj != "" {
+		subject = subj
+	}
+
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
 	// by a crash, so anything recorded after the send is written too late to help (KOP-110 (#344)).
-	if !s.claimSend(ctx, msg) {
+	// The claim is bound to the content, so a key cannot be reused for a different message.
+	proceed, err := s.claimSend(ctx, msg, PayloadHash(msg.To, s.cfg.FromAddress, subject, msg.Body, msg.ApprovalID))
+	if err != nil {
+		return err
+	}
+	if !proceed {
 		return nil
 	}
 
@@ -68,11 +78,6 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	fmt.Fprintf(&headers, "To: %s\r\n", msg.To)
 	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
 	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
-
-	subject := defaultSubject
-	if s, ok := msg.Metadata["subject"].(string); ok && s != "" {
-		subject = s
-	}
 	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
 
 	s.mu.Lock()
@@ -87,61 +92,110 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	headers.WriteString("\r\n")
 
-	if err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body); err != nil {
-		// The send failed, so the claim must not outlive it: a retry of a message that never went
-		// out has to be allowed through, or one SMTP blip silently cancels the message for good.
-		s.releaseSend(ctx, msg)
+	stage, err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body)
+	switch stage {
+	case smtpNotAccepted:
+		// Every failure before the first body byte proves the server did not accept the
+		// message, so the claim must not outlive it: a retry of a message that never went out
+		// has to be allowed through, or one SMTP blip silently cancels the message for good.
+		s.recordOutcome(ctx, msg, OutcomeReleased, err.Error())
 		return fmt.Errorf("email smtp send: %w", err)
+	case smtpUnknown:
+		// The body was written but the server's final reply never arrived, so the message may
+		// have been delivered. Releasing the claim would let the retry send a second copy; keeping
+		// it may suppress a message that never arrived. Only a human can tell which, so the claim
+		// stays and the row records why.
+		s.recordOutcome(ctx, msg, OutcomeUnknown, err.Error())
+		return fmt.Errorf("email smtp send: %w: the claim is kept and a retry will not resend; check whether the message was delivered: %s", ErrSendOutcomeUnknown, err.Error())
+	case smtpAccepted:
+		if err != nil {
+			// The server accepted the message (it answered the end of DATA); only the polite QUIT
+			// failed. Reporting this as a failure would invite a retry that sends a second copy.
+			log.Warn().Err(err).Str("to", msg.To).Str("error_text", err.Error()).
+				Msg("mail: SMTP QUIT failed after the message was accepted; treating the send as successful")
+		}
+		s.recordOutcome(ctx, msg, OutcomeSent, errText(err))
 	}
 
 	log.Debug().Str("to", msg.To).Msg("email sent")
 	return nil
 }
 
+// errText is the exact text of err, or empty for nil, for the ledger's detail column.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// smtpStage says how far a send got, which is what decides whether the message can have been
+// delivered. It is returned alongside the error rather than parsed out of its text.
+type smtpStage int
+
+const (
+	// smtpNotAccepted: the failure came at or before DATA, before any body byte was written, so the
+	// server did not accept the message.
+	smtpNotAccepted smtpStage = iota
+	// smtpUnknown: the body write or the end-of-DATA reply failed. The server may have accepted the
+	// message and the reply been lost, so the outcome cannot be known.
+	smtpUnknown
+	// smtpAccepted: the server answered the end of DATA with success. A non-nil error alongside
+	// this stage came from QUIT after delivery and does not undo the send.
+	smtpAccepted
+)
+
 // smtpSend delivers one message over a connection dialed with the configured
 // SMTP transport security. STARTTLS (a local bridge such as Proton Bridge)
 // connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
 // directly by dialMailTransport. Authentication runs only over a secured
 // connection (after the STARTTLS upgrade or on an implicit-TLS dial).
-func (s *Service) smtpSend(ctx context.Context, to, payload string) error {
+//
+// The returned stage classifies the failure by how far the conversation got; see smtpStage.
+func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, error) {
 	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
 	if err != nil {
-		return fmt.Errorf("dial: %w", err)
+		return smtpNotAccepted, fmt.Errorf("dial: %w", err)
 	}
 	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
 	if err != nil {
 		_ = conn.Close()
-		return fmt.Errorf("client: %w", err)
+		return smtpNotAccepted, fmt.Errorf("client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
 
 	if wantsStartTLS(s.cfg.SMTPSecurity) {
 		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+			return smtpNotAccepted, fmt.Errorf("starttls: %w", err)
 		}
 	}
 	if s.cfg.Username != "" {
 		if err := client.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)); err != nil {
-			return fmt.Errorf("auth: %w", err)
+			return smtpNotAccepted, fmt.Errorf("auth: %w", err)
 		}
 	}
 	if err := client.Mail(s.cfg.FromAddress); err != nil {
-		return fmt.Errorf("mail from: %w", err)
+		return smtpNotAccepted, fmt.Errorf("mail from: %w", err)
 	}
 	if err := client.Rcpt(to); err != nil {
-		return fmt.Errorf("rcpt to: %w", err)
+		return smtpNotAccepted, fmt.Errorf("rcpt to: %w", err)
 	}
 	w, err := client.Data()
 	if err != nil {
-		return fmt.Errorf("data: %w", err)
+		return smtpNotAccepted, fmt.Errorf("data: %w", err)
 	}
+	// From here the server may have the message. w.Close is where it returns the final 250, so a
+	// failure there is as ambiguous as one mid-write.
 	if _, err := w.Write([]byte(payload)); err != nil {
-		return fmt.Errorf("write body: %w", err)
+		return smtpUnknown, fmt.Errorf("write body: %w", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("close body: %w", err)
+		return smtpUnknown, fmt.Errorf("close body: %w", err)
 	}
-	return client.Quit()
+	if err := client.Quit(); err != nil {
+		return smtpAccepted, fmt.Errorf("quit: %w", err)
+	}
+	return smtpAccepted, nil
 }
 
 func (s *Service) StartPoller(ctx context.Context) error {
