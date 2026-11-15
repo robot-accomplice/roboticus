@@ -34,11 +34,16 @@ type ApprovalRequest struct {
 	SessionID string         `json:"session_id"`
 	TurnID    string         `json:"turn_id"`
 	Status    ApprovalStatus `json:"status"`
-	Operator  string         `json:"operator,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
-	DecidedAt *time.Time     `json:"decided_at,omitempty"`
-	TimeoutAt time.Time      `json:"timeout_at"`
+	// MatchedRule names the [[approvals.rules]] entry that asked for this approval, empty when
+	// the gated_tools name list did. Without it an operator reading the queue cannot tell WHICH
+	// of several rules stopped a call, and cannot tell a rule that is working from one that is
+	// too wide.
+	MatchedRule string     `json:"matched_rule,omitempty"`
+	Operator    string     `json:"operator,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	TimeoutAt   time.Time  `json:"timeout_at"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -55,6 +60,8 @@ type ApprovalsConfig struct {
 	// core.ApprovalsConfig.Async. The manager itself is model-agnostic; the loop reads
 	// Async() to decide whether to suspend the turn or block on Wait.
 	Async bool `toml:"async"`
+	// Rules decide per CALL rather than per tool name. See core.ApprovalsConfig.Rules.
+	Rules []ApprovalRule `toml:"rules"`
 }
 
 // ApprovalPersister durably records approval lifecycle transitions so the pending
@@ -77,7 +84,11 @@ type ApprovalPersister interface {
 	// that turn's security claim on resume: a resume CONTINUES the original turn, so it must carry the
 	// original authority. Without it the resumed turn resolves to anonymous/External, the approved tool
 	// is refused, and (at-most-once) the row stays claimed and the work strands.
-	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform string)
+	// matchedRule names the [[approvals.rules]] entry that caused the ask, empty when the
+	// gated_tools name list did. It is written to the row because the row IS the operator-facing
+	// approval queue: without it an operator with several rules cannot tell which one stopped the
+	// call, and so cannot tell a rule that works from one that is too wide.
+	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform, matchedRule string)
 	Decide(id, status, decidedBy string)
 }
 
@@ -89,6 +100,7 @@ type ApprovalManager struct {
 	requests  map[string]*ApprovalRequest
 	gated     map[string]bool
 	blocked   map[string]bool
+	rules     []compiledApprovalRule
 	persister ApprovalPersister
 	// clock is the seam for time, nil in production. Timeouts are the one behaviour here that
 	// cannot be observed without waiting for it, and the timeout test used to wait out a real
@@ -135,6 +147,7 @@ func NewApprovalManager(cfg ApprovalsConfig) *ApprovalManager {
 		requests: make(map[string]*ApprovalRequest),
 		gated:    gated,
 		blocked:  blocked,
+		rules:    compileApprovalRules(cfg.Rules),
 	}
 }
 
@@ -194,21 +207,29 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 	defer m.mu.Unlock()
 
 	now := m.now()
+	// The rule is re-read here rather than passed in, so the recorded name always comes from the
+	// same evaluator the gate used. A name plumbed down from the caller could drift from the
+	// decision it claims to explain.
+	matched := ""
+	if rule := m.matchApprovalRule(toolName, toolInput); rule != nil {
+		matched = rule.name
+	}
 	req := &ApprovalRequest{
-		ID:        id,
-		ToolName:  toolName,
-		ToolInput: toolInput,
-		SessionID: sessionID,
-		TurnID:    turnID,
-		Status:    ApprovalPending,
-		CreatedAt: now,
-		TimeoutAt: now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
-		done:      make(chan struct{}),
+		ID:          id,
+		ToolName:    toolName,
+		ToolInput:   toolInput,
+		SessionID:   sessionID,
+		TurnID:      turnID,
+		Status:      ApprovalPending,
+		MatchedRule: matched,
+		CreatedAt:   now,
+		TimeoutAt:   now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
+		done:        make(chan struct{}),
 	}
 	m.requests[id] = req
 	if m.persister != nil {
 		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339),
-			requester.SenderID, requester.Platform)
+			requester.SenderID, requester.Platform, matched)
 	}
 	return req
 }

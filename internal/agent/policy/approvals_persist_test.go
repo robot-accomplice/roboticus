@@ -10,13 +10,24 @@ import (
 type fakePersister struct {
 	mu      sync.Mutex
 	created []string
+	rules   map[string]string // id -> matched rule name written to the row
 	decided map[string]string // id -> status
 }
 
-func (f *fakePersister) Create(id, _, _, _, _, _, _ string) {
+func (f *fakePersister) Create(id, _, _, _, _, _, _, matchedRule string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, id)
+	if f.rules == nil {
+		f.rules = map[string]string{}
+	}
+	f.rules[id] = matchedRule
+}
+
+func (f *fakePersister) ruleOf(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rules[id]
 }
 
 func (f *fakePersister) Decide(id, status, _ string) {

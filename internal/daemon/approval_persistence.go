@@ -17,13 +17,15 @@ type approvalPersister struct {
 	repo *db.ApprovalsRepository
 }
 
-func (p approvalPersister) Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform string) {
+func (p approvalPersister) Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform, matchedRule string) {
 	if err := p.repo.Create(context.Background(), db.ApprovalRow{
 		ID:        id,
 		ToolName:  toolName,
 		ToolInput: toolInput,
 		SessionID: sessionID,
 		TimeoutAt: timeoutAt,
+		// WHICH rule asked, so the operator reading the queue can tell their rules apart.
+		MatchedRule: matchedRule,
 		// WHO asked, so the reconciler can rebuild this turn's claim on resume.
 		RequesterSenderID: requesterSenderID,
 		RequesterPlatform: requesterPlatform,

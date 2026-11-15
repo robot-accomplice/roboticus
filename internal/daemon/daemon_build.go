@@ -226,6 +226,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		GatedTools:     effectiveGatedTools(b.cfg),
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
+		Rules:          approvalRules(b.cfg.Approvals.Rules),
 	})
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)

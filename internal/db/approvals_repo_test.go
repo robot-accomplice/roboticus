@@ -338,3 +338,61 @@ func TestApprovalsRepository_ContinuationRowsNeverEnterTheResumeQueues(t *testin
 		t.Errorf("denied resume queue = %+v, want only the gated tool call", denied)
 	}
 }
+
+// TestApprovalsRepository_MatchedRuleRoundTrips proves the operator-facing queries carry the name
+// of the [[approvals.rules]] entry that caused the ask (KOP-373, migration 104).
+//
+// The row IS the approval queue. With several rules on one tool, an operator who cannot see which
+// rule stopped a call cannot tell a rule that works from one that is too wide.
+//
+// A row written by the gated_tools name list has no rule to name and must read empty, which is
+// also how every row from before the column reads.
+func TestApprovalsRepository_MatchedRuleRoundTrips(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	byRule := ApprovalRow{
+		ID: "apr-rule", ToolName: "send_email", ToolInput: `{"to":"zack@example.com"}`,
+		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00", MatchedRule: "external recipient",
+	}
+	byList := ApprovalRow{
+		ID: "apr-list", ToolName: "bash", ToolInput: `{"command":"ls"}`,
+		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00",
+	}
+	for _, row := range []ApprovalRow{byRule, byList} {
+		if err := repo.Create(ctx, row); err != nil {
+			t.Fatalf("Create(%s): %v", row.ID, err)
+		}
+	}
+
+	got, err := repo.Get(ctx, "apr-rule")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.MatchedRule != "external recipient" {
+		t.Errorf("Get MatchedRule = %q, want %q", got.MatchedRule, "external recipient")
+	}
+	gotList, err := repo.Get(ctx, "apr-list")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if gotList.MatchedRule != "" {
+		t.Errorf("gated_tools row MatchedRule = %q, want empty", gotList.MatchedRule)
+	}
+
+	pending, err := repo.ListPending(ctx)
+	if err != nil {
+		t.Fatalf("ListPending: %v", err)
+	}
+	seen := map[string]string{}
+	for _, p := range pending {
+		seen[p.ID] = p.MatchedRule
+	}
+	if seen["apr-rule"] != "external recipient" {
+		t.Errorf("ListPending MatchedRule = %q, want %q", seen["apr-rule"], "external recipient")
+	}
+	if seen["apr-list"] != "" {
+		t.Errorf("ListPending gated_tools row MatchedRule = %q, want empty", seen["apr-list"])
+	}
+}

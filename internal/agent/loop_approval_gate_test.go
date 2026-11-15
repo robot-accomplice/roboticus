@@ -91,19 +91,19 @@ func TestLoop_ConsentConfirmedForCall(t *testing.T) {
 	disabled := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled: false, GatedTools: []string{camera},
 	})})
-	if disabled.consentConfirmedForCall(camera) {
+	if disabled.consentConfirmedForCall(camera, `{}`) {
 		t.Error("approvals disabled: no human confirmed the call, so consent must NOT be reported confirmed")
 	}
 
 	enabled := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled: true, GatedTools: []string{camera},
 	})})
-	if !enabled.consentConfirmedForCall(camera) {
+	if !enabled.consentConfirmedForCall(camera, `{}`) {
 		t.Error("approvals enabled + gated: reaching execution means the operator approved this call, so consent is confirmed")
 	}
 
 	none := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
-	if none.consentConfirmedForCall(camera) {
+	if none.consentConfirmedForCall(camera, `{}`) {
 		t.Error("no approvals engine: nothing confirmed the call")
 	}
 }
@@ -321,4 +321,42 @@ func standInOperator(approvals *policy.ApprovalManager, decide func(id string)) 
 			time.Sleep(100 * time.Microsecond)
 		}
 	}()
+}
+
+// TestLoop_ConsentConfirmedReflectsThePerCallDecision proves the consent signal follows the
+// decision the approval gate actually made for THIS call, not the tool's name.
+//
+// An [[approvals.rules]] "allow" entry lifts a tool out of gated_tools, so the gate runs the call
+// with no human in it. ClassifyTool still reports the tool gated, so reading the name alone would
+// tell camera_capture that an operator confirmed a capture nobody saw: a consent bypass dressed as
+// a grant. The reverse case matters too, and fails safe instead: an "ask" rule on a tool that is
+// not in gated_tools does put a human in the loop, and the signal must say so or the tool refuses
+// a capture that was approved.
+func TestLoop_ConsentConfirmedReflectsThePerCallDecision(t *testing.T) {
+	const camera = "camera_capture"
+
+	lifted := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:    true,
+		GatedTools: []string{camera},
+		Rules: []policy.ApprovalRule{{
+			Name: "own desk", Tool: camera, Field: "purpose", Pattern: `^desk check$`, Action: policy.ApprovalActionAllow,
+		}},
+	})})
+	if lifted.consentConfirmedForCall(camera, `{"purpose":"desk check"}`) {
+		t.Error("an allow rule ran the call with no operator in it, so consent must NOT be reported confirmed")
+	}
+	// The same tool, a call the rule does not lift: the name list still gates it and a human did decide.
+	if !lifted.consentConfirmedForCall(camera, `{"purpose":"photograph the whiteboard"}`) {
+		t.Error("the name list gated this call, so an operator approved it and consent is confirmed")
+	}
+
+	gatedByRule := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled: true,
+		Rules: []policy.ApprovalRule{{
+			Name: "any capture", Tool: camera, Field: "purpose", Pattern: `.`, Action: policy.ApprovalActionAsk,
+		}},
+	})})
+	if !gatedByRule.consentConfirmedForCall(camera, `{"purpose":"desk check"}`) {
+		t.Error("an ask rule gated the call, so an operator approved it and consent is confirmed")
+	}
 }
