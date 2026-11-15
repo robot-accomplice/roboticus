@@ -10,15 +10,15 @@ import (
 // synthesize_task_state output. Used by the pipeline to make routing and
 // delegation decisions.
 type TaskSynthesis struct {
-	Intent                string   // Classified intent (e.g., "question", "task", "creative", "code")
-	Complexity            string   // "simple", "moderate", "complex", "specialist"
-	PlannedAction         string   // "execute_directly", "delegate_to_specialist", "compose_subagent"
-	Confidence            float64  // Planner confidence 0–1
-	RetrievalNeeded       bool     // Whether memory retrieval is beneficial
-	RetrievalReason       string   // Why memory retrieval was selected
-	ProceduralUncertainty bool     // Whether the framework is uncertain how to carry out the task
-	MissingSkills         []string // Capabilities not covered by registered skills
-	CapabilityFit         float64  // 0–1 ratio of available capability coverage
+	Intent                    string   // Classified intent (e.g., "question", "task", "creative", "code")
+	Complexity                string   // "simple", "moderate", "complex", "specialist"
+	PlannedAction             string   // "execute_directly", "delegate_to_specialist", "compose_subagent"
+	Confidence                float64  // Planner confidence 0–1
+	RetrievalNeeded           bool     // Whether memory retrieval is beneficial
+	RetrievalReason           string   // Why memory retrieval was selected
+	ProceduralUncertainty     bool     // Whether the framework is uncertain how to carry out the task
+	UnmatchedCapabilityTokens []string // Prompt words of 4+ letters that match no skill name. Not skill names.
+	CapabilityFit             float64  // 0–1 ratio of available capability coverage
 }
 
 // SynthesizeTaskState performs intent classification, complexity analysis, and
@@ -71,15 +71,15 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 	retrievalNeeded, retrievalReason, proceduralUncertainty := shouldRetrieveForTurn(intent, content, sessionTurns, fit, missing, action, complexity)
 
 	result := TaskSynthesis{
-		Intent:                intent,
-		Complexity:            complexity,
-		PlannedAction:         action,
-		Confidence:            confidence,
-		RetrievalNeeded:       retrievalNeeded,
-		RetrievalReason:       retrievalReason,
-		ProceduralUncertainty: proceduralUncertainty,
-		MissingSkills:         missing,
-		CapabilityFit:         fit,
+		Intent:                    intent,
+		Complexity:                complexity,
+		PlannedAction:             action,
+		Confidence:                confidence,
+		RetrievalNeeded:           retrievalNeeded,
+		RetrievalReason:           retrievalReason,
+		ProceduralUncertainty:     proceduralUncertainty,
+		UnmatchedCapabilityTokens: missing,
+		CapabilityFit:             fit,
 	}
 
 	log.Debug().
@@ -96,9 +96,9 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 	return result
 }
 
-func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, missingSkills []string, plannedAction, complexity string) (bool, string, bool) {
+func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string) (bool, string, bool) {
 	lower := strings.ToLower(content)
-	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, missingSkills, plannedAction, complexity)
+	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity)
 
 	if looksLikePublicWebReadTurn(content) {
 		return false, "none", false
@@ -152,7 +152,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	return false, "none", proceduralUncertainty
 }
 
-func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, missingSkills []string, plannedAction, complexity string) bool {
+func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string) bool {
 	if intent != "task" && intent != "code" {
 		return false
 	}
@@ -177,7 +177,7 @@ func appliedLearningHelpful(intent, content, lower string, capabilityFit float64
 	if complexity == "moderate" || complexity == "complex" || complexity == "specialist" {
 		return true
 	}
-	return len(missingSkills) >= 2
+	return len(unmatchedTokens) >= 2
 }
 
 func schedulingAliasNeedsContinuity(lower string, sessionTurns int) bool {
