@@ -92,6 +92,10 @@ func (s *Server) Close() error {
 func Handler(s *Store) http.Handler {
 	collection := s.Collection()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackHost(r.Host) {
+			http.Error(w, "the simulator answers loopback hosts only", http.StatusForbidden)
+			return
+		}
 		path := r.URL.EscapedPath()
 		if path == collection {
 			if r.Method != "REPORT" {
@@ -118,6 +122,28 @@ func Handler(s *Store) http.Handler {
 			http.Error(w, "a resource answers GET, PUT and DELETE only", http.StatusMethodNotAllowed)
 		}
 	})
+}
+
+// isLoopbackHost reports whether the Host header names the loopback interface.
+//
+// The listener binds 127.0.0.1, so no other machine reaches it. A web page the
+// operator visits does: the page resolves its own name to 127.0.0.1 and the
+// browser sends the request with that name in the Host header. The simulator
+// checks no credential, so without this guard the page reads and writes the
+// collection. The name in the header is what separates the two cases.
+//
+// The port is not checked. The handler is mounted on test transports that bind
+// their own port, and the attack the guard stops does not turn on the port.
+func isLoopbackHost(host string) bool {
+	name, _, err := net.SplitHostPort(host)
+	if err != nil {
+		name = host
+	}
+	switch strings.ToLower(strings.Trim(name, "[]")) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }
 
 // get answers the document and the ETag header.

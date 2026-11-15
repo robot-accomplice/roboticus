@@ -399,3 +399,59 @@ func TestTheWireETagIsQuoted(t *testing.T) {
 		t.Error("the resource read back does not carry the fixture event")
 	}
 }
+
+// TestANonLoopbackHostHeaderIsRefused pins the rebinding guard.
+//
+// The listener binds 127.0.0.1, so no other machine opens a socket to it. A web
+// page the operator visits does: the page resolves its own name to 127.0.0.1,
+// and the browser then sends the request with that name in the Host header. The
+// simulator checks no credential, so the page would otherwise read and write
+// the collection. The name in the header is the only thing that separates the
+// page from the engine.
+//
+// The test sends a real request on the real listener and overrides Host, which
+// is what the browser does. A handler-level stub would not prove the listener
+// serves the request at all.
+func TestANonLoopbackHostHeaderIsRefused(t *testing.T) {
+	srv := rawServer(t, twoEventFixture)
+
+	req, err := http.NewRequest(http.MethodGet, srv.CalendarURL()+"review.ics", nil)
+	if err != nil {
+		t.Fatalf("building the request: %v", err)
+	}
+	req.Host = "calendar.example.com"
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("sending the request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a foreign Host header answers %d, want 403", resp.StatusCode)
+	}
+	if body := readAll(t, resp); strings.Contains(body, "UID:design-review") {
+		t.Error("the refused request still returned the resource")
+	}
+}
+
+// TestTheEngineReachesTheSimulatorThroughTheGuard is the acceptance half.
+//
+// A guard that refused every request would pass the test above. The engine's
+// own client must still read the collection with the Host the listener gives.
+func TestTheEngineReachesTheSimulatorThroughTheGuard(t *testing.T) {
+	srv := rawServer(t, twoEventFixture)
+
+	resp, err := http.Get(srv.CalendarURL() + "review.ics")
+	if err != nil {
+		t.Fatalf("reading the resource: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the loopback Host header answers %d, want 200", resp.StatusCode)
+	}
+	if body := readAll(t, resp); !strings.Contains(body, "UID:design-review") {
+		t.Error("the resource read back does not carry the fixture event")
+	}
+}
