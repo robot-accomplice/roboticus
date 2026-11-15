@@ -66,9 +66,12 @@ func TestService_BufferRoundTrip(t *testing.T) {
 }
 
 func TestParseRawMessage(t *testing.T) {
-	from, subject, body := parseRawMessage("From: alice@example.com\nSubject: Hi\n\nBody text")
+	from, subject, body, attachments := parseRawMessage("From: alice@example.com\nSubject: Hi\n\nBody text")
 	if from != "alice@example.com" || subject != "Hi" || body != "Body text" {
 		t.Fatalf("parsed = %q %q %q", from, subject, body)
+	}
+	if len(attachments) != 0 {
+		t.Fatalf("a plain message reports attachments: %#v", attachments)
 	}
 }
 
