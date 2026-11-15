@@ -60,6 +60,17 @@ func readableBody(parts []Part, fallback string) (string, []Attachment) {
 	}
 }
 
+// readableFetchBody reads the body and the files of a message whose header
+// block and body block arrived apart, and bounds the result.
+//
+// The IMAP paths fetch the two in separate response items. The fallback is the
+// flat body, as it is for a whole raw message: a message the walk cannot read
+// still reaches the operator as it arrived.
+func readableFetchBody(header, rawBody string) (string, []Attachment) {
+	body, attachments := readableBody(partsFrom(header, rawBody), strings.TrimSpace(rawBody))
+	return truncateBody(body), attachments
+}
+
 // isAttachment reports whether a part is a file rather than a body.
 //
 // A named part is a file, whatever its media type: a sender who attaches
