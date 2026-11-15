@@ -46,6 +46,10 @@ type Config struct {
 	// HTTPClient is optional. The client uses http.DefaultClient when it is nil.
 	HTTPClient *http.Client
 
+	// Identity is the address the client acts as. A reply writes the PARTSTAT of
+	// the attendee that carries it. It is optional, and only Reply needs it.
+	Identity string
+
 	// Floating is the location an iCalendar floating time is read in. It is
 	// optional and defaults to UTC.
 	Floating *time.Location
@@ -69,6 +73,7 @@ type Client struct {
 	doer      *http.Client
 	authorize func(*http.Request)
 	floating  *time.Location
+	identity  string
 }
 
 // NewClient validates the configuration and returns the client.
@@ -90,7 +95,7 @@ func NewClient(cfg Config) (*Client, error) {
 		return nil, errors.New("caldav: the configuration carries both a password and a bearer token, so the credential to send is ambiguous")
 	}
 
-	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating}
+	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating, identity: trimMailto(strings.TrimSpace(cfg.Identity))}
 	if c.doer == nil {
 		c.doer = http.DefaultClient
 	}
@@ -205,6 +210,13 @@ func (c *Client) send(req *http.Request, step string) ([]byte, http.Header, erro
 		return nil, nil, fmt.Errorf("caldav %s: %w", step, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	// A failed precondition is the one status the caller must tell apart. It
+	// says the calendar changed under the engine, and a retry would write over
+	// that change.
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return nil, nil, fmt.Errorf("caldav %s: %w", step, ErrConflict)
+	}
 
 	// The status is checked before the body is read. A failing server is the
 	// one most likely to answer with something enormous, and the useful error
