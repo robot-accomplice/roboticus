@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // ApprovalRule is one argument-aware approval decision. It mirrors core.ApprovalRule; policy does
@@ -66,34 +67,100 @@ func compileApprovalRules(rules []ApprovalRule) []compiledApprovalRule {
 	return compiled
 }
 
+// gates reports whether this rule RESTRICTS the call ("ask" or "deny") rather than lifting it
+// ("allow"). The two directions must read the same arguments with opposite defaults, because an
+// unreadable argument has to gate a restricting rule and must never satisfy a lifting one.
+func (r compiledApprovalRule) gates() bool {
+	return r.action != ApprovalActionAllow
+}
+
 // matches reports whether this rule applies to a call's arguments. A rule with no compiled
 // pattern (an invalid one) matches every call to its tool, which is how it fails closed.
-func (r compiledApprovalRule) matches(toolName string, args map[string]json.RawMessage) bool {
+//
+// argsParsed is false when the call's arguments are not a JSON object. A restricting rule then
+// matches and a lifting rule does not: the framework cannot read what the tool is about to act on,
+// so it will not let a rule claim the call is safe. The tool's own parser may be more forgiving
+// than this one, and that difference must not decide in the permissive direction.
+//
+// A list value is read in the direction of the rule. "ask" and "deny" match when ANY element
+// matches: a message to one outside address is an outside message, whoever else is on it. "allow"
+// requires EVERY element to match, and an empty list matches nothing. With any-element semantics an
+// allow rule would lift the gate on a message that carries one internal recipient and ten external
+// ones, which inverts what the operator wrote.
+func (r compiledApprovalRule) matches(toolName string, args map[string]json.RawMessage, argsParsed bool) bool {
 	if r.tool != toolName {
 		return false
 	}
 	if r.re == nil {
 		return true
 	}
-	raw, ok := args[r.field]
-	if !ok {
+	if !argsParsed {
+		return r.gates()
+	}
+
+	values := lookupArgField(args, r.field)
+	if len(values) == 0 {
+		// The call carries no such field, so a rule about that field has nothing to say. This is
+		// not an unreadable argument: there is no value for either direction to act on.
 		return false
 	}
+	for _, raw := range values {
+		if !r.matchesValue(raw) {
+			if r.gates() {
+				continue
+			}
+			return false
+		}
+		if r.gates() {
+			return true
+		}
+	}
+	return !r.gates()
+}
+
+// matchesValue tests one JSON value of the rule's field. An unreadable value (neither a string nor
+// a list of strings) is treated as matching for a restricting rule and not matching for a lifting
+// one, for the reason given on matches.
+func (r compiledApprovalRule) matchesValue(raw json.RawMessage) bool {
 	var one string
 	if err := json.Unmarshal(raw, &one); err == nil {
 		return r.re.MatchString(one)
 	}
-	// A recipient field is usually a list. Any element that matches makes the rule apply: a
-	// message to one outside address is an outside message, whoever else is on it.
 	var many []string
 	if err := json.Unmarshal(raw, &many); err == nil {
+		if len(many) == 0 {
+			return false
+		}
 		for _, v := range many {
-			if r.re.MatchString(v) {
-				return true
+			if r.re.MatchString(v) == r.gates() {
+				return r.gates()
 			}
 		}
+		return !r.gates()
 	}
-	return false
+	return r.gates()
+}
+
+// lookupArgField returns every value whose key is field, compared the way encoding/json compares
+// one: an exact match first, then a case-insensitive one.
+//
+// The lookup must follow encoding/json because the TOOL uses encoding/json to read the same
+// arguments. A struct tagged `json:"to"` accepts {"To": ...}, so an exact-only lookup here would
+// let one capital letter walk a call past its rule while the tool still acts on the recipient.
+//
+// Where several keys differ only in case, all of them are returned and the caller tests each. One
+// of them is what the tool will read, and which one is not worth guessing.
+func lookupArgField(args map[string]json.RawMessage, field string) []json.RawMessage {
+	if raw, ok := args[field]; ok {
+		return []json.RawMessage{raw}
+	}
+	var out []json.RawMessage
+	for k, raw := range args {
+		if strings.EqualFold(k, field) {
+			out = append(out, raw)
+		}
+	}
+	return out
 }
 
 // matchApprovalRule returns the rule that decides this call, or nil when none applies.
@@ -115,14 +182,14 @@ func (m *ApprovalManager) matchApprovalRule(toolName, toolInput string) *compile
 		return nil
 	}
 	var args map[string]json.RawMessage
-	// Unparseable arguments are not a reason to skip the rules: an invalid-pattern rule still
-	// gates its tool. A nil map simply has no fields, so field rules do not match.
-	_ = json.Unmarshal([]byte(toolInput), &args)
+	// Unparseable arguments are not a reason to skip the rules. argsParsed carries the fact to
+	// each rule, which reads it in its own direction: see matches.
+	argsParsed := json.Unmarshal([]byte(toolInput), &args) == nil
 
 	var best *compiledApprovalRule
 	for i := range m.rules {
 		rule := &m.rules[i]
-		if !rule.matches(toolName, args) {
+		if !rule.matches(toolName, args, argsParsed) {
 			continue
 		}
 		if best == nil || approvalActionRank(rule.action) > approvalActionRank(best.action) {

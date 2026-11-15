@@ -191,3 +191,93 @@ func TestClassifyCall_UnparseableArgumentsDoNotSkipTheRules(t *testing.T) {
 		t.Errorf("unparseable arguments = %v, want gated", got)
 	}
 }
+
+// TestClassifyCall_FieldLookupFollowsEncodingJSON proves a rule written for "to" also decides a
+// call whose arguments spell the key "To".
+//
+// This is a parser differential, and it is the whole rule's weak point. The TOOL reads the same
+// arguments with encoding/json, which matches struct tags case-insensitively, so a struct tagged
+// `json:"to"` acts on {"To": ...}. An exact map lookup here would see no field, match no rule, and
+// let one capital letter walk an external recipient past an "ask" the operator wrote, while the
+// mail still went out. The two readings of the same bytes have to agree.
+func TestClassifyCall_FieldLookupFollowsEncodingJSON(t *testing.T) {
+	m := NewApprovalManager(mailRules())
+
+	for _, args := range []string{
+		`{"To":"zack@example.com"}`,
+		`{"TO":["zack@example.com"]}`,
+		`{"tO":"zack@example.com"}`,
+	} {
+		if got, rule := m.ClassifyCall("send_email", args); got != ToolGated || rule != "external recipient" {
+			t.Errorf("%s = %v/%q, want gated by \"external recipient\"", args, got, rule)
+		}
+	}
+
+	// A different field is still a different field. Case folding must not turn the rule into a
+	// rule about every argument.
+	if got, _ := m.ClassifyCall("send_email", `{"subject":"zack@example.com"}`); got != ToolSafe {
+		t.Errorf("unrelated field = %v, want safe: the rule is about \"to\"", got)
+	}
+}
+
+// TestClassifyCall_AllowRequiresEveryRecipientToMatch proves an "allow" rule lifts the gate only
+// when EVERY element of a list matches.
+//
+// "ask" and "deny" match on any element, because one external address makes the whole message
+// external. Carrying that semantics into "allow" inverts it: a message to one internal address and
+// ten external ones would run with no approval, which is the opposite of what the operator wrote.
+// The two directions share a matcher and must not share a default.
+func TestClassifyCall_AllowRequiresEveryRecipientToMatch(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{
+		Enabled:    true,
+		GatedTools: []string{"send_email"},
+		Rules: []ApprovalRule{{
+			Name: "internal is fine", Tool: "send_email", Field: "to", Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
+		}},
+	})
+
+	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@corp.internal"]}`); got != ToolSafe {
+		t.Errorf("all internal = %v, want safe", got)
+	}
+	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@example.com"]}`); got != ToolGated {
+		t.Errorf("mixed recipients = %v, want gated: one external address makes the message external", got)
+	}
+	// An empty list satisfies "every element" vacuously, which would make an empty field a way to
+	// lift any gate. It must not match.
+	if got, _ := m.ClassifyCall("send_email", `{"to":[]}`); got != ToolGated {
+		t.Errorf("empty list = %v, want gated: no recipient was checked against the pattern", got)
+	}
+}
+
+// TestClassifyCall_UnreadableArgumentsFailClosed proves arguments this matcher cannot read gate a
+// call rather than skipping the rule.
+//
+// The tool's own parser may accept what this one rejects, so a disagreement must not decide in the
+// permissive direction. A restricting rule gates; a lifting rule does not lift, because the
+// framework will not let a rule claim a call is safe on a value it never read.
+func TestClassifyCall_UnreadableArgumentsFailClosed(t *testing.T) {
+	ask := NewApprovalManager(mailRules())
+	for _, args := range []string{
+		`not json at all`,
+		`["a list, not an object"]`,
+	} {
+		if got, rule := ask.ClassifyCall("send_email", args); got != ToolGated || rule != "external recipient" {
+			t.Errorf("ask rule with args %q = %v/%q, want gated", args, got, rule)
+		}
+	}
+	// A field holding a shape the matcher cannot read is the same case.
+	if got, _ := ask.ClassifyCall("send_email", `{"to":{"address":"zack@example.com"}}`); got != ToolGated {
+		t.Errorf("unreadable field value = %v, want gated", got)
+	}
+
+	allow := NewApprovalManager(ApprovalsConfig{
+		Enabled:    true,
+		GatedTools: []string{"send_email"},
+		Rules: []ApprovalRule{{
+			Name: "internal is fine", Tool: "send_email", Field: "to", Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
+		}},
+	})
+	if got, _ := allow.ClassifyCall("send_email", `not json at all`); got != ToolGated {
+		t.Errorf("allow rule with unreadable args = %v, want gated by the name list", got)
+	}
+}

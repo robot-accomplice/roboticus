@@ -102,8 +102,11 @@ type ApprovalRule struct {
 	Name string `json:"name,omitempty" toml:"name" mapstructure:"name"`
 	// Tool is the tool name the rule applies to. Required.
 	Tool string `json:"tool" toml:"tool" mapstructure:"tool"`
-	// Field is a top-level key of the call's JSON arguments. A string value matches the pattern
-	// directly; a list of strings matches when ANY element matches.
+	// Field is a top-level key of the call's JSON arguments, matched the way encoding/json matches
+	// it: exactly first, then ignoring case. A string value matches the pattern directly. For a
+	// list of strings, "ask" and "deny" match when ANY element matches, and "allow" requires EVERY
+	// element to match (an empty list matches nothing). Arguments the framework cannot read gate an
+	// "ask" or "deny" rule and never satisfy an "allow" rule.
 	Field string `json:"field" toml:"field" mapstructure:"field"`
 	// Pattern is a Go regular expression tested against the field value. It is not anchored, so
 	// "@example\\.com$" matches a suffix and "." matches everything.

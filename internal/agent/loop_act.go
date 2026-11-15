@@ -110,7 +110,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// Thread the real per-call consent signal to the tool: it is set only when an enabled
 		// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
 		// granted consent only when a human granted it, never a hardcoded grant.
-		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName)
+		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
 
 		toolStart := time.Now()
 		result, err := tool.Execute(ctx, execArgs, tctx)
@@ -236,9 +236,16 @@ func successfulReplayCount(session *Session, toolName string, fingerprint agentt
 // returns false. A consent-gated tool (camera_capture) reads it via ToolContext.ConsentConfirmed so it
 // never claims a grant it did not receive, keeping camera.require_consent a live gate in every
 // configuration rather than dead code the tool always satisfies.
-func (l *Loop) consentConfirmedForCall(execToolName string) bool {
+//
+// It asks ClassifyCall, not ClassifyTool, because an [[approvals.rules]] entry decides per call.
+// The two disagree in both directions, and the allow direction is a consent bypass: an "allow" rule
+// lifts a tool out of gated_tools, so the gate runs the call with no human in it while ClassifyTool
+// still reports ToolGated. Reading the tool name alone would then tell camera_capture that a human
+// confirmed a capture nobody saw. The same call the gate decided must be the call read here.
+func (l *Loop) consentConfirmedForCall(execToolName, execArgs string) bool {
 	if l.approvals == nil || !l.approvals.Enabled() {
 		return false
 	}
-	return l.approvals.ClassifyTool(execToolName) == policy.ToolGated
+	classification, _ := l.approvals.ClassifyCall(execToolName, execArgs)
+	return classification == policy.ToolGated
 }
