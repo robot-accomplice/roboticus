@@ -22,7 +22,13 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 	}
 	// Blocked tools are rejected outright; gated tools currently log a warning
 	// and proceed until the API/UX human-approval flow is wired through.
-	switch l.approvals.ClassifyTool(execToolName) {
+	//
+	// ClassifyCall, not ClassifyTool: an [[approvals.rules]] entry decides on the CALL's arguments,
+	// so the same tool can pass for an internal recipient and ask for an external one. matchedRule
+	// names the rule that decided, and rides into the diagnostics so an operator reading the event
+	// trail can tell which of several rules acted.
+	classification, matchedRule := l.approvals.ClassifyCall(execToolName, execArgs)
+	switch classification {
 	case policy.ToolBlocked:
 		l.resetReadOnlyExploration()
 		output := policy.FormatBlockedToolResult(execToolName)
@@ -34,6 +40,7 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 					"tool_call_id": tc.ID,
 					"tool_name":    execToolName,
 					"reason_code":  "tool_blocked",
+					"matched_rule": matchedRule,
 				},
 			)
 		}
@@ -53,6 +60,7 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 						"tool_call_id": tc.ID,
 						"tool_name":    execToolName,
 						"reason_code":  "tool_gated",
+						"matched_rule": matchedRule,
 					},
 				)
 			}

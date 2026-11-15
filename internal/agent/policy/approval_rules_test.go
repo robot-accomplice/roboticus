@@ -1,0 +1,193 @@
+package policy
+
+import "testing"
+
+// mailRules is the config KOP-373 exists for: ONE rule that asks for an external recipient and
+// says nothing about an internal one. Before this rule an operator had only gated_tools, which
+// gates send_email for every recipient including the internal ones.
+//
+// The pattern names the external domain rather than negating the internal one because Go regular
+// expressions are RE2 and have no negative lookahead. See matchApprovalRule.
+func mailRules() ApprovalsConfig {
+	return ApprovalsConfig{
+		Enabled: true,
+		Rules: []ApprovalRule{{
+			Name:    "external recipient",
+			Tool:    "send_email",
+			Field:   "to",
+			Pattern: `@example\.com$`,
+			Action:  ApprovalActionAsk,
+		}},
+	}
+}
+
+// TestClassifyCall_ExternalRecipientAsksInternalPasses is the acceptance test for KOP-373.
+//
+// It proves the thing a tool-name list cannot do: the SAME tool asks for one call and passes for
+// another, decided on the call's arguments. The list form is included because a recipient field
+// is usually a list, and a message to one outside address is an outside message whoever else is
+// on it.
+func TestClassifyCall_ExternalRecipientAsksInternalPasses(t *testing.T) {
+	m := NewApprovalManager(mailRules())
+
+	cases := []struct {
+		name     string
+		input    string
+		want     ToolClassification
+		wantRule string
+	}{
+		{"external recipient asks", `{"to":"zack@example.com","body":"hi"}`, ToolGated, "external recipient"},
+		{"internal recipient passes", `{"to":"zack@corp.internal","body":"hi"}`, ToolSafe, ""},
+		{"list with one external asks", `{"to":["a@corp.internal","b@example.com"]}`, ToolGated, "external recipient"},
+		{"list of internal passes", `{"to":["a@corp.internal","b@corp.internal"]}`, ToolSafe, ""},
+		{"absent field passes", `{"body":"hi"}`, ToolSafe, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, rule := m.ClassifyCall("send_email", tc.input)
+			if got != tc.want {
+				t.Errorf("classification = %v, want %v", got, tc.want)
+			}
+			if rule != tc.wantRule {
+				t.Errorf("matched rule = %q, want %q", rule, tc.wantRule)
+			}
+		})
+	}
+}
+
+// TestRequestApproval_RowNamesTheMatchedRule proves the operator-facing approval row carries the
+// name of the rule that caused the ask. The row IS the approval queue: with several rules in play
+// an operator who cannot see which one stopped a call cannot tell a rule that works from one that
+// is too wide.
+func TestRequestApproval_RowNamesTheMatchedRule(t *testing.T) {
+	m := NewApprovalManager(mailRules())
+	fp := &fakePersister{}
+	m.SetPersister(fp)
+
+	req := m.RequestApproval("r1", "send_email", `{"to":"zack@example.com"}`, "s1", "t1", Requester{})
+	if req.MatchedRule != "external recipient" {
+		t.Errorf("in-memory request names rule %q, want %q", req.MatchedRule, "external recipient")
+	}
+	if got := fp.ruleOf("r1"); got != "external recipient" {
+		t.Errorf("persisted row names rule %q, want %q", got, "external recipient")
+	}
+
+	// A tool gated by the NAME LIST has no rule to name, and the row must say so rather than
+	// borrow an unrelated rule's name.
+	byList := NewApprovalManager(ApprovalsConfig{Enabled: true, GatedTools: []string{"bash"}})
+	fp2 := &fakePersister{}
+	byList.SetPersister(fp2)
+	req2 := byList.RequestApproval("r2", "bash", `{"command":"ls"}`, "s1", "t1", Requester{})
+	if req2.MatchedRule != "" {
+		t.Errorf("gated_tools ask names rule %q, want empty", req2.MatchedRule)
+	}
+	if got := fp2.ruleOf("r2"); got != "" {
+		t.Errorf("gated_tools row names rule %q, want empty", got)
+	}
+}
+
+// TestClassifyCall_PrecedenceIsByStrengthNotFileOrder pins the rule that makes a config safe to
+// read: the strongest matching action wins whichever way round the operator wrote the lines. The
+// same two rules are declared in both orders and must give the same answer.
+func TestClassifyCall_PrecedenceIsByStrengthNotFileOrder(t *testing.T) {
+	ask := ApprovalRule{Name: "ask ext", Tool: "send_email", Field: "to", Pattern: `@example\.com$`, Action: ApprovalActionAsk}
+	allow := ApprovalRule{Name: "allow zack", Tool: "send_email", Field: "to", Pattern: `^zack@`, Action: ApprovalActionAllow}
+	deny := ApprovalRule{Name: "deny press", Tool: "send_email", Field: "to", Pattern: `^press@`, Action: ApprovalActionDeny}
+
+	input := `{"to":"zack@example.com"}`
+	denied := `{"to":"press@example.com"}`
+
+	for _, order := range [][]ApprovalRule{{ask, allow}, {allow, ask}} {
+		m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: order})
+		got, rule := m.ClassifyCall("send_email", input)
+		// A narrow allow does NOT carve an exception out of a broad ask. Gating is the
+		// recoverable error, so ask wins.
+		if got != ToolGated || rule != "ask ext" {
+			t.Errorf("ask vs allow (first=%s) = %v/%q, want gated/\"ask ext\"", order[0].Name, got, rule)
+		}
+	}
+	for _, order := range [][]ApprovalRule{{ask, deny}, {deny, ask}} {
+		m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: order})
+		got, rule := m.ClassifyCall("send_email", denied)
+		if got != ToolBlocked || rule != "deny press" {
+			t.Errorf("ask vs deny (first=%s) = %v/%q, want blocked/\"deny press\"", order[0].Name, got, rule)
+		}
+	}
+}
+
+// TestClassifyCall_InvalidPatternGatesTheTool proves the manager fails CLOSED on a pattern it
+// cannot compile. Dropping the rule would turn an operator's "deny" into silent execution, and the
+// direction of a dropped rule is unknowable from the framework's side.
+//
+// core.validateApprovalRules refuses the same config at startup, so this path is reached only by a
+// manager built outside config loading. Both layers are required: one stops the operator, the
+// other stops the embedder.
+func TestClassifyCall_InvalidPatternGatesTheTool(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: []ApprovalRule{{
+		Name: "broken", Tool: "send_email", Field: "to", Pattern: "([unclosed", Action: ApprovalActionAllow,
+	}}})
+
+	got, rule := m.ClassifyCall("send_email", `{"to":"anyone@corp.internal"}`)
+	if got != ToolGated {
+		t.Errorf("uncompilable allow rule = %v, want gated", got)
+	}
+	if rule != "broken (invalid pattern, gating)" {
+		t.Errorf("rule name = %q, want it to say why it gated", rule)
+	}
+	// It gates its own tool only. A broken rule must not take the whole agent down with it.
+	if other, _ := m.ClassifyCall("bash", `{"command":"ls"}`); other != ToolSafe {
+		t.Errorf("unrelated tool = %v, want safe", other)
+	}
+}
+
+// TestClassifyCall_BlockedToolsBeatsAllow pins the documented hard control: an allow rule can lift
+// a tool out of gated_tools, never out of blocked_tools. An operator who blocks a tool by name has
+// said it never runs, and an argument-aware rule must not be a way around that.
+func TestClassifyCall_BlockedToolsBeatsAllow(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{
+		Enabled:      true,
+		BlockedTools: []string{"send_email"},
+		Rules: []ApprovalRule{{
+			Name: "allow all", Tool: "send_email", Field: "to", Pattern: ".", Action: ApprovalActionAllow,
+		}},
+	})
+	got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`)
+	if got != ToolBlocked {
+		t.Errorf("blocked tool with an allow rule = %v, want blocked", got)
+	}
+	if rule != "" {
+		t.Errorf("blocked_tools named rule %q, want empty: no rule decided it", rule)
+	}
+}
+
+// TestClassifyCall_AllowLiftsAGatedTool is the other half of the ticket: a rule may also say that
+// a named-gated tool does NOT need approval for this call. Without it an operator can only widen
+// the gate, never narrow it, which is the whole complaint KOP-373 records.
+func TestClassifyCall_AllowLiftsAGatedTool(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{
+		Enabled:    true,
+		GatedTools: []string{"send_email"},
+		Rules: []ApprovalRule{{
+			Name: "internal is fine", Tool: "send_email", Field: "to", Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
+		}},
+	})
+	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`); got != ToolSafe || rule != "internal is fine" {
+		t.Errorf("internal recipient = %v/%q, want safe/\"internal is fine\"", got, rule)
+	}
+	// No rule matches, so the name list still decides.
+	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@example.com"}`); got != ToolGated || rule != "" {
+		t.Errorf("unmatched call = %v/%q, want gated by the name list with no rule name", got, rule)
+	}
+}
+
+// TestClassifyCall_UnparseableArgumentsDoNotSkipTheRules proves malformed tool arguments are not a
+// way past an invalid-pattern rule. A field rule cannot match a call with no fields, but the
+// gating rule still applies to its tool.
+func TestClassifyCall_UnparseableArgumentsDoNotSkipTheRules(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: []ApprovalRule{{
+		Name: "broken", Tool: "send_email", Field: "to", Pattern: "([unclosed", Action: ApprovalActionAsk,
+	}}})
+	if got, _ := m.ClassifyCall("send_email", "not json at all"); got != ToolGated {
+		t.Errorf("unparseable arguments = %v, want gated", got)
+	}
+}
