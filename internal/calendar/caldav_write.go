@@ -211,7 +211,19 @@ func (c *Client) childURL(name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("caldav put: the uid %q does not make a url path: %w", name, err)
 	}
-	return base.ResolveReference(ref).String(), nil
+
+	// PathEscape does not make the name safe. It makes the name one path segment
+	// for Go, and it does that by percent encoding the separator rather than
+	// refusing it: a uid of "../x" becomes "..%2Fx", which Go reads as one
+	// segment while the server decodes it back into two. PathEscape also leaves
+	// "." alone, so a uid of ".." stays a dot segment and ResolveReference walks
+	// out of the collection. The same checks a server supplied href meets are
+	// applied here, because the hazard is the same and only the route differs.
+	target := base.ResolveReference(ref)
+	if err := c.checkCollectionPath(target, name); err != nil {
+		return "", fmt.Errorf("caldav put: %w", err)
+	}
+	return target.String(), nil
 }
 
 // replyPartStat accepts the three answers a reply may carry, in any case.

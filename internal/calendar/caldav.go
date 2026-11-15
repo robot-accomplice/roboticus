@@ -262,26 +262,42 @@ func (c *Client) resolve(href string) (string, error) {
 			href, target.Scheme, target.Host, c.base.Scheme, c.base.Host)
 	}
 
+	if err := c.checkCollectionPath(target, href); err != nil {
+		return "", fmt.Errorf("caldav get: %w", err)
+	}
+	return target.String(), nil
+}
+
+// checkCollectionPath reports why a resolved url is not a safe target inside the
+// calendar collection, and nil when it is.
+//
+// Two routes reach this check. A href the server returned arrives through
+// resolve. A href the client derived from an event UID arrives through childURL.
+// They carry the same hazard: a name that names one resource to Go and another
+// to the server, because the server decodes the path before it routes the
+// request. A guard placed on one route alone leaves the other open, so both
+// routes call this.
+func (c *Client) checkCollectionPath(target *url.URL, name string) error {
 	// The path that is compared must be the path that is sent. A percent
 	// encoded separator survives ResolveReference, because "..%2f.." is one
-	// segment and not a dot segment, so the dot removal above does not see it.
-	// The decoded path then looks like it is inside the collection while the
+	// segment and not a dot segment, so the dot removal does not see it. The
+	// decoded path then looks like it is inside the collection while the
 	// escaped path, which is what goes on the wire, leaves it as soon as the
 	// server decodes it.
 	if escaped := target.EscapedPath(); hasEncodedSeparator(escaped) {
-		return "", fmt.Errorf("caldav get: the href %q carries a percent encoded path separator in %q, which would resolve differently on the server than it does here",
-			href, escaped)
+		return fmt.Errorf("the href %q carries a percent encoded path separator in %q, which would resolve differently on the server than it does here",
+			name, escaped)
 	}
 	// The decoded path is tested here, not the escaped one. Both spellings of
 	// the delimiter reach it: a literal ";" is carried through, and "%3b"
 	// decodes to ";". The escaped path carries only one of the two, so a guard
 	// on it would miss the encoded spelling.
 	if hasDotSegmentUnderParameters(target.Path) {
-		return "", fmt.Errorf("caldav get: the href %q hides a dot segment under path parameters in %q, which would resolve differently on the server than it does here",
-			href, target.Path)
+		return fmt.Errorf("the href %q hides a dot segment under path parameters in %q, which would resolve differently on the server than it does here",
+			name, target.Path)
 	}
 	if cleaned := strings.TrimSuffix(target.Path, "/"); cleaned != "" && path.Clean(cleaned) != cleaned {
-		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is not a clean path", href, target.Path)
+		return fmt.Errorf("the href %q resolves to %q, which is not a clean path", name, target.Path)
 	}
 
 	collection := c.base.Path
@@ -289,10 +305,10 @@ func (c *Client) resolve(href string) (string, error) {
 		collection += "/"
 	}
 	if target.Path != strings.TrimSuffix(collection, "/") && !strings.HasPrefix(target.Path, collection) {
-		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is outside the calendar collection %q",
-			href, target.Path, collection)
+		return fmt.Errorf("the href %q resolves to %q, which is outside the calendar collection %q",
+			name, target.Path, collection)
 	}
-	return target.String(), nil
+	return nil
 }
 
 // encodedSeparators are the escapes that mean "/", "\" or "." to a server that

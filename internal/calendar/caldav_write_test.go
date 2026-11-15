@@ -192,6 +192,58 @@ func TestClient_CreateEventRejectsAnEventWithNoUID(t *testing.T) {
 	}
 }
 
+// TestClient_CreateEventRefusesAUIDThatEscapesTheCollection pins that a uid is
+// data and not a name the client trusts.
+//
+// The uid reaches the client from an event the engine composed, and an event can
+// carry a uid that came from a remote invitation. url.PathEscape does not make
+// such a uid safe: it percent encodes the separator rather than refusing it, so
+// "../../other" becomes "..%2F..%2Fother", which Go reads as one path segment
+// and the server decodes back into a traversal.
+func TestClient_CreateEventRefusesAUIDThatEscapesTheCollection(t *testing.T) {
+	srv, seen := newScriptedServer(t)
+
+	ev := testEvent()
+	ev.UID = "../../other"
+	if _, err := writeClient(t, srv).CreateEvent(context.Background(), ev); err == nil {
+		t.Fatal("a uid that carries a path separator was written")
+	}
+	if len(*seen) != 0 {
+		t.Errorf("the client made %d requests for a uid it must refuse", len(*seen))
+	}
+}
+
+// TestChildURLRefusesEverySpellingOfATraversal tests childURL directly, because
+// CreateEvent always appends ".ics" and so cannot send a bare dot segment. The
+// guard still belongs on childURL: it is the function that turns a name into a
+// url, and the next caller may not append a suffix.
+//
+// Two spellings are tested, and one guard does not catch both. PathEscape
+// escapes "/" and "%", so an encoded separator is found by the substring test.
+// PathEscape does not escape ".", so a dot segment survives into
+// ResolveReference, which removes it and lands in the parent collection. Only
+// the collection prefix test sees that one.
+func TestChildURLRefusesEverySpellingOfATraversal(t *testing.T) {
+	srv, _ := newScriptedServer(t)
+	c := writeClient(t, srv)
+
+	for _, name := range []string{"../../other.ics", "..", "../sibling", "..%2fother.ics"} {
+		if got, err := c.childURL(name); err == nil {
+			t.Errorf("the name %q resolved to %q, and it leaves the collection", name, got)
+		}
+	}
+
+	// An ordinary name still resolves. A guard that refused every name would
+	// pass every test above and write nothing at all.
+	got, err := c.childURL("review-7@example.com.ics")
+	if err != nil {
+		t.Fatalf("an ordinary name was refused: %v", err)
+	}
+	if want := srv.URL + "/calendars/zack/default/review-7@example.com.ics"; got != want {
+		t.Errorf("the name resolved to %q and not %q", got, want)
+	}
+}
+
 func TestClient_UpdateEventSendsTheQuotedIfMatch(t *testing.T) {
 	srv, seen := newScriptedServer(t, scriptedResponse{status: http.StatusNoContent, etag: `"etag-2"`})
 
