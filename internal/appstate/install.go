@@ -59,6 +59,14 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		if !opts.Force {
 			return nil, fmt.Errorf("profile %q already exists at %s (use --force to overwrite)", name, profileDir)
 		}
+		// --force deletes a whole directory tree. Require the marker that every profile
+		// written by writeProfileConfig carries, so this cannot delete a directory that
+		// merely shares the manifest's name. core.InstanceDirExplicit states the rule
+		// this discharges: "I could not tell which instance this is" and "delete the
+		// contents of this instance" must never combine into a guess.
+		if _, cfgErr := os.Stat(filepath.Join(profileDir, "kopos.toml")); cfgErr != nil {
+			return nil, fmt.Errorf("refusing to overwrite %s: it has no kopos.toml, so it is not a profile. Remove it by hand if you want this name", profileDir)
+		}
 		if err := os.RemoveAll(profileDir); err != nil {
 			return nil, fmt.Errorf("remove existing profile: %w", err)
 		}

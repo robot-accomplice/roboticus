@@ -9,7 +9,6 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pluginstate"
 	corewallet "kopos/internal/wallet"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -30,7 +29,7 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	res, err := appstate.InstallByName(ctx, appstate.InstallByNameOptions{
 		Name:         name,
 		Source:       source,
-		ProfilesRoot: filepath.Join(core.ConfigDir(), "profiles"),
+		ProfilesRoot: core.ProfilesRoot(),
 		// The live registry, so MCP and plugin tools count. nil Tools passes a nil validator,
 		// which appstate treats as fail-closed for any manifest that sets allowed_tools.
 		ValidateToolName: liveToolNameValidator(deps.Tools),
