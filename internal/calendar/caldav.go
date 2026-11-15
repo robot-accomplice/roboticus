@@ -224,6 +224,14 @@ func (c *Client) sign(req *http.Request) {
 	}
 }
 
+// resolve turns a href the server returned into the url to request.
+//
+// The href is data from the server, not configuration. An absolute href names
+// its own scheme and host, so a hostile or compromised server can answer a
+// REPORT with a href on another origin, and the client would then sign that
+// request with the principal's credentials and send them there. The resolved
+// url must therefore stay on the configured origin and inside the configured
+// collection. A href that leaves either is refused.
 func (c *Client) resolve(href string) (string, error) {
 	if strings.TrimSpace(href) == "" {
 		return "", errors.New("caldav get: the href is empty")
@@ -232,7 +240,24 @@ func (c *Client) resolve(href string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("caldav get: the href %q is not a url: %w", href, err)
 	}
-	return c.base.ResolveReference(ref).String(), nil
+
+	// ResolveReference removes every dot segment, so the path compared here is
+	// the path that will be requested.
+	target := c.base.ResolveReference(ref)
+	if !strings.EqualFold(target.Scheme, c.base.Scheme) || !strings.EqualFold(target.Host, c.base.Host) {
+		return "", fmt.Errorf("caldav get: the href %q names %s://%s, which is not the configured calendar host %s://%s",
+			href, target.Scheme, target.Host, c.base.Scheme, c.base.Host)
+	}
+
+	collection := c.base.Path
+	if !strings.HasSuffix(collection, "/") {
+		collection += "/"
+	}
+	if target.Path != strings.TrimSuffix(collection, "/") && !strings.HasPrefix(target.Path, collection) {
+		return "", fmt.Errorf("caldav get: the href %q resolves to %q, which is outside the calendar collection %q",
+			href, target.Path, collection)
+	}
+	return target.String(), nil
 }
 
 // readCapped reads at most responseMaxBytes and reports an oversize body as an

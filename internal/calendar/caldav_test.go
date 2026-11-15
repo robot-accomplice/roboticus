@@ -431,6 +431,52 @@ func TestClient_GetEventResolvesAHrefAgainstTheCalendarURL(t *testing.T) {
 	}
 }
 
+// TestClient_GetEventRefusesAHrefOnAnotherOrigin pins that the credential never
+// leaves the configured calendar host.
+//
+// A href is data the server returns, not configuration. An absolute href names
+// its own scheme and host, so a hostile or compromised calendar server can
+// answer a REPORT with a href that points at a host it controls. A client that
+// resolved it would sign that request with the principal's password and send
+// the password to the attacker.
+func TestClient_GetEventRefusesAHrefOnAnotherOrigin(t *testing.T) {
+	reached := false
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(foreign.Close)
+
+	srv, _ := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, func(c *Config) { c.Username = "zack"; c.Password = "secret" })
+
+	// The href mirrors the configured collection path, so only the origin is
+	// wrong. An attacker chooses the path, and chooses one that looks right.
+	_, err := client.GetEvent(context.Background(), foreign.URL+"/calendars/zack/default/review.ics")
+	if err == nil {
+		t.Fatal("a href on another origin returned no error")
+	}
+	if reached {
+		t.Fatal("the client sent a signed request to the other origin")
+	}
+}
+
+// TestClient_GetEventRefusesAHrefOutsideTheCollection pins the second half of
+// the same guard. A href on the right host but outside the calendar collection
+// is still a server-chosen target, so it reads another collection of the same
+// account under the principal's credential.
+func TestClient_GetEventRefusesAHrefOutsideTheCollection(t *testing.T) {
+	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
+	client := testClient(t, srv, nil)
+
+	if _, err := client.GetEvent(context.Background(), "/calendars/other/private/secret.ics"); err == nil {
+		t.Fatal("a href outside the calendar collection returned no error")
+	}
+	if seen.Path != "" {
+		t.Errorf("the client requested %q, want no request at all", seen.Path)
+	}
+}
+
 // TestClient_GetEventRejectsAResourceWithNoEvent pins that an empty VCALENDAR
 // is an error. Returning a zero event would hand the caller a meeting at the
 // year 1 with no uid, which an update path would then write back.
