@@ -45,6 +45,12 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			continue
 		}
 		execToolName := l.resolveExecutableToolName(ctx, session, tc)
+		// Subagent scope runs BEFORE the surface guard: blockToolNotOnSurface auto-hydrates catalog
+		// tools and admits operator-approved resumed calls, either of which would otherwise
+		// re-admit a tool the subagent's allow-list excludes.
+		if l.blockToolNotAllowedForSubagent(ctx, session, tc, execToolName) {
+			continue
+		}
 		if l.blockToolNotOnSurface(ctx, session, tc, execToolName) {
 			continue
 		}

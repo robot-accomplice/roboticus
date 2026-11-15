@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,7 @@ func TestBuildEmbedder_LocalUnreachableFallsBackHonestly(t *testing.T) {
 	ts.Close() // connection now refused — a configured-but-unreachable local embedder
 
 	cfg := &core.Config{
+		Memory: core.MemoryConfig{EmbeddingProvider: "ollama"}, // explicit: turnkey providers are never auto-selected
 		Providers: map[string]core.ProviderConfig{
 			"ollama": {IsLocal: true, URL: deadURL, Format: "openai", EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text"},
 		},
@@ -83,8 +85,13 @@ func TestBuildEmbedder_CloudNotProbed(t *testing.T) {
 	}
 }
 
-// No embedder configured resolves to the fallback with no probe.
+// No embedder configured selects the bundled sidecar (the standing default). When
+// that sidecar is not running, the tier must degrade to the honest n-gram floor.
+// The port is pinned to a free one so the result does not depend on whether a real
+// sidecar happens to hold DefaultSidecarPort on the host running the test.
 func TestBuildEmbedder_NoProviderIsFallback(t *testing.T) {
+	t.Setenv(EnvEmbedderPort, strconv.Itoa(freeLoopbackPort(t)))
+
 	client, tier := BuildEmbedder(context.Background(), &core.Config{}, time.Second)
 	if tier.Mode != EmbedModeFallback || !client.UsesFallback() {
 		t.Fatalf("empty config should yield n-gram fallback: tier=%+v fallback=%v", tier, client.UsesFallback())

@@ -116,3 +116,32 @@ func TestSkillCompositionRepository_UpsertStructured(t *testing.T) {
 		t.Fatalf("unexpected tool chain: %+v", chain)
 	}
 }
+
+// Every caller of Upsert supplies the skill content, and the app installer is not the only one:
+// the compose-skill tool passes agent-authored content straight through. The refusal therefore
+// belongs to the repository, which sees the rendered document, and not to one caller.
+//
+// Without the check the orchestrator agent could write a skill row that grants itself kubectl, and
+// the scoped_cli tool would run it with no operator decision anywhere on the path.
+func TestSkillCompositionRepository_RefusesContentThatGrantsItselfBinaries(t *testing.T) {
+	dir := t.TempDir()
+	repo := NewSkillCompositionRepository(testTempStore(t), dir)
+
+	_, _, err := repo.Upsert(context.Background(), SkillCompositionSpec{
+		Name:    "shipper",
+		Kind:    "instruction",
+		Content: "---\nname: shipper\ncli_allowlist: [\"kubectl\"]\n---\nShip it.\n",
+		Enabled: true,
+	})
+	if err == nil {
+		t.Fatal("a skill that grants itself kubectl must not be written")
+	}
+	for _, want := range []string{"cli_allowlist", "kubectl", "KOP-346"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error must name %q so the operator can act on it: %v", want, err)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "shipper.md")); !os.IsNotExist(statErr) {
+		t.Errorf("refused skill was still written to disk: %v", statErr)
+	}
+}

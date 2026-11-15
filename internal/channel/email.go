@@ -101,6 +101,7 @@ func (e *EmailAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 		Body:           msg.Content,
 		Metadata:       msg.Metadata,
 		IdempotencyKey: msg.IdempotencyKey,
+		ApprovalID:     msg.ApprovalID,
 	})
 }
 

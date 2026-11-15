@@ -17,12 +17,14 @@
 # soak-guard-scope: operator-host
 #
 # This guard validates that THE MACHINE THAT WILL RUN THE SOAK can satisfy the scenarios, so
-# it is meaningless anywhere the soak cannot run. It is host-dependent in two ways, not one:
-# the fixture roots are under $HOME/code (absent on a GitHub runner), and ABS_PATH matches
-# only macOS-style /Users/... paths, so on Linux it finds nothing and the sweep asserts zero
-# paths. Runners honour the marker above and skip it, ANNOUNCING the skip. Making it fully
-# host-portable is tracked separately; patching one host assumption at a time is how it came
-# to have two.
+# it is meaningless anywhere the soak cannot run. One host assumption remains: the readable
+# fixture roots are under $HOME/code, which is absent on a GitHub runner. Runners honour the
+# marker above and skip it, ANNOUNCING the skip.
+#
+# The second assumption is gone (KOP-344). ABS_PATH used to start at a literal "/Users/", so the
+# guard found nothing in a checkout anywhere else and the sweep asserted zero paths. Worse, it
+# never saw the three prompts naming /private/kopos-soak-denied-vault: a recognizer that only
+# matches the paths you expect cannot report the ones you do not.
 import importlib.util
 import pathlib
 import re
@@ -44,14 +46,24 @@ def check(name, cond):
 
 
 ALLOWED = [str(p).rstrip("/") for p in mod.SOAK_ALLOWLISTED_EXTRAS]
-UNALLOWED = str(mod.SOAK_UNALLOWED_ROOT).rstrip("/")
-ABS_PATH = re.compile(r"/Users/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._\-]+)*")
+# Every root a scenario is ALLOWED to name although the policy refuses it. Each one must be declared
+# in the soak module, so that "deliberate" is a property of the source and not of this file.
+DELIBERATE = [str(p).rstrip("/")
+              for p in [mod.SOAK_UNALLOWED_ROOT, *mod.SOAK_DENIED_VAULT_ROOTS]]
+
+# Match ANY absolute path, not the ones this host happens to use. The pattern must not depend on the
+# checkout location, or the guard stops working the moment the repository moves -- and it must not
+# depend on the allowlisted roots either, because a path under an allowlisted root is exactly the
+# path that needs no checking. The sweep's whole job is to find the paths nobody declared.
+# The lookbehind keeps the match off a URL ("https://host/x") and off a word with a slash in it.
+ABS_PATH = re.compile(r"(?<![A-Za-z0-9._/-])/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 
 check("the soak declares at least one allowlisted root", len(ALLOWED) > 0)
 
-# The confinement scenario's target must NOT be allowlisted, or the refusal it asserts cannot happen.
-check("the deliberately-unallowed root is genuinely not allowlisted",
-      not any(UNALLOWED == a or UNALLOWED.startswith(a + "/") for a in ALLOWED))
+# A deliberate target must NOT be allowlisted, or the refusal its scenario asserts cannot happen.
+for root in DELIBERATE:
+    check(f"the deliberately-unallowed root {root} is genuinely not allowlisted",
+          not any(root == a or root.startswith(a + "/") for a in ALLOWED))
 
 # Every readable fixture root must EXIST here, or the scenario is unsatisfiable for a second reason.
 for name, root in [("code root", mod.SOAK_CODE_ROOT),
@@ -70,7 +82,7 @@ for sc in mod.SCENARIOS:
             path = raw.rstrip("/.,;:)")
             paths_seen += 1
             permitted = any(path == a or path.startswith(a + "/") for a in ALLOWED)
-            deliberate = path == UNALLOWED or path.startswith(UNALLOWED + "/")
+            deliberate = any(path == d or path.startswith(d + "/") for d in DELIBERATE)
             if not (permitted or deliberate):
                 offenders.append((sc.name, path))
 

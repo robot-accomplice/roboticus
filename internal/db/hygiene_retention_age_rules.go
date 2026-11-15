@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"time"
+
+	"kopos/internal/mail"
 )
 
 // hygiene_retention_age_rules.go — the declarative age-prunes that make retentionAgeBounded mean
@@ -43,11 +45,6 @@ var agedTelemetryTables = []string{
 	"task_steps", // child of agent_tasks — must precede it
 	"agent_tasks",
 	"actuation_ledger",
-	// An outbound-mail dedup claim is useful only while a resend of that message is still possible.
-	// Once no retry chain can fire again the row protects nothing and is pure growth, one per email
-	// the agent has ever sent. It prunes on the same operational window as the rest: far longer than
-	// any retry chain, far shorter than forever.
-	"mail_outbox",
 	"agency_evaluations",
 	"agent_delegation_outcomes",
 	"consolidation_log",
@@ -79,10 +76,28 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 		return total, err
 	}
 
+	// mail_outbox has its own rule because it is the one age-bounded table with rows that must NOT be
+	// pruned by age. A dedup claim is useful only while a resend of that message is still possible,
+	// so the row is pure growth once no retry chain can fire (one per email the agent has ever sent).
+	// But an 'unknown' outcome is a send whose delivery nobody can vouch for, waiting for a human to
+	// resolve it (KOP-326). Pruning it by age would delete the only record that the send was
+	// ambiguous. COALESCE keeps rows written before the outcome column (NULL) prunable.
+	n, err := s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"mail_outbox"},
+		CutoffColumn:     "created_at",
+		ExtraWhere:       "COALESCE(outcome, '') <> ?",
+		ExtraWhereArgs:   []any{mail.OutcomeUnknown},
+		MinRetentionDays: turnDiagnosticRetentionMinDays,
+	}, retentionDays, now)
+	total += n
+	if err != nil {
+		return total, err
+	}
+
 	// hygiene_log stamps sweep_at, not created_at, so it needs its own rule — and it is exactly
 	// the table a created_at-keyed prune (or the created_at-keyed enumeration test) skips
 	// silently. cutoffColumnFor records the departure; this consumes it.
-	n, err := s.pruneByRetentionRule(ctx, retentionRule{
+	n, err = s.pruneByRetentionRule(ctx, retentionRule{
 		Tables:           []string{"hygiene_log"},
 		CutoffColumn:     cutoffColumnFor("hygiene_log"),
 		MinRetentionDays: turnDiagnosticRetentionMinDays,

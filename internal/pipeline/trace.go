@@ -366,8 +366,8 @@ func AnnotateTaskStateTrace(tr *TraceRecorder, synthesis TaskSynthesis) {
 	tr.Annotate(TraceNSTaskState+".retrieval_needed", synthesis.RetrievalNeeded)
 	tr.Annotate(TraceNSTaskState+".retrieval_reason", synthesis.RetrievalReason)
 	tr.Annotate(TraceNSTaskState+".procedural_uncertainty", synthesis.ProceduralUncertainty)
-	if len(synthesis.MissingSkills) > 0 {
-		tr.Annotate(TraceNSTaskState+".missing_skills", synthesis.MissingSkills)
+	if len(synthesis.UnmatchedCapabilityTokens) > 0 {
+		tr.Annotate(TraceNSTaskState+".unmatched_capability_tokens", synthesis.UnmatchedCapabilityTokens)
 	}
 }
 

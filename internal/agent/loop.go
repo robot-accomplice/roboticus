@@ -206,6 +206,9 @@ type Loop struct {
 	rejectedDraft             string // this turn's last QUALITY-rejected draft, kept so a terminal path can still decide (see rememberRejectedDraft)
 	selfAdjudicatedRetries    int    // recovery passes spent on a self-adjudicating judge's rejection (see selfAdjudicatedRetryUsed)
 
+	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
+	scopeCache subagentScopeCache
+
 	// Dependencies injected at construction.
 	llm            llm.Completer
 	draftJudge     *memoizingJudge

@@ -12,6 +12,7 @@ import (
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/appstate"
 	"kopos/internal/core"
+	"kopos/internal/daemon"
 )
 
 var appsCmd = &cobra.Command{
@@ -41,6 +42,7 @@ Provide a local app directory path, or an app name resolved against --source
 			if _, err := os.Stat(filepath.Join(arg, "manifest.toml")); err == nil {
 				res, err := appstate.InstallFromDir(context.Background(), appstate.InstallOptions{
 					SourceDir: arg, ProfilesRoot: profilesRoot, Force: force,
+					ValidateToolName: cliToolNameValidator(),
 				})
 				return reportInstall(res, err)
 			}
@@ -52,9 +54,22 @@ Provide a local app directory path, or an app name resolved against --source
 		}
 		res, err := appstate.InstallByName(context.Background(), appstate.InstallByNameOptions{
 			Name: arg, Source: source, ProfilesRoot: profilesRoot, Force: force,
+			ValidateToolName: cliToolNameValidator(),
 		})
 		return reportInstall(res, err)
 	},
+}
+
+// cliToolNameValidator checks subagent allowed_tools names against the builtin tools for the
+// operator's config (no daemon runs on this path). If the config cannot be loaded it returns nil,
+// which makes appstate FAIL CLOSED for any manifest that sets allowed_tools: an unchecked list is
+// never installed.
+func cliToolNameValidator() func(string) error {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil
+	}
+	return daemon.ToolNameValidatorFromBuiltins(&cfg)
 }
 
 func reportInstall(res *appstate.InstallResult, err error) error {
