@@ -31,6 +31,9 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		Name:         name,
 		Source:       source,
 		ProfilesRoot: filepath.Join(core.ConfigDir(), "profiles"),
+		// The live registry, so MCP and plugin tools count. nil Tools passes a nil validator,
+		// which appstate treats as fail-closed for any manifest that sets allowed_tools.
+		ValidateToolName: liveToolNameValidator(deps.Tools),
 	})
 	if err != nil {
 		return controlErrorWithRequest("app.install.error", "install_failed", err.Error(), nil, requestID)
@@ -49,6 +52,19 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 			"subagents":  res.SubagentsCount,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// liveToolNameValidator accepts a name only when it is registered in the running daemon's registry.
+func liveToolNameValidator(reg *tools.Registry) func(string) error {
+	if reg == nil {
+		return nil
+	}
+	return func(name string) error {
+		if reg.Get(name) == nil {
+			return errors.New("not a registered tool")
+		}
+		return nil
 	}
 }
 

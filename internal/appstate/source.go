@@ -16,6 +16,8 @@ type InstallByNameOptions struct {
 	Source       string // archive URL (.tar.gz/.zip) or a local collection directory
 	ProfilesRoot string
 	Force        bool
+	// ValidateToolName is passed through to InstallOptions; see there. nil fails closed.
+	ValidateToolName func(string) error
 }
 
 // InstallByName resolves an app package by name from Source and materializes it.
@@ -38,12 +40,12 @@ func InstallByName(ctx context.Context, opts InstallByNameOptions) (*InstallResu
 			return nil, fmt.Errorf("fetch app %q from %s: %w", name, src, err)
 		}
 		defer cleanup()
-		return InstallFromDir(ctx, InstallOptions{SourceDir: dir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force})
+		return InstallFromDir(ctx, InstallOptions{SourceDir: dir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force, ValidateToolName: opts.ValidateToolName})
 	}
 
 	appDir := filepath.Join(src, name)
 	if _, err := os.Stat(filepath.Join(appDir, "manifest.toml")); err != nil {
 		return nil, fmt.Errorf("app %q not found under source %s", name, src)
 	}
-	return InstallFromDir(ctx, InstallOptions{SourceDir: appDir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force})
+	return InstallFromDir(ctx, InstallOptions{SourceDir: appDir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force, ValidateToolName: opts.ValidateToolName})
 }
