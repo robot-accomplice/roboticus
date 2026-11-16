@@ -979,6 +979,24 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "approval-approvers-list",
+      "status": "accepted",
+      "title": "Limit who can decide an approval to an optional approvers list",
+      "context": "Any caller of the approvals API could approve or deny a pending request. An operator could not say that only named people may answer a gated call.",
+      "decision": "approvals.approvers lists the operator ids that may decide. Empty, the default, keeps the old behaviour: every operator decides. When the list is set, policy.ApprovalManager.Approve and Deny compare the operator id exactly (no case folding, no trimming) and refuse any other id with ErrApproverNotAllowed. The refusal covers deny as well as approve. A refused request stays pending for a listed operator. The refusal is kept on the request as refused_decisions and sent to the persister through the optional ApprovalRefusalRecorder interface; the daemon logs it as a warning. Config validation refuses a blank entry.",
+      "consequences": [
+        "The operator id is the string the API caller supplies. Until the API binds it to the authenticated identity (KOP-312), a caller who knows a listed id can claim it. The list stops a mistaken or unlisted operator; it is not authentication.",
+        "The approvals route defaults a missing operator to \"api\". With a list set and \"api\" not on it, those decisions are refused.",
+        "Refusals are not stored in state.db. They live on the in-memory request and in the daemon log, so a restart loses the in-memory copy."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }
