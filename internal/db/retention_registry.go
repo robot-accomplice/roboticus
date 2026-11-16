@@ -48,6 +48,11 @@ var retentionCutoffColumn = map[string]string{
 	// A pad's forensic life starts when it is ARCHIVED, not when it was written: a long-running
 	// task's pad would otherwise age out of the archive the moment it entered it.
 	"scratchpad_archive": "archived_at",
+	// A calendar reference is written when the event is BOOKED, which may be months before the
+	// event happens. On created_at the reference for next quarter's meeting would be deleted
+	// while the meeting is still ahead -- a live record, not an aged one. The question the policy
+	// asks is how long after a meeting ends the pointer to it is kept, so ends_at is the column.
+	"calendar_refs": "ends_at",
 }
 
 // cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
@@ -76,7 +81,12 @@ var retentionClassification = map[string]retentionClass{
 	// to how much mail the agent sends. A claim only has to outlive the retry chain that could
 	// resend the same message -- once no retry can still fire, the row is protecting nothing and is
 	// pure bloat, so age is the right basis and the window can be short.
-	"mail_outbox":                {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
+	"mail_outbox": {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
+	// One row per calendar event the assistant knows about, written on every create and update.
+	// The row is a pointer to an event, useful while the event is current or recent enough to
+	// explain an action taken over it (EA-R54). Once the meeting is long over, nothing reads it
+	// and it is pure growth, so age past the event is the right basis (EA-R85).
+	"calendar_refs":              {retentionAgeBounded, "calendar event references; useful while the event is current or recently past, pruned past the window on ends_at (repairAgedCalendarRefs)"},
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},

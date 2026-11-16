@@ -123,6 +123,28 @@ func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int
 	}, retentionDays, now)
 }
 
+// calendarRefRetentionMinDays floors how long a calendar reference is kept after its event
+// ends. The assistant must still be able to answer "which event did I create for that proposal"
+// for a meeting that happened last week, so a short configured retention must not erase the
+// recent past. 30 days covers a normal review cycle.
+const calendarRefRetentionMinDays = 30
+
+// repairAgedCalendarRefs prunes calendar references whose event is long over (EA-R85, KOP-287).
+// One row is written per event and updated on every change, so the table grows with the
+// principal's calendar and needs its own age bound.
+//
+// The cutoff compares ends_at and NOT created_at. A reference is written when the event is
+// booked, which may be months before it happens, so a created_at cutoff would delete the
+// reference for a meeting still ahead. A NULL ends_at is never matched by the comparison, so a
+// reference whose time the engine does not know is retained rather than destroyed.
+func (s *Store) repairAgedCalendarRefs(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"calendar_refs"},
+		CutoffColumn:     cutoffColumnFor("calendar_refs"),
+		MinRetentionDays: calendarRefRetentionMinDays,
+	}, retentionDays, now)
+}
+
 // memoryScope is one memory table and the column an override's category matches against.
 type memoryScope struct {
 	table, tier, categoryColumn string
