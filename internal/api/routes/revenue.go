@@ -162,64 +162,99 @@ func GetServiceRequest(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// TransitionServiceRequest moves a service request through its lifecycle.
+// TransitionServiceRequest moves a service request through its lifecycle. The
+// walletstate guard decides whether the move is legal; this handler only maps
+// its outcome to HTTP.
 func TransitionServiceRequest(store *db.Store, targetStatus string) http.HandlerFunc {
+	return transitionServiceRequest(store, targetStatus, func(*http.Request) (walletstate.ServiceTaskTransition, error) {
+		return walletstate.ServiceTaskTransition{}, nil
+	})
+}
+
+// transitionServiceRequest runs the guarded transition with the evidence that
+// decode reads from the request body.
+func transitionServiceRequest(store *db.Store, targetStatus string, decode func(*http.Request) (walletstate.ServiceTaskTransition, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id := chi.URLParam(r, "id")
-		result, err := walletstate.TransitionServiceTask(r.Context(), store, id, targetStatus)
+		evidence, err := decode(r)
 		if err != nil {
-			if errors.Is(err, db.ErrNoRowsAffected) {
-				writeJSON(w, http.StatusNotFound, map[string]string{"error": "service request not found"})
-			} else {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			}
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		writeJSON(w, http.StatusOK, result)
+		evidence.Source = serviceTransitionSource
+		result, err := walletstate.TransitionServiceTask(r.Context(), store, chi.URLParam(r, "id"), targetStatus, evidence)
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusOK, result)
+		case errors.Is(err, db.ErrNoRowsAffected):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "service request not found"})
+		case errors.Is(err, walletstate.ErrTransitionRefused), errors.Is(err, db.ErrStatusChanged):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		default:
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
 	}
 }
 
-// CreateServiceQuote inserts a service request with status "quoted".
+// serviceTransitionSource labels transitions made through the HTTP API in the audit trail.
+const serviceTransitionSource = "api"
+
+// CreateServiceQuote issues a quote. The price comes from the server-side
+// catalog and the recipient is the agent's own wallet; any client-sent amount
+// or recipient is ignored.
 func CreateServiceQuote(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ServiceID   string  `json:"service_id"`
-			RequesterID string  `json:"requester_id"`
-			AmountUSD   float64 `json:"amount_usd"`
-			Description string  `json:"description"`
+			ServiceID   string `json:"service_id"`
+			RequesterID string `json:"requester_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		id := db.NewID()
-		svcRepo := db.NewServiceRequestsRepository(store)
-		err := svcRepo.Create(r.Context(), db.ServiceRequestRow{
-			ID: id, ServiceID: req.ServiceID, Requester: req.RequesterID,
-			Status: "quoted", QuotedAmount: req.AmountUSD, Currency: "USDC",
-			Recipient: req.RequesterID,
-		})
-		if err != nil {
+		quote, err := walletstate.CreateServiceQuote(r.Context(), store, req.ServiceID, req.RequesterID)
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusCreated, quote)
+		case errors.Is(err, walletstate.ErrUnknownService):
+			writeError(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, walletstate.ErrInvalidRequester):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, walletstate.ErrNoRecipientWallet):
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+		default:
 			writeError(w, http.StatusInternalServerError, err.Error())
-			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "status": "quoted"})
 	}
 }
 
-// VerifyServicePayment transitions a service request to "payment_verified".
+// VerifyServicePayment transitions a service request to "payment_verified"
+// when the body's proof matches the stored quote.
 func VerifyServicePayment(store *db.Store) http.HandlerFunc {
-	return TransitionServiceRequest(store, "payment_verified")
+	return transitionServiceRequest(store, walletstate.StatusPaymentVerified, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
+		var body struct {
+			TxHash     string  `json:"tx_hash"`
+			AmountUSDC float64 `json:"amount_usdc"`
+			Recipient  string  `json:"recipient"`
+		}
+		err := json.NewDecoder(r.Body).Decode(&body)
+		return walletstate.ServiceTaskTransition{PaymentTxHash: body.TxHash, PaidAmount: body.AmountUSDC, PaidRecipient: body.Recipient}, err
+	})
 }
 
 // FulfillServiceRequest transitions a service request to "fulfilled".
 func FulfillServiceRequest(store *db.Store) http.HandlerFunc {
-	return TransitionServiceRequest(store, "fulfilled")
+	return TransitionServiceRequest(store, walletstate.StatusFulfilled)
 }
 
-// FailServiceRequest transitions a service request to "failed".
+// FailServiceRequest transitions a service request to "failed" with the body's reason.
 func FailServiceRequest(store *db.Store) http.HandlerFunc {
-	return TransitionServiceRequest(store, "failed")
+	return transitionServiceRequest(store, walletstate.StatusFailed, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		err := json.NewDecoder(r.Body).Decode(&body)
+		return walletstate.ServiceTaskTransition{FailureReason: body.Reason}, err
+	})
 }
 
 // RecordOpportunityFeedback records feedback for a revenue opportunity.

@@ -3329,6 +3329,125 @@
         "A paired device's stored public key is never used, so pairing grants and checks nothing.",
         "The daemon's ed25519 private key is persisted in cleartext in the identity table rather than the keystore, and has no reader. Tracked as device-pairing-verifies-nothing."
       ]
+    },
+    {
+      "id": "service-request-payment",
+      "name": "Service request quote and payment",
+      "status": "partial",
+      "summary": "An external client asks for a quote and later offers payment proof. The wallet service sets the price from its own catalog and the recipient from the agent wallet. It accepts a status change only on a legal edge from the stored status, and records every attempt. The websocket service_task.transition control calls the same guard.",
+      "trigger": "An external client calls POST /api/services/quote, or a payment, fulfil or fail route under /api/services/requests/{id}.",
+      "actors": [
+        "external-api-client"
+      ],
+      "steps": [
+        {
+          "id": "request-quote",
+          "from": "external-api-client",
+          "to": "api-server",
+          "action": "request quote",
+          "summary": "The client names a service and a requester. Any amount or recipient in the body is ignored.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "issue-quote",
+          "from": "api-server",
+          "to": "wallet-service",
+          "action": "issue quote",
+          "summary": "walletstate.CreateServiceQuote prices the quote from the server-side catalog and sets the recipient to the agent wallet address.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "persist-quote",
+          "from": "wallet-service",
+          "to": "sqlite-store",
+          "action": "write quote and audit event",
+          "summary": "The quoted row and its 'quote issued' event are written in one transaction.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "offer-proof",
+          "from": "external-api-client",
+          "to": "api-server",
+          "action": "offer payment proof",
+          "summary": "The client sends tx_hash, amount_usdc and recipient to the verify route.",
+          "data": [
+            "operator-input",
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "guard-transition",
+          "from": "api-server",
+          "to": "wallet-service",
+          "action": "request guarded transition",
+          "summary": "walletstate.TransitionServiceTask checks the edge, the quote expiry, recipient and amount, and tx hash reuse.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "compare-and-set",
+          "from": "wallet-service",
+          "to": "sqlite-store",
+          "action": "compare-and-set status and record event",
+          "summary": "The status write matches the observed source status and checks rows affected. An accepted or refused event goes to service_request_events with the offered and observed evidence.",
+          "kind": "persistence",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "transition-result",
+          "from": "wallet-service",
+          "to": "api-server",
+          "action": "return transition result",
+          "summary": "The guard returns the new status, or ErrTransitionRefused / ErrStatusChanged.",
+          "kind": "return",
+          "returnOf": "guard-transition",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "return-response",
+          "from": "api-server",
+          "to": "external-api-client",
+          "action": "format response",
+          "summary": "The route maps a refusal or a lost race to 409 and an unknown id to 404.",
+          "kind": "return",
+          "returnOf": "offer-proof",
+          "data": [
+            "public-metadata"
+          ]
+        }
+      ],
+      "guarantees": [
+        "A client never sets the quoted price or the payment recipient.",
+        "fulfilled and failed are terminal; no status change leaves them.",
+        "A status write that loses a race to another writer fails with ErrStatusChanged and changes nothing.",
+        "Every accepted and refused transition attempt is recorded in service_request_events."
+      ],
+      "failureBehavior": [
+        "An illegal edge, an expired quote, a wrong recipient or amount, or a reused tx hash is refused with 409.",
+        "The swap and tax routes send targets that are not service-request states; the guard refuses them (fail closed)."
+      ],
+      "observability": [
+        "service_request_events audit rows (offered and observed evidence as JSON)"
+      ],
+      "verification": [
+        "internal/walletstate service transition and proof tests",
+        "internal/api/routes revenue route tests"
+      ],
+      "knownGaps": [
+        "The payment proof is not verified on chain; see risk service-payment-not-verified-on-chain.",
+        "Swap and tax tasks have no state machine of their own, so their routes return 409."
+      ]
     }
   ]
 }
