@@ -291,7 +291,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		LLM:       p.llmSvc,
 		Injection: &injectionAdapter{det: p.injection},
 		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
-		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
+		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,
 			draftJudge:               newDraftAnswerJudge(p.llmSvc, cfg),

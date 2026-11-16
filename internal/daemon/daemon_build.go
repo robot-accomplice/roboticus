@@ -284,7 +284,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
 		Injection:             &injectionAdapter{det: b.injection},
 		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
-		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store, policy: b.policyEngine, approvals: b.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:     b.llmSvc,
 			draftJudge: draftJudge,
