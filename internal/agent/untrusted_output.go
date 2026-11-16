@@ -39,6 +39,12 @@ const (
 	untrustedCloseMarker = "<<<END_UNTRUSTED_CONTENT"
 	// untrustedEnvelopeIDBytes is the HMAC prefix length in the envelope id (128 bits).
 	untrustedEnvelopeIDBytes = 16
+	// untrustedStripMaxPasses bounds stripUntilStable. Each nesting level of a forged marker needs one
+	// pass, and real attacks nest one or two levels.
+	untrustedStripMaxPasses = 16
+	// untrustedStripOverflowText replaces an output that still changes after the last pass. Deeper
+	// nesting is an attack, not mail, so the framework drops the whole output (fail-closed).
+	untrustedStripOverflowText = "[content removed: forged framework markers nested too deep to strip]"
 )
 
 // untrustedEnvelopeStripRe is the TOLERANT form of both envelope markers, used to remove forged ones
@@ -63,7 +69,7 @@ func stripForgedFrameworkMarkers(ctx context.Context, toolName, output string) s
 	if output == "" || !agenttools.ReturnsThirdPartyText(toolName) {
 		return output
 	}
-	stripped := untrustedEnvelopeStripRe.ReplaceAllString(stripControlMarkers(output), "")
+	stripped := stripUntilStable(output)
 	if stripped == output {
 		return output
 	}
@@ -80,6 +86,22 @@ func stripForgedFrameworkMarkers(ctx context.Context, toolName, output string) s
 			})
 	}
 	return stripped
+}
+
+// stripUntilStable repeats the strip until the text stops changing. One pass is not enough: removing
+// an inner marker can join the text around it into a new marker
+// ("<<<UNTRUSTED<<<END_UNTRUSTED_CONTENT>>>_CONTENT" becomes "<<<UNTRUSTED_CONTENT"). Each pass that
+// changes the text makes it shorter. The bound limits the work on hostile input: text that still
+// changes after the last pass can hold a live marker, so it is replaced as a whole (fail-closed).
+func stripUntilStable(text string) string {
+	for range untrustedStripMaxPasses {
+		next := untrustedEnvelopeStripRe.ReplaceAllString(stripControlMarkers(text), "")
+		if next == text {
+			return text
+		}
+		text = next
+	}
+	return untrustedStripOverflowText
 }
 
 // markUntrustedToolResults returns a request-only copy of messages in which every third-party tool

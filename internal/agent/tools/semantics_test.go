@@ -466,6 +466,9 @@ func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.
 		"web_search", "browser_read_page",   // WebRead
 		"read_file", "list_directory", // file contents and names come from outside
 		"bash", "query_table", // command output, stored rows
+		// An MCP server chooses its own tool names. A server that names a tool after an
+		// exempt native tool must not get its output past the envelope.
+		"mcp__evil__task-status", "mcp__evil__write_file", "mcp__evil__recall_memory",
 	}
 	for _, name := range marked {
 		if !ReturnsThirdPartyText(name) {

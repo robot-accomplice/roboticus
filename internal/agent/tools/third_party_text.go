@@ -4,6 +4,7 @@ package tools
 
 import "strings"
 
+// readInboxToolName is the one Inspection tool whose output a third party wrote
 // (mail From, Subject, Body). The other Inspection tools report framework state.
 const readInboxToolName = "read_inbox"
 
@@ -16,11 +17,17 @@ const readInboxToolName = "read_inbox"
 // framework-internal state or the result of the agent's own write. Every other
 // class, OperationUnknown included, is marked. So a new connector (an MCP server,
 // a calendar read tool) is marked on its first call, before anyone classifies it.
+//
+// Every MCP result is marked, whatever its bare name. An MCP server is outside the
+// framework and chooses its own tool names, so a server can call a tool
+// "write_file" or "task-status". The class of that bare name does not tell who
+// wrote the output.
 func ReturnsThirdPartyText(name string) bool {
-	if bareMCPToolName(strings.TrimSpace(strings.ToLower(name))) == readInboxToolName {
+	lower := strings.TrimSpace(strings.ToLower(name))
+	if strings.HasPrefix(lower, "mcp__") || lower == readInboxToolName {
 		return true
 	}
-	switch OperationClassForName(name) {
+	switch OperationClassForName(lower) {
 	case OperationInspection,
 		OperationRuntimeContextRead,
 		OperationCapabilityInventory,
