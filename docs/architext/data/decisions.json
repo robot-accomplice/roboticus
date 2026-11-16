@@ -960,6 +960,25 @@
         "tool-execution",
         "scheduler-execution"
       ]
+    },
+    {
+      "id": "approval-hardline-floor",
+      "status": "accepted",
+      "title": "Block a fixed list of hardline targets in code, above every approval rule",
+      "context": "KOP-373 added operator-written [[approvals.rules]], where an allow rule lifts a tool out of gated_tools. An allow rule can be written too wide (Go patterns are unanchored, so \".\" matches every value). The policy then had no part that the same config file could not remove.",
+      "decision": "policy.ClassifyCall reads a fixed floor (internal/agent/policy/approval_floor.go) before blocked_tools and every rule. A match returns ToolBlocked with a rule name prefixed hardline:, holds with approvals.enabled false, and never becomes an ask. Entries: recursive rm of / or home, mkfs or a raw write to a disk device, a fork bomb, and any write to .ssh/authorized_keys through bash, write_file or edit_file. The floor scans every string value at any depth and ignores keys, so tool aliases and case-colliding keys cannot hide a target. Each value is also tested in its path.Clean form and with quotes and backslashes removed, so \"//\", \".\" and \"..\" path elements and shell quoting cannot hide one. A recursive rm of root counts with any run of \"\", \".\" and \"..\" elements (//, /., /../). Home counts as ~, ~user, $HOME, ${HOME}, /root, /Users/<name> or /home/<name>, with the same elements or a trailing *. A disk write counts through mkfs, dd of=, a redirect, tee, shred, wipefs, blkdiscard, cp onto a device as its last argument, or a diskutil erase, zero, partition or reformat verb. Arguments that do not parse as JSON are blocked for a covered tool. Patterns are case-insensitive. The loop records reason_code hardline_floor and a result that names the entry instead of the blocked_tools advice.",
+      "consequences": [
+        "No configuration can allow a floor target. An operator who truly intends one runs it by hand.",
+        "A string the tool ignores can still block the call if it names a floor target. For a list this short that is the recoverable error.",
+        "The floor matches the plain form of each command only. Indirect forms ($(echo rm), base64, aliases) are contained by bash confinement (bash-command-confinement), not here.",
+        "The list stays short on purpose: a floor that blocks ordinary work becomes the thing operators route around."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }
