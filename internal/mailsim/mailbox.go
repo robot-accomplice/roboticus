@@ -43,6 +43,8 @@ type Message struct {
 	// is empty for an injected inbound message.
 	Raw  string
 	Seen bool
+	// Draft is the IMAP \Draft flag. APPEND sets it for a saved draft.
+	Draft bool
 }
 
 // Failure makes one recipient fail. The SMTP server returns Code at Step.
@@ -129,6 +131,21 @@ func (mb *Mailbox) AddFolder(name, specialUse string) error {
 	}
 	mb.folders = append(mb.folders, &folder{name: name, specialUse: specialUse, uidNext: 1})
 	return nil
+}
+
+// Append stores a message in a folder, as IMAP APPEND does, and returns its
+// new UID. An unknown folder is an error: IMAP does not create it on APPEND.
+func (mb *Mailbox) Append(name string, m Message) (int, error) {
+	mb.mu.Lock()
+	defer mb.mu.Unlock()
+	f := mb.lookup(name)
+	if f == nil {
+		return 0, fmt.Errorf("no folder %q", name)
+	}
+	m.ID = f.uidNext
+	f.uidNext++
+	f.msgs = append(f.msgs, &m)
+	return m.ID, nil
 }
 
 // Folders returns every folder, INBOX first.

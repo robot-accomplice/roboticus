@@ -176,6 +176,119 @@ func (s *Service) ArchiveMail(ctx context.Context, folder string, uid int) (stri
 	return dest, nil
 }
 
+// DraftResult says where SaveDraft put a draft. UID is 0 when the server does
+// not report APPENDUID (RFC 4315).
+type DraftResult struct {
+	Folder string
+	UID    int
+}
+
+// SaveDraft stores a new message, flagged \Draft, in the folder LIST marks
+// \Drafts. Nothing is sent: the operator reviews and sends it from the mail
+// client. The draft threads like a sent reply would, but it is not recorded in
+// the thread store or claimed in the outbox, because nothing went out. With no
+// \Drafts folder it fails, as ArchiveMail does: a guessed name could hide the
+// draft from the operator.
+func (s *Service) SaveDraft(ctx context.Context, to, subject, body string) (DraftResult, error) {
+	if err := checkHeaderValues(to, subject); err != nil {
+		return DraftResult{}, err
+	}
+	folders, err := s.ListFolders(ctx)
+	if err != nil {
+		return DraftResult{}, err
+	}
+	i := slices.IndexFunc(folders, func(f MailFolder) bool { return f.SpecialUse == `\Drafts` })
+	if i < 0 {
+		return DraftResult{}, fmt.Errorf(`no folder is marked \Drafts (RFC 6154); the draft was not saved`)
+	}
+	folder := folders[i].Name
+	quoted, err := imapQuote(folder)
+	if err != nil {
+		return DraftResult{}, fmt.Errorf("drafts folder: %w", err)
+	}
+
+	headers, _ := s.composeHeaders(ctx, to, subject)
+	// IMAP stores the message as given, and RFC 5322 lines end in CRLF.
+	crlfBody := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")
+
+	conn, err := s.imapOpen(ctx)
+	if err != nil {
+		return DraftResult{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	uid, err := imapAppend(conn, quoted, `(\Draft \Seen)`, headers+crlfBody)
+	if err != nil {
+		return DraftResult{}, fmt.Errorf("imap append draft to %s: %w", folder, err)
+	}
+	log.Info().Str("folder", folder).Int("uid", uid).Str("to", to).Msg("mail: saved draft")
+	_ = imapCommand(conn, "LOGOUT")
+	return DraftResult{Folder: folder, UID: uid}, nil
+}
+
+// imapAppend sends APPEND with a synchronizing literal (RFC 3501 6.3.11): the
+// command line ends in {n}, the server answers "+", then the client writes the
+// n bytes and CRLF. It returns the UID from APPENDUID, or 0 without it.
+func imapAppend(c *imapConn, quotedFolder, flags, message string) (int, error) {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	if err := imapWrite(c, fmt.Sprintf("%s APPEND %s %s {%d}\r\n", tag, quotedFolder, flags, len(message))); err != nil {
+		return 0, err
+	}
+	for {
+		if !c.scanner.Scan() {
+			return 0, fmt.Errorf("imap: connection closed before the literal was accepted")
+		}
+		text := c.scanner.Text()
+		if strings.HasPrefix(text, "+") {
+			break
+		}
+		if strings.HasPrefix(text, tag+" ") {
+			return 0, fmt.Errorf("imap: %s", text)
+		}
+	}
+	if err := imapWrite(c, message+"\r\n"); err != nil {
+		return 0, err
+	}
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		if strings.HasPrefix(text, tag+" OK") {
+			return appendUID(text), nil
+		}
+		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
+			return 0, fmt.Errorf("imap: %s", text)
+		}
+	}
+	return 0, fmt.Errorf("imap: connection closed")
+}
+
+// appendUID reads the UID from `[APPENDUID uidvalidity uid]`, or 0.
+func appendUID(line string) int {
+	_, after, ok := strings.Cut(line, "[APPENDUID ")
+	if !ok {
+		return 0
+	}
+	f := strings.Fields(strings.TrimSuffix(strings.SplitN(after, "]", 2)[0], "]"))
+	if len(f) != 2 {
+		return 0
+	}
+	uid, err := strconv.Atoi(f[1])
+	if err != nil {
+		return 0
+	}
+	return uid
+}
+
+// imapWrite writes and flushes raw protocol bytes.
+func imapWrite(c *imapConn, s string) error {
+	if _, err := c.writer.WriteString(s); err != nil {
+		return fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return fmt.Errorf("imap: flush failed: %w", err)
+	}
+	return nil
+}
+
 // ListFolders returns every folder the server lists.
 func (s *Service) ListFolders(ctx context.Context) ([]MailFolder, error) {
 	conn, err := s.imapOpen(ctx)

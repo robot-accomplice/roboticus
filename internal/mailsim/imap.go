@@ -3,6 +3,7 @@ package mailsim
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -69,6 +70,7 @@ func (s *IMAPServer) serve() {
 // imapConn is the state of one client connection.
 type imapConn struct {
 	mb       *Mailbox
+	r        *bufio.Reader // APPEND reads its literal from here
 	write    func(string, ...any) bool
 	selected string // "" until SELECT or EXAMINE succeeds
 	readOnly bool   // set by EXAMINE
@@ -77,7 +79,7 @@ type imapConn struct {
 func (s *IMAPServer) handle(conn net.Conn) {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
-	c := &imapConn{mb: s.mb}
+	c := &imapConn{mb: s.mb, r: r}
 	c.write = func(format string, args ...any) bool {
 		if _, err := fmt.Fprintf(w, format+"\r\n", args...); err != nil {
 			return false
@@ -128,6 +130,8 @@ func (c *imapConn) command(tag, rest string) bool {
 		return c.selectFolder(tag, args, verb == "EXAMINE")
 	case "NOOP":
 		return c.write("%s OK ok", tag)
+	case "APPEND":
+		return c.appendMessage(tag, args)
 	case "LOGOUT":
 		_ = c.write("* BYE closing\r\n%s OK logout completed", tag)
 		return false
@@ -152,6 +156,55 @@ func (c *imapConn) command(tag, rest string) bool {
 	default:
 		return c.write("%s BAD unrecognised command", tag)
 	}
+}
+
+// appendMessage answers APPEND mailbox [(flags)] {n} (RFC 3501 6.3.11). It
+// sends the "+" continuation, reads the n-byte literal and the CRLF after it,
+// and answers with APPENDUID (RFC 4315) so the client learns the new UID.
+func (c *imapConn) appendMessage(tag, args string) bool {
+	toks := imapTokens(args)
+	if len(toks) < 2 {
+		return c.write("%s BAD APPEND needs a mailbox and a literal", tag)
+	}
+	size, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(toks[len(toks)-1], "{"), "}"))
+	if err != nil || size < 0 {
+		return c.write("%s BAD APPEND needs a {n} literal", tag)
+	}
+	draft, seen := false, false
+	for _, f := range toks[1 : len(toks)-1] {
+		switch strings.ToLower(strings.Trim(f, "()")) {
+		case `\draft`:
+			draft = true
+		case `\seen`:
+			seen = true
+		}
+	}
+	if !c.write("+ ready for literal") {
+		return false
+	}
+	literal := make([]byte, size)
+	if _, err := io.ReadFull(c.r, literal); err != nil {
+		return false
+	}
+	if _, err := c.r.ReadString('\n'); err != nil { // the CRLF that ends the command
+		return false
+	}
+	raw := strings.ReplaceAll(string(literal), "\r\n", "\n")
+	headers, body := splitHeaders(raw)
+	uid, err := c.mb.Append(toks[0], Message{
+		MessageID: headers["message-id"],
+		From:      headers["from"],
+		To:        headers["to"],
+		Subject:   headers["subject"],
+		Body:      body,
+		Raw:       raw,
+		Seen:      seen,
+		Draft:     draft,
+	})
+	if err != nil {
+		return c.write("%s NO [TRYCREATE] %s", tag, err)
+	}
+	return c.write("%s OK [APPENDUID 1 %d] append completed", tag, uid)
 }
 
 func (c *imapConn) list(tag string) bool {

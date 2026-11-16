@@ -104,6 +104,14 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 			tools.Register(&agenttools.ListMailFoldersTool{Mailbox: svc})
 			tools.Register(&agenttools.MoveMailTool{Mailbox: svc})
 			tools.Register(&agenttools.ArchiveMailTool{Mailbox: svc})
+			// draft_email (KOP-293 gap 6). RiskDangerous: it writes into the operator's
+			// mailbox. Its own Service reads the durable thread store, so a draft reply
+			// threads like a sent one. A draft is not recorded there: nothing was sent.
+			drafter := mail.NewService(emailCfg)
+			if threads := db.NewMailMessages(store); threads != nil {
+				drafter.SetThreadStore(threads)
+			}
+			tools.Register(&agenttools.DraftEmailTool{Drafter: drafter})
 		}
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and

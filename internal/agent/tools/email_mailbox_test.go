@@ -125,7 +125,7 @@ func TestListMailFoldersShowsSpecialUse(t *testing.T) {
 // replay or as inspection on read-only surfaces.
 func TestMailboxToolRiskAndSemantics(t *testing.T) {
 	reads := []Tool{&SearchMailTool{}, &ReadMailTool{}, &ListMailFoldersTool{}}
-	writes := []Tool{&MoveMailTool{}, &ArchiveMailTool{}}
+	writes := []Tool{&MoveMailTool{}, &ArchiveMailTool{}, &DraftEmailTool{}}
 	for _, tool := range reads {
 		if tool.Risk() != RiskCaution {
 			t.Errorf("%s risk = %v, want RiskCaution", tool.Name(), tool.Risk())

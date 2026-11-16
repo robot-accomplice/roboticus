@@ -77,12 +77,8 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 	if subj, ok := msg.Metadata["subject"].(string); ok && subj != "" {
 		subject = subj
 	}
-	// To and Subject are written raw into the header block below. The check is here, not in each
-	// caller, so the channel path and the send_email tool get the same guard.
-	for name, v := range map[string]string{"To": msg.To, "Subject": subject} {
-		if strings.ContainsAny(v, "\r\n") {
-			return SendResultSent, fmt.Errorf("%w: %s %q", ErrUnsafeHeader, name, v)
-		}
+	if err := checkHeaderValues(msg.To, subject); err != nil {
+		return SendResultSent, err
 	}
 
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
@@ -96,26 +92,8 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 		return SendResultDuplicate, nil
 	}
 
-	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
-
-	var headers strings.Builder
-	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
-	fmt.Fprintf(&headers, "To: %s\r\n", msg.To)
-	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
-	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
-	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
-
-	thread := s.outboundRecord(ctx, messageID, msg.To, subject)
-	if thread.InReplyTo != "" {
-		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", thread.InReplyTo)
-		headers.WriteString(referencesField(thread.References))
-	}
-
-	headers.WriteString("MIME-Version: 1.0\r\n")
-	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
-	headers.WriteString("\r\n")
-
-	stage, err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body)
+	headers, thread := s.composeHeaders(ctx, msg.To, subject)
+	stage, err := s.smtpSend(ctx, msg.To, headers+msg.Body)
 	switch stage {
 	case smtpNotAccepted:
 		// Every failure before the first body byte proves the server did not accept the
@@ -143,6 +121,44 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 
 	log.Debug().Str("to", msg.To).Msg("email sent")
 	return SendResultSent, nil
+}
+
+// checkHeaderValues refuses a CR or LF in To or Subject. Both are written raw into the header
+// block, so a line break would let the caller add headers. The check is here, not in each caller,
+// so the channel path, the send_email tool and draft_email get the same guard.
+func checkHeaderValues(to, subject string) error {
+	for name, v := range map[string]string{"To": to, "Subject": subject} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%w: %s %q", ErrUnsafeHeader, name, v)
+		}
+	}
+	return nil
+}
+
+// composeHeaders builds the header block, blank line included, for a new message to one
+// recipient. It gives the message a new Message-ID and threads it to the latest message with that
+// correspondent. It only reads the thread store: the caller records the returned record once the
+// message really went out.
+func (s *Service) composeHeaders(ctx context.Context, to, subject string) (string, MessageRecord) {
+	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
+
+	var headers strings.Builder
+	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
+	fmt.Fprintf(&headers, "To: %s\r\n", to)
+	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
+	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
+	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
+
+	thread := s.outboundRecord(ctx, messageID, to, subject)
+	if thread.InReplyTo != "" {
+		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", thread.InReplyTo)
+		headers.WriteString(referencesField(thread.References))
+	}
+
+	headers.WriteString("MIME-Version: 1.0\r\n")
+	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	headers.WriteString("\r\n")
+	return headers.String(), thread
 }
 
 // errText is the exact text of err, or empty for nil, for the ledger's detail column.

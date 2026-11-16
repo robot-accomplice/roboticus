@@ -1827,6 +1827,18 @@
           ]
         },
         {
+          "id": "draft-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "save one draft for the operator",
+          "summary": "The draft_email tool (RiskDangerous, data_write) goes through the approval gate, then appends one plain-text message with IMAP APPEND, flagged \\Draft, to the folder LIST marks \\Drafts (RFC 6154). It fails when no folder has that mark. Nothing is sent over SMTP. The draft gets In-Reply-To and References from the thread store, like a sent reply, but it is not recorded in the thread store or claimed in the outbox. A CR or LF in To or Subject is refused before APPEND (KOP-293 gap 6).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "send-mail",
           "from": "mail-service",
           "to": "operator",
