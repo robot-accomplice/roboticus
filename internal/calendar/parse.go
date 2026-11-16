@@ -122,21 +122,7 @@ func unfold(text string) []string {
 // ends the name and parameters is the first colon outside a quoted parameter
 // value: a quoted value may hold a colon, as in a URI parameter.
 func splitContentLine(line string) (contentLine, bool) {
-	quoted := false
-	colon := -1
-	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case '"':
-			quoted = !quoted
-		case ':':
-			if !quoted {
-				colon = i
-			}
-		}
-		if colon >= 0 {
-			break
-		}
-	}
+	colon := unquotedColon(line)
 	if colon <= 0 {
 		return contentLine{}, false
 	}
@@ -156,6 +142,25 @@ func splitContentLine(line string) (contentLine, bool) {
 		params[strings.ToUpper(strings.TrimSpace(key))] = strings.Trim(strings.TrimSpace(value), `"`)
 	}
 	return contentLine{name: name, params: params, value: line[colon+1:]}, true
+}
+
+// unquotedColon returns the index of the colon that ends the name and the
+// parameters of a content line, or -1 when the line carries none. It is the one
+// place that boundary is found, so the parse and the reply rewrite cannot
+// disagree about where the parameters of a line end.
+func unquotedColon(line string) int {
+	quoted := false
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '"':
+			quoted = !quoted
+		case ':':
+			if !quoted {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func splitUnquoted(s string, sep byte) []string {

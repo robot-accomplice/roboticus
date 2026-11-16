@@ -104,6 +104,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"compaction":       {coverageStateless, "", "pure context-compaction transform; no persistent state"},
 	"calendar":         {coverageStateless, "", "pure iCalendar (RFC 5545) parse and serialize; no store, no connection, no file. The calendar CLIENT and its stored events are not here and get their own classification when they land (KOP-358)"},
 	"freebusy":         {coverageStateless, "", "pure free time search over intervals the caller supplies; it holds no calendar and persists nothing"},
+	"calsim":           {coverageStateless, "", "a local test CalDAV simulator: events live in memory for the lifetime of the process and the fixture is read-only input, so there is nothing durable to drift"},
 	"mailsim":          {coverageStateless, "", "a local test mail simulator: mailboxes live in memory for the lifetime of the process and the failure script is read-only input, so there is nothing durable to drift"},
 	"turnanalysis":     {coverageStateless, "", "pure per-turn analysis; its output is persisted by callers"},
 	"modelsampler":     {coverageStateless, "", "pure sampling-parameter derivation"},
