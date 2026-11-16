@@ -33,6 +33,13 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 		return PollReport{}, fmt.Errorf("imap login: %w", err)
 	}
 
+	return s.imapSession(conn, opts)
+}
+
+// imapSession runs one poll on an open, authenticated connection: SELECT,
+// SEARCH, FETCH, push, STORE and LOGOUT. It holds no network code, so a test
+// gives it a canned server and reaches the push site with no socket (KOP-368).
+func (s *Service) imapSession(conn *imapConn, opts PollOptions) (PollReport, error) {
 	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
 		return PollReport{}, fmt.Errorf("imap select: %w", err)
 	}

@@ -24,6 +24,13 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 	if err := conn.command("PASS " + s.cfg.Password); err != nil {
 		return fmt.Errorf("pop3 pass: %w", err)
 	}
+	return s.pop3Session(conn)
+}
+
+// pop3Session runs one poll on an open, authenticated connection: LIST, RETR,
+// push and QUIT. It holds no network code, so a test gives it a canned server
+// and reaches the push site with no socket (KOP-368).
+func (s *Service) pop3Session(conn *pop3Conn) error {
 	ids, err := conn.list()
 	if err != nil {
 		return fmt.Errorf("pop3 list: %w", err)
