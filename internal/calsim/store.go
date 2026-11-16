@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -96,8 +97,7 @@ type fixtureEvent struct {
 
 // LoadFixture reads a TOML fixture and returns a seeded store.
 func LoadFixture(path, collection string) (*Store, error) {
-	//nolint:gosec // operator-supplied test fixture path
-	text, err := os.ReadFile(path)
+	text, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("calsim: reading the fixture: %w", err)
 	}
