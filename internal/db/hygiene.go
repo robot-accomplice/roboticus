@@ -64,6 +64,9 @@ type HygieneReport struct {
 	AgedReactTracesRemoved          int64 `json:"aged_react_traces_removed"`
 	AgedModelSelectionEventsRemoved int64 `json:"aged_model_selection_events_removed"`
 
+	// Calendar references whose event ended longer ago than the retention window.
+	AgedCalendarRefsRemoved int64 `json:"aged_calendar_refs_removed"`
+
 	// Long-demoted (memory_state='stale') episodic/semantic memory pruned past the
 	// stale-memory retention — completing the temporal-decay lifecycle so the decayed
 	// tier can't grow unbounded (the active brain is never touched).
@@ -203,6 +206,9 @@ func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time
 		return r, err
 	}
 	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedCalendarRefsRemoved, err = s.repairAgedCalendarRefs(ctx, retentionDays, now); err != nil {
 		return r, err
 	}
 	if r.ColdMemoryDemoted, err = s.repairColdMemory(ctx, memoryRetention, now); err != nil {

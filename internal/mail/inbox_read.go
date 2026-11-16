@@ -136,7 +136,8 @@ func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]Recen
 func imapFetchPeek(c *imapConn, id int) (from, subject, date, body string, err error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT])\r\n", tag, id)); err != nil {
+	cmd := fmt.Sprintf("%s FETCH %d (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE %s)] BODY.PEEK[TEXT])\r\n", tag, id, imapMIMEHeaderFields)
+	if _, err := c.writer.WriteString(cmd); err != nil {
 		return "", "", "", "", fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
@@ -147,5 +148,9 @@ func imapFetchPeek(c *imapConn, id int) (from, subject, date, body string, err e
 		return "", "", "", "", err
 	}
 	from, subject = parseHeaderFields(header)
-	return from, subject, parseHeaderDate(header), truncateBody(strings.TrimSpace(rawBody)), nil
+	// The attachment list is dropped here. RecentMessage is a reading view of the
+	// mailbox and carries no metadata field, so there is nowhere to put it. The
+	// inbound poll path records the files; this path returns the better body.
+	body, _ = readableFetchBody(header, rawBody)
+	return from, subject, parseHeaderDate(header), body, nil
 }

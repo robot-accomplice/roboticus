@@ -159,10 +159,13 @@ var userDecidedClasses = []userDecidedClass{
 		// Authority + accountability: who authorized what, what the agent decided on its own
 		// (Rule 14), and what the user consented to. consent_requests/approval_requests are also
 		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
+		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
 			"setting_audit",
 			"approval_requests", "consent_requests",
+			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",
+			"outbound_write_attempts",
 		},
 		days: func(p RetentionPolicy) int { return p.AuditDays },
 	},

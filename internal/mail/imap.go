@@ -48,7 +48,7 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
-		from, subject, body, raw, err := imapFetch(conn, uid)
+		from, subject, body, attachments, raw, err := imapFetch(conn, uid)
 		if err != nil {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
@@ -64,6 +64,12 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 			report.SkippedSubject++
 			continue
 		}
+		metadata := map[string]any{"subject": subject, "uid": uid, "protocol": "imap"}
+		// An absent key and an empty list say different things. A message with no
+		// files records no attachments key, as the POP3 path does.
+		if files := attachmentMetadata(attachments); files != nil {
+			metadata["attachments"] = files
+		}
 		s.PushMessage(InboundMessage{
 			ID:         fmt.Sprintf("email-imap-%d", uid),
 			From:       from,
@@ -71,7 +77,7 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 			Body:       body,
 			RawMessage: raw,
 			Timestamp:  time.Now(),
-			Metadata:   map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
+			Metadata:   metadata,
 		})
 		report.Delivered++
 		if opts.MarkSeen {
@@ -242,6 +248,14 @@ func appendSampleSubject(samples []string, subject string) []string {
 	return append(samples, subject)
 }
 
+// imapMIMEHeaderFields are the header fields the MIME walk reads.
+//
+// A FETCH that omits them returns a header block with no Content-Type. The walk
+// then reads the message as text/plain and returns one part holding the whole
+// MIME source, which is the flat body the walk exists to replace. The inbox-read
+// fetch asks for these fields. The poll fetch takes the whole message, so it has them.
+const imapMIMEHeaderFields = "CONTENT-TYPE CONTENT-TRANSFER-ENCODING"
+
 // imapFetch fetches the whole message so sender authentication can verify the exact signed
 // bytes. The old HEADER.FIELDS (FROM SUBJECT) + TEXT fetch discarded Authentication-Results
 // and every header a DKIM signature covers.
@@ -250,21 +264,21 @@ func appendSampleSubject(samples []string, subject string) []string {
 // implicitly, and that is what keeps a message the allowlist or subject filter skipped (or
 // delivered with MarkSeen off) out of the next UNSEEN search. PEEK would stop that and the
 // same message would be re-fetched and re-delivered on every poll.
-func imapFetch(c *imapConn, uid int) (from, subject, body string, raw []byte, err error) {
+func imapFetch(c *imapConn, uid int) (from, subject, body string, attachments []Attachment, raw []byte, err error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
 	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[])\r\n", tag, uid)); err != nil {
-		return "", "", "", nil, fmt.Errorf("imap: write failed: %w", err)
+		return "", "", "", nil, nil, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
-		return "", "", "", nil, fmt.Errorf("imap: flush failed: %w", err)
+		return "", "", "", nil, nil, fmt.Errorf("imap: flush failed: %w", err)
 	}
 	raw, err = readFetchRaw(c, tag)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, nil, err
 	}
-	from, subject, body = parseRawMessage(strings.ReplaceAll(string(raw), "\r\n", "\n"))
-	return from, subject, body, raw, nil
+	from, subject, body, attachments = parseRawMessage(strings.ReplaceAll(string(raw), "\r\n", "\n"))
+	return from, subject, body, attachments, raw, nil
 }
 
 // readFetchRaw consumes a FETCH BODY[] response and returns the message with CRLF line ends.

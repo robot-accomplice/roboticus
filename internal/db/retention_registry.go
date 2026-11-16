@@ -48,6 +48,11 @@ var retentionCutoffColumn = map[string]string{
 	// A pad's forensic life starts when it is ARCHIVED, not when it was written: a long-running
 	// task's pad would otherwise age out of the archive the moment it entered it.
 	"scratchpad_archive": "archived_at",
+	// A calendar reference is written when the event is BOOKED, which may be months before the
+	// event happens. On created_at the reference for next quarter's meeting would be deleted
+	// while the meeting is still ahead -- a live record, not an aged one. The question the policy
+	// asks is how long after a meeting ends the pointer to it is kept, so ends_at is the column.
+	"calendar_refs": "ends_at",
 }
 
 // cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
@@ -76,7 +81,12 @@ var retentionClassification = map[string]retentionClass{
 	// to how much mail the agent sends. A claim only has to outlive the retry chain that could
 	// resend the same message -- once no retry can still fire, the row is protecting nothing and is
 	// pure bloat, so age is the right basis and the window can be short.
-	"mail_outbox":                {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
+	"mail_outbox": {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
+	// One row per calendar event the assistant knows about, written on every create and update.
+	// The row is a pointer to an event, useful while the event is current or recent enough to
+	// explain an action taken over it (EA-R54). Once the meeting is long over, nothing reads it
+	// and it is pure growth, so age past the event is the right basis (EA-R85).
+	"calendar_refs":              {retentionAgeBounded, "calendar event references; useful while the event is current or recently past, pruned past the window on ends_at (repairAgedCalendarRefs)"},
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
@@ -128,17 +138,23 @@ var retentionClassification = map[string]retentionClass{
 	"setting_audit":      {retentionUserDecided, "who set which app-required setting, when, and through which surface (secret values withheld); authority trail, user-set lifetime"},
 
 	// --- static / domain-bounded / derived (no independent age-retention) ---
-	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},
-	"embeddings":             {retentionStaticExempt, "derived embedding vectors; pruned with their source row, no independent age policy"},
-	"memory_scope":           {retentionStaticExempt, "scope tags on memory rows; live and die with their memory row (per-table delete triggers plus the consolidation orphan sweep), no independent age policy"},
-	"tool_embeddings":        {retentionStaticExempt, "derived tool embeddings; bounded by tool count, refreshed on tool change"},
-	"skills":                 {retentionStaticExempt, "skill catalog; bounded by the defined skill set"},
-	"model_policies":         {retentionStaticExempt, "model routing policies; configuration, bounded"},
-	"rbac_users":             {retentionStaticExempt, "RBAC users; bounded by user cardinality"},
-	"rbac_role_assignments":  {retentionStaticExempt, "RBAC role assignments; bounded by users x roles"},
-	"rbac_identity_bindings": {retentionStaticExempt, "RBAC identity bindings; bounded by identities"},
-	"rbac_admitted_chats":    {retentionStaticExempt, "in-chat /admit admissions; one row per admitted chat, bounded by chat cardinality, lifecycle owned by admit/revoke-chat not age"},
-	"sub_agents":             {retentionStaticExempt, "sub-agent registry; bounded by the configured sub-agent set"},
-	"delivery_queue":         {retentionStaticExempt, "outbound delivery queue; drains operationally, bounded by pending volume"},
-	"app_records":            {retentionStaticExempt, "durable app decisions, risks and actions; deliberately NOT memory, so the decay and prune lifecycle never reaches them. Lifecycle is owned by the app that wrote the record, and the only content erasure is explicit redaction in place (EA-R85), which keeps the row"},
+	"working_memory":              {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},
+	"embeddings":                  {retentionStaticExempt, "derived embedding vectors; pruned with their source row, no independent age policy"},
+	"memory_scope":                {retentionStaticExempt, "scope tags on memory rows; live and die with their memory row (per-table delete triggers plus the consolidation orphan sweep), no independent age policy"},
+	"tool_embeddings":             {retentionStaticExempt, "derived tool embeddings; bounded by tool count, refreshed on tool change"},
+	"skills":                      {retentionStaticExempt, "skill catalog; bounded by the defined skill set"},
+	"model_policies":              {retentionStaticExempt, "model routing policies; configuration, bounded"},
+	"rbac_users":                  {retentionStaticExempt, "RBAC users; bounded by user cardinality"},
+	"rbac_role_assignments":       {retentionStaticExempt, "RBAC role assignments; bounded by users x roles"},
+	"rbac_identity_bindings":      {retentionStaticExempt, "RBAC identity bindings; bounded by identities"},
+	"rbac_admitted_chats":         {retentionStaticExempt, "in-chat /admit admissions; one row per admitted chat, bounded by chat cardinality, lifecycle owned by admit/revoke-chat not age"},
+	"sub_agents":                  {retentionStaticExempt, "sub-agent registry; bounded by the configured sub-agent set"},
+	"delivery_queue":              {retentionStaticExempt, "outbound delivery queue; drains operationally, bounded by pending volume"},
+	"app_records":                 {retentionStaticExempt, "durable app decisions, risks and actions; deliberately NOT memory, so the decay and prune lifecycle never reaches them. Lifecycle is owned by the app that wrote the record, and the only content erasure is explicit redaction in place (EA-R85), which keeps the row"},
+	"app_action_autonomy":         {retentionStaticExempt, "one row per app action holding its current mode; bounded by the number of app actions, which is domain cardinality"},
+	"app_action_autonomy_history": {retentionUserDecided, "authority trail of every mode change with actor and reason, same class as rbac_audit_events; the operator decides how long it is kept"},
+	"app_action_outcomes":         {retentionUserDecided, "the approved, rejected and overridden evidence an operator graduates an action on; superseded epochs stay for root-cause work, so the operator decides when to drop them"},
+	"app_action_shadow_log":       {retentionUserDecided, "what an app would have done in shadow mode; a named auditor reads it before graduation (PM-R70), so the operator decides how long it is kept"},
+	"outbound_write_queue":        {retentionStaticExempt, "outbound write queue, modelled on delivery_queue and classed the same: it holds live work, and a dead-lettered write is operator work (list, replay) that age must never expire. Succeeded rows are not pruned yet, exactly as delivered rows are not; a status-guarded prune is the follow-up if volume warrants"},
+	"outbound_write_attempts":     {retentionUserDecided, "one row per attempt with its outcome and error: the only trail of why a write failed or dead-lettered, since the queue row keeps just the last error. It is the record of what an agent sent to an external system, so it sits on the audit window (hygiene_retention_age_rules.go) and the operator decides how long it is kept"},
 }

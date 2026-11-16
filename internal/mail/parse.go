@@ -6,13 +6,24 @@ import (
 	"strings"
 )
 
-func parseRawMessage(raw string) (from, subject, body string) {
-	header, body, ok := strings.Cut(raw, "\n\n")
+// parseRawMessage reads a whole message: the two header fields the engine
+// needs, the body a reader wants, and the files that came with it.
+//
+// The body comes from the MIME walk. A multipart message carries the text the
+// sender wrote inside a part, so the flat body is the raw MIME source: boundary
+// lines, base64, and the markup copy of the same text. The walk reads the part.
+// A message the walk cannot read falls back to the flat body, which is what the
+// engine showed before.
+func parseRawMessage(raw string) (from, subject, body string, attachments []Attachment) {
+	header, flat, ok := strings.Cut(raw, "\n\n")
 	if !ok {
-		header, body, _ = strings.Cut(raw, "\r\n\r\n")
+		header, flat, _ = strings.Cut(raw, "\r\n\r\n")
 	}
 	from, subject = parseHeaderFields(header)
-	return from, subject, truncateBody(strings.TrimSpace(body))
+
+	parts, _ := Parts(raw)
+	body, attachments = readableBody(parts, strings.TrimSpace(flat))
+	return from, subject, truncateBody(body), attachments
 }
 
 // rawWire rebuilds the CRLF wire form of a message that a line scanner has already split on

@@ -2,9 +2,12 @@ package mechanic
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"kopos/internal/db"
 	"kopos/testutil"
 )
 
@@ -51,5 +54,31 @@ func TestRunDatabaseRepair_IncrementalVacuumMode(t *testing.T) {
 	}
 	if !strings.EqualFold(report.IntegrityRecheck, "ok") {
 		t.Fatalf("expected integrity recheck 'ok', got %q", report.IntegrityRecheck)
+	}
+}
+
+// A dead-lettered outbound write is a write an app promised and the target never accepted. If the
+// repair report did not count it, the operator would have no signal that work was silently lost.
+func TestRunDatabaseRepair_ReportsOutboundDeadLetters(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	repo := db.NewOutboundWriteRepository(store)
+	id, err := repo.Enqueue(ctx, db.OutboundWrite{Target: "tracker", Payload: `{}`, MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Drain(ctx, time.Now(), 10, func(context.Context, db.OutboundWrite) error { return errors.New("down") }); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := RunDatabaseRepair(ctx, store, RepairOptions{})
+	if err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+	if report.OutboundDeadLetters.Count != 1 || report.OutboundDeadLetters.OldestCreatedAt == "" {
+		t.Errorf("outbound dead letters = %+v for dead-lettered write %s, want count 1 with an oldest time", report.OutboundDeadLetters, id)
+	}
+	if report.DeadLetters.Count != 0 {
+		t.Errorf("an outbound dead letter leaked into the delivery count: %d", report.DeadLetters.Count)
 	}
 }

@@ -435,7 +435,8 @@ type RetentionConfig struct {
 	// (accounting/tax records typically must survive years).
 	FinancialDays int `json:"financial_days" toml:"financial_days" mapstructure:"financial_days"`
 	// AuditDays bounds the authority/accountability trails: rbac_audit_events, policy_decisions,
-	// agency_decisions, approval_requests, consent_requests. Default
+	// agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and
+	// shadow tables (app_action_*). Default
 	// DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own
 	// authority, so shortening it below the advisory floor warns.
 	AuditDays int `json:"audit_days" toml:"audit_days" mapstructure:"audit_days"`

@@ -63,10 +63,20 @@ func (sp *ScriptPlugin) Tools() []ToolDef {
 			Permissions: mt.Permissions,
 			PairedSkill: mt.PairedSkill,
 		}
-		if mt.Dangerous {
+		// An explicit risk_level reaches caution, which the boolean cannot express.
+		switch {
+		case mt.RiskLevel != "":
+			td.RiskLevel = mt.RiskLevel
+		case mt.Dangerous:
 			td.RiskLevel = RiskLevelHigh
-		} else {
+		default:
 			td.RiskLevel = RiskLevelSafe
+		}
+		// dangerous = true is a floor, not a default. Without this, a manifest that
+		// sets both dangerous = true and risk_level = "safe" states two contradictory
+		// things and the lower one wins.
+		if mt.Dangerous && td.RiskLevel != RiskLevelHigh {
+			td.RiskLevel = RiskLevelHigh
 		}
 		if mt.ParametersSchema != "" {
 			td.Parameters = json.RawMessage(mt.ParametersSchema)
@@ -218,6 +228,11 @@ func ValidateManifest(m *Manifest) error {
 	for _, tool := range m.Tools {
 		if tool.Name == "" || !validPluginName.MatchString(tool.Name) {
 			return fmt.Errorf("plugin %s: invalid tool name: %q", m.Name, tool.Name)
+		}
+		// A typo must fail here. Left unchecked it would reach pluginRisk, which maps
+		// any unknown level to safe.
+		if tool.RiskLevel != "" && !ValidRiskLevels[tool.RiskLevel] {
+			return fmt.Errorf("plugin %s: tool %q has invalid risk_level %q (must be safe, caution, or high)", m.Name, tool.Name, tool.RiskLevel)
 		}
 	}
 	return nil
