@@ -47,7 +47,7 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
-		from, subject, body, err := imapFetch(conn, uid)
+		from, subject, body, attachments, err := imapFetch(conn, uid)
 		if err != nil {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
@@ -63,13 +63,19 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 			report.SkippedSubject++
 			continue
 		}
+		metadata := map[string]any{"subject": subject, "uid": uid, "protocol": "imap"}
+		// An absent key and an empty list say different things. A message with no
+		// files records no attachments key, as the POP3 path does.
+		if files := attachmentMetadata(attachments); files != nil {
+			metadata["attachments"] = files
+		}
 		s.PushMessage(InboundMessage{
 			ID:        fmt.Sprintf("email-imap-%d", uid),
 			From:      from,
 			Subject:   subject,
 			Body:      body,
 			Timestamp: time.Now(),
-			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
+			Metadata:  metadata,
 		})
 		report.Delivered++
 		if opts.MarkSeen {
@@ -240,21 +246,31 @@ func appendSampleSubject(samples []string, subject string) []string {
 	return append(samples, subject)
 }
 
-func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
+// imapMIMEHeaderFields are the header fields the MIME walk reads.
+//
+// A FETCH that omits them returns a header block with no Content-Type. The walk
+// then reads the message as text/plain and returns one part holding the whole
+// MIME source, which is the flat body the walk exists to replace. Both fetch
+// paths ask for these fields, so both paths read the same message the same way.
+const imapMIMEHeaderFields = "CONTENT-TYPE CONTENT-TRANSFER-ENCODING"
+
+func imapFetch(c *imapConn, uid int) (from, subject, body string, attachments []Attachment, err error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[HEADER.FIELDS (FROM SUBJECT)] BODY[TEXT])\r\n", tag, uid)); err != nil {
-		return "", "", "", fmt.Errorf("imap: write failed: %w", err)
+	cmd := fmt.Sprintf("%s FETCH %d (BODY[HEADER.FIELDS (FROM SUBJECT %s)] BODY[TEXT])\r\n", tag, uid, imapMIMEHeaderFields)
+	if _, err := c.writer.WriteString(cmd); err != nil {
+		return "", "", "", nil, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
-		return "", "", "", fmt.Errorf("imap: flush failed: %w", err)
+		return "", "", "", nil, fmt.Errorf("imap: flush failed: %w", err)
 	}
 	header, rawBody, err := readFetchResponse(c, tag)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
 	from, subject = parseHeaderFields(header)
-	return from, subject, truncateBody(strings.TrimSpace(rawBody)), nil
+	body, attachments = readableFetchBody(header, rawBody)
+	return from, subject, body, attachments, nil
 }
 
 // readFetchResponse consumes a FETCH response after its command has been

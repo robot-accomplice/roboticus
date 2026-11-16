@@ -44,10 +44,16 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 			log.Warn().Err(err).Int("id", id).Msg("mail: failed to fetch pop3 message")
 			continue
 		}
-		from, subject, body := parseRawMessage(raw)
+		from, subject, body, attachments := parseRawMessage(raw)
 		if !s.isSenderAllowed(from) {
 			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
 			continue
+		}
+		metadata := map[string]any{"subject": subject, "uid": id, "protocol": "pop3"}
+		// The key is absent when nothing was attached, so a reader can tell "no
+		// files" from "this protocol does not report files".
+		if list := attachmentMetadata(attachments); list != nil {
+			metadata["attachments"] = list
 		}
 		s.PushMessage(InboundMessage{
 			ID:        fmt.Sprintf("email-pop3-%d", id),
@@ -55,7 +61,7 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 			Subject:   subject,
 			Body:      body,
 			Timestamp: time.Now(),
-			Metadata:  map[string]any{"subject": subject, "uid": id, "protocol": "pop3"},
+			Metadata:  metadata,
 		})
 	}
 	_ = conn.command("QUIT")
