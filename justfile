@@ -76,6 +76,12 @@ lint:
 local-ci:
     bash scripts/local-ci.sh
 
+# Run this before a batch, not `local-ci` after every commit. A stale generated artifact
+# otherwise fails inside `go test -race ./...`, half an hour into a local-ci run.
+# The three generators plus the cheap guards, in about 40 seconds.
+precheck:
+    bash scripts/precheck.sh
+
 test:
     go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
 

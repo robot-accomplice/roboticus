@@ -2,7 +2,12 @@ package llm
 
 import "testing"
 
-var evalCandidateIDs = []string{"llama-3.1-8b", "ministral-8b", "gemma-2-9b"}
+var evalCandidateIDs = []string{
+	"llama-3.1-8b", "ministral-8b", "gemma-2-9b",
+	// Falcon (TII), added 2026-11-16 on operator request.
+	"falcon-h1r-7b", "falcon-h1-7b", "falcon-h1-3b",
+	"falcon3-10b", "falcon3-7b", "falcon3-3b", "falcon3-mamba-7b",
+}
 
 // The model-eval wave swaps the bundled host to each candidate by ID (set_local_model /
 // advisor -> ChatModelByID -> ProvisionGGUF). If an ID does not resolve, or its pin is

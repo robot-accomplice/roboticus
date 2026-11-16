@@ -220,11 +220,15 @@ func approvalActionRank(action string) int {
 
 // ClassifyCall returns how ONE CALL should be handled, and the name of the rule that decided it.
 //
-// It is ClassifyTool plus the operator's [[approvals.rules]]. blocked_tools still wins: an "allow"
-// rule can lift a tool out of gated_tools, never out of blocked_tools, so the name list stays the
-// hard control it is documented to be. With no matching rule the answer is ClassifyTool's, and the
-// returned rule name is empty.
+// It is ClassifyTool plus the operator's [[approvals.rules]], under the hardline floor. The floor
+// is read first and nothing in the config can lift it: see hardlineFloor. blocked_tools wins next:
+// an "allow" rule can lift a tool out of gated_tools, never out of blocked_tools, so the name list
+// stays the hard control it is documented to be. With no matching rule the answer is
+// ClassifyTool's, and the returned rule name is empty.
 func (m *ApprovalManager) ClassifyCall(toolName, toolInput string) (ToolClassification, string) {
+	if entry := matchHardline(toolName, toolInput); entry != "" {
+		return ToolBlocked, entry
+	}
 	if m.blocked[toolName] {
 		return ToolBlocked, ""
 	}
