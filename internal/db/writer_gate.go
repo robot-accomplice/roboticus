@@ -29,6 +29,7 @@ const maxBackgroundWriterYield = 2 * time.Second
 var backgroundWriters = map[string]struct{}{
 	core.DBWriterDiagnostics:         {},
 	core.DBWriterHygiene:             {},
+	core.DBWriterAppAutonomy:         {},
 	core.DBWriterMemoryConsolidation: {},
 	core.DBWriterAgency:              {},
 	core.DBWriterTreasury:            {},

@@ -52,7 +52,7 @@ func TestWriterGate_Classification(t *testing.T) {
 		}
 	}
 	background := []string{
-		core.DBWriterDiagnostics, core.DBWriterHygiene,
+		core.DBWriterDiagnostics, core.DBWriterHygiene, core.DBWriterAppAutonomy,
 		core.DBWriterMemoryConsolidation, core.DBWriterAgency, core.DBWriterTreasury,
 	}
 	for _, w := range background {
