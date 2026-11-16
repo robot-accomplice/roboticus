@@ -150,6 +150,9 @@ func (s *IMAPServer) writeFetch(write func(string, ...any) bool, tag, args strin
 		// client drops the uid and carries on.
 		return write("%s OK fetch completed", tag)
 	}
+	if strings.Contains(args, "BODY[]") {
+		return writeWholeFetch(write, tag, id, msg)
+	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "* %d FETCH (BODY[HEADER.FIELDS (FROM SUBJECT)]\r\n", id)
@@ -168,6 +171,19 @@ func (s *IMAPServer) writeFetch(write func(string, ...any) bool, tag, args strin
 	b.WriteString(")\r\n")
 	fmt.Fprintf(&b, "%s OK fetch completed", tag)
 	return write("%s", b.String())
+}
+
+// writeWholeFetch answers the poll fetch, FETCH n (BODY[]). The client reads
+// the whole message for sender authentication and counts the bytes of the {n}
+// literal, as a real server sends it. So no body line needs padding here.
+func writeWholeFetch(write func(string, ...any) bool, tag string, id int, msg Message) bool {
+	var m strings.Builder
+	fmt.Fprintf(&m, "From: %s\r\n", msg.From)
+	fmt.Fprintf(&m, "Subject: %s\r\n\r\n", msg.Subject)
+	for _, bodyLine := range strings.Split(msg.Body, "\n") {
+		m.WriteString(strings.TrimRight(bodyLine, "\r") + "\r\n")
+	}
+	return write("* %d FETCH (BODY[] {%d}\r\n%s)\r\n%s OK fetch completed", id, m.Len(), m.String(), tag)
 }
 
 // splitIMAPCommand returns the first space-separated word and the rest.
