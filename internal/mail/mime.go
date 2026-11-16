@@ -53,9 +53,20 @@ func Parts(raw string) ([]Part, error) {
 	if !ok {
 		header, body, _ = strings.Cut(raw, "\r\n\r\n")
 	}
+	return partsFrom(header, body), nil
+}
+
+// partsFrom walks a message whose header block and body block are already
+// apart.
+//
+// IMAP fetches the two in separate response items, so there is no raw message
+// to cut. Joining them to call Parts would not work: the body of a multipart
+// message holds blank lines of its own, so the cut inside Parts would land
+// somewhere in the body and read the first part header as the message header.
+func partsFrom(header, body string) []Part {
 	w := &partWalk{remaining: MaxMIMEContentBytes}
 	w.walk(parseMIMEHeader(header), body, 0)
-	return w.parts, nil
+	return w.parts
 }
 
 // FindPart returns the first part of a media type.
