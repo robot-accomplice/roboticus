@@ -55,10 +55,34 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 	return &msg, nil
 }
 
+// SendResult says what a send that returned no error did.
+type SendResult int
+
+const (
+	// SendResultSent: the server accepted the message.
+	SendResultSent SendResult = iota
+	// SendResultDuplicate: the ledger already held this key and payload, so nothing was sent.
+	SendResultDuplicate
+)
+
 func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
+	_, err := s.SendWithResult(ctx, msg)
+	return err
+}
+
+// SendWithResult is Send for a caller that must tell the agent the truth: it reports a ledger
+// duplicate as SendResultDuplicate, not as a fresh send.
+func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (SendResult, error) {
 	subject := defaultSubject
 	if subj, ok := msg.Metadata["subject"].(string); ok && subj != "" {
 		subject = subj
+	}
+	// To and Subject are written raw into the header block below. The check is here, not in each
+	// caller, so the channel path and the send_email tool get the same guard.
+	for name, v := range map[string]string{"To": msg.To, "Subject": subject} {
+		if strings.ContainsAny(v, "\r\n") {
+			return SendResultSent, fmt.Errorf("%w: %s %q", ErrUnsafeHeader, name, v)
+		}
 	}
 
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
@@ -66,10 +90,10 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	// The claim is bound to the content, so a key cannot be reused for a different message.
 	proceed, err := s.claimSend(ctx, msg, PayloadHash(msg.To, s.cfg.FromAddress, subject, msg.Body, msg.ApprovalID))
 	if err != nil {
-		return err
+		return SendResultSent, err
 	}
 	if !proceed {
-		return nil
+		return SendResultDuplicate, nil
 	}
 
 	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
@@ -98,14 +122,14 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 		// message, so the claim must not outlive it: a retry of a message that never went out
 		// has to be allowed through, or one SMTP blip silently cancels the message for good.
 		s.recordOutcome(ctx, msg, OutcomeReleased, err.Error())
-		return fmt.Errorf("email smtp send: %w", err)
+		return SendResultSent, fmt.Errorf("email smtp send: %w: %w", ErrSendNotAccepted, err)
 	case smtpUnknown:
 		// The body was written but the server's final reply never arrived, so the message may
 		// have been delivered. Releasing the claim would let the retry send a second copy; keeping
 		// it may suppress a message that never arrived. Only a human can tell which, so the claim
 		// stays and the row records why.
 		s.recordOutcome(ctx, msg, OutcomeUnknown, err.Error())
-		return fmt.Errorf("email smtp send: %w: the claim is kept and a retry will not resend; check whether the message was delivered: %s", ErrSendOutcomeUnknown, err.Error())
+		return SendResultSent, fmt.Errorf("email smtp send: %w: the claim is kept and a retry will not resend; check whether the message was delivered: %s", ErrSendOutcomeUnknown, err.Error())
 	case smtpAccepted:
 		if err != nil {
 			// The server accepted the message (it answered the end of DATA); only the polite QUIT
@@ -118,7 +142,7 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	}
 
 	log.Debug().Str("to", msg.To).Msg("email sent")
-	return nil
+	return SendResultSent, nil
 }
 
 // errText is the exact text of err, or empty for nil, for the ledger's detail column.

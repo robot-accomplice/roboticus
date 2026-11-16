@@ -46,6 +46,12 @@ var (
 	// ErrSendOutcomeUnknown means the server may or may not have accepted the message. The claim is
 	// kept so a retry cannot send a second copy.
 	ErrSendOutcomeUnknown = errors.New("mail send outcome unknown")
+	// ErrSendNotAccepted means the server refused the message before any body byte was written, so
+	// no copy went out and the claim was released. It is the only send error a caller may retry.
+	ErrSendNotAccepted = errors.New("mail not accepted by the server")
+	// ErrUnsafeHeader means a header value held a CR or LF. Written raw, it would end the header and
+	// let the value add headers of its own, such as a Bcc.
+	ErrUnsafeHeader = errors.New("mail header value contains a line break")
 )
 
 // SendLedger records which logical messages have already been handed to SMTP.

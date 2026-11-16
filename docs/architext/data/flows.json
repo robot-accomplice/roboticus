@@ -1815,6 +1815,18 @@
           ]
         },
         {
+          "id": "send-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "send one email for the agent",
+          "summary": "The send_email tool (RiskDangerous, data_write) goes through the approval gate, then sends one plain-text email to one parsed address. The outbox ledger key is the session plus a hash of the content, so a repeated identical call in one session sends once. The tool retries only ErrSendNotAccepted (refused before DATA, so no copy exists), at most 3 attempts with a 2 s backoff that doubles. It never retries an unknown outcome. A CR or LF in To or Subject is refused before the claim (KOP-293 gap 7).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "send-mail",
           "from": "mail-service",
           "to": "operator",

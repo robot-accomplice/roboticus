@@ -80,7 +80,21 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// same config resolution as the email channel adapter (ConfigFromCore), and
 	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
+		emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks)
+		if err == nil && emailCfg.SMTPHost != "" {
+			// send_email (KOP-293 gap 7). RiskDangerous, so every send goes through the
+			// approval gate. The outbox ledger is the same durable dedup the channel uses;
+			// the tool's key prefix keeps the two sets of claims apart.
+			sender := mail.NewService(emailCfg)
+			if outbox := db.NewMailOutbox(store); outbox != nil {
+				sender.SetSendLedger(outbox)
+			}
+			if threads := db.NewMailMessages(store); threads != nil {
+				sender.SetThreadStore(threads)
+			}
+			tools.Register(&agenttools.SendEmailTool{Sender: sender})
+		}
+		if err == nil && emailCfg.IMAPHost != "" {
 			svc := mail.NewService(emailCfg)
 			tools.Register(&agenttools.EmailInboxTool{Reader: svc})
 			// Folder tools (KOP-293 gap 5). Reads use EXAMINE and BODY.PEEK; move and

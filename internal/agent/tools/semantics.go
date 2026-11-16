@@ -119,8 +119,9 @@ func OperationClassForName(name string) OperationClass {
 	case "query_table":
 		return OperationDataRead
 	case "create_table", "insert_row", "alter_table", "drop_table",
-		// move_mail and archive_mail change where the operator finds mail.
-		"move_mail", "archive_mail":
+		// move_mail and archive_mail change where the operator finds mail;
+		// send_email writes a message that cannot be taken back.
+		"move_mail", "archive_mail", "send_email":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",
