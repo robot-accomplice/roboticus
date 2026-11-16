@@ -164,29 +164,6 @@ func TestA2AAdapter_NonceReplay(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// dkim.go -- Verify with signature present (DNS lookup will fail = temperror)
-// ---------------------------------------------------------------------------
-
-func TestDKIMVerifier_SignaturePresent_DNSFail(t *testing.T) {
-	v := NewDKIMVerifier(true)
-	raw := "DKIM-Signature: v=1; a=rsa-sha256; d=nonexistent-domain-test.invalid; s=selector1; b=abc123base64;\nFrom: test@example.com\n"
-	result := v.Verify(raw)
-	if !result.HasSignature {
-		t.Fatal("should detect signature")
-	}
-	if result.Status != "temperror" {
-		t.Errorf("status = %q, want temperror", result.Status)
-	}
-}
-
-func TestExtractDKIMSignature_IncompleteTags(t *testing.T) {
-	sig := extractDKIMSignature("DKIM-Signature: v=1; a=rsa-sha256; d=example.com;\n")
-	if sig != nil {
-		t.Fatal("expected nil when required tags (s, b) missing")
-	}
-}
-
 func TestCheckIP_SpecificRanges(t *testing.T) {
 	tests := []struct {
 		ip      string

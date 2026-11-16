@@ -37,6 +37,9 @@ const (
 type EmailAdapter struct {
 	cfg     EmailConfig
 	service *mail.Service
+	// authservID and dkim are set by SetSenderAuth. See verifySender.
+	authservID string
+	dkim       *DKIMVerifier
 }
 
 func NewEmailAdapter(cfg EmailConfig) *EmailAdapter {
@@ -84,14 +87,17 @@ func (e *EmailAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	if err != nil || msg == nil {
 		return nil, err
 	}
+	auth := e.verifySender(ctx, msg.From, msg.RawMessage)
+	msg.RawMessage = nil // transient: only the verdict travels on
 	return &InboundMessage{
-		ID:        msg.ID,
-		Platform:  mail.PlatformEmail,
-		SenderID:  msg.From,
-		ChatID:    msg.From,
-		Content:   msg.Body,
-		Timestamp: msg.Timestamp,
-		Metadata:  msg.Metadata,
+		ID:         msg.ID,
+		Platform:   mail.PlatformEmail,
+		SenderID:   msg.From,
+		ChatID:     msg.From,
+		Content:    msg.Body,
+		Timestamp:  msg.Timestamp,
+		Metadata:   msg.Metadata,
+		SenderAuth: auth,
 	}, nil
 }
 

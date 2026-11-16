@@ -56,12 +56,13 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 			metadata["attachments"] = list
 		}
 		s.PushMessage(InboundMessage{
-			ID:        fmt.Sprintf("email-pop3-%d", id),
-			From:      from,
-			Subject:   subject,
-			Body:      body,
-			Timestamp: time.Now(),
-			Metadata:  metadata,
+			ID:         fmt.Sprintf("email-pop3-%d", id),
+			From:       from,
+			Subject:    subject,
+			Body:       body,
+			RawMessage: rawWire(raw),
+			Timestamp:  time.Now(),
+			Metadata:   metadata,
 		})
 	}
 	_ = conn.command("QUIT")
@@ -161,6 +162,11 @@ func (c *pop3Conn) retr(id int) (string, error) {
 		line := c.scanner.Text()
 		if line == "." {
 			return b.String(), nil
+		}
+		// RFC 1939 byte-stuffing: the server doubles a leading dot. Undo it so the bytes match
+		// what the sender signed.
+		if strings.HasPrefix(line, "..") {
+			line = line[1:]
 		}
 		b.WriteString(line)
 		b.WriteByte('\n')
