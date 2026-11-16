@@ -1052,6 +1052,28 @@
       }
     },
     {
+      "id": "third-party-tool-output-provenance",
+      "title": "Mark third-party tool output as untrusted data",
+      "summary": "Tool output that a third party can write (mail, calendar, web, files, MCP results) reaches the model only inside the untrusted-content envelope that buildRequestFromMessages adds. Forged framework markers are stripped at record time. Classification is fail-closed through tools.ReturnsThirdPartyText: a tool that is not explicitly framework-internal is marked.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 85,
+      "source": "maintainer",
+      "rationale": "KOP-311 hostile message test set: the L4 phrase scan passed a polite injected instruction in a mail body byte-for-byte and unmarked. The approval gate held, but the model could not tell operator text from third-party text. One central marking point covers every connector; per-connector marking drifts.",
+      "appliesTo": [
+        "tool results",
+        "context builder",
+        "mail connectors",
+        "calendar connectors",
+        "MCP tools",
+        "browser tools"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "production-state-is-off-limits",
       "title": "Production state is off limits",
       "summary": "Development tests, soaks, benchmarks, and manual drills must never inspect, start, mutate, migrate, repair, defrag, reset, overwrite, or corrupt the operator production instance; use isolated hydrated or fresh test homes instead.",

@@ -49,5 +49,12 @@ func StripControlTokens(text string) string {
 // share one narrow seam so the pipeline interface stays narrow (the
 // InjectionChecker 3-method cap — no new interface method is added).
 func (d *InjectionDetector) StripInboundControlMarkers(text string) string {
+	return stripControlMarkers(text)
+}
+
+// stripControlMarkers is the one composition of the provenance-illegitimate
+// strips. Inbound user text (StripInboundControlMarkers) and third-party tool
+// output (stripForgedFrameworkMarkers) both use it, so the two paths cannot drift.
+func stripControlMarkers(text string) string {
 	return StripFrameworkStructureMimicry(StripControlTokens(StripBoundaryMarkers(text)))
 }

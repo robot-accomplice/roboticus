@@ -108,6 +108,11 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		}
 	}
 
+	// Provenance (KOP-311): wrap each third-party tool result in the untrusted-content envelope.
+	// After digest splicing, because consumeDigest fingerprints the stored message bytes; before
+	// budgeting, so the envelope bytes are counted. Request-only.
+	messages = markUntrustedToolResults(messages)
+
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
 	stage := stageFromExcess(float64(cb.sumMessageTokens(currentTopicMsgs)) / float64(max(st.remaining, 1)))
