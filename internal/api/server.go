@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
 )
@@ -37,7 +38,7 @@ func DefaultServerConfig() ServerConfig {
 // installGlobalMiddleware wires the global middleware stack onto the router.
 // The context controls the lifetime of background goroutines (rate limit
 // cleanup).
-func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState) {
+func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState, apiKey string) {
 	r.Use(chimw.RequestID)
 	// chimw.RealIP is deliberately NOT installed. It mutates r.RemoteAddr to a CLIENT-CONTROLLED
 	// value - the leftmost X-Forwarded-For entry, or True-Client-IP / X-Real-IP - whether or not any
@@ -90,7 +91,21 @@ func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState)
 		state.Config.RateLimit.Enabled,
 		state.Config.RateLimit.RequestsPerWindow,
 		state.Config.RateLimit.WindowSeconds,
+		trustedProxies(state.Config.Server.TrustedProxyCIDRs),
+		apiKey,
 	))
+}
+
+// trustedProxies builds the rate limiter's trusted-proxy set. Config validation rejects a bad
+// CIDR at load, so a failure here means validation was bypassed; the limiter then trusts no
+// proxy (forwarding headers ignored), which fails closed.
+func trustedProxies(cidrs []string) *TrustedProxyCIDRs {
+	tp := NewTrustedProxyCIDRs()
+	if err := tp.SetTrustedProxyCIDRs(cidrs); err != nil {
+		log.Error().Err(err).Str("event", "trusted_proxy_cidrs_invalid").Msg("ignoring server.trusted_proxy_cidrs; forwarding headers will not be trusted")
+		return NewTrustedProxyCIDRs()
+	}
+	return tp
 }
 
 // isLongRunningInferencePath reports whether a request path is a synchronous agent
@@ -132,7 +147,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	r := chi.NewRouter()
 	mcpToolSurface := newMCPToolSurface(state.Tools, state.Embeddings)
 
-	installGlobalMiddleware(ctx, r, state)
+	installGlobalMiddleware(ctx, r, state, cfg.APIKey)
 
 	// Public routes (no auth).
 	registerPublicRoutes(r, state)

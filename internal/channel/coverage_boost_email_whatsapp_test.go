@@ -289,7 +289,7 @@ func TestWhatsAppSend_InvalidE164(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// media.go -- DownloadWhatsAppMedia error paths, checkIP additional ranges
+// media.go -- DownloadWhatsAppMedia error paths
 // ---------------------------------------------------------------------------
 
 func TestDownloadWhatsAppMedia_EmptyParams(t *testing.T) {

@@ -356,7 +356,8 @@
       "owner": "internal/channel",
       "sourcePaths": [
         "internal/channel/",
-        "ARCHITECTURE.md"
+        "ARCHITECTURE.md",
+        "internal/netguard/netguard.go"
       ],
       "runtime": "Daemon process",
       "interfaces": [
@@ -377,10 +378,12 @@
         "mail-content"
       ],
       "security": [
-        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services."
+        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
+        "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through netguard.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply."
       ],
       "observability": [
-        "Channel delivery logs, dead letters, channel status snapshots."
+        "Channel delivery logs, dead letters, channel status snapshots.",
+        "A refused outbound fetch logs event=egress_blocked (host, reason, ip)."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -510,7 +513,8 @@
       "sourcePaths": [
         "internal/api/server.go",
         "internal/api/routes/",
-        "internal/api/ws.go"
+        "internal/api/ws.go",
+        "internal/api/ratelimit.go"
       ],
       "runtime": "Go HTTP server",
       "interfaces": [
@@ -534,10 +538,13 @@
         "public-metadata"
       ],
       "security": [
-        "External API routes are not internal UI buses; dashboard state uses webchannels."
+        "External API routes are not internal UI buses; dashboard state uses webchannels.",
+        "The global rate limiter keys on the TCP peer. It honours X-Forwarded-For / X-Real-IP only when the peer is inside server.trusted_proxy_cidrs, and then takes the right-most untrusted hop. An invalid CIDR list is rejected at config load; if parsing still fails at runtime the limiter trusts no proxy (fail closed).",
+        "Only the configured API key (compared in constant time) earns a per-actor bucket. The per-IP bucket table is capped at 10,000 keys; a new key on a full table gets 429."
       ],
       "observability": [
-        "Request duration logs, route errors, websocket control responses."
+        "Request duration logs, route errors, websocket control responses.",
+        "A rejected request logs event=rate_limited (scope ip|actor|capacity, client_ip, peer, path) once per bucket per window."
       ],
       "relatedFlows": [
         "dashboard-control",
