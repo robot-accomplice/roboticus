@@ -6,6 +6,7 @@ import (
 	"errors"
 	"kopos/internal/agent/tools"
 	"kopos/internal/appstate"
+	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/pluginstate"
 	corewallet "kopos/internal/wallet"
@@ -247,11 +248,16 @@ func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) Server
 	}
 }
 
-func handleKeystoreUnlockControl(cmd ControlCommand) ServerMessage {
+func handleKeystoreUnlockControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
+	data, err := configstate.KeystoreUnlockResult(deps.Keystore)
+	if err != nil {
+		return controlErrorWithRequest("keystore.unlock.error", "keystore_locked", err.Error(), nil, requestID)
+	}
+	data["request_id"] = requestID
 	return ServerMessage{
 		Type:      "keystore.unlock.response",
-		Data:      map[string]any{"request_id": requestID, "unlocked": true, "action": "already_unlocked"},
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

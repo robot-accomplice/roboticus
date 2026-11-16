@@ -20,7 +20,7 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 	case controlConfigRawUpdate:
 		return handleConfigRawUpdateControl(deps, cmd)
 	case controlKeystoreUnlock:
-		return handleKeystoreUnlockControl(cmd)
+		return handleKeystoreUnlockControl(deps, cmd)
 	case controlProviderKeySet:
 		return handleProviderKeySetControl(deps, cmd)
 	case controlProviderKeyDelete:
