@@ -81,7 +81,8 @@ var retentionClassification = map[string]retentionClass{
 	// to how much mail the agent sends. A claim only has to outlive the retry chain that could
 	// resend the same message -- once no retry can still fire, the row is protecting nothing and is
 	// pure bloat, so age is the right basis and the window can be short.
-	"mail_outbox": {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
+	"mail_messages": {retentionAgeBounded, "mail thread model keyed by Message-ID; a row is needed only to thread the next reply to that correspondent, and each reply carries its own References, so past the window a pruned row costs at most one new thread"},
+	"mail_outbox":   {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window, EXCEPT outcome='unknown' rows (an ambiguous send awaiting a human), which are never age-pruned"},
 	// One row per calendar event the assistant knows about, written on every create and update.
 	// The row is a pointer to an event, useful while the event is current or recent enough to
 	// explain an action taken over it (EA-R54). Once the meeting is long over, nothing reads it

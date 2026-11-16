@@ -52,6 +52,7 @@ var probeOverrides = map[string]any{
 	"complexity_level":                "L1",
 	"app_action_outcomes.outcome":     "approved",
 	"outbound_write_attempts.outcome": "failed",
+	"mail_messages.direction":         "inbound",
 }
 
 func probeOverride(table string, c probeColumn) (any, bool) {

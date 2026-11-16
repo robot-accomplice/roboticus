@@ -158,6 +158,9 @@ func (s *IMAPServer) writeFetch(write func(string, ...any) bool, tag, args strin
 	fmt.Fprintf(&b, "* %d FETCH (BODY[HEADER.FIELDS (FROM SUBJECT)]\r\n", id)
 	fmt.Fprintf(&b, "From: %s\r\n", msg.From)
 	fmt.Fprintf(&b, "Subject: %s\r\n", msg.Subject)
+	if msg.MessageID != "" {
+		fmt.Fprintf(&b, "Message-ID: %s\r\n", msg.MessageID)
+	}
 	b.WriteString(")\r\n")
 	b.WriteString("BODY[TEXT]\r\n")
 	for _, bodyLine := range strings.Split(msg.Body, "\n") {
@@ -179,7 +182,11 @@ func (s *IMAPServer) writeFetch(write func(string, ...any) bool, tag, args strin
 func writeWholeFetch(write func(string, ...any) bool, tag string, id int, msg Message) bool {
 	var m strings.Builder
 	fmt.Fprintf(&m, "From: %s\r\n", msg.From)
-	fmt.Fprintf(&m, "Subject: %s\r\n\r\n", msg.Subject)
+	fmt.Fprintf(&m, "Subject: %s\r\n", msg.Subject)
+	if msg.MessageID != "" {
+		fmt.Fprintf(&m, "Message-ID: %s\r\n", msg.MessageID)
+	}
+	m.WriteString("\r\n")
 	for _, bodyLine := range strings.Split(msg.Body, "\n") {
 		m.WriteString(strings.TrimRight(bodyLine, "\r") + "\r\n")
 	}

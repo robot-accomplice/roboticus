@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,10 +20,15 @@ import (
 // STORE answer is needed.
 func imapSessionReplay(header, body []string) *imapConn {
 	lines := []string{"* 1 EXISTS", "A001 OK [READ-WRITE] selected", "* SEARCH 4", "A002 OK search completed"}
-	lines = append(lines, "* 4 FETCH (BODY[HEADER.FIELDS (FROM SUBJECT)] {1}")
-	lines = append(lines, header...)
-	lines = append(lines, " BODY[TEXT] {1}")
-	lines = append(lines, body...)
+	// The poll fetch is FETCH n (BODY[]) and counts the bytes of the {n} literal,
+	// so the size must be exact.
+	msg := append(append([]string{}, header...), body...)
+	size := 0
+	for _, line := range msg {
+		size += len(line) + 2
+	}
+	lines = append(lines, "* 4 FETCH (BODY[] {"+strconv.Itoa(size)+"}")
+	lines = append(lines, msg...)
 	lines = append(lines, ")", "A003 OK fetch completed", "A004 OK logout completed")
 	return &imapConn{conn: fakeIMAPCloser{}, scanner: &fakeIMAPScanner{lines: lines}, writer: &fakeIMAPWriter{}}
 }
@@ -87,7 +93,7 @@ var wantContractFile = []map[string]any{{"filename": "contract.pdf", "media_type
 
 func TestIMAPSessionRecordsNoAttachmentsKeyForAMessageWithNoFiles(t *testing.T) {
 	s := allowAll()
-	if _, err := s.imapSession(imapSessionReplay(plainFixture()), PollOptions{}); err != nil {
+	if _, err := s.imapSession(context.Background(), imapSessionReplay(plainFixture()), PollOptions{}); err != nil {
 		t.Fatalf("imapSession: %v", err)
 	}
 	msg := pushedOne(t, s)
@@ -98,7 +104,7 @@ func TestIMAPSessionRecordsNoAttachmentsKeyForAMessageWithNoFiles(t *testing.T) 
 
 func TestIMAPSessionRecordsTheFileNameTypeAndDecodedSize(t *testing.T) {
 	s := allowAll()
-	if _, err := s.imapSession(imapSessionReplay(attachmentFixture()), PollOptions{}); err != nil {
+	if _, err := s.imapSession(context.Background(), imapSessionReplay(attachmentFixture()), PollOptions{}); err != nil {
 		t.Fatalf("imapSession: %v", err)
 	}
 	msg := pushedOne(t, s)
@@ -113,7 +119,7 @@ func TestIMAPSessionRecordsTheFileNameTypeAndDecodedSize(t *testing.T) {
 func TestPOP3SessionRecordsNoAttachmentsKeyForAMessageWithNoFiles(t *testing.T) {
 	s := allowAll()
 	header, body := plainFixture()
-	if err := s.pop3Session(pop3SessionReplay(append(header, body...))); err != nil {
+	if err := s.pop3Session(context.Background(), pop3SessionReplay(append(header, body...))); err != nil {
 		t.Fatalf("pop3Session: %v", err)
 	}
 	msg := pushedOne(t, s)
@@ -125,7 +131,7 @@ func TestPOP3SessionRecordsNoAttachmentsKeyForAMessageWithNoFiles(t *testing.T) 
 func TestPOP3SessionRecordsTheFileNameTypeAndDecodedSize(t *testing.T) {
 	s := allowAll()
 	header, body := attachmentFixture()
-	if err := s.pop3Session(pop3SessionReplay(append(header, body...))); err != nil {
+	if err := s.pop3Session(context.Background(), pop3SessionReplay(append(header, body...))); err != nil {
 		t.Fatalf("pop3Session: %v", err)
 	}
 	msg := pushedOne(t, s)

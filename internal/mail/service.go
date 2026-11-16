@@ -15,11 +15,12 @@ import (
 )
 
 type Service struct {
-	cfg     Config
-	mu      sync.Mutex
-	buffer  []InboundMessage
-	threads map[string]string
-	seenPOP map[string]bool
+	cfg    Config
+	mu     sync.Mutex
+	buffer []InboundMessage
+	// threadStore is the thread model keyed by Message-ID (KOP-293 gap 4). See thread.go.
+	threadStore ThreadStore
+	seenPOP     map[string]bool
 	// sendLedger, when wired, deduplicates outbound mail by idempotency key. See send_ledger.go.
 	sendLedger SendLedger
 }
@@ -27,9 +28,9 @@ type Service struct {
 func NewService(cfg Config) *Service {
 	cfg = DefaultConfig(cfg)
 	return &Service{
-		cfg:     cfg,
-		threads: make(map[string]string),
-		seenPOP: make(map[string]bool),
+		cfg:         cfg,
+		threadStore: NewMemoryThreadStore(),
+		seenPOP:     make(map[string]bool),
 	}
 }
 
@@ -80,13 +81,11 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
 
-	s.mu.Lock()
-	if lastMsgID, ok := s.threads[msg.To]; ok {
-		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", lastMsgID)
-		fmt.Fprintf(&headers, "References: %s\r\n", lastMsgID)
+	thread := s.outboundRecord(ctx, messageID, msg.To, subject)
+	if thread.InReplyTo != "" {
+		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", thread.InReplyTo)
+		headers.WriteString(referencesField(thread.References))
 	}
-	s.threads[msg.To] = messageID
-	s.mu.Unlock()
 
 	headers.WriteString("MIME-Version: 1.0\r\n")
 	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
@@ -115,6 +114,7 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 				Msg("mail: SMTP QUIT failed after the message was accepted; treating the send as successful")
 		}
 		s.recordOutcome(ctx, msg, OutcomeSent, errText(err))
+		s.recordOutbound(ctx, thread)
 	}
 
 	log.Debug().Str("to", msg.To).Msg("email sent")

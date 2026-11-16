@@ -1818,7 +1818,8 @@
       "guarantees": [
         "Proton Bridge support is achieved through standard local IMAP/SMTP configuration.",
         "Mail sender allowlists are optional mailbox filters. Empty mail sender allowlists accept mailbox-delivered mail; populated allowlists compare normalized From email addresses instead of raw display headers.",
-        "Mail remains critical data with secret redaction and explicit setup."
+        "Mail remains critical data with secret redaction and explicit setup.",
+        "Only mail that passes the sender allowlist and mail the SMTP server accepted enter the thread model (mail_messages), so a dropped stranger cannot set the In-Reply-To of a reply and an unsent message cannot become a parent. A repeated Message-ID keeps the first record."
       ],
       "failureBehavior": [
         "Auth, connection, parse, and send failures are typed and surfaced."

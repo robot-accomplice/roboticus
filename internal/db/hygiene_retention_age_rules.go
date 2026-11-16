@@ -50,6 +50,7 @@ var agedTelemetryTables = []string{
 	"consolidation_log",
 	"discovered_agents",
 	"heartbeat_task_results",
+	"mail_messages",
 	"metric_snapshots",
 	"os_personality_history",
 	"revenue_feedback",

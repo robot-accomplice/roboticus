@@ -33,13 +33,13 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 		return PollReport{}, fmt.Errorf("imap login: %w", err)
 	}
 
-	return s.imapSession(conn, opts)
+	return s.imapSession(ctx, conn, opts)
 }
 
 // imapSession runs one poll on an open, authenticated connection: SELECT,
 // SEARCH, FETCH, push, STORE and LOGOUT. It holds no network code, so a test
 // gives it a canned server and reaches the push site with no socket (KOP-368).
-func (s *Service) imapSession(conn *imapConn, opts PollOptions) (PollReport, error) {
+func (s *Service) imapSession(ctx context.Context, conn *imapConn, opts PollOptions) (PollReport, error) {
 	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
 		return PollReport{}, fmt.Errorf("imap select: %w", err)
 	}
@@ -55,34 +55,35 @@ func (s *Service) imapSession(conn *imapConn, opts PollOptions) (PollReport, err
 	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
-		from, subject, body, attachments, raw, err := imapFetch(conn, uid)
+		m, err := imapFetch(conn, uid)
 		if err != nil {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
 		}
-		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, subject)
-		if !s.isSenderAllowed(from) {
+		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, m.Subject)
+		if !s.isSenderAllowed(m.From) {
 			report.SkippedSender++
-			report.DroppedSenders = appendDroppedSender(report.DroppedSenders, from)
-			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
+			report.DroppedSenders = appendDroppedSender(report.DroppedSenders, m.From)
+			log.Debug().Str("from", m.From).Msg("mail: sender not in allowlist")
 			continue
 		}
-		if !subjectMatches(subject, opts.SubjectContains) {
+		if !subjectMatches(m.Subject, opts.SubjectContains) {
 			report.SkippedSubject++
 			continue
 		}
-		metadata := map[string]any{"subject": subject, "uid": uid, "protocol": "imap"}
+		metadata := map[string]any{"subject": m.Subject, "uid": uid, "protocol": "imap"}
 		// An absent key and an empty list say different things. A message with no
 		// files records no attachments key, as the POP3 path does.
-		if files := attachmentMetadata(attachments); files != nil {
+		if files := attachmentMetadata(m.Attachments); files != nil {
 			metadata["attachments"] = files
 		}
+		s.recordInbound(ctx, m.From, m.Subject, m.Thread, metadata)
 		s.PushMessage(InboundMessage{
 			ID:         fmt.Sprintf("email-imap-%d", uid),
-			From:       from,
-			Subject:    subject,
-			Body:       body,
-			RawMessage: raw,
+			From:       m.From,
+			Subject:    m.Subject,
+			Body:       m.Body,
+			RawMessage: m.Raw,
 			Timestamp:  time.Now(),
 			Metadata:   metadata,
 		})
@@ -263,6 +264,20 @@ func appendSampleSubject(samples []string, subject string) []string {
 // fetch asks for these fields. The poll fetch takes the whole message, so it has them.
 const imapMIMEHeaderFields = "CONTENT-TYPE CONTENT-TRANSFER-ENCODING"
 
+// imapThreadHeaderFields are the header fields the thread model reads. The
+// inbox-read fetch names them; the poll fetch takes the whole message, so it has them.
+const imapThreadHeaderFields = "MESSAGE-ID IN-REPLY-TO REFERENCES"
+
+// fetchedMessage is one message read by the poll FETCH.
+type fetchedMessage struct {
+	From, Subject, Body string
+	Attachments         []Attachment
+	Thread              threadHeaders
+	// Raw is the whole message with CRLF line ends, for sender authentication.
+	// Nil when it exceeded MaxRawMessageBytes.
+	Raw []byte
+}
+
 // imapFetch fetches the whole message so sender authentication can verify the exact signed
 // bytes. The old HEADER.FIELDS (FROM SUBJECT) + TEXT fetch discarded Authentication-Results
 // and every header a DKIM signature covers.
@@ -271,21 +286,25 @@ const imapMIMEHeaderFields = "CONTENT-TYPE CONTENT-TRANSFER-ENCODING"
 // implicitly, and that is what keeps a message the allowlist or subject filter skipped (or
 // delivered with MarkSeen off) out of the next UNSEEN search. PEEK would stop that and the
 // same message would be re-fetched and re-delivered on every poll.
-func imapFetch(c *imapConn, uid int) (from, subject, body string, attachments []Attachment, raw []byte, err error) {
+func imapFetch(c *imapConn, uid int) (fetchedMessage, error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
 	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[])\r\n", tag, uid)); err != nil {
-		return "", "", "", nil, nil, fmt.Errorf("imap: write failed: %w", err)
+		return fetchedMessage{}, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
-		return "", "", "", nil, nil, fmt.Errorf("imap: flush failed: %w", err)
+		return fetchedMessage{}, fmt.Errorf("imap: flush failed: %w", err)
 	}
-	raw, err = readFetchRaw(c, tag)
+	raw, err := readFetchRaw(c, tag)
 	if err != nil {
-		return "", "", "", nil, nil, err
+		return fetchedMessage{}, err
 	}
-	from, subject, body, attachments = parseRawMessage(strings.ReplaceAll(string(raw), "\r\n", "\n"))
-	return from, subject, body, attachments, raw, nil
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	m := fetchedMessage{Raw: raw}
+	m.From, m.Subject, m.Body, m.Attachments = parseRawMessage(text)
+	header, _, _ := strings.Cut(text, "\n\n")
+	m.Thread = threadHeadersOf(header)
+	return m, nil
 }
 
 // readFetchRaw consumes a FETCH BODY[] response and returns the message with CRLF line ends.

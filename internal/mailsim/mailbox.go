@@ -30,11 +30,14 @@ const (
 type Message struct {
 	// ID is the IMAP sequence number. The mailbox never removes a message, so
 	// the number stays stable for the life of the simulator.
-	ID      int
-	From    string
-	To      string
-	Subject string
-	Body    string
+	ID int
+	// MessageID is the Message-ID header the IMAP server sends. Inject sets it,
+	// so the engine's thread model has an id to reply to.
+	MessageID string
+	From      string
+	To        string
+	Subject   string
+	Body      string
 	// Raw is the complete payload the SMTP client wrote, headers included. It
 	// is empty for an injected inbound message.
 	Raw  string
@@ -134,7 +137,8 @@ func (mb *Mailbox) FailureFor(recipient string) (Failure, bool) {
 func (mb *Mailbox) Inject(from, subject, body string) int {
 	mb.mu.Lock()
 	defer mb.mu.Unlock()
-	msg := &Message{ID: len(mb.inbox) + 1, From: from, Subject: subject, Body: body}
+	id := len(mb.inbox) + 1
+	msg := &Message{ID: id, MessageID: fmt.Sprintf("<sim-%d@mailsim.local>", id), From: from, Subject: subject, Body: body}
 	mb.inbox = append(mb.inbox, msg)
 	return msg.ID
 }

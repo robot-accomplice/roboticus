@@ -1437,6 +1437,7 @@
         "Receive via IMAP/POP3.",
         "Read recent mailbox messages read-only on demand (ListRecent, BODY.PEEK, date-scoped, bounded bodies) for agent inbox summarization, distinct from inbound channel polling and never marking mail seen.",
         "Send via SMTP.",
+        "Keep the thread model keyed by Message-ID in sqlite (mail_messages, KOP-293 gap 4): record inbound mail after the sender allowlist and outbound mail after SMTP accept, and give each reply In-Reply-To and a capped References chain from the newest message with that correspondent, so a reply threads after a restart.",
         "Parse mail safely.",
         "Support Proton Bridge through standard local IMAP/SMTP configuration.",
         "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
