@@ -365,10 +365,6 @@ func appendSampleSubject(samples []string, subject string) []string {
 // fetch asks for these fields. The poll fetch takes the whole message, so it has them.
 const imapMIMEHeaderFields = "CONTENT-TYPE CONTENT-TRANSFER-ENCODING"
 
-// imapThreadHeaderFields are the header fields the thread model reads. The
-// inbox-read fetch names them; the poll fetch takes the whole message, so it has them.
-const imapThreadHeaderFields = "MESSAGE-ID IN-REPLY-TO REFERENCES"
-
 // fetchedMessage is one message read by the poll FETCH.
 type fetchedMessage struct {
 	From, Subject, Body string
