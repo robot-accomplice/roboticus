@@ -15,8 +15,6 @@ import (
 	"kopos/internal/calendarruntime"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/mail"
-	"kopos/internal/mailruntime"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
@@ -76,43 +74,10 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})
-	// Read-only inbox summarize — only when IMAP email is configured. Uses the
-	// same config resolution as the email channel adapter (ConfigFromCore), and
-	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
+	// Mail tools, only when email is configured: one set of services per mail account
+	// (registerMailTools, KOP-293 gap 2).
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks)
-		if err == nil && emailCfg.SMTPHost != "" {
-			// send_email (KOP-293 gap 7). RiskDangerous, so every send goes through the
-			// approval gate. The outbox ledger is the same durable dedup the channel uses;
-			// the tool's key prefix keeps the two sets of claims apart.
-			sender := mail.NewService(emailCfg)
-			if outbox := db.NewMailOutbox(store); outbox != nil {
-				sender.SetSendLedger(outbox)
-			}
-			if threads := db.NewMailMessages(store); threads != nil {
-				sender.SetThreadStore(threads)
-			}
-			tools.Register(&agenttools.SendEmailTool{Sender: sender})
-		}
-		if err == nil && emailCfg.IMAPHost != "" {
-			svc := mail.NewService(emailCfg)
-			tools.Register(&agenttools.EmailInboxTool{Reader: svc})
-			// Folder tools (KOP-293 gap 5). Reads use EXAMINE and BODY.PEEK; move and
-			// archive are RiskDangerous, so they go through the approval gate.
-			tools.Register(&agenttools.SearchMailTool{Mailbox: svc})
-			tools.Register(&agenttools.ReadMailTool{Mailbox: svc})
-			tools.Register(&agenttools.ListMailFoldersTool{Mailbox: svc})
-			tools.Register(&agenttools.MoveMailTool{Mailbox: svc})
-			tools.Register(&agenttools.ArchiveMailTool{Mailbox: svc})
-			// draft_email (KOP-293 gap 6). RiskDangerous: it writes into the operator's
-			// mailbox. Its own Service reads the durable thread store, so a draft reply
-			// threads like a sent one. A draft is not recorded there: nothing was sent.
-			drafter := mail.NewService(emailCfg)
-			if threads := db.NewMailMessages(store); threads != nil {
-				drafter.SetThreadStore(threads)
-			}
-			tools.Register(&agenttools.DraftEmailTool{Drafter: drafter})
-		}
+		registerMailTools(tools, cfg.Channels.Email, store, ks)
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and
 	// refuse without a confirmed approval (KOP-358). registerCalendar reports a build failure.

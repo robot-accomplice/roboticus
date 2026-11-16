@@ -6,14 +6,16 @@ package db
 // migrations/120_mail_messages.sql, which carries the rationale.
 const schemaDDLMailMessages = `
 CREATE TABLE IF NOT EXISTS mail_messages (
-    message_id    TEXT PRIMARY KEY,
+    account       TEXT NOT NULL DEFAULT '',
+    message_id    TEXT NOT NULL,
     thread_id     TEXT NOT NULL,
     direction     TEXT NOT NULL CHECK(direction IN ('inbound', 'outbound')),
     correspondent TEXT NOT NULL,
     in_reply_to   TEXT NOT NULL DEFAULT '',
     refs          TEXT NOT NULL DEFAULT '',
     subject       TEXT NOT NULL DEFAULT '',
-    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (account, message_id)
 );
-CREATE INDEX IF NOT EXISTS idx_mail_messages_correspondent ON mail_messages(correspondent, created_at);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_correspondent ON mail_messages(account, correspondent, created_at);
 `

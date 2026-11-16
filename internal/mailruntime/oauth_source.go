@@ -35,12 +35,12 @@ type RefreshingTokenSource struct {
 	expiresAt    time.Time // zero: the provider sent no expiry; valid until invalidated
 }
 
-func newRefreshingTokenSource(tokenURL, clientID, clientSecret, refreshToken string, ks *core.Keystore) *RefreshingTokenSource {
+func newRefreshingTokenSource(tokenURL, clientID, clientSecret, refreshToken, persistKey string, ks *core.Keystore) *RefreshingTokenSource {
 	return &RefreshingTokenSource{
 		refresh: func(ctx context.Context, rt string) (*oauth.OAuthToken, error) {
 			return oauth.RefreshOAuthTokenWithSecret(ctx, tokenURL, clientID, clientSecret, rt)
 		},
-		persist:      func(rt string) error { return ks.Set(SecretEmailOAuth2RefreshToken, rt) },
+		persist:      func(rt string) error { return ks.Set(persistKey, rt) },
 		now:          time.Now,
 		refreshToken: refreshToken,
 	}

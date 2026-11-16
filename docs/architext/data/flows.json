@@ -1820,7 +1820,7 @@
           "from": "tool-evidence-engine",
           "to": "mail-service",
           "action": "search, read, list, move or archive mail by UID",
-          "summary": "The search_mail, read_mail and list_mail_folders tools (RiskCaution, inspection) open a folder with EXAMINE and fetch with BODY.PEEK, so they never set \\Seen. The move_mail and archive_mail tools (RiskDangerous, data_write) go through the approval gate and use UID MOVE (RFC 6851). archive_mail moves only to the folder LIST marks \\Archive (RFC 6154) and fails when there is none. Every message is named by its UID in a folder (KOP-293 gap 5).",
+          "summary": "The search_mail, read_mail and list_mail_folders tools (RiskCaution, inspection) open a folder with EXAMINE and fetch with BODY.PEEK, so they never set \\Seen. Every mail tool takes an optional account argument; the daemon builds one service set per configured account (registerMailTools), and an unknown name fails with the list of known accounts (KOP-293 gap 2). The move_mail and archive_mail tools (RiskDangerous, data_write) go through the approval gate and use UID MOVE (RFC 6851). archive_mail moves only to the folder LIST marks \\Archive (RFC 6154) and fails when there is none. Every message is named by its UID in a folder (KOP-293 gap 5).",
           "data": [
             "mail-content",
             "secrets",

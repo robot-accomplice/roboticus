@@ -11,6 +11,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/mail"
 )
 
@@ -37,7 +38,8 @@ const (
 // recipient. A repeated identical call in one session sends once, because
 // the ledger key is the session plus the content.
 type SendEmailTool struct {
-	Sender MailSender
+	Sender   MailSender
+	Accounts map[string]MailSender // other accounts by name
 	// wait sleeps between attempts. Nil uses a timer that stops on ctx.
 	wait func(ctx context.Context, d time.Duration) error
 }
@@ -51,7 +53,7 @@ func (t *SendEmailTool) Description() string {
 func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
-		"properties": {
+		"properties": {` + mailAccountSchema + `,
 			"to": {"type": "string", "description": "One recipient address"},
 			"subject": {"type": "string", "description": "Subject line"},
 			"body": {"type": "string", "description": "Plain-text body"}
@@ -61,10 +63,8 @@ func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
-	if t.Sender == nil {
-		return nil, fmt.Errorf("email sending is not configured")
-	}
 	var p struct {
+		mailAccount
 		To      string `json:"to"`
 		Subject string `json:"subject"`
 		Body    string `json:"body"`
@@ -80,15 +80,22 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 		return nil, fmt.Errorf("subject and body are required")
 	}
 
+	sender, err := pickAccount(p.Account, t.Sender, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	if sender == nil {
+		return nil, fmt.Errorf("email sending is not configured")
+	}
 	msg := mail.OutboundMessage{
 		To:             addr.Address,
 		Body:           p.Body,
 		Metadata:       map[string]any{"subject": p.Subject},
-		IdempotencyKey: sendEmailKey(tctx, addr.Address, p.Subject, p.Body),
+		IdempotencyKey: sendEmailKey(tctx, p.Account, addr.Address, p.Subject, p.Body),
 	}
-	result, attempts, err := t.sendWithRetry(ctx, msg)
+	result, attempts, err := t.sendWithRetry(ctx, sender, msg)
 	if err != nil {
-		return nil, fmt.Errorf("send_email to %s failed after %d attempt(s): %w", msg.To, attempts, err)
+		return nil, fmt.Errorf("send_email to %s from account %s failed after %d attempt(s): %w", msg.To, accountLabel(p.Account), attempts, err)
 	}
 	if result == mail.SendResultDuplicate {
 		return &Result{Output: fmt.Sprintf("Not sent again: this session already sent an identical email to %s (subject %q).", msg.To, p.Subject)}, nil
@@ -100,14 +107,14 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 // message before any body byte, so no copy exists and the ledger claim was
 // released. Every other error stops at once. ErrSendOutcomeUnknown most of all:
 // the message may be out, and a retry could send a second copy.
-func (t *SendEmailTool) sendWithRetry(ctx context.Context, msg mail.OutboundMessage) (mail.SendResult, int, error) {
+func (t *SendEmailTool) sendWithRetry(ctx context.Context, sender MailSender, msg mail.OutboundMessage) (mail.SendResult, int, error) {
 	wait := t.wait
 	if wait == nil {
 		wait = waitOrDone
 	}
 	delay := sendEmailBackoff
 	for attempt := 1; ; attempt++ {
-		result, err := t.Sender.SendWithResult(ctx, msg)
+		result, err := sender.SendWithResult(ctx, msg)
 		if err == nil || !errors.Is(err, mail.ErrSendNotAccepted) || attempt == sendEmailMaxAttempts {
 			return result, attempt, err
 		}
@@ -123,10 +130,16 @@ func (t *SendEmailTool) sendWithRetry(ctx context.Context, msg mail.OutboundMess
 
 // sendEmailKey binds the ledger claim to the session and the content. No
 // session means no key, so no dedup: a key without a session would block the
-// same text to the same person forever, in every later session.
-func sendEmailKey(tctx *Context, to, subject, body string) string {
+// same text to the same person forever, in every later session. Every account
+// shares one ledger, so a non-primary account adds its name: otherwise a send
+// from it would be refused as a duplicate of the same text from the primary.
+// The primary keeps the old key, so claims made before accounts existed hold.
+func sendEmailKey(tctx *Context, account, to, subject, body string) string {
 	if tctx == nil || tctx.SessionID == "" {
 		return ""
+	}
+	if account != "" && account != core.EmailPrimaryAccountName {
+		return sendEmailKeyPrefix + account + ":" + tctx.SessionID + ":" + mail.PayloadHash(to, "", subject, body, "")
 	}
 	return sendEmailKeyPrefix + tctx.SessionID + ":" + mail.PayloadHash(to, "", subject, body, "")
 }

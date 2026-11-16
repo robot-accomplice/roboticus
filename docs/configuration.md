@@ -651,6 +651,37 @@ Kopos writes the new one back to `email_oauth2_refresh_token`. IMAP and SMTP bot
 authenticate with XOAUTH2. Kopos does not send a bearer token over SMTP without
 TLS, except to localhost.
 
+### More mail accounts
+
+The mail tools (`search_mail`, `read_mail`, `list_mail_folders`, `move_mail`,
+`archive_mail`, `email_inbox`, `draft_email`, `send_email`) can use more than one
+account. Add one table for each account. The table holds the connection fields
+only: `imap_*`, `pop3_*`, `smtp_*`, `username`, `from_address` and the OAuth2
+fields.
+
+```toml
+[channels.email.accounts.work]
+imap_host = "imap.gmail.com"
+smtp_host = "smtp.gmail.com"
+username = "bot@work.example"
+from_address = "bot@work.example"
+use_oauth2 = true
+oauth2_token_url = "https://oauth2.googleapis.com/token"
+oauth2_client_id = "<client id>"
+```
+
+1. Use a name of 1 to 32 characters: lower-case letters, digits, `-` and `_`. The
+   first character must be a letter or a digit. The name `default` is reserved
+   for the primary account.
+2. Store the secrets of the account under `email_<name>_password`,
+   `email_<name>_oauth2_token`, `email_<name>_oauth2_refresh_token` and
+   `email_<name>_oauth2_client_secret`. The primary account keeps the names above.
+3. The agent selects an account with the `account` tool argument. No argument,
+   or `default`, selects the primary account.
+
+The inbound email channel uses the primary account only. Mail that arrives in
+another account does not reach the agent as a message.
+
 Validate live mail access against an isolated config with:
 
 ```sh

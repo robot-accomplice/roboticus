@@ -57,3 +57,38 @@ func TestMailMessages_ARepeatedMessageIDKeepsTheFirstRecord(t *testing.T) {
 		t.Errorf("LatestWith = %q, want <b@x>: a repeated old message became the newest", got.MessageID)
 	}
 }
+
+// Each mailbox threads on its own. A reply from the "work" account must not take its
+// In-Reply-To from a message the primary account saw, or the other party's client
+// threads a reply under a message that was never sent to that address. One message
+// can reach two accounts (a Cc to both), so each account keeps its own copy of it.
+func TestMailMessages_ForAccountKeepsEachMailboxApart(t *testing.T) {
+	store := openTestStore(t)
+	primary := NewMailMessages(store)
+	work := primary.ForAccount("work")
+	ctx := context.Background()
+
+	shared := mail.MessageRecord{MessageID: "<cc@x>", ThreadID: "<cc@x>", Direction: mail.DirectionInbound, Correspondent: "zack@kustum.ae"}
+	if err := primary.RecordMessage(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := work.LatestWith(ctx, "zack@kustum.ae"); ok {
+		t.Fatal("the work account saw a message that only the primary account recorded")
+	}
+	if err := work.RecordMessage(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, _ := work.LatestWith(ctx, "zack@kustum.ae"); !ok || got.MessageID != "<cc@x>" {
+		t.Fatalf("work LatestWith = %+v, %v: a Message-ID the primary holds was dropped for the work account", got, ok)
+	}
+
+	reply := mail.MessageRecord{MessageID: "<w@x>", ThreadID: "<cc@x>", Direction: mail.DirectionOutbound, Correspondent: "zack@kustum.ae", InReplyTo: "<cc@x>"}
+	if err := work.RecordMessage(ctx, reply); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*MailMessages{primary, primary.ForAccount(""), primary.ForAccount("default")} {
+		if got, _, _ := s.LatestWith(ctx, "zack@kustum.ae"); got.MessageID != "<cc@x>" {
+			t.Errorf("primary LatestWith = %q, want <cc@x>: the work reply leaked into the primary thread", got.MessageID)
+		}
+	}
+}

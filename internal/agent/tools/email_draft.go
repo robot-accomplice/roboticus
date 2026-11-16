@@ -19,7 +19,10 @@ type MailDrafter interface {
 // DraftEmailTool saves an email in the operator's \Drafts folder. Nothing is
 // sent: the operator reviews and sends it from the mail client. It is
 // RiskDangerous because it writes into the operator's mailbox.
-type DraftEmailTool struct{ Drafter MailDrafter }
+type DraftEmailTool struct {
+	Drafter  MailDrafter
+	Accounts map[string]MailDrafter // other accounts by name
+}
 
 func (t *DraftEmailTool) Name() string    { return "draft_email" }
 func (t *DraftEmailTool) Risk() RiskLevel { return RiskDangerous }
@@ -30,7 +33,7 @@ func (t *DraftEmailTool) Description() string {
 func (t *DraftEmailTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
-		"properties": {
+		"properties": {` + mailAccountSchema + `,
 			"to": {"type": "string", "description": "One recipient address"},
 			"subject": {"type": "string", "description": "Subject line"},
 			"body": {"type": "string", "description": "Plain-text body"}
@@ -40,10 +43,8 @@ func (t *DraftEmailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *DraftEmailTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if t.Drafter == nil {
-		return nil, fmt.Errorf("email drafts are not configured")
-	}
 	var p struct {
+		mailAccount
 		To      string `json:"to"`
 		Subject string `json:"subject"`
 		Body    string `json:"body"`
@@ -58,9 +59,16 @@ func (t *DraftEmailTool) Execute(ctx context.Context, params string, _ *Context)
 	if strings.TrimSpace(p.Subject) == "" || strings.TrimSpace(p.Body) == "" {
 		return nil, fmt.Errorf("subject and body are required")
 	}
-	draft, err := t.Drafter.SaveDraft(ctx, addr.Address, p.Subject, p.Body)
+	drafter, err := pickAccount(p.Account, t.Drafter, t.Accounts)
 	if err != nil {
-		return nil, fmt.Errorf("saving draft: %w", err)
+		return nil, err
+	}
+	if drafter == nil {
+		return nil, fmt.Errorf("email drafts are not configured")
+	}
+	draft, err := drafter.SaveDraft(ctx, addr.Address, p.Subject, p.Body)
+	if err != nil {
+		return nil, fmt.Errorf("saving draft in account %s: %w", accountLabel(p.Account), err)
 	}
 	return &Result{Output: fmt.Sprintf("Saved a draft to %s in %s (uid %d). It is not delivered until the operator reviews it.",
 		addr.Address, draft.Folder, draft.UID)}, nil

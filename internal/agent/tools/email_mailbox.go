@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/mail"
 )
 
@@ -23,11 +26,45 @@ type Mailbox interface {
 
 // mailRef names one message: a folder ("" means INBOX) and a UID in it.
 type mailRef struct {
+	mailAccount
 	Folder string `json:"folder"`
 	UID    int    `json:"uid"`
 }
 
-const mailRefSchema = `
+// mailAccount is the optional "account" argument every mail tool takes (KOP-293
+// gap 2). It is embedded in each tool's argument struct.
+type mailAccount struct {
+	Account string `json:"account"`
+}
+
+const mailAccountSchema = `
+			"account": {"type": "string", "description": "Mail account name from config (default: the primary account)"}`
+
+// pickAccount returns the seam for the named account. "" and "default" mean the
+// primary. An unknown name is an error that lists the known names: a silent fall
+// back to the primary would read, move or send in a mailbox the caller did not name.
+func pickAccount[T any](name string, primary T, others map[string]T) (T, error) {
+	if name == "" || name == core.EmailPrimaryAccountName {
+		return primary, nil
+	}
+	if seam, ok := others[name]; ok {
+		return seam, nil
+	}
+	var zero T
+	known := append([]string{core.EmailPrimaryAccountName}, slices.Sorted(maps.Keys(others))...)
+	return zero, fmt.Errorf("unknown mail account %q: known accounts are %s", name, strings.Join(known, ", "))
+}
+
+// accountLabel names the account in tool errors, so an operator can tell which
+// mailbox failed when more than one is configured.
+func accountLabel(name string) string {
+	if name == "" {
+		return core.EmailPrimaryAccountName
+	}
+	return name
+}
+
+const mailRefSchema = mailAccountSchema + `,
 			"folder": {"type": "string", "description": "Folder that holds the message (default INBOX)"},
 			"uid": {"type": "integer", "description": "Message UID from search_mail"}`
 
@@ -63,7 +100,10 @@ func requireMailbox(m Mailbox) error {
 }
 
 // SearchMailTool finds messages in one folder. It never marks mail as read.
-type SearchMailTool struct{ Mailbox Mailbox }
+type SearchMailTool struct {
+	Mailbox  Mailbox
+	Accounts map[string]Mailbox // other accounts by name
+}
 
 func (t *SearchMailTool) Name() string    { return "search_mail" }
 func (t *SearchMailTool) Risk() RiskLevel { return RiskCaution }
@@ -75,6 +115,7 @@ func (t *SearchMailTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{
 		"type": "object",
 		"properties": {
+`+mailAccountSchema+`,
 			"folder": {"type": "string", "description": "Folder to search (default INBOX)"},
 			"from": {"type": "string", "description": "Text in the From header"},
 			"subject": {"type": "string", "description": "Text in the subject"},
@@ -87,10 +128,8 @@ func (t *SearchMailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *SearchMailTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if err := requireMailbox(t.Mailbox); err != nil {
-		return nil, err
-	}
 	var p struct {
+		mailAccount
 		Folder     string `json:"folder"`
 		From       string `json:"from"`
 		Subject    string `json:"subject"`
@@ -102,11 +141,15 @@ func (t *SearchMailTool) Execute(ctx context.Context, params string, _ *Context)
 	if err := parseMailArgs(params, &p); err != nil {
 		return nil, err
 	}
+	mb, err := t.mailbox(p.Account)
+	if err != nil {
+		return nil, err
+	}
 	q := mail.SearchQuery{Folder: p.Folder, From: p.From, Subject: p.Subject, Text: p.Text,
 		SinceDays: p.Days, UnseenOnly: p.UnseenOnly, Limit: min(p.Limit, mail.MaxSearchLimit)}
-	found, err := t.Mailbox.SearchMail(ctx, q)
+	found, err := mb.SearchMail(ctx, q)
 	if err != nil {
-		return nil, fmt.Errorf("searching mail: %w", err)
+		return nil, fmt.Errorf("searching mail in account %s: %w", accountLabel(p.Account), err)
 	}
 	folder := folderLabel(p.Folder)
 	if len(found) == 0 {
@@ -121,7 +164,10 @@ func (t *SearchMailTool) Execute(ctx context.Context, params string, _ *Context)
 }
 
 // ReadMailTool reads one message by UID. It never marks mail as read.
-type ReadMailTool struct{ Mailbox Mailbox }
+type ReadMailTool struct {
+	Mailbox  Mailbox
+	Accounts map[string]Mailbox // other accounts by name
+}
 
 func (t *ReadMailTool) Name() string    { return "read_mail" }
 func (t *ReadMailTool) Risk() RiskLevel { return RiskCaution }
@@ -134,9 +180,6 @@ func (t *ReadMailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *ReadMailTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if err := requireMailbox(t.Mailbox); err != nil {
-		return nil, err
-	}
 	var ref mailRef
 	if err := parseMailArgs(params, &ref); err != nil {
 		return nil, err
@@ -144,16 +187,23 @@ func (t *ReadMailTool) Execute(ctx context.Context, params string, _ *Context) (
 	if err := ref.check(); err != nil {
 		return nil, err
 	}
-	m, err := t.Mailbox.ReadMail(ctx, ref.Folder, ref.UID)
+	mb, err := t.mailbox(ref.Account)
 	if err != nil {
-		return nil, fmt.Errorf("reading mail: %w", err)
+		return nil, err
+	}
+	m, err := mb.ReadMail(ctx, ref.Folder, ref.UID)
+	if err != nil {
+		return nil, fmt.Errorf("reading mail in account %s: %w", accountLabel(ref.Account), err)
 	}
 	return &Result{Output: fmt.Sprintf("Folder: %s\nUID: %d\nFrom: %s\nDate: %s\nSubject: %s\nMessage-ID: %s\n\n%s\n",
 		folderLabel(m.Folder), m.UID, m.From, m.Date, m.Subject, m.MessageID, m.Body)}, nil
 }
 
 // MoveMailTool moves one message to another folder.
-type MoveMailTool struct{ Mailbox Mailbox }
+type MoveMailTool struct {
+	Mailbox  Mailbox
+	Accounts map[string]Mailbox // other accounts by name
+}
 
 func (t *MoveMailTool) Name() string    { return "move_mail" }
 func (t *MoveMailTool) Risk() RiskLevel { return RiskDangerous }
@@ -168,9 +218,6 @@ func (t *MoveMailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *MoveMailTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if err := requireMailbox(t.Mailbox); err != nil {
-		return nil, err
-	}
 	var p struct {
 		mailRef
 		Destination string `json:"destination"`
@@ -184,14 +231,21 @@ func (t *MoveMailTool) Execute(ctx context.Context, params string, _ *Context) (
 	if strings.TrimSpace(p.Destination) == "" {
 		return nil, fmt.Errorf("destination is required: use a name from list_mail_folders")
 	}
-	if err := t.Mailbox.MoveMail(ctx, p.Folder, p.UID, p.Destination); err != nil {
-		return nil, fmt.Errorf("moving mail: %w", err)
+	mb, err := t.mailbox(p.Account)
+	if err != nil {
+		return nil, err
+	}
+	if err := mb.MoveMail(ctx, p.Folder, p.UID, p.Destination); err != nil {
+		return nil, fmt.Errorf("moving mail in account %s: %w", accountLabel(p.Account), err)
 	}
 	return &Result{Output: fmt.Sprintf("Moved uid %d from %s to %s.", p.UID, folderLabel(p.Folder), p.Destination)}, nil
 }
 
 // ArchiveMailTool moves one message to the folder the server marks \Archive.
-type ArchiveMailTool struct{ Mailbox Mailbox }
+type ArchiveMailTool struct {
+	Mailbox  Mailbox
+	Accounts map[string]Mailbox // other accounts by name
+}
 
 func (t *ArchiveMailTool) Name() string    { return "archive_mail" }
 func (t *ArchiveMailTool) Risk() RiskLevel { return RiskDangerous }
@@ -204,9 +258,6 @@ func (t *ArchiveMailTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *ArchiveMailTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if err := requireMailbox(t.Mailbox); err != nil {
-		return nil, err
-	}
 	var ref mailRef
 	if err := parseMailArgs(params, &ref); err != nil {
 		return nil, err
@@ -214,15 +265,22 @@ func (t *ArchiveMailTool) Execute(ctx context.Context, params string, _ *Context
 	if err := ref.check(); err != nil {
 		return nil, err
 	}
-	dest, err := t.Mailbox.ArchiveMail(ctx, ref.Folder, ref.UID)
+	mb, err := t.mailbox(ref.Account)
 	if err != nil {
-		return nil, fmt.Errorf("archiving mail: %w", err)
+		return nil, err
+	}
+	dest, err := mb.ArchiveMail(ctx, ref.Folder, ref.UID)
+	if err != nil {
+		return nil, fmt.Errorf("archiving mail in account %s: %w", accountLabel(ref.Account), err)
 	}
 	return &Result{Output: fmt.Sprintf("Archived uid %d from %s to %s.", ref.UID, folderLabel(ref.Folder), dest)}, nil
 }
 
 // ListMailFoldersTool lists the mail folders and their special use.
-type ListMailFoldersTool struct{ Mailbox Mailbox }
+type ListMailFoldersTool struct {
+	Mailbox  Mailbox
+	Accounts map[string]Mailbox // other accounts by name
+}
 
 func (t *ListMailFoldersTool) Name() string    { return "list_mail_folders" }
 func (t *ListMailFoldersTool) Risk() RiskLevel { return RiskCaution }
@@ -231,16 +289,21 @@ func (t *ListMailFoldersTool) Description() string {
 }
 
 func (t *ListMailFoldersTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type": "object", "properties": {}}`)
+	return json.RawMessage(`{"type": "object", "properties": {` + mailAccountSchema + `}}`)
 }
 
-func (t *ListMailFoldersTool) Execute(ctx context.Context, _ string, _ *Context) (*Result, error) {
-	if err := requireMailbox(t.Mailbox); err != nil {
+func (t *ListMailFoldersTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
+	var p mailAccount
+	if err := parseMailArgs(params, &p); err != nil {
 		return nil, err
 	}
-	folders, err := t.Mailbox.ListFolders(ctx)
+	mb, err := t.mailbox(p.Account)
 	if err != nil {
-		return nil, fmt.Errorf("listing mail folders: %w", err)
+		return nil, err
+	}
+	folders, err := mb.ListFolders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing mail folders in account %s: %w", accountLabel(p.Account), err)
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%d folder(s):\n", len(folders))
@@ -252,4 +315,44 @@ func (t *ListMailFoldersTool) Execute(ctx context.Context, _ string, _ *Context)
 		}
 	}
 	return &Result{Output: sb.String()}, nil
+}
+
+func (t *SearchMailTool) mailbox(account string) (Mailbox, error) {
+	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	return mb, requireMailbox(mb)
+}
+
+func (t *ReadMailTool) mailbox(account string) (Mailbox, error) {
+	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	return mb, requireMailbox(mb)
+}
+
+func (t *MoveMailTool) mailbox(account string) (Mailbox, error) {
+	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	return mb, requireMailbox(mb)
+}
+
+func (t *ArchiveMailTool) mailbox(account string) (Mailbox, error) {
+	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	return mb, requireMailbox(mb)
+}
+
+func (t *ListMailFoldersTool) mailbox(account string) (Mailbox, error) {
+	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	return mb, requireMailbox(mb)
 }

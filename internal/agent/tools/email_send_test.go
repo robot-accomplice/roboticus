@@ -95,17 +95,17 @@ func TestSendEmailRefusesAnInvalidRecipient(t *testing.T) {
 // text to the same person would be blocked forever; without the content, a
 // second, different email in the session would be refused.
 func TestSendEmailKeyIsSessionAndContent(t *testing.T) {
-	a := sendEmailKey(&Context{SessionID: "s1"}, "z@k.ae", "S", "B")
-	if a == "" || a != sendEmailKey(&Context{SessionID: "s1"}, "z@k.ae", "S", "B") {
+	a := sendEmailKey(&Context{SessionID: "s1"}, "", "z@k.ae", "S", "B")
+	if a == "" || a != sendEmailKey(&Context{SessionID: "s1"}, "", "z@k.ae", "S", "B") {
 		t.Fatalf("key %q is not stable for the same session and content", a)
 	}
-	if a == sendEmailKey(&Context{SessionID: "s2"}, "z@k.ae", "S", "B") {
+	if a == sendEmailKey(&Context{SessionID: "s2"}, "", "z@k.ae", "S", "B") {
 		t.Error("two sessions share a key")
 	}
-	if a == sendEmailKey(&Context{SessionID: "s1"}, "z@k.ae", "S", "B2") {
+	if a == sendEmailKey(&Context{SessionID: "s1"}, "", "z@k.ae", "S", "B2") {
 		t.Error("two bodies share a key")
 	}
-	if sendEmailKey(nil, "z@k.ae", "S", "B") != "" {
+	if sendEmailKey(nil, "", "z@k.ae", "S", "B") != "" {
 		t.Error("no session must mean no key")
 	}
 }

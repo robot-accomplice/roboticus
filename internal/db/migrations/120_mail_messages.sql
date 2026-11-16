@@ -11,18 +11,24 @@
 -- In-Reply-To of the next message the engine sends. Outbound rows are written only after the SMTP
 -- server accepts the message, so a message that never left cannot become a parent.
 --
+-- ACCOUNTS (KOP-293 gap 2). account is the configured mail account name; '' is the primary.
+-- Each mailbox threads on its own, and one Message-ID can reach two accounts (a Cc to both), so
+-- the key is (account, message_id).
+--
 -- refs is the References chain, space-separated <id> tokens (an id cannot hold a space).
 --
 -- RETENTION. Age-bounded (agedTelemetryTables). Each reply carries its own References, so a pruned
 -- row costs at most one new thread for a correspondent who has been silent past the window.
 CREATE TABLE IF NOT EXISTS mail_messages (
-    message_id    TEXT PRIMARY KEY,
+    account       TEXT NOT NULL DEFAULT '',
+    message_id    TEXT NOT NULL,
     thread_id     TEXT NOT NULL,
     direction     TEXT NOT NULL CHECK(direction IN ('inbound', 'outbound')),
     correspondent TEXT NOT NULL,
     in_reply_to   TEXT NOT NULL DEFAULT '',
     refs          TEXT NOT NULL DEFAULT '',
     subject       TEXT NOT NULL DEFAULT '',
-    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (account, message_id)
 );
-CREATE INDEX IF NOT EXISTS idx_mail_messages_correspondent ON mail_messages(correspondent, created_at);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_correspondent ON mail_messages(account, correspondent, created_at);

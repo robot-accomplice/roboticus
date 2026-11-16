@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 const (
 	// DefaultListenMaxSegmentSeconds bounds how long one voiced run may grow before
@@ -304,7 +307,58 @@ type EmailConfig struct {
 	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
 	// IMAPIdleEnabled uses IMAP IDLE for push delivery instead of interval polling.
 	IMAPIdleEnabled bool `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
+	// Accounts adds more mailboxes, keyed by name, for the agent mail tools (the "account"
+	// argument). The settings above are the primary account, named "default". Inbound
+	// mail is read from the primary account only. A name must match
+	// ^[a-z0-9][a-z0-9_-]{0,31}$; its secrets use the keystore keys email_<name>_password,
+	// email_<name>_oauth2_token, email_<name>_oauth2_refresh_token and
+	// email_<name>_oauth2_client_secret.
+	Accounts map[string]EmailAccountConfig `json:"accounts,omitempty" toml:"accounts" mapstructure:"accounts"`
 }
+
+// EmailAccountConfig is one additional mailbox under channels.email.accounts. It holds
+// connection settings only. The sender allowlist, polling and IDLE belong to the inbound
+// channel, which reads the primary account only. The field meanings match EmailConfig.
+type EmailAccountConfig struct {
+	// IMAPHost is the IMAP server hostname of this account.
+	IMAPHost string `json:"imap_host,omitempty" toml:"imap_host" mapstructure:"imap_host"`
+	// IMAPPort is the IMAP server port.
+	IMAPPort int `json:"imap_port,omitempty" toml:"imap_port" mapstructure:"imap_port"`
+	// IMAPSecurity is auto, tls, plain or starttls.
+	IMAPSecurity string `json:"imap_security,omitempty" toml:"imap_security" mapstructure:"imap_security"`
+	// POP3Host is the POP3 server hostname.
+	POP3Host string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	// POP3Port is the POP3 server port.
+	POP3Port int `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	// POP3Security is auto, tls, plain or starttls.
+	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
+	// SMTPHost is the SMTP server hostname of this account.
+	SMTPHost string `json:"smtp_host,omitempty" toml:"smtp_host" mapstructure:"smtp_host"`
+	// SMTPPort is the SMTP server port. 0 = auto (587).
+	SMTPPort int `json:"smtp_port,omitempty" toml:"smtp_port" mapstructure:"smtp_port"`
+	// SMTPSecurity is auto, tls, plain or starttls.
+	SMTPSecurity string `json:"smtp_security,omitempty" toml:"smtp_security" mapstructure:"smtp_security"`
+	// Username is the mailbox account name used for auth.
+	Username string `json:"username,omitempty" toml:"username" mapstructure:"username"`
+	// FromAddress is the address mail from this account is sent as.
+	FromAddress string `json:"from_address,omitempty" toml:"from_address" mapstructure:"from_address"`
+	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
+	UseOAuth2 bool `json:"use_oauth2,omitempty" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// OAuth2TokenEnv names the environment variable holding an OAuth2 access token.
+	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
+	// OAuth2TokenURL is the provider token endpoint used to refresh the access token.
+	OAuth2TokenURL string `json:"oauth2_token_url,omitempty" toml:"oauth2_token_url" mapstructure:"oauth2_token_url"`
+	// OAuth2ClientID is the OAuth client id the refresh is made for.
+	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
+}
+
+// EmailPrimaryAccountName is the name the agent mail tools use for the account configured
+// directly under channels.email. It is reserved: no entry in Accounts may use it.
+const EmailPrimaryAccountName = "default"
+
+// emailAccountNamePattern bounds an account name to characters that are safe in a
+// keystore key name and in a tool argument.
+var emailAccountNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // VoiceRuntimeConfig holds centralized speech I/O runtime settings.
 // Channels may provide transport audio, but STT/TTS backend selection and
