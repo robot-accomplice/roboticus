@@ -86,4 +86,102 @@ var chatModelEvalCandidates = []ChatModel{
 			Size:     5761057728,
 		},
 	},
+
+	// Falcon (TII), added 2026-11-16 on operator request: every Falcon chat model with an
+	// official tiiuae GGUF that fits a 16 GiB host at Q4_K_M and meets the 3B floor. All carry
+	// the TII Falcon License (custom, not Apache/MIT), so none may enter chatModelCatalog
+	// without an explicit operator licence decision. llama.cpp b9632 (LlamaCppReleaseTag)
+	// registers the falcon-h1 and mamba architectures; Falcon3 uses the llama architecture.
+	// Each chat template must still pass the sidecar's chat-template validation gate on first
+	// provision. Left out: H1-34B (20.3 GB Q4_K_M; only lossy ternary quants fit), Falcon-E and
+	// the Falcon3 1.58-bit repos (BitNet i2_s, not mainline llama.cpp), H1 0.5B/1.5B, Falcon3-1B
+	// and the Tiny models (below the 3B floor), falcon-mamba-7b (superseded by Falcon3-Mamba).
+	{
+		// Reasoning model (H1R). Its value is the efficacy side of the eval; expect long
+		// reasoning output, so measure it with the same thinking-off discipline as Qwen3.6.
+		ID:          "falcon-h1r-7b",
+		Label:       "Falcon H1R 7B (TII Falcon License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon-H1R-7B-GGUF",
+			Revision: "2dc053e015a9e3c5b954aa81e00aaed24bef830f",
+			File:     "Falcon-H1R-7B-Q4_K_M.gguf",
+			SHA256:   "88c23612111f9c4f5476177d09ec5556c0f8df44e7cefaf711ebb3b3989db654",
+			Size:     4598343712,
+		},
+	},
+	{
+		ID:          "falcon-h1-7b",
+		Label:       "Falcon H1 7B Instruct (TII Falcon License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon-H1-7B-Instruct-GGUF",
+			Revision: "058c8c8f08e57da131ba5f070f9ff1280d141c39",
+			File:     "Falcon-H1-7B-Instruct-Q4_K_M.gguf",
+			SHA256:   "145def0b4cd36500bf538ed7ac895b5c1851e02e802b2d1c12ffa6afdbaff25d",
+			Size:     4598344960,
+		},
+	},
+	{
+		ID:          "falcon-h1-3b",
+		Label:       "Falcon H1 3B Instruct (TII Falcon License)",
+		MinRAMBytes: 8 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon-H1-3B-Instruct-GGUF",
+			Revision: "18cc9812739f6040f795ddf9d92c9da9a8551572",
+			File:     "Falcon-H1-3B-Instruct-Q4_K_M.gguf",
+			SHA256:   "1926265eab19b0e47f0c2739e499a18e388373a616d71a218b924d5b95bdf702",
+			Size:     1888612384,
+		},
+	},
+	{
+		ID:          "falcon3-10b",
+		Label:       "Falcon3 10B Instruct (TII Falcon License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon3-10B-Instruct-GGUF",
+			Revision: "0072d525c72df8cbb1af9561672da481bd9e5595",
+			File:     "Falcon3-10B-Instruct-q4_k_m.gguf",
+			SHA256:   "0025e285ea335c7eb8abafd85f83105f0023f87aab17b4f593cb3c1703634239",
+			Size:     6287521408,
+		},
+	},
+	{
+		ID:          "falcon3-7b",
+		Label:       "Falcon3 7B Instruct (TII Falcon License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon3-7B-Instruct-GGUF",
+			Revision: "b5eb297a52350fa68f8b88be3ce16a57578ba114",
+			File:     "Falcon3-7B-Instruct-q4_k_m.gguf",
+			SHA256:   "17bc6e769a4248acd25fd7df934c8fa2c255c85dee88ec10a03d8655a7310cf3",
+			Size:     4569726368,
+		},
+	},
+	{
+		ID:          "falcon3-3b",
+		Label:       "Falcon3 3B Instruct (TII Falcon License)",
+		MinRAMBytes: 8 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon3-3B-Instruct-GGUF",
+			Revision: "142f28a7f0ec90e701157ec3c4e9842e9471dfcd",
+			File:     "Falcon3-3B-Instruct-q4_k_m.gguf",
+			SHA256:   "ac9bc2edb58a961f77db11ae89e7f23b610d8b15c2ef603d1e7cb390c50d1aad",
+			Size:     2005684448,
+		},
+	},
+	{
+		// Pure state-space model. Its q4_k_m file is the same size as q4_0 but a different
+		// hash: Mamba tensor shapes do not fit the K-quant blocks, so most tensors fall back.
+		ID:          "falcon3-mamba-7b",
+		Label:       "Falcon3 Mamba 7B Instruct (TII Falcon License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "tiiuae/Falcon3-Mamba-7B-Instruct-GGUF",
+			Revision: "6050b591af5bfed792969b0c5a43a036d4c0f486",
+			File:     "Falcon3-Mamba-7B-Instruct-q4_k_m.gguf",
+			SHA256:   "6abfc651ba7e565aa3b3c74759546e268a98918dfc2fb91e3d9dccf1130dff45",
+			Size:     4204230368,
+		},
+	},
 }
