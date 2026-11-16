@@ -134,47 +134,50 @@ func KeystoreUnlock() http.HandlerFunc {
 
 // --- Subagent Retirement ---
 
-// SubagentRetirementCandidates returns subagents not used in 30 days.
+// subagentRetirementJSON is the wire shape of one retirement candidate or retired subagent.
+func subagentRetirementJSON(c db.SubagentRetirementCandidate) map[string]any {
+	m := map[string]any{
+		"id": c.ID, "name": c.Name, "model": c.Model, "role": c.Role,
+		"created_at": c.CreatedAt, "last_used_at": c.LastUsedAt,
+		"reason": db.SubagentRetirementReason,
+	}
+	if c.DisplayName != nil {
+		m["display_name"] = *c.DisplayName
+	}
+	return m
+}
+
+// SubagentRetirementCandidates lists enabled subagents with no real use (session or delegation)
+// in db.SubagentRetirementDays. It previews exactly what RetireUnusedSubagents would retire.
 func SubagentRetirementCandidates(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.NewRouteQueries(store).ListRetirementCandidates(r.Context())
+		cs, err := db.ListSubagentRetirementCandidates(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query retirement candidates")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		candidates := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, name, model, role, createdAt string
-			var displayName *string
-			if err := rows.Scan(&id, &name, &displayName, &model, &role, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read retirement candidate row")
-				return
-			}
-			c := map[string]any{
-				"id": id, "name": name, "model": model,
-				"role": role, "created_at": createdAt,
-			}
-			if displayName != nil {
-				c["display_name"] = *displayName
-			}
-			candidates = append(candidates, c)
+		candidates := make([]map[string]any, 0, len(cs))
+		for _, c := range cs {
+			candidates = append(candidates, subagentRetirementJSON(c))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"candidates": candidates})
 	}
 }
 
-// RetireUnusedSubagents deletes subagents not used in 30 days.
+// RetireUnusedSubagents disables every current retirement candidate and records one
+// subagent_retirements audit row per agent. It does not delete.
 func RetireUnusedSubagents(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		repo := db.NewAgentsRepository(store)
-		n, err := repo.PruneOld(r.Context(), 30)
+		rs, err := db.RetireUnusedSubagents(r.Context(), store, "api")
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"retired": n})
+		agents := make([]map[string]any, 0, len(rs))
+		for _, c := range rs {
+			agents = append(agents, subagentRetirementJSON(c))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"retired": len(rs), "agents": agents})
 	}
 }
 
