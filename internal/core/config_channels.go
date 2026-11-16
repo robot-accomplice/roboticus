@@ -278,6 +278,14 @@ type EmailConfig struct {
 	FromAddress string `json:"from_address" toml:"from_address" mapstructure:"from_address"`
 	// AllowedSenders restricts which sender addresses may reach the agent. Empty allows none.
 	AllowedSenders []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
+	// AuthservID is the authserv-id of the receiving mail provider: the name that provider writes at
+	// the start of the Authentication-Results header it adds to every message (for example
+	// "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every
+	// other one is ignored. There is no default. When it is empty NO inbound sender is authenticated,
+	// so inbound mail is always capped at Peer authority. A sender is authenticated only when the
+	// provider reports DMARC pass with alignment AND a local DKIM signature also passes, so
+	// dkim.enabled must be on as well.
+	AuthservID string `json:"authserv_id,omitempty" toml:"authserv_id" mapstructure:"authserv_id"`
 	// PollIntervalSecs is how often the mailbox is polled when IMAP IDLE is off. 0 = auto
 	// (mail.DefaultPollIntervalSec, 30).
 	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`

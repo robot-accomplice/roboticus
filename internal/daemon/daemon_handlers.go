@@ -38,6 +38,8 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	d.recordSenderAuth(ctx, msg)
+
 	agentName := d.cfg.Agent.Name
 	if agentName == "" {
 		agentName = "Kopos"
@@ -106,6 +108,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		TrustedSenderIDs:     facts.TrustedSenderIDs,
 		OperatorSenderIDs:    facts.OperatorSenderIDs,
 		PreResolvedPrincipal: facts.PreResolvedPrincipal,
+		SenderAuth:           msg.SenderAuth,
 	}
 
 	// Passively record this sender's @handle -> id so an operator can later onboard by

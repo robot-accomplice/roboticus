@@ -377,7 +377,8 @@
         "mail-content"
       ],
       "security": [
-        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services."
+        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
+        "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes."
       ],
       "observability": [
         "Channel delivery logs, dead letters, channel status snapshots."
@@ -1437,7 +1438,8 @@
         "Read recent mailbox messages read-only on demand (ListRecent, BODY.PEEK, date-scoped, bounded bodies) for agent inbox summarization, distinct from inbound channel polling and never marking mail seen.",
         "Send via SMTP.",
         "Parse mail safely.",
-        "Support Proton Bridge through standard local IMAP/SMTP configuration."
+        "Support Proton Bridge through standard local IMAP/SMTP configuration.",
+        "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
       ],
       "owner": "internal/mail",
       "sourcePaths": [

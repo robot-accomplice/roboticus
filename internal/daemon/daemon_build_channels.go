@@ -271,6 +271,9 @@ func (b *daemonBuilder) registerEmail() bool {
 		return false
 	}
 	emailAdapter := channel.NewEmailAdapterFromMailConfig(emailCfg)
+	// Sender authentication: an empty authserv_id authenticates nobody (fail closed), and the
+	// local DKIM check needs dkim.enabled.
+	emailAdapter.SetSenderAuth(b.cfg.Channels.Email.AuthservID, channel.NewDKIMVerifier(b.cfg.DKIM.Enabled))
 	// Durable outbound dedup. Nil store leaves it off rather than half-on: a ledger that
 	// cannot record anything would answer "not a duplicate" to everything, which is the
 	// current behaviour wearing the name of a fix.

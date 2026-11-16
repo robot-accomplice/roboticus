@@ -11,6 +11,10 @@ const (
 	DefaultPollIntervalSec = 30
 	MaxBodyBytes           = 1 << 20
 	MaxIMAPLineBytes       = 1 << 20
+	// MaxRawMessageBytes bounds the raw message held for sender verification. Larger than
+	// MaxBodyBytes because it also carries headers and attachments. Over it, the raw message is
+	// dropped and the sender cannot verify, which fails closed.
+	MaxRawMessageBytes = 10 << 20
 
 	defaultSubject = "Re: Conversation"
 
@@ -40,12 +44,19 @@ type Config struct {
 }
 
 type InboundMessage struct {
-	ID        string
-	From      string
-	Subject   string
-	Body      string
-	Timestamp time.Time
-	Metadata  map[string]any
+	ID      string
+	From    string
+	Subject string
+	Body    string
+	// RawMessage is the whole message exactly as received (CRLF line ends, headers and body,
+	// NOT truncated). A DKIM signature covers these exact bytes, and Authentication-Results
+	// is read from its header block, so neither can be checked from the trimmed fields above.
+	// It is transient: it can hold the full body and every header, so nothing may store or
+	// log it wholesale. Verify it, record only the verdict, and drop it. Nil when the message
+	// exceeded MaxRawMessageBytes or the transport could not supply it.
+	RawMessage []byte
+	Timestamp  time.Time
+	Metadata   map[string]any
 }
 
 type OutboundMessage struct {
