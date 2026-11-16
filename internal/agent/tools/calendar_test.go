@@ -167,7 +167,11 @@ func TestCalendarUpdateAndCancel_RefuseEventsTheEngineDidNotCreate(t *testing.T)
 	foreign.Event.UID = "principal-authored"
 	withGuests := engineEvent(t, "/cal/g.ics", start)
 	withGuests.Event.Attendees = []calendar.Attendee{{Email: "guest@example.com"}}
-	for _, obj := range []calendar.CalendarObject{foreign, withGuests} {
+	// An outside party can copy the engine suffix into an invitation's UID. The invitation still
+	// carries the inviter as ORGANIZER, so the engine must not treat it as its own.
+	spoofed := engineEvent(t, "/cal/s.ics", start)
+	spoofed.Event.Organizer = "outsider@example.com"
+	for _, obj := range []calendar.CalendarObject{foreign, withGuests, spoofed} {
 		for _, name := range []string{ToolCalendarUpdateEvent, ToolCalendarCancelEvent} {
 			fake := &fakeCalendar{events: []calendar.CalendarObject{obj}}
 			tool := calendarTool(t, NewCalendarTools(fake, calendarSettings(t, 3)), name)

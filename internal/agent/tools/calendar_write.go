@@ -15,7 +15,9 @@ import (
 
 // engineUIDSuffix marks an event the engine created. calendar.Client.UpdateEvent replaces the whole
 // resource and loses every property the package does not model (RRULE, overrides, alarms), so the
-// update and cancel tools act only on events that carry this suffix and hold no attendees.
+// update and cancel tools act only on events that carry this suffix and hold no organizer and no
+// attendees. The suffix is a marker, not proof: anyone with write access to the calendar can set
+// it. An invitation from an outside party always carries an ORGANIZER, so that check refuses it.
 const engineUIDSuffix = "@engine.kopos"
 
 func isEngineCreated(ev calendar.Event) bool { return strings.HasSuffix(ev.UID, engineUIDSuffix) }
@@ -85,8 +87,8 @@ func (d *calendarDeps) readOwned(ctx context.Context, href, etag string) (calend
 		r, err := calendarFailed("%s", calendarConflictMessage(href))
 		return calendar.CalendarObject{}, r, err
 	}
-	if !isEngineCreated(obj.Event) || len(obj.Event.Attendees) > 0 {
-		r, err := calendarFailed("The event %s was not created by the engine or has attendees. The engine changes only its own events with no attendees; ask the principal to change this one.", href)
+	if !isEngineCreated(obj.Event) || obj.Event.Organizer != "" || len(obj.Event.Attendees) > 0 {
+		r, err := calendarFailed("The event %s was not created by the engine, or has an organizer or attendees. The engine changes only its own events with no organizer and no attendees; ask the principal to change this one.", href)
 		return calendar.CalendarObject{}, r, err
 	}
 	return obj, nil, nil
