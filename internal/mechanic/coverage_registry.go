@@ -102,7 +102,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"version":          {coverageStateless, "", "build-stamped constants; no persistent state"},
 	"proc":             {coverageStateless, "", "process-execution port; no persistent state of its own"},
 	"compaction":       {coverageStateless, "", "pure context-compaction transform; no persistent state"},
-	"calendar":         {coverageStateless, "", "pure iCalendar (RFC 5545) parse and serialize; no store, no connection, no file. The calendar CLIENT and its stored events are not here and get their own classification when they land (KOP-358)"},
+	"calendar":         {coverageStateless, "", "outbound CalDAV client (KOP-358) over the iCalendar types in ical; it opens a connection per request and holds no store and no file"},
 	"calendarruntime":  {coverageStateless, "", "reads [channels.calendar] and the keystore once at boot and builds the CalDAV client and free time settings; it stores nothing, and the events stay on the principal's CalDAV server, which the engine does not own"},
 	"ical":             {coverageStateless, "", "pure iCalendar (RFC 5545) parse and serialize, split from calendar so that mail (and db through it) does not import net/http; no store, no connection, no file"},
 	"freebusy":         {coverageStateless, "", "pure free time search over intervals the caller supplies; it holds no calendar and persists nothing"},
