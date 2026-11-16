@@ -1,4 +1,4 @@
-package calendar
+package ical
 
 import (
 	"fmt"
@@ -36,7 +36,7 @@ func ParseCalendar(text string, floating *time.Location) ([]Event, error) {
 	var current *Event
 	nested := 0
 
-	for _, line := range unfold(text) {
+	for _, line := range Unfold(text) {
 		cl, ok := splitContentLine(line)
 		if !ok {
 			continue
@@ -83,7 +83,7 @@ func ParseCalendar(text string, floating *time.Location) ([]Event, error) {
 	return events, nil
 }
 
-// unfold joins every continuation line to the line before it. RFC 5545 folds a
+// Unfold joins every continuation line to the line before it. RFC 5545 folds a
 // long line by inserting CRLF and one space or tab, so a line that starts with
 // either is a continuation and never a property.
 //
@@ -93,7 +93,7 @@ func ParseCalendar(text string, floating *time.Location) ([]Event, error) {
 // document comes from a remote server, which makes that cost the server's to
 // choose. The transport caps the body size; this function removes the
 // amplification.
-func unfold(text string) []string {
+func Unfold(text string) []string {
 	raw := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(raw))
 
@@ -194,10 +194,10 @@ func applyProperty(ev *Event, cl contentLine, floating *time.Location) error {
 	case "STATUS":
 		ev.Status = strings.ToUpper(strings.TrimSpace(cl.value))
 	case "ORGANIZER":
-		ev.Organizer = trimMailto(cl.value)
+		ev.Organizer = TrimMailto(cl.value)
 	case "ATTENDEE":
 		ev.Attendees = append(ev.Attendees, Attendee{
-			Email:    trimMailto(cl.value),
+			Email:    TrimMailto(cl.value),
 			Name:     unescapeText(cl.params["CN"]),
 			PartStat: strings.ToUpper(cl.params["PARTSTAT"]),
 			Role:     strings.ToUpper(cl.params["ROLE"]),
@@ -307,7 +307,7 @@ func unescapeText(s string) string {
 	return b.String()
 }
 
-func trimMailto(value string) string {
+func TrimMailto(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) >= 7 && strings.EqualFold(value[:7], "mailto:") {
 		return value[7:]

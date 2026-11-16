@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/calendar"
+	"kopos/internal/ical"
 )
 
 // KOP-359. An inbound calendar invitation becomes a record the principal sees. The engine takes
@@ -65,7 +65,7 @@ func invitationFrom(parts []Part, messageID string) (inv Invitation, ok bool, er
 	if !found {
 		return Invitation{}, false, nil
 	}
-	events, err := calendar.ParseCalendar(p.Content, nil)
+	events, err := ical.ParseCalendar(p.Content, nil)
 	if err != nil {
 		return Invitation{}, false, err
 	}
