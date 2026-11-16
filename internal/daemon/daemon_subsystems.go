@@ -379,6 +379,7 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 	if input.Content == "" {
 		input.Content = fmt.Sprintf("Execute scheduled job: %s", job.Name)
 	}
+	input.Content = cronPrompt(job, input.Content)
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetCron(), input)
 	if err != nil {
 		log.Error().Err(err).Str("job", job.Name).Msg("cron job pipeline failed")
@@ -387,16 +388,19 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 		return d.markUnsafeToRetry(ctx, job.Name, err)
 	}
 
-	// Deliver the pipeline outcome to the configured channel.
-	if outcome.Content != "" {
-		if err := enqueueCronOutcomeForDelivery(d.router.DeliveryQueue(), job, outcome.Content); err != nil {
-			if !errors.Is(err, errCronDeliveryDisabled) {
-				log.Error().Err(err).Str("job", job.Name).Msg("cron job delivery failed")
-				return err
-			}
-		}
+	// Deliver the pipeline outcome to the configured channel. A quiet silent run returns
+	// schedule.ErrQuietRun, which the worker records as a quiet success. The queue is read only
+	// when a router exists: an empty or quiet outcome never touches it.
+	var dq *channel.DeliveryQueue
+	if d.router != nil {
+		dq = d.router.DeliveryQueue()
 	}
-
+	if err := deliverCronOutcome(dq, job, outcome.Content); err != nil {
+		if !errors.Is(err, schedule.ErrQuietRun) {
+			log.Error().Err(err).Str("job", job.Name).Msg("cron job delivery failed")
+		}
+		return err
+	}
 	return nil
 }
 

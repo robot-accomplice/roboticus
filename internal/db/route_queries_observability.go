@@ -68,10 +68,11 @@ func (rq *RouteQueries) GetCronJob(ctx context.Context, id string) *sql.Row {
 // ListCronRuns returns recent cron runs. Legacy installs (error, created_at) are
 // converged to the canonical columns at startup by reconcileCronRunsColumns, and
 // output_text is ensured on every install by ensureOptionalColumns, so this reads
-// the canonical schema directly — no legacy fallback.
+// the canonical schema directly — no legacy fallback. reason (migration 135) is
+// set only on runs a run policy skipped, deferred or quieted.
 func (rq *RouteQueries) ListCronRuns(ctx context.Context, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, job_id, status, duration_ms, error_msg, COALESCE(output_text, ''), timestamp
+		`SELECT id, job_id, status, duration_ms, error_msg, COALESCE(output_text, ''), timestamp, reason
 		 FROM cron_runs ORDER BY timestamp DESC LIMIT ?`, limit)
 }
 

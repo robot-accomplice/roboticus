@@ -82,6 +82,12 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
 	}
+	if input.LateWindowMs < 0 {
+		return "", fmt.Errorf("%w: late_window_ms must not be negative", ErrInvalidJob)
+	}
+	if _, err := scheduler.ParseActiveHours(input.ActiveHours); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidJob, err)
+	}
 	repo := db.NewCronRepository(store)
 	// Idempotent create: a re-POST of the same job (same name + schedule +
 	// agent) returns the existing job rather than creating a duplicate — the
@@ -105,6 +111,7 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		input.DeliveryRecipient,
 		input.CreatorAuthority,
 		input.RequiresFeature,
+		db.CronRunPolicy{LateWindowMs: input.LateWindowMs, ActiveHours: input.ActiveHours, Silent: input.Silent},
 	); err != nil {
 		return "", err
 	}

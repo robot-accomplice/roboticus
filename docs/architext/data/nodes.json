@@ -1055,6 +1055,7 @@
       "responsibilities": [
         "Persist cron jobs.",
         "Acquire due work safely.",
+        "Apply each job's run policy after the claim: skip a run later than its late window, defer a run outside its active hours to the next opening, and record the decision and its reason in cron_runs.",
         "Execute scheduled tasks through central runtime/pipeline services.",
         "Emit results through configured notification paths."
       ],
