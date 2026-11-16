@@ -1,12 +1,17 @@
 package updatecmd
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"kopos/cmd/internal/cmdutil"
+	"os"
 	"sort"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"kopos/internal/core"
@@ -78,14 +83,17 @@ Examples:
 		if useOAuth {
 			return runOAuthLogin(provider)
 		}
-		return runAPIKeyLogin(provider)
+		return runAPIKeyLogin(provider, readStdinSecret, cmd.OutOrStdout())
 	},
 }
 
-func runAPIKeyLogin(provider string) error {
-	var apiKey string
-	fmt.Printf("Enter API key for %s: ", provider)
-	if _, err := fmt.Scanln(&apiKey); err != nil {
+// runAPIKeyLogin prompts for a provider API key and stores it. The key comes from readSecret, which does
+// not echo on a terminal, and is never written to out.
+func runAPIKeyLogin(provider string, readSecret func() (string, error), out io.Writer) error {
+	_, _ = fmt.Fprintf(out, "Enter API key for %s: ", provider)
+	apiKey, err := readSecret()
+	_, _ = fmt.Fprintln(out)
+	if err != nil {
 		return fmt.Errorf("failed to read input: %w", err)
 	}
 	apiKey = strings.TrimSpace(apiKey)
@@ -97,8 +105,22 @@ func runAPIKeyLogin(provider string) error {
 		return err
 	}
 
-	fmt.Printf("API key set for provider %q.\n", provider)
+	_, _ = fmt.Fprintf(out, "API key set for provider %q.\n", provider)
 	return nil
+}
+
+// readStdinSecret reads one line from stdin without echo when stdin is a terminal, and plainly when it is
+// a pipe.
+func readStdinSecret() (string, error) {
+	if term.IsTerminal(os.Stdin.Fd()) {
+		b, err := term.ReadPassword(os.Stdin.Fd())
+		return string(b), err
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
+		return "", err
+	}
+	return line, nil
 }
 
 func runOAuthLogin(provider string) error {

@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,5 +87,45 @@ func TestAuthLogoutCmd_MissingProviderKey(t *testing.T) {
 	err := authLogoutCmd.RunE(authLogoutCmd, []string{"nonexistent"})
 	if err == nil {
 		t.Fatal("expected error for missing provider key")
+	}
+}
+
+// A provider API key typed at `kopos auth login` must not appear on screen, in scrollback, or in a
+// terminal recording. fmt.Scanln echoes every character, so the login reads through term.ReadPassword
+// instead. Rust has no API-key login (its auth login is OAuth only), so this is a Kopos safeguard.
+func TestAuthLoginCmd_ReadsKeyWithoutEcho(t *testing.T) {
+	src, err := os.ReadFile("auth.go")
+	if err != nil {
+		t.Fatalf("read auth.go: %v", err)
+	}
+	text := string(src)
+	if strings.Contains(text, "fmt.Scanln") {
+		t.Fatal("auth.go reads the API key with fmt.Scanln, which echoes it to the terminal")
+	}
+	if !strings.Contains(text, "term.ReadPassword") {
+		t.Fatal("auth.go does not read the API key with term.ReadPassword")
+	}
+}
+
+// The login stores the key it read and never writes it back to the operator's output.
+func TestRunAPIKeyLogin_StoresKeyAndNeverPrintsIt(t *testing.T) {
+	home := t.TempDir()
+	testutil.SetHome(t, home)
+	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
+
+	const secret = "sk-test-do-not-print"
+	var out bytes.Buffer
+	if err := runAPIKeyLogin("openai", func() (string, error) { return secret + "\n", nil }, &out); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if strings.Contains(out.String(), secret) {
+		t.Fatalf("login output contains the API key: %q", out.String())
+	}
+	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ks.GetOrEmpty(providerKeystoreName("openai")); got != secret {
+		t.Fatalf("stored key = %q, want %q", got, secret)
 	}
 }
