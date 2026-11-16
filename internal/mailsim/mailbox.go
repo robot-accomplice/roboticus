@@ -9,6 +9,7 @@ package mailsim
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -77,7 +78,7 @@ func NewMailbox() *Mailbox {
 
 // LoadFixture reads a TOML fixture and returns a mailbox seeded from it.
 func LoadFixture(path string) (*Mailbox, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // operator-supplied test fixture path
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read fixture: %w", err)
 	}
