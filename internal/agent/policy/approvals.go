@@ -2,7 +2,6 @@ package policy
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 )
@@ -38,12 +37,14 @@ type ApprovalRequest struct {
 	// the gated_tools name list did. Without it an operator reading the queue cannot tell WHICH
 	// of several rules stopped a call, and cannot tell a rule that is working from one that is
 	// too wide.
-	MatchedRule string     `json:"matched_rule,omitempty"`
-	Operator    string     `json:"operator,omitempty"`
-	Reason      string     `json:"reason,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	DecidedAt   *time.Time `json:"decided_at,omitempty"`
-	TimeoutAt   time.Time  `json:"timeout_at"`
+	MatchedRule string `json:"matched_rule,omitempty"`
+	// RefusedDecisions are decisions refused because the operator was not in approvals.approvers.
+	RefusedDecisions []RefusedDecision `json:"refused_decisions,omitempty"`
+	Operator         string            `json:"operator,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	DecidedAt        *time.Time        `json:"decided_at,omitempty"`
+	TimeoutAt        time.Time         `json:"timeout_at"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -62,6 +63,8 @@ type ApprovalsConfig struct {
 	Async bool `toml:"async"`
 	// Rules decide per CALL rather than per tool name. See core.ApprovalsConfig.Rules.
 	Rules []ApprovalRule `toml:"rules"`
+	// Approvers are the operator ids that may decide a request. Empty means every operator.
+	Approvers []string `toml:"approvers"`
 }
 
 // ApprovalPersister durably records approval lifecycle transitions so the pending
@@ -101,6 +104,7 @@ type ApprovalManager struct {
 	gated     map[string]bool
 	blocked   map[string]bool
 	rules     []compiledApprovalRule
+	approvers map[string]bool // nil: every operator may decide
 	persister ApprovalPersister
 	// clock is the seam for time, nil in production. Timeouts are the one behaviour here that
 	// cannot be observed without waiting for it, and the timeout test used to wait out a real
@@ -143,11 +147,12 @@ func NewApprovalManager(cfg ApprovalsConfig) *ApprovalManager {
 	}
 
 	return &ApprovalManager{
-		config:   cfg,
-		requests: make(map[string]*ApprovalRequest),
-		gated:    gated,
-		blocked:  blocked,
-		rules:    compileApprovalRules(cfg.Rules),
+		config:    cfg,
+		requests:  make(map[string]*ApprovalRequest),
+		gated:     gated,
+		blocked:   blocked,
+		rules:     compileApprovalRules(cfg.Rules),
+		approvers: approverSet(cfg.Approvers),
 	}
 }
 
@@ -322,55 +327,6 @@ func (m *ApprovalManager) statusOf(id string) ApprovalStatus {
 	return ApprovalDenied
 }
 
-// Approve marks a request as approved.
-func (m *ApprovalManager) Approve(id, operator string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	req, ok := m.requests[id]
-	if !ok {
-		return fmt.Errorf("approval request %q not found", id)
-	}
-	if req.Status != ApprovalPending {
-		return fmt.Errorf("request %q already decided: %s", id, req.Status)
-	}
-
-	now := m.now()
-	req.Status = ApprovalApproved
-	req.Operator = operator
-	req.DecidedAt = &now
-	close(req.done)
-	if m.persister != nil {
-		m.persister.Decide(id, string(ApprovalApproved), operator)
-	}
-	return nil
-}
-
-// Deny marks a request as denied.
-func (m *ApprovalManager) Deny(id, operator, reason string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	req, ok := m.requests[id]
-	if !ok {
-		return fmt.Errorf("approval request %q not found", id)
-	}
-	if req.Status != ApprovalPending {
-		return fmt.Errorf("request %q already decided: %s", id, req.Status)
-	}
-
-	now := m.now()
-	req.Status = ApprovalDenied
-	req.Operator = operator
-	req.Reason = reason
-	req.DecidedAt = &now
-	close(req.done)
-	if m.persister != nil {
-		m.persister.Decide(id, string(ApprovalDenied), operator)
-	}
-	return nil
-}
-
 // ListPending returns all pending approval requests.
 func (m *ApprovalManager) ListPending() []*ApprovalRequest {
 	m.mu.Lock()
@@ -471,6 +427,9 @@ func (r *ApprovalRequest) toMap() map[string]any {
 	}
 	if r.Reason != "" {
 		m["reason"] = r.Reason
+	}
+	if len(r.RefusedDecisions) > 0 {
+		m["refused_decisions"] = r.RefusedDecisions
 	}
 	if r.DecidedAt != nil {
 		m["decided_at"] = r.DecidedAt.Format("2006-01-02T15:04:05Z07:00")

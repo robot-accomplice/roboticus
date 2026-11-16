@@ -380,11 +380,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `blocked_tools` | []string | `[]` | n/a | Tools always blocked. | `config_approvals.go:11` |
 | `timeout_seconds` | int | `300` | n/a | Approval wait timeout. (with `enabled`) | `config_approvals.go:13` |
 | `async` | bool | `false` | n/a | Switches gated-tool approval from the synchronous block (the turn goroutine waits on ApprovalManager.Wait) to yield-resume: the turn SUSPENDS at the gated call (freeing the goroutine, surviving a daemon restart) and a reconciler resumes it once the operator approves. Default false keeps the synchronous model. Requires Enabled. | `config_approvals.go:18` |
-| `rules[].name` | string | `unset` | n/a | Labels the rule in the approval row and in the diagnostics. Empty gets "rules[i]". | `config_approvals.go:29` |
-| `rules[].tool` | string | `unset` | n/a | Tool name the rule applies to. Required. | `config_approvals.go:31` |
-| `rules[].field` | string | `unset` | n/a | Top-level key of the call's JSON arguments, matched the way encoding/json matches it: exactly first, then ignoring case. A string value matches the pattern directly. For a list of strings, "ask" and "deny" match when ANY element matches, and "allow" requires EVERY element to match (an empty list matches nothing). Arguments the framework cannot read gate an "ask" or "deny" rule and never satisfy an "allow" rule. | `config_approvals.go:37` |
-| `rules[].pattern` | string | `unset` | n/a | Go regular expression tested against the field value. It is not anchored, so "@example\\.com$" matches a suffix and "." matches everything. | `config_approvals.go:40` |
-| `rules[].action` | string | `unset` | n/a | "ask" (require approval), "allow" (run without approval even when the tool is in gated_tools) or "deny" (refuse the call). Required. | `config_approvals.go:43` |
+| `rules[].name` | string | `unset` | n/a | Labels the rule in the approval row and in the diagnostics. Empty gets "rules[i]". | `config_approvals.go:33` |
+| `rules[].tool` | string | `unset` | n/a | Tool name the rule applies to. Required. | `config_approvals.go:35` |
+| `rules[].field` | string | `unset` | n/a | Top-level key of the call's JSON arguments, matched the way encoding/json matches it: exactly first, then ignoring case. A string value matches the pattern directly. For a list of strings, "ask" and "deny" match when ANY element matches, and "allow" requires EVERY element to match (an empty list matches nothing). Arguments the framework cannot read gate an "ask" or "deny" rule and never satisfy an "allow" rule. | `config_approvals.go:41` |
+| `rules[].pattern` | string | `unset` | n/a | Go regular expression tested against the field value. It is not anchored, so "@example\\.com$" matches a suffix and "." matches everything. | `config_approvals.go:44` |
+| `rules[].action` | string | `unset` | n/a | "ask" (require approval), "allow" (run without approval even when the tool is in gated_tools) or "deny" (refuse the call). Required. | `config_approvals.go:47` |
+| `approvers` | []string | `[]` | n/a | Operator ids that may approve or deny a request. Empty (the default) lets every operator decide. A decision from an operator outside the list is refused and recorded, and the request stays pending. | `config_approvals.go:27` |
 
 ## `[abuse]`: AbuseConfig (`config_types.go:78`)
 

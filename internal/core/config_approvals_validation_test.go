@@ -93,3 +93,22 @@ func TestValidateApprovalRules_AcceptsAValidRule(t *testing.T) {
 		t.Fatalf("refused a valid rule set: %v", err)
 	}
 }
+
+// TestValidateApprovers_RefusesBlankEntry proves a blank approvals.approvers entry stops startup.
+//
+// The manager compares operator ids exactly. A blank entry would admit a decision that carries no
+// operator id at all, which is the one identity the list must never admit. A typo such as "" from
+// a templated config must fail at startup, not open the gate.
+func TestValidateApprovers_RefusesBlankEntry(t *testing.T) {
+	for _, entry := range []string{"", "  "} {
+		cfg := Config{Approvals: ApprovalsConfig{Approvers: []string{"alice", entry}}}
+		err := cfg.validateApprovalRules()
+		if !errors.Is(err, ErrConfig) || !strings.Contains(err.Error(), "approvers") {
+			t.Errorf("entry %q: err = %v, want an approvers ErrConfig", entry, err)
+		}
+	}
+	cfg := Config{Approvals: ApprovalsConfig{Approvers: []string{"alice", "bob"}}}
+	if err := cfg.validateApprovalRules(); err != nil {
+		t.Errorf("valid approvers refused: %v", err)
+	}
+}

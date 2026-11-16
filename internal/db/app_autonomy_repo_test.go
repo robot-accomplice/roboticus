@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/approvalstate"
+	"kopos/internal/core"
 )
 
 func tableCount(t *testing.T, s *Store, table string) int {
@@ -213,5 +214,40 @@ func TestApprovalsRepository_CreateApprovalFilesPendingRow(t *testing.T) {
 	pending, _ := repo.ListPending(ctx)
 	if len(pending) != 1 || pending[0].ID != id || pending[0].ToolName != "pm.close_risk" {
 		t.Errorf("pending = %+v", pending)
+	}
+}
+
+// An autonomy mode change must accrue under its OWN writer tag.
+//
+// The per-subsystem write accounting exists so an RCA can NAME the subsystem that holds the single
+// serialized writer. SetMode and Revoke were first tagged "hygiene", the mechanic maintenance loop.
+// Two unrelated subsystems then shared one name, and the accounting could no longer tell an
+// operator authority change from a background sweep.
+//
+// This test fails if the tag goes back to hygiene, or to any other existing tag.
+func TestAppAutonomy_ModeChangeAccruesUnderItsOwnWriterTag(t *testing.T) {
+	store := openTestStore(t)
+	repo := NewAppAutonomyRepository(store)
+
+	before := map[string]int64{}
+	for _, s := range store.WriterContention() {
+		before[s.Writer] = s.Count
+	}
+
+	if err := repo.SetMode(context.Background(), "app-1", "close_risk", ModeAuto, "operator-1", "trusted"); err != nil {
+		t.Fatalf("set mode: %v", err)
+	}
+
+	after := map[string]int64{}
+	for _, s := range store.WriterContention() {
+		after[s.Writer] = s.Count
+	}
+	if after[core.DBWriterAppAutonomy] != before[core.DBWriterAppAutonomy]+1 {
+		t.Errorf("mode change not accounted under %q: before=%d after=%d (want +1)",
+			core.DBWriterAppAutonomy, before[core.DBWriterAppAutonomy], after[core.DBWriterAppAutonomy])
+	}
+	if after[core.DBWriterHygiene] != before[core.DBWriterHygiene] {
+		t.Errorf("mode change accrued under %q: an operator authority change is not the mechanic loop",
+			core.DBWriterHygiene)
 	}
 }

@@ -14,17 +14,11 @@ set -uo pipefail
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 cd "${1:-$self/..}" || exit 1
 
-# Drop developer PATH shims that wrap python3. A shim that intercepts bare `python3` and
-# demands `uv run python3` makes CI-passing code fail here: the release-gate parity check and
-# the behavior-soak verifier both invoke `python3` the way CI does, and the shim exits 1 before
-# they run. The failures read as code defects and are not. CI has no shim, so neither do we.
-if python3 --version >/dev/null 2>&1; then :; else
-  clean=$(echo "$PATH" | tr ':' '\n' | grep -v '/\.claude/plugins/' | paste -sd: -)
-  if PATH="$clean" python3 --version >/dev/null 2>&1; then
-    echo "note: removed a plugin PATH shim that was intercepting python3"
-    export PATH="$clean"
-  fi
-fi
+# The PATH-shim strip and step() live in ci-common.sh, so this runner and scripts/precheck.sh
+# cannot drift apart on either one.
+# shellcheck source=scripts/ci-common.sh
+. "$self/ci-common.sh"
+ci_strip_python_shim
 
 # One run at a time on this machine. Two concurrent runs share the CPU, and the race suites then
 # hit their timeouts (internal/db reached its 45m limit under load). A second run waits here.
@@ -45,20 +39,20 @@ echo $$ >"$lock/pid"
 # Per-run scratch, so one run's output and binaries never overwrite another's (for example a
 # run with its own KOPOS_LOCAL_CI_LOCK).
 work=$(mktemp -d) || { rm -rf "$lock"; exit 1; }
+
+# A failed step keeps its FULL output, in a directory that survives the run. The
+# previous version kept tail -40 of a step inside $work and deleted $work on exit.
+# `go test ./...` prints each package as it finishes, so a FAIL early in the list
+# scrolls past 40 lines of trailing `ok` and the failing package name is lost. The
+# run then reports a failure nobody can name, which is worse than no report.
+# The default is OUTSIDE $work, because $work is deleted on exit and a log that
+# dies with the run is the bug this block fixes.
+keep=${LOCAL_CI_LOG_DIR:-${TMPDIR:-/tmp}/local-ci-$(date +%Y%m%d-%H%M%S)-$$}
+mkdir -p "$keep"
+echo "failed-step logs: $keep"
 trap 'rm -rf "$work" "$lock"' EXIT
 
 fail=0
-step() {
-  local name="$1"; shift
-  echo "::: $name"
-  if "$@" >"$work/step.out" 2>&1; then
-    echo "    PASS  $name"
-  else
-    echo "    FAIL  $name"
-    tail -40 "$work/step.out" | sed 's/^/      /'
-    fail=1
-  fi
-}
 step "lint: go vet"            go vet ./...
 step "lint: test-sleeps guard" bash scripts/check-test-sleeps.sh
 step "lint: soak guards"       bash scripts/run-soak-guards.sh
