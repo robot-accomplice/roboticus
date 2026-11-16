@@ -85,6 +85,8 @@ type daemonBuilder struct {
 	router          *channel.Router
 	telegramWebhook telegramWebhookProcessor
 	whatsAppWebhook whatsAppWebhookProcessor
+	// calendarWired is set by registerCalendar when the CalDAV runtime was built.
+	calendarWired bool
 
 	embedClient *llm.EmbeddingClient
 	embedTier   llm.EmbeddingTier

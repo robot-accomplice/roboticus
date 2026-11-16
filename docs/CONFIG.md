@@ -254,7 +254,9 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:409` |
 | `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:411` |
 | `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:414` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:416` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:417` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:420` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:422` |
 | `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:252` |
 | `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:254` |
 | `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:256` |

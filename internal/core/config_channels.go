@@ -412,6 +412,12 @@ type CalendarConfig struct {
 	// TimeZone is the IANA time zone the principal's hours are read in (e.g. Asia/Dubai).
 	// Empty leaves the runtime to fall back to the host zone.
 	TimeZone string `json:"time_zone,omitempty" toml:"time_zone" mapstructure:"time_zone"`
+	// WorkingHours is the free-time search window, for example "Mon-Fri 09:00-17:00". Empty means
+	// no working hours, so the search finds no free time.
+	WorkingHours string `json:"working_hours,omitempty" toml:"working_hours" mapstructure:"working_hours"`
+	// ProposedSlotCount is the most free slots one search returns (EA-R14). 0 means the search
+	// returns no slots: the cap is a required setting with no shipped value.
+	ProposedSlotCount int `json:"proposed_slot_count,omitempty" toml:"proposed_slot_count" mapstructure:"proposed_slot_count"`
 	// PollIntervalSecs is how often the calendar is polled. 0 = auto.
 	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
 }

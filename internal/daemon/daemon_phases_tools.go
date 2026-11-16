@@ -12,6 +12,7 @@ import (
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/calendarruntime"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mail"
@@ -81,6 +82,15 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
 		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
 			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
+		}
+	}
+	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and
+	// refuse without a confirmed approval (KOP-358). registerCalendar reports a build failure.
+	if cfg.Channels.Calendar != nil && cfg.Channels.Calendar.Enabled {
+		if rt, err := calendarruntime.FromCore(cfg.Channels.Calendar, ks); err == nil {
+			for _, t := range agenttools.NewCalendarTools(rt.Client, rt.Settings) {
+				tools.Register(t)
+			}
 		}
 	}
 	tools.Register(&agenttools.SubagentStatusTool{})
