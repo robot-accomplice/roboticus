@@ -844,6 +844,24 @@
       "relatedFlows": []
     },
     {
+      "id": "cron-run-policy",
+      "status": "accepted",
+      "title": "A cron job's run policy (late window, active hours, silent) is applied by the worker after the claim",
+      "context": "KOP-297. A due job used to run whenever the worker found it: after an outage, an 08:00 briefing went out at 15:00, and an interval check ran at 03:00. Every run also delivered its output, so a check that found nothing still messaged the principal. The EA design needs a late window (EA-R20), active hours and silent runs (EA-R22).",
+      "decision": "Three optional per-job columns (migration 135): late_window_ms, active_hours ('[TZ=Zone ]HH:MM-HH:MM', end exclusive, start > end wraps midnight) and silent. The worker applies the policy in CronWorker.tick after claimJobExecution, so only the lease holder decides and records. The late window is checked first: a run later than the window is skipped (status skipped_missed) and the job moves to its next slot; a missed one-shot is disabled. Outside active hours a run is deferred (status deferred_inactive) and next_run_at moves to the next opening, so one closed period writes one row. A malformed stored window fails closed. Each decision writes a cron_runs row with a reason and sets last_status and last_error. A silent job's prompt asks for the exact reply QUIET_RUN when nothing needs attention; the daemon does not deliver a quiet outcome and returns schedule.ErrQuietRun, which the worker records as a quiet success. RunJobNow ignores the policy because an operator asked for the run. Jobs without the columns behave as before.",
+      "consequences": [
+        "Run history (cron_runs.reason) states why a run did not happen, so a skipped or deferred run is not mistaken for a lost job.",
+        "A quiet run does not count as an error, so it does not retry or open the circuit breaker.",
+        "Active hours are not yet set by EA persona job creation; that wiring belongs to the persona work that creates the jobs."
+      ],
+      "relatedNodes": [
+        "scheduler"
+      ],
+      "relatedFlows": [
+        "scheduler-execution"
+      ]
+    },
+    {
       "id": "secp256k1-deprecated-stdlib-apis",
       "status": "accepted",
       "title": "secp256k1 key handling stays on deprecated crypto/elliptic APIs, suppressed per line",

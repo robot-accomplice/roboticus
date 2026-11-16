@@ -103,7 +103,8 @@ func TestListCronRuns_ReadsOutputTextOnFreshInstall(t *testing.T) {
 	for rows.Next() {
 		var id, jobID, status, errMsg, output, ts string
 		var dur int64
-		if err := rows.Scan(&id, &jobID, &status, &dur, &errMsg, &output, &ts); err != nil {
+		var reason *string
+		if err := rows.Scan(&id, &jobID, &status, &dur, &errMsg, &output, &ts, &reason); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
 		got = output
