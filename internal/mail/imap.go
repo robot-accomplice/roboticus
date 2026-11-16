@@ -106,6 +106,7 @@ func (s *Service) imapSession(ctx context.Context, conn *imapConn, opts PollOpti
 		if files := attachmentMetadata(m.Attachments); files != nil {
 			metadata["attachments"] = files
 		}
+		m.Body = withInvitation(m.Body, m.Parts, m.Thread.MessageID, metadata)
 		s.recordInbound(ctx, m.From, m.Subject, m.Thread, metadata)
 		s.PushMessage(InboundMessage{
 			ID:         fmt.Sprintf("email-imap-%d", uid),
@@ -372,6 +373,7 @@ const imapThreadHeaderFields = "MESSAGE-ID IN-REPLY-TO REFERENCES"
 type fetchedMessage struct {
 	From, Subject, Body string
 	Attachments         []Attachment
+	Parts               []Part
 	Thread              threadHeaders
 	// Raw is the whole message with CRLF line ends, for sender authentication.
 	// Nil when it exceeded MaxRawMessageBytes.
@@ -401,7 +403,7 @@ func imapFetch(c *imapConn, uid int) (fetchedMessage, error) {
 	}
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	m := fetchedMessage{Raw: raw}
-	m.From, m.Subject, m.Body, m.Attachments = parseRawMessage(text)
+	m.From, m.Subject, m.Body, m.Attachments, m.Parts = readRawMessage(text)
 	header, _, _ := strings.Cut(text, "\n\n")
 	m.Thread = threadHeadersOf(header)
 	return m, nil

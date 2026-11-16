@@ -332,6 +332,9 @@ func (c *imapConn) fetch(tag, args string, msgs []Message, byUID bool) bool {
 	if msg.MessageID != "" {
 		fmt.Fprintf(&b, "Message-ID: %s\r\n", msg.MessageID)
 	}
+	if msg.ContentType != "" {
+		fmt.Fprintf(&b, "Content-Type: %s\r\n", msg.ContentType)
+	}
 	b.WriteString(")\r\n")
 	b.WriteString("BODY[TEXT]\r\n")
 	for _, bodyLine := range strings.Split(msg.Body, "\n") {
@@ -451,6 +454,9 @@ func writeWholeFetch(write func(string, ...any) bool, tag string, seq int, msg M
 	fmt.Fprintf(&m, "Subject: %s\r\n", msg.Subject)
 	if msg.MessageID != "" {
 		fmt.Fprintf(&m, "Message-ID: %s\r\n", msg.MessageID)
+	}
+	if msg.ContentType != "" {
+		fmt.Fprintf(&m, "Content-Type: %s\r\n", msg.ContentType)
 	}
 	m.WriteString("\r\n")
 	for _, bodyLine := range strings.Split(msg.Body, "\n") {

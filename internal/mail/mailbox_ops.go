@@ -127,7 +127,7 @@ func (s *Service) ReadMail(ctx context.Context, folder string, uid int) (MailIte
 	item := MailItem{UID: uid, Folder: folder, Date: parseHeaderDate(header)}
 	item.From, item.Subject = parseHeaderFields(header)
 	item.MessageID = threadHeadersOf(header).MessageID
-	item.Body, _ = readableFetchBody(header, rawBody)
+	item.Body, _, _ = readableFetchBody(header, rawBody)
 	_ = imapCommand(conn, "LOGOUT")
 	return item, nil
 }

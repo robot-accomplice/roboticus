@@ -39,6 +39,9 @@ type Message struct {
 	To        string
 	Subject   string
 	Body      string
+	// ContentType is the Content-Type header the IMAP server sends. It is empty for a plain text
+	// message, which then has no Content-Type header.
+	ContentType string
 	// Raw is the complete payload the SMTP client wrote, headers included. It
 	// is empty for an injected inbound message.
 	Raw  string
@@ -279,12 +282,18 @@ func (mb *Mailbox) FailureFor(recipient string) (Failure, bool) {
 
 // Inject adds an unseen message to INBOX and returns its UID.
 func (mb *Mailbox) Inject(from, subject, body string) int {
+	return mb.InjectMIME(from, subject, "", body)
+}
+
+// InjectMIME is Inject for a message with a Content-Type, such as a multipart message. body is
+// the MIME body that follows the headers.
+func (mb *Mailbox) InjectMIME(from, subject, contentType, body string) int {
 	mb.mu.Lock()
 	defer mb.mu.Unlock()
 	in := mb.inbox()
 	id := in.uidNext
 	in.uidNext++
-	msg := &Message{ID: id, MessageID: fmt.Sprintf("<sim-%d@mailsim.local>", id), From: from, Subject: subject, Body: body}
+	msg := &Message{ID: id, MessageID: fmt.Sprintf("<sim-%d@mailsim.local>", id), From: from, Subject: subject, Body: body, ContentType: contentType}
 	in.msgs = append(in.msgs, msg)
 	return msg.ID
 }

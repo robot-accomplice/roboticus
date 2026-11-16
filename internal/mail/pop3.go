@@ -51,7 +51,7 @@ func (s *Service) pop3Session(ctx context.Context, conn *pop3Conn) error {
 			log.Warn().Err(err).Int("id", id).Msg("mail: failed to fetch pop3 message")
 			continue
 		}
-		from, subject, body, attachments := parseRawMessage(raw)
+		from, subject, body, attachments, parts := readRawMessage(raw)
 		if !s.isSenderAllowed(from) {
 			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
 			continue
@@ -62,7 +62,9 @@ func (s *Service) pop3Session(ctx context.Context, conn *pop3Conn) error {
 		if list := attachmentMetadata(attachments); list != nil {
 			metadata["attachments"] = list
 		}
-		s.recordInbound(ctx, from, subject, threadHeadersOf(raw), metadata)
+		thread := threadHeadersOf(raw)
+		body = withInvitation(body, parts, thread.MessageID, metadata)
+		s.recordInbound(ctx, from, subject, thread, metadata)
 		s.PushMessage(InboundMessage{
 			ID:         fmt.Sprintf("email-pop3-%d", id),
 			From:       from,

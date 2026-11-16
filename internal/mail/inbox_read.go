@@ -139,6 +139,6 @@ func imapFetchPeek(c *imapConn, id int) (from, subject, date, body string, err e
 	// The attachment list is dropped here. RecentMessage is a reading view of the
 	// mailbox and carries no metadata field, so there is nowhere to put it. The
 	// inbound poll path records the files; this path returns the better body.
-	body, _ = readableFetchBody(header, rawBody)
+	body, _, _ = readableFetchBody(header, rawBody)
 	return from, subject, parseHeaderDate(header), body, nil
 }
