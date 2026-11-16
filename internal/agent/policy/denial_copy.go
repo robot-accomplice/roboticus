@@ -37,6 +37,23 @@ func FormatBlockedToolResult(toolName string) string {
 	return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer: `agent.approvals.blocked_tools` in kopos.toml (tool explicitly blocked from execution). Operators remove %q from that list (or update config via the admin API) to allow it.", toolName, toolName)
 }
 
+// DescribeBlockedCall returns the tool result, the event reason_code and the event detail for a
+// call ClassifyCall reported as ToolBlocked. matchedRule is the rule name it returned.
+//
+// A hardline floor block is not a config decision, so it must not carry the blocked_tools advice:
+// editing that list cannot lift it. Its own reason_code keeps floor blocks apart in the event trail,
+// and its text names the entry so neither the model nor the operator goes looking for a config change.
+func DescribeBlockedCall(toolName, matchedRule string) (output, reasonCode, detail string) {
+	if entry, ok := strings.CutPrefix(matchedRule, HardlineRulePrefix); ok {
+		return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer: hardline floor entry %q (a fixed target no approval rule or config can allow). Do not retry this call in another form; ask the operator to run it by hand if it is truly intended.", toolName, entry),
+			"hardline_floor",
+			"The framework rejected a tool call that names a hardline floor target. No approval rule or config can allow it."
+	}
+	return FormatBlockedToolResult(toolName),
+		"tool_blocked",
+		"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools."
+}
+
 func toolPolicyRulePriority(rule string) int {
 	switch rule {
 	case "authority":

@@ -21,6 +21,10 @@ type ApprovalsConfig struct {
 	// outside address has to gate every message, including the internal ones. A rule matches one
 	// field of the call's arguments against a regular expression and chooses ask, allow or deny.
 	Rules []ApprovalRule `json:"rules,omitempty" toml:"rules" mapstructure:"rules"`
+	// Approvers are the operator ids that may approve or deny a request. Empty (the default) lets
+	// every operator decide. A decision from an operator outside the list is refused and recorded,
+	// and the request stays pending.
+	Approvers []string `json:"approvers,omitempty" toml:"approvers" mapstructure:"approvers"`
 }
 
 // ApprovalRule is one argument-aware approval decision. See ApprovalsConfig.Rules.

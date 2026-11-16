@@ -36,15 +36,15 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 	switch classification {
 	case policy.ToolBlocked:
 		l.resetReadOnlyExploration()
-		output := policy.FormatBlockedToolResult(execToolName)
+		output, reasonCode, detail := policy.DescribeBlockedCall(execToolName, matchedRule)
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("tool_call_blocked_by_approval", "error",
 				"tool call blocked by approval policy",
-				"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
+				detail,
 				map[string]any{
 					"tool_call_id": tc.ID,
 					"tool_name":    execToolName,
-					"reason_code":  "tool_blocked",
+					"reason_code":  reasonCode,
 					"matched_rule": matchedRule,
 				},
 			)

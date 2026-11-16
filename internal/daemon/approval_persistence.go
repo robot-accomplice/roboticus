@@ -5,8 +5,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/agent/policy"
 	"kopos/internal/db"
 )
+
+// The manager records a refused decision only through this optional interface. If the method
+// signature drifts, a type assertion would fail quietly and refusals would stop reaching the log;
+// this line makes that drift a build failure instead.
+var _ policy.ApprovalRefusalRecorder = approvalPersister{}
 
 // approvalPersister adapts the db approvals repository to policy.ApprovalPersister so
 // the in-memory ApprovalManager mirrors its request/decision lifecycle to state.db for
@@ -40,6 +46,14 @@ func (p approvalPersister) Decide(id, status, decidedBy string) {
 		log.Warn().Err(err).Str("approval_id", id).Str("status", status).
 			Msg("failed to persist approval decision (audit only)")
 	}
+}
+
+// RefuseDecision records a decision the manager refused because the operator is not in
+// approvals.approvers (KOP-374). It is a log record, not a row: the refusal is also kept on the
+// in-memory request, and the request stays pending, so no approvals row changes.
+func (p approvalPersister) RefuseDecision(id, attempted, operator string) {
+	log.Warn().Str("approval_id", id).Str("attempted", attempted).Str("operator", operator).
+		Msg("refused an approval decision from an operator outside approvals.approvers")
 }
 
 // wireApprovalPersistence installs durable approval persistence on the manager and
