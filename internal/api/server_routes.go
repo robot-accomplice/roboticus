@@ -12,7 +12,12 @@ import (
 )
 
 // registerPublicRoutes registers the unauthenticated routes (health, agent
-// card, webhooks, MCP gateway).
+// card, webhooks).
+//
+// There is deliberately no /mcp route here. An unauthenticated /mcp gateway served the agent's
+// whole tool surface to any caller that could reach the port. No production code ever set it, so
+// the route was never live. Add an /mcp route again only behind authentication, and only when a
+// client needs it.
 func registerPublicRoutes(r chi.Router, state *AppState) {
 	r.Group(func(r chi.Router) {
 		r.Get("/api/health", routes.Health(state.Store, state.LLM, state.Config))
@@ -23,11 +28,6 @@ func registerPublicRoutes(r chi.Router, state *AppState) {
 		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages, state.ClaimFacts))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
 		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages, state.ClaimFacts))
-
-		// MCP gateway — external MCP clients authenticate via their own mechanism.
-		if state.MCPGateway != nil {
-			r.Handle("/mcp", state.MCPGateway)
-		}
 	})
 }
 

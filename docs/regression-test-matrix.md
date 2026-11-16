@@ -382,6 +382,7 @@ Blocking commands for feature-complete releases:
 | R-SEC-02 | Wallet passphrase resolved from keystore only — no env var fallback | `internal/wallet/wallet_test.go` | L1 |
 | R-SEC-03 | Delivery queue `in_flight` rows recovered to `pending` on startup | `internal/daemon/daemon_test.go` | L1/L2 |
 | R-SEC-04 | OAuth shutdown uses parent ctx, not `context.Background()` | `internal/core/oauth_test.go` | L1 |
+| R-SEC-05 | No unauthenticated `/mcp` gateway route. The route served the whole agent tool surface over JSON-RPC with no auth check. An authenticated `/mcp` route is allowed; an unauthenticated one is not | `internal/api/mcp_gateway_absent_test.go` | L1 |
 
 ### R-ESC: Session Escalation And Compression (v1.0.4)
 
