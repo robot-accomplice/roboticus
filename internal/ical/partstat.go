@@ -19,7 +19,7 @@ func SetPartStat(document, identity, partstat string) (string, error) {
 	var b strings.Builder
 	changed := false
 
-	for _, line := range Unfold(document) {
+	for _, line := range unfold(document) {
 		cl, ok := splitContentLine(line)
 		if ok && cl.name == "ATTENDEE" && strings.EqualFold(TrimMailto(cl.value), identity) {
 			line = withPartStat(line, partstat)
