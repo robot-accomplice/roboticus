@@ -208,6 +208,24 @@ func (rq *RouteQueries) DeadLetterSummary(ctx context.Context) (count int64, old
 	return
 }
 
+// ListOutboundDeadLetters returns dead-lettered outbound writes, newest first.
+func (rq *RouteQueries) ListOutboundDeadLetters(ctx context.Context, limit int) (*sql.Rows, error) {
+	return rq.q.QueryContext(ctx,
+		`SELECT id, target, payload, last_error, attempts, max_attempts, next_retry_at, created_at
+		 FROM outbound_write_queue WHERE status = 'dead_letter' ORDER BY created_at DESC LIMIT ?`, limit)
+}
+
+// OutboundDeadLetterSummary counts dead-lettered outbound writes and reports the oldest.
+func (rq *RouteQueries) OutboundDeadLetterSummary(ctx context.Context) (count int64, oldestCreatedAt string, err error) {
+	var oldest sql.NullString
+	err = rq.q.QueryRowContext(ctx,
+		`SELECT COUNT(*), MIN(created_at) FROM outbound_write_queue WHERE status = 'dead_letter'`).Scan(&count, &oldest)
+	if oldest.Valid {
+		oldestCreatedAt = oldest.String
+	}
+	return
+}
+
 // --- Wallet ---
 
 // ListWalletBalances returns cached on-chain balances.

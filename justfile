@@ -68,7 +68,13 @@ gen-release-runbook:
 lint:
     go vet ./...
     bash scripts/check-test-sleeps.sh
-    golangci-lint run ./...
+    bash scripts/golangci-pin.sh ./...
+
+# It adds the steps `ci-test` leaves out: the cross-compile matrix and release-gate parity.
+# Use `ci-test` instead to reproduce one stage, because it stops at the first failure.
+# Every CI check in one run; continues after a failure and reports every failing step.
+local-ci:
+    bash scripts/local-ci.sh
 
 test:
     go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...

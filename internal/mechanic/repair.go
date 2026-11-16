@@ -45,6 +45,7 @@ type RepairReport struct {
 	Maintenance               db.MaintenanceReport `json:"maintenance"`
 	Hygiene                   db.HygieneReport     `json:"hygiene"`
 	DeadLetters               DeadLetterStatus     `json:"dead_letters"`
+	OutboundDeadLetters       DeadLetterStatus     `json:"outbound_dead_letters"`
 	IntegrityRecheck          string               `json:"integrity_recheck"`
 	IntegrityRecheckHealthy   bool                 `json:"integrity_recheck_healthy"`
 	IntegrityRecheckTransient bool                 `json:"integrity_recheck_transient,omitempty"`
@@ -86,6 +87,12 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 		return report, err
 	}
 	report.DeadLetters = DeadLetterStatus{Count: count, OldestCreatedAt: oldest}
+
+	outCount, outOldest, err := db.NewRouteQueries(store).OutboundDeadLetterSummary(ctx)
+	if err != nil {
+		return report, err
+	}
+	report.OutboundDeadLetters = DeadLetterStatus{Count: outCount, OldestCreatedAt: outOldest}
 
 	// Deep integrity recheck with transient-race disambiguation: the bare
 	// PRAGMA integrity_check used to false-positive an "fts5: checksum mismatch"

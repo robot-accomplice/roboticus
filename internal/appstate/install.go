@@ -38,6 +38,7 @@ type InstallResult struct {
 	SkillsCount    int
 	SubagentsCount int
 	ThemesCount    int
+	PluginsCount   int
 	Manifest       *Manifest
 }
 
@@ -121,6 +122,10 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, err
 	}
+	pluginCount, err := installPlugins(filepath.Join(opts.SourceDir, "plugins"), pluginsDir)
+	if err != nil {
+		return nil, err
+	}
 	// Set the app's default theme. Built-in/catalog themes and the app's own
 	// just-installed themes both resolve via FindThemeByID; an unknown theme falls
 	// back gracefully at render time.
@@ -139,6 +144,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		SkillsCount:    skillCount,
 		SubagentsCount: subCount,
 		ThemesCount:    themeCount,
+		PluginsCount:   pluginCount,
 		Manifest:       manifest,
 	}, nil
 }

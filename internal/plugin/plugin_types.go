@@ -83,7 +83,8 @@ type ManifestTool struct {
 	Name             string   `json:"name" yaml:"name"`
 	Description      string   `json:"description" yaml:"description"`
 	Dangerous        bool     `json:"dangerous" yaml:"dangerous"`
+	RiskLevel        string   `json:"risk_level" yaml:"risk_level" toml:"risk_level"` // optional; overrides Dangerous when set
 	Permissions      []string `json:"permissions" yaml:"permissions"`
-	ParametersSchema string   `json:"parameters_schema" yaml:"parameters_schema"` // JSON string
-	PairedSkill      string   `json:"paired_skill" yaml:"paired_skill"`
+	ParametersSchema string   `json:"parameters_schema" yaml:"parameters_schema" toml:"parameters_schema"` // JSON string
+	PairedSkill      string   `json:"paired_skill" yaml:"paired_skill" toml:"paired_skill"`
 }
