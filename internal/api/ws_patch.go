@@ -1,7 +1,11 @@
 // Code organization: part of package api, split from ws.go by responsibility to honor the ~500-line cap.
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"kopos/internal/walletstate"
+)
 
 func stringSliceFromAny(value any) []string {
 	switch typed := value.(type) {
@@ -75,5 +79,18 @@ func int64FromPatch(patch map[string]any, key string) (int64, bool) {
 		return int64(typed), true
 	default:
 		return 0, false
+	}
+}
+
+// serviceTransitionFromPatch reads the evidence a dashboard offers for a
+// service task transition. paid_amount and recipient are the payment proof.
+func serviceTransitionFromPatch(patch map[string]any) walletstate.ServiceTaskTransition {
+	paid, _ := patch["paid_amount"].(float64)
+	return walletstate.ServiceTaskTransition{
+		PaymentTxHash: stringFromPatch(patch, "payment_tx_hash"),
+		PaidAmount:    paid,
+		PaidRecipient: stringFromPatch(patch, "recipient"),
+		FailureReason: stringFromPatch(patch, "failure_reason"),
+		Source:        "websocket",
 	}
 }

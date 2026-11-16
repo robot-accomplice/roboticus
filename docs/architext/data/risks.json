@@ -645,6 +645,26 @@
         "tool-execution",
         "scheduler-execution"
       ]
+    },
+    {
+      "id": "service-payment-not-verified-on-chain",
+      "title": "Service payment proof is not verified on chain",
+      "category": "security",
+      "severity": "high",
+      "status": "open",
+      "summary": "The payment_verified transition checks that the offered tx hash, amount and recipient match the stored quote. It does not read the chain, so a client that invents a matching claim can reach payment_verified. internal/wallet has no ERC-20 Transfer log decoding to close this.",
+      "mitigations": [
+        "Price and recipient are server-side; the claim must match them within 1e-6 USDC.",
+        "Expired quotes and reused tx hashes are refused.",
+        "Every attempt is recorded in service_request_events for later reconciliation."
+      ],
+      "relatedNodes": [
+        "wallet-service",
+        "api-server"
+      ],
+      "relatedFlows": [
+        "service-request-payment"
+      ]
     }
   ]
 }

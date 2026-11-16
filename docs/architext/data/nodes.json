@@ -1489,20 +1489,24 @@
         "Preserve financial safety boundaries.",
         "Avoid unconfirmed spend actions.",
         "Own service-task status transitions and payment/failure evidence persistence.",
-        "Gate and record autonomous x402 micropayments (treasury policy + spend ledger), and support self-custody key import."
+        "Gate and record autonomous x402 micropayments (treasury policy + spend ledger), and support self-custody key import.",
+        "Price service quotes from the server-side catalog and pay them to the agent wallet; guard every service-request transition with a compare-and-set status write and record each accepted or refused attempt in service_request_events."
       ],
       "owner": "internal/wallet and internal/walletstate",
       "sourcePaths": [
         "internal/wallet/",
         "internal/walletstate/",
         "internal/db/x402_payments_repo.go",
-        "cmd/wallet/"
+        "cmd/wallet/",
+        "internal/db/service_requests_repo.go",
+        "internal/db/service_request_events_repo.go"
       ],
       "runtime": "Go library/service",
       "interfaces": [
         "wallet commands",
         "wallet dashboard state",
-        "websocket service-task controls"
+        "websocket service-task controls",
+        "external service quote and payment routes (/api/services/**)"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1521,7 +1525,8 @@
       ],
       "relatedFlows": [
         "dashboard-control",
-        "first-party-local-control"
+        "first-party-local-control",
+        "service-request-payment"
       ],
       "relatedDecisions": [
         "authority-config-central-policy",
@@ -1529,7 +1534,8 @@
       ],
       "knownRisks": [
         "authority-escalation",
-        "secrets-exposure"
+        "secrets-exposure",
+        "service-payment-not-verified-on-chain"
       ],
       "verification": [
         "Wallet tests",
