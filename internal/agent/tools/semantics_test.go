@@ -453,3 +453,35 @@ func TestClassifyOperation_TabTools(t *testing.T) {
 		t.Errorf("browser_tabs classified %v, want OperationWebRead", got)
 	}
 }
+
+// ReturnsThirdPartyText decides which tool output the model sees as untrusted data (KOP-311). It must
+// fail closed: a tool nobody has classified yet (a new MCP server, a calendar connector) is marked on
+// its first call. Framework-internal output must stay unmarked, or the marker loses its meaning.
+func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.T) {
+	marked := []string{
+		"read_inbox",                        // Inspection class, but a third party wrote the mail
+		"mcp__gmail__read_inbox",            // the same tool behind an MCP namespace
+		"calendar_list_events",              // unclassified: fail closed
+		"mcp__google_calendar__list_events", // unclassified MCP: fail closed
+		"web_search", "browser_read_page",   // WebRead
+		"read_file", "list_directory", // file contents and names come from outside
+		"bash", "query_table", // command output, stored rows
+	}
+	for _, name := range marked {
+		if !ReturnsThirdPartyText(name) {
+			t.Errorf("%s output can carry third-party text and must be marked", name)
+		}
+	}
+	unmarked := []string{
+		"get_channel_health", "recommend_local_model", // Inspection: framework state
+		"get_runtime_context", "request_tools", "task-status",
+		"recall_memory",    // has its own provenance disclosure
+		"compose-subagent", // the subagent's own reads were marked in its loop
+		"cron", "set_local_model", "write_file", "insert_row", "ingest_policy",
+	}
+	for _, name := range unmarked {
+		if ReturnsThirdPartyText(name) {
+			t.Errorf("%s output is framework-internal and must not be marked", name)
+		}
+	}
+}
