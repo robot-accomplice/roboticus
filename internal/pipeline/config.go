@@ -344,6 +344,8 @@ type ChannelClaimContext struct {
 	// policy can enforce; it bypasses config-based resolution. It is nil when the
 	// sender has no RBAC binding, so config-based resolution runs unchanged.
 	PreResolvedPrincipal *core.PrincipalResolution
+	// SenderAuth is the sender-authentication result for the message, nil when none ran.
+	SenderAuth *core.SenderAuthResult
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -442,6 +444,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			SenderID:            claim.SenderID,
 			Channel:             claim.Platform,
 			PrincipalResolution: principal,
+			SenderAuth:          claim.SenderAuth,
 		}
 	}
 	switch mode {
@@ -484,6 +487,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			AllowlistConfigured: claim.AllowlistConfigured,
 			TrustedSenderIDs:    claim.TrustedSenderIDs,
 			OperatorSenderIDs:   claim.OperatorSenderIDs,
+			SenderAuth:          claim.SenderAuth,
 		}, sec)
 	}
 	return core.SecurityClaim{

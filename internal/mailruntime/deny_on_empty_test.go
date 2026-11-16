@@ -51,7 +51,7 @@ func TestUnknownSenderIsRefusedWhenNoAllowlistIsConfigured(t *testing.T) {
 // adapter actually stamps on inbound messages, so a rename cannot silently lift
 // the ceiling and restore the Operator grant.
 func TestUnauthenticatedSenderCeilingCoversTheEmailPlatform(t *testing.T) {
-	if !core.ChannelSenderIdentityIsUnauthenticated(mail.PlatformEmail) {
+	if !core.ChannelSenderIdentityIsUnauthenticated(core.SecurityClaim{Channel: mail.PlatformEmail}) {
 		t.Fatalf("core does not treat mail.PlatformEmail (%q) as an unauthenticated-sender channel; the authority cap is inert", mail.PlatformEmail)
 	}
 }

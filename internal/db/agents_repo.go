@@ -139,13 +139,3 @@ func (r *AgentsRepository) SetEnabledByNameOrID(ctx context.Context, nameOrID st
 	}
 	return nil
 }
-
-// PruneOld deletes sub-agents older than the given number of days.
-func (r *AgentsRepository) PruneOld(ctx context.Context, olderThanDays int) (int64, error) {
-	res, err := r.q.ExecContext(ctx,
-		`DELETE FROM sub_agents WHERE created_at < datetime('now', '-' || ? || ' days')`, olderThanDays)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}

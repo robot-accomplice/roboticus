@@ -57,7 +57,16 @@ func (l *Loop) normalizeAndScanToolResult(ctx context.Context, session *Session,
 // path (a tool that returns rich Output alongside an error, e.g. browser_read_page handing back a
 // freshly re-read page) get the same defense -- a hostile page recorded on the error path was the
 // same cross-turn residual, unscanned, that the success path already closed.
+//
+// The phrase scan runs first, on the raw text, so its patterns see the content as the tool returned it.
+// The forged-marker strip (stripForgedFrameworkMarkers) then runs whether or not a detector is set.
+// The provenance envelope is added later, at request time (see untrusted_output.go).
 func (l *Loop) scanAndDefendToolOutput(ctx context.Context, session *Session, execToolName, output string) string {
+	return stripForgedFrameworkMarkers(ctx, execToolName, l.scanToolOutputForInjection(ctx, session, execToolName, output))
+}
+
+// scanToolOutputForInjection is the L4 phrase scan and mid-turn defense described on scanAndDefendToolOutput.
+func (l *Loop) scanToolOutputForInjection(ctx context.Context, session *Session, execToolName, output string) string {
 	if l.injection == nil || output == "" {
 		return output
 	}

@@ -167,22 +167,38 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 		}
 	}
 
-	// DKIM configuration.
+	// Inbound sender authentication (KOP-324).
 	//
-	// The verifier in internal/channel/dkim.go has NO production caller: it is dead
-	// code, and dkim.go's own comment concedes its canonicalization is "simplified"
-	// and would be wrong even if wired. This block previously reported LevelOK
-	// "enabled" off the config flag alone, so an operator who turned DKIM on was told
-	// a protection was active while every inbound message went unverified.
+	// Report the implementation, not the flag. This block once reported LevelOK off
+	// cfg.DKIM.Enabled alone while the verifier had no production caller, so an operator
+	// who turned DKIM on was told a protection was active while every inbound message
+	// went unverified. A posture report that asserts an unwired control turns an unknown
+	// risk into a believed-safe one, which is worse than reporting nothing.
 	//
-	// Report the implementation, not the flag. A posture report that asserts an
-	// unwired control turns an unknown risk into a believed-safe one, which is worse
-	// than reporting nothing. Inbound mail is capped below owner authority by
-	// core.ChannelSenderIdentityIsUnauthenticated precisely because this is missing.
-	if cfg.DKIM.Enabled {
-		add(LevelWarn, "DKIM verification", "configured but NOT IMPLEMENTED - no signature is verified; inbound mail is capped below operator authority")
-	} else {
-		add(LevelInfo, "DKIM verification", "not implemented")
+	// The control now exists, and it takes TWO settings. The provider's own
+	// Authentication-Results header is the primary check and is read only when
+	// channels.email.authserv_id names the provider; local DKIM verification is the second
+	// check and runs only when dkim.enabled is on. A sender passes only when both pass, so
+	// either one alone authenticates nobody and inbound mail stays capped at Peer authority
+	// (core.ChannelSenderIdentityIsUnauthenticated). Half-configured must therefore read as
+	// an issue, not as OK.
+	//
+	// cfg.Channels.Email is nil when the email channel is off. There is then no inbound
+	// mail to authenticate, so the id reads as unset and the report falls to the "off"
+	// row rather than warning about a channel the operator does not run.
+	authserv := ""
+	if cfg.Channels.Email != nil {
+		authserv = cfg.Channels.Email.AuthservID
+	}
+	switch {
+	case cfg.DKIM.Enabled && authserv != "":
+		add(LevelOK, "Inbound sender authentication", "active: provider Authentication-Results from "+authserv+", plus local DKIM verification")
+	case cfg.DKIM.Enabled:
+		add(LevelWarn, "Inbound sender authentication", "INCOMPLETE - local DKIM verification runs, but channels.email.authserv_id is unset, so the provider's Authentication-Results header is never read and NO sender is authenticated; inbound mail stays capped at Peer authority")
+	case authserv != "":
+		add(LevelWarn, "Inbound sender authentication", "INCOMPLETE - channels.email.authserv_id is set, but dkim.enabled is off, so no local signature is verified and NO sender is authenticated; inbound mail stays capped at Peer authority")
+	default:
+		add(LevelInfo, "Inbound sender authentication", "off - no sender is authenticated; inbound mail is capped at Peer authority. Restrict who may mail the agent with channels.email.allowed_senders")
 	}
 
 	return findings

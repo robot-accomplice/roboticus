@@ -72,8 +72,11 @@ func readMode(ctx context.Context, q Querier, appID, action string) (string, err
 // write runs fn in one transaction when the repo holds a *Store, so a mode change and its history
 // row commit together. When the Querier is already a transaction the caller owns atomicity. Same
 // pattern as RBACRepository.rbacWrite.
+//
+// The write is tagged DBWriterAppAutonomy, a background writer, so these rare operator-driven
+// writes yield to the inference and startup paths at the single serialized writer.
 func (r *AppAutonomyRepository) write(ctx context.Context, fn func(q Querier) error) error {
-	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene)
+	ctx = core.WithDBWriter(ctx, core.DBWriterAppAutonomy)
 	if store, ok := r.q.(*Store); ok {
 		return store.InTx(ctx, func(tx *sql.Tx) error { return fn(tx) })
 	}

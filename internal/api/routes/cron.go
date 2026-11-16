@@ -43,6 +43,9 @@ func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.
 			DeliveryChannel   string `json:"delivery_channel"`
 			DeliveryRecipient string `json:"delivery_recipient"`
 			RequiresFeature   string `json:"requires_feature"`
+			LateWindowMs      int64  `json:"late_window_ms"`
+			ActiveHours       string `json:"active_hours"`
+			Silent            bool   `json:"silent"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -65,6 +68,9 @@ func CreateCronJob(store *db.Store, configuredAgentID string, apiAuthority core.
 			DeliveryRecipient: req.DeliveryRecipient,
 			RequiresFeature:   req.RequiresFeature,
 			ConfiguredAgentID: configuredAgentID,
+			LateWindowMs:      req.LateWindowMs,
+			ActiveHours:       req.ActiveHours,
+			Silent:            req.Silent,
 			CreatorAuthority:  apiAuthority,
 		})
 		if err != nil {

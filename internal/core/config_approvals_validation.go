@@ -5,6 +5,7 @@ package core
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // ApprovalRuleActions are the actions an [[approvals.rules]] entry may take.
@@ -21,7 +22,15 @@ const (
 // a fail-open, and an "allow" that is ignored is a surprise gate. The manager also fails closed on
 // a pattern it cannot compile (see policy.compileApprovalRules), so a config that reaches it
 // through another path still gates rather than runs.
+//
+// It also refuses a blank approvals.approvers entry. The manager compares operator ids exactly, so a
+// blank entry would admit a decision that names no operator.
 func (c *Config) validateApprovalRules() error {
+	for i, approver := range c.Approvals.Approvers {
+		if strings.TrimSpace(approver) == "" {
+			return fmt.Errorf("%w: approvals.approvers[%d] is blank", ErrConfig, i)
+		}
+	}
 	for i, rule := range c.Approvals.Rules {
 		label := rule.Name
 		if label == "" {
