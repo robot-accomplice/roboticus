@@ -1,6 +1,9 @@
 package mail
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 const (
 	PlatformEmail = "email"
@@ -25,22 +28,32 @@ const (
 )
 
 type Config struct {
-	FromAddress    string
-	SMTPHost       string
-	SMTPPort       int
-	SMTPSecurity   string
-	IMAPHost       string
-	IMAPPort       int
-	IMAPSecurity   string
-	POP3Host       string
-	POP3Port       int
-	POP3Security   string
-	Username       string
-	Password       string
-	OAuth2Token    string
+	FromAddress  string
+	SMTPHost     string
+	SMTPPort     int
+	SMTPSecurity string
+	IMAPHost     string
+	IMAPPort     int
+	IMAPSecurity string
+	POP3Host     string
+	POP3Port     int
+	POP3Security string
+	Username     string
+	Password     string
+	OAuth2Token  string
+	// TokenSource, when set, supplies the OAuth2 access token for IMAP and SMTP XOAUTH2 and
+	// takes precedence over the static OAuth2Token. It refreshes an expired token.
+	TokenSource    TokenSource
 	AllowedSenders []string
 	DenyOnEmpty    bool
 	PollInterval   int
+}
+
+// TokenSource supplies a current OAuth2 access token. Invalidate drops the cached token after
+// the server refused it, so the next Token call refreshes instead of presenting it again.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+	Invalidate()
 }
 
 type InboundMessage struct {

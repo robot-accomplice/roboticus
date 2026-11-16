@@ -70,7 +70,7 @@ func (s *IMAPServer) serve() {
 // imapConn is the state of one client connection.
 type imapConn struct {
 	mb       *Mailbox
-	r        *bufio.Reader // APPEND reads its literal from here
+	r        *bufio.Reader // APPEND reads its literal and AUTHENTICATE its reply from here
 	write    func(string, ...any) bool
 	selected string // "" until SELECT or EXAMINE succeeds
 	readOnly bool   // set by EXAMINE
@@ -120,10 +120,16 @@ func (c *imapConn) command(tag, rest string) bool {
 		verb = strings.ToUpper(verb)
 	}
 	switch verb {
-	case "LOGIN", "AUTHENTICATE":
-		// Any credential is accepted. The simulator exists so a test needs
-		// no real account, and checking a made-up password proves nothing.
+	case "LOGIN":
+		// Any password is accepted. The simulator exists so a test needs no real
+		// account, and checking a made-up password proves nothing. A bearer-only
+		// mailbox refuses it, so an XOAUTH2 test cannot pass on the password path.
+		if c.mb.bearerRequired() {
+			return c.write("%s NO this mailbox accepts only XOAUTH2", tag)
+		}
 		return c.write("%s OK authenticated", tag)
+	case "AUTHENTICATE":
+		return c.authenticate(tag, args)
 	case "LIST":
 		return c.list(tag)
 	case "SELECT", "EXAMINE":

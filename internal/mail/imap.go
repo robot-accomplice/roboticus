@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
@@ -36,10 +37,15 @@ func (s *Service) imapOpen(ctx context.Context) (*imapConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("imap connect: %w", err)
 	}
-	if s.cfg.OAuth2Token != "" {
-		xoauth2 := BuildXOAuth2Token(s.cfg.Username, s.cfg.OAuth2Token)
-		if err := imapCommand(conn, fmt.Sprintf("AUTHENTICATE XOAUTH2 %s", xoauth2)); err != nil {
+	if s.usesOAuth() {
+		token, err := s.oauthToken(ctx)
+		if err != nil {
 			_ = conn.Close()
+			return nil, fmt.Errorf("imap: %w", err)
+		}
+		if err := imapAuthenticateXOAuth2(conn, BuildXOAuth2Token(s.cfg.Username, token)); err != nil {
+			_ = conn.Close()
+			s.invalidateOAuthToken()
 			return nil, fmt.Errorf("imap xoauth2 auth: %w", err)
 		}
 	} else if err := imapCommand(conn, fmt.Sprintf("LOGIN %q %q", s.cfg.Username, s.cfg.Password)); err != nil {
@@ -198,6 +204,55 @@ func imapCommand(c *imapConn, cmd string) error {
 		}
 	}
 	return fmt.Errorf("imap: connection closed")
+}
+
+// imapAuthenticateXOAuth2 runs AUTHENTICATE XOAUTH2 with the initial response
+// (RFC 4959). On a rejected token the server sends a "+" challenge with a JSON reason
+// and waits for an empty line before the tagged NO. imapCommand does not answer a
+// challenge, so it would wait forever there.
+func imapAuthenticateXOAuth2(c *imapConn, initial string) error {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s AUTHENTICATE XOAUTH2 %s\r\n", tag, initial)); err != nil {
+		return fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return fmt.Errorf("imap: flush failed: %w", err)
+	}
+	var challenge string
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		switch {
+		case strings.HasPrefix(text, "+"):
+			challenge = strings.TrimSpace(strings.TrimPrefix(text, "+"))
+			if _, err := c.writer.WriteString("\r\n"); err != nil {
+				return fmt.Errorf("imap: write failed: %w", err)
+			}
+			if err := c.writer.Flush(); err != nil {
+				return fmt.Errorf("imap: flush failed: %w", err)
+			}
+		case strings.HasPrefix(text, tag+" OK"):
+			return nil
+		case strings.HasPrefix(text, tag+" NO"), strings.HasPrefix(text, tag+" BAD"):
+			if reason := decodeXOAuth2Challenge(challenge); reason != "" {
+				return fmt.Errorf("imap: %s (%s)", text, reason)
+			}
+			return fmt.Errorf("imap: %s", text)
+		}
+	}
+	return fmt.Errorf("imap: connection closed")
+}
+
+// decodeXOAuth2Challenge returns the server's JSON reason, for the error and the logs.
+func decodeXOAuth2Challenge(b64 string) string {
+	if b64 == "" {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func imapSearchCriteria(search string) (string, error) {

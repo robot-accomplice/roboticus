@@ -61,6 +61,11 @@ func parseHeaderFields(header string) (from, subject string) {
 }
 
 func BuildXOAuth2Token(username, accessToken string) string {
-	sasl := fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", username, accessToken)
-	return base64.StdEncoding.EncodeToString([]byte(sasl))
+	return base64.StdEncoding.EncodeToString([]byte(xoauth2SASL(username, accessToken)))
+}
+
+// xoauth2SASL is the raw XOAUTH2 initial response. IMAP sends it base64-encoded;
+// net/smtp encodes it itself.
+func xoauth2SASL(username, accessToken string) string {
+	return fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", username, accessToken)
 }

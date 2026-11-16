@@ -247,16 +247,16 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:242` |
 | `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:244` |
 | `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:246` |
-| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:398` |
-| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:401` |
-| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:404` |
-| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:407` |
-| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:409` |
-| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:411` |
-| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:414` |
-| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:417` |
-| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:420` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:422` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:407` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:410` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:413` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:416` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:418` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:420` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:423` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:426` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:429` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:431` |
 | `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:252` |
 | `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:254` |
 | `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:256` |
@@ -274,16 +274,18 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:291` |
 | `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:293` |
 | `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:295` |
-| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:297` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:373` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:375` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:377` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:379` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:381` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:383` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:385` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:387` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:389` |
+| `email.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2), e.g. https://oauth2.googleapis.com/token or https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes from the keystore (email_oauth2_refresh_token). Empty disables refresh. | `config_channels.go:300` |
+| `email.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (email_oauth2_client_secret). | `config_channels.go:304` |
+| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:306` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:382` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:384` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:386` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:388` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:390` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:392` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:394` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:396` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:398` |
 | `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:178` |
 
 ## `[security]`: SecurityConfig (`config_types.go:366`)
@@ -663,33 +665,33 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `auto_transcribe_audio` | bool | `false` | n/a | Auto-transcribe audio. (with `audio`) | `config_subsystems.go:66` |
 | `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:68` |
 
-## `[voice]`: VoiceRuntimeConfig (`config_channels.go:303`)
+## `[voice]`: VoiceRuntimeConfig (`config_channels.go:312`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:305` |
-| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:307` |
-| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:309` |
-| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:311` |
-| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:313` |
-| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:315` |
-| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:317` |
-| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:319` |
-| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:321` |
-| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:323` |
-| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:325` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:335` |
-| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:338` |
-| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:342` |
-| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:345` |
-| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:348` |
-| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:353` |
-| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:356` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:358` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:360` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:362` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:364` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:366` |
+| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:314` |
+| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:316` |
+| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:318` |
+| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:320` |
+| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:322` |
+| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:324` |
+| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:326` |
+| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:328` |
+| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:330` |
+| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:332` |
+| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:334` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:344` |
+| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:347` |
+| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:351` |
+| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:354` |
+| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:357` |
+| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:362` |
+| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:365` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:367` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:369` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:371` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:373` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:375` |
 
 ## `[listen]`: ListenConfig (`config_channels.go:28`)
 

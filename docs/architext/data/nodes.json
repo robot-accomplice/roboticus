@@ -1440,13 +1440,15 @@
         "Send via SMTP, for the email channel and for the agent send_email tool (KOP-293 gap 7). Both claim in the outbox ledger before they dial, and a CR or LF in To or Subject is refused before the claim.",
         "Save drafts for the agent draft_email tool (KOP-293 gap 6) with IMAP APPEND into the folder marked \\Drafts. The draft uses the same header builder and CR/LF guard as a send, but nothing goes over SMTP and nothing is recorded as sent.",
         "Keep the thread model keyed by Message-ID in sqlite (mail_messages, KOP-293 gap 4): record inbound mail after the sender allowlist and outbound mail after SMTP accept, and give each reply In-Reply-To and a capped References chain from the newest message with that correspondent, so a reply threads after a restart.",
+        "Authenticate IMAP and SMTP with XOAUTH2 when use_oauth2 is set (KOP-293 gap 1). A refreshing token source (internal/mailruntime) gets a new access token from the provider token endpoint 60 s before expiry and after the server rejects a token, and writes a rotated refresh token back to the keystore. SMTP refuses to send a bearer token without TLS, except to localhost.",
         "Parse mail safely.",
         "Support Proton Bridge through standard local IMAP/SMTP configuration.",
         "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
       ],
       "owner": "internal/mail",
       "sourcePaths": [
-        "internal/mail/"
+        "internal/mail/",
+        "internal/mailruntime/"
       ],
       "runtime": "Go service with network/local bridge endpoints",
       "interfaces": [
@@ -1467,7 +1469,8 @@
         "Mail credentials and content are critical data and require explicit configuration and redaction."
       ],
       "observability": [
-        "Mail smoke results, typed connection/auth/send failures."
+        "Mail smoke results, typed connection/auth/send failures.",
+        "Log events mail_oauth_refreshed, mail_oauth_refresh_failed and mail_oauth_rotation_persist_failed."
       ],
       "relatedFlows": [
         "mail-operations",

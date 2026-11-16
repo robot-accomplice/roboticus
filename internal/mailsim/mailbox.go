@@ -78,6 +78,7 @@ type Mailbox struct {
 	folders  []*folder // INBOX is always folders[0]
 	sent     []Message
 	failures map[string]Failure
+	bearer   string // the only XOAUTH2 initial response accepted; "" accepts any credential
 }
 
 // folder is one IMAP mailbox. Messages are held in sequence order.

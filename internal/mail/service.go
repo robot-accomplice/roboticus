@@ -210,7 +210,18 @@ func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, 
 		}
 	}
 	if s.cfg.Username != "" {
-		if err := client.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)); err != nil {
+		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
+		if s.usesOAuth() {
+			token, err := s.oauthToken(ctx)
+			if err != nil {
+				return smtpNotAccepted, err
+			}
+			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
+		}
+		if err := client.Auth(auth); err != nil {
+			if s.usesOAuth() {
+				s.invalidateOAuthToken()
+			}
 			return smtpNotAccepted, fmt.Errorf("auth: %w", err)
 		}
 	}

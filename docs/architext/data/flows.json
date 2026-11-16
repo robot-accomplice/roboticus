@@ -1745,6 +1745,30 @@
           ]
         },
         {
+          "id": "refresh-mail-oauth-token",
+          "from": "mail-service",
+          "to": "config-keystore",
+          "action": "refresh OAuth2 access token",
+          "summary": "With use_oauth2, oauth2_token_url and oauth2_client_id set and email_oauth2_refresh_token in the keystore, the mail service exchanges the refresh token (and the optional email_oauth2_client_secret) at the provider token endpoint before IMAP AUTHENTICATE or SMTP AUTH XOAUTH2. It refreshes 60 s before expiry and after the server rejects a token.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mail-oauth-rotation-persisted",
+          "from": "config-keystore",
+          "to": "mail-service",
+          "kind": "return",
+          "returnOf": "refresh-mail-oauth-token",
+          "action": "persist rotated refresh token",
+          "summary": "When the provider rotates the refresh token (Microsoft), the new token is written back to email_oauth2_refresh_token. A write failure is logged as mail_oauth_rotation_persist_failed and the in-memory token keeps working for this run.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "receive-mail",
           "from": "mail-service",
           "to": "external-channel-adapters",

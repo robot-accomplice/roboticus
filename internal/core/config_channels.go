@@ -293,6 +293,15 @@ type EmailConfig struct {
 	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
 	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
 	UseOAuth2 bool `json:"use_oauth2" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// OAuth2TokenURL is the provider token endpoint used to refresh the access token (with
+	// use_oauth2), e.g. https://oauth2.googleapis.com/token or
+	// https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes
+	// from the keystore (email_oauth2_refresh_token). Empty disables refresh.
+	OAuth2TokenURL string `json:"oauth2_token_url,omitempty" toml:"oauth2_token_url" mapstructure:"oauth2_token_url"`
+	// OAuth2ClientID is the OAuth client id the refresh is made for (with oauth2_token_url).
+	// A client secret, when the provider needs one, comes from the keystore
+	// (email_oauth2_client_secret).
+	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
 	// IMAPIdleEnabled uses IMAP IDLE for push delivery instead of interval polling.
 	IMAPIdleEnabled bool `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
 }

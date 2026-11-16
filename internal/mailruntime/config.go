@@ -63,6 +63,11 @@ func ConfigFromCore(emailCfg *core.EmailConfig, ks *core.Keystore) (mail.Config,
 	}
 	if emailCfg.UseOAuth2 {
 		cfg.OAuth2Token = secretFromEnvOrKeystore(emailCfg.OAuth2TokenEnv, ks, SecretEmailOAuth2Token)
+		tokenURL, clientID := strings.TrimSpace(emailCfg.OAuth2TokenURL), strings.TrimSpace(emailCfg.OAuth2ClientID)
+		if refreshToken := secretFromKeystore(ks, SecretEmailOAuth2RefreshToken); tokenURL != "" && clientID != "" && refreshToken != "" {
+			cfg.TokenSource = newRefreshingTokenSource(tokenURL, clientID,
+				secretFromKeystore(ks, SecretEmailOAuth2ClientSecret), refreshToken, ks)
+		}
 	}
 	return mail.DefaultConfig(cfg), nil
 }

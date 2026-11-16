@@ -143,3 +143,32 @@ func useUnguardedTokenClient(t *testing.T) {
 	tokenHTTPClient = &http.Client{}
 	t.Cleanup(func() { tokenHTTPClient = prev })
 }
+
+// Google installed-app clients must send client_secret on a refresh, or the token endpoint
+// answers invalid_client. A public client (MCP, Microsoft) has no secret and must not send an
+// empty client_secret field: some servers refuse a blank secret as a bad credential.
+func TestRefreshOAuthTokenWithSecretSendsTheSecretOnlyWhenSet(t *testing.T) {
+	useUnguardedTokenClient(t)
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("ParseForm: %v", err)
+		}
+		got = r.PostForm
+		_, _ = w.Write([]byte(`{"access_token":"a","expires_in":60}`))
+	}))
+	defer srv.Close()
+
+	if _, err := RefreshOAuthTokenWithSecret(context.Background(), srv.URL, "cid", "s3cret", "rt"); err != nil {
+		t.Fatalf("refresh with secret: %v", err)
+	}
+	if got.Get("client_secret") != "s3cret" {
+		t.Fatalf("client_secret = %q, want s3cret", got.Get("client_secret"))
+	}
+	if _, err := RefreshOAuthToken(context.Background(), srv.URL, "cid", "rt"); err != nil {
+		t.Fatalf("refresh without secret: %v", err)
+	}
+	if _, present := got["client_secret"]; present {
+		t.Fatalf("a public-client refresh sent client_secret: %v", got)
+	}
+}
