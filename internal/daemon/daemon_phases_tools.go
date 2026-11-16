@@ -81,7 +81,15 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
 		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
-			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
+			svc := mail.NewService(emailCfg)
+			tools.Register(&agenttools.EmailInboxTool{Reader: svc})
+			// Folder tools (KOP-293 gap 5). Reads use EXAMINE and BODY.PEEK; move and
+			// archive are RiskDangerous, so they go through the approval gate.
+			tools.Register(&agenttools.SearchMailTool{Mailbox: svc})
+			tools.Register(&agenttools.ReadMailTool{Mailbox: svc})
+			tools.Register(&agenttools.ListMailFoldersTool{Mailbox: svc})
+			tools.Register(&agenttools.MoveMailTool{Mailbox: svc})
+			tools.Register(&agenttools.ArchiveMailTool{Mailbox: svc})
 		}
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and

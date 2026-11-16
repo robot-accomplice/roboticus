@@ -104,19 +104,16 @@ func multipartFixture() (header, body []string) {
 
 // The poll fetch must take the whole message. The DKIM check needs every signed
 // header, and the MIME walk needs Content-Type and Content-Transfer-Encoding.
-// A field list would drop one of them. It must not PEEK: the implicit \Seen keeps
-// a skipped message out of the next UNSEEN search.
+// A field list would drop one of them. It must PEEK: a plain BODY[] sets \Seen,
+// and a MarkSeen=false poll must leave the mailbox as it found it.
 func TestImapFetchAsksForTheWholeMessage(t *testing.T) {
 	c, w := fakeIMAPWhole(multipartFixture())
 	if _, err := imapFetch(c, 7); err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
 	cmd := w.String()
-	if !strings.Contains(cmd, "(BODY[])") {
-		t.Errorf("fetch command = %q, want BODY[]", cmd)
-	}
-	if strings.Contains(cmd, "PEEK") {
-		t.Errorf("fetch command = %q, want no PEEK", cmd)
+	if !strings.Contains(cmd, "UID FETCH 7 (BODY.PEEK[])") {
+		t.Errorf("fetch command = %q, want UID FETCH 7 (BODY.PEEK[])", cmd)
 	}
 }
 

@@ -1749,7 +1749,7 @@
           "from": "mail-service",
           "to": "external-channel-adapters",
           "action": "receive messages",
-          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail; release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
+          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail by UID and fetches with BODY.PEEK; only a UID STORE after the message is pushed sets \\Seen, so a poll that does not push never consumes mail. Release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
           "data": [
             "mail-content",
             "secrets",
@@ -1786,6 +1786,29 @@
           "to": "tool-evidence-engine",
           "action": "return recent messages",
           "summary": "Returns from/subject/date and bounded full bodies for the agent to summarize; verified live against a Proton Bridge.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mailbox-tools-on-demand",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "search, read, list, move or archive mail by UID",
+          "summary": "The search_mail, read_mail and list_mail_folders tools (RiskCaution, inspection) open a folder with EXAMINE and fetch with BODY.PEEK, so they never set \\Seen. The move_mail and archive_mail tools (RiskDangerous, data_write) go through the approval gate and use UID MOVE (RFC 6851). archive_mail moves only to the folder LIST marks \\Archive (RFC 6154) and fails when there is none. Every message is named by its UID in a folder (KOP-293 gap 5).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mailbox-tools-returned",
+          "from": "mail-service",
+          "to": "tool-evidence-engine",
+          "action": "return mail, folders or move outcome",
+          "summary": "Returns UIDs with headers, one message body, the folder list with special-use marks, or a move result. A move that the server reports with no EXPUNGE is an error that names the UID.",
           "data": [
             "mail-content",
             "telemetry"

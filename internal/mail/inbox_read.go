@@ -62,27 +62,15 @@ func parseHeaderDate(header string) string {
 // read of the configured mailbox. Bodies are bounded per message by
 // truncateBody (MaxBodyBytes).
 func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]RecentMessage, error) {
-	if s.cfg.IMAPHost == "" {
-		return nil, fmt.Errorf("imap is not configured")
-	}
 	if limit <= 0 {
 		limit = 25
 	}
 
-	conn, err := imapDial(ctx, s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+	conn, err := s.imapOpen(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("imap connect: %w", err)
+		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-
-	if s.cfg.OAuth2Token != "" {
-		xoauth2 := BuildXOAuth2Token(s.cfg.Username, s.cfg.OAuth2Token)
-		if err := imapCommand(conn, fmt.Sprintf("AUTHENTICATE XOAUTH2 %s", xoauth2)); err != nil {
-			return nil, fmt.Errorf("imap xoauth2 auth: %w", err)
-		}
-	} else if err := imapCommand(conn, fmt.Sprintf("LOGIN %q %q", s.cfg.Username, s.cfg.Password)); err != nil {
-		return nil, fmt.Errorf("imap login: %w", err)
-	}
 	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
 		return nil, fmt.Errorf("imap select: %w", err)
 	}
@@ -91,9 +79,9 @@ func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]Recen
 	if since := imapDateSince(time.Now(), sinceDays); since != "" {
 		criteria = "SINCE " + since
 	}
-	ids, err := imapSearch(conn, criteria)
+	ids, err := imapSearch(conn, "SEARCH "+criteria)
 	if err != nil {
-		return nil, fmt.Errorf("imap search: %w", err)
+		return nil, err
 	}
 	// SEARCH returns ascending sequence numbers; the most recent are the tail.
 	if len(ids) > limit {

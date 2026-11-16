@@ -92,7 +92,8 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health", "read_inbox", "recommend_local_model":
+	case "get_channel_health", "read_inbox", "recommend_local_model",
+		"search_mail", "read_mail", "list_mail_folders":
 		return OperationInspection
 	case "set_local_model":
 		return OperationConfigWrite
@@ -117,7 +118,9 @@ func OperationClassForName(name string) OperationClass {
 		return OperationExecution
 	case "query_table":
 		return OperationDataRead
-	case "create_table", "insert_row", "alter_table", "drop_table":
+	case "create_table", "insert_row", "alter_table", "drop_table",
+		// move_mail and archive_mail change where the operator finds mail.
+		"move_mail", "archive_mail":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",
