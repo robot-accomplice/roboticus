@@ -230,7 +230,7 @@ func ChannelSenderIdentityIsUnauthenticated(claim SecurityClaim) bool {
 	if claim.Channel != channelEmail {
 		return false
 	}
-	return !(claim.SenderAuth.DMARCAligned() && claim.SenderAuth.Authenticated && senderIdentityIsBound(claim))
+	return !claim.SenderAuth.DMARCAligned() || !claim.SenderAuth.Authenticated || !senderIdentityIsBound(claim)
 }
 
 // senderIdentityIsBound reports whether the claim resolved the sender to a configured identity.

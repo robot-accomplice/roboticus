@@ -100,11 +100,11 @@ func tokenizeAuthResults(s string) ([]arToken, bool) {
 	space := true
 	for i := 0; i < len(s); {
 		c := s[i]
-		switch {
-		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+		switch c {
+		case ' ', '\t', '\r', '\n':
 			space = true
 			i++
-		case c == '(':
+		case '(':
 			depth := 0
 			for ; i < len(s); i++ {
 				if s[i] == '\\' && i+1 < len(s) {
@@ -123,7 +123,7 @@ func tokenizeAuthResults(s string) ([]arToken, bool) {
 			}
 			i++
 			space = true
-		case c == '"':
+		case '"':
 			var b strings.Builder
 			i++
 			closed := false
@@ -144,11 +144,11 @@ func tokenizeAuthResults(s string) ([]arToken, bool) {
 			}
 			toks = append(toks, arToken{arQuoted, b.String(), space})
 			space = false
-		case c == ';':
+		case ';':
 			toks = append(toks, arToken{arSemi, ";", space})
 			space = false
 			i++
-		case c == '=':
+		case '=':
 			toks = append(toks, arToken{arEq, "=", space})
 			space = false
 			i++
