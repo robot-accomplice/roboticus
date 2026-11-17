@@ -228,7 +228,7 @@ func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessa
 			}
 		}
 	}
-	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+	if sendErr := d.router.SendReplyTo(ctx, msg, content); sendErr != nil {
 		log.Error().Err(sendErr).Str("platform", msg.Platform).Msg("failed to deliver agent reply")
 	}
 }
@@ -247,7 +247,7 @@ func (d *Daemon) sendPipelineFailureReply(ctx context.Context, msg channel.Inbou
 	if content == "" || d.router == nil {
 		return
 	}
-	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+	if sendErr := d.router.SendReplyTo(ctx, msg, content); sendErr != nil {
 		log.Error().
 			Err(sendErr).
 			Str("platform", msg.Platform).

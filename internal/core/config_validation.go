@@ -38,6 +38,7 @@ func (c *Config) Validate() error {
 		c.validateRevenue,
 		c.validateCompaction,
 		c.validateApprovalRules,
+		c.validateSlack,
 	} {
 		if err := validate(); err != nil {
 			return err

@@ -88,6 +88,11 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 			}
 		}
 	}
+	// Slack read and write tools, for the configured mode only (registerSlackTools). Posts and
+	// reactions are on the approval gate (appendSlackGatedTools).
+	if cfg.Channels.Slack != nil && cfg.Channels.Slack.Enabled {
+		registerSlackTools(tools, cfg.Channels.Slack, ks)
+	}
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})

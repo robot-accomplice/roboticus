@@ -61,7 +61,8 @@
             "external-model-providers",
             "local-model-provider",
             "os-service-manager",
-            "test-release-harness"
+            "test-release-harness",
+            "slack-platform"
           ]
         }
       ]
@@ -141,7 +142,8 @@
           "nodeIds": [
             "external-model-providers",
             "local-model-provider",
-            "whichllm-external-tool"
+            "whichllm-external-tool",
+            "slack-platform"
           ]
         }
       ]
@@ -591,7 +593,8 @@
           "nodeIds": [
             "external-model-providers",
             "external-channel-adapters",
-            "mail-service"
+            "mail-service",
+            "slack-platform"
           ]
         },
         {

@@ -75,6 +75,11 @@ var channelRegistrars = []channelRegistrar{
 		register: (*daemonBuilder).registerDiscord,
 	},
 	{
+		name:     "slack",
+		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Slack != nil && b.cfg.Channels.Slack.Enabled },
+		register: (*daemonBuilder).registerSlack,
+	},
+	{
 		name:     "signal",
 		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled },
 		register: (*daemonBuilder).registerSignal,
@@ -185,6 +190,39 @@ func (b *daemonBuilder) registerDiscord() bool {
 		GatewayEnabled: true,
 	}))
 	log.Info().Msg("discord adapter registered")
+	return true
+}
+
+func (b *daemonBuilder) registerSlack() bool {
+	// Socket Mode needs two credentials: the Web API token of the configured mode (the EA's own
+	// user token, or the bot token) and the app token that opens the socket. Either one missing
+	// leaves a half-working channel, so both are required. There is no fallback to the other
+	// mode's token: config validation already rejected a missing or unknown mode.
+	mode := b.cfg.Channels.Slack.Mode
+	tokenName := channel.SlackTokenKeystoreName(mode)
+	tok := resolveChannelToken("", tokenName, b.ks)
+	app := resolveChannelToken("", channel.DefaultSlackAppTokenKeystoreName, b.ks)
+	for _, tok := range []struct{ name, value string }{
+		{tokenName, tok},
+		{channel.DefaultSlackAppTokenKeystoreName, app},
+	} {
+		name := tok.name
+		if tok.value == "" {
+			bootAdvisory("slack is enabled in "+mode+" mode but "+name+" is not in the keystore: adapter NOT registered", func() {
+				log.Warn().Str("mode", mode).Str("keystore_name", name).
+					Msg("slack enabled but a token is missing from the keystore: adapter NOT registered")
+			})
+			return false
+		}
+	}
+	b.router.Register(channel.NewSlackAdapter(channel.SlackConfig{
+		Mode:              mode,
+		Token:             tok,
+		AppToken:          app,
+		AllowedChannelIDs: b.cfg.Channels.Slack.AllowedChannelIDs,
+		AllowedUserIDs:    b.cfg.Channels.Slack.AllowedUserIDs,
+	}, nil))
+	log.Info().Str("mode", mode).Msg("slack adapter registered")
 	return true
 }
 

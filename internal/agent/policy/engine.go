@@ -56,6 +56,7 @@ type Engine struct {
 // NewEngine creates an engine with the default rule chain.
 func NewEngine(cfg Config) *Engine {
 	rules := []Rule{
+		&operatorOnlyRule{},
 		&authorityRule{},
 		&commandSafetyRule{},
 		&financialRule{maxAmountCents: cfg.MaxTransferCents},

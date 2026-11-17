@@ -17,6 +17,7 @@ func TestChannelAllowlist(t *testing.T) {
 	cfg.Channels.Discord = &DiscordConfig{AllowedGuildIDs: []string{"guild-a"}}
 	cfg.Channels.Email = &EmailConfig{AllowedSenders: []string{"owner@example.com"}}
 	cfg.Channels.Signal = &SignalConfig{}
+	cfg.Channels.Slack = &SlackConfig{AllowedChannelIDs: []string{"C-ops"}, AllowedUserIDs: []string{"U-owner"}}
 
 	cases := []struct {
 		name                        string
@@ -29,6 +30,11 @@ func TestChannelAllowlist(t *testing.T) {
 		{"discord guild NOT in the allowlist", "discord", "user-1", "guild-z", true, false},
 		{"email sender in the allowlist", "email", "owner@example.com", "owner@example.com", true, true},
 		{"email sender NOT in the allowlist", "email", "attacker@evil.example", "attacker@evil.example", true, false},
+		{"slack listed user in any conversation", "slack", "U-owner", "D-anywhere", true, true},
+		{"slack any member of a listed channel", "slack", "U-anyone", "C-ops", true, true},
+		{"slack unlisted user in unlisted channel", "slack", "U-stranger", "C-other", true, false},
+		// The id spaces stay apart: a listed user id passed as the conversation grants nothing.
+		{"slack user id as conversation", "slack", "U-stranger", "U-owner", true, false},
 		// An empty allowlist is NOT "allow everyone": it means nothing was authorised, so
 		// the layer grants nothing and the sender falls to whatever else grants.
 		{"signal with an empty allowlist", "signal", "+15550001111", "+15550001111", false, false},

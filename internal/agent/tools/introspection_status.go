@@ -123,6 +123,7 @@ func (t *ChannelHealthTool) Execute(ctx context.Context, _ string, tctx *Context
 			CASE
 				WHEN scope_key LIKE 'telegram:%' OR scope_key LIKE 'peer:telegram:%' THEN 'telegram'
 				WHEN scope_key LIKE 'discord:%' THEN 'discord'
+				WHEN scope_key LIKE 'slack:%' THEN 'slack'
 				WHEN scope_key LIKE 'signal:%' OR scope_key LIKE 'peer:signal:%' THEN 'signal'
 				WHEN scope_key LIKE 'email:%' THEN 'email'
 				WHEN scope_key LIKE 'api:%' THEN 'api'

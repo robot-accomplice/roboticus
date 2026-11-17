@@ -43,6 +43,15 @@ func (c *Config) ChannelAllowlist(platform, senderID, chatID string) (configured
 			return false, false
 		}
 		return true, matchesString(c.Channels.Discord.AllowedGuildIDs, chatID, senderID)
+	case "slack":
+		// Slack has two lists. A channel id matches only the conversation (every member of an
+		// allowlisted channel matches, as with Discord guilds); a user id matches only the sender.
+		// The id spaces are kept apart so a user id never admits a conversation, and back.
+		s := c.Channels.Slack
+		if s == nil || (len(s.AllowedChannelIDs) == 0 && len(s.AllowedUserIDs) == 0) {
+			return false, false
+		}
+		return true, matchesString(s.AllowedChannelIDs, chatID) || matchesString(s.AllowedUserIDs, senderID)
 	case "signal":
 		if c.Channels.Signal == nil || len(c.Channels.Signal.AllowedNumbers) == 0 {
 			return false, false

@@ -170,6 +170,9 @@ func TestChannel(cfg *core.Config, platform string) (ChannelProbe, error) {
 	case "discord":
 		configured = cfg.Channels.Discord != nil
 		enabled = configured && cfg.Channels.Discord.Enabled
+	case "slack":
+		configured = cfg.Channels.Slack != nil
+		enabled = configured && cfg.Channels.Slack.Enabled
 	case "signal":
 		configured = cfg.Channels.Signal != nil
 		enabled = configured && cfg.Channels.Signal.Enabled
