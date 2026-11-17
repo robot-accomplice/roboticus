@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
 	"strings"
 	"time"
+
+	"kopos/internal/netguard"
 )
 
 const (
@@ -39,7 +40,7 @@ type DownloadedMedia struct {
 func NewMediaService() *MediaService {
 	return &MediaService{
 		maxFileSize: defaultMaxFileSize,
-		httpClient:  &http.Client{Timeout: defaultTimeout},
+		httpClient:  netguard.GuardedHTTPClient(defaultTimeout),
 	}
 }
 
@@ -47,7 +48,7 @@ func NewMediaService() *MediaService {
 func NewMediaServiceWithOptions(maxFileSize int64, timeout time.Duration) *MediaService {
 	return &MediaService{
 		maxFileSize: maxFileSize,
-		httpClient:  &http.Client{Timeout: timeout},
+		httpClient:  netguard.GuardedHTTPClient(timeout),
 	}
 }
 
@@ -68,73 +69,12 @@ func ValidateRemoteURL(rawURL string) error {
 		return fmt.Errorf("URL has no host")
 	}
 
-	lower := strings.ToLower(host)
-	if lower == "localhost" || lower == "0.0.0.0" {
-		return fmt.Errorf("host %q is not allowed", host)
+	// Same guard as the dial-time check in the client, so the pre-flight answer and the
+	// connection policy cannot drift apart (IPv6 ULA, IPv4-mapped, link-local, metadata, mDNS).
+	if _, err := netguard.PublicIPForHost(context.Background(), nil, host); err != nil {
+		return fmt.Errorf("host %q is not allowed: %w", host, err)
 	}
-
-	ips, err := net.LookupHost(host)
-	if err != nil {
-		return fmt.Errorf("failed to resolve host %q: %w", host, err)
-	}
-
-	for _, ipStr := range ips {
-		ip := net.ParseIP(ipStr)
-		if ip == nil {
-			continue
-		}
-		if err := checkIP(ip); err != nil {
-			return fmt.Errorf("host %q resolves to blocked address %s: %w", host, ipStr, err)
-		}
-	}
-
 	return nil
-}
-
-// checkIP returns an error if the IP falls into a forbidden range.
-func checkIP(ip net.IP) error {
-	if ip.IsLoopback() {
-		return fmt.Errorf("loopback address")
-	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return fmt.Errorf("link-local address")
-	}
-	if ip.IsMulticast() {
-		return fmt.Errorf("multicast address")
-	}
-	if ip.IsUnspecified() {
-		return fmt.Errorf("unspecified address")
-	}
-
-	// Check RFC1918 private ranges.
-	if ip4 := ip.To4(); ip4 != nil {
-		if isPrivateIPv4(ip4) {
-			return fmt.Errorf("private address")
-		}
-		// Cloud metadata endpoint 169.254.169.254.
-		if ip4[0] == 169 && ip4[1] == 254 && ip4[2] == 169 && ip4[3] == 254 {
-			return fmt.Errorf("cloud metadata endpoint")
-		}
-	}
-
-	return nil
-}
-
-// isPrivateIPv4 checks whether ip4 is in 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16.
-func isPrivateIPv4(ip4 net.IP) bool {
-	// 10.0.0.0/8
-	if ip4[0] == 10 {
-		return true
-	}
-	// 172.16.0.0/12
-	if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
-		return true
-	}
-	// 192.168.0.0/16
-	if ip4[0] == 192 && ip4[1] == 168 {
-		return true
-	}
-	return false
 }
 
 // Download fetches media from rawURL with SSRF protection and size limits.

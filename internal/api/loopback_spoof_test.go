@@ -122,7 +122,7 @@ func installGlobalMiddlewareForTest(next http.Handler) http.Handler {
 	cfg.RateLimit.Enabled = false
 
 	r := chi.NewRouter()
-	installGlobalMiddleware(context.Background(), r, &AppState{Config: &cfg})
+	installGlobalMiddleware(context.Background(), r, &AppState{Config: &cfg}, "")
 	r.Handle("/*", next)
 	return r
 }

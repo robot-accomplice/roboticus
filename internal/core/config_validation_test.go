@@ -231,3 +231,21 @@ func TestHealLegacyAutonomyMaxReactTurns(t *testing.T) {
 		}
 	}
 }
+
+// server.trusted_proxy_cidrs decides whose X-Forwarded-For the rate limiter believes. A typo
+// there used to surface only at runtime, where the limiter fails closed to "trust no proxy" and
+// every client behind the real proxy then shares one bucket. Reject it at load instead.
+func TestConfig_Validate_RejectsInvalidTrustedProxyCIDR(t *testing.T) {
+	for _, bad := range []string{"10.0.0.1", "10.0.0.0/33", "not-a-cidr", ""} {
+		cfg := DefaultConfig()
+		cfg.Server.TrustedProxyCIDRs = []string{"192.168.0.0/16", bad}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("trusted_proxy_cidrs entry %q passed validation", bad)
+		}
+	}
+	cfg := DefaultConfig()
+	cfg.Server.TrustedProxyCIDRs = []string{"10.0.0.0/8", "fd00::/8"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid trusted_proxy_cidrs rejected: %v", err)
+	}
+}

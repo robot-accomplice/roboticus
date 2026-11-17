@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 // Resolver resolves a host to IP addresses. *net.Resolver satisfies it; tests inject a
@@ -84,7 +86,10 @@ func PublicIPForHost(ctx context.Context, resolver Resolver, host string) (net.I
 		return nil, fmt.Errorf("URL has no host")
 	}
 	if IsPrivateHostString(lower) {
-		return nil, fmt.Errorf("connecting to private or reserved addresses is not allowed")
+		return nil, blocked(lower, "private_literal", nil)
+	}
+	if isMDNSName(lower) {
+		return nil, blocked(lower, "mdns_name", nil)
 	}
 	if resolver == nil {
 		resolver = DefaultResolver
@@ -102,7 +107,7 @@ func PublicIPForHost(ctx context.Context, resolver Resolver, host string) (net.I
 			continue
 		}
 		if IsBlockedIP(ip) {
-			return nil, fmt.Errorf("connecting to private or reserved addresses is not allowed")
+			return nil, blocked(lower, "resolves_to_blocked_ip", ip)
 		}
 		if selected == nil {
 			selected = ip
@@ -112,6 +117,26 @@ func PublicIPForHost(ctx context.Context, resolver Resolver, host string) (net.I
 		return nil, fmt.Errorf("host resolved to no usable IP addresses")
 	}
 	return selected, nil
+}
+
+// blocked records a refused egress attempt and returns the caller-facing error. The log is
+// the only trail of an SSRF attempt the guard stopped, so it names the host, the rule that
+// fired, and the resolved address when there is one.
+func blocked(host, reason string, ip net.IP) error {
+	ev := log.Warn().Str("event", "egress_blocked").Str("host", host).Str("reason", reason)
+	if ip != nil {
+		ev = ev.Str("ip", ip.String())
+	}
+	ev.Msg("outbound request to an internal address refused")
+	return fmt.Errorf("connecting to private or reserved addresses is not allowed")
+}
+
+// isMDNSName reports whether host is a multicast-DNS name (RFC 6762 ".local"). Such names
+// resolve only on the local link, so they always name an internal device; the system
+// resolver may answer them with any address, including one IsBlockedIP would pass.
+func isMDNSName(host string) bool {
+	host = strings.TrimSuffix(host, ".")
+	return host == "local" || strings.HasSuffix(host, ".local")
 }
 
 // IsBlockedIP reports whether ip is loopback, private, link-local, unspecified,

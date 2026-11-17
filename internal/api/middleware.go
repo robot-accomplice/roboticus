@@ -140,15 +140,7 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 				return
 			}
 
-			// Extract key from x-api-key header or Authorization: Bearer.
-			key := r.Header.Get("x-api-key")
-			if key == "" {
-				auth := r.Header.Get("Authorization")
-				if strings.HasPrefix(auth, "Bearer ") {
-					key = strings.TrimPrefix(auth, "Bearer ")
-				}
-			}
-
+			key := presentedAPIKey(r)
 			if key == "" {
 				http.Error(w, `{"error":"missing API key"}`, http.StatusUnauthorized)
 				return
@@ -163,6 +155,18 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// presentedAPIKey returns the key a request presents in x-api-key or Authorization: Bearer.
+// APIKeyAuth and the rate limiter share it, so both read the same credential the same way.
+func presentedAPIKey(r *http.Request) string {
+	if key := r.Header.Get("x-api-key"); key != "" {
+		return key
+	}
+	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		return strings.TrimPrefix(auth, "Bearer ")
+	}
+	return ""
 }
 
 // SecurityHeaders adds security headers to every response.

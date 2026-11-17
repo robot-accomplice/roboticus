@@ -155,7 +155,8 @@ func TestDownload_Success(t *testing.T) {
 	defer ts.Close()
 
 	ms := NewMediaService()
-	ms.validateURL = noopValidate // httptest binds to loopback
+	ms.validateURL = noopValidate                         // httptest binds to loopback
+	ms.httpClient = &http.Client{Timeout: defaultTimeout} // ...and so does its dial
 	result, err := ms.Download(context.Background(), ts.URL+"/test.txt")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -183,12 +184,72 @@ func TestDownload_RejectsTooLarge(t *testing.T) {
 	defer ts.Close()
 
 	ms := NewMediaServiceWithOptions(1024, defaultTimeout)
-	ms.validateURL = noopValidate // httptest binds to loopback
+	ms.validateURL = noopValidate                         // httptest binds to loopback
+	ms.httpClient = &http.Client{Timeout: defaultTimeout} // ...and so does its dial
 	_, err := ms.Download(context.Background(), ts.URL+"/big.bin")
 	if err == nil {
 		t.Fatal("expected error for oversized file, got nil")
 	}
 	if !strings.Contains(err.Error(), "too large") {
 		t.Errorf("expected 'too large' error, got: %v", err)
+	}
+}
+
+// IPv6 unique-local (fc00::/7) and IPv4-mapped private literals are internal destinations.
+// Before the fix, checkIP tested only IPv4 RFC 1918 ranges, so fd00::/8 passed.
+func TestValidateRemoteURL_BlocksIPv6InternalForms(t *testing.T) {
+	for _, u := range []string{
+		"http://[fd00::1]/file",
+		"http://[fc00::1]/file",
+		"http://[fe80::1]/file",
+		"http://[::ffff:10.0.0.1]/file",
+		"http://[::ffff:169.254.169.254]/latest/meta-data/",
+	} {
+		if err := ValidateRemoteURL(u); err == nil {
+			t.Errorf("expected %q to be blocked", u)
+		}
+	}
+}
+
+// Validation before the request is not enough: a redirect, or a DNS answer that changes between
+// the check and the dial (rebinding), can still land on an internal address. The default client
+// must refuse to CONNECT to one. The validator is stubbed out to model exactly that gap; the
+// httptest server listens on loopback, so the default client must refuse it.
+func TestDownload_DefaultClientRefusesInternalDialAfterValidation(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, "internal secret")
+	}))
+	defer ts.Close()
+
+	for name, ms := range map[string]*MediaService{
+		"NewMediaService":            NewMediaService(),
+		"NewMediaServiceWithOptions": NewMediaServiceWithOptions(1024, defaultTimeout),
+	} {
+		ms.validateURL = noopValidate
+		if _, err := ms.Download(context.Background(), ts.URL+"/x"); err == nil {
+			t.Errorf("%s: the default client fetched a loopback URL once validation was bypassed", name)
+		}
+	}
+}
+
+// A public URL that redirects onto an internal address must not be followed.
+func TestDownload_RefusesRedirectToInternalHost(t *testing.T) {
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, "internal secret")
+	}))
+	defer internal.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, internal.URL+"/x", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	ms := NewMediaService()
+	ms.validateURL = noopValidate
+	// Reach the redirector over loopback (as if it were public), but keep the production
+	// redirect policy, so the hop onto the internal server is judged by the real guard.
+	guarded := ms.httpClient
+	ms.httpClient = &http.Client{Timeout: defaultTimeout, CheckRedirect: guarded.CheckRedirect}
+	if _, err := ms.Download(context.Background(), redirector.URL+"/start"); err == nil {
+		t.Fatal("a redirect onto an internal host was followed")
 	}
 }

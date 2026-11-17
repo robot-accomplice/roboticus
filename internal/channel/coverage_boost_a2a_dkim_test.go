@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kopos/internal/netguard"
 )
 
 // ---------------------------------------------------------------------------
@@ -164,7 +166,7 @@ func TestA2AAdapter_NonceReplay(t *testing.T) {
 	}
 }
 
-func TestCheckIP_SpecificRanges(t *testing.T) {
+func TestBlockedIP_SpecificRanges(t *testing.T) {
 	tests := []struct {
 		ip      string
 		blocked bool
@@ -182,12 +184,8 @@ func TestCheckIP_SpecificRanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		ip := net.ParseIP(tt.ip)
-		err := checkIP(ip)
-		if tt.blocked && err == nil {
-			t.Errorf("checkIP(%s) should be blocked", tt.ip)
-		}
-		if !tt.blocked && err != nil {
-			t.Errorf("checkIP(%s) should be allowed: %v", tt.ip, err)
+		if got := netguard.IsBlockedIP(ip); got != tt.blocked {
+			t.Errorf("IsBlockedIP(%s) = %v, want %v", tt.ip, got, tt.blocked)
 		}
 	}
 }

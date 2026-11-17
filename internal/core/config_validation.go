@@ -75,6 +75,11 @@ func (c *Config) validateServer() error {
 			return fmt.Errorf("%w: server.bind must be a valid IP or 'localhost', got %q", ErrConfig, c.Server.Bind)
 		}
 	}
+	for _, cidr := range c.Server.TrustedProxyCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return fmt.Errorf("%w: server.trusted_proxy_cidrs entry %q is not a CIDR (e.g. 10.0.0.0/8): %v", ErrConfig, cidr, err)
+		}
+	}
 	if c.Server.CronMaxConcurrency < 1 || c.Server.CronMaxConcurrency > 16 {
 		return fmt.Errorf("%w: server.cron_max_concurrency must be 1-16, got %d", ErrConfig, c.Server.CronMaxConcurrency)
 	}
