@@ -75,9 +75,13 @@ func TestCreateServiceQuote_InvalidJSON(t *testing.T) {
 
 func TestCreateServiceQuote_Success(t *testing.T) {
 	store := testutil.TempStore(t)
+	// A quote is payable only to the agent's own wallet, so one must exist.
+	if _, err := store.ExecContext(bgCtx, `INSERT INTO identity (key, value) VALUES ('wallet_address', 'wallet1')`); err != nil {
+		t.Fatalf("seed wallet: %v", err)
+	}
 	handler := CreateServiceQuote(store)
 	req := httptest.NewRequest("POST", "/api/revenue/service-requests",
-		strings.NewReader(`{"service_id":"svc1","requester_id":"user1","amount_usd":150.0,"description":"test quote"}`))
+		strings.NewReader(`{"service_id":"geopolitical-sitrep-verified","requester_id":"user1"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -96,10 +100,11 @@ func TestTransitionServiceRequest_Success(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO service_requests
 		 (id, service_id, requester, parameters_json, status, quoted_amount, recipient, quote_expires_at, created_at)
-		 VALUES ('sr-trans1', 'svc1', 'user1', '{}', 'quoted', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
+		 VALUES ('sr-trans1', 'svc1', 'user1', '{}', 'pending', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
 
-	r := chiRouter("POST", "/api/revenue/service-requests/{id}/verify", TransitionServiceRequest(store, "payment_verified"))
-	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-trans1/verify", nil)
+	// pending -> in_progress is a legal edge that needs no payment proof.
+	r := chiRouter("POST", "/api/revenue/service-requests/{id}/start", TransitionServiceRequest(store, "in_progress"))
+	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-trans1/start", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -110,8 +115,8 @@ func TestTransitionServiceRequest_Success(t *testing.T) {
 	if body["id"] != "sr-trans1" {
 		t.Errorf("id = %v, want sr-trans1", body["id"])
 	}
-	if body["status"] != "payment_verified" {
-		t.Errorf("status = %v, want payment_verified", body["status"])
+	if body["status"] != "in_progress" {
+		t.Errorf("status = %v, want in_progress", body["status"])
 	}
 }
 
@@ -139,7 +144,8 @@ func TestVerifyServicePayment(t *testing.T) {
 		 VALUES ('sr-verify1', 'svc1', 'user1', '{}', 'quoted', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
 
 	r := chiRouter("POST", "/api/revenue/service-requests/{id}/verify-payment", VerifyServicePayment(store))
-	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-verify1/verify-payment", nil)
+	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-verify1/verify-payment",
+		strings.NewReader(`{"tx_hash":"0xverify1","amount_usdc":50.0,"recipient":"wallet1"}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -156,8 +162,8 @@ func TestFulfillServiceRequest(t *testing.T) {
 	store := testutil.TempStore(t)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO service_requests
-		 (id, service_id, requester, parameters_json, status, quoted_amount, recipient, quote_expires_at, created_at)
-		 VALUES ('sr-fulfill1', 'svc1', 'user1', '{}', 'payment_verified', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
+		 (id, service_id, requester, parameters_json, status, quoted_amount, recipient, quote_expires_at, payment_verified_at, created_at)
+		 VALUES ('sr-fulfill1', 'svc1', 'user1', '{}', 'payment_verified', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'), datetime('now'))`)
 
 	r := chiRouter("POST", "/api/revenue/service-requests/{id}/fulfill", FulfillServiceRequest(store))
 	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-fulfill1/fulfill", nil)
@@ -181,7 +187,8 @@ func TestFailServiceRequest(t *testing.T) {
 		 VALUES ('sr-fail1', 'svc1', 'user1', '{}', 'quoted', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
 
 	r := chiRouter("POST", "/api/revenue/service-requests/{id}/fail", FailServiceRequest(store))
-	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-fail1/fail", nil)
+	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-fail1/fail",
+		strings.NewReader(`{"reason":"requester cancelled"}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 

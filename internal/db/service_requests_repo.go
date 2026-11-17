@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 )
 
@@ -133,27 +134,87 @@ func (r *ServiceRequestsRepository) ListByServicePattern(ctx context.Context, pa
 	return result, nil
 }
 
-// UpdateStatusDetails updates service request status and optional lifecycle evidence.
-func (r *ServiceRequestsRepository) UpdateStatusDetails(ctx context.Context, id, status, paymentTxHash, failureReason string) error {
+// ErrStatusChanged indicates a compare-and-set lost: the row exists but is no longer in the
+// status the caller read, so a concurrent writer moved it first.
+var ErrStatusChanged = errors.New("service request status changed concurrently")
+
+// ServiceTransitionState is what the transition guard reads before it decides.
+type ServiceTransitionState struct {
+	Status          string
+	QuotedAmount    float64
+	Recipient       string
+	PaymentTxHash   string
+	QuoteExpired    bool // computed in SQL, so the clock and the stored format always agree
+	PaymentVerified bool // payment_verified_at is set
+}
+
+// TransitionState reads the guard inputs for one request. A missing row is ErrNoRowsAffected.
+func (r *ServiceRequestsRepository) TransitionState(ctx context.Context, id string) (ServiceTransitionState, error) {
+	var st ServiceTransitionState
+	var expired, verified int
+	err := r.q.QueryRowContext(ctx,
+		`SELECT status, quoted_amount, recipient, COALESCE(payment_tx_hash, ''),
+		        CASE WHEN datetime(quote_expires_at) <= datetime('now') THEN 1 ELSE 0 END,
+		        CASE WHEN payment_verified_at IS NOT NULL THEN 1 ELSE 0 END
+		   FROM service_requests WHERE id = ?`, id).
+		Scan(&st.Status, &st.QuotedAmount, &st.Recipient, &st.PaymentTxHash, &expired, &verified)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, ErrNoRowsAffected
+	}
+	st.QuoteExpired = expired == 1
+	st.PaymentVerified = verified == 1
+	return st, err
+}
+
+// TxHashUsedElsewhere reports whether another request already claims this payment tx hash.
+// One on-chain payment must not pay for two requests.
+func (r *ServiceRequestsRepository) TxHashUsedElsewhere(ctx context.Context, txHash, id string) (bool, error) {
+	var n int
+	err := r.q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM service_requests WHERE lower(payment_tx_hash) = lower(?) AND id != ?`,
+		txHash, id).Scan(&n)
+	return n > 0, err
+}
+
+// ServiceTransitionEvidence is the lifecycle evidence written with a status change. Empty
+// fields leave the stored value unchanged.
+type ServiceTransitionEvidence struct {
+	PaymentTxHash string
+	PaidAmount    float64 // written only when the target is payment_verified
+	FailureReason string
+}
+
+// CompareAndSetStatus moves a request from one status to another only if it is still in the
+// from status. It is the ONLY writer of payment evidence. A missing row is ErrNoRowsAffected;
+// a row in another status is ErrStatusChanged.
+func (r *ServiceRequestsRepository) CompareAndSetStatus(ctx context.Context, id, from, to string, ev ServiceTransitionEvidence) error {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE service_requests
 		    SET status = ?,
 		        payment_tx_hash = CASE WHEN ? != '' THEN ? ELSE payment_tx_hash END,
+		        paid_amount = CASE WHEN ? = 'payment_verified' THEN ? ELSE paid_amount END,
+		        payment_verified_at = CASE WHEN ? = 'payment_verified' THEN datetime('now') ELSE payment_verified_at END,
 		        failure_reason = CASE WHEN ? != '' THEN ? ELSE failure_reason END,
-		        payment_verified_at = CASE WHEN ? = 'payment_verified' THEN COALESCE(payment_verified_at, datetime('now')) ELSE payment_verified_at END,
 		        updated_at = datetime('now')
-		  WHERE id = ?`,
-		status,
-		paymentTxHash, paymentTxHash,
-		failureReason, failureReason,
-		status,
-		id)
+		  WHERE id = ? AND status = ?`,
+		to,
+		ev.PaymentTxHash, ev.PaymentTxHash,
+		to, ev.PaidAmount,
+		to,
+		ev.FailureReason, ev.FailureReason,
+		id, from)
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNoRowsAffected
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
 	}
-	return nil
+	if n == 1 {
+		return nil
+	}
+	if _, err := r.TransitionState(ctx, id); err != nil {
+		return err
+	}
+	return ErrStatusChanged
 }

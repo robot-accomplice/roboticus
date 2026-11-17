@@ -22,17 +22,6 @@ func walletTestStore(t *testing.T) *db.Store {
 }
 
 // seedServiceRequest inserts a paid-service request to transition.
-func seedServiceRequest(t *testing.T, store *db.Store, id string) {
-	t.Helper()
-	if _, err := store.ExecContext(context.Background(),
-		`INSERT INTO service_requests
-		   (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
-		 VALUES (?,?,?,?,?,?,?,?,?)`,
-		id, "svc-1", "peer-1", "{}", "pending", 10.0, "USDC", "0xrecipient", "2030-01-01 00:00:00"); err != nil {
-		t.Fatalf("seed service request: %v", err)
-	}
-}
-
 func paymentTxHash(t *testing.T, store *db.Store, id string) string {
 	t.Helper()
 	var hash *string
@@ -49,12 +38,17 @@ func paymentTxHash(t *testing.T, store *db.Store, id string) string {
 // TestTransitionServiceTask_RecordsThePaymentTxHash: the tx hash is the ONLY durable evidence
 // that a counterparty actually paid. If the write does not persist it, the payment cannot be
 // proven later.
+// validProof is payment evidence that matches the quote seeded by
+// seedServiceRequestWithStatus: 10 USDC to 0xrecipient.
+func validProof(txHash string) ServiceTaskTransition {
+	return ServiceTaskTransition{PaymentTxHash: txHash, PaidAmount: 10, PaidRecipient: "0xrecipient"}
+}
+
 func TestTransitionServiceTask_RecordsThePaymentTxHash(t *testing.T) {
 	store := walletTestStore(t)
-	seedServiceRequest(t, store, "req-1")
+	seedServiceRequestWithStatus(t, store, "req-1", StatusQuoted)
 
-	result, err := TransitionServiceTask(context.Background(), store, "req-1", "payment_verified",
-		ServiceTaskTransition{PaymentTxHash: "0xdeadbeef"})
+	result, err := TransitionServiceTask(context.Background(), store, "req-1", StatusPaymentVerified, validProof("0xdeadbeef"))
 	if err != nil {
 		t.Fatalf("transition: %v", err)
 	}
@@ -66,24 +60,16 @@ func TestTransitionServiceTask_RecordsThePaymentTxHash(t *testing.T) {
 	}
 }
 
-// TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash pins the money-safety invariant
-// encoded in the SQL (payment_tx_hash = CASE WHEN ? != ” THEN ? ELSE payment_tx_hash END).
-//
-// WHY it matters: a task moves through several states after payment (verified -> fulfilling ->
-// complete), and those later transitions carry no hash. If an empty hash overwrote the column,
-// the record of a REAL payment would be destroyed by ordinary progress -- the counterparty paid
-// and we would have no evidence. This is the single most consequential behaviour in the file.
 func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T) {
 	store := walletTestStore(t)
-	seedServiceRequest(t, store, "req-2")
+	seedServiceRequestWithStatus(t, store, "req-2", StatusQuoted)
 
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", "payment_verified",
-		ServiceTaskTransition{PaymentTxHash: "0xpaid"}); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusPaymentVerified, validProof("0xpaid")); err != nil {
 		t.Fatalf("record payment: %v", err)
 	}
 
 	// Ordinary progress, carrying no hash.
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", "fulfilling"); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusInProgress); err != nil {
 		t.Fatalf("progress transition: %v", err)
 	}
 	if got := paymentTxHash(t, store, "req-2"); got != "0xpaid" {
@@ -91,7 +77,7 @@ func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T
 	}
 
 	// Whitespace must be treated as absent too, not written as junk over real evidence.
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", "complete",
+	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusFulfilled,
 		ServiceTaskTransition{PaymentTxHash: "   "}); err != nil {
 		t.Fatalf("whitespace transition: %v", err)
 	}
@@ -100,9 +86,6 @@ func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T
 	}
 }
 
-// TestTransitionServiceTask_UnknownIDFailsLoud: a money write that matches no row must ERROR.
-// Returning success would tell the caller a payment was recorded when nothing was written --
-// a silent failure on the money path, which is the worst place for one.
 func TestTransitionServiceTask_UnknownIDFailsLoud(t *testing.T) {
 	store := walletTestStore(t)
 

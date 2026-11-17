@@ -143,8 +143,8 @@ var userDecidedClasses = []userDecidedClass{
 		//
 		// service_requests belongs here, not in agedTelemetryTables, because it is the ONLY
 		// place a payment RECEIVED is recorded: payment_tx_hash, paid_amount and
-		// payment_verified_at are written by ServiceRequestsRepository.UpdateStatusDetails and
-		// nowhere else, and the transactions table -- the one that looks like the books -- has a
+		// payment_verified_at are written by ServiceRequestsRepository.CompareAndSetStatus and
+		// nowhere else (service_request_events holds the audit trail of each attempt), and the transactions table -- the one that looks like the books -- has a
 		// single writer (RevenueAccountingRepository.RecordTransaction) with no production
 		// caller. Deleting a service_requests row therefore destroys the sole evidence that a
 		// customer paid, with no second copy to reconstruct it from. It sat under the 30-day
@@ -152,7 +152,7 @@ var userDecidedClasses = []userDecidedClass{
 		// destroyed along with the proof of payment; the registry's own recorded intent
 		// ("prune TERMINAL rows by age") was narrower than what the code did. An 85x shorter
 		// clock than every other money table was a misclassification, not a decision.
-		tables: []string{"transactions", "x402_payments", "inference_costs", "service_requests"},
+		tables: []string{"transactions", "x402_payments", "inference_costs", "service_requests", "service_request_events"},
 		days:   func(p RetentionPolicy) int { return p.FinancialDays },
 	},
 	{
