@@ -70,3 +70,14 @@ func directStageAuthorized(authority core.AuthorityLevel, risk tools.RiskLevel) 
 		return true
 	}
 }
+
+// directStageAllowed is the one gate runDirectStages applies before each stage. A turn whose
+// sender may not instruct the EA (core.SecurityClaim.InstructionRefused) runs no direct stage,
+// RiskSafe ones included: on an operator-only channel the rule is about who instructs, not about
+// effect risk. Every other turn keeps the authority table above.
+func directStageAllowed(claim *core.SecurityClaim, risk tools.RiskLevel) bool {
+	if claim.InstructionRefused() {
+		return false
+	}
+	return directStageAuthorized(claim.Authority, risk)
+}

@@ -42,6 +42,15 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.session.Authority = pc.secClaim.Authority
 	pc.session.SecurityClaim = &pc.secClaim
 	pc.tr.Annotate("authority", pc.secClaim.Authority.String())
+	// Operator-only channel (core.SecurityClaim.InstructionRefused): the turn is still answered, but
+	// no tool, direct stage or delegation runs. Record that here, once, so an RCA of "the EA did not
+	// act" finds the reason on the trace instead of in per-call denials.
+	if pc.secClaim.InstructionRefused() {
+		pc.tr.Annotate("instruction_refused", true)
+		log.Info().Str("session", pc.session.ID).Str("channel", pc.secClaim.Channel).
+			Str("authority", pc.secClaim.Authority.String()).
+			Msg("sender is not the operator on an operator-only channel; message is data, not an instruction")
+	}
 	if creator != nil {
 		pc.tr.Annotate("cron_creator_authority", creator.String())
 		log.Info().Str("session", pc.session.ID).
