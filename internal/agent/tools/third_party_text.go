@@ -4,9 +4,14 @@ package tools
 
 import "strings"
 
-// readInboxToolName is the one Inspection tool whose output a third party wrote
-// (mail From, Subject, Body). The other Inspection tools report framework state.
-const readInboxToolName = "read_inbox"
+// thirdPartyInspectionTools are the Inspection tools whose output a third party
+// wrote (mail From, Subject, Body). The other Inspection tools report framework
+// state. Add a mail read tool here when you classify it as Inspection.
+var thirdPartyInspectionTools = map[string]bool{
+	"read_inbox":  true,
+	"read_mail":   true,
+	"search_mail": true,
+}
 
 // ReturnsThirdPartyText reports whether a tool's output can carry text that a
 // party other than the operator or the framework wrote: mail, calendar events,
@@ -24,7 +29,7 @@ const readInboxToolName = "read_inbox"
 // wrote the output.
 func ReturnsThirdPartyText(name string) bool {
 	lower := strings.TrimSpace(strings.ToLower(name))
-	if strings.HasPrefix(lower, "mcp__") || lower == readInboxToolName {
+	if strings.HasPrefix(lower, "mcp__") || thirdPartyInspectionTools[lower] {
 		return true
 	}
 	switch OperationClassForName(lower) {

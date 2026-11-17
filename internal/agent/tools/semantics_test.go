@@ -459,8 +459,11 @@ func TestClassifyOperation_TabTools(t *testing.T) {
 // its first call. Framework-internal output must stay unmarked, or the marker loses its meaning.
 func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.T) {
 	marked := []string{
-		"read_inbox",                        // Inspection class, but a third party wrote the mail
-		"mcp__gmail__read_inbox",            // the same tool behind an MCP namespace
+		"read_inbox",             // Inspection class, but a third party wrote the mail
+		"mcp__gmail__read_inbox", // the same tool behind an MCP namespace
+		// The IMAP mailbox tools are Inspection class too, and a third party wrote every
+		// From, Subject and Body they return. A sender can put instructions in a mail.
+		"read_mail", "search_mail",
 		"calendar_list_events",              // unclassified: fail closed
 		"mcp__google_calendar__list_events", // unclassified MCP: fail closed
 		"web_search", "browser_read_page",   // WebRead
@@ -477,6 +480,7 @@ func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.
 	}
 	unmarked := []string{
 		"get_channel_health", "recommend_local_model", // Inspection: framework state
+		"list_mail_folders", // the operator's own folder names, no message content
 		"get_runtime_context", "request_tools", "task-status",
 		"recall_memory",    // has its own provenance disclosure
 		"compose-subagent", // the subagent's own reads were marked in its loop

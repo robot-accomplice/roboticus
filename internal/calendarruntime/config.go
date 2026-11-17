@@ -15,6 +15,7 @@ import (
 	"kopos/internal/calendar"
 	"kopos/internal/core"
 	"kopos/internal/freebusy"
+	"kopos/internal/oauth"
 )
 
 // Settings are the principal's scheduling settings (EA-R13, EA-R14).
@@ -39,7 +40,10 @@ type Runtime struct {
 // FromCore builds the calendar runtime from config and the keystore.
 //
 // The password comes from the keystore entry that credential_ref names, never from config. With
-// use_oauth2, the bearer token comes from the environment variable that oauth2_token_env names.
+// use_oauth2 and refresh configured (oauth2_token_url, oauth2_client_id and a refresh token in
+// the keystore), the client refreshes its bearer token as it expires. With use_oauth2 alone, the
+// bearer token comes from the environment variable that oauth2_token_env names, and it stops
+// working when the provider expires it (about an hour for Google and Microsoft).
 // A missing secret is an error and not an anonymous client: a request without credentials to a
 // delegated calendar fails later with a less clear message.
 func FromCore(cal *core.CalendarConfig, ks *core.Keystore) (Runtime, error) {
@@ -56,7 +60,11 @@ func FromCore(cal *core.CalendarConfig, ks *core.Keystore) (Runtime, error) {
 		Identity:    strings.TrimSpace(cal.Username),
 		Floating:    settings.Location,
 	}
-	if cal.UseOAuth2 {
+	if cal.UseOAuth2 && refreshConfigured(cal, ks) {
+		cfg.TokenSource = newTokenSource("calendar", strings.TrimSpace(cal.OAuth2TokenURL), strings.TrimSpace(cal.OAuth2ClientID),
+			keystoreSecret(ks, SecretCalendarOAuth2ClientSecret), keystoreSecret(ks, SecretCalendarOAuth2RefreshToken),
+			func(rt string) error { return ks.Set(SecretCalendarOAuth2RefreshToken, rt) })
+	} else if cal.UseOAuth2 {
 		name := strings.TrimSpace(cal.OAuth2TokenEnv)
 		cfg.BearerToken = strings.TrimSpace(os.Getenv(name))
 		if cfg.BearerToken == "" {
@@ -94,6 +102,22 @@ func settingsFromCore(cal *core.CalendarConfig) (Settings, error) {
 		return Settings{}, fmt.Errorf("channels.calendar.proposed_slot_count %d is negative", cal.ProposedSlotCount)
 	}
 	return Settings{Location: loc, Hours: hours, SlotLimit: cal.ProposedSlotCount}, nil
+}
+
+// Keystore entries for a refreshing calendar OAuth2 token. They are separate from the mail
+// entries: a provider that rotates refresh tokens retires the old one, so two channels that
+// shared one entry would leave one of them holding a dead token.
+const (
+	SecretCalendarOAuth2RefreshToken = "calendar_oauth2_refresh_token"
+	SecretCalendarOAuth2ClientSecret = "calendar_oauth2_client_secret"
+)
+
+// newTokenSource is a seam for tests: the real refresher only reaches public hosts.
+var newTokenSource = oauth.NewRefreshingTokenSource
+
+func refreshConfigured(cal *core.CalendarConfig, ks *core.Keystore) bool {
+	return strings.TrimSpace(cal.OAuth2TokenURL) != "" && strings.TrimSpace(cal.OAuth2ClientID) != "" &&
+		keystoreSecret(ks, SecretCalendarOAuth2RefreshToken) != ""
 }
 
 func keystoreSecret(ks *core.Keystore, name string) string {

@@ -11,7 +11,7 @@ import (
 )
 
 // scriptedSource hands out tokens in order. Invalidate moves to the next one, as a
-// refresh after a rejected token does in mailruntime.RefreshingTokenSource.
+// refresh after a rejected token does in oauth.RefreshingTokenSource.
 type scriptedSource struct {
 	mu          sync.Mutex
 	tokens      []string

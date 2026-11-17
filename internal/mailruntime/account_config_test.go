@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/oauth"
 )
 
 // Each account has its own credentials. If the work account fell back to the primary
@@ -22,6 +23,14 @@ func TestAccountConfigFromCoreUsesTheAccountsOwnSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var builtFrom string
+	var persist func(string) error
+	orig := newTokenSource
+	newTokenSource = func(label, tokenURL, clientID, clientSecret, refreshToken string, p func(string) error) *oauth.RefreshingTokenSource {
+		builtFrom, persist = refreshToken, p
+		return orig(label, tokenURL, clientID, clientSecret, refreshToken, p)
+	}
+	t.Cleanup(func() { newTokenSource = orig })
 	acct := core.EmailAccountConfig{IMAPHost: "imap.work.example", Username: "bot@work.example",
 		UseOAuth2: true, OAuth2TokenURL: "https://oauth2.example/token", OAuth2ClientID: "cid"}
 
@@ -32,11 +41,10 @@ func TestAccountConfigFromCoreUsesTheAccountsOwnSecrets(t *testing.T) {
 	if cfg.Password != "work-pw" || cfg.IMAPHost != "imap.work.example" {
 		t.Errorf("password=%q host=%q, want the work account's own values", cfg.Password, cfg.IMAPHost)
 	}
-	src, ok := cfg.TokenSource.(*RefreshingTokenSource)
-	if !ok || src.refreshToken != "work-rt" {
-		t.Fatalf("token source = %#v, want one built from the work refresh token", cfg.TokenSource)
+	if cfg.TokenSource == nil || builtFrom != "work-rt" {
+		t.Fatalf("token source built from %q, want the work refresh token", builtFrom)
 	}
-	if err := src.persist("work-rt-2"); err != nil {
+	if err := persist("work-rt-2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := ks.GetOrEmpty("email_work_oauth2_refresh_token"); got != "work-rt-2" {

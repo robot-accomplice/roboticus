@@ -1508,6 +1508,63 @@
       ]
     },
     {
+      "id": "calendar-service",
+      "type": "service",
+      "name": "Calendar service",
+      "summary": "CalDAV client and agent calendar tools for the principal's calendar.",
+      "responsibilities": [
+        "Translate [channels.calendar] and the keystore into one CalDAV client (calendarruntime.FromCore). The daemon boot report and the tool registry use the same translation, so they cannot disagree.",
+        "List events in a half-open time range with a CalDAV REPORT that the server filters, and read one event by href with its ETag.",
+        "Create an event with PUT and If-None-Match: *, with the href taken from the UID. Update with PUT and If-Match, and cancel with DELETE and If-Match. A 412 returns ErrConflict, so a write never overwrites a change made after the last read.",
+        "Bound every response body. A truncated body is an error, not a partial result.",
+        "Serve six agent tools: calendar_list_events, calendar_read_event and calendar_free_time (RiskCaution), and calendar_create_event, calendar_update_event and calendar_cancel_event (RiskDangerous, on the approval gate, KOP-358). A write tool refuses without a confirmed approval. A list or free-time range is at most 62 days.",
+        "Return the event title, description and location to the model as untrusted_text fields, because other people write them.",
+        "Authenticate with a bearer token when use_oauth2 is set. With oauth2_token_url, oauth2_client_id and calendar_oauth2_refresh_token in the keystore, a refreshing token source (internal/oauth) gets a new access token 60 s before expiry and after a 401, and writes a rotated refresh token back to calendar_oauth2_refresh_token. Without them the static access token is used. On a 401 with a token source the client retries one time; a second 401 goes back to the caller.",
+        "Rewrite the ATTENDEE PARTSTAT of the configured identity for an invitation reply (Client.Reply). No agent tool calls it."
+      ],
+      "owner": "internal/calendar",
+      "sourcePaths": [
+        "internal/calendar/",
+        "internal/calendarruntime/",
+        "internal/agent/tools/calendar.go",
+        "internal/agent/tools/calendar_write.go",
+        "internal/calsim/"
+      ],
+      "runtime": "Go client inside the daemon process",
+      "interfaces": [
+        "CalDAV (REPORT, GET, PUT, DELETE)"
+      ],
+      "dependencies": [
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "mail-content",
+        "secrets",
+        "telemetry"
+      ],
+      "security": [
+        "Calendar writes need a person's approval through the approval gate.",
+        "Third-party event text reaches the model only as untrusted_text.",
+        "The OAuth refresh token and client secret are keystore entries of their own, separate from the mail entries, because Microsoft retires the old refresh token at rotation."
+      ],
+      "observability": [
+        "Boot advisory when channels.calendar.enabled is set but the client cannot be built.",
+        "Configured-access surface \"calendar\" (internal/pipeline/configured_access.go): endpoint, username, time zone and credential-proof state.",
+        "Log events calendar_oauth_refreshed, calendar_oauth_refresh_failed and calendar_oauth_rotation_persist_failed."
+      ],
+      "relatedFlows": [
+        "calendar-operations"
+      ],
+      "relatedDecisions": [],
+      "knownRisks": [
+        "secrets-exposure",
+        "external-integration-drift"
+      ],
+      "verification": [
+        "internal/calendar, internal/calendarruntime and internal/oauth tests, against the internal/calsim CalDAV simulator"
+      ]
+    },
+    {
       "id": "wallet-service",
       "type": "service",
       "name": "Wallet service",
