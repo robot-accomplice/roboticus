@@ -1909,6 +1909,131 @@
       ]
     },
     {
+      "id": "calendar-operations",
+      "name": "Calendar read and write",
+      "status": "partial",
+      "summary": "The agent reads and changes the principal's calendar over CalDAV. Writes go through the approval gate and use ETags, so a write never overwrites a newer change.",
+      "trigger": "The agent calls a calendar tool.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "configure-calendar",
+          "from": "operator",
+          "to": "config-keystore",
+          "action": "store calendar settings and credentials",
+          "summary": "The operator sets [channels.calendar] (caldav_url, username, time zone, use_oauth2, oauth2_token_url, oauth2_client_id) and the keystore entries calendar_oauth2_refresh_token and the optional calendar_oauth2_client_secret.",
+          "data": [
+            "runtime-config",
+            "secrets"
+          ]
+        },
+        {
+          "id": "build-calendar-runtime-config",
+          "from": "config-keystore",
+          "to": "calendar-service",
+          "action": "translate calendar config",
+          "summary": "At boot the daemon calls calendarruntime.FromCore. A failure is a boot advisory and no calendar tool is registered.",
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "refresh-calendar-oauth-token",
+          "from": "calendar-service",
+          "to": "config-keystore",
+          "action": "refresh OAuth2 access token",
+          "summary": "Before a CalDAV request, the token source exchanges the refresh token at the provider token endpoint when no access token is held, when it expires in less than 60 s, or after a 401.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-oauth-rotation-persisted",
+          "from": "config-keystore",
+          "to": "calendar-service",
+          "kind": "return",
+          "returnOf": "refresh-calendar-oauth-token",
+          "action": "persist rotated refresh token",
+          "summary": "When the provider rotates the refresh token, the new token is written to calendar_oauth2_refresh_token. A write failure is logged as calendar_oauth_rotation_persist_failed and the in-memory token keeps working for this run.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-read-tools",
+          "from": "tool-evidence-engine",
+          "to": "calendar-service",
+          "action": "list, read or find free time",
+          "summary": "calendar_list_events, calendar_read_event and calendar_free_time (RiskCaution) send a CalDAV REPORT or GET. A range is at most 62 days.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-read-returned",
+          "from": "calendar-service",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "calendar-read-tools",
+          "action": "return events with href and etag",
+          "summary": "Events come back in the principal's time zone with href and etag. Title, description and location are in untrusted_text.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-write-tools",
+          "from": "tool-evidence-engine",
+          "to": "calendar-service",
+          "action": "create, update or cancel an event",
+          "summary": "calendar_create_event, calendar_update_event and calendar_cancel_event (RiskDangerous) run only after a person approves through the approval gate. Create sends PUT with If-None-Match: *. Update and cancel send PUT or DELETE with the If-Match etag from the last read.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-write-returned",
+          "from": "calendar-service",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "calendar-write-tools",
+          "action": "return write outcome",
+          "summary": "Returns the new href and etag, or ErrConflict on a 412 when the event changed since the last read. Nothing is written on a conflict.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No calendar write happens without a person's approval.",
+        "A write with a stale etag fails with ErrConflict and changes nothing.",
+        "An access token is refreshed before it expires, so CalDAV does not fail after the first token lifetime."
+      ],
+      "failureBehavior": [
+        "A failed refresh returns an error to the tool and logs calendar_oauth_refresh_failed. A second 401 goes back to the caller."
+      ],
+      "observability": [
+        "calendar_oauth_* log events",
+        "boot advisory",
+        "configured-access surface"
+      ],
+      "verification": [
+        "Calendar, calendarruntime and oauth tests against internal/calsim"
+      ],
+      "knownGaps": [
+        "No live CalDAV smoke command exists."
+      ]
+    },
+    {
       "id": "first-party-state-sync",
       "name": "First-party UI state synchronization",
       "status": "partial",

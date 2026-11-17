@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/oauth"
 )
 
 func openKeystore(t *testing.T, entries map[string]string) *core.Keystore {
@@ -78,5 +79,51 @@ func TestFromCore_RefusesIncompleteSettings(t *testing.T) {
 	}
 	if _, err := FromCore(nil, ks); err == nil {
 		t.Fatal("FromCore accepted a nil config")
+	}
+}
+
+// With refresh configured, the calendar gets a refreshing token source and no static token. A
+// static token from the environment expires about an hour after boot, and every CalDAV call after
+// that fails. A rotated refresh token must land in the calendar keystore entry, or the next boot
+// starts from a token the provider has retired.
+func TestFromCore_BuildsARefreshingSourceWhenRefreshIsConfigured(t *testing.T) {
+	ks := openKeystore(t, map[string]string{
+		SecretCalendarOAuth2RefreshToken: "cal-rt",
+		SecretCalendarOAuth2ClientSecret: "cal-secret",
+	})
+	var gotLabel, gotURL, gotClient, gotSecret, gotRT string
+	var persist func(string) error
+	orig := newTokenSource
+	newTokenSource = func(label, tokenURL, clientID, clientSecret, refreshToken string, p func(string) error) *oauth.RefreshingTokenSource {
+		gotLabel, gotURL, gotClient, gotSecret, gotRT, persist = label, tokenURL, clientID, clientSecret, refreshToken, p
+		return orig(label, tokenURL, clientID, clientSecret, refreshToken, p)
+	}
+	t.Cleanup(func() { newTokenSource = orig })
+
+	c := core.CalendarConfig{
+		CalDAVURL: "https://dav.example.com/cal/", UseOAuth2: true,
+		OAuth2TokenEnv: "KOPOS_TEST_ABSENT_CAL_TOKEN",
+		OAuth2TokenURL: "https://oauth2.googleapis.com/token", OAuth2ClientID: "cid",
+	}
+	if _, err := FromCore(&c, ks); err != nil {
+		t.Fatalf("refresh is configured, so an empty token variable must not matter: %v", err)
+	}
+	if gotLabel != "calendar" || gotURL != c.OAuth2TokenURL || gotClient != "cid" || gotSecret != "cal-secret" || gotRT != "cal-rt" {
+		t.Fatalf("source built from label=%q url=%q client=%q secret=%q rt=%q", gotLabel, gotURL, gotClient, gotSecret, gotRT)
+	}
+	if err := persist("cal-rt-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ks.GetOrEmpty(SecretCalendarOAuth2RefreshToken); got != "cal-rt-2" {
+		t.Fatalf("rotated refresh token not saved: keystore holds %q", got)
+	}
+
+	// Without a refresh token the static path stays, with its error for a missing token.
+	if err := ks.Delete(SecretCalendarOAuth2RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	gotLabel = ""
+	if _, err := FromCore(&c, ks); err == nil || gotLabel != "" {
+		t.Fatalf("no refresh token: err=%v, source built=%v; want the static-token error and no source", err, gotLabel != "")
 	}
 }

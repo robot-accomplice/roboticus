@@ -107,7 +107,6 @@ func (c *Client) CancelEvent(ctx context.Context, href, etag string) error {
 		return fmt.Errorf("caldav delete: building the request: %w", err)
 	}
 	req.Header.Set("If-Match", quoteETag(etag))
-	c.sign(req)
 
 	_, _, err = c.send(req, "delete")
 	return err
@@ -143,7 +142,6 @@ func (c *Client) Reply(ctx context.Context, href, etag, partstat string) (Calend
 		return CalendarObject{}, fmt.Errorf("caldav get: building the request: %w", err)
 	}
 	read.Header.Set("Accept", "text/calendar")
-	c.sign(read)
 
 	raw, _, err := c.send(read, "get")
 	if err != nil {
@@ -182,7 +180,6 @@ func (c *Client) newWrite(ctx context.Context, method, target, body string) (*ht
 		return nil, fmt.Errorf("caldav %s: building the request: %w", strings.ToLower(method), err)
 	}
 	req.Header.Set("Content-Type", icalContentType)
-	c.sign(req)
 	return req, nil
 }
 

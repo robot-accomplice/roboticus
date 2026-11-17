@@ -44,6 +44,12 @@ type Config struct {
 	// Username and Password.
 	BearerToken string
 
+	// TokenSource authenticates with HTTP Bearer and supplies a fresh token for
+	// each request. Use it for an OAuth2 access token, which expires: a fixed
+	// BearerToken stops working about an hour after boot. It cannot be combined
+	// with another credential.
+	TokenSource TokenSource
+
 	// HTTPClient is optional. The client uses http.DefaultClient when it is nil.
 	HTTPClient *http.Client
 
@@ -54,6 +60,16 @@ type Config struct {
 	// Floating is the location an iCalendar floating time is read in. It is
 	// optional and defaults to UTC.
 	Floating *time.Location
+}
+
+// TokenSource supplies the access token for a request.
+//
+// Token returns a token that is valid now. Invalidate drops the cached token,
+// so the next Token call fetches a new one. The client calls Invalidate when
+// the server refuses a token with 401.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+	Invalidate()
 }
 
 // CalendarObject is one event as the server holds it.
@@ -73,6 +89,7 @@ type Client struct {
 	base      *url.URL
 	doer      *http.Client
 	authorize func(*http.Request)
+	tokens    TokenSource
 	floating  *time.Location
 	identity  string
 }
@@ -92,11 +109,15 @@ func NewClient(cfg Config) (*Client, error) {
 
 	hasBasic := cfg.Username != ""
 	hasBearer := cfg.BearerToken != ""
+	hasSource := cfg.TokenSource != nil
 	if hasBasic && hasBearer {
 		return nil, errors.New("caldav: the configuration carries both a password and a bearer token, so the credential to send is ambiguous")
 	}
+	if hasSource && (hasBasic || hasBearer) {
+		return nil, errors.New("caldav: the configuration carries a token source and another credential, so the credential to send is ambiguous")
+	}
 
-	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating, identity: ical.TrimMailto(strings.TrimSpace(cfg.Identity))}
+	c := &Client{base: base, doer: cfg.HTTPClient, tokens: cfg.TokenSource, floating: cfg.Floating, identity: ical.TrimMailto(strings.TrimSpace(cfg.Identity))}
 	if c.doer == nil {
 		c.doer = http.DefaultClient
 	}
@@ -132,7 +153,6 @@ func (c *Client) ListEvents(ctx context.Context, start, end time.Time) ([]Calend
 	}
 	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
 	req.Header.Set("Depth", "1")
-	c.sign(req)
 
 	raw, _, err := c.send(req, "report")
 	if err != nil {
@@ -182,7 +202,6 @@ func (c *Client) GetEvent(ctx context.Context, href string) (CalendarObject, err
 		return CalendarObject{}, fmt.Errorf("caldav get: building the request: %w", err)
 	}
 	req.Header.Set("Accept", "text/calendar")
-	c.sign(req)
 
 	raw, header, err := c.send(req, "get")
 	if err != nil {
@@ -206,7 +225,7 @@ func (c *Client) GetEvent(ctx context.Context, href string) (CalendarObject, err
 // send performs the request and returns the body and the response headers, with
 // the step named in every error so a failure says which call made it.
 func (c *Client) send(req *http.Request, step string) ([]byte, http.Header, error) {
-	resp, err := c.doer.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("caldav %s: %w", step, err)
 	}
@@ -232,10 +251,51 @@ func (c *Client) send(req *http.Request, step string) ([]byte, http.Header, erro
 	return raw, resp.Header, nil
 }
 
-func (c *Client) sign(req *http.Request) {
+// do signs and performs the request.
+//
+// With a token source, a 401 can mean only that the access token expired
+// between the fetch and the request, or that the provider revoked it early.
+// The client drops the token and repeats the request one time with a new one.
+// A second 401 goes back to the caller: the grant itself is bad, and a loop
+// would call the token endpoint without end.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if err := c.sign(req); err != nil {
+		return nil, err
+	}
+	resp, err := c.doer.Do(req)
+	if err != nil || c.tokens == nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	c.tokens.Invalidate()
+
+	retry := req.Clone(req.Context())
+	if req.GetBody != nil {
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, fmt.Errorf("rebuilding the request body for the retry: %w", err)
+		}
+		retry.Body = body
+	}
+	if err := c.sign(retry); err != nil {
+		return nil, err
+	}
+	return c.doer.Do(retry)
+}
+
+func (c *Client) sign(req *http.Request) error {
+	if c.tokens != nil {
+		token, err := c.tokens.Token(req.Context())
+		if err != nil {
+			return fmt.Errorf("fetching the access token: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		return nil
+	}
 	if c.authorize != nil {
 		c.authorize(req)
 	}
+	return nil
 }
 
 // resolve turns a href the server returned into the url to request.
