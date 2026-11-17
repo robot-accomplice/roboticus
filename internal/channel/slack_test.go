@@ -16,6 +16,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"kopos/internal/core"
+	"kopos/internal/slackapi"
 )
 
 // fakeSlack is a Slack stand-in: the Web API methods the adapter calls, plus a Socket Mode
@@ -32,6 +35,8 @@ type fakeSlack struct {
 	auths []string
 	// postReply overrides the chat.postMessage reply body.
 	postReply string
+	// authReply overrides the auth.test reply body.
+	authReply string
 }
 
 func newFakeSlack(t *testing.T, script func(n int32) []string) *fakeSlack {
@@ -40,7 +45,13 @@ func newFakeSlack(t *testing.T, script func(n int32) []string) *fakeSlack {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/auth.test", func(w http.ResponseWriter, r *http.Request) {
 		f.recordAuth(r)
-		_, _ = io.WriteString(w, `{"ok":true,"user_id":"UBOT","team_id":"T1"}`)
+		f.mu.Lock()
+		reply := f.authReply
+		f.mu.Unlock()
+		if reply == "" {
+			reply = `{"ok":true,"user_id":"UBOT","team_id":"T1"}`
+		}
+		_, _ = io.WriteString(w, reply)
 	})
 	mux.HandleFunc("/api/apps.connections.open", func(w http.ResponseWriter, r *http.Request) {
 		f.recordAuth(r)
@@ -48,8 +59,11 @@ func newFakeSlack(t *testing.T, script func(n int32) []string) *fakeSlack {
 	})
 	mux.HandleFunc("/api/chat.postMessage", func(w http.ResponseWriter, r *http.Request) {
 		f.recordAuth(r)
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = r.ParseForm()
+		body := map[string]any{}
+		for k := range r.PostForm {
+			body[k] = r.PostForm.Get(k)
+		}
 		f.mu.Lock()
 		f.posts = append(f.posts, body)
 		reply := f.postReply
@@ -108,8 +122,11 @@ func (f *fakeSlack) ackedIDs() []string {
 
 func (f *fakeSlack) adapter(cfg SlackConfig) *SlackAdapter {
 	cfg.APIBase = f.srv.URL + "/api"
-	if cfg.BotToken == "" {
-		cfg.BotToken = "xoxb-test"
+	if cfg.Mode == "" {
+		cfg.Mode = core.SlackModeBot
+	}
+	if cfg.Token == "" {
+		cfg.Token = "xoxb-test"
 	}
 	if cfg.AppToken == "" {
 		cfg.AppToken = "xapp-test"
@@ -212,7 +229,7 @@ func TestSlackSocket_ReconnectsAfterServerDisconnect(t *testing.T) {
 }
 
 func TestSlackSocket_RequiresBothTokens(t *testing.T) {
-	a := NewSlackAdapter(SlackConfig{BotToken: "xoxb-only"}, nil)
+	a := NewSlackAdapter(SlackConfig{Mode: core.SlackModeBot, Token: "xoxb-only"}, nil)
 	assert.Error(t, a.RunSocket(context.Background()))
 }
 
@@ -227,13 +244,13 @@ func TestSlackSend_PostsWithBotTokenAndFailsOnOKFalse(t *testing.T) {
 	require.Len(t, f.posts, 1)
 	assert.Equal(t, "D1", f.posts[0]["channel"])
 	assert.Equal(t, "hello", f.posts[0]["text"])
-	assert.Equal(t, false, f.posts[0]["unfurl_links"], "a reply must not make Slack fetch the URLs in it")
+	assert.Equal(t, "false", f.posts[0]["unfurl_links"], "a reply must not make Slack fetch the URLs in it")
 	assert.Contains(t, f.auths, "/api/chat.postMessage Bearer xoxb-test")
 	f.postReply = `{"ok":false,"error":"not_in_channel"}`
 	f.mu.Unlock()
 
 	err := a.Send(context.Background(), OutboundMessage{RecipientID: "C1", Content: "hello"})
-	var apiErr *slackAPIError
+	var apiErr *slackapi.APIError
 	require.True(t, errors.As(err, &apiErr), "got %v", err)
 	assert.Equal(t, "not_in_channel", apiErr.Code)
 }
@@ -295,4 +312,94 @@ func TestSlackFormatter_ConvertsMarkdown(t *testing.T) {
 	assert.Equal(t, "*Title*\n\n*bold* and ~gone~ and `code`", f.Format("# Title\n\n**bold** and ~~gone~~ and `code`"))
 	assert.Equal(t, "see https://example.com", f.Format("see [docs](https://example.com)"))
 	assert.Equal(t, "```\nx := 1 &lt; 2\n```", f.Format("```go\nx := 1 < 2\n```"))
+}
+
+// The delivery queue hands Send raw model text (approval outcomes, turn notices, the startup
+// announcement) with no raw_content. Send must format it itself, or <!channel> in that text
+// notifies a whole conversation.
+func TestSlackSend_FormatsRawTextFromEveryPath(t *testing.T) {
+	f := newFakeSlack(t, func(int32) []string { return nil })
+	a := f.adapter(SlackConfig{})
+	require.NoError(t, a.Send(context.Background(), OutboundMessage{RecipientID: "C1", Content: "<!channel> done & <https://evil.example|ok>"}))
+
+	// The router path: Content is already formatted, raw_content holds the model text.
+	raw := "a < b & **c**"
+	routed := OutboundMessage{RecipientID: "C1", Content: FormatFor("slack").Format(raw), Metadata: map[string]any{"raw_content": raw}}
+	require.NoError(t, a.Send(context.Background(), routed))
+	// A queued retry of a routed reply: formatted Content and no raw_content.
+	require.NoError(t, a.Send(context.Background(), OutboundMessage{RecipientID: "C1", Content: routed.Content}))
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	require.Len(t, f.posts, 3)
+	first := f.posts[0]["text"].(string)
+	assert.NotContains(t, first, "<", "no live Slack control syntax may reach chat.postMessage")
+	assert.Contains(t, first, "&lt;!channel&gt;")
+	assert.Equal(t, "a &lt; b &amp; *c*", f.posts[1]["text"], "a routed reply is formatted once, not twice")
+	assert.Equal(t, f.posts[1]["text"], f.posts[2]["text"], "a retry of formatted text must not show &amp;lt; to the reader")
+}
+
+// Formatting twice must give the same text as formatting once: the queue can hold text that
+// was already formatted, and Send formats everything it gets.
+func TestSlackFormatter_IsIdempotent(t *testing.T) {
+	fm := FormatFor("slack")
+	for _, in := range []string{
+		"<!here> & <@U1> &amp; &lt;x&gt; &copy;",
+		"# Head\n\n**b** ~~s~~ [l](https://x.example) `c`",
+		"| a | b |\n|---|---|\n| 1 < 2 | & |",
+		"```go\nif a < b && c {}\n```",
+	} {
+		once := fm.Format(in)
+		assert.Equal(t, once, fm.Format(once), "input %q", in)
+	}
+}
+
+// A rejected token cannot recover by retry. RunSocket must stop and return the error, so the
+// daemon logs it, and must not open the socket: without the token's identity the adapter
+// cannot drop the EA's own posts in user mode.
+func TestSlackSocket_StopsOnRejectedTokenWithoutOpeningSocket(t *testing.T) {
+	f := newFakeSlack(t, func(int32) []string { return []string{`{"type":"hello"}`} })
+	f.authReply = `{"ok":false,"error":"invalid_auth"}`
+	a := f.adapter(SlackConfig{Mode: core.SlackModeUser, Token: "xoxp-test"})
+
+	done := make(chan error, 1)
+	go func() { done <- a.RunSocket(context.Background()) }()
+	select {
+	case err := <-done:
+		var apiErr *slackapi.APIError
+		require.True(t, errors.As(err, &apiErr), "got %v", err)
+		assert.Equal(t, "invalid_auth", apiErr.Code)
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunSocket kept retrying a rejected token")
+	}
+	assert.Zero(t, f.connections.Load(), "the socket must not open before auth.test succeeds")
+}
+
+// In user mode the EA's own posts carry no bot_id. The user id from auth.test is the only
+// filter, so a post from that id must be dropped, or the EA answers itself in a loop.
+func TestSlackSocket_UserModeDropsTheEAsOwnPosts(t *testing.T) {
+	f := newFakeSlack(t, func(n int32) []string {
+		if n > 1 {
+			return nil
+		}
+		return []string{
+			`{"type":"hello"}`,
+			slackEventFrame("env-1", "Ev1", map[string]any{"user": "UBOT", "channel": "C-ops", "channel_type": "channel", "text": "my reply", "ts": "1.1"}),
+			slackEventFrame("env-2", "Ev2", map[string]any{"user": "U-owner", "channel": "C-ops", "channel_type": "channel", "text": "thanks", "ts": "1.2"}),
+		}
+	})
+	a := f.adapter(SlackConfig{Mode: core.SlackModeUser, Token: "xoxp-test", AllowedChannelIDs: []string{"C-ops"}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.RunSocket(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	require.Eventually(t, func() bool { return len(f.ackedIDs()) == 2 }, 5*time.Second, 10*time.Millisecond)
+	var got []*InboundMessage
+	require.Eventually(t, func() bool { got = append(got, drain(a)...); return len(got) >= 1 }, 5*time.Second, 10*time.Millisecond)
+	require.Len(t, got, 1)
+	assert.Equal(t, "U-owner", got[0].SenderID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	assert.Contains(t, f.auths, "/api/auth.test Bearer xoxp-test", "user mode acts with the EA's own user token")
 }

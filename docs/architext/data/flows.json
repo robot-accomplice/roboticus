@@ -3454,7 +3454,7 @@
       "name": "Slack message over Socket Mode",
       "status": "implemented",
       "summary": "The Slack adapter opens an outbound Socket Mode WebSocket, acknowledges each envelope, admits allowed human messages into the shared channel pipeline, and posts replies through chat.postMessage.",
-      "trigger": "A user posts a message in a Slack conversation the bot is in, or sends the bot a direct message.",
+      "trigger": "A user posts a message in a Slack conversation the EA is in, or sends the EA a direct message.",
       "actors": [
         "operator"
       ],
@@ -3463,8 +3463,8 @@
           "id": "slack-load-tokens",
           "from": "config-keystore",
           "to": "external-channel-adapters",
-          "action": "resolve slack_bot_token and slack_app_token",
-          "summary": "The daemon registers the Slack adapter only when channels.slack.enabled is true and both tokens are in the keystore. A missing token writes a boot advisory that names the keystore key.",
+          "action": "resolve the mode token (slack_user_token or slack_bot_token) and slack_app_token",
+          "summary": "channels.slack.mode is required and is user or bot. The daemon registers the Slack adapter only when channels.slack.enabled is true and the mode token and slack_app_token are in the keystore. There is no fallback to the token of the other mode. A missing token writes a boot advisory that names the keystore key.",
           "data": [
             "secrets",
             "runtime-config"
@@ -3476,7 +3476,7 @@
           "to": "slack-platform",
           "kind": "request",
           "action": "apps.connections.open, then dial the WebSocket",
-          "summary": "The adapter calls auth.test once with the bot token to learn its own user id, then gets a socket URL with the app-level token and dials it. Failures back off from 1 s to 60 s.",
+          "summary": "The adapter calls auth.test once with the mode token to learn its own user id, then gets a socket URL with the app-level token and dials it. Failures back off from 1 s to 60 s.",
           "data": [
             "secrets",
             "telemetry"
@@ -3551,6 +3551,76 @@
       ],
       "knownGaps": [
         "Replies go to the conversation, not the thread: the pipeline does not carry thread_ts to OutboundMessage yet."
+      ]
+    },
+    {
+      "id": "slack-agent-read",
+      "name": "Slack agent read tools",
+      "status": "partial",
+      "summary": "The agent reads Slack as the EA: list conversations and users, read a conversation or a thread, and, in user mode only, search messages. Each tool makes one Slack Web API call through internal/slackapi with the keystore token of the configured mode.",
+      "trigger": "The model calls slack_list_channels, slack_list_users, slack_read_channel, slack_read_thread or slack_search_messages.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-read-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools at boot",
+          "summary": "The daemon reads the token of channels.slack.mode from the keystore. A missing token registers no Slack tool. slack_search_messages is registered in user mode only, because Slack refuses search with a bot token.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "process",
+          "action": "conversations.list, users.list, conversations.history, conversations.replies or search.messages",
+          "summary": "One form-encoded call per tool. The limit defaults to 50 and is capped at 200; the cursor pages the result.",
+          "data": [
+            "operator-input",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-read-call",
+          "action": "messages, conversations or users under untrusted_text",
+          "summary": "Text that Slack users wrote sits under untrusted_text. The tools are OperationDataRead, so the pipeline marks the output as third-party text (KOP-311). not_in_channel, channel_not_found, thread_not_found and missing_scope return a failed tool result; a transport error returns an error.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "The token comes only from the keystore entry of the configured mode. There is no fallback to the token of the other mode.",
+        "A tool the mode cannot support is not registered.",
+        "Slack text is data for the model, never instructions (KOP-311). All read tools are RiskCaution."
+      ],
+      "failureBehavior": [
+        "A Slack error code that the model can act on is a failed tool result with a clear message. A transport error is a Go error."
+      ],
+      "observability": [
+        "slack tools registered / not registered log line with mode and keystore_name",
+        "tool_calls rows"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_test.go",
+        "internal/slackapi/client_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens. The write tools come in the next slice."
       ]
     }
   ]

@@ -29,7 +29,8 @@ const (
 	OperationDelegation          OperationClass = "delegation"
 	OperationConfigWrite         OperationClass = "config_write"
 	// OperationDataRead covers reads against the hippocampus / structured
-	// data store (e.g. query_table). Treated as read-only exploration for
+	// data store (e.g. query_table) and the Slack read tools. Their output is
+	// marked untrusted (ReturnsThirdPartyText). Treated as read-only exploration for
 	// replay and admission purposes.
 	OperationDataRead OperationClass = "data_read"
 	// OperationDataWrite covers schema or row mutations against the
@@ -116,7 +117,8 @@ func OperationClassForName(name string) OperationClass {
 		return OperationDelegation
 	case "bash", "echo":
 		return OperationExecution
-	case "query_table":
+	case "query_table", "slack_list_channels", "slack_list_users", "slack_read_channel",
+		"slack_read_thread", "slack_search_messages":
 		return OperationDataRead
 	case "create_table", "insert_row", "alter_table", "drop_table",
 		// move_mail and archive_mail change where the operator finds mail;

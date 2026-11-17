@@ -243,9 +243,10 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:235` |
 | `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:237` |
 | `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:239` |
-| `slack.enabled` | bool | `false` | n/a | Turns the Slack adapter on. | `config_channels_slack.go:9` |
-| `slack.allowed_channel_ids` | []string | `[]` | n/a | Restricts which Slack conversation ids (C…, G…, D…) may reach the agent. A message passes when its conversation is listed here OR its sender is in allowed_user_ids. Both lists empty allows none. | `config_channels_slack.go:13` |
-| `slack.allowed_user_ids` | []string | `[]` | n/a | Restricts which Slack user ids (U…, W…) may reach the agent from any conversation the bot is in, including direct messages. | `config_channels_slack.go:16` |
+| `slack.enabled` | bool | `false` | n/a | Turns the Slack adapter on. | `config_channels_slack.go:23` |
+| `slack.mode` | string | `unset` | n/a | "user" (the EA's own Slack user account, not the operator's) or "bot" (the app's bot user). It has no default: an enabled Slack channel without a mode fails validation, and the daemon never falls back from one mode's token to the other's. The mode also sets the tools: slack_search_messages is registered in user mode only, because Slack refuses search with a bot token. | `config_channels_slack.go:29` |
+| `slack.allowed_channel_ids` | []string | `[]` | n/a | Restricts which Slack conversation ids (C…, G…, D…) may reach the agent. A message passes when its conversation is listed here OR its sender is in allowed_user_ids. Both lists empty allows none. | `config_channels_slack.go:33` |
+| `slack.allowed_user_ids` | []string | `[]` | n/a | Restricts which Slack user ids (U…, W…) may reach the agent from any conversation the EA is in, including direct messages. | `config_channels_slack.go:36` |
 | `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:245` |
 | `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:247` |
 | `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:249` |

@@ -14,6 +14,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/slackapi"
 )
 
 const (
@@ -37,20 +39,36 @@ type slackEnvelope struct {
 	NumConnection int             `json:"num_connections"`
 }
 
-// RunSocket runs the Socket Mode loop. It blocks until ctx is cancelled.
+// slackFatalAuthCodes are the auth.test error codes that a retry cannot fix: the token is
+// wrong, revoked or belongs to a disabled account. The operator must change the keystore.
+var slackFatalAuthCodes = map[string]bool{
+	"invalid_auth":     true,
+	"not_authed":       true,
+	"account_inactive": true,
+	"token_revoked":    true,
+	"token_expired":    true,
+}
+
+// RunSocket runs the Socket Mode loop. It blocks until ctx is cancelled, or until Slack
+// rejects a token: then it returns the error and the adapter receives nothing more.
 func (s *SlackAdapter) RunSocket(ctx context.Context) error {
-	if s.cfg.AppToken == "" || s.cfg.BotToken == "" {
-		return fmt.Errorf("slack: socket mode requires both the bot token and the app token")
+	if s.cfg.AppToken == "" || s.cfg.Token == "" {
+		return fmt.Errorf("slack: socket mode requires the %s token and the app token", s.tokenKeystoreName())
 	}
 	backoff := slackInitialBackoff
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		s.learnBotUserID(ctx)
-		err := s.socketSession(ctx)
+		err := s.resolveSelf(ctx)
+		if err == nil {
+			err = s.socketSession(ctx)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if fatal := slackFatalAuth(err); fatal != nil {
+			return fatal
 		}
 		if err == nil {
 			// Slack asked for the reconnect (disconnect frame) after a good session.
@@ -68,28 +86,40 @@ func (s *SlackAdapter) RunSocket(ctx context.Context) error {
 	}
 }
 
-// learnBotUserID calls auth.test once to learn the bot's user id. The id makes mentions and
-// self-messages exact. Without it the adapter still works: bot_id drops the bot's own posts,
-// and the daemon's mention filter falls back to the agent name.
-func (s *SlackAdapter) learnBotUserID(ctx context.Context) {
+// slackFatalAuth returns a wrapped error when err is a Slack token rejection, else nil.
+func slackFatalAuth(err error) error {
+	var apiErr *slackapi.APIError
+	if errors.As(err, &apiErr) && slackFatalAuthCodes[apiErr.Code] {
+		return fmt.Errorf("slack: token rejected, adapter stopped; check the keystore entry: %w", err)
+	}
+	return nil
+}
+
+// resolveSelf calls auth.test until it knows the user id the Web API token acts as. The socket
+// does not open without it. In user mode the EA's own posts carry no bot_id, so the id is the
+// only way to drop them; without it the EA would answer its own replies in a loop.
+func (s *SlackAdapter) resolveSelf(ctx context.Context) error {
 	s.mu.Lock()
-	known := s.botUserID != ""
+	known := s.selfUserID != ""
 	s.mu.Unlock()
 	if known {
-		return
+		return nil
 	}
-	var out struct {
-		UserID string `json:"user_id"`
-		TeamID string `json:"team_id"`
+	id, err := s.api.AuthTest(ctx)
+	if err != nil {
+		log.Error().Err(err).Str("mode", s.cfg.Mode).Str("keystore_name", s.tokenKeystoreName()).
+			Msg("slack: auth.test failed; the socket does not open without the token's identity")
+		return err
 	}
-	if err := s.callAPI(ctx, "auth.test", s.cfg.BotToken, struct{}{}, &out); err != nil {
-		log.Error().Err(err).Msg("slack: auth.test failed; check the slack_bot_token keystore entry")
-		return
+	if id.UserID == "" {
+		return fmt.Errorf("slack: auth.test returned no user_id")
 	}
 	s.mu.Lock()
-	s.botUserID = out.UserID
+	s.selfUserID = id.UserID
 	s.mu.Unlock()
-	log.Info().Str("bot_user_id", out.UserID).Str("team_id", out.TeamID).Msg("slack: bot identity resolved")
+	log.Info().Str("mode", s.cfg.Mode).Str("self_user_id", id.UserID).Str("team_id", id.TeamID).
+		Str("bot_id", id.BotID).Msg("slack: identity resolved")
+	return nil
 }
 
 // socketSession runs one WebSocket connection. It returns nil when Slack asked for a
@@ -98,7 +128,7 @@ func (s *SlackAdapter) socketSession(ctx context.Context) error {
 	var opened struct {
 		URL string `json:"url"`
 	}
-	if err := s.callAPI(ctx, "apps.connections.open", s.cfg.AppToken, struct{}{}, &opened); err != nil {
+	if err := s.app.Call(ctx, "apps.connections.open", nil, &opened); err != nil {
 		return err
 	}
 	conn, _, err := websocket.Dial(ctx, opened.URL, nil)

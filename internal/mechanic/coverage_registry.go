@@ -95,6 +95,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"routingview":      {coverageStateless, "", "read-only projection for display"},
 	"statsview":        {coverageStateless, "", "read-only projection for display"},
 	"statusview":       {coverageStateless, "", "read-only projection for display"},
+	"slackapi":         {coverageStateless, "", "Slack Web API client: one form-encoded call per method with a keystore token; it stores nothing, and the messages stay in the Slack workspace"},
 	"httpx":            {coverageStateless, "", "outbound HTTP port; no persistent state"},
 	"netguard":         {coverageStateless, "", "pure SSRF/egress predicate; no persistent state"},
 	"redact":           {coverageStateless, "", "pure redaction transform; no persistent state"},

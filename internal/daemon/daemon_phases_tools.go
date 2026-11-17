@@ -88,6 +88,10 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 			}
 		}
 	}
+	// Slack read tools, for the configured mode only (registerSlackTools).
+	if cfg.Channels.Slack != nil && cfg.Channels.Slack.Enabled {
+		registerSlackTools(tools, cfg.Channels.Slack, ks)
+	}
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})

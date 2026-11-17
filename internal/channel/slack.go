@@ -1,21 +1,18 @@
 package channel
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"kopos/internal/httpx"
+	"kopos/internal/slackapi"
 )
 
 const (
-	slackAPIBase = "https://slack.com/api"
 	// slackMaxChunk keeps each chat.postMessage under Slack's 4,000-character guidance for the
 	// text field. Slack truncates longer text, so the adapter splits it instead.
 	slackMaxChunk = 4000
@@ -26,8 +23,11 @@ const (
 
 // SlackConfig holds the Slack adapter's runtime parameters. The tokens come from the keystore.
 type SlackConfig struct {
-	// BotToken (xoxb-) authorizes chat.postMessage and auth.test.
-	BotToken string
+	// Mode is core.SlackModeUser (Token is the EA's own user token, xoxp-) or core.SlackModeBot
+	// (Token is the app's bot token, xoxb-).
+	Mode string
+	// Token authorizes the Web API calls: chat.postMessage and auth.test.
+	Token string
 	// AppToken (xapp-) authorizes apps.connections.open, which returns the Socket Mode URL.
 	AppToken          string
 	AllowedChannelIDs []string
@@ -39,27 +39,29 @@ type SlackConfig struct {
 // SlackAdapter implements Adapter for Slack. Inbound events arrive over Socket Mode
 // (slack_socket.go); outbound messages go through the Web API.
 type SlackAdapter struct {
-	cfg           SlackConfig
-	client        httpx.HTTPDoer
+	cfg SlackConfig
+	// api acts as the EA (user mode) or the bot (bot mode); app opens the socket.
+	api           *slackapi.Client
+	app           *slackapi.Client
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
 	seen          *slackSeenSet
-	// botUserID is the bot's own Slack user id, learned from auth.test when a socket session
-	// starts. It turns <@BOTID> in a message into the explicit mentions_bot signal.
-	botUserID string
+	// selfUserID is the Slack user id the token acts as, learned from auth.test before the
+	// socket opens. It drops the EA's own posts (in user mode they carry no bot_id) and turns
+	// <@SELF> in a message into the explicit mentions_bot signal.
+	selfUserID string
 	// isChatAdmitted is the live /admit checker (F18), keyed by conversation id.
 	isChatAdmitted func(scopeID string) bool
 }
 
 // NewSlackAdapter creates a Slack adapter. A nil httpClient uses a default client.
 func NewSlackAdapter(cfg SlackConfig, httpClient httpx.HTTPDoer) *SlackAdapter {
-	if cfg.APIBase == "" {
-		cfg.APIBase = slackAPIBase
+	return &SlackAdapter{
+		cfg:  cfg,
+		api:  slackapi.New(cfg.Token, cfg.APIBase, httpClient),
+		app:  slackapi.New(cfg.AppToken, cfg.APIBase, httpClient),
+		seen: newSlackSeenSet(slackSeenEventCap),
 	}
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
-	}
-	return &SlackAdapter{cfg: cfg, client: httpClient, seen: newSlackSeenSet(slackSeenEventCap)}
 }
 
 func (s *SlackAdapter) PlatformName() string { return "slack" }
@@ -77,9 +79,20 @@ func (s *SlackAdapter) Recv(_ context.Context) (*InboundMessage, error) {
 }
 
 // Send posts a message to a Slack conversation. RecipientID is the conversation id.
+//
+// Send formats every chunk itself. Some callers (the delivery queue: approval outcomes, turn
+// notices, the startup announcement) hand it raw model text, and raw text with <!channel> or
+// <url|label> would be live Slack syntax. The router's SendReply path also sends the raw text
+// in raw_content, which is formatted here once. A text that was already formatted (a queued
+// retry) is safe too: the escape is idempotent.
 func (s *SlackAdapter) Send(ctx context.Context, msg OutboundMessage) error {
-	for _, chunk := range chunkText(msg.Content, slackMaxChunk) {
-		if err := s.postMessage(ctx, msg.RecipientID, chunk); err != nil {
+	text := msg.Content
+	if raw, ok := rawOutboundContent(msg); ok {
+		text = raw
+	}
+	formatter := FormatFor("slack")
+	for _, chunk := range chunkText(text, slackMaxChunk) {
+		if err := s.postMessage(ctx, msg.RecipientID, formatter.Format(chunk)); err != nil {
 			return err
 		}
 	}
@@ -87,61 +100,21 @@ func (s *SlackAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 }
 
 func (s *SlackAdapter) postMessage(ctx context.Context, channelID, text string) error {
-	// mrkdwn stays on: SlackFormatter already escaped &, < and > in the model's text, so only
-	// the formatting the formatter wrote is live. unfurl_* off: a reply must not fetch URLs.
-	payload := map[string]any{
-		"channel":      channelID,
-		"text":         text,
-		"mrkdwn":       true,
-		"unfurl_links": false,
-		"unfurl_media": false,
-	}
-	var out struct{}
-	return s.callAPI(ctx, "chat.postMessage", s.cfg.BotToken, payload, &out)
+	// mrkdwn stays on: SlackFormatter escaped &, < and > in the text, so only the formatting
+	// it wrote is live. unfurl_* off: a reply must not fetch URLs.
+	args := url.Values{}
+	args.Set("channel", channelID)
+	args.Set("text", text)
+	args.Set("mrkdwn", "true")
+	args.Set("unfurl_links", "false")
+	args.Set("unfurl_media", "false")
+	return s.api.Call(ctx, "chat.postMessage", args, nil)
 }
 
-// slackAPIError is the error for an HTTP failure or an ok:false body from the Web API.
-type slackAPIError struct {
-	Method string
-	Status int
-	Code   string
-}
-
-func (e *slackAPIError) Error() string {
-	return fmt.Sprintf("slack %s: status %d, error %q", e.Method, e.Status, e.Code)
-}
-
-// callAPI POSTs a JSON body to a Web API method and decodes the reply into out. Slack reports
-// most failures as HTTP 200 with ok:false, so both the status and the ok field are checked.
-func (s *SlackAdapter) callAPI(ctx context.Context, method, token string, payload, out any) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.APIBase+"/"+method, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("slack %s: %w", method, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return fmt.Errorf("slack %s: read body: %w", method, err)
-	}
-	var envelope struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &envelope)
-	if resp.StatusCode != http.StatusOK || !envelope.OK {
-		return &slackAPIError{Method: method, Status: resp.StatusCode, Code: envelope.Error}
-	}
-	return json.Unmarshal(raw, out)
+// tokenKeystoreName names the keystore entry of this adapter's Web API token, for log lines
+// that tell the operator which entry to check.
+func (s *SlackAdapter) tokenKeystoreName() string {
+	return SlackTokenKeystoreName(s.cfg.Mode)
 }
 
 // slackMessageEvent is the part of an events_api payload the adapter reads.
@@ -188,11 +161,11 @@ func (s *SlackAdapter) handleEventsAPI(payload json.RawMessage) (slackDropReason
 		return slackDropNotMessage, ev
 	}
 	s.mu.Lock()
-	botUserID := s.botUserID
+	selfUserID := s.selfUserID
 	s.mu.Unlock()
 	// bot_id is set on every bot post, the adapter's own replies included. Answering bots
 	// lets two bots loop on each other.
-	if e.BotID != "" || (botUserID != "" && e.User == botUserID) {
+	if e.BotID != "" || (selfUserID != "" && e.User == selfUserID) {
 		return slackDropBot, ev
 	}
 	// Slack retries an event it thinks was not acknowledged. The event_id is the same on every
@@ -213,8 +186,8 @@ func (s *SlackAdapter) handleEventsAPI(payload json.RawMessage) (slackDropReason
 	if e.ThreadTS != "" {
 		metadata["thread_ts"] = e.ThreadTS
 	}
-	if botUserID != "" {
-		metadata["mentions_bot"] = strings.Contains(e.Text, "<@"+botUserID+">")
+	if selfUserID != "" {
+		metadata["mentions_bot"] = strings.Contains(e.Text, "<@"+selfUserID+">")
 	}
 	s.mu.Lock()
 	s.messageBuffer = appendInboundMessages("slack", s.messageBuffer, InboundMessage{

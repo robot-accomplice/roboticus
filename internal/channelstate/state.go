@@ -98,9 +98,11 @@ func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 		add("discord", true, cfg.Channels.Discord.Enabled, key, true, hasKey(key))
 	}
 	if cfg.Channels.Slack != nil {
-		// Slack needs two fixed keystore keys (bot token to send, app-level token for Socket
-		// Mode). The row names the first key that is missing, so the operator sees which one.
-		key := channel.DefaultSlackBotTokenKeystoreName
+		// Slack needs two fixed keystore keys: the Web API token of the configured mode
+		// (slack_user_token or slack_bot_token) and the app-level token for Socket Mode. The row
+		// names the first key that is missing, so the operator sees which one. An unknown mode
+		// names no key, which reads missing_secret; config validation reports the mode itself.
+		key := channel.SlackTokenKeystoreName(cfg.Channels.Slack.Mode)
 		if hasKey(key) && !hasKey(channel.DefaultSlackAppTokenKeystoreName) {
 			key = channel.DefaultSlackAppTokenKeystoreName
 		}
