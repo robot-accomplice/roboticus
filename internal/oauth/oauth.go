@@ -226,12 +226,23 @@ func exchangeCodeForToken(ctx context.Context, tokenURL, clientID, code, redirec
 	return &token, nil
 }
 
-// RefreshOAuthToken uses a refresh token to obtain new access/refresh tokens.
+// RefreshOAuthToken uses a refresh token to obtain new access/refresh tokens for a public
+// client (no client secret).
 func RefreshOAuthToken(ctx context.Context, tokenURL, clientID, refreshToken string) (*OAuthToken, error) {
+	return RefreshOAuthTokenWithSecret(ctx, tokenURL, clientID, "", refreshToken)
+}
+
+// RefreshOAuthTokenWithSecret is RefreshOAuthToken for a confidential or installed-app client
+// that the token endpoint authenticates with client_secret (Google requires it). An empty
+// clientSecret omits the field: a public client must not send a blank secret.
+func RefreshOAuthTokenWithSecret(ctx context.Context, tokenURL, clientID, clientSecret, refreshToken string) (*OAuthToken, error) {
 	data := url.Values{
 		"grant_type":    {"refresh_token"},
 		"client_id":     {clientID},
 		"refresh_token": {refreshToken},
+	}
+	if clientSecret != "" {
+		data.Set("client_secret", clientSecret)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", tokenURL, strings.NewReader(data.Encode()))

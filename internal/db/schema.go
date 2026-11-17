@@ -291,7 +291,7 @@ func (s *Store) columnExists(table, column string) (bool, error) {
 
 // initSchema creates the base schema and seeds the version if this is a fresh database.
 func (s *Store) initSchema() error {
-	_, err := s.writeDB.Exec(schemaDDL + schemaDDLAppRecords + schemaDDLAppAutonomy + schemaDDLOutboundWrites + schemaDDLServiceRequestEvents)
+	_, err := s.writeDB.Exec(schemaDDL + schemaDDLAppRecords + schemaDDLAppAutonomy + schemaDDLOutboundWrites + schemaDDLServiceRequestEvents + schemaDDLMailMessages)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "schema init failed", err)
 	}

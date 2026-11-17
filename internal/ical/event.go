@@ -1,9 +1,9 @@
-// Package calendar parses and serializes the iCalendar (RFC 5545) subset the
+// Package ical parses and serializes the iCalendar (RFC 5545) subset the
 // engine uses: a VCALENDAR that holds VEVENT components.
 //
 // The engine has no iCalendar dependency and this package does not add one. It
 // covers the properties the calendar client reads and writes, and nothing else.
-package calendar
+package ical
 
 import "time"
 

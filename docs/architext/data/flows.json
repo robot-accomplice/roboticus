@@ -1745,11 +1745,35 @@
           ]
         },
         {
+          "id": "refresh-mail-oauth-token",
+          "from": "mail-service",
+          "to": "config-keystore",
+          "action": "refresh OAuth2 access token",
+          "summary": "With use_oauth2, oauth2_token_url and oauth2_client_id set and email_oauth2_refresh_token in the keystore, the mail service exchanges the refresh token (and the optional email_oauth2_client_secret) at the provider token endpoint before IMAP AUTHENTICATE or SMTP AUTH XOAUTH2. It refreshes 60 s before expiry and after the server rejects a token.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mail-oauth-rotation-persisted",
+          "from": "config-keystore",
+          "to": "mail-service",
+          "kind": "return",
+          "returnOf": "refresh-mail-oauth-token",
+          "action": "persist rotated refresh token",
+          "summary": "When the provider rotates the refresh token (Microsoft), the new token is written back to email_oauth2_refresh_token. A write failure is logged as mail_oauth_rotation_persist_failed and the in-memory token keeps working for this run.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "receive-mail",
           "from": "mail-service",
           "to": "external-channel-adapters",
           "action": "receive messages",
-          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail; release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
+          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail by UID and fetches with BODY.PEEK; only a UID STORE after the message is pushed sets \\Seen, so a poll that does not push never consumes mail. Release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
           "data": [
             "mail-content",
             "secrets",
@@ -1792,6 +1816,53 @@
           ]
         },
         {
+          "id": "mailbox-tools-on-demand",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "search, read, list, move or archive mail by UID",
+          "summary": "The search_mail, read_mail and list_mail_folders tools (RiskCaution, inspection) open a folder with EXAMINE and fetch with BODY.PEEK, so they never set \\Seen. Every mail tool takes an optional account argument; the daemon builds one service set per configured account (registerMailTools), and an unknown name fails with the list of known accounts (KOP-293 gap 2). The move_mail and archive_mail tools (RiskDangerous, data_write) go through the approval gate and use UID MOVE (RFC 6851). archive_mail moves only to the folder LIST marks \\Archive (RFC 6154) and fails when there is none. Every message is named by its UID in a folder (KOP-293 gap 5).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mailbox-tools-returned",
+          "from": "mail-service",
+          "to": "tool-evidence-engine",
+          "action": "return mail, folders or move outcome",
+          "summary": "Returns UIDs with headers, one message body, the folder list with special-use marks, or a move result. A move that the server reports with no EXPUNGE is an error that names the UID.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "send-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "send one email for the agent",
+          "summary": "The send_email tool (RiskDangerous, data_write) goes through the approval gate, then sends one plain-text email to one parsed address. The outbox ledger key is the session plus a hash of the content, so a repeated identical call in one session sends once. The tool retries only ErrSendNotAccepted (refused before DATA, so no copy exists), at most 3 attempts with a 2 s backoff that doubles. It never retries an unknown outcome. A CR or LF in To or Subject is refused before the claim (KOP-293 gap 7).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "draft-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "save one draft for the operator",
+          "summary": "The draft_email tool (RiskDangerous, data_write) goes through the approval gate, then appends one plain-text message with IMAP APPEND, flagged \\Draft, to the folder LIST marks \\Drafts (RFC 6154). It fails when no folder has that mark. Nothing is sent over SMTP. The draft gets In-Reply-To and References from the thread store, like a sent reply, but it is not recorded in the thread store or claimed in the outbox. A CR or LF in To or Subject is refused before APPEND (KOP-293 gap 6).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "send-mail",
           "from": "mail-service",
           "to": "operator",
@@ -1818,7 +1889,8 @@
       "guarantees": [
         "Proton Bridge support is achieved through standard local IMAP/SMTP configuration.",
         "Mail sender allowlists are optional mailbox filters. Empty mail sender allowlists accept mailbox-delivered mail; populated allowlists compare normalized From email addresses instead of raw display headers.",
-        "Mail remains critical data with secret redaction and explicit setup."
+        "Mail remains critical data with secret redaction and explicit setup.",
+        "Only mail that passes the sender allowlist and mail the SMTP server accepted enter the thread model (mail_messages), so a dropped stranger cannot set the In-Reply-To of a reply and an unsent message cannot become a parent. A repeated Message-ID keeps the first record."
       ],
       "failureBehavior": [
         "Auth, connection, parse, and send failures are typed and surfaced."

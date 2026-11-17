@@ -1,4 +1,4 @@
-package calendar
+package ical
 
 import (
 	"fmt"
@@ -194,10 +194,10 @@ func applyProperty(ev *Event, cl contentLine, floating *time.Location) error {
 	case "STATUS":
 		ev.Status = strings.ToUpper(strings.TrimSpace(cl.value))
 	case "ORGANIZER":
-		ev.Organizer = trimMailto(cl.value)
+		ev.Organizer = TrimMailto(cl.value)
 	case "ATTENDEE":
 		ev.Attendees = append(ev.Attendees, Attendee{
-			Email:    trimMailto(cl.value),
+			Email:    TrimMailto(cl.value),
 			Name:     unescapeText(cl.params["CN"]),
 			PartStat: strings.ToUpper(cl.params["PARTSTAT"]),
 			Role:     strings.ToUpper(cl.params["ROLE"]),
@@ -307,7 +307,7 @@ func unescapeText(s string) string {
 	return b.String()
 }
 
-func trimMailto(value string) string {
+func TrimMailto(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) >= 7 && strings.EqualFold(value[:7], "mailto:") {
 		return value[7:]

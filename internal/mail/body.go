@@ -66,9 +66,12 @@ func readableBody(parts []Part, fallback string) (string, []Attachment) {
 // The IMAP paths fetch the two in separate response items. The fallback is the
 // flat body, as it is for a whole raw message: a message the walk cannot read
 // still reaches the operator as it arrived.
-func readableFetchBody(header, rawBody string) (string, []Attachment) {
-	body, attachments := readableBody(partsFrom(header, rawBody), strings.TrimSpace(rawBody))
-	return truncateBody(body), attachments
+//
+// It also returns the parts, for a caller that reads more out of them than the body.
+func readableFetchBody(header, rawBody string) (string, []Attachment, []Part) {
+	parts := partsFrom(header, rawBody)
+	body, attachments := readableBody(parts, strings.TrimSpace(rawBody))
+	return truncateBody(body), attachments, parts
 }
 
 // isAttachment reports whether a part is a file rather than a body.

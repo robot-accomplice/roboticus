@@ -15,8 +15,6 @@ import (
 	"kopos/internal/calendarruntime"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/mail"
-	"kopos/internal/mailruntime"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
@@ -76,13 +74,10 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})
-	// Read-only inbox summarize — only when IMAP email is configured. Uses the
-	// same config resolution as the email channel adapter (ConfigFromCore), and
-	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
+	// Mail tools, only when email is configured: one set of services per mail account
+	// (registerMailTools, KOP-293 gap 2).
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
-			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
-		}
+		registerMailTools(tools, cfg.Channels.Email, store, ks)
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and
 	// refuse without a confirmed approval (KOP-358). registerCalendar reports a build failure.

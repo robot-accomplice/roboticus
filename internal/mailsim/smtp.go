@@ -97,13 +97,11 @@ func (s *SMTPServer) handle(conn net.Conn) {
 			// The client reads the 250- continuation lines to learn the
 			// extensions. AUTH is advertised so smtp.Client.Auth is allowed to
 			// run; the engine only calls it when a username is configured.
-			if !write("250-mailsim\r\n250-AUTH PLAIN\r\n250 8BITMIME") {
+			if !write("250-mailsim\r\n250-AUTH PLAIN XOAUTH2\r\n250 8BITMIME") {
 				return
 			}
 		case "AUTH":
-			// Any credential is accepted. The simulator exists so a test needs
-			// no real account, and checking a made-up password proves nothing.
-			if !write("235 2.7.0 accepted") {
+			if !s.auth(r, write, rest) {
 				return
 			}
 		case "MAIL":

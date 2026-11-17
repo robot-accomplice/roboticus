@@ -104,19 +104,16 @@ func multipartFixture() (header, body []string) {
 
 // The poll fetch must take the whole message. The DKIM check needs every signed
 // header, and the MIME walk needs Content-Type and Content-Transfer-Encoding.
-// A field list would drop one of them. It must not PEEK: the implicit \Seen keeps
-// a skipped message out of the next UNSEEN search.
+// A field list would drop one of them. It must PEEK: a plain BODY[] sets \Seen,
+// and a MarkSeen=false poll must leave the mailbox as it found it.
 func TestImapFetchAsksForTheWholeMessage(t *testing.T) {
 	c, w := fakeIMAPWhole(multipartFixture())
-	if _, _, _, _, _, err := imapFetch(c, 7); err != nil {
+	if _, err := imapFetch(c, 7); err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
 	cmd := w.String()
-	if !strings.Contains(cmd, "(BODY[])") {
-		t.Errorf("fetch command = %q, want BODY[]", cmd)
-	}
-	if strings.Contains(cmd, "PEEK") {
-		t.Errorf("fetch command = %q, want no PEEK", cmd)
+	if !strings.Contains(cmd, "UID FETCH 7 (BODY.PEEK[])") {
+		t.Errorf("fetch command = %q, want UID FETCH 7 (BODY.PEEK[])", cmd)
 	}
 }
 
@@ -136,10 +133,11 @@ func TestImapFetchPeekAsksForTheMIMEHeaderFields(t *testing.T) {
 
 func TestImapFetchReadsThePlainTextPart(t *testing.T) {
 	c, _ := fakeIMAPWhole(multipartFixture())
-	from, subject, body, attachments, _, err := imapFetch(c, 7)
+	m, err := imapFetch(c, 7)
 	if err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
+	from, subject, body, attachments := m.From, m.Subject, m.Body, m.Attachments
 	if from != "sender@example.com" {
 		t.Errorf("from = %q", from)
 	}
@@ -180,10 +178,11 @@ func TestImapFetchFallsBackToTheMarkupPart(t *testing.T) {
 		"--b1--",
 	}
 	c, _ := fakeIMAPWhole(header, body)
-	_, _, got, _, _, err := imapFetch(c, 7)
+	m, err := imapFetch(c, 7)
 	if err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
+	got := m.Body
 	if got != "markup body" {
 		t.Errorf("body = %q, want the markup read as text", got)
 	}
@@ -210,10 +209,11 @@ func TestImapFetchReportsAnAttachmentWithoutItsContent(t *testing.T) {
 		"--b1--",
 	}
 	c, _ := fakeIMAPWhole(header, body)
-	_, _, got, attachments, _, err := imapFetch(c, 7)
+	m, err := imapFetch(c, 7)
 	if err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
+	got, attachments := m.Body, m.Attachments
 	if got != "see the invoice" {
 		t.Errorf("body = %q, want the text part", got)
 	}
@@ -237,10 +237,11 @@ func TestImapFetchBoundsTheBody(t *testing.T) {
 	}
 	body := []string{strings.Repeat("a", MaxBodyBytes+100)}
 	c, _ := fakeIMAPWhole(header, body)
-	_, _, got, _, _, err := imapFetch(c, 7)
+	m, err := imapFetch(c, 7)
 	if err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
+	got := m.Body
 	if len(got) != MaxBodyBytes {
 		t.Errorf("body length = %d, want %d", len(got), MaxBodyBytes)
 	}
@@ -255,10 +256,11 @@ func TestImapFetchKeepsAPlainBody(t *testing.T) {
 	}
 	body := []string{"line one", "line two"}
 	c, _ := fakeIMAPWhole(header, body)
-	_, _, got, attachments, _, err := imapFetch(c, 7)
+	m, err := imapFetch(c, 7)
 	if err != nil {
 		t.Fatalf("imapFetch: %v", err)
 	}
+	got, attachments := m.Body, m.Attachments
 	if got != "line one\nline two" {
 		t.Errorf("body = %q, want the flat body", got)
 	}

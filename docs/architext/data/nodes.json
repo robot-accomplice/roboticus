@@ -1449,14 +1449,21 @@
         "Connect to configured mailboxes.",
         "Receive via IMAP/POP3.",
         "Read recent mailbox messages read-only on demand (ListRecent, BODY.PEEK, date-scoped, bounded bodies) for agent inbox summarization, distinct from inbound channel polling and never marking mail seen.",
-        "Send via SMTP.",
+        "Search, read, list, move and archive mail by IMAP UID for the agent mailbox tools (KOP-293 gap 5): reads use EXAMINE and BODY.PEEK, moves use UID MOVE, and archive uses only the folder marked \\Archive.",
+        "Send via SMTP, for the email channel and for the agent send_email tool (KOP-293 gap 7). Both claim in the outbox ledger before they dial, and a CR or LF in To or Subject is refused before the claim.",
+        "Save drafts for the agent draft_email tool (KOP-293 gap 6) with IMAP APPEND into the folder marked \\Drafts. The draft uses the same header builder and CR/LF guard as a send, but nothing goes over SMTP and nothing is recorded as sent.",
+        "Keep the thread model keyed by Message-ID in sqlite (mail_messages, KOP-293 gap 4): record inbound mail after the sender allowlist and outbound mail after SMTP accept, and give each reply In-Reply-To and a capped References chain from the newest message with that correspondent, so a reply threads after a restart.",
+        "Authenticate IMAP and SMTP with XOAUTH2 when use_oauth2 is set (KOP-293 gap 1). A refreshing token source (internal/mailruntime) gets a new access token from the provider token endpoint 60 s before expiry and after the server rejects a token, and writes a rotated refresh token back to the keystore. SMTP refuses to send a bearer token without TLS, except to localhost.",
+        "Serve more than one mail account to the mail tools (KOP-293 gap 2). channels.email.accounts.<name> holds connection fields only; each account has its own services, its own keystore entries (email_<name>_*) and its own rows in mail_messages (key: account, message_id). The tools take an optional account argument. The inbound channel stays on the primary account.",
+        "Read an inbound calendar invitation (KOP-359). The IMAP and POP3 polls parse the first VEVENT of a text/calendar part with internal/ical, which has no network code, so internal/db (which imports mail) stays free of net/http. They put the record (method, UID, title, times, organizer, location, description, Message-ID) in the message metadata under invitation. The body gets the fields in a labelled block that marks them as the sender's data, one line per field, with the description capped at 2000 bytes. The engine takes no action on an invitation. A floating time is read as UTC.",
         "Parse mail safely.",
         "Support Proton Bridge through standard local IMAP/SMTP configuration.",
         "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
       ],
       "owner": "internal/mail",
       "sourcePaths": [
-        "internal/mail/"
+        "internal/mail/",
+        "internal/mailruntime/"
       ],
       "runtime": "Go service with network/local bridge endpoints",
       "interfaces": [
@@ -1477,7 +1484,9 @@
         "Mail credentials and content are critical data and require explicit configuration and redaction."
       ],
       "observability": [
-        "Mail smoke results, typed connection/auth/send failures."
+        "Mail smoke results, typed connection/auth/send failures.",
+        "Log events mail_oauth_refreshed, mail_oauth_refresh_failed and mail_oauth_rotation_persist_failed.",
+   "Log event mail_invitation_parse_failed, with message_id, when a calendar part does not parse. The message is still delivered."
       ],
       "relatedFlows": [
         "mail-operations",

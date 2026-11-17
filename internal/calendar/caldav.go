@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kopos/internal/ical"
 	"net/http"
 	"net/url"
 	"path"
@@ -95,7 +96,7 @@ func NewClient(cfg Config) (*Client, error) {
 		return nil, errors.New("caldav: the configuration carries both a password and a bearer token, so the credential to send is ambiguous")
 	}
 
-	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating, identity: trimMailto(strings.TrimSpace(cfg.Identity))}
+	c := &Client{base: base, doer: cfg.HTTPClient, floating: cfg.Floating, identity: ical.TrimMailto(strings.TrimSpace(cfg.Identity))}
 	if c.doer == nil {
 		c.doer = http.DefaultClient
 	}

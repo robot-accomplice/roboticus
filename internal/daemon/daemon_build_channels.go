@@ -281,6 +281,10 @@ func (b *daemonBuilder) registerEmail() bool {
 	if outbox := db.NewMailOutbox(b.store); outbox != nil {
 		emailAdapter.SetSendLedger(outbox)
 	}
+	// Durable thread model. Nil store keeps the in-memory default, which threads until restart.
+	if threads := db.NewMailMessages(b.store); threads != nil {
+		emailAdapter.SetThreadStore(threads)
+	}
 	b.router.Register(emailAdapter)
 	log.Info().Msg("email adapter registered")
 	return true

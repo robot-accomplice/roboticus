@@ -24,6 +24,13 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 	if err := conn.command("PASS " + s.cfg.Password); err != nil {
 		return fmt.Errorf("pop3 pass: %w", err)
 	}
+	return s.pop3Session(ctx, conn)
+}
+
+// pop3Session runs one poll on an open, authenticated connection: LIST, RETR,
+// push and QUIT. It holds no network code, so a test gives it a canned server
+// and reaches the push site with no socket (KOP-368).
+func (s *Service) pop3Session(ctx context.Context, conn *pop3Conn) error {
 	ids, err := conn.list()
 	if err != nil {
 		return fmt.Errorf("pop3 list: %w", err)
@@ -44,7 +51,7 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 			log.Warn().Err(err).Int("id", id).Msg("mail: failed to fetch pop3 message")
 			continue
 		}
-		from, subject, body, attachments := parseRawMessage(raw)
+		from, subject, body, attachments, parts := readRawMessage(raw)
 		if !s.isSenderAllowed(from) {
 			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
 			continue
@@ -55,6 +62,9 @@ func (s *Service) pollPOP3(ctx context.Context) error {
 		if list := attachmentMetadata(attachments); list != nil {
 			metadata["attachments"] = list
 		}
+		thread := threadHeadersOf(raw)
+		body = withInvitation(body, parts, thread.MessageID, metadata)
+		s.recordInbound(ctx, from, subject, thread, metadata)
 		s.PushMessage(InboundMessage{
 			ID:         fmt.Sprintf("email-pop3-%d", id),
 			From:       from,

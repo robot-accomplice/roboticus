@@ -15,11 +15,12 @@ import (
 )
 
 type Service struct {
-	cfg     Config
-	mu      sync.Mutex
-	buffer  []InboundMessage
-	threads map[string]string
-	seenPOP map[string]bool
+	cfg    Config
+	mu     sync.Mutex
+	buffer []InboundMessage
+	// threadStore is the thread model keyed by Message-ID (KOP-293 gap 4). See thread.go.
+	threadStore ThreadStore
+	seenPOP     map[string]bool
 	// sendLedger, when wired, deduplicates outbound mail by idempotency key. See send_ledger.go.
 	sendLedger SendLedger
 }
@@ -27,9 +28,9 @@ type Service struct {
 func NewService(cfg Config) *Service {
 	cfg = DefaultConfig(cfg)
 	return &Service{
-		cfg:     cfg,
-		threads: make(map[string]string),
-		seenPOP: make(map[string]bool),
+		cfg:         cfg,
+		threadStore: NewMemoryThreadStore(),
+		seenPOP:     make(map[string]bool),
 	}
 }
 
@@ -54,10 +55,30 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 	return &msg, nil
 }
 
+// SendResult says what a send that returned no error did.
+type SendResult int
+
+const (
+	// SendResultSent: the server accepted the message.
+	SendResultSent SendResult = iota
+	// SendResultDuplicate: the ledger already held this key and payload, so nothing was sent.
+	SendResultDuplicate
+)
+
 func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
+	_, err := s.SendWithResult(ctx, msg)
+	return err
+}
+
+// SendWithResult is Send for a caller that must tell the agent the truth: it reports a ledger
+// duplicate as SendResultDuplicate, not as a fresh send.
+func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (SendResult, error) {
 	subject := defaultSubject
 	if subj, ok := msg.Metadata["subject"].(string); ok && subj != "" {
 		subject = subj
+	}
+	if err := checkHeaderValues(msg.To, subject); err != nil {
+		return SendResultSent, err
 	}
 
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
@@ -65,48 +86,28 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	// The claim is bound to the content, so a key cannot be reused for a different message.
 	proceed, err := s.claimSend(ctx, msg, PayloadHash(msg.To, s.cfg.FromAddress, subject, msg.Body, msg.ApprovalID))
 	if err != nil {
-		return err
+		return SendResultSent, err
 	}
 	if !proceed {
-		return nil
+		return SendResultDuplicate, nil
 	}
 
-	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
-
-	var headers strings.Builder
-	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
-	fmt.Fprintf(&headers, "To: %s\r\n", msg.To)
-	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
-	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
-	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
-
-	s.mu.Lock()
-	if lastMsgID, ok := s.threads[msg.To]; ok {
-		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", lastMsgID)
-		fmt.Fprintf(&headers, "References: %s\r\n", lastMsgID)
-	}
-	s.threads[msg.To] = messageID
-	s.mu.Unlock()
-
-	headers.WriteString("MIME-Version: 1.0\r\n")
-	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
-	headers.WriteString("\r\n")
-
-	stage, err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body)
+	headers, thread := s.composeHeaders(ctx, msg.To, subject)
+	stage, err := s.smtpSend(ctx, msg.To, headers+msg.Body)
 	switch stage {
 	case smtpNotAccepted:
 		// Every failure before the first body byte proves the server did not accept the
 		// message, so the claim must not outlive it: a retry of a message that never went out
 		// has to be allowed through, or one SMTP blip silently cancels the message for good.
 		s.recordOutcome(ctx, msg, OutcomeReleased, err.Error())
-		return fmt.Errorf("email smtp send: %w", err)
+		return SendResultSent, fmt.Errorf("email smtp send: %w: %w", ErrSendNotAccepted, err)
 	case smtpUnknown:
 		// The body was written but the server's final reply never arrived, so the message may
 		// have been delivered. Releasing the claim would let the retry send a second copy; keeping
 		// it may suppress a message that never arrived. Only a human can tell which, so the claim
 		// stays and the row records why.
 		s.recordOutcome(ctx, msg, OutcomeUnknown, err.Error())
-		return fmt.Errorf("email smtp send: %w: the claim is kept and a retry will not resend; check whether the message was delivered: %s", ErrSendOutcomeUnknown, err.Error())
+		return SendResultSent, fmt.Errorf("email smtp send: %w: the claim is kept and a retry will not resend; check whether the message was delivered: %s", ErrSendOutcomeUnknown, err.Error())
 	case smtpAccepted:
 		if err != nil {
 			// The server accepted the message (it answered the end of DATA); only the polite QUIT
@@ -115,10 +116,49 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 				Msg("mail: SMTP QUIT failed after the message was accepted; treating the send as successful")
 		}
 		s.recordOutcome(ctx, msg, OutcomeSent, errText(err))
+		s.recordOutbound(ctx, thread)
 	}
 
 	log.Debug().Str("to", msg.To).Msg("email sent")
+	return SendResultSent, nil
+}
+
+// checkHeaderValues refuses a CR or LF in To or Subject. Both are written raw into the header
+// block, so a line break would let the caller add headers. The check is here, not in each caller,
+// so the channel path, the send_email tool and draft_email get the same guard.
+func checkHeaderValues(to, subject string) error {
+	for name, v := range map[string]string{"To": to, "Subject": subject} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%w: %s %q", ErrUnsafeHeader, name, v)
+		}
+	}
 	return nil
+}
+
+// composeHeaders builds the header block, blank line included, for a new message to one
+// recipient. It gives the message a new Message-ID and threads it to the latest message with that
+// correspondent. It only reads the thread store: the caller records the returned record once the
+// message really went out.
+func (s *Service) composeHeaders(ctx context.Context, to, subject string) (string, MessageRecord) {
+	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
+
+	var headers strings.Builder
+	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
+	fmt.Fprintf(&headers, "To: %s\r\n", to)
+	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
+	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
+	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
+
+	thread := s.outboundRecord(ctx, messageID, to, subject)
+	if thread.InReplyTo != "" {
+		fmt.Fprintf(&headers, "In-Reply-To: %s\r\n", thread.InReplyTo)
+		headers.WriteString(referencesField(thread.References))
+	}
+
+	headers.WriteString("MIME-Version: 1.0\r\n")
+	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	headers.WriteString("\r\n")
+	return headers.String(), thread
 }
 
 // errText is the exact text of err, or empty for nil, for the ledger's detail column.
@@ -170,7 +210,18 @@ func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, 
 		}
 	}
 	if s.cfg.Username != "" {
-		if err := client.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)); err != nil {
+		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
+		if s.usesOAuth() {
+			token, err := s.oauthToken(ctx)
+			if err != nil {
+				return smtpNotAccepted, err
+			}
+			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
+		}
+		if err := client.Auth(auth); err != nil {
+			if s.usesOAuth() {
+				s.invalidateOAuthToken()
+			}
 			return smtpNotAccepted, fmt.Errorf("auth: %w", err)
 		}
 	}

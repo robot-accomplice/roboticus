@@ -54,6 +54,7 @@ var probeOverrides = map[string]any{
 	"outbound_write_attempts.outcome": "failed",
 	// service_request_events.outcome CHECK: only the guard's two verdicts.
 	"service_request_events.outcome": "accepted",
+	"mail_messages.direction":        "inbound",
 }
 
 func probeOverride(table string, c probeColumn) (any, bool) {

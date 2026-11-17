@@ -15,15 +15,22 @@ import (
 // A message the walk cannot read falls back to the flat body, which is what the
 // engine showed before.
 func parseRawMessage(raw string) (from, subject, body string, attachments []Attachment) {
+	from, subject, body, attachments, _ = readRawMessage(raw)
+	return from, subject, body, attachments
+}
+
+// readRawMessage is parseRawMessage that also returns the parts, for a caller that reads more out
+// of them than the body.
+func readRawMessage(raw string) (from, subject, body string, attachments []Attachment, parts []Part) {
 	header, flat, ok := strings.Cut(raw, "\n\n")
 	if !ok {
 		header, flat, _ = strings.Cut(raw, "\r\n\r\n")
 	}
 	from, subject = parseHeaderFields(header)
 
-	parts, _ := Parts(raw)
+	parts, _ = Parts(raw)
 	body, attachments = readableBody(parts, strings.TrimSpace(flat))
-	return from, subject, truncateBody(body), attachments
+	return from, subject, truncateBody(body), attachments, parts
 }
 
 // rawWire rebuilds the CRLF wire form of a message that a line scanner has already split on
@@ -61,6 +68,11 @@ func parseHeaderFields(header string) (from, subject string) {
 }
 
 func BuildXOAuth2Token(username, accessToken string) string {
-	sasl := fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", username, accessToken)
-	return base64.StdEncoding.EncodeToString([]byte(sasl))
+	return base64.StdEncoding.EncodeToString([]byte(xoauth2SASL(username, accessToken)))
+}
+
+// xoauth2SASL is the raw XOAUTH2 initial response. IMAP sends it base64-encoded;
+// net/smtp encodes it itself.
+func xoauth2SASL(username, accessToken string) string {
+	return fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", username, accessToken)
 }

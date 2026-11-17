@@ -135,3 +135,41 @@ func TestMultiLineBodySurvivesTheFetch(t *testing.T) {
 		t.Fatalf("body = %q, want every line of the seeded body", msg.Body)
 	}
 }
+
+// A poll with MarkSeen false must leave the mailbox as it found it: the
+// mailsmoke check uses it to read a live inbox without side effects. A FETCH of
+// BODY[...] without .PEEK sets \Seen on a real server (RFC 3501 6.4.5), so the
+// poll must fetch with BODY.PEEK and set \Seen only by its own STORE.
+func TestPollWithoutMarkSeenLeavesTheMessageUnseen(t *testing.T) {
+	mb := NewMailbox()
+	mb.Inject("zack@kustum.ae", "Board pack", "body")
+	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+
+	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{IMAPSearch: mail.IMAPSearchUnseen})
+	if err != nil || report.Delivered != 1 {
+		t.Fatalf("poll = %+v, %v; want one delivery", report, err)
+	}
+	if got := mb.Search(true); len(got) != 1 {
+		t.Fatalf("unseen after a MarkSeen=false poll = %v, want the message still unseen", got)
+	}
+}
+
+// A message the allowlist drops must be marked \Seen when MarkSeen is on. The
+// fetch uses BODY.PEEK and sets no flag, so without this STORE the same
+// message would be fetched again on every UNSEEN poll.
+func TestPollMarksASkippedSenderSeen(t *testing.T) {
+	mb := NewMailbox()
+	mb.Inject("stranger@example.com", "Hello", "body")
+	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+
+	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{
+		IMAPSearch: mail.IMAPSearchUnseen,
+		MarkSeen:   true,
+	})
+	if err != nil || report.SkippedSender != 1 {
+		t.Fatalf("poll = %+v, %v; want the sender skipped", report, err)
+	}
+	if got := mb.Search(true); len(got) != 0 {
+		t.Fatalf("unseen after a MarkSeen=true poll = %v, want the skipped message seen", got)
+	}
+}

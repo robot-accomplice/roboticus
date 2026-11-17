@@ -229,6 +229,9 @@ func (c *Config) validateAgency() error {
 		if !validMailSecurity(c.Channels.Email.POP3Security) {
 			return fmt.Errorf("%w: channels.email.pop3_security must be one of auto, tls, plain, starttls, got %q", ErrConfig, c.Channels.Email.POP3Security)
 		}
+		if err := validateEmailAccounts(c.Channels.Email.Accounts); err != nil {
+			return err
+		}
 	}
 	return nil
 }

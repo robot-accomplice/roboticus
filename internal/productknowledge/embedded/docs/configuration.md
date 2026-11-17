@@ -627,6 +627,8 @@ and the channel stays down.
 | `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
 | `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
 | `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
+| `oauth2_token_url` | string | `""` | Provider token endpoint for access token refresh (with `use_oauth2`). Google: `https://oauth2.googleapis.com/token`. Microsoft: `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`. Empty disables refresh. |
+| `oauth2_client_id` | string | `""` | OAuth client ID for the refresh (with `oauth2_token_url`). |
 | `imap_idle_enabled` | bool | `false` | Reserved for future IMAP IDLE receive loops. |
 
 Store SMTP/IMAP/POP3 password-compatible credentials with:
@@ -634,6 +636,51 @@ Store SMTP/IMAP/POP3 password-compatible credentials with:
 ```sh
 kopos keystore set email_password
 ```
+
+For OAuth2 with refresh, store the refresh token, and the client secret when the
+provider needs one (Google installed-app clients do):
+
+```sh
+kopos keystore set email_oauth2_refresh_token
+kopos keystore set email_oauth2_client_secret
+```
+
+Kopos refreshes the access token 60 seconds before it expires, and again after
+the server rejects it. When the provider rotates the refresh token (Microsoft),
+Kopos writes the new one back to `email_oauth2_refresh_token`. IMAP and SMTP both
+authenticate with XOAUTH2. Kopos does not send a bearer token over SMTP without
+TLS, except to localhost.
+
+### More mail accounts
+
+The mail tools (`search_mail`, `read_mail`, `list_mail_folders`, `move_mail`,
+`archive_mail`, `email_inbox`, `draft_email`, `send_email`) can use more than one
+account. Add one table for each account. The table holds the connection fields
+only: `imap_*`, `pop3_*`, `smtp_*`, `username`, `from_address` and the OAuth2
+fields.
+
+```toml
+[channels.email.accounts.work]
+imap_host = "imap.gmail.com"
+smtp_host = "smtp.gmail.com"
+username = "bot@work.example"
+from_address = "bot@work.example"
+use_oauth2 = true
+oauth2_token_url = "https://oauth2.googleapis.com/token"
+oauth2_client_id = "<client id>"
+```
+
+1. Use a name of 1 to 32 characters: lower-case letters, digits, `-` and `_`. The
+   first character must be a letter or a digit. The name `default` is reserved
+   for the primary account.
+2. Store the secrets of the account under `email_<name>_password`,
+   `email_<name>_oauth2_token`, `email_<name>_oauth2_refresh_token` and
+   `email_<name>_oauth2_client_secret`. The primary account keeps the names above.
+3. The agent selects an account with the `account` tool argument. No argument,
+   or `default`, selects the primary account.
+
+The inbound email channel uses the primary account only. Mail that arrives in
+another account does not reach the agent as a message.
 
 Validate live mail access against an isolated config with:
 

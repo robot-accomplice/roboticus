@@ -111,6 +111,12 @@ func writeClient(t *testing.T, srv *httptest.Server) *Client {
 	return testClient(t, srv, func(cfg *Config) { cfg.Identity = testIdentity })
 }
 
+// unfoldedBody joins the folded lines of an iCalendar body (RFC 5545 §3.1), so a test can match a
+// property that the serializer split across lines.
+func unfoldedBody(body string) string {
+	return strings.ReplaceAll(strings.NewReplacer("\r\n ", "", "\r\n\t", "").Replace(body), "\r\n", "\n")
+}
+
 func testEvent() Event {
 	start := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
 	return Event{
@@ -414,7 +420,7 @@ func TestClient_ReplyWritesThePartStatAndKeepsEverythingElse(t *testing.T) {
 		t.Errorf("If-Match is %q, and the reply must carry the etag it read against", put.IfMatch)
 	}
 
-	body := strings.Join(unfold(put.Body), "\n")
+	body := unfoldedBody(put.Body)
 
 	// Both components are answered. A series carries its overrides in one
 	// resource, and an answer on the first component leaves the rest unanswered.
@@ -465,7 +471,7 @@ func TestClient_ReplyAddsThePartStatWhenTheLineCarriesNone(t *testing.T) {
 		t.Fatalf("Reply: %v", err)
 	}
 
-	body := strings.Join(unfold((*seen)[1].Body), "\n")
+	body := unfoldedBody((*seen)[1].Body)
 	if !strings.Contains(body, "ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE:mailto:zack@kustum.ae") {
 		t.Errorf("the line that carried no PARTSTAT was not answered:\n%s", body)
 	}
@@ -524,7 +530,7 @@ func TestClient_ReplyAcceptsAnIdentityWrittenAsAMailtoURI(t *testing.T) {
 		"/calendars/zack/default/review.ics", "etag-1", PartStatDeclined); err != nil {
 		t.Fatalf("Reply: %v", err)
 	}
-	if !strings.Contains(strings.Join(unfold((*seen)[1].Body), "\n"), "PARTSTAT=DECLINED") {
+	if !strings.Contains(unfoldedBody((*seen)[1].Body), "PARTSTAT=DECLINED") {
 		t.Error("the identity written as a mailto uri matched no attendee")
 	}
 }

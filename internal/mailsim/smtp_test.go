@@ -2,6 +2,7 @@ package mailsim
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -72,11 +73,15 @@ func TestScriptedFailureSurfacesAtTheRightStep(t *testing.T) {
 		name       string
 		failure    Failure
 		wantPrefix string
+		// wantNotAccepted is true only when the refusal came before any body
+		// byte. That sentinel is what lets a caller retry without a duplicate.
+		wantNotAccepted bool
 	}{
 		{
-			name:       "a greylisted recipient is refused at RCPT TO",
-			failure:    Failure{Recipient: "greylist@example.com", Code: 450, Step: StepRcpt},
-			wantPrefix: "rcpt to:",
+			name:            "a greylisted recipient is refused at RCPT TO",
+			failure:         Failure{Recipient: "greylist@example.com", Code: 450, Step: StepRcpt},
+			wantPrefix:      "rcpt to:",
+			wantNotAccepted: true,
 		},
 		{
 			name: "a recipient that refuses the content fails when the body is closed",
@@ -104,6 +109,9 @@ func TestScriptedFailureSurfacesAtTheRightStep(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantPrefix) {
 				t.Fatalf("error = %v, want the %q step", err, tc.wantPrefix)
 			}
+			if got := errors.Is(err, mail.ErrSendNotAccepted); got != tc.wantNotAccepted {
+				t.Fatalf("errors.Is(err, ErrSendNotAccepted) = %v, want %v: err = %v", got, tc.wantNotAccepted, err)
+			}
 			if got := mb.Sent(); len(got) != 0 {
 				t.Fatalf("Sent() = %+v, want nothing recorded for a refused message", got)
 			}
@@ -125,5 +133,28 @@ func TestUnscriptedRecipientStillSucceeds(t *testing.T) {
 	}
 	if got := mb.Sent(); len(got) != 1 || got[0].To != "ok@example.com" {
 		t.Fatalf("Sent() = %+v, want the one accepted message", got)
+	}
+}
+
+// A CR or LF in To or Subject would end the header and let the text add new
+// headers, such as a Bcc to another address. Send must refuse it before it
+// claims or dials, so nothing reaches the server.
+func TestSendRefusesALineBreakInAHeader(t *testing.T) {
+	cases := map[string]mail.OutboundMessage{
+		"subject": {To: "ops@example.com", Body: "b", Metadata: map[string]any{"subject": "Hi\r\nBcc: spy@example.com"}},
+		"to":      {To: "ops@example.com\nBcc: spy@example.com", Body: "b"},
+	}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			mb := NewMailbox()
+			_, svc := startSMTP(t, mb)
+			err := svc.Send(context.Background(), msg)
+			if !errors.Is(err, mail.ErrUnsafeHeader) {
+				t.Fatalf("err = %v, want ErrUnsafeHeader", err)
+			}
+			if got := mb.Sent(); len(got) != 0 {
+				t.Fatalf("Sent() = %+v, want nothing", got)
+			}
+		})
 	}
 }

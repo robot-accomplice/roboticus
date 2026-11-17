@@ -19,7 +19,8 @@ type InboxReader interface {
 // mailbox so it can summarize them. It is READ-ONLY — the underlying fetch uses
 // BODY.PEEK, so summarizing the inbox never marks the user's mail as seen.
 type EmailInboxTool struct {
-	Reader InboxReader
+	Reader   InboxReader
+	Accounts map[string]InboxReader // other accounts by name
 }
 
 func (t *EmailInboxTool) Name() string { return "read_inbox" }
@@ -33,7 +34,7 @@ func (t *EmailInboxTool) Risk() RiskLevel { return RiskCaution }
 func (t *EmailInboxTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
-		"properties": {
+		"properties": {` + mailAccountSchema + `,
 			"days": {"type": "integer", "description": "Lookback window in days (default 10)"},
 			"limit": {"type": "integer", "description": "Maximum messages to read (default 25, max 100)"}
 		}
@@ -41,11 +42,8 @@ func (t *EmailInboxTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *EmailInboxTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	if t.Reader == nil {
-		return nil, fmt.Errorf("email inbox is not configured")
-	}
-
 	var p struct {
+		mailAccount
 		Days  int `json:"days"`
 		Limit int `json:"limit"`
 	}
@@ -64,9 +62,16 @@ func (t *EmailInboxTool) Execute(ctx context.Context, params string, _ *Context)
 		p.Limit = 100
 	}
 
-	msgs, err := t.Reader.ListRecent(ctx, p.Days, p.Limit)
+	reader, err := pickAccount(p.Account, t.Reader, t.Accounts)
 	if err != nil {
-		return nil, fmt.Errorf("reading inbox: %w", err)
+		return nil, err
+	}
+	if reader == nil {
+		return nil, fmt.Errorf("email inbox is not configured")
+	}
+	msgs, err := reader.ListRecent(ctx, p.Days, p.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("reading inbox in account %s: %w", accountLabel(p.Account), err)
 	}
 	if len(msgs) == 0 {
 		return &Result{Output: fmt.Sprintf("No emails found in the last %d days.", p.Days)}, nil
