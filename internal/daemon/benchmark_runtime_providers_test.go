@@ -204,3 +204,48 @@ func TestEnsureBenchmarkChatSidecar_StopIsAlwaysCallable(t *testing.T) {
 	stop()
 	stop() // idempotent: Close may run after an error path already tore down
 }
+
+// llama-server started with `--model <path>` and no `--alias` reports the FULL PATH as its model
+// id. The guard compares artifact basenames, so it must reduce the served id to its basename
+// first. Without that, a sidecar serving exactly the pinned GGUF is refused as "the wrong model",
+// and the run fails before it measures anything. That happened on a real host: the adopted
+// sidecar served the right file under its absolute path. A different basename must still be
+// refused, because adopting it would label every row with a model that did not answer.
+func TestEnsureBenchmarkChatSidecar_AcceptsFullPathModelID(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.LocalChatHost.Enable = true
+	spec, _ := llm.EffectiveChatHost(&cfg)
+	want := llm.SafeArtifactBasename(spec.File)
+
+	serve := func(t *testing.T, id string) {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/models" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"object":"list","data":[{"id":` + strconv.Quote(id) + `}]}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv(llm.EnvChatSidecarPort, strconv.Itoa(srv.Listener.Addr().(*net.TCPAddr).Port))
+	}
+
+	t.Run("full path to the pinned file is adopted", func(t *testing.T) {
+		serve(t, "/Users/someone/.kopos/models/"+want)
+		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		defer stop()
+		if err != nil || started {
+			t.Fatalf("a sidecar serving the pinned GGUF under its absolute path must be adopted; started=%v err=%v", started, err)
+		}
+	})
+
+	t.Run("full path to a different file is refused", func(t *testing.T) {
+		serve(t, "/Users/someone/.kopos/models/some-other-model-q4_k_m.gguf")
+		stop, started, err := ensureBenchmarkChatSidecar(context.Background(), &cfg)
+		defer stop()
+		if err == nil || started {
+			t.Fatalf("a sidecar serving another GGUF must be refused even when its id is a path; started=%v err=%v", started, err)
+		}
+	})
+}

@@ -134,3 +134,25 @@ func TestModelsExerciseRequiresQuiescencePromptBeforeConfigLoad(t *testing.T) {
 		t.Fatalf("resource-contention confirmation starts after config load: confirm=%d load=%d", quiesceIdx, loadIdx)
 	}
 }
+
+// startExerciseRun writes a "running" row before the benchmark runtime is built. If building the
+// runtime fails, that row must still be closed as "failed". A row left "running" is not stale for
+// db.DefaultBenchmarkStaleAfter, and while it is in flight RunningBenchmarks reports the run as
+// live: the next `models exercise` of the same models skips them, and the operator sees a run
+// that never ended. That happened on a real host after the chat-sidecar guard refused a run.
+func TestModelsExercise_RuntimeFailureFinalizesRun(t *testing.T) {
+	src := readModelsPackageSource(t)
+	start := strings.Index(src, "daemon.NewBenchmarkRuntime(")
+	if start < 0 {
+		t.Fatal("models exercise missing daemon.NewBenchmarkRuntime")
+	}
+	branch := src[start:]
+	end := strings.Index(branch, "return err")
+	if end < 0 {
+		t.Fatal("models exercise missing the runtime-failure return")
+	}
+	if !strings.Contains(branch[:end], "finalize()") {
+		t.Fatal("the runtime-failure branch returns without finalizing the exercise run; " +
+			"its \"running\" row stays open and blocks the next run of the same models")
+	}
+}
