@@ -97,6 +97,15 @@ func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 		key := channel.DefaultDiscordTokenKeystoreName
 		add("discord", true, cfg.Channels.Discord.Enabled, key, true, hasKey(key))
 	}
+	if cfg.Channels.Slack != nil {
+		// Slack needs two fixed keystore keys (bot token to send, app-level token for Socket
+		// Mode). The row names the first key that is missing, so the operator sees which one.
+		key := channel.DefaultSlackBotTokenKeystoreName
+		if hasKey(key) && !hasKey(channel.DefaultSlackAppTokenKeystoreName) {
+			key = channel.DefaultSlackAppTokenKeystoreName
+		}
+		add("slack", true, cfg.Channels.Slack.Enabled, key, true, hasKey(key))
+	}
 	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled, "", false, true)
 	if cfg.Channels.Email != nil {
 		// The mail runtime resolves the email secret from a fixed keystore key

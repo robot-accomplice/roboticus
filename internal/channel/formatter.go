@@ -35,6 +35,8 @@ func FormatFor(platform string) Formatter {
 		return &VoiceFormatter{}
 	case "matrix":
 		return &MatrixFormatter{}
+	case "slack":
+		return &SlackFormatter{}
 	default:
 		return &WebFormatter{}
 	}

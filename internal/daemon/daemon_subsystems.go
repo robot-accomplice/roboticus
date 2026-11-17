@@ -140,6 +140,15 @@ func (d *Daemon) run(ctx context.Context) {
 		}()
 	}
 
+	// Slack Socket Mode (its RECEIVE path — see runSlackSocket).
+	if d.cfg.Channels.Slack != nil && d.cfg.Channels.Slack.Enabled {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.runSlackSocket(ctx)
+		}()
+	}
+
 	// Email poll loop.
 	if d.cfg.Channels.Email != nil && d.cfg.Channels.Email.Enabled {
 		d.wg.Add(1)

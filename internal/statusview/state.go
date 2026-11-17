@@ -211,6 +211,7 @@ func channelStatuses(cfg *core.Config) []ChannelStatus {
 	add("telegram", cfg.Channels.Telegram != nil, cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled)
 	add("whatsapp", cfg.Channels.WhatsApp != nil, cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled)
 	add("discord", cfg.Channels.Discord != nil, cfg.Channels.Discord != nil && cfg.Channels.Discord.Enabled)
+	add("slack", cfg.Channels.Slack != nil, cfg.Channels.Slack != nil && cfg.Channels.Slack.Enabled)
 	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled)
 	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled)
 	add("voice", cfg.Channels.Voice != nil, cfg.Channels.Voice != nil && cfg.Channels.Voice.Enabled)

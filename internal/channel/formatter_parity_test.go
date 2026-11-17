@@ -10,7 +10,7 @@ import (
 func TestFormatter_AllPlatforms_ProduceOutput(t *testing.T) {
 	input := "# Title\n\nHello **world** and `code`.\n\n```python\nprint('hi')\n```\n\n- item 1\n- item 2\n\n[link](https://example.com)"
 
-	platforms := []string{"telegram", "discord", "whatsapp", "signal", "email", "web", "voice", "matrix"}
+	platforms := []string{"telegram", "discord", "whatsapp", "signal", "email", "web", "voice", "matrix", "slack"}
 	for _, p := range platforms {
 		f := FormatFor(p)
 		result := f.Format(input)

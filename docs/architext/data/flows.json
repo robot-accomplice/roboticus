@@ -3448,6 +3448,110 @@
         "The payment proof is not verified on chain; see risk service-payment-not-verified-on-chain.",
         "Swap and tax tasks have no state machine of their own, so their routes return 409."
       ]
+    },
+    {
+      "id": "slack-socket-turn",
+      "name": "Slack message over Socket Mode",
+      "status": "implemented",
+      "summary": "The Slack adapter opens an outbound Socket Mode WebSocket, acknowledges each envelope, admits allowed human messages into the shared channel pipeline, and posts replies through chat.postMessage.",
+      "trigger": "A user posts a message in a Slack conversation the bot is in, or sends the bot a direct message.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-load-tokens",
+          "from": "config-keystore",
+          "to": "external-channel-adapters",
+          "action": "resolve slack_bot_token and slack_app_token",
+          "summary": "The daemon registers the Slack adapter only when channels.slack.enabled is true and both tokens are in the keystore. A missing token writes a boot advisory that names the keystore key.",
+          "data": [
+            "secrets",
+            "runtime-config"
+          ]
+        },
+        {
+          "id": "slack-open-socket",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "apps.connections.open, then dial the WebSocket",
+          "summary": "The adapter calls auth.test once with the bot token to learn its own user id, then gets a socket URL with the app-level token and dials it. Failures back off from 1 s to 60 s.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-deliver-event",
+          "from": "slack-platform",
+          "to": "external-channel-adapters",
+          "kind": "async",
+          "action": "events_api envelope",
+          "summary": "The adapter writes the ACK before it processes the envelope. It drops subtypes, bot posts, its own posts, repeated event_ids, and senders outside allowed_channel_ids, allowed_user_ids and /admit. Empty lists admit nobody.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-normalize",
+          "from": "external-channel-adapters",
+          "to": "unified-pipeline",
+          "kind": "request",
+          "action": "buffered InboundMessage via router.PollAll",
+          "summary": "The message carries is_group, channel_type and mentions_bot metadata for the daemon addressability filter. The text stays untrusted and goes through the central pipeline defenses.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-reply",
+          "from": "unified-pipeline",
+          "to": "external-channel-adapters",
+          "kind": "return",
+          "returnOf": "slack-normalize",
+          "action": "reply text through SlackFormatter",
+          "summary": "SlackFormatter converts Markdown to mrkdwn and escapes &, < and > last, so no <!channel>, <@user> or <url|label> sequence is live in a reply.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-post",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage",
+          "summary": "The adapter splits text into 4,000-character chunks and turns off link and media unfurls. An HTTP error or an ok:false body returns a typed slackAPIError to the delivery path.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No inbound port: Socket Mode is an outbound connection.",
+        "Every envelope is acknowledged, and a redelivered event_id runs the agent at most once inside the dedup window (1,000 ids).",
+        "Admission denies by default. Authority comes only from core.ChannelAllowlist (KOP-311)."
+      ],
+      "failureBehavior": [
+        "Missing token: the adapter is not registered and the channel status reads missing_secret with the missing key.",
+        "Socket failure: reconnect with exponential backoff. A server disconnect reconnects at once.",
+        "Send failure: typed slackAPIError with the Slack error code."
+      ],
+      "observability": [
+        "slack: event log line per envelope with outcome",
+        "slack: bot identity resolved / socket connected / socket session failed"
+      ],
+      "verification": [
+        "internal/channel/slack_test.go",
+        "FuzzSlackFormatter",
+        "core TestChannelAllowlist slack cases"
+      ],
+      "knownGaps": [
+        "Replies go to the conversation, not the thread: the pipeline does not carry thread_ts to OutboundMessage yet."
+      ]
     }
   ]
 }

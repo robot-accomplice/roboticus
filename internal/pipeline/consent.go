@@ -149,7 +149,7 @@ func extractOriginChannel(scopeKey string) string {
 	platform := parts[0]
 	// Filter out non-channel scope keys (e.g., "api:sessionid").
 	switch platform {
-	case "telegram", "discord", "whatsapp", "signal", "email", "matrix", "voice", "web", "a2a":
+	case "telegram", "discord", "slack", "whatsapp", "signal", "email", "matrix", "voice", "web", "a2a":
 		return platform
 	}
 	return ""

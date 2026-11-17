@@ -134,6 +134,20 @@ DiscordAllowedGuildIDs = []
 # Set your bot token:
 #   kopos keystore set discord_bot_token YOUR_TOKEN`,
 
+			"slack": `[channels.slack]
+enabled = true
+allowed_channel_ids = []
+allowed_user_ids = []
+
+# Both lists empty admits nobody. Add your own user id (U...) to allowed_user_ids
+# to reach the agent by direct message.
+#
+# The adapter uses Socket Mode (an outbound WebSocket). Kopos opens no port for Slack.
+# Store both tokens in the local keystore, never in config or the environment:
+#   kopos keystore set slack_bot_token   (xoxb-..., scopes chat:write and the
+#                                         im/channels/groups:history you need)
+#   kopos keystore set slack_app_token   (xapp-..., scope connections:write)`,
+
 			"whatsapp": `[channels]
 WhatsAppTokenEnv = "WHATSAPP_API_TOKEN"
 WhatsAppPhoneNumberID = ""

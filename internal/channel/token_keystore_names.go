@@ -10,4 +10,7 @@ const (
 	DefaultWhatsAppTokenKeystoreName = "whatsapp_api_token"
 	DefaultDiscordTokenKeystoreName  = "discord_bot_token"
 	DefaultMatrixTokenKeystoreName   = "matrix_access_token"
+	// Slack needs two tokens: the bot token sends messages, the app-level token opens Socket Mode.
+	DefaultSlackBotTokenKeystoreName = "slack_bot_token"
+	DefaultSlackAppTokenKeystoreName = "slack_app_token"
 )

@@ -52,7 +52,7 @@ func DetectCandidates(ctx context.Context, q sessionQuerier, agentID string) ([]
 // real operator/sender. Non-channel scopes (agency, api, a2a, bare agent) are
 // not operator identities.
 var channelPlatforms = map[string]bool{
-	"telegram": true, "discord": true, "whatsapp": true, "signal": true,
+	"telegram": true, "discord": true, "slack": true, "whatsapp": true, "signal": true,
 	"email": true, "matrix": true, "voice": true, "web": true,
 }
 

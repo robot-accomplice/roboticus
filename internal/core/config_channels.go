@@ -166,6 +166,8 @@ type ChannelsConfig struct {
 	WhatsApp *WhatsAppConfig `json:"whatsapp,omitempty" toml:"whatsapp" mapstructure:"whatsapp"`
 	// Discord is the Discord bot adapter config. Nil leaves the channel off.
 	Discord *DiscordConfig `json:"discord,omitempty" toml:"discord" mapstructure:"discord"`
+	// Slack is the Slack bot adapter config (Socket Mode). Nil leaves the channel off.
+	Slack *SlackConfig `json:"slack,omitempty" toml:"slack" mapstructure:"slack"`
 	// Signal is the Signal messenger adapter config. Nil leaves the channel off.
 	Signal *SignalConfig `json:"signal,omitempty" toml:"signal" mapstructure:"signal"`
 	// Calendar is the calendar (CalDAV) adapter config. Nil leaves the channel off.

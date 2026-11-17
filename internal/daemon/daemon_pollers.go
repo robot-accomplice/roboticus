@@ -145,6 +145,21 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 	d.runChannelPoller(ctx, "email", 30*time.Second)
 }
 
+// runSlackSocket drives Slack's RECEIVE path. Like Discord, Recv drains a buffer that only the
+// Socket Mode loop fills. RunSocket reconnects by itself, so a return before ctx ends means the
+// adapter could not start at all.
+func (d *Daemon) runSlackSocket(ctx context.Context) {
+	adapter, ok := d.router.GetAdapter("slack").(*channel.SlackAdapter)
+	if !ok || adapter == nil {
+		log.Warn().Msg("slack adapter not registered, socket mode exiting")
+		return
+	}
+	log.Info().Msg("slack socket mode started")
+	if err := adapter.RunSocket(ctx); err != nil && ctx.Err() == nil {
+		log.Error().Err(err).Msg("slack socket mode stopped: the adapter can send but will receive nothing")
+	}
+}
+
 // runDiscordGateway drives Discord's RECEIVE path.
 //
 // Discord does not poll: Recv drains a buffer that only the WebSocket gateway fills, so without

@@ -347,7 +347,7 @@
       "id": "external-channel-adapters",
       "type": "service",
       "name": "External channel adapters",
-      "summary": "Transport adapters for Telegram, Discord, email, Matrix, Signal, phone, web, A2A, and related channels.",
+      "summary": "Transport adapters for Telegram, Discord, Slack, email, Matrix, Signal, phone, web, A2A, and related channels.",
       "responsibilities": [
         "Parse channel payloads.",
         "Call the unified pipeline with channel context.",
@@ -380,16 +380,19 @@
       "security": [
         "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
         "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes.",
-        "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through netguard.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply."
+        "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through netguard.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply.",
+        "Slack (internal/channel/slack.go, slack_socket.go) uses Socket Mode, an outbound WebSocket; Kopos binds no port for it. Both tokens come only from the keystore. Admission passes a listed conversation, a listed user, or an /admit conversation, and denies all when both lists are empty. Slack text is untrusted (KOP-311), and SlackFormatter escapes &, < and > in replies."
       ],
       "observability": [
         "Channel delivery logs, dead letters, channel status snapshots.",
-        "A refused outbound fetch logs event=egress_blocked (host, reason, ip)."
+        "A refused outbound fetch logs event=egress_blocked (host, reason, ip).",
+        "Slack logs one line per events_api envelope with envelope_id, event_id, channel, user and outcome, never the text."
       ],
       "relatedFlows": [
         "interactive-turn",
         "mail-operations",
-        "media-turn"
+        "media-turn",
+        "slack-socket-turn"
       ],
       "relatedDecisions": [
         "connector-factory-boundary",
@@ -1486,7 +1489,7 @@
       "observability": [
         "Mail smoke results, typed connection/auth/send failures.",
         "Log events mail_oauth_refreshed, mail_oauth_refresh_failed and mail_oauth_rotation_persist_failed.",
-   "Log event mail_invitation_parse_failed, with message_id, when a calendar part does not parse. The message is still delivered."
+        "Log event mail_invitation_parse_failed, with message_id, when a calendar part does not parse. The message is still delivered."
       ],
       "relatedFlows": [
         "mail-operations",
@@ -4385,6 +4388,52 @@
       "verification": [
         "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
         "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned"
+      ]
+    },
+    {
+      "id": "slack-platform",
+      "type": "external-service",
+      "name": "Slack",
+      "summary": "Slack workspace that sends message events to the Slack adapter over Socket Mode and takes replies through the Web API.",
+      "responsibilities": [
+        "Open a Socket Mode WebSocket URL for the app-level token (apps.connections.open).",
+        "Deliver message events as events_api envelopes and redeliver an envelope that is not acknowledged.",
+        "Accept replies through chat.postMessage and report the bot identity through auth.test."
+      ],
+      "owner": "Slack (third party)",
+      "sourcePaths": [
+        "internal/channel/slack.go",
+        "internal/channel/slack_socket.go"
+      ],
+      "runtime": "Slack cloud",
+      "interfaces": [
+        "Socket Mode WebSocket (outbound from Kopos)",
+        "Web API: apps.connections.open, auth.test, chat.postMessage"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "operator-input",
+        "secrets",
+        "telemetry"
+      ],
+      "security": [
+        "Trust boundary: all Slack message text is untrusted input (KOP-311). Authority comes only from core.ChannelAllowlist, never from message content.",
+        "Kopos opens the connection. It binds no port and exposes no HTTP endpoint for Slack.",
+        "The bot token (slack_bot_token) and the app-level token (slack_app_token) are read only from the keystore."
+      ],
+      "observability": [
+        "One structured log line per events_api envelope (envelope_id, retry_attempt, event_id, channel, user, outcome). Message text is never logged."
+      ],
+      "relatedFlows": [
+        "slack-socket-turn"
+      ],
+      "relatedDecisions": [
+        "connector-factory-boundary"
+      ],
+      "knownRisks": [],
+      "verification": [
+        "internal/channel/slack_test.go fake Web API and fake Socket Mode server",
+        "FuzzSlackFormatter"
       ]
     }
   ]
