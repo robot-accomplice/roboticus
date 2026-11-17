@@ -248,18 +248,22 @@ scored latency averages. Cloud models skip warm-up.`,
 		if _, enabled := llm.EffectiveChatHost(&cfg); enabled {
 			printBenchmarkStartingLocalHost(cmd.OutOrStdout())
 		}
+		// finalize closes the run row that startExerciseRun opened. Every exit after that point
+		// must call it, or the row stays "running" and blocks the next run of the same models.
+		finalize := func() {
+			if err := completeExerciseRun(context.Background(), store, cfg, runID, runStatus, runNotes, models); err != nil {
+				fmt.Fprintf(os.Stderr, "  warning: failed to finalize exercise run %s: %v\n", runID, err)
+			}
+		}
 		runtime, err := daemon.NewBenchmarkRuntime(cmd.Context(), &cfg, store)
 		if err != nil {
 			runStatus = "failed"
 			runNotes = err.Error()
+			finalize()
 			return err
 		}
 		defer runtime.Close()
-		defer func() {
-			if err := completeExerciseRun(context.Background(), store, cfg, runID, runStatus, runNotes, models); err != nil {
-				fmt.Fprintf(os.Stderr, "  warning: failed to finalize exercise run %s: %v\n", runID, err)
-			}
-		}()
+		defer finalize()
 
 		// Concurrency policy (see --cloud-parallelism): CLOUD models exercise in
 		// parallel — they are remote compute, bounded only so the local scoring/DB
