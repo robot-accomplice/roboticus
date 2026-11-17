@@ -4399,7 +4399,8 @@
         "Open a Socket Mode WebSocket URL for the app-level token (apps.connections.open).",
         "Deliver message events as events_api envelopes and redeliver an envelope that is not acknowledged.",
         "Accept replies through chat.postMessage and report the bot identity through auth.test.",
-        "Answer the agent read tools: conversations.list, users.list, conversations.history, conversations.replies and search.messages (user token only)."
+        "Answer the agent read tools: conversations.list, users.list, conversations.history, conversations.replies and search.messages (user token only).",
+        "Answer the agent write tools: chat.postMessage (with thread_ts), reactions.add, conversations.join and conversations.open."
       ],
       "owner": "Slack (third party)",
       "sourcePaths": [
@@ -4407,12 +4408,15 @@
         "internal/channel/slack_socket.go",
         "internal/slackapi/client.go",
         "internal/slackapi/read.go",
-        "internal/agent/tools/slack.go"
+        "internal/agent/tools/slack.go",
+        "internal/slackapi/write.go",
+        "internal/agent/tools/slack_write.go",
+        "internal/daemon/daemon_build_slack.go"
       ],
       "runtime": "Slack cloud",
       "interfaces": [
         "Socket Mode WebSocket (outbound from Kopos)",
-        "Web API: apps.connections.open, auth.test, chat.postMessage, conversations.list, users.list, conversations.history, conversations.replies, search.messages"
+        "Web API: apps.connections.open, auth.test, chat.postMessage, reactions.add, conversations.join, conversations.open, conversations.list, users.list, conversations.history, conversations.replies, search.messages"
       ],
       "dependencies": [],
       "dataHandled": [
@@ -4430,7 +4434,8 @@
       ],
       "relatedFlows": [
         "slack-socket-turn",
-        "slack-agent-read"
+        "slack-agent-read",
+        "slack-agent-write"
       ],
       "relatedDecisions": [
         "connector-factory-boundary"
@@ -4438,7 +4443,11 @@
       "knownRisks": [],
       "verification": [
         "internal/channel/slack_test.go fake Web API and fake Socket Mode server",
-        "FuzzSlackFormatter"
+        "FuzzSlackFormatter",
+        "internal/channel/slack_thread_test.go",
+        "internal/agent/tools/slack_write_test.go",
+        "internal/slackapi/write_test.go",
+        "internal/daemon/daemon_build_slack_test.go"
       ]
     }
   ]

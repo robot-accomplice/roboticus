@@ -25,7 +25,8 @@ type SlackConfig struct {
 	// app's bot user). It has no default: an enabled Slack channel without a mode fails
 	// validation, and the daemon never falls back from one mode's token to the other's. The mode
 	// also sets the tools: slack_search_messages is registered in user mode only, because Slack
-	// refuses search with a bot token.
+	// refuses search with a bot token. Both modes register the write tools; slack_post_message
+	// and slack_add_reaction run only after a person approves each call.
 	Mode string `json:"mode,omitempty" toml:"mode" mapstructure:"mode"`
 	// AllowedChannelIDs restricts which Slack conversation ids (C…, G…, D…) may reach the agent.
 	// A message passes when its conversation is listed here OR its sender is in allowed_user_ids.

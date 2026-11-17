@@ -124,7 +124,10 @@ func OperationClassForName(name string) OperationClass {
 		// move_mail and archive_mail change where the operator finds mail;
 		// send_email writes a message that cannot be taken back; draft_email
 		// writes a message into the operator's mailbox.
-		"move_mail", "archive_mail", "send_email", "draft_email":
+		"move_mail", "archive_mail", "send_email", "draft_email",
+		// Slack writes act as the EA in Slack. Their output is ids Slack returns, not
+		// third-party text.
+		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",

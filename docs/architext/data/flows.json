@@ -3523,7 +3523,7 @@
           "to": "slack-platform",
           "kind": "request",
           "action": "chat.postMessage",
-          "summary": "The adapter splits text into 4,000-character chunks and turns off link and media unfurls. An HTTP error or an ok:false body returns a typed slackAPIError to the delivery path.",
+          "summary": "The adapter splits text into 4,000-character chunks and turns off link and media unfurls. When the inbound message came from a thread, the router carries its thread_ts in the outbound metadata (SendReplyTo), and every chunk goes to that thread. An HTTP error or an ok:false body returns a typed slackAPIError to the delivery path.",
           "data": [
             "operator-input",
             "secrets"
@@ -3547,10 +3547,11 @@
       "verification": [
         "internal/channel/slack_test.go",
         "FuzzSlackFormatter",
-        "core TestChannelAllowlist slack cases"
+        "core TestChannelAllowlist slack cases",
+        "internal/channel/slack_thread_test.go"
       ],
       "knownGaps": [
-        "Replies go to the conversation, not the thread: the pipeline does not carry thread_ts to OutboundMessage yet."
+        "A reply to a top-level message posts at top level. Only an inbound thread_ts makes a threaded reply. The slow-path notifier has no inbound message, so it posts at top level."
       ]
     },
     {
@@ -3620,7 +3621,90 @@
         "internal/slackapi/client_test.go"
       ],
       "knownGaps": [
-        "No live Slack smoke yet: it needs a Slack workspace and tokens. The write tools come in the next slice."
+        "No live Slack smoke yet: it needs a Slack workspace and tokens."
+      ]
+    },
+    {
+      "id": "slack-agent-write",
+      "name": "Slack agent write tools",
+      "status": "implemented",
+      "summary": "The agent acts in Slack as the EA: post a message (top level or in a thread), add a reaction, join a public channel, or open a DM. Posts and reactions speak for the EA, so a person must approve each call.",
+      "trigger": "The model calls slack_post_message, slack_add_reaction, slack_join_channel or slack_open_dm.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-write-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools and appendSlackGatedTools at boot",
+          "summary": "Both modes register all four write tools with the keystore token of channels.slack.mode. appendSlackGatedTools adds slack_post_message and slack_add_reaction to the approval gate. When approvals are disabled, warnUngatedSlack writes a boot advisory.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-approval",
+          "from": "tool-evidence-engine",
+          "to": "tool-evidence-engine",
+          "kind": "decision",
+          "action": "check tctx.ConsentConfirmed for post and reaction",
+          "summary": "slack_post_message and slack_add_reaction are RiskDangerous. The tool refuses and calls nothing unless a person approved this call. slack_join_channel and slack_open_dm send nothing, so they are RiskCaution.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage, reactions.add, conversations.join or conversations.open",
+          "summary": "slack_post_message escapes &, < and > with slackapi.Escape, so no mention or link syntax is live, sets thread_ts when given, and turns off unfurls. slack_open_dm accepts 1 to 8 users.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        },
+        {
+          "id": "slack-write-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-write-call",
+          "action": "channel and ts, or an error code",
+          "summary": "The tool writes a slackWriteRecord (action, channel, ts, thread_ts, reaction, users) to the result metadata, which the tool_calls ledger keeps. A Slack error code the model can act on is a failed result; a transport error is a Go error.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No post or reaction runs without a person approving that call.",
+        "Posted text has no live mention, broadcast or link syntax.",
+        "The token comes only from the keystore entry of the configured mode."
+      ],
+      "failureBehavior": [
+        "Not approved: a failed result that says nothing was posted. Slack is not called.",
+        "Slack error code: a failed result with a clear message."
+      ],
+      "observability": [
+        "slackWriteRecord in tool_calls metadata ties each post to its channel and ts",
+        "boot advisory when Slack write tools are on and approvals are disabled"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_write_test.go",
+        "internal/slackapi/write_test.go",
+        "internal/daemon/daemon_build_slack_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens.",
+        "The EA cannot @-mention people, because posts escape mention syntax."
       ]
     }
   ]

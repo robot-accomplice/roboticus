@@ -99,7 +99,9 @@ func slackCallFailed(method string, err error) (*Result, error) {
 		switch apiErr.Code {
 		case "not_in_channel":
 			return &Result{Output: "Slack refused " + method + ": the EA is not a member of this conversation. Join it first, or ask the operator to add the EA.", Source: "builtin", Outcome: OutcomeFailed}, nil
-		case "channel_not_found", "thread_not_found", "missing_scope":
+		case "channel_not_found", "thread_not_found", "missing_scope",
+			"is_archived", "msg_too_long", "restricted_action", "method_not_supported_for_channel_type",
+			"invalid_name", "already_reacted", "user_not_found", "cannot_dm_bot":
 			return &Result{Output: "Slack refused " + method + ": " + apiErr.Error(), Source: "builtin", Outcome: OutcomeFailed}, nil
 		}
 	}

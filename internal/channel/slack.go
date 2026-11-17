@@ -3,7 +3,6 @@ package channel
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -85,30 +84,22 @@ func (s *SlackAdapter) Recv(_ context.Context) (*InboundMessage, error) {
 // <url|label> would be live Slack syntax. The router's SendReply path also sends the raw text
 // in raw_content, which is formatted here once. A text that was already formatted (a queued
 // retry) is safe too: the escape is idempotent.
+//
+// When msg.Metadata has MetaThreadTS, every chunk goes to that thread (SendReplyTo sets it for a
+// reply to a message that was in a thread).
 func (s *SlackAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	text := msg.Content
 	if raw, ok := rawOutboundContent(msg); ok {
 		text = raw
 	}
+	threadTS, _ := msg.Metadata[MetaThreadTS].(string)
 	formatter := FormatFor("slack")
 	for _, chunk := range chunkText(text, slackMaxChunk) {
-		if err := s.postMessage(ctx, msg.RecipientID, formatter.Format(chunk)); err != nil {
+		if _, err := s.api.PostMessage(ctx, msg.RecipientID, formatter.Format(chunk), threadTS); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (s *SlackAdapter) postMessage(ctx context.Context, channelID, text string) error {
-	// mrkdwn stays on: SlackFormatter escaped &, < and > in the text, so only the formatting
-	// it wrote is live. unfurl_* off: a reply must not fetch URLs.
-	args := url.Values{}
-	args.Set("channel", channelID)
-	args.Set("text", text)
-	args.Set("mrkdwn", "true")
-	args.Set("unfurl_links", "false")
-	args.Set("unfurl_media", "false")
-	return s.api.Call(ctx, "chat.postMessage", args, nil)
 }
 
 // tokenKeystoreName names the keystore entry of this adapter's Web API token, for log lines
@@ -184,7 +175,7 @@ func (s *SlackAdapter) handleEventsAPI(payload json.RawMessage) (slackDropReason
 		"event_id":     ev.EventID,
 	}
 	if e.ThreadTS != "" {
-		metadata["thread_ts"] = e.ThreadTS
+		metadata[MetaThreadTS] = e.ThreadTS
 	}
 	if selfUserID != "" {
 		metadata["mentions_bot"] = strings.Contains(e.Text, "<@"+selfUserID+">")
