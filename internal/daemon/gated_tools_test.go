@@ -96,3 +96,23 @@ func TestEffectiveGatedTools_DefaultGatesCameraCapture(t *testing.T) {
 		}
 	})
 }
+
+// EA-R15: every calendar write runs through the approval gate. The tools refuse a call the gate did
+// not clear, so a write tool missing from the gated set would be refused on every call; this pins
+// that enabling the calendar puts all of them in the set.
+func TestEffectiveGatedTools_GatesEveryCalendarWrite(t *testing.T) {
+	cfg := &core.Config{}
+	for _, name := range agenttools.CalendarWriteTools {
+		if slices.Contains(effectiveGatedTools(cfg), name) {
+			t.Fatalf("calendar disabled must not gate %s", name)
+		}
+	}
+	cfg.Approvals.Enabled = true
+	cfg.Channels.Calendar = &core.CalendarConfig{Enabled: true}
+	got := effectiveGatedTools(cfg)
+	for _, name := range agenttools.CalendarWriteTools {
+		if !slices.Contains(got, name) {
+			t.Fatalf("calendar enabled must gate %s; got %v", name, got)
+		}
+	}
+}

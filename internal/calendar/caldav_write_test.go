@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -528,15 +529,21 @@ func TestClient_ReplyAcceptsAnIdentityWrittenAsAMailtoURI(t *testing.T) {
 	}
 }
 
-// TestNoAgentFacingCallerOfTheWriteMethods is the third acceptance criterion of
-// KOP-355. This ticket adds the transport only. The approval gate is KOP-358,
-// and until it lands no agent turn may reach these methods.
+// TestOnlyTheGatedToolsCallTheWriteMethods replaces the KOP-355 guard that
+// forbade every caller. KOP-358 adds the approval gate, and the gated calendar
+// tools in internal/agent/tools/calendar_write.go are the one file that may call
+// the write methods. Their own tests prove that no write runs without approval.
+//
+// Reply is still forbidden everywhere: no tool answers an invitation yet.
 //
 // The guard reads the tree rather than a list, so a new caller added anywhere
-// fails it. It is deleted by KOP-358, which replaces it with the approval test.
-func TestNoAgentFacingCallerOfTheWriteMethods(t *testing.T) {
+// else fails it and must pass the same approval gate first.
+func TestOnlyTheGatedToolsCallTheWriteMethods(t *testing.T) {
 	root := repoRoot(t)
 	methods := []string{".CreateEvent(", ".UpdateEvent(", ".CancelEvent(", ".Reply("}
+	gated := filepath.Join(root, "internal", "agent", "tools", "calendar_write.go")
+	gatedMethods := []string{".CreateEvent(", ".UpdateEvent(", ".CancelEvent("}
+	sawGatedCaller := false
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -574,15 +581,25 @@ func TestNoAgentFacingCallerOfTheWriteMethods(t *testing.T) {
 			return nil
 		}
 		for _, m := range methods {
-			if strings.Contains(text, m) {
-				rel, _ := filepath.Rel(root, path)
-				t.Errorf("%s calls %s, and no write may run before the approval gate of KOP-358", rel, strings.Trim(m, ".("))
+			if !strings.Contains(text, m) {
+				continue
 			}
+			if path == gated && slices.Contains(gatedMethods, m) {
+				sawGatedCaller = true
+				continue
+			}
+			rel, _ := filepath.Rel(root, path)
+			t.Errorf("%s calls %s, and only the approval-gated calendar tools may write", rel, strings.Trim(m, ".("))
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("walking the tree: %v", err)
+	}
+	// A guard that never matched the one allowed caller has stopped reading the
+	// file it exempts, so a rename would silently widen the exemption.
+	if !sawGatedCaller {
+		t.Errorf("the gated caller %s was not found, so the exemption names a file that no longer writes", gated)
 	}
 }
 

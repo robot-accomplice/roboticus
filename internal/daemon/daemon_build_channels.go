@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/calendarruntime"
 	"kopos/internal/channel"
 	"kopos/internal/db"
 	"kopos/internal/mailruntime"
@@ -304,20 +305,22 @@ func (b *daemonBuilder) registerVoice() bool {
 	return false
 }
 
-// registerCalendar reports NOT wired, which is the truth today: KOP-352 landed the
-// [channels.calendar] config surface, the iCalendar codec and the free time search, but no CalDAV
-// client is constructed anywhere. KOP-358 wires the client and the approval gate behind it.
+// registerCalendar builds the CalDAV runtime from [channels.calendar] and the keystore, and reports
+// wired only when that succeeds (KOP-358). The tools are registered in registerBuiltinTools from the
+// same calendarruntime.FromCore, so the boot report and the tool registry cannot disagree.
 //
-// The entry exists so the operator who sets channels.calendar.enabled is TOLD, rather than left to
-// discover by silence that no event will ever be read or written.
+// Calendar is not a router adapter: no message arrives on it. "Wired" means the calendar tools can
+// reach the server. The write tools are on the approval gate (effectiveGatedTools).
 func (b *daemonBuilder) registerCalendar() bool {
-	// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
-	// log.Warn here is written into a disabled logger and reaches nobody (KOP-155 (#392)).
-	bootAdvisory("channels.calendar.enabled is set but no calendar client is wired yet, so no event can be "+
-		"read or written: the adapter lands in KOP-358", func() {
-		log.Warn().Msg("channels.calendar.enabled is set but no calendar client is wired yet: no event can be read or written on this channel")
-	})
-	return false
+	if _, err := calendarruntime.FromCore(b.cfg.Channels.Calendar, b.ks); err != nil {
+		// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
+		// log.Warn here is written into a disabled logger and reaches nobody (KOP-155 (#392)).
+		msg := "channels.calendar.enabled is set but the calendar client cannot be built, so no event can be read or written: " + err.Error()
+		bootAdvisory(msg, func() { log.Warn().Err(err).Msg("calendar client not built: no event can be read or written") })
+		return false
+	}
+	b.calendarWired = true
+	return true
 }
 
 // warnTelegramTokenWithoutFlag tells the operator, at boot, when a Telegram credential is present
@@ -392,6 +395,9 @@ func (b *daemonBuilder) reportChannelStatus(enabledButUnwired []string) {
 	activeChannels := []string{"web"}
 	if b.whatsAppWebhook != nil {
 		activeChannels = append(activeChannels, "whatsapp")
+	}
+	if b.calendarWired {
+		activeChannels = append(activeChannels, "calendar")
 	}
 	for name := range b.router.Adapters() {
 		activeChannels = append(activeChannels, name)

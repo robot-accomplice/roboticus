@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -138,4 +139,35 @@ func registrarNamed(t *testing.T, name string) channelRegistrar {
 	}
 	t.Fatalf("no registrar named %q", name)
 	return channelRegistrar{}
+}
+
+// WHY: before KOP-358 registerCalendar always reported "not wired". It now reports "wired" only
+// when the calendar tools can actually be built. A boot report that said "calendar" while the
+// client had no credentials would hide every later read and write failure behind a healthy status.
+func TestRegisterCalendar_WiredOnlyWhenTheClientCanBeBuilt(t *testing.T) {
+	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Set("cal_pw", "s3cret"); err != nil {
+		t.Fatal(err)
+	}
+	newCfg := func(ref string) *core.Config {
+		cfg := &core.Config{}
+		cfg.Channels.Calendar = &core.CalendarConfig{
+			Enabled: true, CalDAVURL: "https://dav.example.com/cal/", Username: "ea", CredentialRef: ref,
+			TimeZone: "Asia/Dubai", WorkingHours: "Mon-Fri 09:00-17:00", ProposedSlotCount: 3,
+		}
+		return cfg
+	}
+
+	b := &daemonBuilder{cfg: newCfg("cal_pw"), ks: ks}
+	if !b.registerCalendar() || !b.calendarWired {
+		t.Fatal("complete calendar settings must report wired")
+	}
+
+	b = &daemonBuilder{cfg: newCfg("absent"), ks: ks}
+	if b.registerCalendar() || b.calendarWired {
+		t.Fatal("a calendar with no password in the keystore must not report wired")
+	}
 }
