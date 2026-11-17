@@ -80,7 +80,8 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 
 func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("skill_dispatch")
-	dispatch := p.trySkillFirst(ctx, pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
+	// The turn id rides in ctx so a structured skill's tool chain can tie its audit rows to this turn.
+	dispatch := p.trySkillFirst(core.WithTurnID(ctx, pc.turnID), pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
 	if dispatch == nil {
 		pc.tr.EndSpan("skipped")
 		return nil, nil

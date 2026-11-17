@@ -1244,14 +1244,17 @@
         "Load skills.",
         "Track enabled/usage state.",
         "Install catalog items.",
-        "Expose shared skill/plugin state to CLI and dashboard."
+        "Expose shared skill/plugin state to CLI and dashboard.",
+        "Run a structured skill's tool chain (skillAdapter.executeToolChain) as a policed tool sink: each step passes the RiskSafe gate, policy.Engine.EvaluateWithTools and ApprovalManager.ClassifyCall before tool.Execute, and a refused, failed or unknown step stops the chain."
       ],
       "owner": "internal/skillstate, internal/plugin, internal/pluginstate, internal/db skills repositories",
       "sourcePaths": [
         "internal/skillstate/",
         "internal/plugin/",
         "internal/pluginstate/",
-        "internal/db/skills_repo.go"
+        "internal/db/skills_repo.go",
+        "internal/daemon/daemon_adapters_skill.go",
+        "internal/daemon/daemon_adapters_skill_chain.go"
       ],
       "runtime": "Go services backed by filesystem and SQLite",
       "interfaces": [
@@ -1271,10 +1274,12 @@
         "tool-artifacts"
       ],
       "security": [
-        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions."
+        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions.",
+        "Skill tool chains run only RiskSafe tools. A gated tool is refused while approvals are enabled, because the chain short-circuits the turn and cannot wait for an operator decision."
       ],
       "observability": [
-        "Skill usage, last-used fields, catalog errors, install results."
+        "Skill usage, last-used fields, catalog errors, install results.",
+        "Every skill tool-chain step writes a tool_calls row (chain_id, chain_step, skill_name, skill_hash, input, output, status, duration_ms) under the turn id. A refused step also writes a policy_decisions deny row with the policy-engine rule, skill_chain_requires_policy_review or skill_chain_approval. Write failures are logged and do not fail the turn."
       ],
       "relatedFlows": [
         "skill-plugin-lifecycle",
