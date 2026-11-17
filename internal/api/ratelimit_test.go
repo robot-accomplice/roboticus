@@ -4,13 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 )
 
 func TestRateLimitMiddleware_DisabledPassesThrough(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), false, 100, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), false, 100, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -25,7 +24,7 @@ func TestRateLimitMiddleware_DisabledPassesThrough(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_ZeroRequestsDisables(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), true, 0, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 0, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -40,7 +39,7 @@ func TestRateLimitMiddleware_ZeroRequestsDisables(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_IPLimitExceeded(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), true, 3, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 3, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -62,7 +61,7 @@ func TestRateLimitMiddleware_IPLimitExceeded(t *testing.T) {
 func TestRateLimitMiddleware_ActorLimitExceeded(t *testing.T) {
 	// Per-actor limit is actorRequestsPerWindow (5000), which is high.
 	// But per-IP limit of 2 should be hit first.
-	handler := RateLimitMiddleware(context.Background(), true, 2, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 2, 60, nil, "actor-key-test")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -83,7 +82,7 @@ func TestRateLimitMiddleware_ActorLimitExceeded(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_RetryAfterHeader(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), true, 1, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 1, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -108,7 +107,7 @@ func TestRateLimitMiddleware_RetryAfterHeader(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_DifferentIPsIndependent(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), true, 1, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 1, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -133,7 +132,7 @@ func TestRateLimitMiddleware_DifferentIPsIndependent(t *testing.T) {
 
 func TestRateLimitMiddleware_ZeroWindow(t *testing.T) {
 	// Window of 0 should default to 60 seconds.
-	handler := RateLimitMiddleware(context.Background(), true, 2, 0)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 2, 0, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -162,68 +161,17 @@ func TestHashAPIKey(t *testing.T) {
 	}
 }
 
-func TestExtractIP_XRealIP(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Real-IP", "1.2.3.4")
-	req.RemoteAddr = "10.0.0.1:1234"
-
-	ip := extractIP(req)
-	if ip != "1.2.3.4" {
-		t.Errorf("extractIP = %q, want 1.2.3.4", ip)
-	}
-}
-
-func TestExtractIP_XForwardedFor(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Forwarded-For", "5.6.7.8, 10.0.0.1")
-	req.RemoteAddr = "10.0.0.1:1234"
-
-	ip := extractIP(req)
-	if ip != "5.6.7.8" {
-		t.Errorf("extractIP = %q, want 5.6.7.8", ip)
-	}
-}
-
-func TestExtractIP_XForwardedForSingleIP(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Forwarded-For", "5.6.7.8")
-	req.RemoteAddr = "10.0.0.1:1234"
-
-	ip := extractIP(req)
-	if ip != "5.6.7.8" {
-		t.Errorf("extractIP = %q, want 5.6.7.8", ip)
-	}
-}
-
-func TestExtractIP_RemoteAddr(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.RemoteAddr = "192.168.1.1:54321"
-
-	ip := extractIP(req)
-	if ip != "192.168.1.1" {
-		t.Errorf("extractIP = %q, want 192.168.1.1", ip)
-	}
-}
-
-func TestExtractIP_RemoteAddrNoPort(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.RemoteAddr = "192.168.1.1" // no port
-
-	ip := extractIP(req)
-	if ip != "192.168.1.1" {
-		t.Errorf("extractIP = %q, want 192.168.1.1", ip)
-	}
-}
-
-func TestCheckBucket_WindowReset(t *testing.T) {
-	var buckets sync.Map
-	exceeded := checkBucket(&buckets, "test-key-direct", 1, 60*time.Second)
-	if exceeded {
+func TestBucketTable_LimitWithinWindow(t *testing.T) {
+	tbl := newBucketTable(10)
+	now := time.Now()
+	if res, _ := tbl.hit("test-key-direct", 1, 60*time.Second, now); res != bucketAllowed {
 		t.Error("first request should not be rate limited")
 	}
-	exceeded = checkBucket(&buckets, "test-key-direct", 1, 60*time.Second)
-	if !exceeded {
+	if res, _ := tbl.hit("test-key-direct", 1, 60*time.Second, now); res != bucketLimited {
 		t.Error("second request should be rate limited")
+	}
+	if res, _ := tbl.hit("test-key-direct", 1, 60*time.Second, now.Add(60*time.Second)); res != bucketAllowed {
+		t.Error("a new window should reset the count")
 	}
 }
 
@@ -360,14 +308,13 @@ func TestThrottleSnapshot(t *testing.T) {
 	}
 }
 
-func TestCheckBucket_DifferentKeys(t *testing.T) {
-	var buckets sync.Map
-	exceeded := checkBucket(&buckets, "key-a", 1, 60*time.Second)
-	if exceeded {
+func TestBucketTable_DifferentKeys(t *testing.T) {
+	tbl := newBucketTable(10)
+	now := time.Now()
+	if res, _ := tbl.hit("key-a", 1, 60*time.Second, now); res != bucketAllowed {
 		t.Error("key-a first request should pass")
 	}
-	exceeded = checkBucket(&buckets, "key-b", 1, 60*time.Second)
-	if exceeded {
+	if res, _ := tbl.hit("key-b", 1, 60*time.Second, now); res != bucketAllowed {
 		t.Error("key-b first request should pass (different bucket)")
 	}
 }

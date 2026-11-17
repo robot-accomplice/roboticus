@@ -355,7 +355,7 @@ func registerAgentAdminRoutes(r chi.Router, state *AppState) {
 
 	// Keystore.
 	r.Get("/api/keystore/status", routes.KeystoreStatus(state.Keystore))
-	r.Post("/api/keystore/unlock", routes.KeystoreUnlock())
+	r.Post("/api/keystore/unlock", routes.KeystoreUnlock(state.Keystore))
 }
 
 // registerInterviewApprovalRoutes registers interview and approval routes.

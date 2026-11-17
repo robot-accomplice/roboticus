@@ -16,6 +16,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/cmd/updatecmd"
+	"kopos/internal/pkgfetch"
 	"kopos/internal/plugin"
 	"kopos/internal/pluginstate"
 )
@@ -80,14 +81,8 @@ Otherwise, SOURCE is treated as a catalog name.`,
 			}
 			defer func() { _ = os.RemoveAll(tmpDir) }()
 
-			if strings.HasSuffix(source, ".tar.gz") {
-				if err := extractTarGz(source, tmpDir); err != nil {
-					return fmt.Errorf("failed to extract archive: %w", err)
-				}
-			} else {
-				if err := extractZip(source, tmpDir); err != nil {
-					return fmt.Errorf("failed to extract archive: %w", err)
-				}
+			if err := pkgfetch.ExtractArchive(source, tmpDir, source); err != nil {
+				return fmt.Errorf("failed to extract archive: %w", err)
 			}
 
 			// Find plugin.json in extracted contents.

@@ -122,13 +122,16 @@ func KeystoreStatus(ks *core.Keystore) http.HandlerFunc {
 	}
 }
 
-// KeystoreUnlock attempts to unlock the keystore using the machine-derived passphrase.
-func KeystoreUnlock() http.HandlerFunc {
+// KeystoreUnlock reports the real keystore lock state. A locked keystore returns 409 Conflict, as in
+// Rust, because it cannot be unlocked in place.
+func KeystoreUnlock(ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"unlocked": true,
-			"action":   "already_unlocked",
-		})
+		resp, err := configstate.KeystoreUnlockResult(ks)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 

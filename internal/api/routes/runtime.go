@@ -84,11 +84,10 @@ func GetRuntimeDiscovery(store *db.Store) http.HandlerFunc {
 func RegisterDiscoveredAgent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			DID          string  `json:"did"`
-			AgentCard    any     `json:"agent_card"`
-			Capabilities string  `json:"capabilities"`
-			EndpointURL  string  `json:"endpoint_url"`
-			TrustScore   float64 `json:"trust_score"`
+			DID          string `json:"did"`
+			AgentCard    any    `json:"agent_card"`
+			Capabilities string `json:"capabilities"`
+			EndpointURL  string `json:"endpoint_url"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -100,13 +99,10 @@ func RegisterDiscoveredAgent(store *db.Store) http.HandlerFunc {
 		}
 
 		cardJSON, _ := json.Marshal(body.AgentCard)
-		if body.TrustScore == 0 {
-			body.TrustScore = 0.5
-		}
 
 		id := db.NewID()
 		rtRepo := db.NewRuntimeRepository(store)
-		if err := rtRepo.UpsertDiscoveredAgent(r.Context(), id, body.DID, string(cardJSON), body.Capabilities, body.EndpointURL, body.TrustScore); err != nil {
+		if err := rtRepo.UpsertDiscoveredAgent(r.Context(), id, body.DID, string(cardJSON), body.Capabilities, body.EndpointURL); err != nil {
 			log.Warn().Err(err).Msg("runtime: failed to register agent")
 			writeError(w, http.StatusInternalServerError, "failed to register agent")
 			return

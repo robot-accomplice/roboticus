@@ -272,3 +272,27 @@ func defaultTestConfig() *core.Config {
 	cfg := core.DefaultConfig()
 	return &cfg
 }
+
+// A registering agent must not set its own trust. Rust takes no trust_score on registration and stores
+// the schema default, so a self-reported score (in range, out of range, or on a re-register) is ignored.
+func TestRegisterDiscoveredAgent_IgnoresSelfReportedTrustScore(t *testing.T) {
+	store := testutil.TempStore(t)
+	handler := RegisterDiscoveredAgent(store)
+	for _, score := range []string{"1.0", "5", "-1", "0.9"} {
+		req := httptest.NewRequest("POST", "/api/runtime/discovery",
+			strings.NewReader(`{"did":"did:example:self","endpoint_url":"https://s.example.com","agent_card":{},"trust_score":`+score+`}`))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("trust_score %s: status = %d, want 201", score, rec.Code)
+		}
+		var got float64
+		if err := store.QueryRowContext(bgCtx,
+			`SELECT trust_score FROM discovered_agents WHERE did = 'did:example:self'`).Scan(&got); err != nil {
+			t.Fatalf("read trust_score: %v", err)
+		}
+		if got != 0.5 {
+			t.Errorf("self-reported trust_score %s stored %v, want the default 0.5", score, got)
+		}
+	}
+}

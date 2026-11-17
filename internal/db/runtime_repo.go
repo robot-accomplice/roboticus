@@ -110,17 +110,17 @@ func (r *RuntimeRepository) UnpairDevice(ctx context.Context, id string) (int64,
 	return res.RowsAffected()
 }
 
-// UpsertDiscoveredAgent registers or updates a discovered agent.
-func (r *RuntimeRepository) UpsertDiscoveredAgent(ctx context.Context, id, did, agentCardJSON, capabilities, endpointURL string, trustScore float64) error {
+// UpsertDiscoveredAgent registers or updates a discovered agent. It never writes trust_score: an agent
+// cannot set its own trust, so a new row takes the schema default and a re-register keeps the stored value.
+func (r *RuntimeRepository) UpsertDiscoveredAgent(ctx context.Context, id, did, agentCardJSON, capabilities, endpointURL string) error {
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO discovered_agents (id, did, agent_card_json, capabilities, endpoint_url, trust_score)
-		 VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO discovered_agents (id, did, agent_card_json, capabilities, endpoint_url)
+		 VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(did) DO UPDATE SET
 		   agent_card_json = excluded.agent_card_json,
 		   capabilities = excluded.capabilities,
-		   endpoint_url = excluded.endpoint_url,
-		   trust_score = excluded.trust_score`,
-		id, did, agentCardJSON, capabilities, endpointURL, trustScore)
+		   endpoint_url = excluded.endpoint_url`,
+		id, did, agentCardJSON, capabilities, endpointURL)
 	return err
 }
 

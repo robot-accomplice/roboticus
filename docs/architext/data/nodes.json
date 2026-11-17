@@ -356,7 +356,8 @@
       "owner": "internal/channel",
       "sourcePaths": [
         "internal/channel/",
-        "ARCHITECTURE.md"
+        "ARCHITECTURE.md",
+        "internal/netguard/netguard.go"
       ],
       "runtime": "Daemon process",
       "interfaces": [
@@ -378,10 +379,12 @@
       ],
       "security": [
         "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
-        "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes."
+        "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes.",
+        "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through netguard.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply."
       ],
       "observability": [
-        "Channel delivery logs, dead letters, channel status snapshots."
+        "Channel delivery logs, dead letters, channel status snapshots.",
+        "A refused outbound fetch logs event=egress_blocked (host, reason, ip)."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -511,7 +514,8 @@
       "sourcePaths": [
         "internal/api/server.go",
         "internal/api/routes/",
-        "internal/api/ws.go"
+        "internal/api/ws.go",
+        "internal/api/ratelimit.go"
       ],
       "runtime": "Go HTTP server",
       "interfaces": [
@@ -535,10 +539,13 @@
         "public-metadata"
       ],
       "security": [
-        "External API routes are not internal UI buses; dashboard state uses webchannels."
+        "External API routes are not internal UI buses; dashboard state uses webchannels.",
+        "The global rate limiter keys on the TCP peer. It honours X-Forwarded-For / X-Real-IP only when the peer is inside server.trusted_proxy_cidrs, and then takes the right-most untrusted hop. An invalid CIDR list is rejected at config load; if parsing still fails at runtime the limiter trusts no proxy (fail closed).",
+        "Only the configured API key (compared in constant time) earns a per-actor bucket. The per-IP bucket table is capped at 10,000 keys; a new key on a full table gets 429."
       ],
       "observability": [
-        "Request duration logs, route errors, websocket control responses."
+        "Request duration logs, route errors, websocket control responses.",
+        "A rejected request logs event=rate_limited (scope ip|actor|capacity, client_ip, peer, path) once per bucket per window."
       ],
       "relatedFlows": [
         "dashboard-control",
@@ -1244,14 +1251,17 @@
         "Load skills.",
         "Track enabled/usage state.",
         "Install catalog items.",
-        "Expose shared skill/plugin state to CLI and dashboard."
+        "Expose shared skill/plugin state to CLI and dashboard.",
+        "Run a structured skill's tool chain (skillAdapter.executeToolChain) as a policed tool sink: each step passes the RiskSafe gate, policy.Engine.EvaluateWithTools and ApprovalManager.ClassifyCall before tool.Execute, and a refused, failed or unknown step stops the chain."
       ],
       "owner": "internal/skillstate, internal/plugin, internal/pluginstate, internal/db skills repositories",
       "sourcePaths": [
         "internal/skillstate/",
         "internal/plugin/",
         "internal/pluginstate/",
-        "internal/db/skills_repo.go"
+        "internal/db/skills_repo.go",
+        "internal/daemon/daemon_adapters_skill.go",
+        "internal/daemon/daemon_adapters_skill_chain.go"
       ],
       "runtime": "Go services backed by filesystem and SQLite",
       "interfaces": [
@@ -1271,10 +1281,12 @@
         "tool-artifacts"
       ],
       "security": [
-        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions."
+        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions.",
+        "Skill tool chains run only RiskSafe tools. A gated tool is refused while approvals are enabled, because the chain short-circuits the turn and cannot wait for an operator decision."
       ],
       "observability": [
-        "Skill usage, last-used fields, catalog errors, install results."
+        "Skill usage, last-used fields, catalog errors, install results.",
+        "Every skill tool-chain step writes a tool_calls row (chain_id, chain_step, skill_name, skill_hash, input, output, status, duration_ms) under the turn id. A refused step also writes a policy_decisions deny row with the policy-engine rule, skill_chain_requires_policy_review or skill_chain_approval. Write failures are logged and do not fail the turn."
       ],
       "relatedFlows": [
         "skill-plugin-lifecycle",
