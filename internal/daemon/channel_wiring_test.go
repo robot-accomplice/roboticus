@@ -68,7 +68,7 @@ func TestPhaseChannels_DisabledChannelsDoNotRegister(t *testing.T) {
 	b := &daemonBuilder{cfg: &cfg, store: store}
 	b.phaseChannels()
 
-	for _, name := range []string{"discord", "signal", "matrix"} {
+	for _, name := range []string{"discord", "slack", "signal", "matrix"} {
 		if b.router.GetAdapter(name) != nil {
 			t.Errorf("channel %q is NOT enabled but was registered anyway", name)
 		}
@@ -88,13 +88,14 @@ func TestPhaseChannels_EnabledButUnusableDoesNotRegister(t *testing.T) {
 
 	cfg := core.DefaultConfig()
 	cfg.Channels.Discord = &core.DiscordConfig{Enabled: true} // enabled, but no token in the keystore
+	cfg.Channels.Slack = &core.SlackConfig{Enabled: true}     // enabled, but no tokens in the keystore
 	cfg.Channels.Signal = &core.SignalConfig{Enabled: true}   // enabled, but no signal-cli daemon_url
 	cfg.Matrix.Enabled = true                                 // enabled, but no access token anywhere
 
 	b := &daemonBuilder{cfg: &cfg, store: store}
 	b.phaseChannels()
 
-	for _, name := range []string{"discord", "signal", "matrix"} {
+	for _, name := range []string{"discord", "slack", "signal", "matrix"} {
 		if b.router.GetAdapter(name) != nil {
 			t.Errorf("channel %q is unusable (no secret/endpoint) but was registered: a dead adapter on "+
 				"the router is the 'reported active, delivers nothing' failure this work removed", name)

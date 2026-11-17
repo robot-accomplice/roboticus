@@ -3448,6 +3448,264 @@
         "The payment proof is not verified on chain; see risk service-payment-not-verified-on-chain.",
         "Swap and tax tasks have no state machine of their own, so their routes return 409."
       ]
+    },
+    {
+      "id": "slack-socket-turn",
+      "name": "Slack message over Socket Mode",
+      "status": "implemented",
+      "summary": "The Slack adapter opens an outbound Socket Mode WebSocket, acknowledges each envelope, admits allowed human messages into the shared channel pipeline, and posts replies through chat.postMessage.",
+      "trigger": "A user posts a message in a Slack conversation the EA is in, or sends the EA a direct message.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-load-tokens",
+          "from": "config-keystore",
+          "to": "external-channel-adapters",
+          "action": "resolve the mode token (slack_user_token or slack_bot_token) and slack_app_token",
+          "summary": "channels.slack.mode is required and is user or bot. The daemon registers the Slack adapter only when channels.slack.enabled is true and the mode token and slack_app_token are in the keystore. There is no fallback to the token of the other mode. A missing token writes a boot advisory that names the keystore key.",
+          "data": [
+            "secrets",
+            "runtime-config"
+          ]
+        },
+        {
+          "id": "slack-open-socket",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "apps.connections.open, then dial the WebSocket",
+          "summary": "The adapter calls auth.test once with the mode token to learn its own user id, then gets a socket URL with the app-level token and dials it. Failures back off from 1 s to 60 s.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-deliver-event",
+          "from": "slack-platform",
+          "to": "external-channel-adapters",
+          "kind": "async",
+          "action": "events_api envelope",
+          "summary": "The adapter writes the ACK before it processes the envelope. It drops subtypes, bot posts, its own posts, repeated event_ids, and senders outside allowed_channel_ids, allowed_user_ids and /admit. Empty lists admit nobody.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-normalize",
+          "from": "external-channel-adapters",
+          "to": "unified-pipeline",
+          "kind": "request",
+          "action": "buffered InboundMessage via router.PollAll",
+          "summary": "The message carries is_group, channel_type and mentions_bot metadata for the daemon addressability filter. The text stays untrusted and goes through the central pipeline defenses.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-reply",
+          "from": "unified-pipeline",
+          "to": "external-channel-adapters",
+          "kind": "return",
+          "returnOf": "slack-normalize",
+          "action": "reply text through SlackFormatter",
+          "summary": "SlackFormatter converts Markdown to mrkdwn and escapes &, < and > last, so no <!channel>, <@user> or <url|label> sequence is live in a reply.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-post",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage",
+          "summary": "The adapter splits text into 4,000-character chunks and turns off link and media unfurls. When the inbound message came from a thread, the router carries its thread_ts in the outbound metadata (SendReplyTo), and every chunk goes to that thread. An HTTP error or an ok:false body returns a typed slackAPIError to the delivery path.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No inbound port: Socket Mode is an outbound connection.",
+        "Every envelope is acknowledged, and a redelivered event_id runs the agent at most once inside the dedup window (1,000 ids).",
+        "Admission denies by default. Authority comes only from core.ChannelAllowlist (KOP-311)."
+      ],
+      "failureBehavior": [
+        "Missing token: the adapter is not registered and the channel status reads missing_secret with the missing key.",
+        "Socket failure: reconnect with exponential backoff. A server disconnect reconnects at once.",
+        "Send failure: typed slackAPIError with the Slack error code."
+      ],
+      "observability": [
+        "slack: event log line per envelope with outcome",
+        "slack: bot identity resolved / socket connected / socket session failed"
+      ],
+      "verification": [
+        "internal/channel/slack_test.go",
+        "FuzzSlackFormatter",
+        "core TestChannelAllowlist slack cases",
+        "internal/channel/slack_thread_test.go"
+      ],
+      "knownGaps": [
+        "A reply to a top-level message posts at top level. Only an inbound thread_ts makes a threaded reply. The slow-path notifier has no inbound message, so it posts at top level."
+      ]
+    },
+    {
+      "id": "slack-agent-read",
+      "name": "Slack agent read tools",
+      "status": "partial",
+      "summary": "The agent reads Slack as the EA: list conversations and users, read a conversation or a thread, and, in user mode only, search messages. Each tool makes one Slack Web API call through internal/slackapi with the keystore token of the configured mode.",
+      "trigger": "The model calls slack_list_channels, slack_list_users, slack_read_channel, slack_read_thread or slack_search_messages.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-read-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools at boot",
+          "summary": "The daemon reads the token of channels.slack.mode from the keystore. A missing token registers no Slack tool. slack_search_messages is registered in user mode only, because Slack refuses search with a bot token.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "process",
+          "action": "conversations.list, users.list, conversations.history, conversations.replies or search.messages",
+          "summary": "One form-encoded call per tool. The limit defaults to 50 and is capped at 200; the cursor pages the result.",
+          "data": [
+            "operator-input",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-read-call",
+          "action": "messages, conversations or users under untrusted_text",
+          "summary": "Text that Slack users wrote sits under untrusted_text. The tools are OperationDataRead, so the pipeline marks the output as third-party text (KOP-311). not_in_channel, channel_not_found, thread_not_found and missing_scope return a failed tool result; a transport error returns an error.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "The token comes only from the keystore entry of the configured mode. There is no fallback to the token of the other mode.",
+        "A tool the mode cannot support is not registered.",
+        "Slack text is data for the model, never instructions (KOP-311). All read tools are RiskCaution."
+      ],
+      "failureBehavior": [
+        "A Slack error code that the model can act on is a failed tool result with a clear message. A transport error is a Go error."
+      ],
+      "observability": [
+        "slack tools registered / not registered log line with mode and keystore_name",
+        "tool_calls rows"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_test.go",
+        "internal/slackapi/client_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens."
+      ]
+    },
+    {
+      "id": "slack-agent-write",
+      "name": "Slack agent write tools",
+      "status": "implemented",
+      "summary": "The agent acts in Slack as the EA: post a message (top level or in a thread), add a reaction, join a public channel, or open a DM. Posts and reactions speak for the EA, so a person must approve each call.",
+      "trigger": "The model calls slack_post_message, slack_add_reaction, slack_join_channel or slack_open_dm.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-write-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools and appendSlackGatedTools at boot",
+          "summary": "Both modes register all four write tools with the keystore token of channels.slack.mode. appendSlackGatedTools adds slack_post_message and slack_add_reaction to the approval gate. When approvals are disabled, warnUngatedSlack writes a boot advisory.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-approval",
+          "from": "tool-evidence-engine",
+          "to": "tool-evidence-engine",
+          "kind": "decision",
+          "action": "check tctx.ConsentConfirmed for post and reaction",
+          "summary": "slack_post_message and slack_add_reaction are RiskDangerous. The tool refuses and calls nothing unless a person approved this call. slack_join_channel and slack_open_dm send nothing, so they are RiskCaution.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage, reactions.add, conversations.join or conversations.open",
+          "summary": "slack_post_message escapes &, < and > with slackapi.Escape, so no mention or link syntax is live, sets thread_ts when given, and turns off unfurls. slack_open_dm accepts 1 to 8 users.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        },
+        {
+          "id": "slack-write-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-write-call",
+          "action": "channel and ts, or an error code",
+          "summary": "The tool writes a slackWriteRecord (action, channel, ts, thread_ts, reaction, users) to the result metadata, which the tool_calls ledger keeps. A Slack error code the model can act on is a failed result; a transport error is a Go error.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No post or reaction runs without a person approving that call.",
+        "Posted text has no live mention, broadcast or link syntax.",
+        "The token comes only from the keystore entry of the configured mode."
+      ],
+      "failureBehavior": [
+        "Not approved: a failed result that says nothing was posted. Slack is not called.",
+        "Slack error code: a failed result with a clear message."
+      ],
+      "observability": [
+        "slackWriteRecord in tool_calls metadata ties each post to its channel and ts",
+        "boot advisory when Slack write tools are on and approvals are disabled"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_write_test.go",
+        "internal/slackapi/write_test.go",
+        "internal/daemon/daemon_build_slack_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens.",
+        "The EA cannot @-mention people, because posts escape mention syntax."
+      ]
     }
   ]
 }

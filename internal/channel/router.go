@@ -184,9 +184,28 @@ func (r *Router) SendTo(ctx context.Context, platform string, msg OutboundMessag
 
 // SendReply is a convenience wrapper for replying to a platform.
 func (r *Router) SendReply(ctx context.Context, platform, recipientID, content string) error {
+	return r.sendReply(ctx, platform, recipientID, content, "")
+}
+
+// MetaThreadTS is the inbound metadata key of the thread a message was posted in. An adapter
+// that supports threads sets it on inbound messages and reads it on outbound ones.
+const MetaThreadTS = "thread_ts"
+
+// SendReplyTo replies to one inbound message. When the inbound message was in a thread, the
+// reply goes to the same thread: a person answers in the thread where they were asked, and a
+// top-level reply would split the conversation.
+func (r *Router) SendReplyTo(ctx context.Context, in InboundMessage, content string) error {
+	threadTS, _ := in.Metadata[MetaThreadTS].(string)
+	return r.sendReply(ctx, in.Platform, in.ChatID, content, threadTS)
+}
+
+func (r *Router) sendReply(ctx context.Context, platform, recipientID, content, threadTS string) error {
 	formatted := FormatFor(platform).Format(content)
 	metadata := map[string]any{
 		"raw_content": content,
+	}
+	if threadTS != "" {
+		metadata[MetaThreadTS] = threadTS
 	}
 	return r.SendTo(ctx, platform, OutboundMessage{
 		Content:     formatted,

@@ -42,6 +42,7 @@ func TestNewEngine_WiresRoleToolPolicyOnlyWhenLoaderSet(t *testing.T) {
 	// recall_memory is authority-safe, so the OTHER rules allow it for an operator —
 	// isolating the role policy as the sole reason for denial.
 	claim := withRole("peer")
+	claim.Authority = core.AuthorityOperator
 	req := &ToolCallRequest{ToolName: "recall_memory", Authority: core.AuthorityOperator, SecurityClaim: claim}
 
 	cfg := DefaultConfig()

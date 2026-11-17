@@ -69,6 +69,10 @@ func (s *SignalAdapter) IsScopeAllowed(scopeID string) bool { return s.isSenderA
 
 func (m *MatrixAdapter) IsScopeAllowed(scopeID string) bool { return m.isRoomAllowed(scopeID) }
 
+// IsScopeAllowed for Slack takes a conversation id. A listed user id is a sender rule, not a
+// scope, so it is not consulted here.
+func (s *SlackAdapter) IsScopeAllowed(scopeID string) bool { return s.isAllowed(scopeID, "") }
+
 // Compile-time proof that every scope-gated adapter satisfies the seam. A new adapter with an
 // allowlist that forgets these methods fails to build the moment it is added here -- and the daemon
 // parity gate fails if it is never added at all.
@@ -77,4 +81,5 @@ var (
 	_ ChatAdmitter = (*DiscordAdapter)(nil)
 	_ ChatAdmitter = (*SignalAdapter)(nil)
 	_ ChatAdmitter = (*MatrixAdapter)(nil)
+	_ ChatAdmitter = (*SlackAdapter)(nil)
 )

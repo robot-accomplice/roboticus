@@ -312,6 +312,9 @@ func configuredChannelNames(cfg *core.Config) map[string]bool {
 	if c := cfg.Channels.Discord; c != nil && c.Enabled {
 		out["discord"] = true
 	}
+	if c := cfg.Channels.Slack; c != nil && c.Enabled {
+		out["slack"] = true
+	}
 	if c := cfg.Channels.Signal; c != nil && c.Enabled {
 		out["signal"] = true
 	}

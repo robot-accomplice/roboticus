@@ -120,7 +120,7 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		}
 		warnUngatedCamera(cfg, name)
 	}
-	return appendCalendarGatedTools(cfg, gated)
+	return appendSlackGatedTools(cfg, appendCalendarGatedTools(cfg, gated))
 }
 
 // warnUngatedBrowserEvaluate tells the operator, at boot, when the auto-gate they are relying on is
