@@ -156,8 +156,9 @@ func consolidateSystemMessages(msgs []map[string]any) []map[string]any {
 // common instruct families — ChatML (<|im_start|>/<|im_end|>), GPT (<|endoftext|>), Llama
 // (</s>) — so it is model-agnostic within the local catalog. It mirrors the agent-side output
 // strip list (chatTemplateControlTokens) but is a distinct generation-control concern applied
-// at the provider request boundary.
-var localChatStopSequences = []string{"<|im_start|>", "<|im_end|>", "<|eom|>", "<|endoftext|>", "</s>"}
+// at the provider request boundary. Keep it at 4 entries or fewer: that is the OpenAI API
+// limit, and strict OpenAI-compatible local servers (Strata) reject a request with more.
+var localChatStopSequences = []string{"<|im_start|>", "<|im_end|>", "<|endoftext|>", "</s>"}
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 	meta := c.normalizeProviderMessages(req)
