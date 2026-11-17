@@ -36,6 +36,10 @@ type SSETransport struct {
 
 const ssePostTimeout = 30 * time.Second
 
+// maxSSEEventBytes caps the total data of one SSE event (and of one line), so a remote server cannot
+// grow the client buffer without bound. An event over the cap is dropped and logged.
+const maxSSEEventBytes = 1 << 20
+
 // NewSSETransport connects to an MCP SSE server at the given URL.
 func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
 	return NewSSETransportWithConfig(ctx, McpServerConfig{URL: url})
@@ -85,11 +89,18 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 	t.markStreamReady()
 
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxSSEEventBytes)
 
 	var eventName string
 	var dataLines []string
+	eventBytes, oversized := 0, false
 	dispatch := func() {
+		eventBytes = 0
+		if oversized {
+			oversized = false
+			eventName = ""
+			return
+		}
 		if len(dataLines) == 0 {
 			eventName = ""
 			return
@@ -113,7 +124,14 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 			data := strings.TrimPrefix(line, "data:")
 			data = strings.TrimPrefix(data, " ")
 			trimmed := strings.TrimSpace(data)
-			if trimmed == "" || trimmed == "[DONE]" {
+			if trimmed == "" || trimmed == "[DONE]" || oversized {
+				continue
+			}
+			eventBytes += len(data) + 1
+			if eventBytes > maxSSEEventBytes {
+				log.Warn().Str("url", t.baseURL).Int("max_bytes", maxSSEEventBytes).
+					Msg("mcp sse: event too large; dropped")
+				oversized, dataLines = true, nil
 				continue
 			}
 			dataLines = append(dataLines, data)

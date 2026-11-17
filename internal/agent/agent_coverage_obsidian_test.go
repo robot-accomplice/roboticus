@@ -229,3 +229,27 @@ func TestObsidianVault_IgnoreDirs(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Knowledge graph tests (0%)
 // ---------------------------------------------------------------------------
+
+// A vault scan reads every note into memory, so one oversized file (an export, a pasted log) must be
+// skipped rather than loaded whole. Smaller notes in the same vault still index.
+func TestObsidianVault_ScanSkipsOversizedNote(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Small.md"), []byte("# Small\n#keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	big := make([]byte, maxObsidianNoteBytes+1)
+	if err := os.WriteFile(filepath.Join(dir, "Huge.md"), big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	v := NewObsidianVault(ObsidianConfig{VaultPath: dir})
+	if err := v.Scan(); err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if v.ReadNote("Huge.md") != nil {
+		t.Fatal("note over maxObsidianNoteBytes was indexed; want it skipped")
+	}
+	if v.ReadNote("Small.md") == nil {
+		t.Fatal("small note was not indexed")
+	}
+}
