@@ -66,17 +66,33 @@ func TestOperatorOnly_SlackOperatorIsNotBlocked(t *testing.T) {
 	}
 }
 
-// The rule covers Slack only until Jon decides the other channels. A Telegram peer keeps the
-// existing authority model; this pins that the rule did not widen silently.
-func TestOperatorOnly_OtherChannelsUnchanged(t *testing.T) {
-	c := core.ResolveChannelClaim(&core.ChannelClaimContext{
-		SenderID: "123", ChatID: "123", Channel: "telegram",
-		SenderInAllowlist: true, AllowlistConfigured: true,
-	}, core.DefaultClaimSecurityConfig())
+// Mail and the other messaging channels are under the same rule. The email case is the read_mail
+// twin of the Slack confused deputy.
+func TestOperatorOnly_PeerOnMailAndOtherChannelsCannotStartAnyTool(t *testing.T) {
+	pe := NewEngine(DefaultConfig())
+	reg := operatorOnlyRegistry()
+	for _, ch := range []string{"email", "telegram", "discord", "signal", "whatsapp", "matrix"} {
+		c := core.ResolveChannelClaim(&core.ChannelClaimContext{
+			SenderID: "peer-1", ChatID: "chat-1", Channel: ch,
+			SenderInAllowlist: true, AllowlistConfigured: true,
+			OperatorSenderIDs: []string{"op-1"},
+		}, core.DefaultClaimSecurityConfig())
+		res := pe.EvaluateWithTools(&ToolCallRequest{
+			ToolName: "echo", Arguments: `{}`, Authority: c.Authority, SecurityClaim: &c,
+		}, reg)
+		if !res.Denied() || res.Rule != "operator_only" {
+			t.Errorf("%s allowlisted peer: got %+v, want a denial by operator_only", ch, res)
+		}
+	}
+}
+
+// A cron run is the system acting on a job the operator set up; the rule must not stop it.
+func TestOperatorOnly_CronRunIsNotBlocked(t *testing.T) {
+	c := core.SecurityClaim{Channel: "cron", Authority: core.AuthoritySelfGenerated, Ceiling: core.AuthorityOperator}
 	res := NewEngine(DefaultConfig()).EvaluateWithTools(&ToolCallRequest{
-		ToolName: "slack_read_channel", Arguments: `{}`, Authority: c.Authority, SecurityClaim: &c,
+		ToolName: "echo", Arguments: `{}`, Authority: c.Authority, SecurityClaim: &c,
 	}, operatorOnlyRegistry())
 	if res.Denied() {
-		t.Fatalf("telegram peer read: got %+v, want allowed (rule is Slack-only)", res)
+		t.Fatalf("cron run: got %+v, want allowed", res)
 	}
 }

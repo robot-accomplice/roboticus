@@ -6,7 +6,7 @@ import (
 
 // operatorOnlyRule denies every tool call on a turn whose sender may not instruct the EA
 // (core.SecurityClaim.InstructionRefused). It runs before the authority rule and does not look at
-// tool risk: on an operator-only channel a non-operator cannot start even a RiskSafe tool. It sits
+// tool risk: a non-operator cannot start even a RiskSafe tool. It sits
 // in the policy engine, so the agent loop and the skill chain both apply it, and the loop records
 // each denial in the tool_calls ledger. Priority 1, listed before authorityRule, so its denial is
 // the one reported; priority 0 stays free for dynamic rules (RegisterDynamic).

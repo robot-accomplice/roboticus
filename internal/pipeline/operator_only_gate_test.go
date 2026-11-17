@@ -9,7 +9,7 @@ import (
 
 // Jon, 2026-11-17: "Only the operator may instruct the EA to do anything." Direct stages and
 // delegation act WITHOUT the policy engine, so the policy rule alone does not cover them. These
-// tests pin that a non-operator Slack sender reaches neither.
+// tests pin that a non-operator sender reaches neither.
 
 func slackTurnClaim(authority core.AuthorityLevel) core.SecurityClaim {
 	return core.SecurityClaim{Channel: "slack", Authority: authority}
@@ -29,17 +29,32 @@ func TestDirectStages_SlackNonOperatorReachesNone(t *testing.T) {
 	}
 }
 
-// The gate must not close the stages to the operator, and must leave other channels on the
-// existing authority table.
-func TestDirectStages_OperatorAndOtherChannelsKeepTheAuthorityTable(t *testing.T) {
-	op := slackTurnClaim(core.AuthorityOperator)
-	tg := core.SecurityClaim{Channel: "telegram", Authority: core.AuthorityPeer}
-	for _, stage := range directStages() {
-		if got, want := directStageAllowed(&op, stage.risk), directStageAuthorized(core.AuthorityOperator, stage.risk); got != want {
-			t.Errorf("slack operator, stage %s: allowed=%v, want %v", stage.name, got, want)
+// A non-operator sender on mail and on every other messaging channel reaches no direct stage either.
+func TestDirectStages_NonOperatorOnAnyMessagingChannelReachesNone(t *testing.T) {
+	for _, ch := range []string{"email", "telegram", "discord", "signal", "whatsapp", "matrix", "listen"} {
+		claim := core.SecurityClaim{Channel: ch, Authority: core.AuthorityPeer}
+		for _, stage := range directStages() {
+			if directStageAllowed(&claim, stage.risk) {
+				t.Errorf("stage %s (risk %v) is open to a %s peer; only the operator may instruct the EA", stage.name, stage.risk, ch)
+			}
 		}
-		if got, want := directStageAllowed(&tg, stage.risk), directStageAuthorized(core.AuthorityPeer, stage.risk); got != want {
-			t.Errorf("telegram peer, stage %s: allowed=%v, want %v", stage.name, got, want)
+	}
+}
+
+// The gate must not close the stages to the operator, nor to the system's own surfaces: a cron run
+// and the local API stay on the existing authority table.
+func TestDirectStages_OperatorAndSystemSurfacesKeepTheAuthorityTable(t *testing.T) {
+	op := slackTurnClaim(core.AuthorityOperator)
+	cron := core.SecurityClaim{Channel: "cron", Authority: core.AuthoritySelfGenerated}
+	api := core.SecurityClaim{Channel: "api", Authority: core.AuthorityPeer}
+	for _, stage := range directStages() {
+		for _, tc := range []struct {
+			name  string
+			claim core.SecurityClaim
+		}{{"slack operator", op}, {"cron run", cron}, {"local api", api}} {
+			if got, want := directStageAllowed(&tc.claim, stage.risk), directStageAuthorized(tc.claim.Authority, stage.risk); got != want {
+				t.Errorf("%s, stage %s: allowed=%v, want %v", tc.name, stage.name, got, want)
+			}
 		}
 	}
 }

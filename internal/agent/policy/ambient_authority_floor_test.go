@@ -25,11 +25,12 @@ func TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool(t *testing.T) {
 	// An ambient turn: PresetListen pins AuthorityAmbient, ResolveSecurityClaim resolves it to
 	// AuthorityExternal with an unraisable ceiling, and stageAuthority copies that into
 	// session.Authority -- which is the value the loop hands the engine.
+	// The floor is checked with no claim, so no claim-based rule (operator_only) decides first: the
+	// floor must hold on its own.
 	res := pe.EvaluateWithTools(&ToolCallRequest{
-		ToolName:      "camera_capture",
-		Arguments:     `{}`,
-		Authority:     core.AuthorityExternal,
-		SecurityClaim: &core.SecurityClaim{Authority: core.AuthorityExternal},
+		ToolName:  "camera_capture",
+		Arguments: `{}`,
+		Authority: core.AuthorityExternal,
 	}, reg)
 
 	if !res.Denied() {
@@ -40,6 +41,14 @@ func TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool(t *testing.T) {
 	if res.Rule != "authority" {
 		t.Errorf("the denial must come from the authority floor so it holds regardless of approval "+
 			"and consent configuration; got rule=%s reason=%s", res.Rule, res.Reason)
+	}
+
+	// The real ambient claim is also refused by operator_only: the room is not the operator.
+	listen := &core.SecurityClaim{Channel: "listen", Authority: core.AuthorityExternal, Ceiling: core.AuthorityExternal}
+	if r := pe.EvaluateWithTools(&ToolCallRequest{
+		ToolName: "camera_capture", Arguments: `{}`, Authority: listen.Authority, SecurityClaim: listen,
+	}, reg); !r.Denied() {
+		t.Fatalf("BLOCKER: a listen-channel turn was ALLOWED to invoke a RiskDangerous tool")
 	}
 }
 
@@ -77,7 +86,7 @@ func TestAuthorityFloor_AutonomousTurnClearsTheDangerousFloor(t *testing.T) {
 		ToolName:      "camera_capture",
 		Arguments:     `{}`,
 		Authority:     core.AuthoritySelfGenerated,
-		SecurityClaim: &core.SecurityClaim{Authority: core.AuthoritySelfGenerated},
+		SecurityClaim: &core.SecurityClaim{Channel: "cron", Authority: core.AuthoritySelfGenerated},
 	}, reg)
 
 	if res.Denied() {
