@@ -35,10 +35,11 @@ type capturedMessage struct {
 	TotalBytes  int    `json:"total_bytes"`
 }
 
-// capturedPrompt mirrors the bounded per-turn capture shape written by the
-// pipeline. TotalMessages is the count actually assembled (so a reader can tell
-// how many were dropped under the cap); Clipped marks that the per-turn byte cap
-// forced messages to be dropped.
+// capturedPrompt mirrors the bounded per-turn capture shape that the llm layer
+// writes at attempt start (internal/llm/assembled_prompt_capture.go).
+// TotalMessages is the count actually assembled (so a reader can tell how many
+// were dropped under the cap); Clipped marks that the per-turn byte cap forced
+// messages to be dropped.
 type capturedPrompt struct {
 	Messages      []capturedMessage `json:"messages"`
 	TotalMessages int               `json:"total_messages"`

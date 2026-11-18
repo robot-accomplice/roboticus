@@ -350,6 +350,7 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		"provider":       pm.provider,
 		"model":          pm.model,
 		"tools":          len(inferReq.Tools),
+		"tool_names":     toolNames(inferReq.Tools),
 		"host_resources": attemptStartResources,
 		"llm_caller":     callerTag(ctx),
 	}
@@ -369,7 +370,24 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 	)
 	obs.IncrementSummaryCounter("inference_attempts", 1)
 	obs.SetSummaryField("resource_snapshot", attemptStartResources)
+	// The messages actually sent, after context assembly, on the complete AND stream paths. The turn
+	// summary keeps the last attempt; each attempt event above keeps its own exact wire body.
+	// Only the turn's own inference writes it: a judge in the same turn shares this observer and
+	// would otherwise replace the turn's prompt with the judge's.
+	if callerTag(ctx) == core.LLMCallerPipeline {
+		obs.SetSummaryField("request_messages_json", captureAssembledPrompt(inferReq.Messages))
+	}
 	return parentEventID
+}
+
+// toolNames lists the tool names in wire order. The local chat templates render the tools at the
+// start of the prompt, so a change in this list from one call to the next is a KV-cache prefix miss.
+func toolNames(tools []ToolDef) []string {
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.Function.Name
+	}
+	return names
 }
 
 // completePreparedWithToolRetry runs a prepared inference call and, for
