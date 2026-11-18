@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -12,7 +11,7 @@ import (
 
 // TurnClassifier replaces the phrase-list turn/intent heuristics with embedding
 // centroids, reusing the GuardSemanticClassifier machinery (computeCentroid, the
-// classification embed task, cosine margins, sync.Once-cached centroids, single
+// classification embed task, cosine margins, per-embedding-version cached centroids, single
 // per-turn embed). It classifies the USER turn; routing decisions read its margins
 // and stay deterministic in code.
 //
@@ -27,8 +26,12 @@ import (
 // margins are deterministic but lexical; real separation (paraphrases) is validated
 // by the embedder soak under the pinned runtime, not by unit tests.
 type TurnClassifier struct {
-	ec                *llm.EmbeddingClient
-	once              sync.Once
+	ec    *llm.EmbeddingClient
+	cache centroidCache[turnCentroids]
+}
+
+// turnCentroids is one embedding version's set of turn-head centroids.
+type turnCentroids struct {
 	requiresTool      []float32
 	selfContained     []float32
 	topicShift        []float32
@@ -261,20 +264,24 @@ var connectorTurnExemplars = []string{
 	"what does the pending draft to the bank say?",
 }
 
-func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
-	c.once.Do(func() {
-		c.requiresTool = computeCentroid(ctx, c.ec, requiresToolExemplars)
-		c.selfContained = computeCentroid(ctx, c.ec, selfContainedExemplars)
-		c.topicShift = computeCentroid(ctx, c.ec, topicShiftExemplars)
-		c.topicContinuation = computeCentroid(ctx, c.ec, topicContinuationExemplars)
-		c.intentAction = computeCentroid(ctx, c.ec, intentActionExemplars)
-		c.intentQuestion = computeCentroid(ctx, c.ec, intentQuestionExemplars)
-		c.intentSocial = computeCentroid(ctx, c.ec, intentSocialExemplars)
-		c.schedulingTurn = computeCentroid(ctx, c.ec, schedulingTurnExemplars)
-		c.liveWebTurn = computeCentroid(ctx, c.ec, liveWebTurnExemplars)
-		c.inspectionTurn = computeCentroid(ctx, c.ec, inspectionTurnExemplars)
-		c.connectorTurn = computeCentroid(ctx, c.ec, connectorTurnExemplars)
-		c.fileConceptTurn = computeCentroid(ctx, c.ec, fileConceptTurnExemplars)
+// centroidSet returns the turn-head centroids for the client's current
+// embedding version.
+func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
+	return c.cache.get(c.ec, func() turnCentroids {
+		return turnCentroids{
+			requiresTool:      computeCentroid(ctx, c.ec, requiresToolExemplars),
+			selfContained:     computeCentroid(ctx, c.ec, selfContainedExemplars),
+			topicShift:        computeCentroid(ctx, c.ec, topicShiftExemplars),
+			topicContinuation: computeCentroid(ctx, c.ec, topicContinuationExemplars),
+			intentAction:      computeCentroid(ctx, c.ec, intentActionExemplars),
+			intentQuestion:    computeCentroid(ctx, c.ec, intentQuestionExemplars),
+			intentSocial:      computeCentroid(ctx, c.ec, intentSocialExemplars),
+			schedulingTurn:    computeCentroid(ctx, c.ec, schedulingTurnExemplars),
+			liveWebTurn:       computeCentroid(ctx, c.ec, liveWebTurnExemplars),
+			inspectionTurn:    computeCentroid(ctx, c.ec, inspectionTurnExemplars),
+			connectorTurn:     computeCentroid(ctx, c.ec, connectorTurnExemplars),
+			fileConceptTurn:   computeCentroid(ctx, c.ec, fileConceptTurnExemplars),
+		}
 	})
 }
 
@@ -438,8 +445,8 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if c == nil || c.ec == nil || strings.TrimSpace(userText) == "" {
 		return out
 	}
-	c.ensureCentroids(ctx)
-	if c.requiresTool == nil || c.selfContained == nil {
+	cs := c.centroidSet(ctx)
+	if cs.requiresTool == nil || cs.selfContained == nil {
 		return out
 	}
 	vec, err := c.ec.EmbedSingle(ctx, userText, llm.TaskClassification)
@@ -448,25 +455,25 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		return out
 	}
 	out.Classified = true
-	out.RequiresToolMargin = llm.CosineSimilarity(vec, c.requiresTool) - llm.CosineSimilarity(vec, c.selfContained)
-	if c.topicShift != nil && c.topicContinuation != nil {
-		out.TopicShiftMargin = llm.CosineSimilarity(vec, c.topicShift) - llm.CosineSimilarity(vec, c.topicContinuation)
+	out.RequiresToolMargin = llm.CosineSimilarity(vec, cs.requiresTool) - llm.CosineSimilarity(vec, cs.selfContained)
+	if cs.topicShift != nil && cs.topicContinuation != nil {
+		out.TopicShiftMargin = llm.CosineSimilarity(vec, cs.topicShift) - llm.CosineSimilarity(vec, cs.topicContinuation)
 	}
-	if c.intentAction != nil && c.intentQuestion != nil && c.intentSocial != nil {
-		action := llm.CosineSimilarity(vec, c.intentAction)
-		question := llm.CosineSimilarity(vec, c.intentQuestion)
-		social := llm.CosineSimilarity(vec, c.intentSocial)
+	if cs.intentAction != nil && cs.intentQuestion != nil && cs.intentSocial != nil {
+		action := llm.CosineSimilarity(vec, cs.intentAction)
+		question := llm.CosineSimilarity(vec, cs.intentQuestion)
+		social := llm.CosineSimilarity(vec, cs.intentSocial)
 		out.IntentActionMargin = action - max(question, social)
 		out.IntentQuestionMargin = question - max(action, social)
 	}
-	if c.schedulingTurn != nil && c.liveWebTurn != nil {
-		out.SchedulingMargin = llm.CosineSimilarity(vec, c.schedulingTurn) -
-			max(llm.CosineSimilarity(vec, c.liveWebTurn), llm.CosineSimilarity(vec, c.selfContained))
+	if cs.schedulingTurn != nil && cs.liveWebTurn != nil {
+		out.SchedulingMargin = llm.CosineSimilarity(vec, cs.schedulingTurn) -
+			max(llm.CosineSimilarity(vec, cs.liveWebTurn), llm.CosineSimilarity(vec, cs.selfContained))
 	}
-	if c.inspectionTurn != nil && c.connectorTurn != nil && c.fileConceptTurn != nil {
-		out.InspectionMargin = llm.CosineSimilarity(vec, c.inspectionTurn) -
-			max(llm.CosineSimilarity(vec, c.connectorTurn), llm.CosineSimilarity(vec, c.fileConceptTurn),
-				llm.CosineSimilarity(vec, c.selfContained))
+	if cs.inspectionTurn != nil && cs.connectorTurn != nil && cs.fileConceptTurn != nil {
+		out.InspectionMargin = llm.CosineSimilarity(vec, cs.inspectionTurn) -
+			max(llm.CosineSimilarity(vec, cs.connectorTurn), llm.CosineSimilarity(vec, cs.fileConceptTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out
 }

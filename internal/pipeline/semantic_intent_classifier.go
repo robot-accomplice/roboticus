@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -31,9 +30,8 @@ import (
 // is an acknowledgement. Everything else is decided by centroid margin, falling
 // back to IntentChat when no category separates cleanly.
 type SemanticIntentClassifier struct {
-	ec        *llm.EmbeddingClient
-	once      sync.Once
-	centroids map[Intent][]float32
+	ec    *llm.EmbeddingClient
+	cache centroidCache[map[Intent][]float32]
 }
 
 // NewSemanticIntentClassifier builds a classifier over the embedding client. A
@@ -205,14 +203,17 @@ var intentExemplars = map[Intent][]string{
 	},
 }
 
-func (c *SemanticIntentClassifier) ensureCentroids(ctx context.Context) {
-	c.once.Do(func() {
-		c.centroids = make(map[Intent][]float32, len(intentExemplars))
+// centroidSet returns the intent centroids for the client's current embedding
+// version.
+func (c *SemanticIntentClassifier) centroidSet(ctx context.Context) map[Intent][]float32 {
+	return c.cache.get(c.ec, func() map[Intent][]float32 {
+		centroids := make(map[Intent][]float32, len(intentExemplars))
 		for intent, phrases := range intentExemplars {
 			if centroid := computeCentroid(ctx, c.ec, phrases); centroid != nil {
-				c.centroids[intent] = centroid
+				centroids[intent] = centroid
 			}
 		}
+		return centroids
 	})
 }
 
@@ -248,8 +249,8 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	if c == nil || c.ec == nil {
 		return IntentChat, 0
 	}
-	c.ensureCentroids(ctx)
-	if len(c.centroids) == 0 {
+	centroids := c.centroidSet(ctx)
+	if len(centroids) == 0 {
 		return IntentChat, 0
 	}
 	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
@@ -259,7 +260,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	}
 	var topIntent Intent
 	topSim, runnerSim := -2.0, -2.0
-	for intent, centroid := range c.centroids {
+	for intent, centroid := range centroids {
 		sim := llm.CosineSimilarity(vec, centroid)
 		if sim > topSim {
 			runnerSim = topSim
@@ -277,7 +278,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 // Classify wires the SemanticIntentClassifier into the IntentClassifier
 // interface used by IntentRegistry. The registry calls classifiers without a
 // context, so the package background context is used (centroids are cached
-// after the first call).
+// per embedding version).
 func (c *SemanticIntentClassifier) ClassifyIntent(content string) (Intent, float64) {
 	return c.Classify(context.Background(), content)
 }
