@@ -394,14 +394,6 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 		}
 	}
 
-	if ctx.RequiresActionPlan && !verificationHasActionPlan(lowerContent) {
-		result.Passed = false
-		result.Issues = append(result.Issues, VerificationIssue{
-			Code:   "missing_action_plan",
-			Detail: "the request asked for remediation, recommendations, or next steps, but the response does not offer a concrete action plan",
-		})
-	}
-
 	if ctx.PolicySensitive && ctx.HasCanonicalEvidence &&
 		containsAny(lowerContent, "definitely", "always", "never", "guaranteed", "certainly") &&
 		!verificationMentionsCanonical(lowerContent) {

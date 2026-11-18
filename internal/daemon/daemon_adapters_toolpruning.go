@@ -411,7 +411,7 @@ func toolPruningQuery(sess *session.Session) string {
 	if sess == nil {
 		return base
 	}
-	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
+	if note := turnRankingContext(sess); note != "" {
 		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
 	} else if pipeline.LooksLikeFreshExternalInfoContinuation(base) {
 		if prior := latestFreshExternalUserMessage(base, sess.Messages()); prior != "" {
@@ -423,6 +423,15 @@ func toolPruningQuery(sess *session.Session) string {
 		return base
 	}
 	return base + "\n\nAuthoritative source artifacts to read before answering: " + strings.Join(sources, ", ")
+}
+
+// turnRankingContext prefers the resolved action and task over the full execution
+// note: the note carries instruction boilerplate that dilutes the ranking query.
+func turnRankingContext(sess *session.Session) string {
+	if focus := strings.TrimSpace(sess.ToolRankingFocus()); focus != "" {
+		return focus
+	}
+	return strings.TrimSpace(sess.TurnExecutionNote())
 }
 
 func latestFreshExternalUserMessage(current string, messages []llm.Message) string {

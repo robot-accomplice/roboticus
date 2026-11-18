@@ -258,9 +258,6 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 	if len(ctx.Subgoals) != 2 {
 		t.Fatalf("expected session subgoals, got %+v", ctx.Subgoals)
 	}
-	if !ctx.RequiresActionPlan {
-		t.Fatal("expected remediation-oriented subgoal to require action plan coverage")
-	}
 }
 
 // TestVerifyResponse_IgnoresNonContentDirectivesInCoverage is the subgoal_coverage
@@ -321,19 +318,6 @@ func TestVerifyResponse_StillFailsRealUncoverageAlongsideDirective(t *testing.T)
 	result := VerifyResponse("The root cause was a stale cache entry in the billing service.", ctx)
 	if !result.HasIssue("subgoal_coverage") {
 		t.Fatalf("a genuinely uncovered content part must still fire subgoal_coverage, got %+v", result.Issues)
-	}
-}
-
-func TestVerifyResponse_FailsWhenActionPlanMissing(t *testing.T) {
-	ctx := VerificationContext{
-		UserPrompt:         "Explain the root cause and propose a remediation plan",
-		RequiresActionPlan: true,
-		Subgoals:           []string{"Explain the root cause", "propose a remediation plan"},
-	}
-
-	result := VerifyResponse("The root cause was a stale cache entry in billing.", ctx)
-	if result.Passed {
-		t.Fatal("expected verification failure when action plan is missing")
 	}
 }
 
@@ -429,9 +413,8 @@ func TestBuildVerificationContext_ContinuityEvidenceOverridesGenericGaps(t *test
 
 func TestVerifyResponse_PassesWhenActionPlanGoalUsesEquivalentRemediationLanguage(t *testing.T) {
 	ctx := VerificationContext{
-		UserPrompt:         "Explain the root cause and propose a remediation plan",
-		RequiresActionPlan: true,
-		Subgoals:           []string{"Explain the root cause", "propose a remediation plan"},
+		UserPrompt: "Explain the root cause and propose a remediation plan",
+		Subgoals:   []string{"Explain the root cause", "propose a remediation plan"},
 	}
 
 	result := VerifyResponse("The root cause was a stale cache entry in billing. Recommended fix: invalidate the cache on deploy and add a consistency check before invoice generation.", ctx)

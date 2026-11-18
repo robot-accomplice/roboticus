@@ -56,7 +56,7 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 	}
 
 	// White-box margin dump for threshold calibration (same package).
-	classifier.ensureCentroids(ctx)
+	cs := classifier.centroidSet(ctx)
 	subjectVec, _ := ec.EmbedSingle(ctx, subject, llm.TaskClassification)
 	var falsePositives, falseNegatives, shifts int
 	for _, c := range cases {
@@ -65,8 +65,8 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 		}
 		got := classifier.PendingActionTopicDiverges(ctx, c.message, subject)
 		mv, _ := ec.EmbedSingle(ctx, c.message, llm.TaskClassification)
-		neutralSim := llm.CosineSimilarity(mv, classifier.neutral)
-		affMargin := llm.CosineSimilarity(mv, classifier.affirmation) - neutralSim
+		neutralSim := llm.CosineSimilarity(mv, cs.neutral)
+		affMargin := llm.CosineSimilarity(mv, cs.affirmation) - neutralSim
 		relMargin := llm.CosineSimilarity(mv, subjectVec) - neutralSim
 		status := "OK"
 		switch {

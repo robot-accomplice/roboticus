@@ -62,7 +62,7 @@ func rankCatalog(ctx context.Context, descriptors []*ToolDescriptor, ec *llm.Emb
 	case !anyDescriptorEmbedded(descriptors):
 		return full("no_descriptor_embeddings")
 	}
-	queryEmbedding := embedQuery(ctx, ec, query)
+	queryEmbedding, _ := embedQuery(ctx, ec, query) // a failure is logged and reported as query_embed_failed below
 	// The embed call itself can degrade to n-gram at runtime; those vectors do
 	// not share the descriptors' space, so a ranking from them is noise.
 	if len(queryEmbedding) == 0 || ec.Mode() == llm.EmbedModeFallback {

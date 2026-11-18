@@ -37,25 +37,29 @@ func SelectToolDefsWithCatalog(ctx context.Context, registry *Registry, ec *llm.
 	if len(descriptors) == 0 {
 		return nil, nil, ToolSearchStats{}
 	}
-	queryEmbedding := embedQuery(ctx, ec, query)
+	queryEmbedding, embedErr := embedQuery(ctx, ec, query)
 	native, catalog := SearchAndPruneWithCatalog(descriptors, queryEmbedding, config)
 	_, stats := SearchAndPrune(descriptors, queryEmbedding, config)
+	stats.Query = query
+	if embedErr != nil {
+		stats.QueryEmbedError = embedErr.Error()
+	}
 	return defsFromRanked(registry, native), catalog, stats
 }
 
 // embedQuery embeds query via ec when both are non-nil and query is
-// non-empty. Mirrors the nil-safe + error-fallback logic previously
-// inline in SelectToolDefs.
-func embedQuery(ctx context.Context, ec *llm.EmbeddingClient, query string) []float32 {
+// non-empty. A failed embed leaves ranking to always_include only, so it is
+// logged at Warn and returned for the trace.
+func embedQuery(ctx context.Context, ec *llm.EmbeddingClient, query string) ([]float32, error) {
 	if query == "" || ec == nil {
-		return nil
+		return nil, nil
 	}
 	emb, err := ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
 	if err != nil {
-		log.Debug().Err(err).Msg("tool_search: query embed failed; tool ranking falls back to always_include only")
-		return nil
+		log.Warn().Err(err).Msg("tool_search: query embed failed; tool ranking falls back to always_include only")
+		return nil, err
 	}
-	return emb
+	return emb, nil
 }
 
 // defsFromRanked builds the []llm.ToolDef slice from ranked tools,

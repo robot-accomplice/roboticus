@@ -190,8 +190,11 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 	// Short-followup expansion (Rust parity: contextualize_short_followup).
 	pc.content = pc.input.Content
 	pc.storedContent = pc.input.Content
+	pc.session.SetToolRankingFocus("")
 	if pc.cfg.ShortFollowupExpansion {
-		pc.content, pc.correctionTurn = contextualizeShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
+		e := expandShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
+		pc.content, pc.correctionTurn = e.content, e.correction
+		pc.session.SetToolRankingFocus(e.rankingFocus)
 		if strings.TrimSpace(pc.content) != strings.TrimSpace(pc.storedContent) {
 			pc.session.SetTurnExecutionNote(pc.content)
 		}
@@ -205,10 +208,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext) error {
 	pc.tr.BeginSpan("message_storage")
 	pc.msgID = db.NewID()
-	storedContent := pc.storedContent
-	if strings.TrimSpace(storedContent) == "" {
-		storedContent = pc.content
-	}
+	storedContent := pc.operatorText()
 	topicTag := p.deriveTopicTag(pc.session, storedContent)
 	contentPartsJSON, err := llm.MarshalContentPartsJSON(pc.input.ContentParts)
 	if err != nil {

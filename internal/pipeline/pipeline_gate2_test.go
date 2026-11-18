@@ -20,10 +20,9 @@ func TestVerificationGoalEvidenceIsOptional_WorldKnowledge(t *testing.T) {
 	}
 	// Every evidence-requiring signal overrides the world-knowledge skip.
 	overrides := map[string]func(*VerificationContext){
-		"freshness":  func(c *VerificationContext) { c.RequiresFreshness = true },
-		"policy":     func(c *VerificationContext) { c.PolicySensitive = true },
-		"actionplan": func(c *VerificationContext) { c.RequiresActionPlan = true },
-		"tool":       func(c *VerificationContext) { c.ToolResults = []ToolResultEntry{{}} },
+		"freshness": func(c *VerificationContext) { c.RequiresFreshness = true },
+		"policy":    func(c *VerificationContext) { c.PolicySensitive = true },
+		"tool":      func(c *VerificationContext) { c.ToolResults = []ToolResultEntry{{}} },
 	}
 	for name, mut := range overrides {
 		c := base

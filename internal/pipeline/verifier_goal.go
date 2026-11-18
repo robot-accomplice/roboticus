@@ -149,7 +149,7 @@ func verificationGoalEvidenceIsOptional(goal string, ctx VerificationContext) bo
 	if verificationGoalAllowsPlanInference(goal) {
 		return false
 	}
-	if ctx.RequiresFreshness || ctx.PolicySensitive || ctx.RequiresActionPlan {
+	if ctx.RequiresFreshness || ctx.PolicySensitive {
 		return false
 	}
 	if len(ctx.ToolResults) > 0 || len(ctx.ArtifactProofs) > 0 || len(ctx.SourceArtifactProofs) > 0 || len(ctx.InspectionProofs) > 0 {

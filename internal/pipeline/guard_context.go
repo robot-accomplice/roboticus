@@ -241,6 +241,9 @@ type ContextualGuard interface {
 func (gc *GuardChain) ApplyFullWithContext(content string, ctx *GuardContext) ApplyResult {
 	precomputeGuardScores(ctx, content)
 	result := ApplyResult{Content: content}
+	if ctx != nil {
+		result.SemanticScores = ctx.SemanticScores
+	}
 	for _, g := range gc.guards {
 		var gr GuardResult
 		if cg, ok := g.(ContextualGuard); ok && ctx != nil {

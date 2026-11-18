@@ -169,7 +169,7 @@ func gatheredToolEvidenceOutcome(ctx *GuardContext) (string, bool) {
 func verifierFailureHasCoverageIssue(result VerificationResult) bool {
 	for _, issue := range result.Issues {
 		switch issue.Code {
-		case "subgoal_coverage", "missing_action_plan", "stopping_criteria_unmet":
+		case "subgoal_coverage", "stopping_criteria_unmet":
 			return true
 		}
 	}

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
@@ -83,4 +84,15 @@ type pipelineContext struct {
 	// watchdog goroutine (slowPathInform) so a long stage producing repeated
 	// liveness probes delivers exactly ONE inform — never spam.
 	slowPathInformed bool
+}
+
+// operatorText is what the operator wrote this turn. Short-followup expansion
+// rewrites content into a harness instruction for the model; anything that
+// derives the operator's goals (transcript, verification subgoals) must read
+// the operator's words, not the harness wrapper (turn 3c7099a5).
+func (pc *pipelineContext) operatorText() string {
+	if strings.TrimSpace(pc.storedContent) == "" {
+		return pc.content
+	}
+	return pc.storedContent
 }

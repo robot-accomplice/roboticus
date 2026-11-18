@@ -231,7 +231,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		if cfg.InferenceMode == InferenceStreaming {
 			chainType = "stream"
 		}
-		AnnotateGuardTrace(tr, guardResults, chainType, guardDur)
+		AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
 	}
 }
 

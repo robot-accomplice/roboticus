@@ -17,7 +17,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	p.tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
-		d := EvaluateDecomposition(pc.content, len(pc.session.Messages()))
+		d := EvaluateDecomposition(pc.operatorText(), len(pc.session.Messages()))
 		pc.decomp = &d
 		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
 		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
@@ -98,7 +98,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 
 	if len(verificationSubgoalsHint) == 0 {
-		verificationSubgoalsHint = verificationSubgoals(pc.content)
+		verificationSubgoalsHint = verificationSubgoals(pc.operatorText())
 	}
 	if pc.session != nil {
 		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
@@ -259,6 +259,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
 	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
+	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(
 		pc.synthesis.Intent,
 		pc.synthesis.Complexity,
