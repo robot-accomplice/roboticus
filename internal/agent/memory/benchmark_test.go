@@ -48,9 +48,7 @@ func BenchmarkFindCandidatePairs_500(b *testing.B) {
 }
 
 func BenchmarkExtractEntities_LongText(b *testing.B) {
-	text := "Alice talked to Bob about the deployment. Then Sarah Chen called to discuss the API changes. "
-	text += "Meanwhile, Dave from engineering was debugging the server. The team at Google had similar issues. "
-	text += "Later, Charlie reviewed the pull request that Eve had submitted. Frank fixed the flaky test. "
+	text := "@alice talked to @bob about the deployment. Then Sarah Chen called to discuss the API changes. "
 	for len(text) < 1000 {
 		text += "Grace and Heidi worked on the documentation while Ian optimized the database queries. "
 	}
