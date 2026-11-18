@@ -111,10 +111,14 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		p.recordAssistantPersistFailed(ctx, dr, session, result, storeErr)
 	}
 
-	// Update turn record with inference metadata.
+	// Update turn record with inference metadata. The token totals are the sum over
+	// every model attempt in the turn, as the llm layer reported them to the
+	// diagnostics recorder (KOP-401: these were hard-coded to 0, so a 61k-token
+	// turn read as free in the turns row and the "pipeline completed" log line).
+	tokensIn, tokensOut := turnTokenTotals(dr)
 	if _, err := p.store.ExecContext(ctx,
 		`UPDATE turns SET tokens_in = ?, tokens_out = ?, model = ? WHERE id = ?`,
-		0, 0, "", turnID, // tokens are tracked in inference_costs
+		tokensIn, tokensOut, "", turnID,
 	); err != nil {
 		p.errBus.ReportIfErr(err, "pipeline", "update_turn_metadata", core.SevWarning)
 	}
@@ -182,6 +186,8 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		Content:    result,
 		Model:      actualModel,
 		ReactTurns: turns,
+		TokensIn:   tokensIn,
+		TokensOut:  tokensOut,
 		// A turn the FRAMEWORK answered is framework-authored whichever layer wrote the text: the
 		// guard-exhaustion path already reported it, and the loop's honest-limitation fallbacks
 		// finalize NORMALLY, so they arrived here looking exactly like a model answer. Both now
@@ -190,6 +196,16 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		ContentOrigin:    contentOriginFor(responseRejected || session.AnswerFrameworkAuthored()),
 		inferenceParams:  params,
 	}, nil
+}
+
+// turnTokenTotals returns the prompt and decode tokens summed over every model
+// attempt in the turn. A turn without a diagnostics recorder has no metered source.
+func turnTokenTotals(dr *TurnDiagnosticsRecorder) (int, int) {
+	if dr == nil {
+		return 0, 0
+	}
+	s := dr.SummarySnapshot()
+	return s.PromptTokensTotal, s.DecodeTokensTotal
 }
 
 // contentOriginFor states the marker for a turn whose text the framework wrote, and nothing for a
