@@ -94,6 +94,11 @@ type GuardContext struct {
 	// honest capability denials. Empty when not a configured-access turn.
 	ConfiguredAccessSummary string
 
+	// TurnLeansInspection is the embedder inspection head's decision for this
+	// turn, recorded at decomposition. Guards use it so they judge the turn the
+	// way the router did. False when no classifier ran.
+	TurnLeansInspection bool
+
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under
 	// this root when it is present.

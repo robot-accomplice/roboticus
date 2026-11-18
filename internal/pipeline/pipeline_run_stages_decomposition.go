@@ -59,6 +59,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// force-tool-call decision below all consume the same classification.
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
@@ -254,7 +255,7 @@ func summarizePlanChange(added, removed []string) string {
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
+	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
 	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)

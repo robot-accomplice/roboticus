@@ -38,6 +38,9 @@ type TurnClassifier struct {
 	intentSocial      []float32
 	schedulingTurn    []float32
 	liveWebTurn       []float32
+	inspectionTurn    []float32
+	connectorTurn     []float32
+	fileConceptTurn   []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -209,6 +212,55 @@ var liveWebTurnExemplars = []string{
 	"pull the headline inflation number for May",
 }
 
+// inspectionTurnExemplars: turns that ask the agent to look at local files —
+// the workspace, the vault, a repo, a folder, a note — and report what is there.
+// These route to the focused-inspection path (filesystem tools, evidence guard).
+var inspectionTurnExemplars = []string{
+	"list the files in my Downloads folder",
+	"what's inside the docs directory?",
+	"count the notes in the projects folder",
+	"summarize the README in this repo",
+	"what documents are on my desktop?",
+	"show me what's in the vault's inbox folder",
+	"which markdown files mention the budget?",
+	"open the config file in the workspace and tell me the port",
+	"how many PDFs are in the reports directory?",
+	"read my meeting notes from last week's folder",
+	"go through the TODO file and tell me what's still open",
+}
+
+// fileConceptTurnExemplars: turns that talk ABOUT files, folders or notes in
+// general and need no lookup. The shared selfContained centroid has no file
+// vocabulary, so without this competitor such turns lean inspection and get an
+// evidence obligation no answer can discharge.
+var fileConceptTurnExemplars = []string{
+	"what's a good way to name project folders?",
+	"is markdown better than plain text for notes?",
+	"how do symbolic links work?",
+	"should I keep drafts and final versions in separate directories?",
+	"what does a .gitignore file do?",
+	"explain the difference between relative and absolute paths",
+	"how do people usually structure a personal knowledge base?",
+	"what file format is best for long-term archiving?",
+}
+
+// connectorTurnExemplars: turns about account state held by a connector — mail,
+// drafts, calendar, chat. They need tools too, but not the filesystem
+// inspection path: forcing it there makes the agent search the workspace for
+// an email (KOP-402).
+var connectorTurnExemplars = []string{
+	"show me the draft email in gmail",
+	"what's on my calendar this afternoon?",
+	"show me the unread slack messages",
+	"open the draft reply and show me the text",
+	"did Anna answer my email about the invoice?",
+	"read me the latest message in the team channel",
+	"what meetings do I have tomorrow?",
+	"show me the emails I sent yesterday",
+	"is there a reply in the thread with the landlord?",
+	"what does the pending draft to the bank say?",
+}
+
 func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 	c.once.Do(func() {
 		c.requiresTool = computeCentroid(ctx, c.ec, requiresToolExemplars)
@@ -220,6 +272,9 @@ func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 		c.intentSocial = computeCentroid(ctx, c.ec, intentSocialExemplars)
 		c.schedulingTurn = computeCentroid(ctx, c.ec, schedulingTurnExemplars)
 		c.liveWebTurn = computeCentroid(ctx, c.ec, liveWebTurnExemplars)
+		c.inspectionTurn = computeCentroid(ctx, c.ec, inspectionTurnExemplars)
+		c.connectorTurn = computeCentroid(ctx, c.ec, connectorTurnExemplars)
+		c.fileConceptTurn = computeCentroid(ctx, c.ec, fileConceptTurnExemplars)
 	})
 }
 
@@ -251,6 +306,10 @@ type TurnClassification struct {
 	// behaviour still leaned one way, and leaning scheduling attaches a scheduling-proof obligation
 	// no answer to a discussion can discharge (suites at cdc90ebe and 13f4f191, 2026-10).
 	SchedulingMargin float64
+	// InspectionMargin is cos(turn, inspectionTurn) minus the best of cos(turn, connectorTurn),
+	// cos(turn, fileConceptTurn) and cos(turn, selfContained). Positive leans "look at local
+	// files and report".
+	InspectionMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -349,6 +408,27 @@ func (tc TurnClassification) LeansScheduling() bool {
 	return tc.Classified && tc.SchedulingMargin >= TurnSchedulingThreshold
 }
 
+// TurnInspectionThreshold is the minimum InspectionMargin for a turn to take the
+// focused-inspection path without a parsed path. Measured 2026-11-18 on the bundled
+// nomic sidecar via TestTurnInspectionCalibrationSoak: held-out inspection turns min
+// +0.0058, held-out connector turns (mail, drafts, calendar, chat; includes the two
+// KOP-402 loyd prompts at -0.088 and -0.022) max -0.0220, held-out self-contained
+// turns (file concepts included) max -0.0448. The cut sits in the gap with a
+// precision bias: a missed inspection falls to the safe default (the model picks its
+// tools), while a false one forces the filesystem path on a mail turn (KOP-402).
+// The cut is strictly positive, like the sibling heads, so a classification
+// whose inspection margin was never set (zero value) does not lean.
+// Re-derive on embedder change.
+const TurnInspectionThreshold = 0.001
+
+// LeansInspection reports whether the turn semantically reads as a request to
+// look at local files and report. Requires a real classification: with no
+// signal the turn does not take the inspection path, and the model picks its
+// tools itself.
+func (tc TurnClassification) LeansInspection() bool {
+	return tc.Classified && tc.InspectionMargin >= TurnInspectionThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -382,6 +462,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if c.schedulingTurn != nil && c.liveWebTurn != nil {
 		out.SchedulingMargin = llm.CosineSimilarity(vec, c.schedulingTurn) -
 			max(llm.CosineSimilarity(vec, c.liveWebTurn), llm.CosineSimilarity(vec, c.selfContained))
+	}
+	if c.inspectionTurn != nil && c.connectorTurn != nil && c.fileConceptTurn != nil {
+		out.InspectionMargin = llm.CosineSimilarity(vec, c.inspectionTurn) -
+			max(llm.CosineSimilarity(vec, c.connectorTurn), llm.CosineSimilarity(vec, c.fileConceptTurn),
+				llm.CosineSimilarity(vec, c.selfContained))
 	}
 	return out
 }

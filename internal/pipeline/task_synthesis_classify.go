@@ -39,11 +39,11 @@ func classifyIntent(content string, cl TurnClassification) string {
 		return "task"
 	}
 
-	if looksLikeFocusedInspectionTurn(content) {
+	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return "task"
 	}
 
-	if looksLikeInspectionBackedArtifactAuthoring(content) {
+	if looksLikeInspectionBackedArtifactAuthoring(content, cl) {
 		return "task"
 	}
 

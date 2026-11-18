@@ -81,8 +81,8 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 		looksLikeArtifactWriteRetryTurn(content) ||
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
-	requiresInspection := looksLikeFocusedInspectionTurn(content)
-	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
+	requiresInspection := looksLikeFocusedInspectionTurn(content, cl.LeansInspection())
+	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content, cl)
 	// The FUZZY embedding scheduling-lean must not steal a turn that carries an
 	// explicit filesystem obligation (artifact-write, inspection, or
 	// inspection-backed authoring). Live freeze-break soak exposed two misroutes

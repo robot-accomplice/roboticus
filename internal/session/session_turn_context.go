@@ -125,6 +125,14 @@ func (s *Session) TurnClassificationMargins() (requiresTool, topicShift float64)
 	return s.turnRequiresTool, s.turnTopicShift
 }
 
+// SetTurnLeansInspection records the inspection head's decision for the turn
+// (TurnClassification.LeansInspection) so the guards judge the same turn the
+// router judged. False when no classifier ran: abstain never forces inspection.
+func (s *Session) SetTurnLeansInspection(lean bool) { s.turnLeansInspection = lean }
+
+// TurnLeansInspection returns the value recorded by SetTurnLeansInspection.
+func (s *Session) TurnLeansInspection() bool { return s.turnLeansInspection }
+
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
 

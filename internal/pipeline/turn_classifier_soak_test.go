@@ -413,3 +413,82 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 		t.Logf("WARNING: classes overlap on held-out set (tool.min <= self.max); threshold will trade precision/recall — review exemplars")
 	}
 }
+
+// Held-out inspection-head sets. None appear in the exemplars. The connector set
+// carries the two loyd prompts that took the inspection path in KOP-402.
+var turnInspectionHeldOut = []string{
+	"what's in the archive folder?",
+	"list everything under src/handlers",
+	"how many images are in the photos directory?",
+	"read the changelog and tell me what changed in the last release",
+	"which notes in the vault are tagged travel?",
+	"show me the contents of the scripts folder",
+	"what spreadsheets are in my documents?",
+	"find the file that defines the retry limit",
+	"summarize the design doc in the planning folder",
+	"are there any empty folders in the workspace?",
+}
+
+var turnConnectorHeldOut = []string{
+	"you have a draft email in gmail, please show me the contents so I can approve them for sending",
+	"great, show me the content of that one draft",
+	"what did the accountant say in her last email?",
+	"do I have anything booked on friday morning?",
+	"any new messages from the design team in slack?",
+	"read the draft to the school back to me",
+	"who emailed me about the lease today?",
+	"what time is the dentist appointment on my calendar?",
+	"show me the newest unread email",
+	"is my reply to the contractor still in drafts?",
+}
+
+var turnInspectionSelfContainedHeldOut = []string{
+	"explain how a hash map works",
+	"write a haiku about autumn",
+	"what's the difference between a folder and a file?",
+	"thanks, that's all for now",
+	"how should I organize my notes in general?",
+	"translate good morning into german",
+}
+
+func TestTurnInspectionCalibrationSoak(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	tc := NewTurnClassifier(sidecarEmbeddingClient(t, ctx))
+
+	margin := func(label string, turns []string) []float64 {
+		out := make([]float64, 0, len(turns))
+		for _, s := range turns {
+			cl := tc.Classify(ctx, s)
+			if !cl.Classified {
+				t.Fatalf("%s turn %q did not classify", label, s)
+			}
+			t.Logf("%-10s %+.4f  %s", label, cl.InspectionMargin, s)
+			out = append(out, cl.InspectionMargin)
+		}
+		sort.Float64s(out)
+		return out
+	}
+	insp := margin("INSPECTION", turnInspectionHeldOut)
+	conn := margin("CONNECTOR", turnConnectorHeldOut)
+	self := margin("SELF", turnInspectionSelfContainedHeldOut)
+	t.Logf("INSPECTION n=%d min=%+.4f max=%+.4f", len(insp), insp[0], insp[len(insp)-1])
+	t.Logf("CONNECTOR  n=%d min=%+.4f max=%+.4f", len(conn), conn[0], conn[len(conn)-1])
+	t.Logf("SELF       n=%d min=%+.4f max=%+.4f", len(self), self[0], self[len(self)-1])
+
+	for i, m := range insp {
+		if m < TurnInspectionThreshold {
+			t.Errorf("held-out inspection turn %d below TurnInspectionThreshold (%.4f < %.4f): it would lose the inspection path", i, m, TurnInspectionThreshold)
+		}
+	}
+	for i, m := range conn {
+		if m >= TurnInspectionThreshold {
+			t.Errorf("held-out connector turn %d crossed TurnInspectionThreshold (%.4f >= %.4f): a mail or calendar turn would search the filesystem (KOP-402)", i, m, TurnInspectionThreshold)
+		}
+	}
+	for i, m := range self {
+		if m >= TurnInspectionThreshold {
+			t.Errorf("held-out self-contained turn %d crossed TurnInspectionThreshold (%.4f >= %.4f): it would get an inspection-evidence obligation", i, m, TurnInspectionThreshold)
+		}
+	}
+}

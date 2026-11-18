@@ -80,7 +80,7 @@ func requestedActionClasses(ctx *GuardContext) []agenttools.OperationClass {
 		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
 	case looksLikePublicWebReadTurn(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationWebRead}
-	case looksLikeFocusedInspectionTurn(ctx.UserPrompt) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
+	case looksLikeFocusedInspectionTurn(ctx.UserPrompt, ctx.TurnLeansInspection) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationWorkspaceInspect}
 	default:
 		return nil
