@@ -64,10 +64,9 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// followed by strictly alternating roles, and return HTTP 400 otherwise ("conversation roles must
 	// alternate"). The context builder emits several system messages (a leading system prompt plus a
 	// TRAILING system overlay after the conversation), which lenient templates (Qwen, Llama) tolerate
-	// but strict ones reject. For local chat models, consolidate every system message into one leading
-	// system message so a strict template accepts the request; it is semantically safe (all system
-	// content is preserved, in order) and also stabilizes the cache_prompt prefix. Cloud providers keep
-	// their own templating and are untouched.
+	// but strict ones reject. For local chat models, keep one leading system message and carry the later
+	// system content as user-role content at its own position (consolidateSystemMessages says why the
+	// position matters for cache_prompt). Cloud providers keep their own templating and are untouched.
 	//
 	// Only where the running template is NOT proven to accept a trailing system message. On a template
 	// that accepts it (Qwen), consolidation moves the trailing overlay -- the turn's restated
@@ -123,32 +122,82 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	return json.Marshal(payload)
 }
 
-// consolidateSystemMessages rewrites a serialized message list so that ALL system messages are merged
-// into a SINGLE leading system message (their content joined in original order), with every
-// non-system message kept in order after it. This makes the request satisfy strict chat templates
-// (Mistral/Ministral) that permit only one optional leading system message and then require alternating
-// roles; it is a no-op-in-spirit for lenient templates (the same system content, relocated to the
-// front). Only the "role"/"content" of system messages are touched; user/assistant/tool messages
-// (including tool_calls and tool results) pass through untouched, preserving tool-call semantics.
+// consolidateSystemMessages rewrites a serialized message list so that it has at most ONE system
+// message, and that message is first. Strict chat templates (Mistral/Ministral, and the Qwen3.6
+// template on loyd) reject a system message anywhere else.
+//
+// The LEADING run of system messages (the system prompt) becomes that one system message. Every
+// LATER system message (an overlay, a reminder, a continuation note) becomes user-role content at
+// its own position: it is joined onto the next user message, or onto the user message before it,
+// or emitted as its own user message after a tool/assistant message. Only system messages are
+// touched; user/assistant/tool messages (tool_calls and tool results too) pass through in order.
+//
+// Why not merge everything into the leading message (the old shape): a local llama.cpp server
+// reuses its KV cache only for the byte-identical PREFIX of the prompt. The later system messages
+// change on almost every round of a turn, so merging them into message 0 changed the first message
+// of every request and the server re-read the whole prompt each round. KOP-398: a 308 s loyd turn
+// lost the cache on 3 of 8 rounds this way (kv_cache_n=0, ~45 s of prompt reprocessing each). It
+// also moved the turn's restated instruction in front of the user turn, which cost the bundled 3B
+// its output contracts (v1.7.0 RCA section 8). Kept at its position, a note changes only the tail.
 func consolidateSystemMessages(msgs []map[string]any) []map[string]any {
-	var systemParts []string
-	rest := make([]map[string]any, 0, len(msgs))
-	for _, m := range msgs {
-		if role, _ := m["role"].(string); role == "system" {
+	i := 0
+	var leading []string
+	for ; i < len(msgs); i++ {
+		if role, _ := msgs[i]["role"].(string); role != "system" {
+			break
+		}
+		if content, ok := msgs[i]["content"].(string); ok && strings.TrimSpace(content) != "" {
+			leading = append(leading, content)
+		}
+	}
+	out := make([]map[string]any, 0, len(msgs))
+	if len(leading) > 0 {
+		out = append(out, map[string]any{"role": "system", "content": strings.Join(leading, "\n\n")})
+	}
+	var pending []string
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		notes := strings.Join(pending, "\n\n")
+		pending = nil
+		if n := len(out); n > 0 && out[n-1]["role"] == "user" {
+			if content, ok := out[n-1]["content"].(string); ok {
+				out[n-1] = withContent(out[n-1], content+"\n\n"+notes)
+				return
+			}
+		}
+		out = append(out, map[string]any{"role": "user", "content": notes})
+	}
+	for _, m := range msgs[i:] {
+		role, _ := m["role"].(string)
+		if role == "system" {
 			if content, ok := m["content"].(string); ok && strings.TrimSpace(content) != "" {
-				systemParts = append(systemParts, content)
+				pending = append(pending, content)
 			}
 			continue
 		}
-		rest = append(rest, m)
+		if role == "user" && len(pending) > 0 {
+			if content, ok := m["content"].(string); ok {
+				m = withContent(m, strings.Join(pending, "\n\n")+"\n\n"+content)
+				pending = nil
+			}
+		}
+		flush()
+		out = append(out, m)
 	}
-	if len(systemParts) == 0 {
-		return msgs
-	}
-	out := make([]map[string]any, 0, len(rest)+1)
-	out = append(out, map[string]any{"role": "system", "content": strings.Join(systemParts, "\n\n")})
-	out = append(out, rest...)
+	flush()
 	return out
+}
+
+// withContent returns a copy of m with its content replaced, so the caller's message is not mutated.
+func withContent(m map[string]any, content string) map[string]any {
+	c := make(map[string]any, len(m))
+	for k, v := range m {
+		c[k] = v
+	}
+	c["content"] = content
+	return c
 }
 
 // localChatStopSequences are the chat-template turn/EOS control tokens generation stops on

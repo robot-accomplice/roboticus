@@ -23,6 +23,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -381,5 +382,37 @@ func TestBuildRequest_PreservesPostUserToolEvidenceUnderBudgetPressure(t *testin
 	}
 	if !foundAssistantCall || !foundToolReply {
 		t.Fatalf("post-user tool evidence dropped under budget pressure: assistant_call=%v tool_reply=%v", foundAssistantCall, foundToolReply)
+	}
+}
+
+// KOP-398: the anti-fade reminder is inserted before the latest user message. When its trigger
+// counted the current turn's tool rounds, it switched on part-way through a turn, changed the
+// prompt at the user message, and the local server re-read the rest of the prompt (the 32->40
+// round of a 308 s loyd turn). The decision must depend only on history before the user turn.
+func TestBuildRequest_AntiFadeDecisionIsStableWithinATurn(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.AntiFadeAfter = 2
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("system")
+
+	hasReminder := func(req *llm.Request) bool {
+		for _, m := range req.Messages {
+			if strings.Contains(m.Content, "Reminder: Follow your instructions carefully.") {
+				return true
+			}
+		}
+		return false
+	}
+
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("show me the draft")
+	before := hasReminder(cb.BuildRequest(sess))
+	for i := range 3 {
+		id := fmt.Sprintf("call-%d", i)
+		sess.AddAssistantMessage("", []llm.ToolCall{{ID: id, Function: llm.ToolCallFunc{Name: "read_mail", Arguments: `{}`}}})
+		sess.AddToolResult(id, "read_mail", "draft body", false)
+		if got := hasReminder(cb.BuildRequest(sess)); got != before {
+			t.Fatalf("round %d: reminder present = %v, was %v at the start of the turn", i+1, got, before)
+		}
 	}
 }
