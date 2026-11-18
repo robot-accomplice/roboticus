@@ -73,7 +73,10 @@ type InboundMessage struct {
 }
 
 type OutboundMessage struct {
-	To       string
+	To string
+	// Cc lists the carbon-copy recipients. Each address gets its own RCPT TO and is named in the
+	// Cc header: SMTP delivers to the envelope, so a header-only CC would reach nobody.
+	Cc       []string
 	Body     string
 	Metadata map[string]any
 	// IdempotencyKey identifies this logical message. When set AND a send ledger is wired, Send

@@ -190,7 +190,7 @@ type DraftResult struct {
 // \Drafts folder it fails, as ArchiveMail does: a guessed name could hide the
 // draft from the operator.
 func (s *Service) SaveDraft(ctx context.Context, to, subject, body string) (DraftResult, error) {
-	if err := checkHeaderValues(to, subject); err != nil {
+	if err := checkHeaderValues(to, nil, subject); err != nil {
 		return DraftResult{}, err
 	}
 	folders, err := s.ListFolders(ctx)
@@ -207,7 +207,7 @@ func (s *Service) SaveDraft(ctx context.Context, to, subject, body string) (Draf
 		return DraftResult{}, fmt.Errorf("drafts folder: %w", err)
 	}
 
-	headers, _ := s.composeHeaders(ctx, to, subject)
+	headers, _ := s.composeHeaders(ctx, to, nil, subject)
 	// IMAP stores the message as given, and RFC 5322 lines end in CRLF.
 	crlfBody := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")
 
