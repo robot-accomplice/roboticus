@@ -199,6 +199,7 @@ type Loop struct {
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
+	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
 	promptInventoryRecorded   bool   // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
