@@ -147,7 +147,11 @@ type imapConn struct {
 }
 
 func imapDial(ctx context.Context, host string, port int, security string) (*imapConn, error) {
-	conn, err := dialMailTransport(ctx, host, port, security)
+	transport, err := resolveMailTransport(host, port, security)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialMailTransport(ctx, host, port, transport)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +166,7 @@ func imapDial(ctx context.Context, host string, port int, security string) (*ima
 	// STARTTLS: upgrade the plain connection in-protocol. The server sends
 	// nothing between the tagged STARTTLS OK and the client's TLS handshake, so
 	// the buffered scanner does not over-read past the OK line.
-	if wantsStartTLS(security) {
+	if transport == transportStartTLS {
 		if err := imapCommand(c, "STARTTLS"); err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("imap: STARTTLS failed: %w", err)

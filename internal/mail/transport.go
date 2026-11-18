@@ -24,18 +24,16 @@ const (
 	mailIOTimeout   = 60 * time.Second
 )
 
-func dialMailTransport(ctx context.Context, host string, port int, security string) (net.Conn, error) {
+// dialMailTransport connects with TLS only for transportImplicitTLS. Plain and
+// STARTTLS both connect on a plain socket; the caller drives the STARTTLS upgrade.
+func dialMailTransport(ctx context.Context, host string, port int, transport mailTransport) (net.Conn, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	useTLS, err := implicitTLSEnabledForEndpoint(host, port, security)
-	if err != nil {
-		return nil, err
-	}
-
 	dialCtx, cancel := context.WithTimeout(ctx, mailDialTimeout)
 	defer cancel()
 
 	var conn net.Conn
-	if useTLS {
+	var err error
+	if transport == transportImplicitTLS {
 		d := &tls.Dialer{Config: &tls.Config{ServerName: host}}
 		conn, err = d.DialContext(dialCtx, "tcp", addr)
 	} else {
@@ -86,28 +84,54 @@ func (c *mailConn) Close() error {
 	return c.Conn.Close()
 }
 
-func implicitTLSEnabledForEndpoint(host string, port int, security string) (bool, error) {
+// mailTransport is how a mail connection is secured. One resolver decides it, so
+// the dialer and the in-protocol STARTTLS upgrade can never disagree.
+type mailTransport int
+
+const (
+	transportPlain       mailTransport = iota // plain socket, no upgrade
+	transportImplicitTLS                      // TLS at connect time
+	transportStartTLS                         // plain connect, then the STARTTLS command
+)
+
+// Well-known ports whose security is fixed by convention.
+const (
+	smtpImplicitTLSPort = 465 // SMTPS
+	imapStartTLSPort    = 143 // IMAP, upgraded in-protocol
+)
+
+// resolveMailTransport maps a configured security mode to a transport. In auto
+// mode the port decides for remote hosts: the implicit-TLS ports dial TLS, the
+// STARTTLS ports (SMTP submission 587, IMAP 143) connect plain and upgrade, and
+// a loopback host (a local bridge) stays plain. Before this, auto dialed TLS on
+// 587, and a STARTTLS server answered "first record does not look like a TLS
+// handshake", so no mail went out.
+func resolveMailTransport(host string, port int, security string) (mailTransport, error) {
 	switch strings.ToLower(strings.TrimSpace(security)) {
 	case "", SecurityAuto:
-		if port == DefaultIMAPPort || port == DefaultPOP3Port {
-			return true, nil
-		}
-		return !isLocalMailHost(host), nil
+		return resolveAutoTransport(host, port), nil
 	case SecurityTLS:
-		return true, nil
-	case SecurityPlain, SecurityStartTLS:
-		// STARTTLS connects plain and upgrades in-protocol (see wantsStartTLS).
-		return false, nil
+		return transportImplicitTLS, nil
+	case SecurityStartTLS:
+		return transportStartTLS, nil
+	case SecurityPlain:
+		return transportPlain, nil
 	default:
-		return false, fmt.Errorf("unsupported mail security mode %q", security)
+		return transportPlain, fmt.Errorf("unsupported mail security mode %q", security)
 	}
 }
 
-// wantsStartTLS reports whether the endpoint should be upgraded to TLS in-protocol
-// after a plain connect (the STARTTLS command), as opposed to implicit TLS at
-// connect time. Used by the IMAP and SMTP clients to drive the upgrade.
-func wantsStartTLS(security string) bool {
-	return strings.EqualFold(strings.TrimSpace(security), SecurityStartTLS)
+func resolveAutoTransport(host string, port int) mailTransport {
+	switch {
+	case port == DefaultIMAPPort || port == DefaultPOP3Port || port == smtpImplicitTLSPort:
+		return transportImplicitTLS
+	case isLocalMailHost(host):
+		return transportPlain
+	case port == DefaultSMTPPort || port == imapStartTLSPort:
+		return transportStartTLS
+	default:
+		return transportImplicitTLS
+	}
 }
 
 // mailTLSConfig builds the TLS configuration for a mail endpoint. A loopback host

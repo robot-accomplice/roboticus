@@ -86,7 +86,16 @@ type pop3Conn struct {
 }
 
 func pop3Dial(ctx context.Context, host string, port int, security string) (*pop3Conn, error) {
-	conn, err := dialMailTransport(ctx, host, port, security)
+	transport, err := resolveMailTransport(host, port, security)
+	if err != nil {
+		return nil, err
+	}
+	// The POP3 client has no STARTTLS upgrade. Refuse rather than send the
+	// password over the plain socket the STARTTLS transport connects on.
+	if transport == transportStartTLS {
+		return nil, fmt.Errorf("pop3: STARTTLS is not supported; use tls or plain")
+	}
+	conn, err := dialMailTransport(ctx, host, port, transport)
 	if err != nil {
 		return nil, err
 	}

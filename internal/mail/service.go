@@ -196,7 +196,11 @@ const (
 //
 // The returned stage classifies the failure by how far the conversation got; see smtpStage.
 func (s *Service) smtpSend(ctx context.Context, recipients []string, payload string) (smtpStage, error) {
-	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	if err != nil {
+		return smtpNotAccepted, err
+	}
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
 	if err != nil {
 		return smtpNotAccepted, fmt.Errorf("dial: %w", err)
 	}
@@ -207,7 +211,7 @@ func (s *Service) smtpSend(ctx context.Context, recipients []string, payload str
 	}
 	defer func() { _ = client.Close() }()
 
-	if wantsStartTLS(s.cfg.SMTPSecurity) {
+	if transport == transportStartTLS {
 		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
 			return smtpNotAccepted, fmt.Errorf("starttls: %w", err)
 		}
