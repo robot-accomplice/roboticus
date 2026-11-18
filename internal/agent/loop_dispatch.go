@@ -143,6 +143,20 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				have[canonical] = struct{}{}
 			}
 			loaded = append(loaded, canonical)
+			// KOP-400: load the tools a task needs together with this one, so the
+			// model does not spend a request_tools round trip (and, on a local model,
+			// a full prompt re-read) per companion. Same read-only check as above.
+			for _, companion := range agenttools.ToolCompanions(canonical) {
+				if _, dup := have[companion]; dup || reg.ResolveName(companion) != companion {
+					continue
+				}
+				if session != nil && session.ReadOnlyToolSurface() && !agenttools.IsReadOnlyExploration(companion) {
+					continue
+				}
+				current = append(current, reg.DefFor(companion))
+				have[companion] = struct{}{}
+				loaded = append(loaded, companion)
+			}
 		}
 		session.SetSelectedToolDefs(current)
 		// Rule 14: record the hydration attempt (requested / loaded / unknown) so a
