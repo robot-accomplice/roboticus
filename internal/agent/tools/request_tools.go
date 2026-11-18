@@ -13,7 +13,21 @@ import (
 // natively. This realizes the catalog -> on-demand fetch pattern for tools.
 type RequestToolsTool struct{}
 
-func (t *RequestToolsTool) Name() string { return "request_tools" }
+// RequestToolsName is the name RequestToolsTool registers under.
+const RequestToolsName = "request_tools"
+
+// RequestedToolNames returns the tool names a request_tools call asked to load.
+// It is the one parser of the tool's argument format, so callers that read
+// recorded calls (the cross-turn carry-over) cannot drift from Execute.
+func RequestedToolNames(params string) []string {
+	var p struct {
+		Names []string `json:"names"`
+	}
+	_ = json.Unmarshal([]byte(params), &p)
+	return p.Names
+}
+
+func (t *RequestToolsTool) Name() string { return RequestToolsName }
 func (t *RequestToolsTool) Description() string {
 	return "Load tools listed in the tool catalog so you can call them. Pass the exact catalog names in `names`; their full definitions become available on your next step."
 }
@@ -23,17 +37,14 @@ func (t *RequestToolsTool) ParameterSchema() json.RawMessage {
 }
 
 func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
-	var p struct {
-		Names []string `json:"names"`
-	}
-	_ = json.Unmarshal([]byte(params), &p)
-	if len(p.Names) == 0 {
+	names := RequestedToolNames(params)
+	if len(names) == 0 {
 		return &Result{Output: "No tool names provided. Pass the exact catalog names in `names`."}, nil
 	}
 	if tctx == nil || tctx.RequestTools == nil {
 		return &Result{Output: "Tool hydration is unavailable in this context."}, nil
 	}
-	loaded, unknown := tctx.RequestTools(p.Names)
+	loaded, unknown := tctx.RequestTools(names)
 	var b strings.Builder
 	if len(loaded) > 0 {
 		// Factual tool-surface status, NOT an imperative: an earlier imperative

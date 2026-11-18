@@ -316,3 +316,40 @@ func TestExplicitlyRequestedRegisteredTools_DoesNotPinIncidentalMentions(t *test
 		t.Fatalf("explicitlyRequestedRegisteredTools returned %v, want no pins for incidental mention", got)
 	}
 }
+
+// Carried tools (hydrated or called in an earlier turn of this session) are
+// pinned, so the ranker and MaxTools truncation cannot drop them between turns.
+// Unregistered names are not pinned: a tool removed since the earlier turn
+// must not reach the surface.
+func TestPrunerAdapter_CarriedToolsArePinned(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewGholaTool(""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("approved! go ahead")
+	sess.SetCarriedToolNames([]string{"ghola", "removed_tool"})
+
+	pruner := &prunerAdapter{
+		tools:         reg,
+		toolSearchCfg: tools.ToolSearchConfig{TopK: 1, TokenBudget: 10000},
+	}
+	got := pruner.AlwaysIncluded(sess)
+	if !containsString(got, "ghola") {
+		t.Fatalf("AlwaysIncluded = %v, want carried ghola", got)
+	}
+	if containsString(got, "removed_tool") {
+		t.Fatalf("AlwaysIncluded = %v, must not pin an unregistered tool", got)
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range defs {
+		found = found || d.Function.Name == "ghola"
+	}
+	if !found {
+		t.Fatalf("PruneTools = %v, want carried ghola on the surface", defs)
+	}
+}

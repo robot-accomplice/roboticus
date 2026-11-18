@@ -75,7 +75,12 @@ type Session struct {
 	priorFailedSources        map[string]int
 	priorFailedSourcesSummary string
 	priorToolWorkSummary      string // ledger of actions already taken, rebuilt from tool_calls on session reload
-	destinationRoot           string
+	// carriedToolNames lists tools this session hydrated (request_tools) or
+	// called in earlier turns, most recent first. The per-turn tool policy
+	// rebuilds the surface from scratch, so the pruner pins these to keep a
+	// tool the conversation already uses on the surface for the follow-up turn.
+	carriedToolNames []string
+	destinationRoot  string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the

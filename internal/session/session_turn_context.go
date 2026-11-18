@@ -269,6 +269,22 @@ func (s *Session) PriorFailedSources() map[string]int {
 	return out
 }
 
+// SetCarriedToolNames records the tools carried over from earlier turns of
+// this session. The session stores a defensive copy.
+func (s *Session) SetCarriedToolNames(names []string) {
+	if len(names) == 0 {
+		s.carriedToolNames = nil
+		return
+	}
+	s.carriedToolNames = append([]string(nil), names...)
+}
+
+// CarriedToolNames returns a defensive copy of the tools carried over from
+// earlier turns of this session, most recent first.
+func (s *Session) CarriedToolNames() []string {
+	return append([]string(nil), s.carriedToolNames...)
+}
+
 // SetPriorFailedSourcesSummary records the model-facing hint that lists web
 // sources which already failed permanently in earlier turns.
 func (s *Session) SetPriorFailedSourcesSummary(summary string) { s.priorFailedSourcesSummary = summary }

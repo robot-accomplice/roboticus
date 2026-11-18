@@ -200,7 +200,27 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 			"recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
 		)
 	}
+	if a != nil && a.tools != nil {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredToolNames(a.tools.Names(), sess.CarriedToolNames())...)
+	}
 	return cfg
+}
+
+// registeredToolNames keeps the names that are still registered, in order. A
+// tool carried from an earlier turn may have been removed since (an MCP server
+// went away); it must not reach the surface.
+func registeredToolNames(registered, names []string) []string {
+	known := make(map[string]struct{}, len(registered))
+	for _, n := range registered {
+		known[n] = struct{}{}
+	}
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if _, ok := known[n]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // registeredArtifactWriteToolNames returns the registered tool names whose
