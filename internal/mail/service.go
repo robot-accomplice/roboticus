@@ -237,7 +237,7 @@ func (s *Service) smtpSend(ctx context.Context, recipients []string, payload str
 	}
 	for _, rcpt := range recipients {
 		if err := client.Rcpt(rcpt); err != nil {
-			return smtpNotAccepted, fmt.Errorf("rcpt to %s: %w", rcpt, err)
+			return smtpNotAccepted, fmt.Errorf("rcpt to: %s: %w", rcpt, err)
 		}
 	}
 	w, err := client.Data()
