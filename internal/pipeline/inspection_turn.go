@@ -40,9 +40,6 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 		return false
 	}
 	explicitInspectionPath := len(extractInspectionPathCandidates(content)) > 0
-	if !explicitInspectionPath && isMailTurn(lower) {
-		return false
-	}
 
 	inspectionVerbs := []string{
 		"count", "list", "find", "scan", "inspect", "look in", "look at", "show", "show me",
@@ -74,22 +71,6 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	}
 
 	return containsAnyMarker(lower, inspectionVerbs) || containsAnyMarker(lower, inspectionQuestions)
-}
-
-// isMailTurn reports a prompt about mail rather than the filesystem: it names a
-// mail object and no strong filesystem object. "show me the contents of that
-// draft" is mail; "list the files in the drafts folder" is still filesystem
-// (KOP-402).
-func isMailTurn(lower string) bool {
-	mailObjects := []string{
-		"email", "emails", "e mail", "gmail", "mail", "inbox", "mailbox",
-		"draft", "drafts", "message", "messages",
-	}
-	filesystemObjects := []string{
-		"file", "files", "folder", "folders", "directory", "directories",
-		"vault", "workspace", "repo", "repos", "repository", "repositories",
-	}
-	return containsAnyMarker(lower, mailObjects) && !containsAnyMarker(lower, filesystemObjects)
 }
 
 func isPriorEvidenceSynthesisTurn(lower string) bool {
