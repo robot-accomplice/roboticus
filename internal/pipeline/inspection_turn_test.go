@@ -304,3 +304,35 @@ func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 		t.Fatal("source-backed code target should produce a prompt summary")
 	}
 }
+
+// On loyd (2026-11-18) both mail prompts below were classified as filesystem
+// inspections because "show me" and "content(s)" are inspection keywords. The
+// turns lost the mail tools, and the inspection-listing recovery replaced a
+// correct draft answer with "I observed ... in the inspected path." A prompt
+// about mail must not get the filesystem envelope.
+func TestLooksLikeFocusedInspectionTurn_MailPromptsAreNotFilesystemInspection(t *testing.T) {
+	for _, prompt := range []string{
+		"you have a draft email in gmail, please show me the contents so I can approve them for sending",
+		"great, show me the content of that one draft",
+		"list the messages in my inbox",
+		"check my email for anything from the bank",
+	} {
+		if looksLikeFocusedInspectionTurn(prompt) {
+			t.Errorf("mail prompt classified as filesystem inspection: %q", prompt)
+		}
+	}
+}
+
+// The mail exclusion must not hide real filesystem work. A prompt that names a
+// path, or a filesystem object next to a weak mail word, is still an inspection.
+func TestLooksLikeFocusedInspectionTurn_FilesystemPromptsWithMailWordsStayInspection(t *testing.T) {
+	for _, prompt := range []string{
+		"show me the contents of ~/Documents/drafts",
+		"list the files in the drafts folder",
+		"find the draft notes in my vault",
+	} {
+		if !looksLikeFocusedInspectionTurn(prompt) {
+			t.Errorf("filesystem prompt lost its inspection classification: %q", prompt)
+		}
+	}
+}
