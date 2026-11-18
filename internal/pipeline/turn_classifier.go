@@ -323,8 +323,8 @@ type TurnClassification struct {
 const TurnRequiresToolThreshold = 0.005
 
 // RequiresToolGrounding reports whether the turn's truthful answer/action needs a
-// tool call, so the pipeline should force tool_choice=required rather than let a
-// weak model narrate.
+// tool call. The pipeline shapes the first request with a note; it does not
+// force tool_choice=required.
 func (tc TurnClassification) RequiresToolGrounding() bool {
 	return tc.RequiresToolMargin >= TurnRequiresToolThreshold
 }

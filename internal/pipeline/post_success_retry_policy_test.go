@@ -89,35 +89,6 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 // content (blockedOutcomeForGuardExhaustion always returns ("", false)). The
 // deliver-content contract is covered by the F25 tests and the de-fang test.
 
-func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/operator/code/kopos/docs/testing"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "soak-test-design.md\nsoak-suite-audit.md\nrelease-procedure.md"},
-		},
-	}
-	result := ApplyResult{
-		RetryRequested: true,
-		RetryReason:    "omitted concrete inspection results from final answer",
-		Violations:     []string{"execution_truth"},
-	}
-
-	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-	if !ok {
-		t.Fatal("expected grounded inspection recovery outcome")
-	}
-	for _, want := range []string{
-		"soak-test-design.md",
-		"soak-suite-audit.md",
-		"/Users/operator/code/kopos/docs/testing",
-	} {
-		if !strings.Contains(recovered, want) {
-			t.Fatalf("recovered outcome %q missing %q", recovered, want)
-		}
-	}
-}
-
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsWebReadEvidence(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt: "Use a browser tool to open https://example.com and report the observed page title.",

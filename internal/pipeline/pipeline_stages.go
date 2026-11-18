@@ -14,6 +14,12 @@ import (
 // defaultTokenBudget is the target context window size in tokens for compaction.
 const defaultTokenBudget = 8192
 
+// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
+// gets fewer tools, but the embedder still ranks which tools those are: the
+// turn's word count must never decide which capabilities the model can see
+// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
+const lightweightRankedMaxTools = 6
+
 // FinalizeStream runs post-turn pipeline work after streaming completes.
 // This is the streaming-parity guarantee (Rule 7.2): the same post-turn
 // behavior that runs for standard inference also runs for streaming.

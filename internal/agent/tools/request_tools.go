@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -63,49 +62,20 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 	return &Result{Output: b.String()}, nil
 }
 
-// suggestCatalogNames returns up to max real catalog names most similar to the unknown guesses,
-// ranked by how many of the guess's tokens appear in each entry's name+description. It reuses
-// tokenizeForRanking (shared with the tool/workflow search) so "web-interaction-method" resolves
-// to web/http tools rather than an unrelated file tool. Returns nil when nothing overlaps, so the
-// caller falls back to get_tool_list rather than fabricating a suggestion.
+// suggestCatalogNames returns up to max real catalog names nearest in meaning to the unknown
+// guesses, from the embedder-ranked catalog hook. It returns nil when the embedder abstains, so
+// the caller points the model at get_tool_list rather than offering names chosen by shared words.
 func suggestCatalogNames(tctx *Context, unknown []string, max int) []string {
 	if tctx == nil || tctx.ListTools == nil {
 		return nil
 	}
-	all := tctx.ListTools("")
-	if len(all) == 0 {
+	entries, ranked := tctx.ListTools(strings.Join(unknown, " "))
+	if !ranked {
 		return nil
 	}
-	want := map[string]struct{}{}
-	for _, u := range unknown {
-		for _, tok := range tokenizeForRanking(strings.ToLower(u)) {
-			want[tok] = struct{}{}
-		}
-	}
-	if len(want) == 0 {
-		return nil
-	}
-	type scored struct {
-		name  string
-		score int
-	}
-	ranked := make([]scored, 0, len(all))
-	for _, e := range all {
-		hay := strings.ToLower(e.Name + " " + e.Description)
-		score := 0
-		for tok := range want {
-			if strings.Contains(hay, tok) {
-				score++
-			}
-		}
-		if score > 0 {
-			ranked = append(ranked, scored{e.Name, score})
-		}
-	}
-	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
 	out := make([]string, 0, max)
-	for _, r := range ranked {
-		out = append(out, r.name)
+	for _, e := range entries {
+		out = append(out, e.Name)
 		if len(out) >= max {
 			break
 		}

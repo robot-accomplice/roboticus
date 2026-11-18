@@ -266,19 +266,13 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		verificationSubgoalsHint,
 	)
 	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurn(pc.policy, pc.synthesis))
-	// Proactive tool grounding (embedding turn classifier). When no structured
-	// action evidence already forces a tool call and the turn's truthful
-	// answer/action needs one (current/mutable/external state — scheduled jobs,
-	// tasks, files, balances, live web), arm the one-shot force flag so the
-	// opening inference uses tool_choice=required. This makes a weak/non-thinking
-	// model call the tool instead of narrating, without depending on a guard
-	// catching the narration after the fact, and generalizes across tools rather
-	// than keyword-matching. Skipped on light/conversational turns.
-	if pc.policy.Weight != TurnWeightLight &&
+	// Tool grounding is shaping, not force. The embedding classifier's verdict
+	// becomes a note in the first request (stageToolExecutionNote). It does not
+	// set tool_choice=required: on loyd (turns 554ea9c0, 0d2e2cba, 2026-11-18)
+	// the forced request was ignored, rejected and retried, and the turn failed.
+	pc.toolGrounded = pc.policy.Weight != TurnWeightLight &&
 		len(pc.session.RequiredActionEvidence()) == 0 &&
-		turnCl.RequiresToolGrounding() {
-		pc.session.SetForceToolCall(true)
-	}
+		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
 	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))

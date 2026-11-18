@@ -37,6 +37,7 @@ type pipelineContext struct {
 	isBotCommand     bool
 	threatCaution    bool
 	correctionTurn   bool
+	toolGrounded     bool // embedder verdict: the answer needs current or external state
 	decomp           *DecompositionResult
 	synthesis        TaskSynthesis
 	policy           TurnEnvelopePolicy

@@ -253,7 +253,7 @@ func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*
 	if !matched {
 		return nil, false
 	}
-	p.stageTurnCreation(ctx, pc)
+	ctx = p.stageTurnCreation(ctx, pc)
 	pc.tr.Annotate("bot_command", true)
 	pc.dr.SetSummaryField("session_id", pc.session.ID)
 	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
@@ -270,7 +270,11 @@ func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*
 
 // ── Stage 6: Turn creation ─────────────────────────────────────────────
 
-func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) {
+// stageTurnCreation returns ctx with the turn id attached. Every model call after
+// this point (decomposition, classification, judges, inference) records the turn
+// id on its cost row. Before, only the inference stage attached it: on loyd
+// (2026-11-18) a concurrent 132 s call (4,359 in, 18 out) had no turn_id.
+func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) context.Context {
 	pc.turnID = strings.TrimSpace(pc.input.TurnID)
 	if pc.turnID == "" {
 		pc.turnID = db.NewID()
@@ -294,4 +298,5 @@ func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) {
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
 		pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
 	}
+	return core.WithTurnID(ctx, pc.turnID)
 }

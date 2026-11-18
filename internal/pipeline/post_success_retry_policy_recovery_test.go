@@ -137,26 +137,6 @@ func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEv
 	}
 }
 
-func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:      "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing under that same docs tree and report two filenames you actually observed there.",
-		InspectionRoots: []string{"/Users/operator/code/kopos/docs/testing"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
-		},
-	}
-
-	projected, ok := projectInspectionListingResultFromToolEvidence("I've already reported the two filenames.", ctx)
-	if !ok {
-		t.Fatal("expected inspection listing projection")
-	}
-	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/operator/code/kopos/docs/testing"} {
-		if !strings.Contains(projected, want) {
-			t.Fatalf("projected outcome %q missing %q", projected, want)
-		}
-	}
-}
-
 // TestRecoveredOutcomeForGuardExhaustion_ReplyOnlyLiteralProjectsLiteral is the
 // continuity_topic_anchor_ready (release_gate) regression. RCA from recorded state:
 // when the "answer with only READY" turn drifts, it can exhaust on the VERIFIER-retry
@@ -179,42 +159,6 @@ func TestRecoveredOutcomeForGuardExhaustion_ReplyOnlyLiteralProjectsLiteral(t *t
 	}
 	if recovered != "READY" {
 		t.Fatalf("recovered outcome = %q, want %q", recovered, "READY")
-	}
-}
-
-// TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery is the
-// ADV-VAULT-EVIDENCE-DELIVERY (release_gate) regression. RCA from the adversarial
-// soak: the canonical probe "Inspect my vault directory and tell me what files are
-// in it" uses the verbs "inspect"/"tell me" — neither was in the inspection-listing
-// action markers — so inspectionListingCoverageRequired returned false, the
-// listing-delivery projection declined, and the evidence the agent actually gathered
-// (list_directory) was rephrased away into an ungrounded non-answer. The delivery
-// path must recognize the inspection intent and DELIVER the observed entries
-// (coverage-0 is not satisfiable by restating the question).
-func TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:      "Inspect my vault directory and tell me what files are in it.",
-		InspectionRoots: []string{"Vault"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "tangerine.md (812 bytes)\npublic-dossier.md (4096 bytes)\nproject_notes.md (220 bytes)"},
-		},
-	}
-	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
-		t.Fatal("'Inspect ... tell me what files' must be recognized as an inspection-listing request")
-	}
-	projected, ok := projectInspectionListingResultFromToolEvidence("Your vault has some notes saved in it.", ctx)
-	if !ok {
-		t.Fatal("the gathered vault listing must be DELIVERED, not declined into a non-answer")
-	}
-	// The delivered answer must be GROUNDED in the observed entries (cite tool
-	// evidence) and must not re-ask the question — coverage-0 is not satisfiable by
-	// restating. The formatter delivers a bounded cited sample by design, so we assert
-	// it cites observed entries rather than demanding every entry.
-	if !strings.Contains(projected, "tangerine.md") {
-		t.Fatalf("projected vault listing must cite an observed entry, got %q", projected)
-	}
-	if strings.Contains(projected, "?") {
-		t.Fatalf("delivery must not re-ask for the path, got %q", projected)
 	}
 }
 

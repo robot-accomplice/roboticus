@@ -282,9 +282,6 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 	if recovered, ok := schedulerCreateOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
-	if recovered, ok := inspectionListingOutcomeForGuardExhaustion(result, ctx); ok {
-		return recovered, true
-	}
 	// A sentence-count violation is NOT recovered: oneSentenceCorrectionOutcomeForGuardExhaustion
 	// substituted the canned "I observed `X` in docs/testing." for the model's reply, against the
 	// operator rule in blockedOutcomeForGuardExhaustion, and on a local route (no re-run, F28) it

@@ -140,7 +140,8 @@ func registeredToolNameValidator(tctx *Context) func(string) error {
 		return nil
 	}
 	known := map[string]bool{}
-	for _, e := range tctx.ListTools("") {
+	all, _ := tctx.ListTools("")
+	for _, e := range all {
 		known[e.Name] = true
 	}
 	return func(name string) error {

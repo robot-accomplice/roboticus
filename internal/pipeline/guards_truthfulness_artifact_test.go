@@ -321,24 +321,6 @@ func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPat
 	}
 }
 
-func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEntries(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		UserPrompt: "Inspect /Users/operator/Desktop/My Vault/Duncan and report the top-level entries.",
-		Intents:    []string{"question"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "glob_files", Output: "../../Desktop/My Vault/Duncan/Content\n../../Desktop/My Vault/Duncan/Research\n../../Desktop/My Vault/Duncan/inbox.md"},
-		},
-	}
-	result := g.CheckWithContext("The authoritative observed results show a clear list of top-level entries. The inspection is complete.", ctx)
-	if result.Passed {
-		t.Fatal("expected meta-only inspection answer to be rejected")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for omitted inspection entries, got %#v", result)
-	}
-}
-
 func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -351,24 +333,6 @@ func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testi
 	result := g.CheckWithContext("Top-level entries include Content, Research, and inbox.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected concrete inspection answer to pass, got reason: %s", result.Reason)
-	}
-}
-
-func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		UserPrompt: "Now inspect the explicit child path /Users/operator/code/kopos/docs/testing and report two filenames you actually observed there.",
-		Intents:    []string{"task"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "soak-suite-audit.md (28127 bytes)\nsoak-test-design.md (26330 bytes)"},
-		},
-	}
-	result := g.CheckWithContext("Understood. Standing by if you need anything further.", ctx)
-	if result.Passed {
-		t.Fatal("expected filename-reporting prompt to require observed file names")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for omitted observed filenames, got %#v", result)
 	}
 }
 

@@ -231,6 +231,9 @@ type Loop struct {
 	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
 	// tool; nil = fetch_asset degrades gracefully.
 	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// embedder ranks the tool catalog for get_tool_list and request_tools
+	// suggestions. nil makes both return the full catalog.
+	embedder *llm.EmbeddingClient
 	// browser is the shared managed browser injected into each turn's ToolContext,
 	// backing the native browser_* web-actuation tools. nil disables those tools
 	// gracefully (a clear message, not an error).
@@ -274,6 +277,9 @@ type LoopDeps struct {
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// Embedder ranks the tool catalog by meaning for get_tool_list and the
+	// request_tools suggestions. nil makes both return the full catalog.
+	Embedder *llm.EmbeddingClient
 	// Browser is the shared managed browser backing the native browser_* tools;
 	// nil disables them gracefully.
 	Browser agenttools.BrowserActuator
@@ -325,6 +331,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		store:           deps.Store,
 		littleLamb:      deps.LittleLamb,
 		fetchAsset:      deps.FetchAsset,
+		embedder:        deps.Embedder,
 		browser:         deps.Browser,
 		identity:        deps.Identity,
 	}

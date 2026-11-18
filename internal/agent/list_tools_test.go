@@ -1,28 +1,26 @@
 package agent
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
-// buildListToolsHook exposes the FULL registry as name+description catalog entries so a
-// tool compacted out of the passive injected catalog is still discoverable on demand,
-// with an optional case-insensitive filter on name or description.
+// buildListToolsHook exposes the FULL registry so a tool compacted out of the passive
+// injected catalog is still discoverable on demand. Without an embedder it cannot rank,
+// so every query returns the full catalog: a word filter is what hid slack_post_message
+// on loyd (2026-11-18).
 func TestBuildListToolsHook(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(&testTool{}) // Name() == "echo"
-	hook := buildListToolsHook(reg)
+	hook := buildListToolsHook(context.Background(), reg, nil)
 
-	found := false
-	for _, e := range hook("") {
-		if e.Name == "echo" {
-			found = true
+	for _, q := range []string{"", "ECHO", "no_such_tool_xyz"} {
+		got, ranked := hook(q)
+		if ranked {
+			t.Fatalf("%q: no embedder must not claim a ranking", q)
 		}
-	}
-	if !found {
-		t.Fatal("the hook must list every registered tool (the echo tool was missing)")
-	}
-	if got := hook("ECHO"); len(got) == 0 {
-		t.Fatal("the filter must be case-insensitive and match the echo tool")
-	}
-	if got := hook("no_such_tool_xyz"); len(got) != 0 {
-		t.Fatalf("a non-matching query must return no entries; got %v", got)
+		if len(got) != 1 || got[0].Name != "echo" {
+			t.Fatalf("%q: no embedder must return the full catalog; got %v", q, got)
+		}
 	}
 }

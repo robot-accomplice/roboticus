@@ -266,6 +266,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	chain = filterAvoidedRoutes(req, chain)
 
 	var lastErr error
+	var held *heldReply
 
 	log.Debug().Int("chain_len", len(chain)).Str("model", req.Model).Msg("inference chain built")
 	if obs := inferenceObserverFromContext(ctx); obs != nil {
@@ -362,22 +363,27 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			}
 		}
 
-		// Honest tool-capability: this turn required a tool call (tool_choice=required,
-		// from a guard escalation or structured action evidence), the provider honors
-		// required (it was not downgraded to auto), yet the model returned NO tool
-		// calls — it accepted the forced-tool instruction and ignored it (observed
-		// live with AI21 Jamba). Its answer is a narration/fabrication for an action
-		// turn, so do not trust it: try the next model. If none honor required, the
-		// loop exits to the fail-loud terminal path instead of delivering it.
+		// tool_choice=required was set, the provider honors it, and the model
+		// answered without a tool call. The tokens were spent, so record the usage.
+		// Trust the model: hold the reply. Try a later route only when one exists,
+		// and deliver the held reply when no later route answers. On loyd
+		// (2026-11-18, turns 554ea9c0 and 0d2e2cba) the only model was rejected
+		// here and the turn failed with nothing to fall back to.
 		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client, pm.model) && len(resp.ToolCalls) == 0 {
-			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s ignored tool_choice=required (returned no tool calls)", pm.provider))
-			log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
-			if obs != nil && !req.NoEscalate {
-				obs.RecordEvent("fallback_triggered", "error",
-					"fallback triggered: model ignored required tool choice",
-					"A model accepted the forced tool-call instruction but did not call a tool, so the system tried another model.",
-					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": "model_ignored_required_tool_choice"},
-				)
+			tagAttemptResponse(resp, pm, client, latencyMs)
+			s.recordAttemptUsage(ctx, resp, pm, latencyMs, qualityFromResponse(resp), obs, start, parentEventID, rawResponse, "rejected")
+			if held == nil {
+				held = &heldReply{req: req, resp: resp, pm: pm, latencyMs: latencyMs}
+			}
+			if hasFallbackRemaining {
+				log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
+				if obs != nil && !req.NoEscalate {
+					obs.RecordEvent("fallback_triggered", "warning",
+						"fallback triggered: model ignored required tool choice",
+						"A model answered without the required tool call, so the system tried another model.",
+						map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": requiredToolChoiceUnmetReason(resp)},
+					)
+				}
 			}
 			continue
 		}
@@ -388,6 +394,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		recordMalformedToolEmission(obs, resp, pm)
 		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
 		return resp, nil
+	}
+
+	if held != nil {
+		return s.deliverHeldReply(ctx, held), nil
 	}
 
 	if lastErr != nil {
@@ -418,6 +428,70 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	return nil, core.NewError(core.ErrLLM, "no providers available")
 }
 
+// heldReply is a model answer that did not meet tool_choice=required. It is
+// delivered when no later route answers.
+type heldReply struct {
+	req       *Request
+	resp      *Response
+	pm        providerModel
+	latencyMs int64
+}
+
+// requiredToolChoiceUnmetReason says why a reply had no tool call. A reply cut
+// at the output cap is truncation, not a model that ignored the instruction.
+func requiredToolChoiceUnmetReason(resp *Response) string {
+	if resp.FinishReason == FinishReasonLength {
+		return "model_truncated_under_required_tool_choice"
+	}
+	return "model_ignored_required_tool_choice"
+}
+
+// deliverHeldReply delivers a held reply. Its usage was recorded when it was
+// rejected, so this records only the delivery and the accepted event.
+func (s *Service) deliverHeldReply(ctx context.Context, h *heldReply) *Response {
+	s.recordDeliveredObservations(h.req, h.resp, h.latencyMs)
+	obs := inferenceObserverFromContext(ctx)
+	recordMalformedToolEmission(obs, h.resp, h.pm)
+	recordFinalRoute(obs, h.resp, h.pm)
+	reason := requiredToolChoiceUnmetReason(h.resp)
+	log.Warn().Str("provider", h.pm.provider).Str("model", h.pm.model).Str("reason_code", reason).Msg("delivering reply without the required tool call")
+	if obs != nil {
+		obs.RecordEvent("required_tool_choice_unmet_accepted", "warning",
+			"delivered a reply without the required tool call",
+			"The model answered without calling a tool. No other model answered, so the system delivered that answer.",
+			map[string]any{"provider": h.pm.provider, "model": h.pm.model, "reason_code": reason, "finish_reason": h.resp.FinishReason},
+		)
+	}
+	return h.resp
+}
+
 func callerCancelled(err error) bool {
 	return errors.Is(err, context.Canceled)
+}
+
+// HasAlternateRoute reports whether a request like req, sent after the caller avoids
+// route ("provider/model") on top of req.AvoidRoutes, would reach a different
+// registered route. The agent loop asks this before it advances off a churning
+// route: filterAvoidedRoutes never strands a request, so on a one-route chain the
+// avoidance is ignored and the same model runs again (foundation RCA CC-1). The
+// chain is built the same way completeWithFallback builds it, so role, weight and
+// NoEscalate filters apply. req is not modified.
+func (s *Service) HasAlternateRoute(req *Request, route string) bool {
+	probe := *req
+	probe.Model = route
+	chain, err := s.buildProviderChain(&probe)
+	if err != nil {
+		return false
+	}
+	avoid := make(map[string]bool, len(req.AvoidRoutes)+1)
+	avoid[route] = true
+	for _, r := range req.AvoidRoutes {
+		avoid[r] = true
+	}
+	for _, pm := range chain {
+		if _, ok := s.providers[pm.provider]; ok && !avoid[pm.provider+"/"+pm.model] {
+			return true
+		}
+	}
+	return false
 }

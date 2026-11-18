@@ -168,7 +168,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	if err := p.stageMessageStorage(ctx, pc); err != nil {
 		return nil, err
 	}
-	p.stageTurnCreation(ctx, pc)
+	ctx = p.stageTurnCreation(ctx, pc)
 	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
 	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
 	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
