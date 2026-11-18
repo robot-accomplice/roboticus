@@ -355,10 +355,38 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	// registered (builtins + MCP bridges) so the embedding pass
 	// covers the full set. One batch call; failures are non-fatal
 	// (ranker falls back to always_include-only selection).
-	if d.appState.Tools != nil && d.embedClient != nil {
-		if err := d.appState.Tools.EmbedDescriptors(ctx, d.embedClient); err != nil {
-			log.Warn().Err(err).Msg("tool descriptor embedding failed; tool pruning will degrade to always_include-only")
-		}
+	d.embedToolDescriptors(ctx)
+}
+
+// embedToolDescriptors embeds the tool descriptors now and again after every
+// embedder provider change. Vectors from different providers have different
+// dimensions and never match, so descriptors embedded before the bundled sidecar
+// bound scored every tool 0 against sidecar queries (KOP-404). While the bundled
+// embedder is still starting, the boot embed runs in the background so it waits
+// for the bind without blocking startup.
+func (d *Daemon) embedToolDescriptors(ctx context.Context) {
+	if d.appState.Tools == nil || d.embedClient == nil {
+		return
+	}
+	d.embedClient.OnProviderChange(func() { d.goEmbedToolDescriptors(ctx) })
+	if d.embedClient.Starting() {
+		d.goEmbedToolDescriptors(ctx)
+		return
+	}
+	d.embedToolDescriptorsOnce(ctx)
+}
+
+func (d *Daemon) goEmbedToolDescriptors(ctx context.Context) {
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.embedToolDescriptorsOnce(ctx)
+	}()
+}
+
+func (d *Daemon) embedToolDescriptorsOnce(ctx context.Context) {
+	if err := d.appState.Tools.EmbedDescriptors(ctx, d.embedClient); err != nil {
+		log.Warn().Err(err).Msg("tool descriptor embedding failed; tool pruning will degrade to always_include-only")
 	}
 }
 

@@ -312,10 +312,13 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	// 30s tolerates Ollama's cold model-load: the first /api/embed loads the
 	// model into memory and can exceed a few seconds, so a tight probe would
 	// falsely boot to the n-gram floor even with a working embedder.
-	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
-	if embedTier.Mode == llm.EmbedModeProvider {
+	embedClient, embedTier := resolveBootEmbedder(cfg)
+	switch {
+	case embedClient.Starting():
+		log.Info().Msg("bundled embedder starting; embedding callers wait for the sidecar to bind")
+	case embedTier.Mode == llm.EmbedModeProvider:
 		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
-	} else {
+	default:
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
@@ -336,12 +339,27 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		mgr.PromoteSessionSummary(ctx, sessionID)
 	})
 	bootStep(9, bootSteps, "Embeddings configured")
-	if embedTier.Mode == llm.EmbedModeProvider {
+	switch {
+	case embedClient.Starting():
+		bootDetail("provider", "bundled sidecar (starting)")
+	case embedTier.Mode == llm.EmbedModeProvider:
 		bootDetail("provider", embedTier.Provider)
-	} else {
+	default:
 		bootDetail("provider", "n-gram fallback (local)")
 	}
 	return embedClient, embedTier
+}
+
+// resolveBootEmbedder builds the boot-time embedding client. The bundled engine's
+// sidecar starts later in boot, so probing it here always fails and bound the
+// n-gram floor (KOP-404). For that engine the client starts unbound and waits for
+// the sidecar instead; every other engine resolves and probes now.
+func resolveBootEmbedder(cfg *core.Config) (*llm.EmbeddingClient, llm.EmbeddingTier) {
+	if llm.EffectiveEmbeddingEngine(cfg) == llm.EngineBundled {
+		return llm.NewStartingEmbeddingClient(), llm.EmbeddingTier{Mode: llm.EmbedModeFallback, Detail: "bundled embedder starting"}
+	}
+	// 30s tolerates a cold model-load on a local embedder's first request.
+	return llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
 }
 
 // bundledChatBootProbeTimeout bounds the boot-time check for a sidecar on the chat port. Short on

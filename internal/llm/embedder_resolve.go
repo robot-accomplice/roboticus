@@ -327,5 +327,6 @@ func (ec *EmbeddingClient) Rebind(ctx context.Context, cfg *core.Config, timeout
 	p, tier := resolveAndProbe(ctx, cfg, timeout)
 	ec.setProvider(p)
 	captureRuntimeVersion(ctx, ec, tier)
+	ec.providerChanged()
 	return tier
 }
