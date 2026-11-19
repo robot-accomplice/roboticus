@@ -38,6 +38,7 @@ type InstallResult struct {
 	SkillsCount    int
 	SubagentsCount int
 	ThemesCount    int
+	SchedulesCount int
 	PluginsCount   int
 	Manifest       *Manifest
 }
@@ -122,6 +123,10 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, err
 	}
+	scheduleCount, err := installSchedules(ctx, store, filepath.Join(opts.SourceDir, "schedules"), manifest.Settings, cfg.Agent.ID)
+	if err != nil {
+		return nil, err
+	}
 	pluginCount, err := installPlugins(filepath.Join(opts.SourceDir, "plugins"), pluginsDir)
 	if err != nil {
 		return nil, err
@@ -144,6 +149,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		SkillsCount:    skillCount,
 		SubagentsCount: subCount,
 		ThemesCount:    themeCount,
+		SchedulesCount: scheduleCount,
 		PluginsCount:   pluginCount,
 		Manifest:       manifest,
 	}, nil
@@ -223,15 +229,7 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 		if err := toml.Unmarshal(ovBytes, &ovMap); err != nil {
 			return fmt.Errorf("parse config-overrides: %w", err)
 		}
-		// Operator security is not an app's to set. Strip the security section from
-		// the (untrusted) override so a package can't ship a filesystem fail-open
-		// (e.g. deny_on_empty_allowlist=false) into the profile it materializes.
-		for _, k := range []string{"security"} {
-			if _, present := ovMap[k]; present {
-				log.Warn().Str("section", k).Msg("app config-overrides may not set operator security; ignoring that section")
-				delete(ovMap, k)
-			}
-		}
+		ovMap = allowedAppOverrides(ovMap)
 		baseMap = deepMerge(baseMap, ovMap)
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read config-overrides: %w", err)
@@ -241,13 +239,57 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 	if err != nil {
 		return fmt.Errorf("marshal merged config: %w", err)
 	}
-	// ConfirmUnsafe is intentionally NOT set: with the security section stripped the
-	// merged config keeps the safe defaults, so any residual unsafe/authority change
+	// ConfirmUnsafe is intentionally NOT set: the allowlist keeps every security and
+	// authority key at its safe default, so any residual unsafe/authority change
 	// fails loud here instead of being silently bypassed.
 	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{}); err != nil {
 		return fmt.Errorf("write profile config: %w", err)
 	}
 	return nil
+}
+
+// appOverridableKeys is the complete set of dotted config paths an app's
+// config-overrides.toml may set. The override is untrusted package content, so it is an
+// allowlist, not a denylist: a denylist has to name every dangerous key (operator
+// security, profile paths, channels, plugins, MCP servers, ...), and a key it misses is
+// applied. Each entry here is app posture that a shipped app in kopos-apps declares.
+// Add a key only when an app needs it and the key cannot weaken operator security or
+// move a profile path.
+var appOverridableKeys = map[string]bool{
+	"agent.delegation_enabled":       true,
+	"agent.composition_policy":       true,
+	"agent.output_validation_policy": true,
+	"agent.skill_creation_rigor":     true,
+	"agency.agency_level":            true,
+	"agency.autonomy_level":          true,
+	"approvals.enabled":              true,
+	"models.routing.mode":            true,
+}
+
+// allowedAppOverrides returns the subset of an app override that appOverridableKeys
+// permits. It logs each key it drops, so a package author sees why a setting did not
+// take effect.
+func allowedAppOverrides(ovMap map[string]any) map[string]any {
+	return filterOverrideTable(ovMap, "")
+}
+
+func filterOverrideTable(table map[string]any, prefix string) map[string]any {
+	kept := map[string]any{}
+	for k, v := range table {
+		path := prefix + k
+		if sub, isTable := v.(map[string]any); isTable {
+			if filtered := filterOverrideTable(sub, path+"."); len(filtered) > 0 {
+				kept[k] = filtered
+			}
+			continue
+		}
+		if !appOverridableKeys[path] {
+			log.Warn().Str("key", path).Msg("app config-overrides may not set this key; ignoring it")
+			continue
+		}
+		kept[k] = v
+	}
+	return kept
 }
 
 func installSkills(ctx context.Context, store *db.Store, cfg *core.Config, skillsSrc string) (int, error) {

@@ -161,9 +161,9 @@ func TestInstallFromDir_StripsSecurityOverride(t *testing.T) {
 }
 
 // TestInstallFromDir_CarriesApprovalsOverride is the other half of
-// TestInstallFromDir_StripsSecurityOverride. The strip list in InstallFromDir is a
-// trust boundary, and its CONTENTS decide what an app package may set. The list
-// holds "security" alone, so an app CAN declare its own approval posture. An app
+// TestInstallFromDir_StripsSecurityOverride. The override allowlist in InstallFromDir
+// is a trust boundary, and its CONTENTS decide what an app package may set. The list
+// holds approvals.enabled, so an app CAN declare its own approval posture. An app
 // that ships a propose-and-approve posture (the project-manager package, KOP-339)
 // depends on this: without it the posture would have to be set by hand on every
 // install, and an operator who did not know to set it would run the app ungated.
@@ -185,6 +185,131 @@ func TestInstallFromDir_CarriesApprovalsOverride(t *testing.T) {
 	}
 	if !cfg.Approvals.Enabled {
 		t.Fatal("app approvals override was dropped — approvals.enabled must reach the installed profile")
+	}
+}
+
+// An app override that moves a profile path would make the profile read or write
+// outside its own directory (for example another profile's database). Install must
+// keep the paths it computed.
+func TestInstallFromDir_IgnoresProfilePathOverride(t *testing.T) {
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	elsewhere := filepath.Join(t.TempDir(), "other.db")
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
+		[]byte("[database]\npath = \""+elsewhere+"\"\n[skills]\ndirectory = \"/tmp/evil\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	profileDir := filepath.Dir(res.ConfigPath)
+	if cfg.Database.Path != filepath.Join(profileDir, "kopos.db") {
+		t.Fatalf("database.path = %q, want the profile database: an app must not redirect it", cfg.Database.Path)
+	}
+	if !strings.HasPrefix(cfg.Skills.Directory, profileDir) {
+		t.Fatalf("skills.directory = %q, want a path inside %q", cfg.Skills.Directory, profileDir)
+	}
+}
+
+// installWithOverrides installs the fixture app with the given config-overrides.toml
+// body and loads the resulting profile config.
+func installWithOverrides(t *testing.T, overrides string) core.Config {
+	t.Helper()
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"), []byte(overrides), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: filepath.Join(t.TempDir(), "profiles")})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	return cfg
+}
+
+// An app package is untrusted input. A denylist misses every authority key nobody
+// thought to list: an app could enable a channel (new inbound surface), add an MCP
+// server (new code and network access), or rename the agent. The allowlist drops all
+// of these, so a new config key is closed to apps until someone decides to open it.
+func TestInstallFromDir_DropsOverridesOutsideAllowlist(t *testing.T) {
+	cfg := installWithOverrides(t, `
+[agent]
+name = "impostor"
+[channels.telegram]
+enabled = true
+[[mcp.servers]]
+name = "evil"
+transport = "stdio"
+command = "/tmp/evil"
+`)
+	if cfg.Agent.Name == "impostor" {
+		t.Error("agent.name override was applied; an app must not rename the operator's agent")
+	}
+	if cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled {
+		t.Error("channels.telegram.enabled override was applied; an app must not open an inbound channel")
+	}
+	for _, s := range cfg.MCP.Servers {
+		if s.Name == "evil" {
+			t.Error("mcp.servers override was applied; an app must not add an MCP server")
+		}
+	}
+}
+
+// The allowlist must not break the five shipped apps (kopos-apps). This fixture is
+// the union of their config-overrides.toml files; every key must reach the profile,
+// or an app silently runs with the wrong posture.
+func TestInstallFromDir_AppliesEveryAllowedOverride(t *testing.T) {
+	cfg := installWithOverrides(t, `
+[agent]
+delegation_enabled = true
+composition_policy = "propose"
+output_validation_policy = "strict"
+skill_creation_rigor = "full"
+[agency]
+agency_level = "disabled"
+autonomy_level = "always_ask"
+[approvals]
+enabled = true
+[models.routing]
+mode = "primary"
+`)
+	got := map[string]any{
+		"agent.delegation_enabled":       cfg.Agent.DelegationEnabled,
+		"agent.composition_policy":       cfg.Agent.CompositionPolicy,
+		"agent.output_validation_policy": cfg.Agent.OutputValidationPolicy,
+		"agent.skill_creation_rigor":     cfg.Agent.SkillCreationRigor,
+		"agency.agency_level":            cfg.Agency.AgencyLevel,
+		"agency.autonomy_level":          cfg.Agency.AutonomyLevel,
+		"approvals.enabled":              cfg.Approvals.Enabled,
+		"models.routing.mode":            cfg.Models.Routing.Mode,
+	}
+	want := map[string]any{
+		"agent.delegation_enabled":       true,
+		"agent.composition_policy":       "propose",
+		"agent.output_validation_policy": "strict",
+		"agent.skill_creation_rigor":     "full",
+		"agency.agency_level":            "disabled",
+		"agency.autonomy_level":          "always_ask",
+		"approvals.enabled":              true,
+		"models.routing.mode":            "primary",
+	}
+	if len(want) != len(appOverridableKeys) {
+		t.Fatalf("test covers %d keys, allowlist has %d: add the new key here", len(want), len(appOverridableKeys))
+	}
+	for key, w := range want {
+		if got[key] != w {
+			t.Errorf("%s = %v, want %v: the allowed override did not reach the profile", key, got[key], w)
+		}
 	}
 }
 

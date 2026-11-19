@@ -2,6 +2,7 @@ package cronstate
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -36,5 +37,17 @@ func TestCreateJobRecord_StoresRequiresFeature(t *testing.T) {
 	}
 	if none != nil {
 		t.Fatalf("ungated job stored requires_feature %q, want NULL", *none)
+	}
+}
+
+// Every create surface (agent tool, HTTP, WS, pipeline, app install) goes through CreateJobRecord.
+// An unparseable cron expression stored here never fires, so the job silently does nothing.
+func TestCreateJobRecord_RejectsInvalidCronExpression(t *testing.T) {
+	store := newValidationStore(t)
+	_, err := CreateJobRecord(context.Background(), store, JobCreate{
+		Name: "broken", ScheduleKind: "cron", ScheduleExpr: "every tuesday", AgentID: "duncan", PayloadJSON: `{}`,
+	})
+	if !errors.Is(err, ErrInvalidJob) {
+		t.Fatalf("invalid cron expression must be rejected with ErrInvalidJob, got %v", err)
 	}
 }

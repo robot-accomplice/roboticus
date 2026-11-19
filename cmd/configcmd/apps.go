@@ -77,7 +77,7 @@ func reportInstall(res *appstate.InstallResult, err error) error {
 		return err
 	}
 	fmt.Printf("Installed %q (v%s) as profile %q\n", res.Name, res.Manifest.Package.Version, res.Name)
-	fmt.Printf("  %d skills, %d subagents, %d themes · %s\n", res.SkillsCount, res.SubagentsCount, res.ThemesCount, res.ProfileDir)
+	fmt.Printf("  %d skills, %d subagents, %d themes, %d schedules · %s\n", res.SkillsCount, res.SubagentsCount, res.ThemesCount, res.SchedulesCount, res.ProfileDir)
 	fmt.Printf("  run it: kopos serve --profile %s\n", res.Name)
 	return nil
 }
