@@ -104,6 +104,7 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 		output := fmt.Sprintf("Tool %s was not approved by the operator; it did not run. "+
 			"Ask the operator to approve it, or choose a different action.", execToolName)
 		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(l.approvals.Status(approvalID)), true, 0)
+		l.rememberApprovalRefusal(execToolName, l.approvals.Status(approvalID))
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("tool_call_denied_by_approval", "error",
 				"gated tool call not approved",
@@ -171,6 +172,7 @@ func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc l
 	output := fmt.Sprintf("Tool %s was not approved by the operator (%s); it did not run. "+
 		"Ask the operator to approve it, or choose a different action.", execToolName, status)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(status), true, 0)
+	l.rememberApprovalRefusal(execToolName, status)
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 		obs.RecordTimedEvent("tool_call_denied_by_approval", "error",
 			"gated tool call not approved",

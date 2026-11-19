@@ -63,6 +63,15 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	unsupported := !unreadable && !l.answerMayStand(ctx, session, content)
 
 	if unreadable || unsupported {
+		// A gate refusal is the key fact of the turn: the operator must learn which call waits on
+		// them. It outranks synthesis of other evidence and the generic limitation notice.
+		if refusals := l.approvalRefusalsThisTurn(); len(refusals) > 0 {
+			if strings.TrimSpace(content) != "" {
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByApprovalRefusal)
+			}
+			session.MarkAnswerFrameworkAuthored()
+			return describeApprovalRefusals(refusals)
+		}
 		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
 			!agenttools.ToolOutputLacksReadableContent(synth) {
 			if unsupported {
@@ -110,6 +119,12 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 		// Shipping it is therefore right, and hiding the doubt is not: this is recorded, and the
 		// operator-visible marking at finalization is what keeps it from being a silent pass.
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionShippedUnsupportedNoEvidence)
+	}
+	// A readable answer stands, but it must not hide a gate refusal: the model's own prose may omit
+	// it (a reflection pass answered "done" over a timed-out call). The statement comes from the
+	// gate's record, never from the answer's text, so it is appended even if the prose repeats it.
+	if refusals := l.approvalRefusalsThisTurn(); len(refusals) > 0 {
+		return content + "\n\n" + describeApprovalRefusals(refusals)
 	}
 	return content
 }
