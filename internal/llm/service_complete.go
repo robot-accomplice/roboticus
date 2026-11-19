@@ -91,6 +91,7 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 	// configured fallback chain.
 	if req.NoEscalate {
 		chain = s.filterInteractiveFallbackChain(req, chain)
+		chain = s.filterDeclaredRoute(chain)
 		if len(chain) == 0 {
 			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("no provider route available for explicit model %q", req.Model))
 		}
@@ -133,6 +134,7 @@ func (s *Service) appendFallbackChain(req *Request, chain []providerModel, prima
 		}
 	}
 	chain = s.filterInteractiveFallbackChain(req, chain)
+	chain = s.filterDeclaredRoute(chain)
 
 	// An empty chain here means no configured route resolved. Leave it empty —
 	// completeWithFallback returns a clean, classified no-model-configured

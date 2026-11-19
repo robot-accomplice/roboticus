@@ -53,6 +53,7 @@ type Service struct {
 	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
 	fundingObserver      func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
 	chatHostBackend      atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
+	declaredRoute        atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
 }
 
 // ServiceConfig holds configuration for the LLM service.
