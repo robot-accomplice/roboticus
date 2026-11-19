@@ -143,6 +143,20 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				have[canonical] = struct{}{}
 			}
 			loaded = append(loaded, canonical)
+			// KOP-400: load the tools a task needs together with this one, so the
+			// model does not spend a request_tools round trip (and, on a local model,
+			// a full prompt re-read) per companion. Same read-only check as above.
+			for _, companion := range agenttools.ToolCompanions(canonical) {
+				if _, dup := have[companion]; dup || reg.ResolveName(companion) != companion {
+					continue
+				}
+				if session != nil && session.ReadOnlyToolSurface() && !agenttools.IsReadOnlyExploration(companion) {
+					continue
+				}
+				current = append(current, reg.DefFor(companion))
+				have[companion] = struct{}{}
+				loaded = append(loaded, companion)
+			}
 		}
 		session.SetSelectedToolDefs(current)
 		// Rule 14: record the hydration attempt (requested / loaded / unknown) so a
@@ -159,22 +173,13 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 	}
 }
 
-// buildListToolsHook returns the get_tool_list discovery hook: the full registry as
-// name+description catalog entries, optionally filtered by a case-insensitive query on
-// name or description. Closes over the registry so a tool compacted out of the passive
+// buildListToolsHook returns the get_tool_list discovery hook. The embedder ranks
+// the registry against the query by meaning; when it abstains, the hook returns the
+// full catalog. Closes over the registry so a tool compacted out of the passive
 // injected catalog is still discoverable on demand.
-func buildListToolsHook(reg *ToolRegistry) func(string) []agenttools.ToolCatalogEntry {
-	return func(query string) []agenttools.ToolCatalogEntry {
-		q := strings.ToLower(strings.TrimSpace(query))
-		var out []agenttools.ToolCatalogEntry
-		for _, nd := range reg.NamesWithDescriptions() {
-			name, desc := nd[0], nd[1]
-			if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(desc), q) {
-				continue
-			}
-			out = append(out, agenttools.ToolCatalogEntry{Name: name, Description: desc})
-		}
-		return out
+func buildListToolsHook(ctx context.Context, reg *ToolRegistry, ec *llm.EmbeddingClient) func(string) ([]agenttools.ToolCatalogEntry, bool) {
+	return func(query string) ([]agenttools.ToolCatalogEntry, bool) {
+		return agenttools.RankCatalog(ctx, reg, ec, query, agenttools.ToolCatalogRankLimit)
 	}
 }
 

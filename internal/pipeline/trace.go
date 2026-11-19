@@ -416,13 +416,14 @@ type GuardTraceEntry struct {
 
 // AnnotateGuardTrace writes guard chain evaluation results as namespaced trace
 // annotations. Groups under the "guard" namespace.
-func AnnotateGuardTrace(tr *TraceRecorder, results map[string]GuardTraceEntry, chainType string, totalMs int64) {
+func AnnotateGuardTrace(tr *TraceRecorder, results map[string]GuardTraceEntry, chainType string, totalMs int64, semanticScores map[string]float64) {
 	if tr == nil {
 		return
 	}
 	tr.Annotate(TraceNSGuard+".results", results)
 	tr.Annotate(TraceNSGuard+".chain", chainType)
 	tr.Annotate(TraceNSGuard+".total_ms", totalMs)
+	tr.Annotate(TraceNSGuard+".semantic_scores", semanticScores)
 }
 
 // ── Routing Trace Annotations ────────────────────────────────────────────────

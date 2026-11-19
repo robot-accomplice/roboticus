@@ -111,10 +111,15 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		p.recordAssistantPersistFailed(ctx, dr, session, result, storeErr)
 	}
 
-	// Update turn record with inference metadata.
+	// Update turn record with inference metadata. The token totals are the sum over
+	// every model attempt in the turn, as the llm layer reported them to the
+	// diagnostics recorder (KOP-401: these were hard-coded to 0, so a 61k-token
+	// turn read as free in the turns row and the "pipeline completed" log line).
+	tokensIn, tokensOut := turnTokenTotals(dr)
+	recordPromptEstimateCheck(dr)
 	if _, err := p.store.ExecContext(ctx,
 		`UPDATE turns SET tokens_in = ?, tokens_out = ?, model = ? WHERE id = ?`,
-		0, 0, "", turnID, // tokens are tracked in inference_costs
+		tokensIn, tokensOut, "", turnID,
 	); err != nil {
 		p.errBus.ReportIfErr(err, "pipeline", "update_turn_metadata", core.SevWarning)
 	}
@@ -182,6 +187,8 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		Content:    result,
 		Model:      actualModel,
 		ReactTurns: turns,
+		TokensIn:   tokensIn,
+		TokensOut:  tokensOut,
 		// A turn the FRAMEWORK answered is framework-authored whichever layer wrote the text: the
 		// guard-exhaustion path already reported it, and the loop's honest-limitation fallbacks
 		// finalize NORMALLY, so they arrived here looking exactly like a model answer. Both now
@@ -190,6 +197,41 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		ContentOrigin:    contentOriginFor(responseRejected || session.AnswerFrameworkAuthored()),
 		inferenceParams:  params,
 	}, nil
+}
+
+// turnTokenTotals returns the prompt and decode tokens summed over every model
+// attempt in the turn. A turn without a diagnostics recorder has no metered source.
+// recordPromptEstimateCheck puts the request-size estimate next to the size the
+// provider measured. The estimate counts the session messages and tool schemas
+// only. It does not count the system prompt, memory or the trailing overlays.
+// On loyd (2026-11-18) it read 2,114 tokens for a prompt of about 10.3k. The
+// event makes that gap visible on every turn, so nobody reads the estimate as
+// the real size.
+func recordPromptEstimateCheck(dr *TurnDiagnosticsRecorder) {
+	if dr == nil {
+		return
+	}
+	s := dr.SummarySnapshot()
+	if s.FirstAttemptPromptTokens <= 0 {
+		return
+	}
+	dr.RecordEvent("prompt_estimate_checked", "ok",
+		"request-size estimate compared with the provider count",
+		"Compared the pre-inference token estimate with the prompt tokens the provider reported for the first attempt.",
+		map[string]any{
+			"estimate_tokens":      s.RequestAssembledTokens,
+			"actual_prompt_tokens": s.FirstAttemptPromptTokens,
+			"estimate_scope":       "session messages + tool schemas; excludes system prompt, memory, overlays",
+			"unestimated_tokens":   s.FirstAttemptPromptTokens - s.RequestAssembledTokens,
+		})
+}
+
+func turnTokenTotals(dr *TurnDiagnosticsRecorder) (int, int) {
+	if dr == nil {
+		return 0, 0
+	}
+	s := dr.SummarySnapshot()
+	return s.PromptTokensTotal, s.DecodeTokensTotal
 }
 
 // contentOriginFor states the marker for a turn whose text the framework wrote, and nothing for a

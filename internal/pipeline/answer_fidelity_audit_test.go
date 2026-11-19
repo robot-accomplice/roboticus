@@ -33,15 +33,3 @@ func TestAnswerFidelity_FirstWebEvidenceSummarySkipsNoise(t *testing.T) {
 		t.Fatalf("expected the real headline as summary, got %q", line)
 	}
 }
-
-// B3: the inspection-listing recovery must emit ALL observed entries, not the
-// first two — it once dropped information the model had correctly reported.
-func TestAnswerFidelity_InspectionListingEmitsAllEntries(t *testing.T) {
-	entries := []string{"alpha.md", "beta.md", "gamma.md", "delta.md"}
-	out := formatInspectionListingOutcome(entries, &GuardContext{InspectionRoots: []string{"/vault"}})
-	for _, e := range entries {
-		if !strings.Contains(out, e) {
-			t.Fatalf("listing dropped entry %q: %q", e, out)
-		}
-	}
-}

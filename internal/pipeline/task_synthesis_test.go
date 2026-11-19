@@ -221,7 +221,7 @@ func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.
 
 func TestSynthesizeTaskState_FilesystemAliasDefinitionIsContextSettingNotInspection(t *testing.T) {
 	prompt := "For the rest of this session, 'target docs dir' means /Users/operator/code/kopos/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup."
-	if looksLikeFocusedInspectionTurn(prompt) {
+	if looksLikeFocusedInspectionTurn(prompt, true) {
 		t.Fatal("filesystem alias definition should not be classified as focused inspection")
 	}
 
@@ -280,7 +280,9 @@ func TestSynthesizeTaskState_MemoryBackedProactiveActionUsesRetrieval(t *testing
 }
 
 func TestSynthesizeTaskState_InspectionQuestionUsesFocusedTaskPath(t *testing.T) {
-	result := SynthesizeTaskState("What's in your vault right now?", 1, nil)
+	// The embedder inspection head decides this turn (inspectionLeaningTurn);
+	// no word list does. The soak proves the head on real prompts.
+	result := SynthesizeTaskStateClassified("What's in your vault right now?", 1, nil, inspectionLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}
@@ -293,7 +295,9 @@ func TestSynthesizeTaskState_InspectionQuestionUsesFocusedTaskPath(t *testing.T)
 }
 
 func TestSynthesizeTaskState_WorkspaceVaultFollowupStaysInspectionTask(t *testing.T) {
-	result := SynthesizeTaskState("What about the vault in your workspace?", 2, nil)
+	// The embedder inspection head decides this turn (inspectionLeaningTurn);
+	// no word list does. The soak proves the head on real prompts.
+	result := SynthesizeTaskStateClassified("What about the vault in your workspace?", 2, nil, inspectionLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}
@@ -306,7 +310,9 @@ func TestSynthesizeTaskState_WorkspaceVaultFollowupStaysInspectionTask(t *testin
 }
 
 func TestSynthesizeTaskState_DesktopVaultSummaryUsesInspectionTaskPath(t *testing.T) {
-	result := SynthesizeTaskState("Please give me the briefest summary you can of the contents of the vault on my Desktop.", 1, nil)
+	// The embedder inspection head decides this turn (inspectionLeaningTurn);
+	// no word list does. The soak proves the head on real prompts.
+	result := SynthesizeTaskStateClassified("Please give me the briefest summary you can of the contents of the vault on my Desktop.", 1, nil, inspectionLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}

@@ -55,6 +55,7 @@ func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 		"type": "object",
 		"properties": {` + mailAccountSchema + `,
 			"to": {"type": "string", "description": "One recipient address"},
+			"cc": {"type": "array", "items": {"type": "string"}, "description": "Optional carbon-copy addresses"},
 			"subject": {"type": "string", "description": "Subject line"},
 			"body": {"type": "string", "description": "Plain-text body"}
 		},
@@ -65,9 +66,10 @@ func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
 		mailAccount
-		To      string `json:"to"`
-		Subject string `json:"subject"`
-		Body    string `json:"body"`
+		To      string   `json:"to"`
+		Cc      []string `json:"cc"`
+		Subject string   `json:"subject"`
+		Body    string   `json:"body"`
 	}
 	if err := parseMailArgs(params, &p); err != nil {
 		return nil, err
@@ -75,6 +77,10 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 	addr, err := netmail.ParseAddress(strings.TrimSpace(p.To))
 	if err != nil {
 		return nil, fmt.Errorf("to is not one valid email address: %w", err)
+	}
+	cc, err := parseCcAddresses(p.Cc)
+	if err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(p.Subject) == "" || strings.TrimSpace(p.Body) == "" {
 		return nil, fmt.Errorf("subject and body are required")
@@ -89,9 +95,10 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 	}
 	msg := mail.OutboundMessage{
 		To:             addr.Address,
+		Cc:             cc,
 		Body:           p.Body,
 		Metadata:       map[string]any{"subject": p.Subject},
-		IdempotencyKey: sendEmailKey(tctx, p.Account, addr.Address, p.Subject, p.Body),
+		IdempotencyKey: sendEmailKey(tctx, p.Account, mail.RecipientsField(addr.Address, cc), p.Subject, p.Body),
 	}
 	result, attempts, err := t.sendWithRetry(ctx, sender, msg)
 	if err != nil {
@@ -100,7 +107,30 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 	if result == mail.SendResultDuplicate {
 		return &Result{Output: fmt.Sprintf("Not sent again: this session already sent an identical email to %s (subject %q).", msg.To, p.Subject)}, nil
 	}
-	return &Result{Output: fmt.Sprintf("Sent to %s (subject %q).", msg.To, p.Subject)}, nil
+	return &Result{Output: fmt.Sprintf("Sent to %s%s (subject %q).", msg.To, ccClause(cc), p.Subject)}, nil
+}
+
+// parseCcAddresses validates each CC address. One bad address refuses the whole
+// send: dropping it silently would send a message the operator did not approve.
+func parseCcAddresses(raw []string) ([]string, error) {
+	cc := make([]string, 0, len(raw))
+	for _, r := range raw {
+		addr, err := netmail.ParseAddress(strings.TrimSpace(r))
+		if err != nil {
+			return nil, fmt.Errorf("cc %q is not one valid email address: %w", r, err)
+		}
+		cc = append(cc, addr.Address)
+	}
+	return cc, nil
+}
+
+// ccClause names the CC recipients in the result, which is the evidence the
+// model reports from.
+func ccClause(cc []string) string {
+	if len(cc) == 0 {
+		return ""
+	}
+	return " (cc " + strings.Join(cc, ", ") + ")"
 }
 
 // sendWithRetry retries ONLY mail.ErrSendNotAccepted: the server refused the

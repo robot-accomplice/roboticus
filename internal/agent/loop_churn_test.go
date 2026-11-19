@@ -10,10 +10,12 @@ import (
 )
 
 func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
-	// The only route keeps churning (mockCompleter returns the same placeholder even
-	// after F-A5 excludes it — modelling never-strand: the selector returns the sole
-	// route anyway). F-A5 advances ONCE, the route stays dead, and the loop terminates
-	// rather than looping forever — the advance never masks a genuinely dead single route.
+	// The only route keeps churning. mockCompleter has no HasAlternateRoute, so the loop
+	// knows of no other route and must NOT advance (foundation RCA CC-1: failover on a
+	// sole provider does harm). The old code avoided the route anyway; the router ignored
+	// the avoidance (never strand) and ran the same model again, which spent a full extra
+	// churn cycle before the turn terminated. The loop must terminate on the FIRST churn
+	// detection, with no advance event.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
 			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
@@ -79,6 +81,14 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected loop_terminated event")
+	}
+	for _, ev := range obs.events {
+		if ev.eventType == "route_advanced_on_churn" {
+			t.Fatalf("advanced off the only route: %+v", ev.details)
+		}
+	}
+	if mock.callIdx != cfg.MaxSameRouteNoProgress {
+		t.Fatalf("inference calls = %d, want %d: a one-route turn must end on the first churn detection", mock.callIdx, cfg.MaxSameRouteNoProgress)
 	}
 }
 
@@ -441,6 +451,10 @@ func (m *routeAvoidingCompleter) Complete(_ context.Context, req *llm.Request) (
 	}
 	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: "[agent message]"}, nil
 }
+
+// HasAlternateRoute models a router whose chain holds the churning route plus a
+// healthy fallback.
+func (m *routeAvoidingCompleter) HasAlternateRoute(_ *llm.Request, _ string) bool { return true }
 
 func (m *routeAvoidingCompleter) Stream(_ context.Context, _ *llm.Request) (<-chan llm.StreamChunk, <-chan error) {
 	ch := make(chan llm.StreamChunk)

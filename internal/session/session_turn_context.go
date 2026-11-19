@@ -14,6 +14,15 @@ func (s *Session) SetTurnExecutionNote(note string) {
 // TurnExecutionNote returns execution-only current-turn context, if present.
 func (s *Session) TurnExecutionNote() string { return s.turnExecutionNote }
 
+// SetToolRankingFocus stores the text that tool ranking embeds for this turn,
+// or "" to clear it. A resumed pending action sets it to the action and the
+// original task only, so the execution note's instruction boilerplate does not
+// dilute the ranking query.
+func (s *Session) SetToolRankingFocus(focus string) { s.toolRankingFocus = focus }
+
+// ToolRankingFocus returns the tool-ranking text set for this turn, if any.
+func (s *Session) ToolRankingFocus() string { return s.toolRankingFocus }
+
 // SetSessionNamesNote stores the names the user gave things in this session, rendered for this turn,
 // or "" to clear it. Kept apart from the execution note on purpose: conversation mode and tool pruning
 // read the execution note, and this note must not change either.
@@ -124,6 +133,14 @@ func (s *Session) SetTurnClassificationMargins(requiresTool, topicShift float64)
 func (s *Session) TurnClassificationMargins() (requiresTool, topicShift float64) {
 	return s.turnRequiresTool, s.turnTopicShift
 }
+
+// SetTurnLeansInspection records the inspection head's decision for the turn
+// (TurnClassification.LeansInspection) so the guards judge the same turn the
+// router judged. False when no classifier ran: abstain never forces inspection.
+func (s *Session) SetTurnLeansInspection(lean bool) { s.turnLeansInspection = lean }
+
+// TurnLeansInspection returns the value recorded by SetTurnLeansInspection.
+func (s *Session) TurnLeansInspection() bool { return s.turnLeansInspection }
 
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
@@ -259,6 +276,22 @@ func (s *Session) PriorFailedSources() map[string]int {
 		out[k] = v
 	}
 	return out
+}
+
+// SetCarriedToolNames records the tools carried over from earlier turns of
+// this session. The session stores a defensive copy.
+func (s *Session) SetCarriedToolNames(names []string) {
+	if len(names) == 0 {
+		s.carriedToolNames = nil
+		return
+	}
+	s.carriedToolNames = append([]string(nil), names...)
+}
+
+// CarriedToolNames returns a defensive copy of the tools carried over from
+// earlier turns of this session, most recent first.
+func (s *Session) CarriedToolNames() []string {
+	return append([]string(nil), s.carriedToolNames...)
 }
 
 // SetPriorFailedSourcesSummary records the model-facing hint that lists web

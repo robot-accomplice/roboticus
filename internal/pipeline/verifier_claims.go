@@ -320,9 +320,6 @@ func isHighRiskQuery(ctx VerificationContext) bool {
 	if ctx.HasContradictions {
 		return true
 	}
-	if ctx.RequiresActionPlan && len(ctx.Subgoals) >= 2 {
-		return true
-	}
 	for _, intent := range ctx.Intents {
 		switch strings.ToLower(intent) {
 		case "financial_action", "compliance", "security", "policy":

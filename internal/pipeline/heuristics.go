@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/llm"
 	"kopos/internal/session"
 )
 
@@ -266,13 +265,33 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	return contextualizeShortFollowup(session, content, nil)
 }
 
-// contextualizeShortFollowup is the implementation. topicDiverges, when
+func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
+	e := expandShortFollowup(session, content, topicDiverges)
+	return e.content, e.correction
+}
+
+// followupExpansion is the result of classifying a short follow-up.
+// rankingFocus carries only the resolved action and the original task, so tool
+// ranking does not embed the wrapper's execution boilerplate (A(c),
+// 2026-11-18: the boilerplate diluted the query and send_email ranked out).
+type followupExpansion struct {
+	content      string
+	correction   bool
+	rankingFocus string
+}
+
+// pendingRankingFocus is the tool-ranking text for a resumed pending action.
+func pendingRankingFocus(action, originalTask string) string {
+	return fmt.Sprintf("Resolved pending action: %s\nOriginal user task: %s", quoteOrUnknown(action), quoteOrUnknown(originalTask))
+}
+
+// expandShortFollowup is the implementation. topicDiverges, when
 // non-nil, decides whether a short message's topic has shifted away from the
 // pending action's subject; when it reports divergence the stale pending action
 // is displaced (not resumed) and the message passes through as a fresh turn.
 // A nil checker preserves the original resume behavior — the gate fails safe
 // toward continuation, never displacing without a positive divergence signal.
-func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
+func expandShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) followupExpansion {
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
@@ -299,7 +318,7 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 	isSarcasm := isShortReactiveSarcasm(content) && previousReplyInvitesSarcasm(previousAssistant)
 
 	if previousAssistant == "" {
-		return content, isSarcasm || isContradiction || isExplicitCorrection
+		return followupExpansion{content: content, correction: isSarcasm || isContradiction || isExplicitCorrection}
 	}
 
 	pending := session.PendingActionArtifact()
@@ -336,150 +355,19 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 		!isStructuralActionReference && !isStateContinuation
 
 	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation && !isGreetingResumeOffer {
-		return content, false
+		return followupExpansion{content: content}
 	}
 
 	if isGreetingResumeOffer {
-		return fmt.Sprintf(
+		return followupExpansion{content: fmt.Sprintf(
 			"The user sent a social greeting while an earlier task remains unfinished. "+
 				"Greet them back briefly and offer to resume that task; do NOT execute it or call any tools until they explicitly confirm.\n"+
 				"Unfinished pending action: %s\nUser greeting: %s",
 			quoteOrUnknown(pending.ProposedAction), content,
-		), false
+		)}
 	}
 
 	return buildFollowupContextMessage(session, content, previousAssistant, pending,
 		isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
 		isReferentialExecution, isStructuralActionReference, isStateContinuation)
-}
-
-// buildFollowupContextMessage formats the context-prefixed prompt for a
-// classified short follow-up (sarcasm/contradiction/correction/retry/
-// continuation/quote-back). Extracted verbatim from contextualizeShortFollowup
-// (~120-line function cap).
-func buildFollowupContextMessage(sess *Session, content, previousAssistant string, pending *session.PendingActionArtifact,
-	isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
-	isReferentialExecution, isStructuralActionReference, isStateContinuation bool) (string, bool) {
-	correction := isSarcasm || isContradiction || isExplicitCorrection || isRetryClarification
-
-	if isSarcasm {
-		excerpt := truncateChars(previousAssistant, 240)
-		return fmt.Sprintf(
-			"User likely reacted with sarcasm/frustration to your previous reply. "+
-				"Acknowledge the miss directly, do not treat it as praise, and correct course.\n"+
-				"Previous assistant reply excerpt:\n\"%s\"\n\nUser reaction:\n%s",
-			excerpt, content,
-		), correction
-	}
-
-	if isContradiction {
-		excerpt := truncateChars(previousAssistant, 240)
-		return fmt.Sprintf(
-			"User directly disputed your previous reply as incorrect. "+
-				"Acknowledge the error and provide a corrected answer grounded in available tools/delegation.\n"+
-				"Previous assistant reply excerpt:\n\"%s\"\n\nUser follow-up:\n%s",
-			excerpt, content,
-		), correction
-	}
-
-	if isExplicitCorrection {
-		excerpt := truncateChars(previousAssistant, 300)
-		originalTask := lastUserBeforeLastAssistant(sess.Messages())
-		return fmt.Sprintf(
-			"User issued a short correction to your immediately previous interpretation or wording. "+
-				"Apply the correction and continue the same task instead of restarting or broadening the scope. "+
-				"Treat the corrected wording as authoritative, preserve the original user task as the active objective, keep any explicit output contract from the user follow-up, and answer the corrected task directly.\n"+
-				"Original user task:\n\"%s\"\n\n"+
-				"Previous assistant reply excerpt:\n\"%s\"\n\nUser correction/follow-up:\n%s",
-			originalTask, excerpt, content,
-		), correction
-	}
-
-	if isRetryClarification {
-		excerpt := truncateChars(previousAssistant, 360)
-		originalTask := lastUserBeforeLastAssistant(sess.Messages())
-		pendingInstruction := ""
-		if pending != nil {
-			pendingInstruction = "\n\nResolved pending action:\n" + pending.Render()
-		}
-		return fmt.Sprintf(
-			"User clarified how to retry the immediately previous failed action. "+
-				"Resolve the retry against the original user task and the failed assistant attempt; do not ask what action to retry, restart the conversation, or substitute a new topic. "+
-				"Use the user's new path/location constraint as authoritative.\n"+
-				"Original user task:\n\"%s\"\n\n"+
-				"Previous assistant reply excerpt:\n\"%s\"%s\n\nUser retry clarification:\n%s",
-			originalTask, excerpt, pendingInstruction, content,
-		), correction
-	}
-
-	if isReferentialExecution || isStructuralActionReference || isStateContinuation {
-		if pending != nil {
-			originalTask := lastUserBeforeLastAssistant(sess.Messages())
-			return fmt.Sprintf(
-				"Current-turn continuation context\n"+
-					"Resolved pending action: %s\n"+
-					"Execution instruction: execute the resolved pending action now; do not merely restate or re-answer the original user task.\n"+
-					"Original user task: %s\n"+
-					"Prior assistant excerpt: %s\n"+
-					"Operator follow-up: %s",
-				quoteOrUnknown(pending.ProposedAction),
-				quoteOrUnknown(originalTask),
-				quoteOrUnknown(pending.SourceAssistantExcerpt),
-				content,
-			), false
-		}
-		excerpt := truncateChars(previousAssistant, 360)
-		return fmt.Sprintf(
-			"User follow-up is a state-based continuation or referential execution request. Resolve it against the immediately previous assistant reply before acting. "+
-				"If the previous assistant reply proposed a concrete next action, resume that pending action. If the request uses pronouns or references the prior response, resolve the target against the previous assistant reply. "+
-				"If the referenced target is a child of an allowed path or an already-retrieved artifact, attempt the relevant tool/parse step instead of asking for separate configuration; the tool/policy result is authoritative.\n"+
-				"Previous assistant reply excerpt:\n\"%s\"\n\nUser request:\n%s",
-			excerpt, content,
-		), false
-	}
-
-	// Quote-back / source followup.
-	quote := truncateChars(previousAssistant, 360)
-	return fmt.Sprintf(
-		"User follow-up references your immediately previous reply. "+
-			"Answer specifically what that prior reply/quote is from.\n"+
-			"Previous assistant reply excerpt:\n\"%s\"\n\nUser question:\n%s",
-		quote, content,
-	), false
-}
-
-// truncateChars truncates a string to at most maxChars characters.
-func truncateChars(s string, maxChars int) string {
-	runes := []rune(s)
-	if len(runes) <= maxChars {
-		return s
-	}
-	return string(runes[:maxChars])
-}
-
-func lastUserBeforeLastAssistant(messages []llm.Message) string {
-	lastAssistant := -1
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "assistant" && strings.TrimSpace(messages[i].Content) != "" {
-			lastAssistant = i
-			break
-		}
-	}
-	if lastAssistant <= 0 {
-		return ""
-	}
-	for i := lastAssistant - 1; i >= 0; i-- {
-		if messages[i].Role == "user" && strings.TrimSpace(messages[i].Content) != "" {
-			return truncateChars(strings.TrimSpace(messages[i].Content), 360)
-		}
-	}
-	return ""
-}
-
-func quoteOrUnknown(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "(unknown)"
-	}
-	return fmt.Sprintf("%q", s)
 }

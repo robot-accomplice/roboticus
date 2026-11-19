@@ -94,6 +94,11 @@ type GuardContext struct {
 	// honest capability denials. Empty when not a configured-access turn.
 	ConfiguredAccessSummary string
 
+	// TurnLeansInspection is the embedder inspection head's decision for this
+	// turn, recorded at decomposition. Guards use it so they judge the turn the
+	// way the router did. False when no classifier ran.
+	TurnLeansInspection bool
+
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under
 	// this root when it is present.
@@ -236,6 +241,9 @@ type ContextualGuard interface {
 func (gc *GuardChain) ApplyFullWithContext(content string, ctx *GuardContext) ApplyResult {
 	precomputeGuardScores(ctx, content)
 	result := ApplyResult{Content: content}
+	if ctx != nil {
+		result.SemanticScores = ctx.SemanticScores
+	}
 	for _, g := range gc.guards {
 		var gr GuardResult
 		if cg, ok := g.(ContextualGuard); ok && ctx != nil {

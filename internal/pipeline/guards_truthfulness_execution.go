@@ -32,7 +32,6 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkWebReadEvidenceGrounding,
 		checkArtifactProofTruth,
 		checkMemoryPersistenceTruth,
-		checkInspectionListingTruth,
 		checkMemoryBackedActionTruth,
 		checkDelegationClaimTruth,
 	} {
@@ -49,9 +48,6 @@ func executionTruthRelevant(ctx *GuardContext) bool {
 		return true
 	}
 	if selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0 {
-		return true
-	}
-	if inspectionListingCoverageRequired(ctx.UserPrompt) {
 		return true
 	}
 	for _, intent := range ctx.Intents {
@@ -257,21 +253,6 @@ func checkMemoryPersistenceTruth(content string, ctx *GuardContext) (GuardResult
 			Passed: false,
 			Retry:  true,
 			Reason: "claimed memory or policy persistence without persistence tool evidence",
-		}, true
-	}
-	return GuardResult{}, false
-}
-
-func checkInspectionListingTruth(content string, ctx *GuardContext) (GuardResult, bool) {
-	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
-		return GuardResult{}, false
-	}
-	entries := inspectionEvidenceEntries(ctx.ToolResults)
-	if len(entries) > 0 && !contentMentionsObservedInspectionEntry(content, entries) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "omitted concrete inspection results from final answer",
 		}, true
 	}
 	return GuardResult{}, false

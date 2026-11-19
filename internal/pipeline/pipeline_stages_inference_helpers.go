@@ -231,7 +231,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		if cfg.InferenceMode == InferenceStreaming {
 			chainType = "stream"
 		}
-		AnnotateGuardTrace(tr, guardResults, chainType, guardDur)
+		AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
 	}
 }
 
@@ -368,7 +368,7 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 }
 
 // applyAllToolEvidenceProjections runs the deterministic response projections
-// (count-only, reply-only literal, inspection listing, scheduler inventory) in
+// (count-only, reply-only literal, scheduler inventory) in
 // order, each replacing the model output when its typed evidence applies.
 // Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
 func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder) {
@@ -383,12 +383,6 @@ func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session 
 			projected, "response_projected_from_contract",
 			"reply-only literal contract satisfied deterministically",
 			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
-	}
-	if projected, ok := projectInspectionListingResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_tool_evidence",
-			"inspection listing satisfied from tool evidence",
-			"The model omitted concrete observed entries after current-turn inspection. The runtime emitted representative entries from typed tool evidence instead of preserving meta-prose.")
 	}
 	if projected, ok := projectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,

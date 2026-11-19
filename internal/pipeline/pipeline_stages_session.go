@@ -175,6 +175,7 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	}
 	p.restoreRecentInspectionRoot(ctx, sess)
 	p.restoreRecentFailedSources(ctx, sess)
+	p.restoreCarriedTools(ctx, sess)
 	p.restoreToolWorkLedger(ctx, sess)
 	return sess, nil
 }
@@ -185,7 +186,92 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 const (
 	recentToolCallScanLimit   = 40
 	maxFailedSourcesInSummary = 6
+	// maxCarriedTools bounds how many tools from earlier turns stay pinned, so
+	// a long session cannot pin its whole history past the MaxTools budget.
+	maxCarriedTools = 8
 )
+
+// restoreCarriedTools rehydrates the tools this session already uses: each tool
+// named in a request_tools call, and each tool called, in the recent tool_calls
+// rows. The per-turn tool policy rebuilds the surface from the ranker every
+// turn, so a tool hydrated in turn N is gone in turn N+1. On loyd (2026-11-18)
+// the model re-ran request_tools {"names":["send_email"]} in three consecutive
+// turns of one conversation. Failed calls count too: a failed call still shows
+// the tool belongs to this conversation. The names are parsed from the JSON
+// input structurally; no text is matched.
+func (p *Pipeline) restoreCarriedTools(ctx context.Context, sess *Session) {
+	if p == nil || p.store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.tool_name, tc.input
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT ?`,
+		sess.ID, recentToolCallScanLimit,
+	)
+	if err != nil {
+		log.Warn().Err(err).Str("session_id", sess.ID).Msg("carried-tool restore query failed; follow-up turn uses the ranked surface only")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+
+	carried := newCarriedToolSet(maxCarriedTools)
+	for rows.Next() && !carried.full() {
+		var toolName, input string
+		if err := rows.Scan(&toolName, &input); err != nil {
+			continue
+		}
+		carried.add(toolNamesFromCall(toolName, input)...)
+	}
+	if len(carried.names) == 0 {
+		return
+	}
+	sess.SetCarriedToolNames(carried.names)
+	log.Info().
+		Str("session_id", sess.ID).
+		Strs("carried_tools", carried.names).
+		Msg("seeded cross-turn carried tools for this turn")
+}
+
+// toolNamesFromCall returns the tools a recorded call shows this session uses:
+// the tools a request_tools call loaded, or else the called tool itself.
+func toolNamesFromCall(toolName, input string) []string {
+	if toolName == agenttools.RequestToolsName {
+		return agenttools.RequestedToolNames(input)
+	}
+	return []string{toolName}
+}
+
+// carriedToolSet collects distinct tool names in arrival order, up to a limit.
+// request_tools itself is never carried: the mandatory floor already pins it.
+type carriedToolSet struct {
+	limit int
+	names []string
+	seen  map[string]struct{}
+}
+
+func newCarriedToolSet(limit int) *carriedToolSet {
+	return &carriedToolSet{limit: limit, seen: make(map[string]struct{})}
+}
+
+func (c *carriedToolSet) full() bool { return len(c.names) >= c.limit }
+
+func (c *carriedToolSet) add(names ...string) {
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if c.full() || name == "" || name == agenttools.RequestToolsName {
+			continue
+		}
+		if _, dup := c.seen[name]; dup {
+			continue
+		}
+		c.seen[name] = struct{}{}
+		c.names = append(c.names, name)
+	}
+}
 
 // restoreRecentFailedSources rehydrates web sources that already failed
 // permanently in earlier turns so the per-turn ReAct loop (rebuilt every turn,

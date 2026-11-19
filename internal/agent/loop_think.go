@@ -106,13 +106,18 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
-		// Only terminate once the route can no longer be avoided (already excluded and
-		// still churning, or no fallback exists) — surfacing a degraded turn on the
-		// churning route while a healthy fallback sat unused was the recorded defect.
-		if l.advanceOffChurningRoute(ctx, route) {
+		// Terminate when the route is already excluded and still churning, or when the
+		// router reports no other route (CC-1: a sole route has nowhere to fail over to).
+		if l.advanceOffChurningRoute(ctx, req, route) {
 			return ActionThink, nil
 		}
-		return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
+		// A self-adjudicating judge's repeated rejection of a real draft is not churn. The
+		// adjudication below owns that case: one recovery pass, then the draft finishes the
+		// turn. Before CC-1 this case "advanced" onto the same route and paid a third inference.
+		selfJudgedDraft := nonTerminalFiller && !placeholderOnly && !l.config.JudgeIndependentlyRouted
+		if !selfJudgedDraft {
+			return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
+		}
 	}
 	if nonTerminalFiller {
 		log.Warn().
@@ -304,14 +309,25 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 	return req
 }
 
+// alternateRouteChecker is implemented by *llm.Service. It reports whether a request
+// like req, with route avoided, would reach a different registered route.
+type alternateRouteChecker interface {
+	HasAlternateRoute(req *llm.Request, route string) bool
+}
+
 // advanceOffChurningRoute excludes a no-progress route for the rest of the turn so the
-// next inference routes to a fallback (F-A5). Returns false when the route is already
-// excluded and still churning — the caller then terminates rather than loop forever. The
-// per-route no-progress streak is reset so the fallback route gets a fresh budget; the
-// avoided set is bounded by the number of distinct routes, and MaxLoopDuration/MaxTurns
-// still cap the turn. A nil selector that ignores AvoidRoutes degrades safely: the same
-// route churns again, the route is already avoided, and the turn terminates as before.
-func (l *Loop) advanceOffChurningRoute(ctx context.Context, route string) bool {
+// next inference routes to a fallback (F-A5). It returns false, and records nothing, when
+// the route is already excluded or when no other route exists. The caller then
+// terminates. A completer that cannot answer the question gets the same safe default:
+// no advance. Without this check a one-route chain "advanced" onto the same model,
+// because the router ignores an avoidance that would empty the chain (foundation RCA
+// CC-1). The per-route no-progress streak is reset so the fallback route gets a fresh
+// budget; MaxLoopDuration/MaxTurns still cap the turn.
+func (l *Loop) advanceOffChurningRoute(ctx context.Context, req *llm.Request, route string) bool {
+	checker, ok := l.llm.(alternateRouteChecker)
+	if !ok || !checker.HasAlternateRoute(req, route) {
+		return false
+	}
 	l.mu.Lock()
 	if l.avoidedRoutes[route] {
 		l.mu.Unlock()

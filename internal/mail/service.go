@@ -77,14 +77,14 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 	if subj, ok := msg.Metadata["subject"].(string); ok && subj != "" {
 		subject = subj
 	}
-	if err := checkHeaderValues(msg.To, subject); err != nil {
+	if err := checkHeaderValues(msg.To, msg.Cc, subject); err != nil {
 		return SendResultSent, err
 	}
 
 	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
 	// by a crash, so anything recorded after the send is written too late to help (KOP-110 (#344)).
 	// The claim is bound to the content, so a key cannot be reused for a different message.
-	proceed, err := s.claimSend(ctx, msg, PayloadHash(msg.To, s.cfg.FromAddress, subject, msg.Body, msg.ApprovalID))
+	proceed, err := s.claimSend(ctx, msg, PayloadHash(RecipientsField(msg.To, msg.Cc), s.cfg.FromAddress, subject, msg.Body, msg.ApprovalID))
 	if err != nil {
 		return SendResultSent, err
 	}
@@ -92,8 +92,8 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 		return SendResultDuplicate, nil
 	}
 
-	headers, thread := s.composeHeaders(ctx, msg.To, subject)
-	stage, err := s.smtpSend(ctx, msg.To, headers+msg.Body)
+	headers, thread := s.composeHeaders(ctx, msg.To, msg.Cc, subject)
+	stage, err := s.smtpSend(ctx, append([]string{msg.To}, msg.Cc...), headers+msg.Body)
 	switch stage {
 	case smtpNotAccepted:
 		// Every failure before the first body byte proves the server did not accept the
@@ -123,11 +123,11 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 	return SendResultSent, nil
 }
 
-// checkHeaderValues refuses a CR or LF in To or Subject. Both are written raw into the header
+// checkHeaderValues refuses a CR or LF in To, Cc or Subject. All are written raw into the header
 // block, so a line break would let the caller add headers. The check is here, not in each caller,
 // so the channel path, the send_email tool and draft_email get the same guard.
-func checkHeaderValues(to, subject string) error {
-	for name, v := range map[string]string{"To": to, "Subject": subject} {
+func checkHeaderValues(to string, cc []string, subject string) error {
+	for name, v := range map[string]string{"To": to, "Cc": strings.Join(cc, ", "), "Subject": subject} {
 		if strings.ContainsAny(v, "\r\n") {
 			return fmt.Errorf("%w: %s %q", ErrUnsafeHeader, name, v)
 		}
@@ -136,15 +136,18 @@ func checkHeaderValues(to, subject string) error {
 }
 
 // composeHeaders builds the header block, blank line included, for a new message to one
-// recipient. It gives the message a new Message-ID and threads it to the latest message with that
+// recipient and its optional CC list. It gives the message a new Message-ID and threads it to the latest message with that
 // correspondent. It only reads the thread store: the caller records the returned record once the
 // message really went out.
-func (s *Service) composeHeaders(ctx context.Context, to, subject string) (string, MessageRecord) {
+func (s *Service) composeHeaders(ctx context.Context, to string, cc []string, subject string) (string, MessageRecord) {
 	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
 
 	var headers strings.Builder
 	fmt.Fprintf(&headers, "From: %s\r\n", s.cfg.FromAddress)
 	fmt.Fprintf(&headers, "To: %s\r\n", to)
+	if len(cc) > 0 {
+		fmt.Fprintf(&headers, "Cc: %s\r\n", strings.Join(cc, ", "))
+	}
 	fmt.Fprintf(&headers, "Message-ID: %s\r\n", messageID)
 	fmt.Fprintf(&headers, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&headers, "Subject: %s\r\n", subject)
@@ -192,8 +195,12 @@ const (
 // connection (after the STARTTLS upgrade or on an implicit-TLS dial).
 //
 // The returned stage classifies the failure by how far the conversation got; see smtpStage.
-func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, error) {
-	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+func (s *Service) smtpSend(ctx context.Context, recipients []string, payload string) (smtpStage, error) {
+	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	if err != nil {
+		return smtpNotAccepted, err
+	}
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
 	if err != nil {
 		return smtpNotAccepted, fmt.Errorf("dial: %w", err)
 	}
@@ -204,7 +211,7 @@ func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, 
 	}
 	defer func() { _ = client.Close() }()
 
-	if wantsStartTLS(s.cfg.SMTPSecurity) {
+	if transport == transportStartTLS {
 		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
 			return smtpNotAccepted, fmt.Errorf("starttls: %w", err)
 		}
@@ -228,8 +235,10 @@ func (s *Service) smtpSend(ctx context.Context, to, payload string) (smtpStage, 
 	if err := client.Mail(s.cfg.FromAddress); err != nil {
 		return smtpNotAccepted, fmt.Errorf("mail from: %w", err)
 	}
-	if err := client.Rcpt(to); err != nil {
-		return smtpNotAccepted, fmt.Errorf("rcpt to: %w", err)
+	for _, rcpt := range recipients {
+		if err := client.Rcpt(rcpt); err != nil {
+			return smtpNotAccepted, fmt.Errorf("rcpt to: %s: %w", rcpt, err)
+		}
 	}
 	w, err := client.Data()
 	if err != nil {

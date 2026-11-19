@@ -154,14 +154,16 @@ func (l *Loop) resetBrowserReplayTracking() {
 
 func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, result *agenttools.Result, replayFingerprint agenttools.ReplayFingerprint, toolDuration int64) {
 	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
+	// The model sees the notice; the tool execution record below keeps the raw output.
+	modelOutput := l.noticeUnchangedResult(ctx, execToolName, result.Output)
 
 	if len(result.ContentParts) > 0 {
 		// A tool that produced perceivable media (e.g. camera_capture) carries it into
 		// the model's context as canonical content parts, the same representation a
 		// user-sent image has, instead of a text reference the model cannot see.
-		session.AddToolResultWithContentParts(tc.ID, execToolName, result.Output, result.Metadata, result.ContentParts, false)
+		session.AddToolResultWithContentParts(tc.ID, execToolName, modelOutput, result.Metadata, result.ContentParts, false)
 	} else {
-		session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
+		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, false)
 	}
 	// The SUCCESS path reclaims superseded reads too. It did not until 2026-08-10, which is why the
 	// compaction had never executed: its only hook was on the error path. See reclaimSupersededReads.

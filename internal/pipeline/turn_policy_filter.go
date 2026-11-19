@@ -95,7 +95,9 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 		}, nil
 	}
 	pinSet := pinSetFromPruner(pruner, session)
-	if p.LightweightToolSurface && len(pinSet) == 0 {
+	// A capped light surface is still ranked by the pruner (the embedder). Only
+	// with no pruner at all does it fall back to the floor.
+	if p.LightweightToolSurface && pruner == nil {
 		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
 		return agenttools.ToolSearchStats{
 			CandidatesSelected: len(floor),

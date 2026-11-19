@@ -47,6 +47,10 @@ type EmbeddingClient struct {
 	// kept for diagnosability (no-silent-failure): the degradation is recorded,
 	// not just reflected in a bare bool.
 	runtimeFallbackAt atomic.Int64
+	// startGate is set only for a bundled-mode client built before its sidecar
+	// binds (NewStartingEmbeddingClient); see embedder_start_gate.go.
+	startGate
+	changeHooks providerHooks
 }
 
 // NewEmbeddingClient creates an embedding client using the given provider.
@@ -137,6 +141,7 @@ func (ec *EmbeddingClient) ProviderModel() string {
 // Embed generates embeddings for a batch of texts. It snapshots the provider
 // once so a concurrent Rebind cannot make a single call mix two providers.
 func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task EmbedTask) ([][]float32, error) {
+	ec.waitForStart(ctx)
 	p := ec.provider.Load()
 	if p == nil || p.EmbeddingPath == "" {
 		// No provider configured: this is the static UsesFallback() floor, not a

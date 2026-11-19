@@ -56,8 +56,8 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 			confidence = 0.65
 		}
 	}
-	if looksLikeFocusedInspectionTurn(content) ||
-		looksLikeInspectionBackedArtifactAuthoring(content) ||
+	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) ||
+		looksLikeInspectionBackedArtifactAuthoring(content, cl) ||
 		looksLikeSourceBackedCodeTask(content) {
 		action = "execute_directly"
 		if confidence < 0.8 {
@@ -68,7 +68,7 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 	// Retrieval decision: action turns only pull memory when there is an
 	// explicit continuity/context signal. Simple direct tasks should not widen
 	// into memory-bearing autonomous turns by intent label alone.
-	retrievalNeeded, retrievalReason, proceduralUncertainty := shouldRetrieveForTurn(intent, content, sessionTurns, fit, missing, action, complexity)
+	retrievalNeeded, retrievalReason, proceduralUncertainty := shouldRetrieveForTurn(intent, content, sessionTurns, fit, missing, action, complexity, cl)
 
 	result := TaskSynthesis{
 		Intent:                    intent,
@@ -96,7 +96,7 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 	return result
 }
 
-func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string) (bool, string, bool) {
+func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, cl TurnClassification) (bool, string, bool) {
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity)
 
@@ -108,11 +108,11 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		return false, "none", false
 	}
 
-	if looksLikeInspectionBackedArtifactAuthoring(content) {
+	if looksLikeInspectionBackedArtifactAuthoring(content, cl) {
 		return false, "none", proceduralUncertainty
 	}
 
-	if looksLikeFocusedInspectionTurn(content) {
+	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return false, "none", proceduralUncertainty
 	}
 

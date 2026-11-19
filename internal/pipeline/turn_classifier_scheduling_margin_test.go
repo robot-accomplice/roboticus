@@ -21,9 +21,12 @@ func classifierWithFixedTurn(t *testing.T, turn []float32, sched, web, self []fl
 	tc := NewTurnClassifier(llm.NewEmbeddingClient(&llm.Provider{
 		Name: "fixed", URL: srv.URL, Format: llm.FormatOpenAI, EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m", IsLocal: true,
 	}))
-	tc.once.Do(func() {})
-	tc.requiresTool, tc.selfContained = self, self
-	tc.schedulingTurn, tc.liveWebTurn, tc.selfContained = sched, web, self
+	tc.cache.set(tc.ec, turnCentroids{
+		requiresTool:   self,
+		selfContained:  self,
+		schedulingTurn: sched,
+		liveWebTurn:    web,
+	})
 	return tc
 }
 

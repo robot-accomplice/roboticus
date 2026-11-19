@@ -66,6 +66,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
 	}
+	if pc.toolGrounded {
+		notes = append(notes, toolGroundingExecutionNote)
+	}
 	if len(notes) == 0 {
 		return
 	}
@@ -76,6 +79,10 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	}
 	pc.session.SetTurnExecutionNote(actionNote)
 }
+
+// toolGroundingExecutionNote shapes a tool-grounded turn in its first request.
+// It is added after tool pruning, so it never changes which tools are ranked.
+const toolGroundingExecutionNote = "The answer to this turn depends on current or external state. Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory."
 
 func focusedWebReadExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {

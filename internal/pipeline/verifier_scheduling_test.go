@@ -148,7 +148,12 @@ func TestBuildVerifierRetryPlan_SourceArtifactUnreadPrefersSourceReadTools(t *te
 	}
 }
 
-func TestBuildVerifierRetryPlan_GenericRetryClearsStructuredTools(t *testing.T) {
+// A generic retry keeps the turn's selected tools: a retry asked to act (for
+// example multipart_undercovered) must still be able to call the action tool, or
+// it can only restate a claim. The recorded correction plan must name the tools
+// the retry really gets. Turn 3c7099a5 logged "without structured tools" while
+// the retry ran with the same three tools as the first pass.
+func TestBuildVerifierRetryPlan_GenericRetryKeepsSelectedTools(t *testing.T) {
 	result := VerificationResult{
 		Passed: false,
 		Issues: []VerificationIssue{{
@@ -163,11 +168,17 @@ func TestBuildVerifierRetryPlan_GenericRetryClearsStructuredTools(t *testing.T) 
 	}
 
 	plan := buildVerifierRetryPlan(result, VerificationContext{}, selected)
-	if len(plan.ToolDefs) != 0 {
-		t.Fatalf("generic verifier retry tool defs = %d, want 0", len(plan.ToolDefs))
+	if len(plan.ToolDefs) != len(selected) {
+		t.Fatalf("generic verifier retry tool defs = %d, want the %d selected", len(plan.ToolDefs), len(selected))
 	}
-	if plan.CorrectionReason == "" {
-		t.Fatal("generic verifier retry should record why tools were cleared")
+	summary := formatVerifierRetryCorrectionSummary(plan)
+	for _, def := range selected {
+		if !strings.Contains(summary, def.Function.Name) {
+			t.Fatalf("correction plan %q does not name retry tool %s", summary, def.Function.Name)
+		}
+	}
+	if strings.Contains(summary, "without structured tools") {
+		t.Fatalf("correction plan %q claims the retry has no tools", summary)
 	}
 }
 

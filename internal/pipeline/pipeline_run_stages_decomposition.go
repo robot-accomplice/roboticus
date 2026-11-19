@@ -17,7 +17,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	p.tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
-		d := EvaluateDecomposition(pc.content, len(pc.session.Messages()))
+		d := EvaluateDecomposition(pc.operatorText(), len(pc.session.Messages()))
 		pc.decomp = &d
 		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
 		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
@@ -59,6 +59,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// force-tool-call decision below all consume the same classification.
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
@@ -97,7 +98,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 
 	if len(verificationSubgoalsHint) == 0 {
-		verificationSubgoalsHint = verificationSubgoals(pc.content)
+		verificationSubgoalsHint = verificationSubgoals(pc.operatorText())
 	}
 	if pc.session != nil {
 		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
@@ -254,10 +255,11 @@ func summarizePlanChange(added, removed []string) string {
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
+	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
 	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
+	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(
 		pc.synthesis.Intent,
 		pc.synthesis.Complexity,
@@ -265,19 +267,13 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		verificationSubgoalsHint,
 	)
 	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurn(pc.policy, pc.synthesis))
-	// Proactive tool grounding (embedding turn classifier). When no structured
-	// action evidence already forces a tool call and the turn's truthful
-	// answer/action needs one (current/mutable/external state — scheduled jobs,
-	// tasks, files, balances, live web), arm the one-shot force flag so the
-	// opening inference uses tool_choice=required. This makes a weak/non-thinking
-	// model call the tool instead of narrating, without depending on a guard
-	// catching the narration after the fact, and generalizes across tools rather
-	// than keyword-matching. Skipped on light/conversational turns.
-	if pc.policy.Weight != TurnWeightLight &&
+	// Tool grounding is shaping, not force. The embedding classifier's verdict
+	// becomes a note in the first request (stageToolExecutionNote). It does not
+	// set tool_choice=required: on loyd (turns 554ea9c0, 0d2e2cba, 2026-11-18)
+	// the forced request was ignored, rejected and retried, and the turn failed.
+	pc.toolGrounded = pc.policy.Weight != TurnWeightLight &&
 		len(pc.session.RequiredActionEvidence()) == 0 &&
-		turnCl.RequiresToolGrounding() {
-		pc.session.SetForceToolCall(true)
-	}
+		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
 	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))

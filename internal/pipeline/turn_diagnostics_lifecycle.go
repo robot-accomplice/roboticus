@@ -148,6 +148,9 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 			r.summary.MaxAttemptMs = attemptMs
 		}
 		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
+		if r.summary.FirstAttemptPromptTokens == 0 {
+			r.summary.FirstAttemptPromptTokens = diagnosticToInt(details["tokens_in"])
+		}
 		r.summary.DecodeTokensTotal += diagnosticToInt(details["tokens_out"])
 		if status == diagStatusOK {
 			r.lastRetryKind = ""

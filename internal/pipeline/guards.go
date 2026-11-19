@@ -77,6 +77,9 @@ type ApplyResult struct {
 	// downstream retry paths (guard exhaustion AND the verifier pass): a forgiven
 	// answer must not be re-run and risk exhausting to a canned non-answer.
 	GroundingForgiven bool
+	// SemanticScores are the classifier scores the guards read, kept so the
+	// guard trace records what each verdict rested on.
+	SemanticScores map[string]float64
 }
 
 // Len returns the number of guards in the chain.

@@ -215,3 +215,53 @@ func TestSendEmailThroughTheSimulatorReportsARefusal(t *testing.T) {
 		t.Fatalf("simulator holds %+v, want nothing", got)
 	}
 }
+
+// "Send it with me in CC" is a real operator request. Without a cc field the
+// model could only drop the CC or claim one it never sent.
+func TestSendEmailPassesCcToTheSender(t *testing.T) {
+	sender := &scriptedSender{}
+	tool := &SendEmailTool{Sender: sender, wait: noWait}
+	args := `{"to": "zack@kustum.ae", "cc": ["jon@outrider.ae"], "subject": "Board pack", "body": "Attached."}`
+	res, err := tool.Execute(context.Background(), args, &Context{SessionID: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.calls) != 1 || len(sender.calls[0].Cc) != 1 || sender.calls[0].Cc[0] != "jon@outrider.ae" {
+		t.Fatalf("sender got cc %v, want [jon@outrider.ae]", sender.calls[0].Cc)
+	}
+	// The result is the evidence the model reports from: it must name the CC.
+	if !strings.HasPrefix(res.Output, "Sent to zack@kustum.ae") || !strings.Contains(res.Output, "jon@outrider.ae") {
+		t.Fatalf("result %q does not name the cc recipient", res.Output)
+	}
+}
+
+func TestSendEmailRefusesAnInvalidCc(t *testing.T) {
+	sender := &scriptedSender{}
+	tool := &SendEmailTool{Sender: sender, wait: noWait}
+	args := `{"to": "zack@kustum.ae", "cc": ["jon@outrider.ae", "not an address"], "subject": "s", "body": "b"}`
+	_, err := tool.Execute(context.Background(), args, nil)
+	if err == nil || !strings.Contains(err.Error(), "not an address") {
+		t.Fatalf("err = %v, want a refusal that names the bad cc address", err)
+	}
+	if len(sender.calls) != 0 {
+		t.Fatalf("sent %d messages with an invalid cc, want none", len(sender.calls))
+	}
+}
+
+// A CC changes who gets the message, so the same text with a CC is a new send,
+// not a duplicate of the send without it.
+func TestSendEmailKeyBindsCc(t *testing.T) {
+	sender := &scriptedSender{}
+	tool := &SendEmailTool{Sender: sender, wait: noWait}
+	tctx := &Context{SessionID: "s1"}
+	if _, err := tool.Execute(context.Background(), sendArgs, tctx); err != nil {
+		t.Fatal(err)
+	}
+	withCc := `{"to": "zack@kustum.ae", "cc": ["jon@outrider.ae"], "subject": "Board pack", "body": "Attached."}`
+	if _, err := tool.Execute(context.Background(), withCc, tctx); err != nil {
+		t.Fatal(err)
+	}
+	if sender.calls[0].IdempotencyKey == sender.calls[1].IdempotencyKey {
+		t.Fatal("the key is the same with and without a cc; the cc send would be refused as a duplicate")
+	}
+}

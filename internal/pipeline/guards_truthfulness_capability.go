@@ -36,7 +36,7 @@ func guardContextHasPolicyOrSandboxDenial(ctx *GuardContext) bool {
 }
 
 func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
-	if ctx == nil || !looksLikeFocusedInspectionTurn(ctx.UserPrompt) {
+	if ctx == nil || !looksLikeFocusedInspectionTurn(ctx.UserPrompt, ctx.TurnLeansInspection) {
 		return false
 	}
 	if isContextSettingOnlyTurn(ctx.UserPrompt) {

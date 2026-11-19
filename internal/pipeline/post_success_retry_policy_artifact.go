@@ -142,14 +142,3 @@ func replyOnlyLiteralCased(prompt string) string {
 		return literal
 	}
 }
-
-func projectInspectionListingResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
-	if ctx == nil || !inspectionListingCoverageRequired(ctx.UserPrompt) {
-		return "", false
-	}
-	entries := inspectionEvidenceEntries(ctx.ToolResults)
-	if len(entries) == 0 || contentMentionsObservedInspectionEntry(content, entries) {
-		return "", false
-	}
-	return formatInspectionListingOutcome(entries, ctx), true
-}

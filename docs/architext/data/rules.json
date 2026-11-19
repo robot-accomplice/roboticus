@@ -1253,6 +1253,28 @@
         "edit": false,
         "delete": false
       }
+    },
+    {
+      "id": "no-word-matching-without-proven-need",
+      "title": "NO WORD MATCHING UNLESS THERE IS A PROVEN NEED",
+      "summary": "Do not classify, route, guard or gate a turn by matching words or phrases in its text. Do not add keyword lists, marker lists, verb lists or phrase-list fallbacks. Use the embedder to match meaning to tools and turn classes. Use the model for deeper judgment. When the classifier abstains, fail to the safe default, not to a word list. To widen coverage, add semantic exemplars, not string branches. A literal match is allowed only for a genuinely lexical fact (a slash command, a parsed path, a protocol token), and only with a proven need: a recorded failure that the embedder and the model cannot fix. Record that evidence in a comment at the match.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 63,
+      "source": "maintainer",
+      "rationale": "Project mandate from the operator, 2026-11-18. The rule already stood since 2026-07-08 as a practice, but it was not recorded here, and a session broke it: the KOP-402 fix added a mail word list to looksLikeFocusedInspectionTurn (commit df4af48a, reverted). Word lists are English-only and brittle. Each list patches one prompt and breaks others. These classifiers decide routing, guards and envelopes, so one wrong match fails the whole turn. The operator: 'We should be relying on the embedder and on the model to extract meaning from words and match them to tools, we should not be putting in an artificial vocabulary which has proven again and again to be an anti-pattern.' Existing marker functions (for example isPriorEvidenceSynthesisTurn, recallsPriorObservationTurn, referencesPriorInspectionRoot) are debt under this rule: when a defect traces to one, replace it with a semantic signal, never tune its words.",
+      "appliesTo": [
+        "turn classification",
+        "tool selection and routing",
+        "guards",
+        "envelopes and turn policy",
+        "intent detection",
+        "any new classifier"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }

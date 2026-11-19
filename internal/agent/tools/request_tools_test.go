@@ -55,12 +55,15 @@ func TestRequestToolsTool_UnknownNameSuggestsClosestCatalogNames(t *testing.T) {
 		RequestTools: func(names []string) (loaded, unknown []string) {
 			return nil, names // every name unknown
 		},
-		ListTools: func(string) []ToolCatalogEntry {
+		// The embedder-ranked hook: the web tools are nearest in meaning.
+		ListTools: func(query string) ([]ToolCatalogEntry, bool) {
+			if query != "web-interaction-method" {
+				t.Fatalf("the unknown guess must be the ranking query; got %q", query)
+			}
 			return []ToolCatalogEntry{
 				{Name: "http_fetch", Description: "Fetch content from a web URL over HTTP"},
 				{Name: "web_search", Description: "Search the web for a query"},
-				{Name: "read_file", Description: "Read a local file from disk"},
-			}
+			}, true
 		},
 	}
 	res, err := (&RequestToolsTool{}).Execute(context.Background(), `{"names":["web-interaction-method"]}`, tctx)
@@ -81,13 +84,14 @@ func TestRequestToolsTool_UnknownNameSuggestsClosestCatalogNames(t *testing.T) {
 	}
 }
 
-// When nothing in the catalog resembles the guess, don't fabricate a suggestion -- fall back to
-// pointing at get_tool_list (the full catalog), still in this same turn's result.
+// When the embedder cannot rank, don't offer names chosen by shared words -- point at
+// get_tool_list (the full catalog), still in this same turn's result.
 func TestRequestToolsTool_UnknownWithNoCloseMatchFallsBackToCatalog(t *testing.T) {
 	tctx := &Context{
 		RequestTools: func(names []string) (loaded, unknown []string) { return nil, names },
-		ListTools: func(string) []ToolCatalogEntry {
-			return []ToolCatalogEntry{{Name: "read_file", Description: "Read a local file from disk"}}
+		// The embedder abstained: no ranking, so no names chosen by shared words.
+		ListTools: func(string) ([]ToolCatalogEntry, bool) {
+			return []ToolCatalogEntry{{Name: "read_file", Description: "Read a local file from disk"}}, false
 		},
 	}
 	res, err := (&RequestToolsTool{}).Execute(context.Background(), `{"names":["zzz_nonsense_qqq"]}`, tctx)

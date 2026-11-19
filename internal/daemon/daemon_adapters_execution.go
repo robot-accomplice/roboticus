@@ -212,6 +212,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		LittleLamb: a.littleLamb,
 		DraftJudge: a.draftJudge,
 		FetchAsset: fetchAssetProvider,
+		Embedder:   a.embedClient,
 	}
 	// Inject the managed browser only when one exists: assigning a typed-nil
 	// *browser.Browser into the BrowserActuator interface would make the interface

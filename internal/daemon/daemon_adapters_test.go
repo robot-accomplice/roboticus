@@ -98,6 +98,30 @@ func TestToolPruningQuery_UsesCurrentTurnExecutionContext(t *testing.T) {
 	}
 }
 
+// A(c), 2026-11-18 turn 3c7099a5: the operator said "yes" to "Shall I send it now
+// with you in CC?". The ranking query embedded the whole continuation wrapper, and
+// its instruction boilerplate diluted the query so send_email ranked out of the
+// first pass. When a resolved pending action is known, rank on it and the
+// original task only.
+func TestToolPruningQuery_PendingContinuationOmitsInstructionBoilerplate(t *testing.T) {
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("yes")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nResolved pending action: \"send the email now with you in CC\"\nExecution instruction: execute the resolved pending action now; do not merely restate or re-answer the original user task.\nOriginal user task: \"approved!  send it with me in CC\"\nPrior assistant excerpt: \"Shall I send it now with you in CC?\"\nOperator follow-up: yes")
+	sess.SetToolRankingFocus("Resolved pending action: \"send the email now with you in CC\"\nOriginal user task: \"approved!  send it with me in CC\"")
+
+	got := toolPruningQuery(sess)
+	for _, want := range []string{"yes", "send the email now", "approved!  send it with me in CC"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("query = %q, want it to contain %q", got, want)
+		}
+	}
+	for _, noise := range []string{"Execution instruction", "Prior assistant excerpt"} {
+		if strings.Contains(got, noise) {
+			t.Fatalf("query = %q, must not embed wrapper boilerplate %q", got, noise)
+		}
+	}
+}
+
 func TestToolPruningQuery_DatasetContinuationUsesPriorLiveInfo(t *testing.T) {
 	sess := session.New("s1", "agent1", "Bot")
 	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")

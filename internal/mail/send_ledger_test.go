@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -155,10 +156,19 @@ type fakeSMTP struct {
 	mu   sync.Mutex
 	got  int
 	conn int
+	// rcpts and data are what the client sent, so a test can see every envelope recipient and
+	// the exact header block, not only that a message arrived.
+	rcpts []string
+	data  string
 }
 
 func (f *fakeSMTP) received() int    { f.mu.Lock(); defer f.mu.Unlock(); return f.got }
 func (f *fakeSMTP) connections() int { f.mu.Lock(); defer f.mu.Unlock(); return f.conn }
+func (f *fakeSMTP) envelope() ([]string, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.rcpts...), f.data
+}
 
 func newFakeSMTP(t *testing.T, mode fakeSMTPMode) *fakeSMTP {
 	t.Helper()
@@ -196,6 +206,7 @@ func (f *fakeSMTP) serve(c net.Conn, mode fakeSMTPMode) {
 		switch cmd := strings.ToUpper(strings.TrimSpace(line)); {
 		case strings.HasPrefix(cmd, "DATA"):
 			say("354 go ahead")
+			var data strings.Builder
 			for {
 				l, err := r.ReadString('\n')
 				if err != nil {
@@ -204,9 +215,11 @@ func (f *fakeSMTP) serve(c net.Conn, mode fakeSMTPMode) {
 				if l == ".\r\n" {
 					break
 				}
+				data.WriteString(l)
 			}
 			f.mu.Lock()
 			f.got++
+			f.data = data.String()
 			f.mu.Unlock()
 			if mode == fakeDropAfterData {
 				return
@@ -218,6 +231,11 @@ func (f *fakeSMTP) serve(c net.Conn, mode fakeSMTPMode) {
 			}
 			say("221 bye")
 			return
+		case strings.HasPrefix(cmd, "RCPT TO:"):
+			f.mu.Lock()
+			f.rcpts = append(f.rcpts, strings.TrimSpace(line[len("RCPT TO:"):]))
+			f.mu.Unlock()
+			say("250 ok")
 		default:
 			say("250 ok")
 		}
@@ -386,5 +404,51 @@ func TestPayloadHash_BindsEveryFieldAndKeepsBoundaries(t *testing.T) {
 	}
 	if len(base) != 64 {
 		t.Errorf("want 64 hex characters, got %q", base)
+	}
+}
+
+// A CC recipient that is only named in the header never gets the message: SMTP delivers to the
+// envelope (RCPT TO), not to the header. Each CC address must be on both, or the agent reports a
+// CC that nobody received.
+func TestSend_CcGetsEnvelopeRecipientAndHeader(t *testing.T) {
+	srv := newFakeSMTP(t, fakeAcceptAll)
+	err := fakeService(t, srv, nil).Send(context.Background(), OutboundMessage{
+		To: "ops@example.com", Cc: []string{"jon@example.com", "amy@example.com"}, Body: "x",
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	rcpts, data := srv.envelope()
+	want := []string{"<ops@example.com>", "<jon@example.com>", "<amy@example.com>"}
+	if !slices.Equal(rcpts, want) {
+		t.Errorf("RCPT TO = %v, want %v", rcpts, want)
+	}
+	if !strings.Contains(data, "Cc: jon@example.com, amy@example.com\r\n") {
+		t.Errorf("message has no Cc header naming both addresses:\n%s", data)
+	}
+}
+
+// A line break in a CC address would let the caller inject headers, as it would in To.
+func TestSend_CcWithLineBreakIsRefused(t *testing.T) {
+	srv := newFakeSMTP(t, fakeAcceptAll)
+	err := fakeService(t, srv, nil).Send(context.Background(), OutboundMessage{
+		To: "ops@example.com", Cc: []string{"jon@example.com\r\nBcc: evil@example.com"}, Body: "x",
+	})
+	if !errors.Is(err, ErrUnsafeHeader) || srv.received() != 0 {
+		t.Fatalf("err = %v, received = %d; want ErrUnsafeHeader and nothing sent", err, srv.received())
+	}
+}
+
+// Adding a CC changes who gets the message, so the claim must change with it. With no CC the
+// field must equal the plain recipient, or every claim made before CC existed stops matching.
+func TestRecipientsField_KeepsOldHashWithoutCcAndBindsCc(t *testing.T) {
+	if RecipientsField("to@x", nil) != "to@x" {
+		t.Error("no CC must leave the recipient field unchanged")
+	}
+	if RecipientsField("to@x", []string{"cc@x"}) == "to@x" {
+		t.Error("a CC must change the recipient field")
+	}
+	if RecipientsField("to@x", []string{"a@x"}) == RecipientsField("to@x", []string{"b@x"}) {
+		t.Error("two different CC lists share a recipient field")
 	}
 }

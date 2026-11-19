@@ -152,10 +152,11 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		message = "The system was briefly busy writing to its local store and couldn't process this just now. Please resend in a moment. This is temporary contention, not your request."
 	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
-		// The turn needed a tool action, but the only reachable model(s) accepted the
-		// forced tool-call instruction and didn't call a tool. Say that honestly
-		// rather than narrate or fabricate the action.
-		message = "We couldn't do this safely: it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
+		// The turn needed a tool action and the model answered without calling a
+		// tool. State only that. The harness does not know that another, better
+		// model exists: on loyd (2026-11-18) only one model was present, and the
+		// old text claimed "our usual tool-capable model is unavailable".
+		message = "We couldn't do this: it needs a tool action, and the model answered without calling a tool. Try again, or ask for the specific action you want."
 	case timeoutOnlyDegradation(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// The degradation was purely inference TIMEOUTS, not a network/credit outage:

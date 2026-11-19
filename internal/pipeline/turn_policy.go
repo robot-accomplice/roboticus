@@ -81,8 +81,8 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 		looksLikeArtifactWriteRetryTurn(content) ||
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
-	requiresInspection := looksLikeFocusedInspectionTurn(content)
-	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
+	requiresInspection := looksLikeFocusedInspectionTurn(content, cl.LeansInspection())
+	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content, cl)
 	// The FUZZY embedding scheduling-lean must not steal a turn that carries an
 	// explicit filesystem obligation (artifact-write, inspection, or
 	// inspection-backed authoring). Live freeze-break soak exposed two misroutes
@@ -196,6 +196,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			ContextBudget:          1536,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
+			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "derivable direct-fact questions should stay on a minimal no-retrieval envelope",
 		}
@@ -207,6 +208,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			ContextBudget:          1536,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
+			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "simple conversational turn should start with a minimal envelope",
 		}

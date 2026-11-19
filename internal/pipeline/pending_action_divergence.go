@@ -100,8 +100,8 @@ func (c *GuardSemanticClassifier) PendingActionTopicDiverges(ctx context.Context
 		return false
 	}
 
-	c.ensureCentroids(ctx)
-	if c.neutral == nil || c.affirmation == nil {
+	cs := c.centroidSet(ctx)
+	if cs.neutral == nil || cs.affirmation == nil {
 		return false
 	}
 
@@ -121,8 +121,8 @@ func (c *GuardSemanticClassifier) PendingActionTopicDiverges(ctx context.Context
 		return false
 	}
 
-	neutralSim := llm.CosineSimilarity(messageVec, c.neutral)
-	affirmationMargin := llm.CosineSimilarity(messageVec, c.affirmation) - neutralSim
+	neutralSim := llm.CosineSimilarity(messageVec, cs.neutral)
+	affirmationMargin := llm.CosineSimilarity(messageVec, cs.affirmation) - neutralSim
 	if affirmationMargin >= PendingActionAffirmationFloor {
 		return false // a generic confirmation — resume the pending action
 	}

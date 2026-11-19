@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -110,6 +111,16 @@ func PayloadHash(to, from, subject, body, approvalID string) string {
 		h.Write([]byte(f))
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// RecipientsField is the recipient value PayloadHash binds: the To address and, when set, the CC
+// list. A CC changes who gets the message, so it must change the claim. With no CC it returns to
+// unchanged, so every claim made before CC existed keeps its hash.
+func RecipientsField(to string, cc []string) string {
+	if len(cc) == 0 {
+		return to
+	}
+	return to + "\x00cc:" + strings.Join(cc, ",")
 }
 
 // claimSend reports whether this message may go out. A message with no key, or a service with no

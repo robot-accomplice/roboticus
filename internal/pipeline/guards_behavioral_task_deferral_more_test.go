@@ -203,8 +203,10 @@ func TestTaskDeferralGuard_FileExistenceCheckIsNotDeferralWhenToolContextIsUnava
 func TestTaskDeferralGuard_DownloadsFolderAliasRequiresInspectionEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
-		UserPrompt:        "Now look in my Downloads folder",
-		SelectedToolNames: []string{"list_directory", "glob_files", "read_file"},
+		UserPrompt: "Now look in my Downloads folder",
+		// The embedder inspection head decided this turn at decomposition.
+		TurnLeansInspection: true,
+		SelectedToolNames:   []string{"list_directory", "glob_files", "read_file"},
 	}
 	result := g.CheckWithContext("Could you please confirm the exact path to your Downloads folder?", ctx)
 	if result.Passed {

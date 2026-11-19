@@ -49,7 +49,7 @@ func TestMailConn_CancelUnblocksAStalledRead(t *testing.T) {
 	host, port := silentMailServer(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	conn, err := dialMailTransport(ctx, host, port, SecurityPlain)
+	conn, err := dialMailTransport(ctx, host, port, transportPlain)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestMailConn_CancelUnblocksAStalledRead(t *testing.T) {
 func TestMailConn_StalledReadHitsTheIOTimeout(t *testing.T) {
 	host, port := silentMailServer(t)
 
-	conn, err := dialMailTransport(context.Background(), host, port, SecurityPlain)
+	conn, err := dialMailTransport(context.Background(), host, port, transportPlain)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestDialMailTransport_HonorsAnAlreadyCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := dialMailTransport(ctx, host, port, SecurityPlain); err == nil {
+	if _, err := dialMailTransport(ctx, host, port, transportPlain); err == nil {
 		t.Fatal("dial must fail on an already-cancelled context rather than connect anyway")
 	}
 }

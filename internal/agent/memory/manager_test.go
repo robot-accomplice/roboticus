@@ -75,119 +75,33 @@ func TestExtractEntities(t *testing.T) {
 	}
 }
 
-func TestExtractEntities_ProperNouns(t *testing.T) {
-	entities := extractEntities("Can you check with Sarah Chen about it?")
-	found := false
-	for _, e := range entities {
-		if e == "Sarah Chen" || e == "Sarah" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Errorf("expected to find 'Sarah Chen' or 'Sarah', got: %v", entities)
-	}
-}
-
-func TestExtractEntities_SentenceStart(t *testing.T) {
-	// "The" at start and "It" after period should be excluded.
-	entities := extractEntities("The server crashed. It was Sarah who fixed it.")
-	for _, e := range entities {
-		lower := strings.ToLower(e)
-		if lower == "the" || lower == "it" {
-			t.Errorf("sentence-start word should be excluded, got: %v", entities)
-		}
-	}
-	// Sarah should be found.
-	found := false
-	for _, e := range entities {
-		if e == "Sarah" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected 'Sarah' in entities, got: %v", entities)
-	}
-}
-
-func TestExtractEntities_Mixed(t *testing.T) {
-	entities := extractEntities("@bob talked to Sarah Chen about the API")
-	if len(entities) < 2 {
-		t.Errorf("expected at least 2 entities (@bob + Sarah Chen), got %d: %v", len(entities), entities)
-	}
-}
-
-func TestExtractEntities_AllCapsIgnored(t *testing.T) {
-	entities := extractEntities("THE DEPLOYMENT FAILED BECAUSE NGINX CRASHED")
-	if len(entities) != 0 {
-		t.Errorf("all-caps text should not extract entities, got: %v", entities)
-	}
-}
-
-func TestExtractEntities_MonthExcluded(t *testing.T) {
-	entities := extractEntities("Meeting with Sarah on Monday in January")
-	for _, e := range entities {
-		lower := strings.ToLower(e)
-		if lower == "monday" || lower == "january" {
-			t.Errorf("month/day should be excluded, got: %v", entities)
+// Relationship memory feeds recall and the agency's dormant-contact nudges, so
+// every stored entity is treated as a real contact. On loyd the old
+// capitalisation heuristic stored these words from operator messages with
+// trust 0.8. Prose words must never become entities; only explicit @mentions do.
+func TestExtractEntities_ProseWordsAreNeverEntities(t *testing.T) {
+	for _, text := range []string{
+		"I'm going to send it. Send it with me in CC'ed please.",
+		"Which one? Ask Zack over Slack.",
+		"Greetings Duncan, check outrider.ae for Sarah Chen.",
+	} {
+		if got := extractEntities(text); len(got) != 0 {
+			t.Errorf("extractEntities(%q) = %v, want no entities from prose", text, got)
 		}
 	}
 }
 
-func TestExtractEntities_Cap5(t *testing.T) {
-	text := "talked to Alice about Bob then met Charlie and Dave with Eve and Frank plus Grace and Heidi"
-	entities := extractEntities(text)
-	if len(entities) > maxEntitiesPerMessage {
-		t.Errorf("expected at most %d entities, got %d: %v", maxEntitiesPerMessage, len(entities), entities)
+func TestExtractEntities_MentionsKeptBesideProse(t *testing.T) {
+	got := extractEntities("@bob talked to Sarah Chen about the API")
+	if len(got) != 1 || got[0] != "bob" {
+		t.Errorf("got %v, want only the explicit mention [bob]", got)
 	}
 }
 
-func TestExtractEntities_SentenceStartRepeated(t *testing.T) {
-	// "Sarah" appears at sentence start twice — frequency pass should catch it.
-	entities := extractEntities("Sarah crashed the server. Later Sarah fixed it.")
-	found := false
-	for _, e := range entities {
-		if strings.ToLower(e) == "sarah" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected 'Sarah' detected via frequency pass (2 occurrences), got: %v", entities)
-	}
-}
-
-func TestExtractEntities_SentenceStartSingleton(t *testing.T) {
-	// "Alice" appears once at sentence start — should now be detected because
-	// "alice" is not in commonNonNameWords or entityExclusions.
-	entities := extractEntities("Alice checked the logs.")
-	found := false
-	for _, e := range entities {
-		if strings.ToLower(e) == "alice" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected 'Alice' detected at sentence start (not a common word), got: %v", entities)
-	}
-}
-
-func TestExtractEntities_SentenceStartCommonWord(t *testing.T) {
-	// "Check" at sentence start IS a common non-name word → should NOT be detected.
-	entities := extractEntities("Check the deployment status.")
-	for _, e := range entities {
-		if strings.ToLower(e) == "check" {
-			t.Errorf("common word 'Check' should not be detected as entity, got: %v", entities)
-		}
-	}
-}
-
-func TestExtractEntities_SentenceStartVerb(t *testing.T) {
-	// "Running" at sentence start is a common technical word → NOT a name.
-	entities := extractEntities("Running the tests now.")
-	for _, e := range entities {
-		if strings.ToLower(e) == "running" {
-			t.Errorf("common word 'Running' should not be detected, got: %v", entities)
-		}
+func TestExtractEntities_Cap(t *testing.T) {
+	got := extractEntities("@a @b @c @d @e @f @g")
+	if len(got) != maxEntitiesPerMessage {
+		t.Errorf("got %d entities, want the cap %d: %v", len(got), maxEntitiesPerMessage, got)
 	}
 }
 

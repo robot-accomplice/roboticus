@@ -211,6 +211,7 @@ func (ec *EmbeddingClient) BindProvider(p *Provider, runtimeVersion string) {
 	}
 	ec.setProvider(p)
 	ec.setRuntimeVersion(runtimeVersion)
+	ec.providerChanged()
 }
 
 // SidecarBinaryPath is where the provisioned llama-server binary lives for a

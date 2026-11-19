@@ -79,7 +79,7 @@ func TestResolveInspectionTarget_UsesTheOwnedShaping(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"unresolved", ResolveInspectionTarget("what is in my vault", "/ws", nil).PromptSummary, inspectionShapingUnresolved()},
+		{"unresolved", ResolveInspectionTarget("what is in my vault", "/ws", nil, inspectionLeaningTurn).PromptSummary, inspectionShapingUnresolved()},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

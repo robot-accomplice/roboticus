@@ -3,8 +3,9 @@ package llm
 import "testing"
 
 // TestConsolidateSystemMessages_StrictTemplateShape reproduces the captured Ministral failure shape
-// (system,system,user,system,system) and proves it collapses to a single leading system + the user,
-// which strict Mistral templates accept. Tool-call/tool messages must pass through untouched.
+// (system,system,user,system,system) and proves it becomes ONE leading system + the user, which strict
+// Mistral templates accept. The leading run is the system prompt; the trailing notes stay after the
+// user turn they follow (as user-role content), so no system content is lost and none moves forward.
 func TestConsolidateSystemMessages_StrictTemplateShape(t *testing.T) {
 	in := []map[string]any{
 		{"role": "system", "content": "A"},
@@ -17,11 +18,54 @@ func TestConsolidateSystemMessages_StrictTemplateShape(t *testing.T) {
 	if len(out) != 2 {
 		t.Fatalf("want 2 messages (1 system + user), got %d: %+v", len(out), out)
 	}
-	if out[0]["role"] != "system" || out[0]["content"] != "A\n\nB\n\nC\n\nD" {
-		t.Fatalf("leading system must merge all system content in order: %+v", out[0])
+	if out[0]["role"] != "system" || out[0]["content"] != "A\n\nB" {
+		t.Fatalf("leading system must hold only the leading system run: %+v", out[0])
 	}
-	if out[1]["role"] != "user" || out[1]["content"] != "hi" {
-		t.Fatalf("user message must be preserved after the system: %+v", out[1])
+	if out[1]["role"] != "user" || out[1]["content"] != "hi\n\nC\n\nD" {
+		t.Fatalf("trailing system notes must follow the user turn, in order: %+v", out[1])
+	}
+	if in[2]["content"] != "hi" {
+		t.Fatalf("the caller's message must not be mutated: %+v", in[2])
+	}
+}
+
+// KOP-398: llama-server reuses its KV cache only for the byte-identical prompt prefix. On loyd a
+// 308 s turn lost the cache on 3 of 8 rounds because per-round notes (anti-fade reminder,
+// continuation and hydration notes) were merged into message 0. Across rounds of one turn, where
+// history grows and only the notes change, the first message must stay byte-identical, and no
+// system role may appear after it (strict templates reject that).
+func TestConsolidateSystemMessages_RoundNotesDoNotChangeThePrefix(t *testing.T) {
+	tc := []any{map[string]any{"id": "c1", "type": "function"}}
+	base := []map[string]any{
+		{"role": "system", "content": "persona"},
+		{"role": "system", "content": "tools policy"},
+		{"role": "user", "content": "show me the draft"},
+	}
+	round1 := append(append([]map[string]any{}, base...),
+		map[string]any{"role": "system", "content": "REMAINING WORK: read the draft"})
+	round2 := append(append([]map[string]any{}, base...),
+		map[string]any{"role": "assistant", "content": "", "tool_calls": tc},
+		map[string]any{"role": "tool", "content": "draft body", "tool_call_id": "c1"},
+		map[string]any{"role": "system", "content": "Reminder: answer the user"},
+		map[string]any{"role": "system", "content": "Continue: the tool result is above"})
+
+	out1, out2 := consolidateSystemMessages(round1), consolidateSystemMessages(round2)
+	if out1[0]["content"] != out2[0]["content"] || out1[0]["content"] != "persona\n\ntools policy" {
+		t.Fatalf("message 0 changed between rounds:\n r1 %q\n r2 %q", out1[0]["content"], out2[0]["content"])
+	}
+	for _, out := range [][]map[string]any{out1, out2} {
+		for i, m := range out[1:] {
+			if m["role"] == "system" {
+				t.Fatalf("system role at index %d: %+v", i+1, out)
+			}
+		}
+	}
+	last := out2[len(out2)-1]
+	if last["role"] != "user" || last["content"] != "Reminder: answer the user\n\nContinue: the tool result is above" {
+		t.Fatalf("notes after a tool result must become one user message at the tail: %+v", last)
+	}
+	if out2[3]["role"] != "tool" || out2[3]["tool_call_id"] != "c1" {
+		t.Fatalf("tool result must stay in place: %+v", out2)
 	}
 }
 

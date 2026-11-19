@@ -23,26 +23,6 @@ func verificationRequiresFreshness(prompt, intent string) bool {
 	)
 }
 
-func verificationRequiresActionPlan(prompt string, subgoals []string) bool {
-	lowerPrompt := strings.ToLower(prompt)
-	if containsAny(lowerPrompt,
-		"remediation", "fix", "mitigation", "next step", "next steps",
-		"recommend", "recommendation", "plan", "propose", "action", "actions",
-	) {
-		return true
-	}
-	for _, goal := range subgoals {
-		lowerGoal := strings.ToLower(goal)
-		if containsAny(lowerGoal,
-			"remediation", "fix", "mitigation", "next step", "next steps",
-			"recommend", "recommendation", "plan", "propose", "action", "actions",
-		) {
-			return true
-		}
-	}
-	return false
-}
-
 func verificationHasActionPlan(response string) bool {
 	return containsAny(response,
 		"recommend", "recommended", "should", "next step", "next steps",

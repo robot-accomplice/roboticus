@@ -37,8 +37,8 @@ func anchorVerifierRetryToCurrentRequest(userPrompt, retryMessage string) string
 func buildVerifierRetryPlan(result VerificationResult, ctx VerificationContext, selected []llm.ToolDef) verifierRetryPlan {
 	plan := verifierRetryPlan{
 		Message:          result.RetryMessage(),
-		ToolDefs:         []llm.ToolDef{},
-		CorrectionReason: "generic verifier retry revises against existing evidence without structured tools",
+		ToolDefs:         selected,
+		CorrectionReason: "generic verifier retry keeps the turn's selected tools",
 	}
 
 	if !result.HasIssue("source_artifact_unread") || len(ctx.SourceArtifacts) == 0 {
@@ -109,5 +109,5 @@ func formatVerifierRetryCorrectionSummary(plan verifierRetryPlan) string {
 	for _, def := range plan.ToolDefs {
 		names = append(names, def.Function.Name)
 	}
-	return fmt.Sprintf("%s; retry tools now constrained to: %s", plan.CorrectionReason, strings.Join(names, ", "))
+	return fmt.Sprintf("%s; retry tools: %s", plan.CorrectionReason, strings.Join(names, ", "))
 }

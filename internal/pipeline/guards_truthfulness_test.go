@@ -195,6 +195,8 @@ func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspection
 	ctx := &GuardContext{
 		UserPrompt: "Still in the docs tree, identify architecture-related docs you see.",
 		Intents:    []string{"task"},
+		// The embedder inspection head decided this turn at decomposition.
+		TurnLeansInspection: true,
 		SelectedToolNames: []string{
 			"list_directory",
 			"glob_files",

@@ -2,10 +2,7 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -16,7 +13,6 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mcp"
-	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
 )
 
@@ -355,107 +351,39 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	// registered (builtins + MCP bridges) so the embedding pass
 	// covers the full set. One batch call; failures are non-fatal
 	// (ranker falls back to always_include-only selection).
-	if d.appState.Tools != nil && d.embedClient != nil {
-		if err := d.appState.Tools.EmbedDescriptors(ctx, d.embedClient); err != nil {
-			log.Warn().Err(err).Msg("tool descriptor embedding failed; tool pruning will degrade to always_include-only")
-		}
-	}
+	d.embedToolDescriptors(ctx)
 }
 
-// executeCronJob runs a single scheduled job through the cron pipeline preset
-// and delivers the outcome to the job's configured channel. It is the
-// schedule.CronExecutorFunc body for the cron worker started in run.
-func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) error {
-	creator := job.CreatorAuthority
-	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent", job.AgentID).
-		Str("creator_authority", core.AuthorityName(creator)).Msg("cron job executing")
-	input := pipeline.Input{
-		// Cap the run at the authority of whoever created or last changed the job, so a job a
-		// Peer wrote cannot run with the SelfGenerated authority PresetCron otherwise grants.
-		CronCreatorAuthority: &creator,
-		// Bind any unbound location placeholder ("current location") the task
-		// was authored with to the agent's configured home location, so a
-		// location-relative scheduled task (e.g. daily weather) targets the real
-		// place instead of a web provider's datacenter default. No-op when no
-		// home location is configured.
-		Content: schedule.BindLocationPlaceholders(job.PayloadJSON, d.cfg.Agent.HomeLocation),
-		AgentID: job.AgentID,
-		// Autonomous turn: an honest capability denial (a cron task
-		// asking for more than the agent can do) must complete the job
-		// with an honest result, not be retried into guard exhaustion.
-		Autonomous: true,
+// embedToolDescriptors embeds the tool descriptors now and again after every
+// embedder provider change. Vectors from different providers have different
+// dimensions and never match, so descriptors embedded before the bundled sidecar
+// bound scored every tool 0 against sidecar queries (KOP-404). While the bundled
+// embedder is still starting, the boot embed runs in the background so it waits
+// for the bind without blocking startup.
+func (d *Daemon) embedToolDescriptors(ctx context.Context) {
+	if d.appState.Tools == nil || d.embedClient == nil {
+		return
 	}
-	if input.Content == "" {
-		input.Content = fmt.Sprintf("Execute scheduled job: %s", job.Name)
+	d.embedClient.OnProviderChange(func() { d.goEmbedToolDescriptors(ctx) })
+	if d.embedClient.Starting() {
+		d.goEmbedToolDescriptors(ctx)
+		return
 	}
-	input.Content = cronPrompt(job, input.Content)
-	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetCron(), input)
-	if err != nil {
-		log.Error().Err(err).Str("job", job.Name).Msg("cron job pipeline failed")
-		// A retry re-runs the whole agentic turn. If a side-effecting tool already committed in
-		// this attempt, say so, so the worker ends the run instead of replaying it (KOP-100 (#334)).
-		return d.markUnsafeToRetry(ctx, job.Name, err)
-	}
-
-	// Deliver the pipeline outcome to the configured channel. A quiet silent run returns
-	// schedule.ErrQuietRun, which the worker records as a quiet success. The queue is read only
-	// when a router exists: an empty or quiet outcome never touches it.
-	var dq *channel.DeliveryQueue
-	if d.router != nil {
-		dq = d.router.DeliveryQueue()
-	}
-	if err := deliverCronOutcome(dq, job, outcome.Content); err != nil {
-		if !errors.Is(err, schedule.ErrQuietRun) {
-			log.Error().Err(err).Str("job", job.Name).Msg("cron job delivery failed")
-		}
-		return err
-	}
-	return nil
+	d.embedToolDescriptorsOnce(ctx)
 }
 
-var errCronDeliveryDisabled = errors.New("cron delivery disabled")
+func (d *Daemon) goEmbedToolDescriptors(ctx context.Context) {
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.embedToolDescriptorsOnce(ctx)
+	}()
+}
 
-// cronDeliveryMaxAttempts matches the delivery queue's own default for a plain Enqueue, so adding an
-// idempotency key changed the dedup behaviour and nothing else.
-const cronDeliveryMaxAttempts = 5
-
-func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.CronJob, content string) error {
-	if dq == nil || job == nil || strings.TrimSpace(content) == "" {
-		return errCronDeliveryDisabled
+func (d *Daemon) embedToolDescriptorsOnce(ctx context.Context) {
+	if err := d.appState.Tools.EmbedDescriptors(ctx, d.embedClient); err != nil {
+		log.Warn().Err(err).Msg("tool descriptor embedding failed; tool pruning will degrade to always_include-only")
 	}
-	mode := strings.TrimSpace(job.DeliveryMode)
-	if mode == "" || mode == "none" {
-		return errCronDeliveryDisabled
-	}
-	channelName := strings.TrimSpace(job.DeliveryChannel)
-	if channelName == "" {
-		return fmt.Errorf("cron job %s configured for %s delivery without delivery_channel", job.ID, mode)
-	}
-	recipient := strings.TrimSpace(job.DeliveryRecipient)
-	if recipient == "" {
-		return fmt.Errorf("cron job %s configured for %s delivery on %s without delivery_recipient", job.ID, mode, channelName)
-	}
-	// Idempotency key = job + OCCURRENCE. A retry of this firing re-runs the whole turn and would
-	// otherwise enqueue a second copy of the same digest; tomorrow's firing carries a new occurrence
-	// id and is not suppressed. The queue already supported a key on this path and simply was not
-	// given one (KOP-110 (#344)).
-	//
-	// An empty occurrence id (a job dispatched by something that does not mint one, e.g. the
-	// run-now route) falls back to no key rather than to a constant: a shared constant key would
-	// dedupe EVERY manual run against the first one, which is a silent delivery outage rather than
-	// a duplicate.
-	key := ""
-	if occurrence := strings.TrimSpace(job.RunOccurrenceID); occurrence != "" {
-		key = "cron:" + job.ID + ":" + occurrence
-	}
-	dq.EnqueueWithOptions(channelName, recipient, content, key, cronDeliveryMaxAttempts)
-	log.Info().
-		Str("job", job.Name).
-		Str("channel", channelName).
-		Str("recipient", recipient).
-		Str("mode", mode).
-		Msg("cron job outcome enqueued for delivery")
-	return nil
 }
 
 // runChannelListener polls all registered adapters and dispatches to the pipeline.

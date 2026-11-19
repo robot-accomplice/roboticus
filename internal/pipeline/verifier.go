@@ -82,7 +82,6 @@ type VerificationContext struct {
 	MemoryConfidence     int
 	PolicySensitive      bool
 	RequiresFreshness    bool
-	RequiresActionPlan   bool
 	Subgoals             []string
 	// WorldKnowledgeSubgoals is the set of Subgoals the embedding intent classifier
 	// confidently judged general-knowledge questions (Gate 2). Their answers come from
@@ -201,7 +200,6 @@ func BuildVerificationContext(session *Session, semantic *SemanticIntentClassifi
 	// replaces the phrase denylist. BuildVerificationContext derives the raw subgoal set only.
 	ctx.PolicySensitive = verificationPolicySensitive(ctx.UserPrompt, ctx.Intent)
 	ctx.RequiresFreshness = verificationRequiresFreshness(ctx.UserPrompt, ctx.Intent)
-	ctx.RequiresActionPlan = verificationRequiresActionPlan(ctx.UserPrompt, ctx.Subgoals)
 
 	return ctx
 }
