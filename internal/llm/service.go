@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -165,7 +164,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		providers:            clients,
 		router:               NewRouter(targets, cfg.Router),
 		breakers:             NewBreakerRegistry(cfg.Breaker),
-		dedup:                NewDedup(120 * time.Second), // Rust parity: 120s dedup window
+		dedup:                NewDedup(),
 		transforms:           DefaultTransformPipeline(),
 		primary:              cfg.Primary,
 		fallbacks:            cfg.Fallbacks,
