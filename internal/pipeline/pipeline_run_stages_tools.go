@@ -63,6 +63,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.ToolProfile == ToolProfileFocusedMemoryAction {
 		notes = append(notes, focusedMemoryActionExecutionNote(pc.session))
 	}
+	if pc.policy.RequireCommunication {
+		notes = append(notes, communicationExecutionNote(pc.session))
+	}
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
 	}
@@ -89,6 +92,17 @@ func focusedWebReadExecutionNote(session *Session) string {
 		return "This turn requires live public web evidence: prefer direct source/API fetches before generic browser search, treat CAPTCHA/search-shell pages as failures, and ground the answer in observed source values or concrete source failures."
 	}
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
+}
+
+// communicationExecutionNote shapes a send-imperative turn. Two branches, for the same
+// reason focusedWebReadExecutionNote has two: an obligation the turn cannot discharge
+// deadlocks it (recorded 2026-08-12), so a turn with no send tool on the surface is told
+// to REPORT that blocker, which is itself an acceptable finalization.
+func communicationExecutionNote(session *Session) string {
+	if len(selectedToolsByOperation(session, agenttools.OperationDataWrite)) > 0 {
+		return "This turn instructs you to send a message. Call the selected sending tool and finalize only from its observed result. Never state that a message was sent, or will be sent, without that result: if the send needs approval, say it is waiting for approval; if it failed, report the error."
+	}
+	return "This turn instructs you to send a message, but no message-sending tool is selected. Report that concrete tool-surface blocker. Do not state or imply that the message was sent or will be sent."
 }
 
 func focusedMemoryActionExecutionNote(session *Session) string {
@@ -122,6 +136,19 @@ func focusedMemoryActionExecutionNote(session *Session) string {
 // action overrides the label, because dropping that obligation would re-open the recorded defect
 // where an explicit "have a subagent do X" turn never delegated.
 func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynthesis) []string {
+	// A send COMMAND outranks the conversational label, for the same reason a delegating
+	// planned action does (see turnIsConversational). The override above exists because a
+	// PROFILE is derived from which tools were retrieved, which is not evidence of what was
+	// asked. RequireCommunication is derived from the user's own imperative, which is direct
+	// evidence of what was asked. Recorded: "email zack the quarterly report" and "reply to
+	// that message and copy me" both synthesize as intent "conversational", so without this
+	// they would shed a send obligation the user plainly stated. This cannot re-open the
+	// 2026-08-12 greeting deadlock: no greeting matches a send imperative, and when no
+	// sending tool is on the surface communicationExecutionNote directs the turn to finalize
+	// by reporting that blocker.
+	if policy.RequireCommunication {
+		return requiredActionEvidenceForTurnPolicy(policy)
+	}
 	if turnIsConversational(synthesis) {
 		return nil
 	}
@@ -166,6 +193,28 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	// so any cron use satisfies this — no command-vs-query conflation.
 	if policy.ToolProfile == ToolProfileFocusedScheduling {
 		evidence = append(evidence, string(agenttools.OperationScheduling))
+	}
+	// A send-imperative turn requires data-write evidence, so a turn that only
+	// ANNOUNCES a send cannot finalize. Recorded (loyd 2026-11-18, Duncan Idaho): the
+	// operator said "approved!  send it with me in CC"; the model replied "Sure, I will
+	// send the email to zack@outrider.ae with you in CC now." with finish_reason stop
+	// and zero tool calls, and no tool_calls, approval_requests or mail_outbox row was
+	// written. The agent-side evidence guard could not catch it because this function
+	// returned an EMPTY list for that turn: nothing in the policy ever set a data_write
+	// obligation.
+	//
+	// Keyed on RequireCommunication (an explicit send COMMAND), not on a mail tool being
+	// on the surface, for the same reason as RequireDelegation: a capability question
+	// about mail retrieves the same tools but must not be forced to send.
+	//
+	// TRADEOFF, stated rather than fixed: OperationDataWrite is coarse. Another
+	// data_write tool (move_mail, for example) could in principle discharge a send
+	// obligation. Narrowing it would mean a new operation class, and ten non-test sites
+	// consume OperationDataWrite, several of them approval and mutation gates. The
+	// coarse class still converts a silent non-send into a visible, reflectable failure,
+	// which is the defect being fixed.
+	if policy.RequireCommunication {
+		evidence = append(evidence, string(agenttools.OperationDataWrite))
 	}
 	return evidence
 }

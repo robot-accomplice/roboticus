@@ -135,3 +135,69 @@ func requiresExplicitAuthorityMutation(content string) bool {
 	}
 	return containsAnyMarker(lower, persistenceMarkers) && containsAnyMarker(lower, authorityTargetMarkers)
 }
+
+// communicationSendPhrases are explicit instructions to send a message out. They are
+// matched as substrings so that "send it", "send the email" and "email zack" all
+// register, and they are deliberately imperative forms: "send" alone is not enough,
+// because "did you send it" and "i cannot send mail" are not instructions.
+var communicationSendPhrases = []string{
+	"send it", "send that", "send this", "send them",
+	"send the email", "send an email", "send the mail", "send a mail",
+	"send the message", "send a message", "send the reply", "send the draft",
+	"email it", "email him", "email her", "email them",
+	"reply to", "forward it", "forward that",
+}
+
+// communicationQuestionPrefixes mark a turn that ASKS about sending rather than
+// ordering a send. A capability question ("can you send email?") must not take a send
+// obligation: no answer to it can be discharged by a send, so the obligation would
+// deadlock the turn the way the 2026-08-12 scheduling obligation did.
+var communicationQuestionPrefixes = []string{
+	"can you", "could you", "are you able", "do you have", "is it possible",
+	"how do i", "how do you", "how can", "what ", "which ", "why ",
+	"did you", "have you", "are there", "is there",
+}
+
+// communicationNegations suppress the signal. Fail toward NO obligation: a missed
+// obligation leaves today's behavior, a false one stalls a turn that cannot discharge it.
+var communicationNegations = []string{"do not send", "don't send", "never send", "do not email", "don't email"}
+
+// looksLikeCommunicationCommand reports an explicit instruction to send a message to
+// an outside recipient. Keyed on the COMMAND, not on the topic: a turn that merely
+// mentions mail, or asks whether sending is possible, is not a send turn.
+func looksLikeCommunicationCommand(lower string) bool {
+	trimmed := strings.TrimSpace(lower)
+	if trimmed == "" {
+		return false
+	}
+	for _, negation := range communicationNegations {
+		if strings.Contains(trimmed, negation) {
+			return false
+		}
+	}
+	for _, prefix := range communicationQuestionPrefixes {
+		if strings.HasPrefix(trimmed, prefix) {
+			return false
+		}
+	}
+	// An imperative that OPENS with the verb: "email zack the report", "mail the
+	// summary to the board". A later "email" is a noun far more often than a verb.
+	if strings.HasPrefix(trimmed, "email ") || strings.HasPrefix(trimmed, "e-mail ") {
+		return true
+	}
+	for _, phrase := range communicationSendPhrases {
+		if strings.Contains(trimmed, phrase) {
+			return true
+		}
+	}
+	// A send verb plus a message noun: covers "send a test email to ...",
+	// "post that update in slack", "message the team on slack".
+	hasSendVerb := strings.Contains(trimmed, "send") ||
+		strings.Contains(trimmed, "post ") ||
+		strings.Contains(trimmed, "message ")
+	hasMessageNoun := strings.Contains(trimmed, "email") ||
+		strings.Contains(trimmed, "mail") ||
+		strings.Contains(trimmed, "slack") ||
+		strings.Contains(trimmed, "message")
+	return hasSendVerb && hasMessageNoun
+}
