@@ -842,7 +842,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:288` |
 | `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:290` |
 
-## `disabled_bundled_providers` (`config.go:97`)
+## `disabled_bundled_providers` (`config.go:99`)
 
 - Type: `[]string`; Default: `[]`. 
 

@@ -268,7 +268,10 @@ func coveredPostureChecks(repairable []SecurityFinding) map[string]struct{} {
 // only the operator can make (loopback vs. exposed bind).
 func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityFinding {
 	var out []SecurityFinding
-	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path) {
+	// A keystore that cannot open is reported by checkKeystore; here a nil keystore only
+	// makes the provider-key check report the keys as unverified.
+	ks, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path, ks) {
 		if !f.IsIssue() {
 			continue
 		}
@@ -296,6 +299,8 @@ func postureRemediation(check string) string {
 		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
 		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
+	case "Approval workflow":
+		return "turn on operator approval for gated tools: `kopos config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
 	case "Inbound sender authentication":

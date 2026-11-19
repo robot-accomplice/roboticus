@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"kopos/internal/core"
 	"kopos/internal/securityaudit"
 )
 
@@ -76,7 +77,13 @@ var securityAuditCmd = &cobra.Command{
 
 		// Posture checks come from the shared auditor so this command and the mechanic
 		// security domain can never disagree (#18).
-		findings := securityaudit.AuditPosture(cfg, configPath)
+		// A keystore that cannot open is not fatal here: AuditPosture reports the provider
+		// keys as unverified, and the open error is printed so the operator sees why.
+		ks, ksErr := core.OpenKeystoreMachineForConfig(&cfg)
+		if ksErr != nil {
+			fmt.Fprintln(os.Stderr, "keystore:", ksErr)
+		}
+		findings := securityaudit.AuditPosture(cfg, configPath, ks)
 		rows := make([][]string, 0, len(findings))
 		for _, f := range findings {
 			rows = append(rows, []string{string(f.Level), f.Check, f.Detail})

@@ -67,6 +67,8 @@ type Config struct {
 	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
 
 	// New kopos-compatible sections.
+
+	// CircuitBreaker sets when a failing LLM provider is taken out of rotation and how long it waits before a retry.
 	CircuitBreaker           CircuitBreakerConfig `json:"circuit_breaker" toml:"circuit_breaker" mapstructure:"circuit_breaker"`
 	SelfFunding              SelfFundingConfig    `json:"self_funding" toml:"self_funding" mapstructure:"self_funding"`
 	Yield                    YieldConfig          `json:"yield" toml:"yield" mapstructure:"yield"`

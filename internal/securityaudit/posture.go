@@ -20,7 +20,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 
+	"kopos/internal/configstate"
 	"kopos/internal/core"
 )
 
@@ -56,27 +59,25 @@ func CountIssues(findings []Finding) int {
 
 // AuditPosture runs the authoritative security-posture checks against the loaded
 // config. configPath is the persisted config file used only for the file-permission
-// check; pass "" to skip it (e.g. report-only callers without a path). The checks
-// and their severities are exactly those `kopos security audit` historically
-// produced — moved here verbatim so both that command and the mechanic share them.
-func AuditPosture(cfg core.Config, configPath string) []Finding {
+// check; pass "" to skip it (e.g. report-only callers without a path). ks is the
+// keystore the provider keys resolve from; pass nil when it cannot be opened, and
+// every non-local provider then reports its key as missing (fail loud, never a
+// believed-present key). Both `kopos security audit` and the mechanic share it.
+func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Finding {
 	var findings []Finding
 	add := func(level Level, check, detail string) {
 		findings = append(findings, Finding{Level: level, Check: check, Detail: detail})
 	}
 
-	// Provider API keys (via keystore refs).
+	// Provider API keys. A key ref names a secret; only the keystore says whether the
+	// secret exists, so the check resolves each provider the same way the runtime does.
 	hasAPIKey := false
 	for _, p := range cfg.Providers {
 		if p.APIKeyRef != "" {
 			hasAPIKey = true
 		}
 	}
-	if !hasAPIKey {
-		add(LevelWarn, "Provider API keys", "No provider API keys found in environment")
-	} else {
-		add(LevelOK, "Provider API keys", "present")
-	}
+	add(providerKeyFinding(cfg.Providers, ks))
 
 	// Bind address.
 	bind := cfg.Server.Bind
@@ -119,7 +120,7 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	if cfg.Approvals.Enabled {
 		add(LevelOK, "Approval workflow", "enabled")
 	} else {
-		add(LevelInfo, "Approval workflow", "disabled")
+		add(LevelWarn, "Approval workflow", "disabled: gated tools run without an operator decision")
 	}
 
 	// Wallet file encryption.
@@ -202,4 +203,28 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	}
 
 	return findings
+}
+
+// providerKeyFinding reports whether every configured provider can authenticate. A
+// local provider needs no key. Any other provider whose key does not resolve in the
+// keystore is named in the warning, so the operator knows which one to fix.
+func providerKeyFinding(providers map[string]core.ProviderConfig, ks *core.Keystore) (Level, string, string) {
+	const check = "Provider API keys"
+	if len(providers) == 0 {
+		return LevelWarn, check, "no providers configured"
+	}
+	var missing []string
+	for name, p := range providers {
+		if status, _ := configstate.ProviderKeyStatus(name, p, ks); status == "missing" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return LevelOK, check, "present"
+	}
+	sort.Strings(missing)
+	if ks == nil || !ks.IsUnlocked() {
+		return LevelWarn, check, "keystore unavailable; cannot verify key for provider(s): " + strings.Join(missing, ", ")
+	}
+	return LevelWarn, check, "no stored key for provider(s): " + strings.Join(missing, ", ")
 }

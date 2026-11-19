@@ -154,7 +154,10 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
-	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
+	// A local provider needs no key. A key REF alone is not healthy (KOP-343): the
+	// audit now checks the keystore for the secret, and this temp home holds none.
+	cfg.Providers = map[string]core.ProviderConfig{"local": {IsLocal: true}}
+	cfg.Approvals.Enabled = true
 	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
 
 	d := securityDomain{cfg: cfg, path: path}

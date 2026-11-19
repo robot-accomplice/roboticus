@@ -26,7 +26,7 @@ const senderAuthCheck = "inbound sender authentication"
 
 func senderAuthFinding(t *testing.T, cfg core.Config) Finding {
 	t.Helper()
-	for _, f := range AuditPosture(cfg, "") {
+	for _, f := range AuditPosture(cfg, "", nil) {
 		if strings.Contains(strings.ToLower(f.Check), senderAuthCheck) {
 			return f
 		}
