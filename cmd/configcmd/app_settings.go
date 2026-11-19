@@ -165,15 +165,21 @@ func openAppSettingEnv() (*appSettingEnv, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	decls, err := appstate.LoadInstalledSettings(&cfg)
+	return openAppSettingEnvFor(&cfg)
+}
+
+// openAppSettingEnvFor opens the app settings of the profile that cfg describes. It is the one place
+// that builds an appSettingEnv, for the active profile and for a named installed app alike.
+func openAppSettingEnvFor(cfg *core.Config) (*appSettingEnv, func(), error) {
+	decls, err := appstate.LoadInstalledSettings(cfg)
 	if err != nil {
 		return nil, func() {}, err
 	}
-	store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
+	store, closeStore, err := cmdutil.OpenRuntimeStore(cfg)
 	if err != nil {
 		return nil, func() {}, err
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := core.OpenKeystoreMachineForConfig(cfg)
 	if err != nil {
 		closeStore()
 		return nil, func() {}, fmt.Errorf("open keystore: %w", err)

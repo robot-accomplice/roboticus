@@ -123,5 +123,5 @@ var appsUninstallCmd = &cobra.Command{
 func init() {
 	appsInstallCmd.Flags().String("source", "", "override the apps source (archive URL or local kopos-apps checkout); defaults to apps.source config")
 	appsInstallCmd.Flags().Bool("force", false, "overwrite an existing profile of the same name")
-	appsCmd.AddCommand(appsInstallCmd, appsListCmd, appsUninstallCmd)
+	appsCmd.AddCommand(appsInstallCmd, appsListCmd, appsUninstallCmd, appsSettingsCmd)
 }
