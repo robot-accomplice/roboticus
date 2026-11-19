@@ -58,6 +58,12 @@ func NewSkillCompositionRepository(store Querier, skillsDir string) *SkillCompos
 	}
 }
 
+// grants reads the operator grant trail for a skill cli_allowlist. It is built per call rather than
+// held on the struct so the repository keeps one store field, which is what the constructor is given.
+func (r *SkillCompositionRepository) grants() *SkillCLIGrantRepository {
+	return NewSkillCLIGrantRepository(r.store)
+}
+
 func (r *SkillCompositionRepository) GetByName(ctx context.Context, name string) (*SkillCompositionSpec, error) {
 	row, err := r.skills.GetByName(ctx, strings.TrimSpace(name))
 	if err != nil || row == nil {
@@ -88,7 +94,7 @@ func (r *SkillCompositionRepository) Upsert(ctx context.Context, spec SkillCompo
 		}
 	}
 
-	rendered, path, err := r.render(spec)
+	rendered, path, err := r.render(ctx, spec)
 	if err != nil {
 		return false, nil, err
 	}
@@ -193,7 +199,7 @@ func normalizeSkillSpec(spec SkillCompositionSpec) (SkillCompositionSpec, error)
 	return spec, nil
 }
 
-func (r *SkillCompositionRepository) render(spec SkillCompositionSpec) ([]byte, string, error) {
+func (r *SkillCompositionRepository) render(ctx context.Context, spec SkillCompositionSpec) ([]byte, string, error) {
 	switch spec.Kind {
 	case "instruction":
 		front, body, err := splitInstructionFrontmatter(spec.Content)
@@ -205,7 +211,7 @@ func (r *SkillCompositionRepository) render(spec SkillCompositionSpec) ([]byte, 
 			return nil, "", err
 		}
 		doc := "---\n" + string(meta) + "---\n" + body + "\n"
-		if err := verifyRenderedInstruction(doc, spec.Name); err != nil {
+		if err := r.verifyRenderedInstruction(ctx, doc, spec.Name); err != nil {
 			return nil, "", err
 		}
 		return []byte(doc), filepath.Join(r.skillsDir, spec.Name+".md"), nil
@@ -327,7 +333,9 @@ func mergeInstructionFrontmatter(front *yaml.Node, spec SkillCompositionSpec) ([
 // runs any binary an enabled row names. No operator decision happens anywhere on that path. The
 // installer used to drop the key by accident, because it discarded the package's whole frontmatter
 // block. Keeping that block whole (KOP-332) would turn the accident into a silent grant, so the
-// write fails closed instead. KOP-346 owns the operator grant surface.
+// write fails closed instead. The operator, not the skill, decides: `kopos skills grant-cli`
+// records the grant, and this check reads it, so an ungranted declaration is still refused and
+// the refusal is kept with the binaries it asked for.
 //
 // Second, an identity that does not match the row. The frontmatter is re-split with the same rule
 // the loader uses, so any content that makes the loader see a different name, or see keys this
@@ -335,7 +343,7 @@ func mergeInstructionFrontmatter(front *yaml.Node, spec SkillCompositionSpec) ([
 //
 // The check runs on the rendered bytes, not on the caller's input, so it covers every caller of
 // Upsert: the app installer, the compose-skill tool, and anything added later.
-func verifyRenderedInstruction(doc, name string) error {
+func (r *SkillCompositionRepository) verifyRenderedInstruction(ctx context.Context, doc, name string) error {
 	front, _, err := splitInstructionFrontmatter(doc)
 	if err != nil {
 		return fmt.Errorf("rendered skill frontmatter does not parse: %w", err)
@@ -350,10 +358,24 @@ func verifyRenderedInstruction(doc, name string) error {
 		}
 	}
 	if len(seen.CLIAllowlist) > 0 {
-		return fmt.Errorf(
-			"skill %q declares cli_allowlist %v: a skill cannot grant itself command-line binaries. "+
-				"An operator grant surface is KOP-346. Until it exists, place the file in the skills "+
-				"directory yourself if you intend the grant", name, seen.CLIAllowlist)
+		// A skill never grants itself a binary. The operator does, with `kopos skills grant`, and the
+		// grant is read here rather than at the call site so every caller of Upsert is covered by the
+		// one check. An ungranted declaration fails closed, and the refusal goes in the trail with the
+		// binaries it asked for, so the operator deciding on the grant can see what wanted it.
+		missing, err := r.grants().UngrantedBinaries(ctx, name, seen.CLIAllowlist)
+		if err != nil {
+			return fmt.Errorf("read cli_allowlist grants for skill %q: %w", name, err)
+		}
+		if len(missing) > 0 {
+			reason := fmt.Sprintf("declared cli_allowlist %v, not granted: %v", seen.CLIAllowlist, missing)
+			if recErr := r.grants().RecordRefusal(ctx, name, seen.CLIAllowlist, reason); recErr != nil {
+				return fmt.Errorf("record cli_allowlist refusal for skill %q: %w", name, recErr)
+			}
+			return fmt.Errorf(
+				"skill %q declares cli_allowlist %v: a skill cannot grant itself command-line binaries. "+
+					"No operator grant covers %v. Run `kopos skills grant-cli %s %s` to allow them",
+				name, seen.CLIAllowlist, missing, name, strings.Join(missing, " "))
+		}
 	}
 	if seen.Name != name {
 		return fmt.Errorf("rendered skill frontmatter names %q, but the skill row is %q", seen.Name, name)

@@ -27,8 +27,25 @@ func (r *recordingRunner) Run(_ context.Context, name string, args []string, dir
 	return r.out, nil, nil
 }
 
-// seedSkill inserts an enabled skill granting the given CLI binaries.
+// seedSkill inserts a skill that DECLARES the given CLI binaries and records the operator grant
+// for them. Both halves are needed: the declaration says what the skill asks for, the grant says
+// what an operator allowed, and the runner needs both (see
+// TestScopedCLI_DeclarationWithoutAGrantIsRefused).
 func seedSkill(t *testing.T, store *db.Store, name string, allow []string, enabled bool) {
+	t.Helper()
+	seedDeclarationOnly(t, store, name, allow, enabled)
+	if len(allow) == 0 {
+		return
+	}
+	if err := db.NewSkillCLIGrantRepository(store).Grant(
+		context.Background(), name, allow, "tester", "test fixture"); err != nil {
+		t.Fatalf("grant %q: %v", name, err)
+	}
+}
+
+// seedDeclarationOnly inserts the skill row alone, with no operator grant: the state the skill
+// state sync and the daemon inventory leave behind when they copy a manifest from disk.
+func seedDeclarationOnly(t *testing.T, store *db.Store, name string, allow []string, enabled bool) {
 	t.Helper()
 	allowJSON, _ := json.Marshal(allow)
 	repo := db.NewSkillsRepository(store)
@@ -128,6 +145,24 @@ func TestScopedCLI_AllowlistReject(t *testing.T) {
 
 // INVARIANT 2: a binary granted only by a DISABLED skill is refused — disabling a
 // skill revokes its grants immediately.
+// A declaration is a request, not an authority. The skill state sync and the daemon inventory
+// write cli_allowlist_json straight from the manifest on disk, so a skill file alone can put a
+// binary in that column. If the runner trusted the column, installing a skill would be enough to
+// run arbitrary allowlisted binaries with no operator in the loop.
+func TestScopedCLI_DeclarationWithoutAGrantIsRefused(t *testing.T) {
+	store := testStore(t)
+	seedDeclarationOnly(t, store, "rust-cli", []string{"cargo"}, true)
+	runner := &recordingRunner{out: []byte("ok")}
+
+	_, err := runScopedCLI(t, store, runner, `{"binary":"cargo","args":["build"]}`)
+	if err == nil {
+		t.Fatal("expected cargo to be refused when no operator granted it")
+	}
+	if runner.name != "" {
+		t.Fatalf("runner invoked (%q) on a declaration no operator granted", runner.name)
+	}
+}
+
 func TestScopedCLI_DisabledSkillDoesNotGrant(t *testing.T) {
 	store := testStore(t)
 	seedSkill(t, store, "rust-cli", []string{"cargo"}, false) // disabled

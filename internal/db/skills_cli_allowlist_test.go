@@ -29,7 +29,8 @@ func TestSkillsRepository_CLIAllowlistRoundTrip(t *testing.T) {
 }
 
 // TestSkillsRepository_EnabledCLIAllowlist proves the runtime gate query: the
-// union of ENABLED skills' allowlists, with disabled skills excluded.
+// union of ENABLED skills' allowlists, with disabled skills excluded. Every
+// skill here is granted, because a declaration alone must never reach the gate.
 func TestSkillsRepository_EnabledCLIAllowlist(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewSkillsRepository(store)
@@ -38,16 +39,19 @@ func TestSkillsRepository_EnabledCLIAllowlist(t *testing.T) {
 	rust := makeTestSkill("sk-rust", "rust-cli", "structured")
 	rust.CLIAllowlistJSON = `["cargo","rustc"]`
 	mustUpsert(t, repo, rust)
+	mustGrant(t, store, "rust-cli", "cargo", "rustc")
 
 	goSkill := makeTestSkill("sk-go", "go-cli", "structured")
 	goSkill.CLIAllowlistJSON = `["go","gofmt"]`
 	mustUpsert(t, repo, goSkill)
+	mustGrant(t, store, "go-cli", "go", "gofmt")
 
 	// Disabled skill: its grant must NOT appear in the union.
 	disabled := makeTestSkill("sk-dis", "danger-cli", "structured")
 	disabled.Enabled = false
 	disabled.CLIAllowlistJSON = `["rm"]`
 	mustUpsert(t, repo, disabled)
+	mustGrant(t, store, "danger-cli", "rm")
 
 	allow, err := repo.EnabledCLIAllowlist(ctx)
 	if err != nil {
@@ -73,10 +77,12 @@ func TestSkillsRepository_EnabledCLIAllowlist_SkipsMalformed(t *testing.T) {
 	good := makeTestSkill("sk-good", "good-cli", "structured")
 	good.CLIAllowlistJSON = `["cargo"]`
 	mustUpsert(t, repo, good)
+	mustGrant(t, store, "good-cli", "cargo")
 
 	bad := makeTestSkill("sk-bad", "bad-cli", "structured")
 	bad.CLIAllowlistJSON = `{not json}`
 	mustUpsert(t, repo, bad)
+	mustGrant(t, store, "bad-cli", "cargo")
 
 	allow, err := repo.EnabledCLIAllowlist(ctx)
 	if err != nil {
@@ -87,6 +93,55 @@ func TestSkillsRepository_EnabledCLIAllowlist_SkipsMalformed(t *testing.T) {
 	}
 	if len(allow) != 1 {
 		t.Fatalf("malformed row leaked entries: %v", keys(allow))
+	}
+}
+
+// The column is not the authority. The skill state sync and the daemon inventory
+// write cli_allowlist_json straight from the manifest on disk, so a skill the
+// operator never granted - or one whose grant was revoked - still has binaries in
+// that column. The gate must read the grant record, or a revocation would be a
+// recorded decision with no effect on what runs.
+func TestSkillsRepository_EnabledCLIAllowlist_NeedsAGrantAndHonoursRevoke(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewSkillsRepository(store)
+	ctx := context.Background()
+
+	row := makeTestSkill("sk-ship", "shipper", "structured")
+	row.CLIAllowlistJSON = `["kubectl"]`
+	mustUpsert(t, repo, row)
+
+	allow, err := repo.EnabledCLIAllowlist(ctx)
+	if err != nil {
+		t.Fatalf("EnabledCLIAllowlist: %v", err)
+	}
+	if _, ok := allow["kubectl"]; ok {
+		t.Fatal("an ungranted declaration in the column must not authorize the binary")
+	}
+
+	mustGrant(t, store, "shipper", "kubectl")
+	if allow, err = repo.EnabledCLIAllowlist(ctx); err != nil {
+		t.Fatalf("EnabledCLIAllowlist: %v", err)
+	}
+	if _, ok := allow["kubectl"]; !ok {
+		t.Fatalf("granted binary missing from the gate: %v", keys(allow))
+	}
+
+	if err := NewSkillCLIGrantRepository(store).Revoke(ctx, "shipper", "jonathan", "no longer needed"); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if allow, err = repo.EnabledCLIAllowlist(ctx); err != nil {
+		t.Fatalf("EnabledCLIAllowlist: %v", err)
+	}
+	if _, ok := allow["kubectl"]; ok {
+		t.Fatal("revoked binary still authorized; the revocation changed nothing that runs")
+	}
+}
+
+func mustGrant(t *testing.T, store Querier, skill string, binaries ...string) {
+	t.Helper()
+	if err := NewSkillCLIGrantRepository(store).Grant(
+		context.Background(), skill, binaries, "tester", "test fixture"); err != nil {
+		t.Fatalf("Grant %q: %v", skill, err)
 	}
 }
 

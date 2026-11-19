@@ -125,6 +125,7 @@ var retentionClassification = map[string]retentionClass{
 	"learned_skills":      {retentionUsageDriven, "skills earn their place by reinforcement (learning.go reinforce success/failure), not age"},
 
 	// --- user-decided audit / security / financial / authority (lifetime configurable; educate) ---
+	"skill_cli_grant_events": {retentionUserDecided, "the trail of every operator grant, revocation and refusal of a skill cli_allowlist, with who decided and why; it is evidence only -- the live grant is skill_cli_grants -- so it shares the authority-audit window and pruning it never changes what a skill may run"},
 	"rbac_audit_events":      {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
 	"abuse_events":           {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},
 	"scratchpad_archive":     {retentionUserDecided, "expired task scratchpads kept as forensic documents: an archived pad from a failed multi-stage run IS the recorded state needed to root-cause it (Rule 14), so it is never unattended-deleted. Growth is bounded by newest-N reclaim under the mechanic's propose/confirm posture, and distillation routes the durable wisdom out first, leaving a husk the user may then reclaim"},
@@ -148,6 +149,7 @@ var retentionClassification = map[string]retentionClass{
 	"memory_scope":                {retentionStaticExempt, "scope tags on memory rows; live and die with their memory row (per-table delete triggers plus the consolidation orphan sweep), no independent age policy"},
 	"tool_embeddings":             {retentionStaticExempt, "derived tool embeddings; bounded by tool count, refreshed on tool change"},
 	"skills":                      {retentionStaticExempt, "skill catalog; bounded by the defined skill set"},
+	"skill_cli_grants":            {retentionStaticExempt, "the live operator grant of a skill cli_allowlist, one row per skill+binary, bounded by the skill set; read at the point a binary is authorized, so a clock prune would silently disarm a working skill. It ends when an operator revokes it, not when it gets old"},
 	"model_policies":              {retentionStaticExempt, "model routing policies; configuration, bounded"},
 	"rbac_users":                  {retentionStaticExempt, "RBAC users; bounded by user cardinality"},
 	"rbac_role_assignments":       {retentionStaticExempt, "RBAC role assignments; bounded by users x roles"},

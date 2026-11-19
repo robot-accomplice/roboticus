@@ -196,25 +196,35 @@ func (r *SkillsRepository) List(ctx context.Context, kind string) ([]SkillRow, e
 	return result, rows.Err()
 }
 
-// EnabledCLIAllowlist returns the UNION of every ENABLED skill's cli_allowlist
-// (F19). This is the authoritative set of bare CLI binary names the scoped_cli
-// runner is permitted to execute: a binary not granted by any currently-enabled
-// skill is refused. Disabling a skill immediately revokes the binaries it (and
-// only it) granted. Bare names are trimmed and de-duplicated; malformed JSON in a
-// single row is skipped (fail-closed for that row) rather than aborting the query.
+// EnabledCLIAllowlist returns the bare CLI binary names the scoped_cli runner
+// may execute: for every ENABLED skill, the binaries it declares AND the
+// operator currently grants it (KOP-346).
+//
+// The declaration alone is not authority. The skill state sync and the daemon
+// inventory both copy a manifest's cli_allowlist into the column without going
+// through SkillCompositionRepository.Upsert, so the column records what a file
+// on disk asks for, not what an operator allowed. Reading the grant here, at the
+// point the binary is authorized, is what makes a revocation take effect at
+// once: there is no second place to remember to clear.
+//
+// Bare names are trimmed and de-duplicated; malformed JSON in a single row is
+// skipped (fail-closed for that row) rather than aborting the query.
 func (r *SkillsRepository) EnabledCLIAllowlist(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT cli_allowlist_json FROM skills
+		`SELECT name, COALESCE(cli_allowlist_json,'') FROM skills
 		 WHERE enabled = 1 AND cli_allowlist_json IS NOT NULL AND cli_allowlist_json != ''`)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 
-	allow := make(map[string]struct{})
+	// Collect every declaration before asking about grants. SQLite serves one
+	// statement at a time per connection, so a grant query inside this loop could
+	// block on the cursor still being open.
+	declared := make(map[string][]string)
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var name, raw string
+		if err := rows.Scan(&name, &raw); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		var names []string
@@ -223,17 +233,34 @@ func (r *SkillsRepository) EnabledCLIAllowlist(ctx context.Context) (map[string]
 			// bad data. Skip it rather than failing the whole gate closed-then-open.
 			continue
 		}
+		declared[name] = append(declared[name], names...)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	grants := NewSkillCLIGrantRepository(r.q)
+	allow := make(map[string]struct{})
+	for name, names := range declared {
+		granted, err := grants.GrantedBinaries(ctx, name)
+		if err != nil {
+			return nil, err
+		}
 		for _, n := range names {
 			// Defense-in-depth: only bare executable names enter the allowlist, so
 			// a manifest declaring a path/whitespace entry ("/tmp/evil", "cargo
-			// build") is silently dropped here too — not just rejected at exec — and
+			// build") is silently dropped here too - not just rejected at exec - and
 			// can't become a live grant if the pre-exec check is ever relaxed.
-			if n = strings.TrimSpace(n); core.IsBareBinaryName(n) {
+			if n = strings.TrimSpace(n); core.IsBareBinaryName(n) && granted[n] {
 				allow[n] = struct{}{}
 			}
 		}
 	}
-	return allow, rows.Err()
+	return allow, nil
 }
 
 // SetEnabled toggles a skill's enabled state.
