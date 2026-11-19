@@ -60,6 +60,22 @@ cost_per_output_token = 0.0
 [providers.docker-model-runner.behavior]
 reject_required_tool_choice = true
 
+# Strata (github.com/Niko1221/Strata): local MoE engine that streams expert weights from RAM
+# or SSD. OpenAI-compatible API on port 8080 by default. It shares 8080 with llama-cpp on
+# purpose: the two are alternatives, so only one runs at a time. Like the servers above, it is not
+# yet shown to honor tool_choice=required, so the flag downgrades required->auto (KOP-284).
+[providers.strata]
+url = "http://localhost:8080"
+tier = "T1"
+format = "openai"
+chat_path = "/v1/chat/completions"
+is_local = true
+cost_per_input_token = 0.0
+cost_per_output_token = 0.0
+
+[providers.strata.behavior]
+reject_required_tool_choice = true
+
 [providers.openai]
 url = "https://api.openai.com"
 tier = "T3"
