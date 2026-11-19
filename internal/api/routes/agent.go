@@ -64,7 +64,7 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			runCtx = core.WithModelCallTimeout(runCtx, time.Duration(req.ModelCallTimeoutMs)*time.Millisecond)
 		}
 
-		outcome, err := pipeline.RunPipeline(runCtx, p, pipeline.PresetAPI(), input)
+		outcome, err := pipeline.RunPipeline(runCtx, p, agentMessagePreset(req), input)
 		if err != nil {
 			writePipelineTurnFailure(w, err)
 			return
@@ -149,4 +149,12 @@ func terminalFailureAgentResponse(err error) (agentMessageResponse, bool) {
 		Model:         terminal.FinalRoute(),
 		ContentOrigin: pipeline.ContentOriginFrameworkFailureNotice,
 	}, true
+}
+
+// agentMessagePreset picks the pipeline preset for one /api/agent/message request.
+func agentMessagePreset(req agentMessageRequest) pipeline.Config {
+	if req.DryRun {
+		return pipeline.PresetTest()
+	}
+	return pipeline.PresetAPI()
 }

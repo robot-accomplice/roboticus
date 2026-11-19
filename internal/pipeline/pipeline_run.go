@@ -54,6 +54,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
 	// and stay tagged "diagnostics" (background), so they remain separable here.
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
+	input = withPresetToolSurface(cfg, input)
 
 	pc := &pipelineContext{
 		cfg:        cfg,
@@ -342,4 +343,11 @@ func pipelineSessionSerializationKey(cfg Config, input Input) string {
 	default:
 		return ""
 	}
+}
+
+// withPresetToolSurface applies the preset's tool-surface limit to one turn's input.
+// A preset can only narrow the tool surface, never widen what the caller asked for.
+func withPresetToolSurface(cfg Config, input Input) Input {
+	input.ReadOnlyToolSurface = input.ReadOnlyToolSurface || cfg.ReadOnlyToolSurface
+	return input
 }

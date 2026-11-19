@@ -182,3 +182,60 @@ func TestPresetBenchmarkControlSurface_DiffersOnlyByAuthority(t *testing.T) {
 		t.Fatal("control-surface benchmark preset must differ from PresetBenchmark only by authority mode")
 	}
 }
+
+// PresetTest exists so an operator can prove a persona skill dispatches without a live
+// channel and without side effects. Both halves matter: without skill-first the test
+// cannot exercise skills, and without the read-only surface a test turn could send mail.
+func TestPresetTestEnablesSkillsOnReadOnlySurface(t *testing.T) {
+	cfg := PresetTest()
+	if !cfg.SkillFirstEnabled {
+		t.Error("test preset must enable skill-first, or it cannot prove a skill dispatches")
+	}
+	if !cfg.ReadOnlyToolSurface {
+		t.Error("test preset must force the read-only tool surface, or a test turn can act")
+	}
+	if cfg.ChannelLabel != "test" {
+		t.Errorf("test preset channel label = %q, want test (traces must not read as api)", cfg.ChannelLabel)
+	}
+}
+
+// Any other drift from PresetAPI would make a dry run prove something other than what a
+// real API turn does.
+func TestPresetTestOnlyDiffersFromAPIInTestFields(t *testing.T) {
+	cfg := PresetTest()
+	api := PresetAPI()
+	cfg.SkillFirstEnabled = api.SkillFirstEnabled
+	cfg.ReadOnlyToolSurface = api.ReadOnlyToolSurface
+	cfg.ChannelLabel = api.ChannelLabel
+	if !reflect.DeepEqual(cfg, api) {
+		t.Fatal("test preset should differ from API preset only in skill-first, read-only surface, and channel label")
+	}
+}
+
+// The API preset must keep its full tool surface; the dry-run limit belongs to PresetTest only.
+func TestPresetAPIKeepsFullToolSurface(t *testing.T) {
+	if PresetAPI().ReadOnlyToolSurface {
+		t.Fatal("API preset must not force the read-only tool surface")
+	}
+}
+
+// A preset can narrow the tool surface but never widen it: a caller that asked for read-only
+// stays read-only under any preset.
+func TestWithPresetToolSurfaceOnlyNarrows(t *testing.T) {
+	cases := []struct {
+		name           string
+		preset, caller bool
+		want           bool
+	}{
+		{"neither", false, false, false},
+		{"preset forces read-only", true, false, true},
+		{"caller read-only kept under full preset", false, true, true},
+		{"both", true, true, true},
+	}
+	for _, c := range cases {
+		got := withPresetToolSurface(Config{ReadOnlyToolSurface: c.preset}, Input{ReadOnlyToolSurface: c.caller})
+		if got.ReadOnlyToolSurface != c.want {
+			t.Errorf("%s: ReadOnlyToolSurface = %v, want %v", c.name, got.ReadOnlyToolSurface, c.want)
+		}
+	}
+}
