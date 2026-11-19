@@ -9,10 +9,12 @@ import (
 	"kopos/internal/breakerview"
 	"kopos/internal/comparisonview"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcpstate"
 	"kopos/internal/mediadevices"
+	"kopos/internal/outboundstate"
 	"kopos/internal/pluginstate"
 	"kopos/internal/providerview"
 	"kopos/internal/routingview"
@@ -114,6 +116,16 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicConfig] = buildConfigSnapshot(state)
 
 	snapshots[TopicChannels] = buildChannelsSnapshot(state)
+
+	// The outbound queue's operator view. It reports the dead letters, because those are the
+	// writes that need a person; the counts beside them say whether the rest of the queue moves.
+	snapshots[TopicOutbound] = func() any {
+		view, err := outboundstate.ReadQueue(context.Background(), state.Store, db.OutboundDeadLetter, db.DefaultOutboundListLimit)
+		if err != nil {
+			return map[string]any{"error": err.Error(), "writes": []any{}}
+		}
+		return view
+	}
 
 	snapshots[TopicWallet] = buildWalletSnapshot(state)
 

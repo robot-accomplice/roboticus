@@ -53,6 +53,13 @@ func (r *OutboundWriteRepository) Drain(ctx context.Context, now time.Time, limi
 		}
 		if w.Attempts >= w.MaxAttempts {
 			report.DeadLettered++
+			if r.OnDeadLetter != nil {
+				// Report the row as RecordFailure left it, not as ClaimDue returned it, so a
+				// subscriber sees the final attempt count and the error that ended the write.
+				if dead, err := r.GetByID(ctx, w.ID); err == nil && dead != nil {
+					r.OnDeadLetter(*dead)
+				}
+			}
 		} else {
 			report.Retried++
 		}

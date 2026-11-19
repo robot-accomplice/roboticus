@@ -57,6 +57,12 @@ type OutboundAttempt struct {
 // OutboundWriteRepository holds writes to external systems until the target accepts them.
 type OutboundWriteRepository struct {
 	q Querier
+
+	// OnDeadLetter is called with the write that has just exhausted its attempts. It is the
+	// mechanism that lets an operator surface report a dead letter without polling; which
+	// surface subscribes, and what it does, is the caller's policy. A nil value disables it,
+	// so the queue works unchanged with no subscriber.
+	OnDeadLetter func(OutboundWrite)
 }
 
 // NewOutboundWriteRepository creates an outbound write repository.

@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"sync"
+
+	"kopos/internal/api/routes"
 )
 
 // WebSocket message types — client → server.
@@ -42,6 +44,9 @@ const (
 	TopicMediaDevices    = "media.devices"
 	TopicAgency          = "agency"
 	TopicTaskBoard       = "tasks"
+
+	// TopicOutbound is defined by the routes package, beside the handlers that raise it.
+	TopicOutbound = routes.TopicOutbound
 )
 
 // ClientMessage is a typed envelope for client → server WebSocket messages.

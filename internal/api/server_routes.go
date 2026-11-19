@@ -184,6 +184,14 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
 
+	// Outbound write queue. It is a separate queue from delivery: delivery sends messages to a
+	// person on a channel, outbound writes to an external system on the agent's behalf.
+	r.Get("/api/outbound/writes", routes.GetOutboundWrites(state.Store))
+	r.Get("/api/outbound/writes/{id}/attempts", routes.GetOutboundAttempts(state.Store))
+	r.Get("/api/outbound/dead-letter", routes.GetOutboundDeadLetters(state.Store))
+	r.Post("/api/outbound/dead-letter/{id}/replay", routes.ReplayOutboundDeadLetter(state.Store, state.EventBus))
+	r.Post("/api/outbound/prune", routes.PruneOutboundSucceeded(state.Store, state.EventBus))
+
 	// Config.
 	r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
 	r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store, state.ConfigPath))

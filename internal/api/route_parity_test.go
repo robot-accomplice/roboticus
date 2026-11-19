@@ -130,6 +130,13 @@ func TestParity_APIRouteSet(t *testing.T) {
 		"GET /api/channels/status",
 		"GET /api/channels/dead-letter",
 
+		// Outbound write queue
+		"GET /api/outbound/writes",
+		"GET /api/outbound/writes/{id}/attempts",
+		"GET /api/outbound/dead-letter",
+		"POST /api/outbound/dead-letter/{id}/replay",
+		"POST /api/outbound/prune",
+
 		// Roster
 		"GET /api/roster",
 

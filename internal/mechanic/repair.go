@@ -88,7 +88,7 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 	}
 	report.DeadLetters = DeadLetterStatus{Count: count, OldestCreatedAt: oldest}
 
-	outCount, outOldest, err := db.NewRouteQueries(store).OutboundDeadLetterSummary(ctx)
+	outCount, outOldest, err := db.NewOutboundWriteRepository(store).DeadLetterSummary(ctx)
 	if err != nil {
 		return report, err
 	}

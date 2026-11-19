@@ -232,26 +232,38 @@ func TestOutboundWrite_OperatorSurfaceAndRetention(t *testing.T) {
 	_, _ = repo.Drain(ctx, outboundT0, 10, failingTarget("gone"))
 	enqueueOutbound(t, repo, 1) // still pending: not an operator item
 
-	rq := NewRouteQueries(store)
-	count, oldest, err := rq.OutboundDeadLetterSummary(ctx)
+	count, oldest, err := repo.DeadLetterSummary(ctx)
 	if err != nil || count != 1 || oldest == "" {
 		t.Fatalf("summary = %d %q %v", count, oldest, err)
 	}
-	rows, err := rq.ListOutboundDeadLetters(ctx, 10)
+	dead, err := repo.ListByStatus(ctx, OutboundDeadLetter, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		t.Fatal("dead letter not listed")
+	if len(dead) != 1 {
+		t.Fatalf("listed %d dead letters, want 1", len(dead))
 	}
-	var gotID, target, payload, lastErr, next, created string
-	var attempts, max int
-	if err := rows.Scan(&gotID, &target, &payload, &lastErr, &attempts, &max, &next, &created); err != nil {
-		t.Fatal(err)
+	if dead[0].ID != id || dead[0].LastError != "gone" {
+		t.Errorf("listed %q err %q, want only %q", dead[0].ID, dead[0].LastError, id)
 	}
-	if gotID != id || lastErr != "gone" || rows.Next() {
-		t.Errorf("listed %q err %q, want only %q", gotID, lastErr, id)
+
+	// A status the queue does not use is refused, not answered with an empty list: a typo in a
+	// route parameter must read as a bad request, never as an empty queue.
+	if _, err := repo.ListByStatus(ctx, "nonsense", 10); !errors.Is(err, ErrUnknownOutboundStatus) {
+		t.Errorf("ListByStatus(nonsense) err = %v, want ErrUnknownOutboundStatus", err)
+	}
+
+	// The prune is status-guarded: it must clear succeeded rows and leave the dead letter.
+	counts, err := repo.Counts(ctx)
+	if err != nil || counts[OutboundDeadLetter] != 1 || counts[OutboundPending] != 1 {
+		t.Fatalf("counts = %v %v", counts, err)
+	}
+	removed, err := repo.PruneSucceeded(ctx, outboundT0.Add(time.Hour))
+	if err != nil || removed != 0 {
+		t.Fatalf("prune with no succeeded rows = %d %v", removed, err)
+	}
+	if after, _, err := repo.DeadLetterSummary(ctx); err != nil || after != 1 {
+		t.Errorf("dead letter count after prune = %d %v, want 1", after, err)
 	}
 
 	if c := retentionClassification["outbound_write_queue"]; c.bucket != retentionStaticExempt {
@@ -387,5 +399,33 @@ func TestOutboundWrite_StaleClaimCannotRecordAnOutcome(t *testing.T) {
 	}
 	if got, _ := repo.GetByID(ctx, id); got.Status != OutboundInFlight {
 		t.Errorf("status = %s; the stale write changed the live claim", got.Status)
+	}
+}
+
+// The dead-letter notifier is how an operator surface learns of a stuck write without polling. It
+// must fire once, at the limit and not before, and it must carry the row as the final attempt left
+// it: the last error and the final attempt count are what the operator acts on.
+func TestOutboundWrite_DeadLetterNotifierReportsFinalState(t *testing.T) {
+	repo := NewOutboundWriteRepository(openTestStore(t))
+	ctx := context.Background()
+	var seen []OutboundWrite
+	repo.OnDeadLetter = func(w OutboundWrite) { seen = append(seen, w) }
+	id := enqueueOutbound(t, repo, 2)
+
+	now := outboundT0
+	if _, err := repo.Drain(ctx, now, 10, failingTarget("first")); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 0 {
+		t.Fatalf("notifier fired on a retry, before the attempt limit: %+v", seen)
+	}
+	if _, err := repo.Drain(ctx, now.Add(time.Hour), 10, failingTarget("gone")); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 {
+		t.Fatalf("notifier fired %d times at the attempt limit, want 1", len(seen))
+	}
+	if seen[0].ID != id || seen[0].Status != OutboundDeadLetter || seen[0].Attempts != 2 || seen[0].LastError != "gone" {
+		t.Errorf("notified with %+v, want %q dead_letter attempts=2 last_error=gone", seen[0], id)
 	}
 }

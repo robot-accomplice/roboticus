@@ -73,6 +73,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"approvalstate":  {coverageOwnedElsewhere, "", "typed accessor over approval rows; retention covers the audit window"},
 	"catalogstate":   {coverageOwnedElsewhere, "", "typed accessor over catalog rows in state.db (database domain)"},
 	"channelstate":   {coverageOwnedElsewhere, "", "typed accessor over channel rows in state.db (database domain)"},
+	"outboundstate":  {coverageOwnedElsewhere, "", "typed accessor over the outbound write queue rows in state.db (database domain); retention is the queue repo's status-guarded prune"},
 	"configstate":    {coverageOwnedElsewhere, "", "enum registry derived from the config; config domain owns config drift"},
 	"cronstate":      {coverageOwnedElsewhere, "", "typed accessor over schedule rows in state.db (database domain)"},
 	"mcpstate":       {coverageOwnedElsewhere, "", "typed accessor over MCP rows in state.db (database domain)"},
