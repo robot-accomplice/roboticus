@@ -20,6 +20,7 @@ func TestDraftRejectionNarratives_CoverEveryDisposition(t *testing.T) {
 		dispositionWithheldStalePriorTurnContent,
 		dispositionReplacedByToolEvidence,
 		dispositionReplacedByHonestLimitation,
+		dispositionReplacedByApprovalRefusal,
 	}
 	if len(draftRejectionNarratives) != len(all) {
 		t.Fatalf("narrative table has %d entries for %d dispositions: a disposition without prose records the wrong account, and prose without a disposition is dead", len(draftRejectionNarratives), len(all))

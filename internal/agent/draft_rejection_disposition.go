@@ -37,6 +37,9 @@ const (
 	// dispositionReplacedByHonestLimitation: the tool evidence could not be synthesized, so the
 	// framework's honest limitation notice shipped instead.
 	dispositionReplacedByHonestLimitation draftDisposition = "replaced_by_honest_limitation"
+	// dispositionReplacedByApprovalRefusal: a gated tool call in this turn was denied or timed out
+	// awaiting operator approval, so the reply states that refusal instead of the draft.
+	dispositionReplacedByApprovalRefusal draftDisposition = "replaced_by_approval_refusal"
 )
 
 // draftRejectionNarrative is the operator-facing account of one disposition: the event summary and
@@ -84,6 +87,12 @@ var draftRejectionNarratives = map[draftDisposition]draftRejectionNarrative{
 		summary: "draft was rejected as an answer and replaced by the framework's honest limitation notice",
 		detail: "The answer judge rejected this draft and this turn's tool evidence could not be synthesized into " +
 			"a usable answer, so the framework reported the limitation instead of shipping the draft.",
+	},
+	dispositionReplacedByApprovalRefusal: {
+		summary: "draft was rejected as an answer and replaced by a statement that a gated tool call was not approved",
+		detail: "A gated tool call in this turn was denied or timed out awaiting operator approval, so it did not run. " +
+			"The reply states that fact, built from the recorded gate decision, instead of shipping the draft or a " +
+			"generic limitation notice.",
 	},
 }
 
