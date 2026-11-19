@@ -557,7 +557,7 @@ func TestOnlyTheGatedToolsCallTheWriteMethods(t *testing.T) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "vendor", "testdata", "node_modules":
+			case ".git", ".claude", "vendor", "testdata", "node_modules":
 				return filepath.SkipDir
 			}
 			return nil
