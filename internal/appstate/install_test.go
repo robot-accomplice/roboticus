@@ -280,6 +280,7 @@ agency_level = "disabled"
 autonomy_level = "always_ask"
 [approvals]
 enabled = true
+gated_tools = ["send_email"]
 [models.routing]
 mode = "primary"
 `)
@@ -291,6 +292,7 @@ mode = "primary"
 		"agency.agency_level":            cfg.Agency.AgencyLevel,
 		"agency.autonomy_level":          cfg.Agency.AutonomyLevel,
 		"approvals.enabled":              cfg.Approvals.Enabled,
+		"approvals.gated_tools":          strings.Join(cfg.Approvals.GatedTools, ","),
 		"models.routing.mode":            cfg.Models.Routing.Mode,
 	}
 	want := map[string]any{
@@ -301,6 +303,7 @@ mode = "primary"
 		"agency.agency_level":            "disabled",
 		"agency.autonomy_level":          "always_ask",
 		"approvals.enabled":              true,
+		"approvals.gated_tools":          "send_email",
 		"models.routing.mode":            "primary",
 	}
 	if len(want) != len(appOverridableKeys) {

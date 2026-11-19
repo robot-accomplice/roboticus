@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS app_records (
     body        TEXT NOT NULL CHECK(json_valid(body)),
     status      TEXT NOT NULL,
     author      TEXT NOT NULL,
+    project_id  TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
     redacted_at TEXT,

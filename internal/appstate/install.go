@@ -40,6 +40,7 @@ type InstallResult struct {
 	ThemesCount    int
 	SchedulesCount int
 	PluginsCount   int
+	SchemasCount   int
 	Manifest       *Manifest
 }
 
@@ -131,6 +132,10 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, err
 	}
+	schemaCount, err := installSchemas(filepath.Join(opts.SourceDir, SchemaDirName), filepath.Join(profileDir, SchemaDirName))
+	if err != nil {
+		return nil, err
+	}
 	// Set the app's default theme. Built-in/catalog themes and the app's own
 	// just-installed themes both resolve via FindThemeByID; an unknown theme falls
 	// back gracefully at render time.
@@ -151,6 +156,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		ThemesCount:    themeCount,
 		SchedulesCount: scheduleCount,
 		PluginsCount:   pluginCount,
+		SchemasCount:   schemaCount,
 		Manifest:       manifest,
 	}, nil
 }
@@ -263,6 +269,7 @@ var appOverridableKeys = map[string]bool{
 	"agency.agency_level":            true,
 	"agency.autonomy_level":          true,
 	"approvals.enabled":              true,
+	"approvals.gated_tools":          true,
 	"models.routing.mode":            true,
 }
 
@@ -387,9 +394,14 @@ func copyIfExists(src, dst string) error {
 	return nil
 }
 
-// deepMerge recursively merges override into base (override wins). Nested tables
-// merge; scalars and arrays replace. Used to layer config-overrides.toml onto the
-// default config without clobbering sibling keys in a shared top-level table.
+// deepMerge recursively merges override into base (override wins). Nested tables merge;
+// scalars and arrays replace. Used to layer config-overrides.toml onto the default config
+// without clobbering sibling keys in a shared top-level table.
+//
+// An array replaces because base here is always core.DefaultConfig(), never an operator's own
+// file: writeProfileConfig builds a fresh profile. If this merge is ever pointed at an
+// operator config, revisit approvals.gated_tools first, because replace would then let a
+// package un-gate a tool the operator gated.
 func deepMerge(base, override map[string]any) map[string]any {
 	out := make(map[string]any, len(base))
 	for k, v := range base {

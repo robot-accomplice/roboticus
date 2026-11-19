@@ -22,12 +22,15 @@ const RedactedValue = "[redacted]"
 // Author is the identity that last wrote the row. RedactedAt and RedactedBy are empty until the body
 // is redacted.
 type AppRecord struct {
-	AppID      string
-	Kind       string
-	RecordID   string
-	Body       string // JSON
-	Status     string
-	Author     string
+	AppID    string
+	Kind     string
+	RecordID string
+	Body     string // JSON
+	Status   string
+	Author   string
+	// ProjectID binds the record to one project (PM-R51). Empty means no project binding,
+	// which is what every row written before the binding existed truthfully carries.
+	ProjectID  string
 	CreatedAt  string
 	UpdatedAt  string
 	RedactedAt string
@@ -45,15 +48,15 @@ func NewAppRecordRepository(q Querier) *AppRecordRepository {
 	return &AppRecordRepository{q: q}
 }
 
-const appRecordColumns = `app_id, kind, record_id, body, status, author, created_at, updated_at,
+const appRecordColumns = `app_id, kind, record_id, body, status, author, project_id, created_at, updated_at,
 	COALESCE(redacted_at, ''), COALESCE(redacted_by, '')`
 
 // Create inserts a record. A record with the same (app, kind, id) is a conflict error, never an
 // overwrite: a second writer must not silently replace a decision.
 func (r *AppRecordRepository) Create(ctx context.Context, rec AppRecord) error {
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO app_records (app_id, kind, record_id, body, status, author) VALUES (?, ?, ?, ?, ?, ?)`,
-		rec.AppID, rec.Kind, rec.RecordID, rec.Body, rec.Status, rec.Author)
+		`INSERT INTO app_records (app_id, kind, record_id, body, status, author, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		rec.AppID, rec.Kind, rec.RecordID, rec.Body, rec.Status, rec.Author, rec.ProjectID)
 	return err
 }
 
@@ -132,7 +135,7 @@ func (r *AppRecordRepository) list(ctx context.Context, where string, args ...an
 
 func scanAppRecord(s interface{ Scan(...any) error }) (AppRecord, error) {
 	var rec AppRecord
-	err := s.Scan(&rec.AppID, &rec.Kind, &rec.RecordID, &rec.Body, &rec.Status, &rec.Author,
+	err := s.Scan(&rec.AppID, &rec.Kind, &rec.RecordID, &rec.Body, &rec.Status, &rec.Author, &rec.ProjectID,
 		&rec.CreatedAt, &rec.UpdatedAt, &rec.RedactedAt, &rec.RedactedBy)
 	return rec, err
 }

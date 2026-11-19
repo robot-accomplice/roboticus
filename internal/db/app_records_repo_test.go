@@ -173,3 +173,43 @@ func TestAppRecords_FieldRedactionKeepsOtherFields(t *testing.T) {
 		t.Error("field name with a double quote accepted into a JSON path")
 	}
 }
+
+// A project manager install binds one project (PM-R51, KOP-340). The binding must survive a
+// write and come back on every read path, and an update must not move a record to another
+// project: re-homing a decision silently would make a project report wrong with no trace.
+func TestAppRecords_ProjectBindingPersistsAndUpdateCannotMoveIt(t *testing.T) {
+	repo := NewAppRecordRepository(openTestStore(t))
+	ctx := context.Background()
+
+	bound := newAppRecord("decision", "d1", "open")
+	bound.ProjectID = "proj-alpha"
+	if err := repo.Create(ctx, bound); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// A row written with no binding is legitimate: it is what every row written before the
+	// binding existed truthfully carries.
+	if err := repo.Create(ctx, newAppRecord("decision", "d2", "open")); err != nil {
+		t.Fatalf("create unbound: %v", err)
+	}
+
+	got, err := repo.Get(ctx, "app-1", "decision", "d1")
+	if err != nil || got.ProjectID != "proj-alpha" {
+		t.Fatalf("get project_id = %q, %v; want proj-alpha", got.ProjectID, err)
+	}
+	rows, err := repo.ListByKind(ctx, "app-1", "decision")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("ListByKind = %d rows, %v; want 2", len(rows), err)
+	}
+	if rows[0].ProjectID != "proj-alpha" || rows[1].ProjectID != "" {
+		t.Errorf("list lost the binding: %q and %q", rows[0].ProjectID, rows[1].ProjectID)
+	}
+
+	moved := newAppRecord("decision", "d1", "closed")
+	moved.ProjectID = "proj-beta"
+	if err := repo.Update(ctx, moved); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if got, _ = repo.Get(ctx, "app-1", "decision", "d1"); got.ProjectID != "proj-alpha" {
+		t.Errorf("update moved the record to %q; the binding is set once, at create", got.ProjectID)
+	}
+}

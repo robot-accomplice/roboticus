@@ -1,0 +1,15 @@
+-- A project manager install binds one project (PM-R51). Every record it writes belongs to
+-- that project, and without the column a second project installed later shares one undivided
+-- record set with the first: a query for "this project's decisions" cannot be written, and a
+-- report mixes two projects with no way to tell them apart.
+--
+-- project_id is a stamp on the row, not part of the primary key. The key stays
+-- (app_id, kind, record_id) because an app already guarantees its own record ids are unique,
+-- and widening the key would rewrite the table and every existing row's identity.
+--
+-- The default is the empty string, which reads as "no project binding". Rows written before
+-- this migration keep that value, which is true: they were written with no binding declared.
+--
+-- This mirrors schemaDDLAppRecords in internal/db/schema_ddl_app_records.go. A fresh database
+-- gets the column from the baseline DDL; this file carries it to existing installs.
+ALTER TABLE app_records ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
