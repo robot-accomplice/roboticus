@@ -106,18 +106,14 @@ func (e *appSettingEnv) promptUnset(ctx context.Context, in *bufio.Scanner, out 
 
 // reportBlocked prints each feature that still has unset required settings.
 func (e *appSettingEnv) reportBlocked(ctx context.Context, out io.Writer) error {
-	byFeature := map[string][]string{}
-	for _, d := range e.decls {
-		missing, err := configstate.FeatureReady(ctx, e.store, e.decls, d.Feature)
-		if err != nil {
-			return err
-		}
-		byFeature[d.Feature] = missing
+	states, err := configstate.FeatureStates(ctx, e.store, e.decls)
+	if err != nil {
+		return err
 	}
 	var blocked []string
-	for feature, missing := range byFeature {
-		if len(missing) > 0 {
-			blocked = append(blocked, fmt.Sprintf("%s (missing: %s)", feature, strings.Join(missing, ", ")))
+	for _, f := range states {
+		if !f.Ready() {
+			blocked = append(blocked, fmt.Sprintf("%s (missing: %s)", f.Feature, strings.Join(f.Missing, ", ")))
 		}
 	}
 	sort.Strings(blocked)
@@ -127,7 +123,7 @@ func (e *appSettingEnv) reportBlocked(ctx context.Context, out io.Writer) error 
 	if _, err := fmt.Fprintf(out, "Features still blocked until set: %s\n", strings.Join(blocked, "; ")); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(out, "Set one later with: kopos config set-app-setting <key> <value>  (--stdin for secrets)")
+	_, err = fmt.Fprintln(out, "Set one later with: kopos config set-app-setting <key> <value>  (--stdin for secrets)")
 	return err
 }
 

@@ -238,3 +238,34 @@ func TestAppSettingStatuses_NeverCarriesValue(t *testing.T) {
 		}
 	}
 }
+
+// FeatureStates is the one read every feature report uses. Each feature appears once, in the order
+// it is first declared, and its Missing list must equal what FeatureReady says for that feature.
+func TestFeatureStates_OncePerFeatureInDeclarationOrderAndAgreesWithFeatureReady(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if err := SetAppSetting(ctx, store, nil, declFlag, "true", testActor, testSource); err != nil {
+		t.Fatal(err)
+	}
+	states, err := FeatureStates(ctx, store, allDecls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range states {
+		names = append(names, s.Feature)
+		want, err := FeatureReady(ctx, store, allDecls, s.Feature)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(s.Missing, want) {
+			t.Fatalf("%s: FeatureStates missing %v, FeatureReady %v", s.Feature, s.Missing, want)
+		}
+	}
+	if !reflect.DeepEqual(names, []string{"linear_sync", "mail"}) {
+		t.Fatalf("features = %v, want each once in declaration order", names)
+	}
+	if states[0].Ready() || !states[1].Ready() {
+		t.Fatalf("linear_sync must be blocked and mail ready: %+v", states)
+	}
+}

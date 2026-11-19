@@ -181,3 +181,36 @@ func NewFeatureGate(store *db.Store, decls []AppSettingDecl) *FeatureGate {
 func (g *FeatureGate) FeatureReady(ctx context.Context, feature string) ([]string, error) {
 	return FeatureReady(ctx, g.store, g.decls, feature)
 }
+
+// FeatureState is one declared feature and the keys of its required settings that are still
+// unset. An empty Missing means the feature is ready.
+type FeatureState struct {
+	Feature string
+	Missing []string
+}
+
+// Ready reports whether every required setting of the feature has a value.
+func (f FeatureState) Ready() bool { return len(f.Missing) == 0 }
+
+// FeatureStates reports every declared feature once, in the order its first setting is declared.
+// It reads the store once for all features, so it agrees with FeatureReady for each of them.
+func FeatureStates(ctx context.Context, store *db.Store, decls []AppSettingDecl) ([]FeatureState, error) {
+	statuses, err := AppSettingStatuses(ctx, store, decls)
+	if err != nil {
+		return nil, err
+	}
+	index := map[string]int{}
+	var out []FeatureState
+	for _, s := range statuses {
+		i, seen := index[s.Decl.Feature]
+		if !seen {
+			i = len(out)
+			index[s.Decl.Feature] = i
+			out = append(out, FeatureState{Feature: s.Decl.Feature})
+		}
+		if !s.Set {
+			out[i].Missing = append(out[i].Missing, s.Decl.Key)
+		}
+	}
+	return out, nil
+}
