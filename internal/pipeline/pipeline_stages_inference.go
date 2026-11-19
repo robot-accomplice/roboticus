@@ -33,7 +33,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	// Tag the caller (Rule 14) so a normal pipeline-turn inference failure is
 	// attributed to "pipeline" rather than recorded as an untagged-caller stack.
-	ctx = core.WithLLMCaller(ctx, "pipeline")
+	ctx = core.WithLLMCaller(ctx, core.LLMCallerPipeline)
 	// Thread model override into context for the LLM service to read.
 	if cfg.ModelOverride != "" {
 		ctx = core.WithModelOverride(ctx, cfg.ModelOverride)

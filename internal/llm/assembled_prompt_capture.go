@@ -1,9 +1,7 @@
-package pipeline
+package llm
 
 import (
 	"encoding/json"
-
-	"kopos/internal/llm"
 )
 
 // Bounded-capture caps for the per-turn assembled-prompt instrumentation. The
@@ -72,7 +70,7 @@ type capturedPrompt struct {
 // clipped to maxCapturedMessageBytes and the total is capped at
 // maxCapturedPromptBytes; both clips are marked so the reader never mistakes a
 // clip for the real prompt.
-func captureAssembledPrompt(msgs []llm.Message) string {
+func captureAssembledPrompt(msgs []Message) string {
 	out := capturedPrompt{TotalMessages: len(msgs)}
 	budget := maxCapturedPromptBytes
 	for _, m := range msgs {

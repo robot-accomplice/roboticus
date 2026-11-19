@@ -71,11 +71,9 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
 		dr.SetSummaryField("request_messages", msgCount)
-		// Rule 14: persist a BOUNDED capture of the assembled prompt (the ordered
-		// messages array actually sent to the LLM) alongside the bare count, so a
-		// stale-line "history bleed" can be byte-proven from recorded state. Reuses
-		// this existing per-turn diagnostics write (no new lock/long write).
-		dr.SetSummaryField("request_messages_json", captureAssembledPrompt(messages))
+		// request_messages_json is NOT set here: these are the session messages before context
+		// assembly. The llm layer records the assembled request at each attempt start, on the
+		// complete and stream paths alike (KOP-380).
 		dr.SetSummaryField("request_tools", toolCount)
 		dr.SetSummaryField("request_approx_tokens", approxTokens)
 		// Rule 14: record the tool-schema preamble and the assembled total separately
