@@ -25,21 +25,18 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 	fidelity := ToolMessageExact
 	downgradedToolCalls := make(map[string]string)
 	structuredToolCalls := make(map[string]struct{})
+	lastTranscript := -1
 	for i, m := range input.Messages {
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
 			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msg["role"] = "assistant"
-				msg["content"] = historicalToolResultTranscript(toolName, m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(toolName, m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
 			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
-				msg["role"] = "assistant"
-				msg["content"] = historicalToolResultTranscript(m.Name, m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
@@ -53,9 +50,7 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			continue
 		}
 		if m.Role == "tool" {
-			msg["role"] = "assistant"
-			msg["content"] = historicalToolResultTranscript(m.Name, m)
-			msgs = append(msgs, msg)
+			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
 			fidelity = ToolMessageRepaired
 			continue
 		}
@@ -70,8 +65,7 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 					}
 					downgradedToolCalls[tc.ID] = tc.Function.Name
 				}
-				msg["content"] = historicalToolCallTranscript(m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
@@ -93,10 +87,8 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			msg["content"] = openAICompatibleMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
-			msg["role"] = "assistant"
-			msg["content"] = historicalToolCallTranscript(m)
+			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
 			fidelity = ToolMessageRepaired
-			msgs = append(msgs, msg)
 			continue
 		}
 		if m.Name != "" {
@@ -155,6 +147,23 @@ func historicalToolCallTranscript(m Message) string {
 		parts = append(parts, "Assistant requested tool "+name+" with arguments "+args+".")
 	}
 	return strings.Join(parts, "\n")
+}
+
+// appendReplayTranscript appends a downgraded tool-history line as an assistant message, or
+// merges it into the previous one when that one is also a replay transcript. One message per
+// call and per result gave N+1 consecutive assistant messages, and llama.cpp rejects a request
+// that ends in two or more (arnold turn 913c3b0f: 162 of them, 400). The role stays assistant:
+// a tool result must not gain user authority. Only transcript merges into transcript; a real
+// assistant or user message is never changed.
+func appendReplayTranscript(msgs []map[string]any, lastTranscript *int, content string) []map[string]any {
+	if *lastTranscript >= 0 && *lastTranscript == len(msgs)-1 {
+		prev := msgs[*lastTranscript]
+		prev["content"] = prev["content"].(string) + "\n" + content
+		return msgs
+	}
+	msgs = append(msgs, map[string]any{"role": "assistant", "content": content})
+	*lastTranscript = len(msgs) - 1
+	return msgs
 }
 
 func historicalToolResultTranscript(toolName string, m Message) string {

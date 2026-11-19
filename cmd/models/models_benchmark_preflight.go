@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"kopos/internal/core"
@@ -102,11 +103,14 @@ func truthyEnv(name string) bool {
 }
 
 func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return fileIsTerminal(os.Stdin)
+}
+
+// fileIsTerminal reports whether f is an interactive terminal. It asks the tty driver (isatty),
+// not the file mode: /dev/null is also a character device, so a ModeCharDevice check let a
+// detached bench (nohup, `ssh -n`, launchd) prompt, read EOF as "no", and abandon the run.
+func fileIsTerminal(f *os.File) bool {
+	return term.IsTerminal(f.Fd())
 }
 
 // printBenchmarkStartingLocalHost announces the local chat host start.

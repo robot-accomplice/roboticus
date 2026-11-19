@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // A benchmark turn must never resolve a model-invented write path against the
@@ -131,5 +132,34 @@ func TestBenchmarkPromptConfig_ReadsPersonaFromRealWorkspaceButPresentsScratch(t
 	}
 	if !strings.Contains(pc.Firmware, marker) {
 		t.Fatalf("persona firmware must be read from the real workspace (marker %q missing); got %q", marker, pc.Firmware)
+	}
+}
+
+// Recorded on vince (runs 20261117-112658, 20261118-153301) and arnold (20261118-160054,
+// 20261118-161115): every "Show me the contents of ./README.md." row scored 0.49,
+// quality_gate_failure. The ledger shows read_file called correctly and the error
+// "open …/benchmark-workspaces/<run>/README.md: no such file or directory"; the models answered
+// "README.md does not exist". The scratch workspace was created empty, so the file the exercise
+// asks for could never exist: a model that did exactly the right thing was capped "tool required,
+// none evidenced". Every file an exercise reads must be in the workspace before the first turn.
+func TestEstablishBenchmarkWorkspace_SeedsTheFilesExercisesRead(t *testing.T) {
+	cfg := &core.Config{}
+	cfg.Agent.Workspace = filepath.Join(t.TempDir(), "workspace")
+
+	scratch, err := establishBenchmarkWorkspace(cfg)
+	if err != nil {
+		t.Fatalf("establishBenchmarkWorkspace: %v", err)
+	}
+	if len(llm.ExerciseWorkspaceFixtures) == 0 {
+		t.Fatal("no exercise workspace fixtures declared: the README exercise reads ./README.md")
+	}
+	for rel, want := range llm.ExerciseWorkspaceFixtures {
+		got, err := os.ReadFile(filepath.Join(scratch, rel))
+		if err != nil {
+			t.Fatalf("exercise fixture %s missing from scratch workspace: %v", rel, err)
+		}
+		if string(got) != want {
+			t.Fatalf("exercise fixture %s = %q, want %q", rel, got, want)
+		}
 	}
 }

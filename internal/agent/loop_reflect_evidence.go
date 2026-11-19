@@ -41,6 +41,22 @@ func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Ses
 	return false, ""
 }
 
+// requiredActionProofPresent reports whether the session already holds proof for one required
+// operation class. It is the single definition of "obligation met": reflection uses it to decide
+// whether a draft may finalize, and requiredToolChoice uses it to stop forcing tool_choice=required
+// once the obligation is met. Two definitions would let the request shaper force a tool call that
+// reflection already counts as done, which leaves the model no legal final answer.
+func requiredActionProofPresent(session *Session, operation string) bool {
+	switch operation {
+	case string(agenttools.OperationArtifactWrite):
+		return sessionHasArtifactWriteEvidence(session)
+	case string(agenttools.OperationWebRead):
+		return sessionHasWebReadEvidence(session)
+	default:
+		return sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
+	}
+}
+
 func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string, map[string]any) {
 	if session == nil {
 		return false, "", nil
@@ -49,7 +65,7 @@ func reflectionMissingRequiredActionEvidence(session *Session, content string) (
 		operation := strings.TrimSpace(required)
 		switch operation {
 		case string(agenttools.OperationArtifactWrite):
-			proofPresent := sessionHasArtifactWriteEvidence(session)
+			proofPresent := requiredActionProofPresent(session, operation)
 			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
 			if proofPresent || blockerPresent {
 				continue
@@ -57,7 +73,7 @@ func reflectionMissingRequiredActionEvidence(session *Session, content string) (
 			reason := "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
 			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
 		case string(agenttools.OperationWebRead):
-			proofPresent := sessionHasWebReadEvidence(session)
+			proofPresent := requiredActionProofPresent(session, operation)
 			blockerPresent := reflectionReportsConcreteWebReadBlock(content, session)
 			if proofPresent || blockerPresent {
 				continue
@@ -74,7 +90,7 @@ func reflectionMissingRequiredActionEvidence(session *Session, content string) (
 			// rejected it with nothing left to recover. Handling the default here means a new
 			// obligation added to requiredActionEvidenceForTurnPolicy is shaped by construction
 			// rather than silently unenforceable until someone notices a guard firing.
-			proofPresent := sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
+			proofPresent := requiredActionProofPresent(session, operation)
 			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
 			if proofPresent || blockerPresent {
 				continue

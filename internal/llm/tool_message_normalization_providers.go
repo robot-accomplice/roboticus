@@ -126,21 +126,18 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 	fidelity := ToolMessageExact
 	downgradedToolCalls := make(map[string]string)
 	structuredToolCalls := make(map[string]struct{})
+	lastTranscript := -1
 	for i, m := range input.Messages {
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
 			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msg["role"] = "assistant"
-				msg["content"] = historicalToolResultTranscript(toolName, m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(toolName, m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
 			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
-				msg["role"] = "assistant"
-				msg["content"] = historicalToolResultTranscript(m.Name, m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
@@ -158,9 +155,7 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			continue
 		}
 		if m.Role == "tool" {
-			msg["role"] = "assistant"
-			msg["content"] = historicalToolResultTranscript(m.Name, m)
-			msgs = append(msgs, msg)
+			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
 			fidelity = ToolMessageRepaired
 			continue
 		}
@@ -173,8 +168,7 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 					}
 					downgradedToolCalls[tc.ID] = tc.Function.Name
 				}
-				msg["content"] = historicalToolCallTranscript(m)
-				msgs = append(msgs, msg)
+				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
 				fidelity = ToolMessageRepaired
 				continue
 			}
@@ -200,10 +194,8 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			msg["content"] = textOnlyMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
-			msg["role"] = "assistant"
-			msg["content"] = historicalToolCallTranscript(m)
+			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
 			fidelity = ToolMessageRepaired
-			msgs = append(msgs, msg)
 			continue
 		}
 		if m.Name != "" {

@@ -372,6 +372,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		// (2026-11-18, turns 554ea9c0 and 0d2e2cba) the only model was rejected
 		// here and the turn failed with nothing to fall back to.
 		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client, pm.model) && len(resp.ToolCalls) == 0 {
+			recordIgnoredRequiredToolChoice(obs, resp, pm)
 			tagAttemptResponse(resp, pm, client, latencyMs)
 			s.recordAttemptUsage(ctx, resp, pm, latencyMs, qualityFromResponse(resp), obs, start, parentEventID, rawResponse, "rejected")
 			if held == nil {

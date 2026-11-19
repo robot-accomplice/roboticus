@@ -14,12 +14,15 @@ import (
 // cap): the runtime file wires the subsystems together, these functions translate
 // core.Config into each subsystem's own config.
 
-func benchmarkPolicyConfig(cfg *core.Config) policy.Config {
+// modelWorkspace is the workspace the model's tools act in (an isolated scratch dir for a
+// benchmark). The policy must allow absolute paths under it, as the tool sandbox does.
+func benchmarkPolicyConfig(cfg *core.Config, modelWorkspace string) policy.Config {
 	policyCfg := policy.DefaultConfig()
 	policyCfg.MaxTransferCents = int64(cfg.Treasury.PerPaymentCap * 100)
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	policyCfg.Workspace = modelWorkspace
 	return policyCfg
 }
 

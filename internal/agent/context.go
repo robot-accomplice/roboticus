@@ -390,6 +390,13 @@ func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
 		if class == "" || class == agenttools.OperationUnknown {
 			continue
 		}
+		// A met obligation stops forcing. Forcing again after the tool returned proof leaves the
+		// model no legal final answer: a provider that honours "required" then fails the turn
+		// ("ignored tool_choice=required"). Recorded on vince bench turn c24fc38c (recall_memory
+		// succeeded, follow-up still forced).
+		if requiredActionProofPresent(session, string(class)) {
+			continue
+		}
 		requiredClasses[class] = struct{}{}
 	}
 	if len(requiredClasses) == 0 {

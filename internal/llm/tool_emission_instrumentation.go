@@ -47,3 +47,29 @@ func recordMalformedToolEmission(obs InferenceObserver, resp *Response, pm provi
 		},
 	)
 }
+
+// recordIgnoredRequiredToolChoice records the response a provider returned when it honoured
+// tool_choice=required but produced no tool call. The fallback event at the same site carries
+// no response bytes and is skipped for NoEscalate (measured) calls, so on the bench this failure
+// was invisible: the trail could not tell an answer from a narration or an empty reply. It is
+// recorded unconditionally so the cause is reconstructable from state.db.
+func recordIgnoredRequiredToolChoice(obs InferenceObserver, resp *Response, pm providerModel) {
+	if obs == nil || resp == nil {
+		return
+	}
+	snippet := resp.Content
+	if r := []rune(snippet); len(r) > maxMalformedEmissionSnippet {
+		snippet = string(r[:maxMalformedEmissionSnippet])
+	}
+	obs.RecordEvent("required_tool_choice_ignored", "warning",
+		"model returned no tool call under tool_choice=required",
+		"The request required a tool call, but the model returned none.",
+		map[string]any{
+			"provider":        pm.provider,
+			"model":           pm.model,
+			"finish_reason":   resp.FinishReason,
+			"content_len":     len(resp.Content),
+			"content_snippet": snippet,
+		},
+	)
+}

@@ -158,11 +158,18 @@ func TestPrepareRequest_OpenAICompatibleDowngradesStructuredToolHistoryWhenNoToo
 		t.Fatalf("unmarshal payload: %v", err)
 	}
 	msgs := raw["messages"].([]any)
-	if msgs[1].(map[string]any)["role"] != "assistant" {
-		t.Fatalf("tool-call span should be assistant transcript: %v", msgs[1])
+	// The call and its result are one assistant transcript: separate assistant messages in a
+	// row are rejected by llama.cpp when they end the request.
+	span := msgs[1].(map[string]any)
+	if span["role"] != "assistant" {
+		t.Fatalf("tool-call span should be assistant transcript: %v", span)
 	}
-	if msgs[2].(map[string]any)["role"] != "assistant" {
-		t.Fatalf("tool result should be assistant transcript: %v", msgs[2])
+	got := span["content"].(string)
+	if !strings.Contains(got, "Assistant requested tool list_directory") || !strings.Contains(got, "Tool result from list_directory: ARCHITECTURE.md") {
+		t.Fatalf("transcript must keep the call and the result: %q", got)
+	}
+	if msgs[2].(map[string]any)["role"] != "system" {
+		t.Fatalf("the guard message must follow the transcript unchanged: %v", msgs[2])
 	}
 }
 
@@ -205,15 +212,15 @@ func TestMarshalOpenAI_ProviderProfileDowngradesHistoricalToolReplayMissingReaso
 		t.Fatalf("unmarshal: %v", err)
 	}
 	msgs := raw["messages"].([]any)
-	oldAssistant := msgs[1].(map[string]any)
-	if _, hasToolCalls := oldAssistant["tool_calls"]; hasToolCalls {
-		t.Fatalf("historical assistant should not replay structured tool_calls: %v", oldAssistant)
+	// The old call, its result, and the unpaired current call are all downgraded. They are one
+	// assistant transcript, not three assistant messages in a row.
+	if len(msgs) != 2 {
+		t.Fatalf("got %d messages, want user + one transcript: %v", len(msgs), msgs)
 	}
-	oldTool := msgs[2].(map[string]any)
-	if oldTool["role"] == "tool" {
-		t.Fatalf("historical tool message should be downgraded: %v", oldTool)
+	currentAssistant := msgs[1].(map[string]any)
+	if got := currentAssistant["content"].(string); !strings.Contains(got, "Assistant requested tool search") || !strings.Contains(got, "Tool result from search: result") {
+		t.Fatalf("transcript must keep the historical call and result: %q", got)
 	}
-	currentAssistant := msgs[3].(map[string]any)
 	if _, hasReasoning := currentAssistant["reasoning_content"]; hasReasoning {
 		t.Fatalf("unpaired current assistant should not keep reasoning_content: %v", currentAssistant)
 	}
@@ -260,8 +267,9 @@ func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDi
 		t.Fatalf("unmarshal payload: %v", err)
 	}
 	msgs := raw["messages"].([]any)
-	if len(msgs) != 3 {
-		t.Fatalf("message count = %d, want 3", len(msgs))
+	// user + one assistant transcript that holds the call and its result.
+	if len(msgs) != 2 {
+		t.Fatalf("message count = %d, want 2", len(msgs))
 	}
 	for _, item := range msgs {
 		msg := item.(map[string]any)

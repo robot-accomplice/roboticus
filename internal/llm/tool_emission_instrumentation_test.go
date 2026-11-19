@@ -54,3 +54,28 @@ func TestRecordMalformedToolEmission_SilentOnPlainAnswer(t *testing.T) {
 		t.Fatalf("want 0 events for a plain answer, got %d", len(obs.events))
 	}
 }
+
+// When a provider honours tool_choice=required but returns no tool call, the turn fails with
+// "ignored tool_choice=required". The only record was a fallback event that carries no response
+// bytes and is skipped for NoEscalate (measured) calls, so on the bench the trail could not say
+// whether the model answered, narrated, or returned nothing. That blind spot hid a harness defect
+// (required forced after the obligation was met). The response bytes must be recorded every time.
+func TestRecordIgnoredRequiredToolChoice_CapturesResponseBytes(t *testing.T) {
+	obs := newRecordingObserver()
+	resp := &Response{Content: "I found 4 stored values about the deployment project.", FinishReason: "stop"}
+	recordIgnoredRequiredToolChoice(obs, resp, providerModel{provider: "local-qwen", model: "qwen2.5-7b-instruct"})
+
+	if len(obs.events) != 1 {
+		t.Fatalf("want exactly 1 event, got %d", len(obs.events))
+	}
+	e := obs.events[0]
+	if e.eventType != "required_tool_choice_ignored" {
+		t.Fatalf("event type = %q, want required_tool_choice_ignored", e.eventType)
+	}
+	if e.details["provider"] != "local-qwen" || e.details["model"] != "qwen2.5-7b-instruct" {
+		t.Fatalf("provider/model not recorded: %+v", e.details)
+	}
+	if e.details["content_snippet"] != resp.Content || e.details["finish_reason"] != "stop" {
+		t.Fatalf("response bytes not recorded for RCA: %+v", e.details)
+	}
+}

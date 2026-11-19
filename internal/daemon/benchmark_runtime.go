@@ -114,7 +114,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 
 	tools := benchmarkToolRegistry(cfg, store)
 	injection := agent.NewInjectionDetector()
-	policyEngine := policy.NewEngine(benchmarkPolicyConfig(cfg))
+	policyEngine := policy.NewEngine(benchmarkPolicyConfig(cfg, modelWorkspace))
 	approvalMgr := policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled:        cfg.Approvals.Enabled,
 		GatedTools:     cfg.Approvals.GatedTools,
