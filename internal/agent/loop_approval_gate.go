@@ -74,6 +74,9 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 		}
 		// Enforce. Two models: synchronous block (the turn goroutine waits), or async
 		// yield-resume (the turn suspends and a reconciler resumes it after approval).
+		if l.tryOperatorChatAutoApprove(ctx, session, tc, execToolName, execArgs) {
+			return false
+		}
 		if l.approvals.Async() {
 			return l.yieldForApproval(ctx, session, tc, execToolName, execArgs)
 		}
@@ -136,7 +139,7 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 // request never executes the tool.
 func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	turnID := core.TurnIDFromCtx(ctx)
-	approvalID := fmt.Sprintf("%s:%s:%s", turnID, execToolName, tc.ID)
+	approvalID := syncApprovalID(turnID, execToolName, tc.ID)
 	l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, turnID, approvalRequester(session))
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 		obs.RecordEvent("tool_call_awaiting_approval", "warning",
@@ -199,4 +202,17 @@ func approvalRequester(session *Session) policy.Requester {
 		SenderID: session.SecurityClaim.SenderID,
 		Platform: session.SecurityClaim.Channel,
 	}
+}
+
+// gateApprovalID is the ID the active gate model uses for this call, so an approval
+// recorded before the gate runs is the one the gate reads.
+func (l *Loop) gateApprovalID(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) string {
+	if l.approvals.Async() {
+		return resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
+	}
+	return syncApprovalID(core.TurnIDFromCtx(ctx), execToolName, tc.ID)
+}
+
+func syncApprovalID(turnID, toolName, toolCallID string) string {
+	return fmt.Sprintf("%s:%s:%s", turnID, toolName, toolCallID)
 }

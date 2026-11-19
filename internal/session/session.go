@@ -123,6 +123,11 @@ type Session struct {
 	// that protect a human conversation are relaxed accordingly.
 	autonomous bool
 
+	// sharedChat marks a session whose scope holds more than one sender (a group
+	// chat). Messages from every member share this session with role "user", so a
+	// message with role "user" is not proof that the operator wrote it.
+	sharedChat bool
+
 	// v1.0.6 hippocampus table summary for the current turn.
 	// Populated by the pipeline's hippocampus stage (see
 	// internal/pipeline/pipeline_run_stages.go::stageHippocampusSummary).

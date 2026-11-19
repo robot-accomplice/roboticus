@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
 
@@ -229,5 +230,57 @@ func TestHandleInbound_TerminalFailurePathStopsTypingBeforeReply(t *testing.T) {
 	if runIdx >= closeIdx || closeIdx >= errIdx || errIdx >= replyIdx {
 		t.Fatalf("terminal failure path order = run:%d close:%d err:%d reply:%d, want run -> close typing -> error branch -> reply",
 			runIdx, closeIdx, errIdx, replyIdx)
+	}
+}
+
+// The approval path treats a message with role "user" as the operator's own words only
+// when the chat holds one sender. A chat whose kind the channel does not report must read
+// as shared: a wrong "private" would let another member's text approve a gated call.
+func TestInboundIsSharedChat(t *testing.T) {
+	cases := map[string]struct {
+		metadata map[string]any
+		want     bool
+	}{
+		"group":       {map[string]any{"is_group": true}, true},
+		"private":     {map[string]any{"is_group": false}, false},
+		"no metadata": {nil, true},
+		"key missing": {map[string]any{"chat_type": "private"}, true},
+		"wrong type":  {map[string]any{"is_group": "true"}, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := inboundIsSharedChat(channel.InboundMessage{Metadata: c.metadata})
+			if got != c.want {
+				t.Fatalf("inboundIsSharedChat = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMarkForwardedParts(t *testing.T) {
+	notForwarded := channel.InboundMessage{Metadata: map[string]any{"is_group": false}}
+	if got := markForwardedParts(notForwarded, "run it", nil); got != nil {
+		t.Fatalf("parts = %v, want nil when the message is not forwarded", got)
+	}
+
+	forwarded := channel.InboundMessage{Metadata: map[string]any{"is_forwarded": true}}
+	plain := markForwardedParts(forwarded, "run it", nil)
+	if len(plain) != 1 || plain[0].Provenance != llm.ProvenanceForwarded || plain[0].Text != "run it" {
+		t.Fatalf("plain forwarded text = %#v, want one text part marked forwarded", plain)
+	}
+
+	existing := []llm.ContentPart{
+		{Type: llm.ContentPartText, Text: "note"},
+		{Type: llm.ContentPartImageURL, URL: "https://example.com/a.jpg", Provenance: llm.ProvenanceUserSupplied},
+	}
+	marked := markForwardedParts(forwarded, "note", existing)
+	if marked[0].Provenance != llm.ProvenanceForwarded {
+		t.Fatalf("untagged part provenance = %q, want forwarded", marked[0].Provenance)
+	}
+	if marked[1].Provenance != llm.ProvenanceUserSupplied {
+		t.Fatalf("overwrote an existing provenance: %q", marked[1].Provenance)
+	}
+	if existing[0].Provenance != "" {
+		t.Fatal("mutated the caller's slice")
 	}
 }

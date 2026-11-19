@@ -126,6 +126,11 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// SharedChat marks an inbound message from a chat that holds more than one sender
+	// (a Telegram group). The session is scoped to the chat, not the sender, so every
+	// member's text lands in it with role "user". Carried so the approval path can
+	// refuse to treat a role "user" message as proof the operator wrote it.
+	SharedChat bool
 	// CronCreatorAuthority, when set, caps the turn's authority at the stored authority of
 	// whoever created or last changed the cron job being run (schedule.CronJob.CreatorAuthority).
 	// PresetCron alone resolves to SelfGenerated, which clears the RiskDangerous gate, so

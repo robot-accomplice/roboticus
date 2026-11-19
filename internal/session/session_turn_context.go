@@ -391,3 +391,10 @@ func (s *Session) SetSessionFindingsNote(note string) {
 
 // SessionFindingsNote returns the current turn's findings note, or "".
 func (s *Session) SessionFindingsNote() string { return s.sessionFindingsNote }
+
+// SetSharedChat marks a session whose scope holds more than one sender (a group chat).
+// See sharedChat.
+func (s *Session) SetSharedChat(v bool) { s.sharedChat = v }
+
+// SharedChat reports whether this session's scope holds more than one sender.
+func (s *Session) SharedChat() bool { return s.sharedChat }

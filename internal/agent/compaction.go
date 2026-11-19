@@ -7,6 +7,10 @@ import (
 	"kopos/internal/llm"
 )
 
+// contextSummaryPrefix starts the system message that replaces compacted history. Readers use it
+// to find a summary, which can restate earlier tool output.
+const contextSummaryPrefix = "[Context summary] "
+
 // Summarizer produces a summary of a message sequence.
 type Summarizer interface {
 	Summarize(ctx context.Context, messages []llm.Message) (string, error)
@@ -69,7 +73,7 @@ func (c *Compactor) Compact(ctx context.Context, messages []llm.Message, budget 
 	result := make([]llm.Message, 0, 1+len(messages)-splitIdx)
 	result = append(result, llm.Message{
 		Role:    "system",
-		Content: "[Context summary] " + summary,
+		Content: contextSummaryPrefix + summary,
 	})
 	result = append(result, messages[splitIdx:]...)
 

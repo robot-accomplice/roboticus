@@ -236,6 +236,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
+	b.wireApprovalNotices()
 
 	// Managed browser runtime (native web actuation). Constructed once and shared by
 	// the agent's native browser_* tools (injected per turn via ToolContext) and the

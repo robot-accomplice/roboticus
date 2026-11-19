@@ -49,6 +49,7 @@ func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)
+	sess.SetSharedChat(input.SharedChat)
 }
 
 // expandShortFollowup detects short reactions and prepends prior context.

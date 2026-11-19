@@ -144,6 +144,7 @@ func (b *daemonBuilder) registerTelegram() bool {
 		WebhookSecret:  webhookSecret,
 	})
 	b.telegramWebhook = tgAdapter
+	b.telegramSender = tgAdapter
 	// Clear any stale webhook so getUpdates polling works.
 	if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
 		bootAdvisory("telegram: failed to delete the existing webhook (polling may conflict with it)", func() {

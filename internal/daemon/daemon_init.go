@@ -84,6 +84,8 @@ type daemonBuilder struct {
 
 	router          *channel.Router
 	telegramWebhook telegramWebhookProcessor
+	// telegramSender is the Telegram adapter, set when it registers. Approval notices use it.
+	telegramSender  outboundSender
 	whatsAppWebhook whatsAppWebhookProcessor
 	// calendarWired is set by registerCalendar when the CalDAV runtime was built.
 	calendarWired bool

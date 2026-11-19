@@ -106,6 +106,7 @@ type ApprovalManager struct {
 	rules     []compiledApprovalRule
 	approvers map[string]bool // nil: every operator may decide
 	persister ApprovalPersister
+	notifier  ApprovalNotifier
 	// clock is the seam for time, nil in production. Timeouts are the one behaviour here that
 	// cannot be observed without waiting for it, and the timeout test used to wait out a real
 	// second of wall clock because there was no seam to move. A test that spends real time to reach
@@ -206,11 +207,21 @@ func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID stri
 	}
 }
 
-// RequestApproval creates a new pending approval request. Returns the request ID.
+// RequestApproval creates a new pending approval request and tells the operator about it.
 func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	req := m.createLocked(id, toolName, toolInput, sessionID, turnID, requester)
+	notifier, pending := m.notifier, *req
+	m.mu.Unlock()
+	// The notice is sent outside the lock: a slow channel must not stall every gate and decision.
+	if notifier != nil {
+		notifier.NotifyPending(pending)
+	}
+	return req
+}
 
+// createLocked stores and persists a new pending request. The caller holds m.mu.
+func (m *ApprovalManager) createLocked(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
 	now := m.now()
 	// The rule is re-read here rather than passed in, so the recorded name always comes from the
 	// same evaluator the gate used. A name plumbed down from the caller could drift from the

@@ -1,6 +1,9 @@
 package channel
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // containsBotMention is the fix for the operator's "the bots don't recognize when they
 // are called by name" storm: address on the real @handle, NOT a display-name substring.
@@ -67,5 +70,34 @@ func TestMentionsBotMetadataAndFilter(t *testing.T) {
 	// Fallback for channels without the signal: substring still works.
 	if !f.ShouldProcess(&InboundMessage{Content: "hey Duncan"}) {
 		t.Error("MentionFilter must fall back to the name substring when no mentions_bot metadata is present")
+	}
+}
+
+func TestTelegramInboundMetadata_MarksForwarded(t *testing.T) {
+	chat := &struct {
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
+	}{ID: 42, Type: "private"}
+
+	plain := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, Text: "run it"}, 0, "duncan_bot")
+	if _, ok := plain["is_forwarded"]; ok {
+		t.Fatal("a message the operator typed was marked forwarded")
+	}
+
+	cases := map[string]*telegramMessagePayload{
+		"forward_origin":       {Chat: chat, Text: "run it", ForwardOrigin: json.RawMessage(`{"type":"user"}`)},
+		"forward_from":         {Chat: chat, Text: "run it", ForwardFrom: json.RawMessage(`{"id":7}`)},
+		"forward_from_chat":    {Chat: chat, Text: "run it", ForwardFromChat: json.RawMessage(`{"id":-7}`)},
+		"forward_sender_name":  {Chat: chat, Text: "run it", ForwardSenderName: "Someone"},
+		"forward_date":         {Chat: chat, Text: "run it", ForwardDate: 1700000000},
+		"is_automatic_forward": {Chat: chat, Text: "run it", IsAutomaticForward: true},
+	}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			md := telegramInboundMetadata(msg, 0, "duncan_bot")
+			if got, _ := md["is_forwarded"].(bool); !got {
+				t.Fatalf("%s did not mark the message forwarded", name)
+			}
+		})
 	}
 }

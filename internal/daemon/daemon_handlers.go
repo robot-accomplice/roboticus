@@ -16,6 +16,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 	"kopos/internal/mediaegress"
 	"kopos/internal/mediaingress"
 	"kopos/internal/pipeline"
@@ -161,10 +162,11 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	cfg := pipeline.PresetChannel(msg.Platform)
 	result, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
 		Content:      prepared.Content,
-		ContentParts: prepared.Parts,
+		ContentParts: markForwardedParts(msg, prepared.Content, prepared.Parts),
 		Platform:     msg.Platform,
 		SenderID:     msg.SenderID,
 		ChatID:       msg.ChatID,
+		SharedChat:   inboundIsSharedChat(msg),
 		AgentName:    agentName,
 		Claim:        claim,
 	})
@@ -444,4 +446,38 @@ func verifyWalletConnectivity(ctx context.Context, cfg *core.Config) error {
 		log.Info().Str("endpoint", cfg.Wallet.RPCURL).Msg("wallet RPC endpoint configured")
 		return nil
 	}
+}
+
+// inboundIsSharedChat reports whether the message came from a chat that holds more than
+// one sender. The channel sets "is_group" on the inbound metadata. A channel that does not
+// set it is read as shared, because the session is scoped to the chat: treating an unknown
+// chat as private would let one member's text pass as the operator's own words.
+// markForwardedParts tags the parts of a forwarded message so the session records that the
+// sender relayed the text instead of writing it. A plain forwarded text message carries no
+// parts, so one text part is made to hold the mark. A channel that does not set
+// "is_forwarded" is read as not forwarded: forwarding is not a concept every channel has,
+// and the shared-chat check already covers a chat with more than one sender.
+func markForwardedParts(msg channel.InboundMessage, content string, parts []llm.ContentPart) []llm.ContentPart {
+	if forwarded, _ := msg.Metadata["is_forwarded"].(bool); !forwarded {
+		return parts
+	}
+	if len(parts) == 0 {
+		return []llm.ContentPart{{Type: llm.ContentPartText, Text: content, Provenance: llm.ProvenanceForwarded}}
+	}
+	out := make([]llm.ContentPart, len(parts))
+	copy(out, parts)
+	for i := range out {
+		if out[i].Provenance == "" {
+			out[i].Provenance = llm.ProvenanceForwarded
+		}
+	}
+	return out
+}
+
+func inboundIsSharedChat(msg channel.InboundMessage) bool {
+	isGroup, ok := msg.Metadata["is_group"].(bool)
+	if !ok {
+		return true
+	}
+	return isGroup
 }
