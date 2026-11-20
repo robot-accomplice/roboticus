@@ -221,9 +221,20 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 //
 // They surfaced only when CI ran on Linux for the first time. A single-platform lint run cannot
 // see a finding that exists only in another platform's build.
+//
+// LOWERED 6 -> 0 on 2026-11-20. All six "other" directives were inert. The repository has no
+// golangci configuration file, so golangci-lint runs its DEFAULT linter set: errcheck, govet,
+// ineffassign, staticcheck and unused. Neither gosec nor nilerr is in it, so no gosec or nilerr
+// finding could ever have been raised, and nothing was being suppressed. Removing all six leaves
+// `golangci-lint run` at 0 issues on every affected package. The stated reasons were kept as plain
+// comments, because the reasons were real even though the directives did nothing.
+//
+// The budget is now 0 and that is the honest number: while no linter outside the default set is
+// enabled, any //nolint for one of them is decoration. If gosec or another linter is enabled later,
+// this gate fires on the first suppression, which is the point -- raise it then, with the reason.
 const (
 	maxNolintStaticcheck = 51
-	maxNolintOther       = 6
+	maxNolintOther       = 0
 )
 
 func TestSlopRatchet_LintSuppressionsDoNotGrow(t *testing.T) {

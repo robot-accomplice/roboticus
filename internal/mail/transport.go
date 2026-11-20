@@ -141,7 +141,7 @@ func resolveAutoTransport(host string, port int) mailTransport {
 func mailTLSConfig(host string) *tls.Config {
 	return &tls.Config{
 		ServerName:         host,
-		InsecureSkipVerify: isLocalMailHost(host), //nolint:gosec // loopback-only: self-signed local bridge cert, no network exposure
+		InsecureSkipVerify: isLocalMailHost(host), // loopback-only: self-signed local bridge cert, no network exposure
 	}
 }
 

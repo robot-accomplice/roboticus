@@ -258,7 +258,7 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 // It is the net/http-backed URLFetcher passed to core.DownloadThemeTextures so
 // the net/http dependency lives here, not in core.
 func downloadThemeTextureFile(url, localPath string) error {
-	resp, err := http.Get(url) //nolint:gosec // theme texture URLs are admin-configured
+	resp, err := http.Get(url) // theme texture URLs are admin-configured
 	if err != nil {
 		return err
 	}
