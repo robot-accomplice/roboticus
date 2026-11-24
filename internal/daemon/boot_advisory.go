@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -38,12 +39,7 @@ func bootAdvisory(msg string, structured func()) {
 	// Written straight to stderr rather than through zerolog, because zerolog is the thing that is
 	// switched off here. Matches how bootStep/bootStepWarn render the rest of the sequence.
 	fmt.Fprintf(os.Stderr, "  %s %s%s%s\n", warn, d, msg, r)
-	if structured == nil {
-		return
-	}
-	bootAdvisoryQueue.Lock()
-	bootAdvisoryQueue.pending = append(bootAdvisoryQueue.pending, structured)
-	bootAdvisoryQueue.Unlock()
+	queueBootStructured(structured)
 }
 
 // flushBootAdvisories re-emits the queued advisories as structured events.
@@ -71,5 +67,46 @@ func adviseKeystoreMigration(report core.KeystoreMigrationReport) {
 	}
 	bootAdvisory(report.Detail, func() {
 		log.Warn().Bool("migrated", report.Migrated).Str("backup", report.BackupPath).Msg("keystore: " + report.Detail)
+	})
+}
+
+// queueBootStructured records a structured emit raised during the styled boot sequence so that
+// flushBootAdvisories replays it once logging is restored.
+//
+// It exists because the suppression trap is NOT limited to advisories. Boot also reports ordinary
+// resolved state that an operator must be able to confirm later from the log, and a bare log.Info()
+// at that point is discarded exactly as the advisories were. bootAdvisory could not be reused for
+// those: it renders a warning icon, and a normal report is not a warning.
+func queueBootStructured(structured func()) {
+	if structured == nil {
+		return
+	}
+	bootAdvisoryQueue.Lock()
+	bootAdvisoryQueue.pending = append(bootAdvisoryQueue.pending, structured)
+	bootAdvisoryQueue.Unlock()
+}
+
+// reportPersonaToolFreeze states the resolved KOP-419 persona tool freeze on the boot console and
+// in the RCA trail.
+//
+// THE DEFECT THIS CLOSES: the freeze is the one setting that decides whether the rendered
+// tool-schema prefix is byte-identical turn to turn, which decides whether the model server reuses
+// its prefix cache. An OS.toml with no [toolset], one whose groups resolve to a full surface, and
+// one the loader ignored all produced the SAME boot output: nothing. A deployment could not be
+// confirmed, so a latency measurement could not be attributed. Both outcomes are reported here.
+// Silence must never mean "fine".
+func reportPersonaToolFreeze(frozen, groups []string) {
+	if len(frozen) > 0 {
+		bootDetail("tool freeze", fmt.Sprintf("%d tools from %s", len(frozen), strings.Join(groups, ", ")))
+		queueBootStructured(func() {
+			log.Info().Int("frozen_tools", len(frozen)).Strs("groups", groups).
+				Msg("persona tool surface frozen; the tool schemas are identical every turn")
+		})
+		return
+	}
+	bootDetail("tool freeze", "none; tools are ranked per turn")
+	queueBootStructured(func() {
+		log.Info().Strs("groups", groups).
+			Msg("no persona tool surface frozen; tools are ranked per turn")
 	})
 }

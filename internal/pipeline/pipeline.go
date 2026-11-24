@@ -212,28 +212,24 @@ type Pipeline struct {
 	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe    func(context.Context, string) *bool
-	injection       InjectionChecker
-	retriever       MemoryRetriever
-	skills          SkillMatcher
-	executor        ToolExecutor
-	ingestor        Ingestor
-	refiner         NicknameRefiner
-	streamer        StreamPreparer
-	pruner          ToolPruner
-	guards          *GuardChain
-	guardRegistry   *GuardRegistry
-	usePresetGuards bool
-	bgWorker        *core.BackgroundWorker
-	dedup           *DedupTracker
-	tasks           *TaskTracker
-	turnCanceller   *TurnCanceller
-	botCmds         *BotCommandHandler
-	embeddings      *llm.EmbeddingClient
-	// certaintyClass is the embedding-backed semantic claim certainty
-	// classifier (M6 follow-on). Built once per pipeline so the corpus
-	// embedding cost is amortised across every turn.
-	certaintyClass   *llm.SemanticClassifier
+	balanceProbe     func(context.Context, string) *bool
+	injection        InjectionChecker
+	retriever        MemoryRetriever
+	skills           SkillMatcher
+	executor         ToolExecutor
+	ingestor         Ingestor
+	refiner          NicknameRefiner
+	streamer         StreamPreparer
+	pruner           ToolPruner
+	guards           *GuardChain
+	guardRegistry    *GuardRegistry
+	usePresetGuards  bool
+	bgWorker         *core.BackgroundWorker
+	dedup            *DedupTracker
+	tasks            *TaskTracker
+	turnCanceller    *TurnCanceller
+	botCmds          *BotCommandHandler
+	embeddings       *llm.EmbeddingClient
 	guardSemantic    *GuardSemanticClassifier
 	intentSemantic   *SemanticIntentClassifier
 	turnClassifier   *TurnClassifier
@@ -246,8 +242,6 @@ type Pipeline struct {
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
 	productKnowledge      ProductKnowledgeGrounder
-	groundingJudge        *GroundingJudge
-	groundingJudgeEnabled bool
 	delegationDisabled    bool
 	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot           string   // current repository / process working directory for source-backed code turns
@@ -313,11 +307,6 @@ type PipelineDeps struct {
 	// daemon sets it from !cfg.Agent.DelegationEnabled so the user's config flag
 	// actually gates dispatch instead of only advertising a capability string.
 	DelegationDisabled bool
-
-	// Grounding judge configuration. There is no timeout here: an adjudication is
-	// budgeted like any other call to the model it lands on (JudgeBudgetFromService).
-	GroundingJudgeEnabled bool
-	GroundingJudgeModel   string
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -394,7 +383,6 @@ func New(deps PipelineDeps) *Pipeline {
 		tasks:                 NewTaskTracker(),
 		turnCanceller:         NewTurnCanceller(),
 		embeddings:            deps.Embeddings,
-		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
 		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
 		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
 		turnClassifier:        NewTurnClassifier(deps.Embeddings),
@@ -406,9 +394,6 @@ func New(deps PipelineDeps) *Pipeline {
 		configuredAccess:      deps.Access,
 		productKnowledge:      deps.ProductKnowledge,
 		botCmds:               botCmds,
-		groundingJudge: NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)).
-			WithSlowRoute(routeSlowFromService(deps.LLM), SkipOnSlowRoute),
-		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
 		delegationDisabled:    deps.DelegationDisabled,
 		workspace:             deps.Workspace,
 		currentRoot:           currentRoot,

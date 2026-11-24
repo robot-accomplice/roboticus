@@ -229,42 +229,6 @@ func TestHTTPFetchTool_PrivateHostBlocked_192168(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// isPrivateHost / isPrivateHostString
-// ---------------------------------------------------------------------------
-
-func TestIsPrivateHostString(t *testing.T) {
-	tests := []struct {
-		host string
-		want bool
-	}{
-		{"127.0.0.1", true},
-		{"::1", true},
-		{"0.0.0.0", true},
-		{"localhost", true},
-		{"10.0.0.1", true},
-		{"192.168.1.1", true},
-		{"169.254.169.254", true},
-		{"172.16.0.1", true},
-		{"172.31.255.255", true},
-		{"172.15.0.1", false},
-		{"172.32.0.1", false},
-		{"::ffff:127.0.0.1", true},
-		{"fe80::1", true},
-		{"8.8.8.8", false},
-		{"example.com", false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.host, func(t *testing.T) {
-			got := isPrivateHostString(tc.host)
-			if got != tc.want {
-				t.Errorf("isPrivateHostString(%q) = %v, want %v", tc.host, got, tc.want)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
 // agentTableName helper
 // ---------------------------------------------------------------------------
 

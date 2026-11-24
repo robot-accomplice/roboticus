@@ -51,7 +51,7 @@ func TestUnmarshalAnthropic_TruncationTriggersLengthPenalty(t *testing.T) {
 		"stop_reason": "max_tokens",
 		"usage": {"input_tokens": 8, "output_tokens": 50}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestUnmarshalGoogle_TruncationNormalizesToLength(t *testing.T) {
 		"candidates": [{"content": {"parts": [{"text": "truncated"}]}, "finishReason": "MAX_TOKENS"}],
 		"usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 40}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestUnmarshalGoogle_TruncationNormalizesToLength(t *testing.T) {
 func TestUnmarshalAnthropic_EndTurnNormalizesToStop(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	body := `{"id":"m","model":"c","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestUnmarshalAnthropic_EndTurnNormalizesToStop(t *testing.T) {
 func TestUnmarshalAnthropic_ToolUseNormalizesToToolCalls(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	body := `{"id":"m","model":"c","content":[{"type":"tool_use","id":"t1","name":"search","input":{"q":"x"}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}

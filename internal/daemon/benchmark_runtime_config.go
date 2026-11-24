@@ -43,6 +43,15 @@ func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
 }
 
 func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
+	// The bundled engine has NO entry in cfg.Providers, so the lookup below cannot find it and
+	// falls through to the n-gram floor. That is sound only because newPipelineRuntime calls
+	// ensureBenchmarkEmbedderSidecar first and fails the run when the host is not serving valid
+	// nomic vectors: by the time this returns, the port is proven.
+	if llm.EffectiveEmbeddingEngine(cfg) == llm.EngineBundled {
+		port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
+		return llm.NewEmbeddingClient(llm.SidecarProvider(port))
+	}
+
 	embedProviderName := cfg.Memory.EmbeddingProvider
 	if embedProviderName == "" {
 		for name, pc := range cfg.Providers {

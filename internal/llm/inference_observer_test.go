@@ -178,8 +178,17 @@ func TestServiceComplete_ObserverCapturesFallbackDiagnostics(t *testing.T) {
 	if got := obs.summary["final_provider"]; got != "fallback" {
 		t.Fatalf("final_provider = %v, want fallback", got)
 	}
-	if got := obs.summary["final_model"]; got != "fallback-model" {
-		t.Fatalf("final_model = %v, want fallback-model", got)
+	// final_model reports the CATALOG name the route asked for, not the name the
+	// server echoes back. Commit 5973a186 made the requested model authoritative in
+	// unmarshalResponse, because local llama.cpp servers echo the on-disk gguf path.
+	// Both candidates here ask for "gpt-4", so the model name can no longer tell the
+	// two routes apart. The fallback delivery is proven by final_provider and by the
+	// delivered content below.
+	if got := obs.summary["final_model"]; got != "gpt-4" {
+		t.Fatalf("final_model = %v, want gpt-4", got)
+	}
+	if resp.Content != "fallback response" {
+		t.Fatalf("content = %q, want the fallback answer", resp.Content)
 	}
 	if got := obs.summary["resource_pressure"]; got != "high" {
 		t.Fatalf("resource_pressure = %v, want high", got)

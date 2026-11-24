@@ -58,5 +58,12 @@ func scopeToolSurfaceForSubagent(ctx context.Context, store *db.Store, sess *ses
 	// what the model was shown.
 	sess.SetSelectedToolDefs(scoped)
 	ctxBuilder.SetTools(scoped)
+	// Drop the FROZEN persona set (KOP-419). A subagent surface is narrowed mid-turn,
+	// so it is a different rendered prefix from the persona's whatever happens here and
+	// has no frozen prefix to protect. Inheriting the parent's set would be worse than
+	// useless: the scoped surface is a SUBSET of the persona's, so every tool on it
+	// would be protected and the budget evictor would be disabled for this turn.
+	sess.SetFrozenToolNames(nil)
+	ctxBuilder.SetFrozenToolNames(nil)
 	return scoped
 }

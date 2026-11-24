@@ -24,15 +24,15 @@ const recordedChurnDraft = "Assistant content: [assistant message]\nAssistant re
 //
 // Recorded state being replayed (turn 8a121094, 2026-08-10 12:18:37 UTC, prod state.db):
 //
-//	tool_results=13, draft_len=100, judge_wired=true
+//	tool_results=13, draft_len=100
 //	littlelamb_skipped_adequate_draft  (seq 63, 84, 89, 91, 93)
 //	draft_rejected_as_answer           (seq 67, 85, 92) disposition=retried_with_tools_live
 //	loop_terminated reason_code=same_route_no_progress (seq 94)
 //
-// The two events report opposite verdicts on the same 100 bytes because only ONE of them asked
-// the judge: draftIsSupportedAnswer returns true on toolResultCount>0 before the judge is reached.
-// The property under test is that a draft the judge REJECTS reaches the router regardless of how
-// much earlier tool work the turn did.
+// The two events reported opposite verdicts on the same 100 bytes. The draft is a replay echo
+// (llm.IsProviderReplayTranscript), so draftRouterGate now fires on it from its structure alone.
+// The property under test is that a replay-echo draft reaches the router regardless of how much
+// earlier tool work the turn did.
 func TestLoop_LittleLambRunsOnRejectedDraftDespiteEarlierToolEvidence(t *testing.T) {
 	consulted := false
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -48,7 +48,7 @@ func TestLoop_LittleLambRunsOnRejectedDraftDespiteEarlierToolEvidence(t *testing
 		FinishReason: "stop",
 	}}}
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		DraftJudge: answersNothing(), // recorded verdict: the judge rejected this draft
+		// recorded verdict: the judge rejected this draft
 		LLM:        mock,
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),

@@ -105,10 +105,9 @@ func TestPMOutboundTools_StopAndWaitForApproval(t *testing.T) {
 			reg.Register(tool)
 			approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
 				Enabled:    cfg.Approvals.Enabled,
-				Async:      true,
 				GatedTools: cfg.Approvals.GatedTools,
 			})
-			loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+			loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 				LLM: &mockCompleter{responses: []*llm.Response{{Content: "acting", ToolCalls: []llm.ToolCall{{
 					ID: "call-" + name, Type: "function",
 					Function: llm.ToolCallFunc{Name: name, Arguments: `{}`},

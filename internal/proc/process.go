@@ -52,6 +52,19 @@ type Options struct {
 	Stdout      bool
 	StderrLimit int
 
+	// StderrTee, when set, receives every stderr byte as it is read, in addition
+	// to the bounded ring. The ring keeps only the last StderrLimit bytes and is
+	// surfaced only by Diagnostic() at failure time, so without a tee a HEALTHY
+	// child's whole log stream is discarded. That is the gap this closes: the
+	// bundled llama-server logs one line per request naming the prompt prefix it
+	// reused, and a latency investigation could not read ANY of it, because the
+	// server was healthy and the ring had long since rolled over.
+	//
+	// Writes happen on the single collector goroutine, so the writer needs no
+	// locking of its own. The child's stdout is NOT teed; llama.cpp and the other
+	// sidecars log to stderr.
+	StderrTee io.Writer
+
 	// Capture mode (one-shot full output, e.g. the Carbonyl browser): when
 	// CombinedOutput is set, the child's stdout AND stderr are written to it and
 	// no pipes or stderr ring are created. Mutually exclusive with
@@ -79,6 +92,7 @@ type Process struct {
 	processGroup bool
 
 	stderrLimit int
+	stderrTee   io.Writer
 	stderrMu    sync.Mutex
 	stderrBuf   []byte
 	stderrDone  chan struct{}
@@ -173,6 +187,7 @@ func (p *Process) wireIO(cmd *exec.Cmd, opts Options) (func(), error) {
 		limit = DefaultStderrLimit
 	}
 	p.stderrLimit = limit
+	p.stderrTee = opts.StderrTee
 
 	if opts.Stdin {
 		w, err := cmd.StdinPipe()
@@ -303,6 +318,12 @@ func (p *Process) collectStderr(pipe io.ReadCloser) {
 		n, err := pipe.Read(chunk)
 		if n > 0 {
 			p.appendStderr(chunk[:n])
+			if p.stderrTee != nil {
+				// A failed tee write must not stop the drain: the ring is the
+				// supervisor's failure diagnostic and losing it would turn a full
+				// disk into an unexplained child failure.
+				_, _ = p.stderrTee.Write(chunk[:n])
+			}
 		}
 		if err != nil {
 			return

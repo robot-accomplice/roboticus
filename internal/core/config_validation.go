@@ -121,13 +121,6 @@ func (c *Config) validateAgent() error {
 	if c.Agent.AutonomyMaxReactTurns < 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_react_turns must be >= 0 (0 = auto)", ErrConfig)
 	}
-	// Its sibling had no check at all: a negative was accepted at load and only
-	// survived because continuationBudget() reads max <= 0 as "use the default".
-	// That is a runtime fallback silently absorbing a typo, not validation — the
-	// operator who wrote -1 meaning "unlimited" got the default and no word about it.
-	if c.Agent.AutonomyMaxTurnContinuations < 0 {
-		return fmt.Errorf("%w: agent.autonomy_max_turn_continuations must be >= 0 (0 = auto)", ErrConfig)
-	}
 	if c.Agent.AutonomyMaxTurnDurationSecs <= 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}

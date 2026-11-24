@@ -43,11 +43,10 @@ func TestLoop_GatedEventNamesTheMatchedRule(t *testing.T) {
 		}},
 	})
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		DraftJudge: answersEverything(),
-		LLM:        mock,
-		Tools:      reg,
-		Approvals:  approvals,
-		Context:    NewContextBuilder(DefaultContextConfig()),
+		LLM:       mock,
+		Tools:     reg,
+		Approvals: approvals,
+		Context:   NewContextBuilder(DefaultContextConfig()),
 	})
 
 	sess := NewSession("sess-rule", "agent-1", "TestBot")

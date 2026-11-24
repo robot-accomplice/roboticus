@@ -428,13 +428,14 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
 
-	// Dynamic grounding (per-inference local time + selected-tool count + proof obligations) goes
-	// after the prior history and directly before the current user turn: the KV cache keeps the
-	// prior history, and the user's instruction stays last. Why, with the measurements:
-	// insertBeforeLatestUser. Token cost was accounted in injectPreamble.
+	// Dynamic grounding goes as LATE as the answer quality allows, because its bytes change on
+	// every inference and llama.cpp re-prefills everything after the first changed byte. On a new
+	// user turn that is in front of the user message; inside a ReAct turn it is last of all, after
+	// the tool results. Why, with the measurements: placeDynamicGrounding. Token cost was
+	// accounted in injectPreamble.
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		grounding := llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding}
-		result = insertBeforeLatestUser(result, grounding)
+		result = placeDynamicGrounding(result, grounding)
 	}
 
 	// Prompt compression gate (SYS-01-005 remediation).

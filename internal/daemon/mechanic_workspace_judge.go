@@ -3,10 +3,12 @@
 //
 // The mechanic workspace domain (internal/mechanic) depends only on the narrow
 // mechanic.workspaceJudge interface. This adapter is the concrete wiring: it
-// reuses the SAME bounded-classification pattern as the central grounding judge
-// (internal/pipeline/grounding_judge.go) — a narrow LLM seam, a strict-JSON
-// verdict, a bounded timeout, and fail-safe defaults — rather than inventing a
-// parallel judge framework. It classifies an AMBIGUOUS file (an abandoned test
+// reuses the SAME bounded-classification pattern the deleted per-turn grounding
+// judge used — a narrow LLM seam, a strict-JSON verdict, a bounded timeout, and
+// fail-safe defaults — rather than inventing a parallel judge framework. It is
+// now the only judge in the tree: it is operator-driven and propose-only, not a
+// per-turn stage, so the latency argument that deleted the per-turn judges does
+// not reach it. It classifies an AMBIGUOUS file (an abandoned test
 // fixture or an orphaned vault note) as detritus or a working file.
 //
 // SAFETY: this judge can ONLY ever add a propose-only candidate. It never moves
@@ -79,12 +81,12 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 }
 
 // effectiveWorkspaceJudgeModel resolves the model the workspace judge's call will
-// actually use: the configured grounding_judge_model, or the primary when unset
+// actually use: the configured mechanic_model, or the primary when unset
 // (an empty Model routes to the primary). This is the route RouteIsLocal must test
 // — testing a configured-but-unused cloud provider instead is what let the storm
-// through (prod's grounding_judge_model is empty, so the call rides the local primary).
+// through (prod's mechanic_model is empty, so the call rides the local primary).
 func effectiveWorkspaceJudgeModel(cfg *core.Config) string {
-	if m := strings.TrimSpace(cfg.Agent.GroundingJudgeModel); m != "" {
+	if m := strings.TrimSpace(cfg.Agent.MechanicModel); m != "" {
 		return m
 	}
 	return cfg.Models.Primary

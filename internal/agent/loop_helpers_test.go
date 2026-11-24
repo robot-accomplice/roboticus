@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -395,7 +394,7 @@ func assertReflectContinueLeavesNoSentinelInSession(t *testing.T, sessionID, ref
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -419,42 +418,6 @@ func assertReflectContinueLeavesNoSentinelInSession(t *testing.T, sessionID, ref
 			t.Fatalf("sentinel leaked into session: %q (R-AGENT-197)", msg.Content)
 		}
 	}
-}
-
-func assertRequiredActionEvidenceEvent(t *testing.T, obs *recordingObserver, eventType, operation string, selectedTools []string) {
-	t.Helper()
-	for _, ev := range obs.events {
-		if ev.eventType != eventType {
-			continue
-		}
-		if got := ev.details["source"]; got != "required_action_evidence" {
-			t.Fatalf("source = %v, want required_action_evidence", got)
-		}
-		if got := ev.details["required_operation"]; got != operation {
-			t.Fatalf("required_operation = %v, want %s", got, operation)
-		}
-		if got := ev.details["proof_present"]; got != false {
-			t.Fatalf("proof_present = %v, want false", got)
-		}
-		if got := ev.details["blocker_present"]; got != false {
-			t.Fatalf("blocker_present = %v, want false", got)
-		}
-		if got := ev.details["continuation_decision"]; got != true {
-			t.Fatalf("continuation_decision = %v, want true", got)
-		}
-		gotTools, ok := ev.details["selected_tool_names"].([]string)
-		if !ok {
-			t.Fatalf("selected_tool_names type = %T, want []string", ev.details["selected_tool_names"])
-		}
-		if strings.Join(gotTools, ",") != strings.Join(selectedTools, ",") {
-			t.Fatalf("selected_tool_names = %v, want %v", gotTools, selectedTools)
-		}
-		if got := strings.TrimSpace(fmt.Sprint(ev.details["reason"])); got == "" {
-			t.Fatalf("reason is empty")
-		}
-		return
-	}
-	t.Fatalf("expected %s required_action_evidence event, got %#v", eventType, obs.events)
 }
 
 // registerLoopTestTool registers a minimal stub tool with the given name into reg.

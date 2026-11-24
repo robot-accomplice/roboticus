@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -141,12 +140,7 @@ func websocketControlAccessAllowed(apiKey, remoteAddr string) bool {
 	if apiKey != "" {
 		return true
 	}
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return RemoteAddrIsLoopback(remoteAddr)
 }
 
 func websocketOriginPatterns() []string {

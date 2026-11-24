@@ -2618,7 +2618,6 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         # The raw events, for checks that need what the framework DID on the turn, not only what the
         # model said (check_benchmark_threshold_recall reads product_knowledge_grounding).
         body["_diagnostic_events"] = events
-        body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
         body["_final_provider"] = summary.get("final_provider")
@@ -2645,7 +2644,6 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
     tool_total = 0
     approval_wait_total = 0
     guard_retries = int(summary.get("guard_retry_count") or 0)
-    verifier_retries = int(summary.get("verifier_retry_count") or 0)
     for event in events:
         if not isinstance(event, dict):
             continue
@@ -2681,7 +2679,7 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
     # field exists to aim an investigator. Checked last among the three so it wins outright.
     if approval_wait_total > max(model_total, tool_total, overhead):
         contributor = "operator_approval_wait"
-    if guard_retries > 0 or verifier_retries > 0:
+    if guard_retries > 0:
         retry_ms = sum(attempt.get("latency_ms", 0) for attempt in model_attempts[1:])
         first_attempt_ms = int(model_attempts[0].get("latency_ms", 0)) if model_attempts else 0
         if retry_ms >= first_attempt_ms:
@@ -2708,7 +2706,6 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
             if str(attempt.get("status") or "").lower() == "error"
         ]),
         "guard_retry_count": guard_retries,
-        "verifier_retry_count": verifier_retries,
         "primary_latency_contributor": contributor,
     }
 
@@ -5359,11 +5356,6 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         for row in rows
         if isinstance(row.get("guard_retry_count"), (int, float))
     ]
-    verifier_retries = [
-        float(row.get("verifier_retry_count"))
-        for row in rows
-        if isinstance(row.get("verifier_retry_count"), (int, float))
-    ]
     host_loads = [
         float(row.get("host_load1_per_cpu"))
         for row in rows
@@ -5482,7 +5474,6 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         "avg_model_attempt_total_ms": round(average(model_attempt_totals), 2) if model_attempt_totals else None,
         "avg_tool_execution_total_ms": round(average(tool_execution_totals), 2) if tool_execution_totals else None,
         "avg_guard_retry_count": round(average(guard_retries), 2) if guard_retries else None,
-        "avg_verifier_retry_count": round(average(verifier_retries), 2) if verifier_retries else None,
         "max_host_load1_per_cpu": round(max(host_loads), 4) if host_loads else None,
         "min_memory_available_pct": round(min(memory_available), 2) if memory_available else None,
         "avg_local_model_process_cpu_pct": round(average(local_model_cpu), 2) if local_model_cpu else None,
@@ -5633,7 +5624,6 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
             f"avg_model_latency_ms={card.get('avg_model_latency_ms')} "
             f"avg_framework_latency_ms={card.get('avg_framework_latency_ms')} "
             f"avg_guard_retry_count={card.get('avg_guard_retry_count')} "
-            f"avg_verifier_retry_count={card.get('avg_verifier_retry_count')} "
             f"max_host_load1_per_cpu={card.get('max_host_load1_per_cpu')} "
             f"min_memory_available_pct={card.get('min_memory_available_pct')} "
             f"avg_local_model_process_cpu_pct={card.get('avg_local_model_process_cpu_pct')} "
@@ -7164,7 +7154,6 @@ def run() -> int:
             "inference_attempts": resp.get("_inference_attempts"),
             "guard_retry_count": resp.get("_guard_retry_count"),
             "guard_violations": resp.get("_guard_violations"),
-            "verifier_retry_count": resp.get("_verifier_retry_count"),
             "tool_call_count": resp.get("_tool_call_count"),
             "model_attempt_total_ms": resp.get("_model_attempt_total_ms"),
             "model_attempt_count": ((resp.get("_latency_breakdown") or {}).get("model_attempt_count") if isinstance(resp.get("_latency_breakdown"), dict) else None),

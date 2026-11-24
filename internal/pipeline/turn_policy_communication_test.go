@@ -13,10 +13,9 @@ import (
 // tool_calls=0, and that answer reached the operator. No tool_calls,
 // approval_requests or mail_outbox row exists for that turn.
 //
-// The agent-side evidence guard could not fire: requiredActionEvidenceForTurn
-// returned an EMPTY obligation list for the turn, so
-// reflectionMissingRequiredActionEvidence iterated nothing. The guard cannot
-// catch an unkept promise that was never made a requirement.
+// Pre-response shaping could not act: requiredActionEvidenceForTurn returned an
+// EMPTY obligation list for the turn, so no send tool was pinned and no proof
+// was required. Shaping cannot enforce an obligation that was never set.
 func TestRequiredActionEvidence_SendCommandRequiresDataWriteProof(t *testing.T) {
 	for _, prompt := range []string{
 		"approved!  send it with me in CC",

@@ -84,8 +84,6 @@ type daemonBuilder struct {
 
 	router          *channel.Router
 	telegramWebhook telegramWebhookProcessor
-	// telegramSender is the Telegram adapter, set when it registers. Approval notices use it.
-	telegramSender  outboundSender
 	whatsAppWebhook whatsAppWebhookProcessor
 	// calendarWired is set by registerCalendar when the CalDAV runtime was built.
 	calendarWired bool
@@ -93,13 +91,17 @@ type daemonBuilder struct {
 	embedClient *llm.EmbeddingClient
 	embedTier   llm.EmbeddingTier
 
-	toolSearchCfg  agenttools.ToolSearchConfig
-	approvalMgr    *policy.ApprovalManager
-	eventBus       *api.EventBus
-	pipe           *pipeline.Pipeline
-	mcpMgr         *mcp.ConnectionManager
-	pluginRegistry *plugin.Registry
-	inboundDeduper *db.InboundReceiptRepository
+	toolSearchCfg agenttools.ToolSearchConfig
+	// personaToolNames is the persona's frozen tool surface, resolved once at boot
+	// from OS.toml [toolset] and intersected with the registry (KOP-419). Empty
+	// means no freeze is configured, and the pipeline keeps the per-turn rank.
+	personaToolNames []string
+	approvalMgr      *policy.ApprovalManager
+	eventBus         *api.EventBus
+	pipe             *pipeline.Pipeline
+	mcpMgr           *mcp.ConnectionManager
+	pluginRegistry   *plugin.Registry
+	inboundDeduper   *db.InboundReceiptRepository
 	// browser is the shared managed browser runtime, constructed in phasePipeline
 	// when cfg.Browser.Enabled. Consumed by the executor adapter (native browser_*
 	// tools) and api.AppState (/api/browser/* routes); Stopped on shutdown. nil when
@@ -287,7 +289,7 @@ func (b *daemonBuilder) activateX402() {
 func (b *daemonBuilder) phaseTools() {
 	b.injection = agent.NewInjectionDetector()
 	b.tools = agent.NewToolRegistry()
-	registerBuiltinTools(b.tools, b.cfg, b.store, b.ks)
+	registerBuiltinTools(b.tools, b.cfg, b.store, b.ks, func() *channel.Router { return b.router })
 }
 
 // ── Phase 6: Policy + Memory ────────────────────────────────────────────────
@@ -297,11 +299,12 @@ func (b *daemonBuilder) phasePolicyMemory() {
 
 // ── Phase 7: Skills ─────────────────────────────────────────────────────────
 func (b *daemonBuilder) phaseSkills() error {
-	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
+	skillInv, skillMatcher, basePromptCfg, personaTools, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
 	if err != nil {
 		return err
 	}
 	b.skillInv, b.skillMatcher, b.basePromptCfg = skillInv, skillMatcher, basePromptCfg
+	b.personaToolNames = personaTools
 	return nil
 }
 

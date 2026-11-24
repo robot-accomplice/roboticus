@@ -55,10 +55,6 @@ func TestMatchesReplyOnlyLiteral_IsTheGuardsRule(t *testing.T) {
 		if got := session.MatchesReplyOnlyLiteral(tc.reply, "READY"); got != tc.want {
 			t.Errorf("MatchesReplyOnlyLiteral(%q) = %v, want %v", tc.reply, got, tc.want)
 		}
-		ctx := &GuardContext{UserPrompt: "answer with only READY"}
-		if passed := (&OutputContractGuard{}).CheckWithContext(tc.reply, ctx).Passed; passed != tc.want {
-			t.Errorf("guard on %q passed=%v, shared rule says %v", tc.reply, passed, tc.want)
-		}
 	}
 }
 

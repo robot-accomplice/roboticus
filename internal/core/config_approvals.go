@@ -3,7 +3,7 @@ package core
 
 // ApprovalsConfig controls human-in-the-loop tool gating.
 type ApprovalsConfig struct {
-	// Enabled is human-in-the-loop tool gating. (gates `async`)
+	// Enabled is human-in-the-loop tool gating.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// GatedTools is tools requiring approval. (with `enabled`)
 	GatedTools []string `json:"gated_tools" toml:"gated_tools" mapstructure:"gated_tools"`
@@ -11,11 +11,6 @@ type ApprovalsConfig struct {
 	BlockedTools []string `json:"blocked_tools" toml:"blocked_tools" mapstructure:"blocked_tools"`
 	// TimeoutSeconds is approval wait timeout. (with `enabled`)
 	TimeoutSeconds int `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	// Async switches gated-tool approval from the synchronous block (the turn goroutine
-	// waits on ApprovalManager.Wait) to yield-resume: the turn SUSPENDS at the gated call
-	// (freeing the goroutine, surviving a daemon restart) and a reconciler resumes it once
-	// the operator approves. Default false keeps the synchronous model. Requires Enabled.
-	Async bool `json:"async" toml:"async" mapstructure:"async"`
 	// Rules decide per CALL rather than per tool name. gated_tools and blocked_tools can only
 	// say "always" or "never" for a whole tool, so an operator who wants approval for mail to an
 	// outside address has to gate every message, including the internal ones. A rule matches one

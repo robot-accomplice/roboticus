@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/httpx"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,8 +16,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
-
-	"kopos/internal/netguard"
 )
 
 // tokenHTTPClient guards the token exchange/refresh POSTs against SSRF. tokenURL comes
@@ -24,7 +23,7 @@ import (
 // discovery, so it must not be able to point these calls at a private/reserved/metadata
 // address. The guarded client validates the dial IP and every redirect hop (netguard) —
 // a legitimate OAuth token endpoint is always a public host.
-var tokenHTTPClient = netguard.GuardedHTTPClient(20 * time.Second)
+var tokenHTTPClient = httpx.GuardedHTTPClient(20 * time.Second)
 
 // OAuthPKCEConfig holds the parameters for an OAuth 2.0 PKCE flow.
 type OAuthPKCEConfig struct {

@@ -66,12 +66,12 @@ const (
 	DBWriterTreasury = "treasury"
 )
 
-// LLMCallerPipeline tags the turn's own inference. Other tagged callers (judges,
-// graders) run inside the same turn and share its inference observer.
+// LLMCallerPipeline tags the turn's own inference. It is the only caller inside
+// a turn: every other tagged caller runs off the response path.
 const LLMCallerPipeline = "pipeline"
 
 // WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
-// "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for
+// "pipeline", "turn_analysis", "model_exerciser", "warmup"). It exists for
 // RCA (Rule 14): when inference fails, the service logs which subsystem drove
 // it, and an UNTAGGED caller is flagged so a background driver firing inference
 // directly (bypassing the pipeline logger) can be identified instead of guessed.

@@ -12,33 +12,11 @@ import (
 
 func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	// THIS TURN's answer, never an earlier one. LastAssistantContent() is turn-agnostic, so when
-	// every draft this turn was rejected and none committed, it returned the PREVIOUS turn's reply
-	// and that shipped as the answer: recorded 2026-08-12, a request for a stored codename answered
-	// "4." from the preceding "what is 2+2?". A stale echo is worse than an honest limitation --
-	// it is indistinguishable from a real answer.
+	// nothing committed this turn it returned the PREVIOUS turn's reply and that shipped as the
+	// answer: recorded 2026-08-12, a request for a stored codename answered "4." from the
+	// preceding "what is 2+2?". A stale echo is worse than an honest limitation -- it is
+	// indistinguishable from a real answer.
 	content := session.AssistantContentForCurrentTurn()
-	// A draft the judge rejected on QUALITY is still THIS turn's own text, and when nothing was
-	// committed and no tool ran it is the only candidate answer that exists. The standing policy for
-	// an unsupported draft with no evidence to replace it is below: SHIP it, because substituting
-	// canned text trades a possibly-good answer for a certainly-empty one on a judge's say-so. That
-	// policy was unreachable from here -- think discards a rejected draft, so a turn whose every
-	// draft was rejected arrived with nothing and fell through to the canned line (recorded
-	// 2026-08-12: a correct greeting, and a correct "Two." to a prompt that demanded one word, both
-	// replaced by "I wasn't able to produce an answer"). The judge does not have to be WRONG for
-	// this to bite; it only has to be wrong once.
-	//
-	// Scaffolding never arrives here: rememberRejectedDraft retains QUALITY rejections only, and an
-	// unclassified verdict fails closed to the honest limitation below.
-	//
-	// Ordered before the stale-echo check on purpose: this turn's rejected draft outranks the
-	// previous turn's answer, and it is also the only candidate on a FIRST turn, where the check
-	// below does not fire and the turn would otherwise finalize empty.
-	if strings.TrimSpace(content) == "" && toolResultCount(session) == 0 {
-		if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
-			l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, dispositionShippedUnsupportedNoEvidence)
-			return draft
-		}
-	}
 	if strings.TrimSpace(content) == "" && strings.TrimSpace(session.LastAssistantContent()) != "" &&
 		toolResultCount(session) == 0 {
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, session.LastAssistantContent(), dispositionWithheldStalePriorTurnContent)
@@ -50,19 +28,41 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
 	// snapshot as a geopolitical sitrep. Prefer a synthesis from the readable tool
 	// evidence; if none is readable, report the limitation honestly.
-	unreadable := strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content)
-
-	// EVERY terminal path funnels through here, and four of the five -- deadline, think max-turns,
-	// max-turns and idle -- return whatever the last assistant message happens to be, with no phase
-	// having ever asked whether it answers the request. Turn 054fe3b7 reached the operator through
-	// an exit of exactly that shape: readable prose, so the check above passes it, describing a tool
-	// call the model never made. So the question is asked HERE, once, on behalf of all of them.
 	//
-	// Unlike the same question in think, evidence is no excuse (see draftMayStandAsAnswer) and there
-	// is no retry left to take: the loop is already terminating.
-	unsupported := !unreadable && !l.answerMayStand(ctx, session, content)
+	// The third arm is the model parroting THIS ENGINE's own tool-history replay format back at
+	// the user (turn 054fe3b7). It was the one failure the deleted judge still caught here, so it
+	// is recognised deterministically instead: see llm.IsProviderReplayTranscript.
+	//
+	// This check is DETERMINISTIC and costs nothing.
+	unreadable := strings.TrimSpace(content) == "" ||
+		agenttools.ToolOutputLacksReadableContent(content) ||
+		llm.IsProviderReplayTranscript(content)
+	//
+	// THE ANSWER JUDGE THAT USED TO RUN HERE IS DELETED. It asked a second model whether the draft
+	// answered the request, and it was removed on 2026-11-24 after the recorded soaks showed it
+	// changing no delivered answer while costing roughly half of all inference.
+	//
+	// MEASURED, from ~3,100 draft_rejected_as_answer events across 15 behaviour soaks in
+	// ~/kopos-tests. The share of rejections that actually substituted different content
+	// (replaced_by_tool_evidence, replaced_by_honest_limitation) fell from 16% (2026-08-28) and 19%
+	// (2026-09-15) to 3.0% (2026-10-04) and then to ZERO of 253 rejections (2026-10-22). Both
+	// disposition constants existed in the tree on that date, so the zero is a measured absence.
+	// Every one of those 253 rejections ended in a retry or in the model's own text shipping
+	// unchanged. Cost on that run: 238 judge consultations against 510 total model attempts over 92
+	// turns, about 2.6 judge calls per turn.
+	//
+	// WHAT IT REJECTED. Turn f57d16319fbd696241d14d3ea510159e produced "Good evening. How may I
+	// assist you today?" at event 9, the judge rejected it, the loop advanced off a "churning"
+	// route, spent its recovery pass, rejected it again, and SHIPPED THE SAME GREETING at event 22.
+	// Four extra round trips, identical output. It also rejected a correct and complete tool
+	// inventory answering "what tools do you have?".
+	//
+	// This is the same defect as the weak_model_floor guard removed on 2026-08-12 (see below), with
+	// a measurement attached. Do not bring either back without evidence of the same kind.
+	//
+	// The check above is DETERMINISTIC and costs nothing, and it stays.
 
-	if unreadable || unsupported {
+	if unreadable {
 		// A gate refusal is the key fact of the turn: the operator must learn which call waits on
 		// them. It outranks synthesis of other evidence and the generic limitation notice.
 		if refusals := l.approvalRefusalsThisTurn(); len(refusals) > 0 {
@@ -74,51 +74,21 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 		}
 		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
 			!agenttools.ToolOutputLacksReadableContent(synth) {
-			if unsupported {
+			if strings.TrimSpace(content) != "" {
 				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByToolEvidence)
 			}
 			return synth
 		}
+
 		if toolResultCount(session) > 0 {
-			// Reaching here means synthesis produced NOTHING USABLE: the branch above already
-			// declined, and it ships whenever there is readable evidence. So this turn is in the
-			// same state as one that ran no tools at all -- there is nothing to replace the draft
-			// with -- and a retained candidate outranks canned text for the same reason it does
-			// below.
-			//
-			// The count was a PROXY for "something exists to replace the draft with", and it was
-			// wrong: on the 2026-08-12 release soak, burst-1 answered "What is 2+2? One word." with
-			// "The answer is two.", the self-adjudicating judge rejected it, ONE unreadable tool
-			// result was enough to take this branch, and the operator received "I reached the
-			// sources but couldn't extract readable content from them" -- a notice that is not just
-			// a non-answer but FALSE about the turn, which did no sourcing at all. That single turn
-			// failed the release gate.
-			//
-			// The fabrication guard is unaffected: it lives in the branch above, where readable
-			// evidence wins outright (turn 054fe3b7 had sixteen readable tool results).
-			if draft := l.lastRejectedDraft(); strings.TrimSpace(draft) != "" {
-				l.recordDraftRejectedAsAnswer(ctx, session, 0, draft, dispositionShippedUnsupportedNoEvidence)
-				return draft
-			}
-			if unsupported {
+			// Synthesis produced NOTHING USABLE: the branch above ships whenever there is readable
+			// evidence, so reaching here means there is none.
+			if strings.TrimSpace(content) != "" {
 				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByHonestLimitation)
 			}
 			session.MarkAnswerFrameworkAuthored()
 			return unsynthesizableEvidenceFallback
 		}
-	}
-	if unsupported {
-		// Nothing to replace it with. The draft SHIPS -- deliberately, and loudly.
-		//
-		// The alternative was measured and rejected: the weak_model_floor guard rewrote turns like
-		// this into an honest blocker and was removed after it was found destroying correct answers
-		// (see the note in draftWarrantsConstrainedRouter). With no tool evidence to synthesize
-		// from, substituting canned text would trade a possibly-good answer for a certainly-empty
-		// one on nothing more than a judge's say-so.
-		//
-		// Shipping it is therefore right, and hiding the doubt is not: this is recorded, and the
-		// operator-visible marking at finalization is what keeps it from being a silent pass.
-		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionShippedUnsupportedNoEvidence)
 	}
 	// A readable answer stands, but it must not hide a gate refusal: the model's own prose may omit
 	// it (a reflection pass answered "done" over a timed-out call). The statement comes from the

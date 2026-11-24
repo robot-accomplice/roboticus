@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/httpx"
 	"kopos/internal/netguard"
 )
 
@@ -40,7 +41,7 @@ type DownloadedMedia struct {
 func NewMediaService() *MediaService {
 	return &MediaService{
 		maxFileSize: defaultMaxFileSize,
-		httpClient:  netguard.GuardedHTTPClient(defaultTimeout),
+		httpClient:  httpx.GuardedHTTPClient(defaultTimeout),
 	}
 }
 
@@ -48,7 +49,7 @@ func NewMediaService() *MediaService {
 func NewMediaServiceWithOptions(maxFileSize int64, timeout time.Duration) *MediaService {
 	return &MediaService{
 		maxFileSize: maxFileSize,
-		httpClient:  netguard.GuardedHTTPClient(timeout),
+		httpClient:  httpx.GuardedHTTPClient(timeout),
 	}
 }
 

@@ -28,7 +28,6 @@ type TurnDiagnosticSummary struct {
 	FallbackCount            int    `json:"fallback_count"`
 	ToolCallCount            int    `json:"tool_call_count"`
 	GuardRetryCount          int    `json:"guard_retry_count"`
-	VerifierRetryCount       int    `json:"verifier_retry_count"`
 	ReplaySuppressionCount   int    `json:"replay_suppression_count"`
 	RequestMessages          int    `json:"request_messages"`
 	RequestMessagesJSON      string `json:"request_messages_json,omitempty"`
@@ -285,8 +284,6 @@ func (r *TurnDiagnosticsRecorder) IncrementSummaryCounter(key string, delta int)
 		r.summary.ToolCallCount += delta
 	case "guard_retry_count":
 		r.summary.GuardRetryCount += delta
-	case "verifier_retry_count":
-		r.summary.VerifierRetryCount += delta
 	case "replay_suppression_count":
 		r.summary.ReplaySuppressionCount += delta
 	}

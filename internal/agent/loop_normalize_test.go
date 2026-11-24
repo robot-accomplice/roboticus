@@ -36,7 +36,7 @@ func TestLoop_NormalizesMalformedStructuredToolArgumentsBeforeExecution(t *testi
 	tool := &structuredArgsTool{}
 	reg.Register(tool)
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:         mock,
 		Tools:       reg,
 		Recorder:    recorder,
@@ -99,7 +99,7 @@ func TestLoop_RejectsMalformedToolArgumentsWithoutQualifiedTransformer(t *testin
 	tool := &structuredArgsTool{}
 	reg.Register(tool)
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:         mock,
 		Tools:       reg,
 		Recorder:    recorder,
@@ -160,7 +160,7 @@ func TestLoop_RejectsToolCallOutsideSelectedToolSurface(t *testing.T) {
 	bash := &bashTestTool{}
 	reg.Register(bash)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -235,7 +235,7 @@ func TestLoop_NormalizesSelectedToolAliasBeforeSurfaceCheck(t *testing.T) {
 	fetch := &namedTestTool{name: "http_fetch"}
 	reg.Register(fetch)
 	recorder := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -311,7 +311,7 @@ func TestLoop_NormalizesTargetlessBrowserSourceReadToFetchForExpectedURL(t *test
 	fetch := &namedTestTool{name: "http_fetch"}
 	reg.Register(fetch)
 	recorder := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -402,7 +402,7 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	cfg := policy.DefaultConfig()
 	cfg.WorkspaceOnly = true
 	cfg.AllowedPaths = []string{root}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,

@@ -18,8 +18,7 @@ func TestAnalyzeEpisode_CarriesEvidenceAndQuality(t *testing.T) {
 			"Billing cache TTL was set to 24h in release v2",
 			"Cache invalidation hook removed during migration",
 		},
-		VerifierPassed: true,
-		Duration:       2 * time.Second,
+		Duration: 2 * time.Second,
 	}
 	summary := AnalyzeEpisode(input)
 	if summary == nil {
@@ -28,11 +27,8 @@ func TestAnalyzeEpisode_CarriesEvidenceAndQuality(t *testing.T) {
 	if len(summary.EvidenceRefs) != 2 {
 		t.Fatalf("expected 2 evidence refs, got %+v", summary.EvidenceRefs)
 	}
-	if !summary.VerifierPassed {
-		t.Fatal("expected VerifierPassed=true")
-	}
 	if summary.ResultQuality < 0.85 {
-		t.Fatalf("expected high result quality (all tools passed, verifier passed, evidence present), got %f", summary.ResultQuality)
+		t.Fatalf("expected high result quality (all tools passed, evidence present), got %f", summary.ResultQuality)
 	}
 }
 
@@ -97,8 +93,7 @@ func TestAnalyzeEpisode_CapturesOutcomePatterns(t *testing.T) {
 			"permission denied",
 			"permission denied",
 		},
-		TurnStatus:     "degraded",
-		VerifierPassed: false,
+		TurnStatus: "degraded",
 	}
 	summary := AnalyzeEpisode(input)
 	if summary == nil {
@@ -121,7 +116,10 @@ func TestAnalyzeEpisode_CapturesOutcomePatterns(t *testing.T) {
 	}
 }
 
-func TestAnalyzeEpisode_DegradedVerifierFailedTurnIsPartialNotSuccess(t *testing.T) {
+// A degraded turn must not be recorded as a success the agent can learn from, even
+// when every tool call in it succeeded. The downgrade used to need the verifier's
+// verdict; the recorded turn status now carries it alone.
+func TestAnalyzeEpisode_DegradedTurnIsPartialNotSuccess(t *testing.T) {
 	input := EpisodeInput{
 		UserContent: "Create the rollout files",
 		ToolEvents: []ToolEvent{
@@ -131,8 +129,7 @@ func TestAnalyzeEpisode_DegradedVerifierFailedTurnIsPartialNotSuccess(t *testing
 		EvidenceItems: []string{
 			"[tool_artifact, canonical] workspace_file tmp/procedural-canary/rollout-config.json",
 		},
-		TurnStatus:     "degraded",
-		VerifierPassed: false,
+		TurnStatus: "degraded",
 	}
 	summary := AnalyzeEpisode(input)
 	if summary == nil {
@@ -148,15 +145,14 @@ func TestAnalyzeEpisode_DegradedVerifierFailedTurnIsPartialNotSuccess(t *testing
 	}
 }
 
-func TestAnalyzeEpisode_LowQualityWhenVerifierFailsWithNoEvidence(t *testing.T) {
+func TestAnalyzeEpisode_LowQualityWhenToolsFailWithNoEvidence(t *testing.T) {
 	input := EpisodeInput{
-		UserContent:    "Is this compliant?",
-		ToolEvents:     []ToolEvent{{ToolName: "search", Success: false}},
-		VerifierPassed: false,
+		UserContent: "Is this compliant?",
+		ToolEvents:  []ToolEvent{{ToolName: "search", Success: false}},
 	}
 	summary := AnalyzeEpisode(input)
 	if summary.ResultQuality > 0.5 {
-		t.Fatalf("expected low quality when all tools failed and verifier failed with no evidence, got %f", summary.ResultQuality)
+		t.Fatalf("expected low quality when all tools failed with no evidence, got %f", summary.ResultQuality)
 	}
 }
 
@@ -173,7 +169,6 @@ func TestFormatForStorage_IncludesEnrichedFields(t *testing.T) {
 		ReactTurns:          2,
 		GuardViolations:     []string{"rewrite_tracking"},
 		GuardRetried:        true,
-		VerifiedRecorded:    1,
 		QuestionsOpened:     2,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 3,
@@ -184,7 +179,7 @@ func TestFormatForStorage_IncludesEnrichedFields(t *testing.T) {
 	for _, needle := range []string{
 		"FixPatterns", "EvidenceRefs", "FailedHypotheses", "Errors", "Quality: high",
 		"Model: ollama/llama3", "ReactTurns: 2", "GuardViolations: rewrite_tracking", "GuardRetried: yes",
-		"ExecutiveVerified: 1", "ExecutiveQuestionsOpened: 2", "ExecutiveQuestionsResolved: 1", "ExecutiveAssumptions: 3",
+		"ExecutiveQuestionsOpened: 2", "ExecutiveQuestionsResolved: 1", "ExecutiveAssumptions: 3",
 	} {
 		if !strings.Contains(out, needle) {
 			t.Fatalf("expected %q in format output, got %q", needle, out)
@@ -196,12 +191,10 @@ func TestAnalyzeEpisode_UsesStructuredInferenceArtifacts(t *testing.T) {
 	input := EpisodeInput{
 		UserContent:         "Deploy safely",
 		ToolEvents:          []ToolEvent{{ToolName: "shell", Success: true}},
-		VerifierPassed:      true,
 		ModelUsed:           "openai/gpt-5.4",
 		ReactTurns:          3,
 		GuardViolations:     []string{"policy_risk", "policy_risk"},
 		GuardRetried:        true,
-		VerifiedRecorded:    1,
 		QuestionsOpened:     1,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 2,
@@ -219,7 +212,7 @@ func TestAnalyzeEpisode_UsesStructuredInferenceArtifacts(t *testing.T) {
 	if !summary.GuardRetried {
 		t.Fatal("expected GuardRetried=true")
 	}
-	if summary.VerifiedRecorded != 1 || summary.QuestionsOpened != 1 || summary.QuestionsResolved != 1 || summary.AssumptionsRecorded != 2 {
+	if summary.QuestionsOpened != 1 || summary.QuestionsResolved != 1 || summary.AssumptionsRecorded != 2 {
 		t.Fatalf("unexpected executive growth counts: %+v", summary)
 	}
 	if !strings.Contains(strings.Join(summary.Learnings, " | "), "guard-triggered revision") {
@@ -235,7 +228,6 @@ func TestEpisodeSummary_JSONRoundTrip(t *testing.T) {
 		OutcomePatterns:     []EpisodeOutcomePattern{{Outcome: "success", Kind: "learning", Value: "guard-triggered revision required before final answer"}},
 		ModelUsed:           "openai/gpt-5.4",
 		ReactTurns:          3,
-		VerifiedRecorded:    1,
 		QuestionsOpened:     2,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 4,
@@ -251,7 +243,7 @@ func TestEpisodeSummary_JSONRoundTrip(t *testing.T) {
 	if decoded.ModelUsed != original.ModelUsed || decoded.ReactTurns != original.ReactTurns {
 		t.Fatalf("decoded inference metadata = %+v", decoded)
 	}
-	if decoded.VerifiedRecorded != 1 || decoded.QuestionsOpened != 2 || decoded.QuestionsResolved != 1 || decoded.AssumptionsRecorded != 4 {
+	if decoded.QuestionsOpened != 2 || decoded.QuestionsResolved != 1 || decoded.AssumptionsRecorded != 4 {
 		t.Fatalf("decoded executive counts = %+v", decoded)
 	}
 	if len(decoded.Learnings) != 1 || decoded.Learnings[0] != original.Learnings[0] {

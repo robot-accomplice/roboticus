@@ -13,6 +13,7 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/calendarruntime"
+	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
 )
@@ -20,7 +21,7 @@ import (
 // registerBuiltinTools registers all builtin agent tools onto the registry
 // (matching Rust's tool_registry setup): execution, filesystem, scheduling,
 // introspection, memory, channel/subagent, data, and web tools. (Boot phase 5.)
-func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *core.Keystore) {
+func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *core.Keystore, router func() *channel.Router) {
 	// Register builtin tools (matching Rust's tool_registry setup).
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})
@@ -74,6 +75,17 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})
+	// channel_send: the ONE outbound tool for the chat channels, Telegram among them. It
+	// registers here, in boot phase 5, and NOT where the router is built in phase 8: phase 7
+	// resolves the frozen persona tool surface, and personaGroups ignores a name no registry
+	// provides, so a phase-8 registration would drop the tool from the frozen surface without
+	// a word. The router accessor resolves per call instead. It is on the approval gate
+	// (appendChannelSendGatedTools) and refuses without a confirmed approval.
+	if sendableChannelEnabled(cfg) {
+		for _, t := range agenttools.NewChannelSendTools(&routerChannelSender{router: router}) {
+			tools.Register(t)
+		}
+	}
 	// Mail tools, only when email is configured: one set of services per mail account
 	// (registerMailTools, KOP-293 gap 2).
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
@@ -163,7 +175,10 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 // them, and the registry is discarded without running anything.
 func BuiltinToolNames(cfg *core.Config) []string {
 	reg := agent.NewToolRegistry()
-	registerBuiltinTools(reg, cfg, nil, nil)
+	// nil router: the throwaway registry runs nothing, and channel_send resolves its router
+	// per call, so registration needs no live one. Its PRESENCE still depends on cfg alone,
+	// which is why sendableChannelEnabled reads the config and not the builder.
+	registerBuiltinTools(reg, cfg, nil, nil, nil)
 	return reg.Names()
 }
 

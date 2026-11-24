@@ -92,7 +92,13 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicSubagents] = buildSubagentsSnapshot(state)
 
 	snapshots[TopicApprovals] = func() any {
-		return approvalstate.ReadApprovals(state.Approvals, "")
+		// The database is the source of truth. The dashboard read memory only, so after a
+		// restart it showed an empty queue while live rows counted down to timeout.
+		var src approvalstate.PendingSource
+		if state.Store != nil {
+			src = db.NewApprovalsRepository(state.Store)
+		}
+		return approvalstate.ReadApprovals(context.Background(), state.Approvals, src, "")
 	}
 
 	snapshots[TopicAgency] = buildAgencySnapshot(state)

@@ -31,7 +31,8 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	// its authorization is the approval, and the empty-content resume turn may have dropped the
 	// gated tool from both surface and catalog. Surface it and proceed to policy + execution.
 	if strings.HasPrefix(tc.ID, ResumeToolCallIDPrefix) && l.tools != nil && l.tools.Get(execToolName) != nil {
-		session.SetSelectedToolDefs(append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
+		hydrateTurnSurface(ctx, session, "yield_resume",
+			append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
 		return false
 	}
 	isRealRegisteredTool := l.tools != nil && l.tools.Get(execToolName) != nil
@@ -57,8 +58,23 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	// allowed-after-hydration band and authority/risk are still enforced downstream —
 	// it only removes the two-step ceremony and the excuse-inducing block message.
 	// Off-catalog / unknown calls fall through to the block + widen-retry below.
-	if inCatalog && isRealRegisteredTool {
-		session.SetSelectedToolDefs(append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
+	//
+	// A FROZEN persona surface that does not carry request_tools refuses the hydration
+	// (KOP-419, surfaceWidenAllowed). The catalog band is the whole registry, so without
+	// that gate auto-hydrate could widen any frozen surface to any registered tool, and
+	// the widened set is what the next think pass renders. Record the refusal: a
+	// capability-denial RCA must be able to tell an operator-sealed surface from a pruner
+	// accident, and the two produce the same block message.
+	if inCatalog && isRealRegisteredTool && !surfaceWidenAllowed(session) {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_surface_widen_refused", "warn",
+				"frozen surface refused a catalog hydration",
+				"The model directly called a tool that is in the catalog but not on this persona's frozen tool surface. The operator's OS.toml [toolset] did not include request_tools, so the surface is sealed and the call was blocked instead of widening the surface.",
+				map[string]any{"tool_name": execToolName, "site": "auto_hydrate"})
+		}
+	} else if inCatalog && isRealRegisteredTool {
+		hydrateTurnSurface(ctx, session, "auto_hydrate",
+			append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("tool_auto_hydrated", "info",
 				"catalog tool auto-hydrated on direct call",
@@ -75,7 +91,13 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	// the tool. An unknown / spurious call (Get == nil) is NOT recorded — it keeps the
 	// plain block + available-tools enumeration so a weaker model pivots to a real
 	// equivalent.
-	if isRealRegisteredTool {
+	//
+	// A FROZEN surface does not arm the retry (KOP-419). The widen re-runs
+	// applyToolPolicy, which takes the persona branch again and reinstalls the same
+	// surface, so the retry cannot expose the tool. It only buys a second round trip to
+	// the model for a guaranteed-identical result. On a frozen surface an absent tool is
+	// a configuration fact, which pinToolForPhase already states for the framework side.
+	if isRealRegisteredTool && !surfaceIsFrozen(session) {
 		session.NoteOffSurfaceRealToolBlocked(execToolName)
 	}
 	output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)

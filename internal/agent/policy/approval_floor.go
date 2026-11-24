@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"kopos/internal/pathargs"
 )
 
 // HardlineRulePrefix starts the rule name ClassifyCall returns when the hardline floor decided a
@@ -150,7 +152,7 @@ func matchHardline(toolName, toolInput string) string {
 	if err := json.Unmarshal([]byte(toolInput), &decoded); err != nil {
 		return HardlineRulePrefix + hardlineUnreadable
 	}
-	values := collectStrings(decoded, nil)
+	values := pathargs.CollectStrings(decoded, nil)
 	for _, entry := range entries {
 		for _, v := range values {
 			unquoted := shellUnquote.Replace(v)
@@ -174,21 +176,4 @@ var pathToken = regexp.MustCompile("[^\\s;&|()<>`]*/[^\\s;&|()<>`]*")
 // and the root is lost. Cleaned one token at a time, /tmp/.. becomes /.
 func cleanPathTokens(s string) string {
 	return pathToken.ReplaceAllStringFunc(s, path.Clean)
-}
-
-// collectStrings appends every string in a decoded JSON value, depth first.
-func collectStrings(v any, out []string) []string {
-	switch t := v.(type) {
-	case string:
-		out = append(out, t)
-	case []any:
-		for _, e := range t {
-			out = collectStrings(e, out)
-		}
-	case map[string]any:
-		for _, e := range t {
-			out = collectStrings(e, out)
-		}
-	}
-	return out
 }

@@ -25,6 +25,7 @@ import (
 
 	"kopos/internal/configstate"
 	"kopos/internal/core"
+	"kopos/internal/netguard"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.
@@ -84,14 +85,17 @@ func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Findi
 	if bind == "" {
 		bind = "localhost"
 	}
-	ip := net.ParseIP(bind)
+	// All-interfaces is decided once: the bind finding and the exposure finding below both
+	// read it. IsUnspecified covers "0.0.0.0", "::" and every other spelling of them.
+	bindIP := net.ParseIP(bind)
+	allInterfaces := bindIP != nil && bindIP.IsUnspecified()
 	switch {
-	case ip != nil && !ip.IsLoopback() && bind != "0.0.0.0":
-		add(LevelOK, "Bind address", bind)
-	case bind == "0.0.0.0" || bind == "::":
+	case allInterfaces:
 		add(LevelWarn, "Bind address", fmt.Sprintf("%s exposes service to all interfaces", bind))
-	default:
+	case netguard.IsLoopbackHost(bind):
 		add(LevelOK, "Bind address", fmt.Sprintf("%s (loopback)", bind))
+	default:
+		add(LevelOK, "Bind address", bind)
 	}
 
 	// Config file permissions. POSIX mode bits only, so skip on Windows: Go
@@ -140,7 +144,7 @@ func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Findi
 	}
 
 	// Bind address + API key combination.
-	if (bind == "0.0.0.0" || bind == "::") && !hasAPIKey {
+	if allInterfaces && !hasAPIKey {
 		add(LevelWarn, "Network exposure", "service exposed on all interfaces without API key authentication")
 	}
 

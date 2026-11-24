@@ -767,7 +767,6 @@ Query → Decompose (compound → subgoals)
 | Retriever | `retrieval_episodic.go`, `retrieval_tiers.go`, `retrieval_path.go`, `retrieval_path_telemetry.go` | Per-tier retrieval with HybridSearch-first semantic/procedural/relationship/workflow paths, per-tier path attribution, and telemetry-gated LIKE retirement support |
 | Reranker | `reranker.go` | Evidence filter: authority, recency, collapse |
 | Assembler | `context_assembly.go` | Structured output: evidence + freshness risks + gaps + contradictions + provenance |
-| Verifier | `internal/pipeline/verifier.go` | Detects unsupported certainty, stale-currentness overclaim, ignored contradictions, missed multi-part coverage, missing action plans, unanchored policy answers, and answered subgoals that lack supporting retrieved evidence |
 | Reflection | `reflection.go` | Post-turn episode summaries |
 | Persistence | `working_persistence.go` | Working memory across restarts |
 | Graph Facts | `043_knowledge_facts.sql`, `manager.go`, `retrieval_tiers.go`, `graph.go`, `consolidation_distillation.go` | Persisted typed relations extracted from semantic knowledge and enriched episode distillation, surfaced as first-class evidence and traversable graph structure |
@@ -784,9 +783,13 @@ Query → Decompose (compound → subgoals)
 - Graph retrieval can now synthesize explicit path evidence between named entities and reverse dependency chains for impact / blast-radius queries.
 - Enriched episode distillation now promotes recurring canonical `(subject, relation, object)` triples into `knowledge_facts` via the same canonical write gate used by direct graph ingestion.
 - Context assembly surfaces explicit freshness risks when supporting evidence is stale instead of leaving recency buried in scores.
-- The verifier now consumes pipeline-computed task hints (intent, subgoals, planned action) when available instead of reconstructing everything from the raw prompt.
-- The verifier now parses structured `[Retrieved Evidence]` items from the assembled context and checks answered subgoals for explicit support before letting them stand as resolved.
-- The verifier is currently heuristic, not model-based. It acts as a revision gate, not a final proof system.
+- The verifier pass is deleted. It was a post-response revision gate that read the
+  assembled context, checked answered subgoals for explicit support, and could fire a
+  second inference on an already-complete answer. It cost that round trip on every turn
+  it fired. Unsupported certainty and missed subgoal coverage are now prompt-shaping
+  concerns, addressed before the model answers rather than after. Mentions of the
+  verifier elsewhere in this document describe how typed evidence reaches its consumers,
+  which still holds for the consumers that remain.
 
 ### Working Memory Lifecycle
 

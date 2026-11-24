@@ -84,6 +84,11 @@ type pipelineContext struct {
 	// watchdog goroutine (slowPathInform) so a long stage producing repeated
 	// liveness probes delivers exactly ONE inform — never spam.
 	slowPathInformed bool
+
+	// humanWait marks the spans of this turn that are blocked on the OPERATOR rather than on the
+	// framework. Written by whatever waits on a person (today: the ReAct loop's approval gate, via
+	// the context), read by the stage watchdog so an approval wait is not reported as a stall.
+	humanWait *core.HumanWait
 }
 
 // operatorText is what the operator wrote this turn. Short-followup expansion

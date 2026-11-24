@@ -37,7 +37,7 @@ func TestLoop_ReflectSynthesisIsReturnedNotStaleFragment(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(fetch)
 
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -66,7 +66,7 @@ func TestLoop_ReflectSynthesisIsReturnedNotStaleFragment(t *testing.T) {
 // `Waited for 3`) verbatim as the turn's answer. The fallback must skip machine
 // noise and report the limitation honestly instead.
 func TestLoop_SynthesizeFromToolResults_RejectsRawBrowserNoise(t *testing.T) {
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
 		Context: NewContextBuilder(DefaultContextConfig()),
 	})
 	session := NewSession("sess-geo-noise", "agent-1", "TestBot")

@@ -12,6 +12,7 @@ import (
 	"kopos/internal/agent/memory"
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -209,7 +210,12 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 
 // buildSkillsAndPrompt loads the skill inventory and personality/operator/
 // directive configs, then assembles the shared base prompt config. (Boot phase 7.)
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
+//
+// It also resolves the persona's frozen tool surface (KOP-419) and returns it as
+// the fourth value. This is the one boot site that has both the loaded OS.toml and
+// the registered tool names in scope, so the resolve belongs here and not in the
+// pipeline, where it would run once per turn and could drift.
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, []string, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
@@ -218,7 +224,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	skillInv.SetFeatureGate(activeFeatureGate(cfg, store))
 	loadedSkills, err := skillInv.Reload(context.Background())
 	if err != nil {
-		return nil, nil, agent.PromptConfig{}, fmt.Errorf("skill inventory reload: %w", err)
+		return nil, nil, agent.PromptConfig{}, nil, fmt.Errorf("skill inventory reload: %w", err)
 	}
 
 	// Load personality files from workspace.
@@ -227,6 +233,13 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 		bootAdvisory("failed to load the OS personality file, so the agent is running with DEFAULT personality: "+err.Error(),
 			func() { log.Warn().Err(err).Msg("failed to load OS personality, using defaults") })
 		osCfg = core.DefaultOsConfig()
+	}
+	personaTools, unknownGroups := resolvePersonaToolSurface(osCfg, tools)
+	if len(unknownGroups) > 0 {
+		bootAdvisory(unknownPersonaGroupsMessage(unknownGroups), func() {
+			log.Warn().Strs("unknown", unknownGroups).Strs("known", agenttools.PersonaGroupNames()).
+				Msg("unknown persona tool groups in OS.toml [toolset]")
+		})
 	}
 	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
 	if err != nil {
@@ -259,7 +272,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	// it unforgeable (the old identity-derived key was attacker-recomputable).
 	boundaryKey, err := newBoundarySecret()
 	if err != nil {
-		return nil, nil, agent.PromptConfig{}, err
+		return nil, nil, agent.PromptConfig{}, nil, err
 	}
 
 	basePromptCfg := agent.PromptConfig{
@@ -288,6 +301,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	} else {
 		bootStep(7, bootSteps, "Skills (none configured)")
 	}
+	reportPersonaToolFreeze(personaTools, osCfg.Toolset.Groups)
 	log.Info().
 		Str("agent", cfg.Agent.Name).
 		Int("skills", len(loadedSkills)).
@@ -295,8 +309,9 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 		Bool("has_personality", basePromptCfg.Personality != "").
 		Bool("has_operator", basePromptCfg.Operator != "").
 		Bool("has_directives", basePromptCfg.Directives != "").
+		Int("persona_tools", len(personaTools)).
 		Msg("[startup 7/12] skills loaded, personality configured")
-	return skillInv, skillMatcher, basePromptCfg, nil
+	return skillInv, skillMatcher, basePromptCfg, personaTools, nil
 }
 
 // buildEmbeddings resolves and constructs the embedder (local-first, with an

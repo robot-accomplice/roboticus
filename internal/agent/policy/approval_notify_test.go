@@ -17,6 +17,10 @@ func (f *fakeNotifier) NotifyPending(req ApprovalRequest) {
 	f.sent = append(f.sent, req)
 }
 
+// CanReachOperator: the fake is always reachable, so a test that is not about
+// undeliverability keeps exercising the notify path.
+func (f *fakeNotifier) CanReachOperator(Requester) error { return nil }
+
 func (f *fakeNotifier) count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -61,6 +65,39 @@ func TestRecordOperatorApproval_ApprovedWithoutNotice(t *testing.T) {
 	}
 	if len(fp.created) != 1 || fp.statusOf("a1") != string(ApprovalApproved) {
 		t.Fatalf("audit row: created=%v status=%q, want one approved row", fp.created, fp.statusOf("a1"))
+	}
+}
+
+// An operator-chat approval is acted on INSIDE the asking turn: the gate returns "proceed" and
+// the tool runs on that goroutine. The row must therefore be claimed as consumed, because the
+// resume reconciler resumes every approved row that carries no claim. Without the claim the
+// reconciler re-seeds the approved call and the turn runs it a second time -- a second
+// send_email, a second calendar_create_event, a second bash.
+func TestRecordOperatorApproval_ClaimsTheRowSoTheReconcilerSkipsIt(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{Enabled: true})
+	fp := &fakePersister{}
+	m.SetPersister(fp)
+
+	if err := m.RecordOperatorApproval("a1", "send_email", "{}", "s1", "t1", Requester{}, "operator_chat:telegram:123"); err != nil {
+		t.Fatalf("RecordOperatorApproval: %v", err)
+	}
+	if !fp.wasClaimed("a1") {
+		t.Fatal("the in-process approval was not claimed; the reconciler would resume it and send the mail twice")
+	}
+}
+
+// A refused approval creates no row, so it must claim nothing. A claim on an id that was never
+// approved would be a write against another request's row.
+func TestRecordOperatorApproval_NotApproverClaimsNothing(t *testing.T) {
+	m := NewApprovalManager(ApprovalsConfig{Enabled: true, Approvers: []string{"jon"}})
+	fp := &fakePersister{}
+	m.SetPersister(fp)
+
+	if err := m.RecordOperatorApproval("a1", "send_email", "{}", "s1", "t1", Requester{}, "operator_chat:telegram:123"); !errors.Is(err, ErrApproverNotAllowed) {
+		t.Fatalf("err = %v, want ErrApproverNotAllowed", err)
+	}
+	if fp.wasClaimed("a1") {
+		t.Fatal("claimed a row for an approval that was refused")
 	}
 }
 

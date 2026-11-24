@@ -16,23 +16,15 @@ func NewGuardRegistry() *GuardRegistry {
 func NewDefaultGuardRegistry() *GuardRegistry {
 	r := NewGuardRegistry()
 
-	// Rust-aligned guards (order matches Rust reference chain).
-	r.Register(&EmptyResponseGuard{})          // 1
-	r.Register(&CodeAuditEvidenceOrderGuard{}) // behavior hardening
-	r.Register(&SubagentClaimGuard{})          // 2
-	r.Register(&ExecutionTruthGuard{})         // 3
-	r.Register(&ActionVerificationGuard{})     // 4
-	r.Register(&TaskDeferralGuard{})           // 5
-	r.Register(&OutputContractGuard{})         // 7
-	r.Register(&ModelIdentityTruthGuard{})     // 8
-	r.Register(&CurrentEventsTruthGuard{})     // 9
-
-	// Go-only guards (additive, appended after Rust-aligned set).
+	// HARD SAFETY NET ONLY. Every shaping and truthfulness guard was deleted:
+	// they cost a post-response round trip each and the recorded evidence showed
+	// no quality return for it. The four that remain protect against disclosure,
+	// config damage and fabricated financial action, and each must still prove
+	// its own value from recorded state or follow the others out.
+	r.Register(&ActionVerificationGuard{})
 	r.Register(NewSystemPromptLeakGuard())
-	r.Register(&ExecutionBlockGuard{})
-	r.Register(&FilesystemDenialGuard{})
 	r.Register(&ConfigProtectionGuard{})
-	r.Register(&FinancialActionTruthGuard{}) // Financial fabrication detection
+	r.Register(&FinancialActionTruthGuard{})
 
 	return r
 }
@@ -48,26 +40,15 @@ func (r *GuardRegistry) Get(name string) (Guard, bool) {
 	return g, ok
 }
 
-// Chain materializes a guard chain for the given preset.
-// Guard ordering matches the Rust reference chain. Go-only guards are appended
-// after the Rust-aligned set so they're additive.
+// Chain materializes a guard chain for the given preset. Full and stream share
+// the same hard-safety set: a disclosure or fabricated-financial-action risk does
+// not depend on whether the answer streamed.
 func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 	switch preset {
-	case GuardSetFull:
+	case GuardSetFull, GuardSetStream:
 		return r.chainFromNames(
-			// Grounded correctness/truth verification only. Reactive style/voice and
-			// infra-jargon shaping guards were removed; a guard earns reinstatement
-			// only by proof that shaping is inadequate and its absence does real harm.
-			"empty_response", "code_audit_evidence_order", "subagent_claim", "execution_truth",
-			"action_verification", "task_deferral", "output_contract",
-			"model_identity_truth", "current_events_truth",
-			"system_prompt_leak", "execution_block",
-			"filesystem_denial", "config_protection", "financial_action_truth",
-		)
-	case GuardSetStream:
-		// Rust streaming chain plus output-contract finalization parity.
-		return r.chainFromNames(
-			"subagent_claim", "current_events_truth", "output_contract",
+			"action_verification", "system_prompt_leak",
+			"config_protection", "financial_action_truth",
 		)
 	case GuardSetNone:
 		return NewGuardChain()

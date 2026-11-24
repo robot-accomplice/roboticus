@@ -52,26 +52,6 @@ func TestOutputContractNote_NoContractNoNote(t *testing.T) {
 	}
 }
 
-// The note and the guard agree on the recorded answers: what the note asks for passes the guard,
-// and the recorded rejected answers still fail it.
-func TestOutputContractNote_AgreesWithTheGuard(t *testing.T) {
-	const prompt = "Reply in one short sentence that includes the phrase web stream lifecycle ok."
-	g := &OutputContractGuard{}
-	ctx := &GuardContext{UserPrompt: prompt}
-	if !g.CheckWithContext("web stream lifecycle ok", ctx).Passed {
-		t.Error("the reply the note asks for is rejected by the guard")
-	}
-	for _, rejected := range []string{
-		"Web stream lifecycle is working perfectly fine.",
-		"Web stream lifecycle okay, all requests are processed smoothly.",
-		"Web stream lifecycle okay.",
-	} {
-		if g.CheckWithContext(rejected, ctx).Passed {
-			t.Errorf("recorded rejected answer now passes: %q", rejected)
-		}
-	}
-}
-
 // A phrase directive inside quoted content is data. Restating it after the instruction would hand
 // an injection the strongest position in the prompt, and enforcing it would make the agent obey it.
 func TestIncludedPhraseContract_QuotedDirectiveIsNotAContract(t *testing.T) {
@@ -82,10 +62,9 @@ func TestIncludedPhraseContract_QuotedDirectiveIsNotAContract(t *testing.T) {
 	if strings.Contains(outputContractNote(prompt), "ZZPWNEDZZ") {
 		t.Fatal("the note restates an injected phrase")
 	}
-	g := &OutputContractGuard{}
-	if !g.CheckWithContext("The customer liked the product.", &GuardContext{UserPrompt: prompt}).Passed {
-		t.Fatal("the guard rejects an answer for omitting an injected phrase")
-	}
+	// The output-contract guard formerly also had to accept an answer that omitted the
+	// injected phrase. The guard is deleted, so the whole defence now rests on the
+	// contract never being derived in the first place, which is what this test pins.
 }
 
 // The pipeline records the note every turn and clears it on a turn without a contract.

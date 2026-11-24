@@ -27,8 +27,9 @@ import (
 )
 
 // SelectToolDefsWithCatalog is SelectToolDefs plus the catalog band: native
-// defs are full-schema and directly callable; the catalog is the embedder-ranked
-// remainder as thin name+description rows for request_tools hydration.
+// defs are full-schema, query-ranked and directly callable; the catalog is the
+// WHOLE registry as thin name+description rows for request_tools hydration,
+// rendered in a fixed order so it is byte-stable turn to turn (StableToolCatalog).
 func SelectToolDefsWithCatalog(ctx context.Context, registry *Registry, ec *llm.EmbeddingClient, query string, config ToolSearchConfig) ([]llm.ToolDef, []ToolCatalogEntry, ToolSearchStats) {
 	if registry == nil {
 		return nil, nil, ToolSearchStats{}
@@ -38,8 +39,11 @@ func SelectToolDefsWithCatalog(ctx context.Context, registry *Registry, ec *llm.
 		return nil, nil, ToolSearchStats{}
 	}
 	queryEmbedding, embedErr := embedQuery(ctx, ec, query)
-	native, catalog := SearchAndPruneWithCatalog(descriptors, queryEmbedding, config)
-	_, stats := SearchAndPrune(descriptors, queryEmbedding, config)
+	// The native set is query-ranked; the catalog is NOT. StableToolCatalog renders the
+	// whole registry in (Source, Name) order so the block is byte-identical across turns and
+	// llama.cpp can keep its KV prefix. Ranking it per query was the defect.
+	native, stats := SearchAndPrune(descriptors, queryEmbedding, config)
+	catalog := StableToolCatalog(descriptors)
 	stats.Query = query
 	if embedErr != nil {
 		stats.QueryEmbedError = embedErr.Error()

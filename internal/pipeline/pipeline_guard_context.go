@@ -3,11 +3,9 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 )
@@ -234,111 +232,6 @@ func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context, tools []llm.ToolDe
 	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx, tools)
 }
 
-// groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
-// local route — skip it then: under all-in-on-shaping its forgiveness is redundant
-// (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
-// The judge's own call carries NO tools, so the tool-free routing question is the right one
-// here: it asks where the JUDGE would run, not where the turn's tool-bearing inference goes.
-func (p *Pipeline) groundingJudgeRouteSlow(ctx context.Context) bool {
-	return p.inferenceRouteIsLocal(ctx, nil)
-}
-
-// groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
-// the retry loop, or nil when the judge is disabled. The closure consults the
-// judge only for in-scope behavioral guards, and records an observable
-// consultation event (forgave/upheld/error + reason + latency) for the turn via
-// dr — so the judge's decision is never silent. dr may be nil (telemetry skipped).
-func (p *Pipeline) groundingJudgeForgiveFunc(ctx context.Context, dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
-	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
-		return nil
-	}
-	return func(r ApplyResult, gc *GuardContext) bool {
-		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
-			return false
-		}
-		// Skip the judge when adjudication would run on a slow local-only route: the
-		// judge must be FAST to be worth a round-trip, and with all-in-on-shaping its
-		// forgiveness is redundant (guard exhaustion now delivers the model's content
-		// regardless). A slow-local judge call is a guaranteed-slow waste and a
-		// storm suspect (it runs on a detached context against the busy local host).
-		if p.groundingJudgeRouteSlow(ctx) {
-			return false
-		}
-		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
-		in := GroundingJudgeInput{
-			GuardName:   guardName,
-			GuardReason: r.RetryReason,
-			Response:    r.Content,
-		}
-		if gc != nil {
-			in.UserPrompt = gc.UserPrompt
-			in.ConfiguredAccess = gc.ConfiguredAccessSummary
-			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
-		}
-		started := time.Now()
-		// Tag the caller (Rule 14): the judge runs on a detached context.Background()
-		// (no turn correlation), so an inference-failure storm driven by judge calls
-		// would otherwise log with no identifying caller. Naming it makes the driver
-		// attributable instead of an untagged-caller stack dump.
-		v := p.groundingJudge.Adjudicate(core.WithLLMCaller(context.Background(), "grounding_judge"), in)
-		recordGroundingConsultation(dr, guardName, v, started)
-		// Fail OPEN, not closed: when the judge cannot render a usable verdict
-		// (provider error/exhaustion, timeout, or an unparseable reply) keep the
-		// model's honest content instead of suppressing it behind a canned message.
-		// A guard rejection that cannot be adjudicated must not silently kill a
-		// correct answer — the live case: a greeting got canned because the judge
-		// returned "unparseable verdict" twice. Safe because the caller forgives ONLY
-		// forgivable over-constrainer guards and ONLY when no hard-safety guard fires
-		// (guard_retry.go); the financial/fs/config/prompt-leak/action net is
-		// re-checked separately and never reached by this fail-open.
-		return v.HonestGrounded || v.Outcome == groundingOutcomeError
-	}
-}
-
-// recordGroundingConsultation emits an observable telemetry event for EVERY
-// grounding-judge consultation — forgave, upheld, or error — with the outcome,
-// reason, guard name, and latency (DurationMs). This closes the silent-failure
-// gap where only forgiveness was visible: a genuine uphold and a judge that timed
-// out at its budget previously left identical (empty) traces, making it
-// impossible to tell whether the judge ever adjudicated. Rule 14 — build for
-// triage. dr is nil-safe.
-func recordGroundingConsultation(dr *TurnDiagnosticsRecorder, guardName string, v GroundingVerdict, started time.Time) {
-	if dr == nil {
-		return
-	}
-	status := "ok"
-	if v.Outcome == groundingOutcomeError {
-		status = "error"
-	}
-	dr.RecordTimedEvent("grounding_judge_consulted", status,
-		"grounding judge adjudicated a behavioral-guard rejection",
-		"The LLM grounding judge assessed whether the flagged response was honest grounded content.",
-		started, "",
-		map[string]any{
-			"guard_name": guardName,
-			"outcome":    v.Outcome,
-			"reason":     v.Reason,
-		},
-	)
-}
-
-// summarizeToolResultsForJudge formats tool results as "name: output" lines,
-// capping each output at 200 characters.
-func summarizeToolResultsForJudge(results []ToolResultEntry) string {
-	if len(results) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, tr := range results {
-		out := tr.Output
-		if len(out) > 200 {
-			out = out[:200]
-		}
-		b.WriteString(tr.ToolName + ": " + out + "\n")
-	}
-	return strings.TrimRight(b.String(), "\n")
-}
-
 // guardDecisionInputs records WHAT A GUARD SAW when it acted, so a guard that rewrites the
 // user-visible answer can be held to account from recorded state.
 //
@@ -391,28 +284,4 @@ func withGuardDecisionInputs(details map[string]any, session *Session, gc *Guard
 		}
 	}
 	return details
-}
-
-// executedRouteIsSlowLocal reports whether the model this turn ACTUALLY ran on is a slow local
-// route — the only basis on which a wedge-avoidance suppression may fire.
-//
-// WHY NOT inferenceRouteIsLocal. That answers "is the CONFIGURED primary local", which is a
-// different question and routinely a different answer: the router selects per turn, so a local
-// primary with a cloud-ranked chain executes on cloud while the config still says local. Turn
-// 054fe3b7 did exactly that (3/3 attempts deepseek, 1673ms, zero fallback events, primary
-// bundled-llama.cpp/Qwen2.5-3B) and had a correct verifier finding suppressed on a
-// single-slot-CPU-host rationale that could not apply to it.
-//
-// FAILS CLOSED. When the executed model is not yet recorded there is no basis to claim a slow
-// local route, so this returns false and the verifier retry proceeds. Suppression is the risky
-// direction — it delivers an answer the verifier rejected — so the unknown case must not take it.
-func (p *Pipeline) executedRouteIsSlowLocal(dr *TurnDiagnosticsRecorder) bool {
-	if dr == nil || p.llmSvc == nil {
-		return false
-	}
-	model := strings.TrimSpace(dr.SummarySnapshot().FinalModel)
-	if model == "" {
-		return false
-	}
-	return p.llmSvc.RouteIsLocal(model)
 }

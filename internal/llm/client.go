@@ -306,7 +306,7 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 		return nil, rawBody, c.parseErrorResponseBody(resp.StatusCode, rawBody)
 	}
 
-	parsed, err := c.unmarshalResponse(bytes.NewReader(rawBody))
+	parsed, err := c.unmarshalResponse(bytes.NewReader(rawBody), model)
 	return parsed, rawBody, err
 }
 

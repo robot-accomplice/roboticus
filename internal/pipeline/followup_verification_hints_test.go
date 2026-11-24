@@ -30,11 +30,14 @@ func TestStageDecomposition_ExpandedFollowupKeepsHarnessTextOutOfSubgoals(t *tes
 	pc.cfg.DecompositionGate = true
 	pipe.stageDecomposition(context.Background(), pc)
 
-	vctx := BuildVerificationContext(sess, nil)
-	for _, goal := range vctx.Subgoals {
+	// The verifier pass is deleted. Subgoals are still derived from the same
+	// decomposition state, now only to be WRITTEN to executive memory, so the
+	// harness-text contamination this turn exposed is still a live defect there.
+	ectx := pipe.buildExecutiveContext(sess)
+	for _, goal := range ectx.Subgoals {
 		for _, harness := range []string{"Resolved pending action", "Original user task"} {
 			if strings.Contains(goal, harness) {
-				t.Fatalf("verifier subgoal %q carries harness text %q, not the operator's words", goal, harness)
+				t.Fatalf("executive subgoal %q carries harness text %q, not the operator's words", goal, harness)
 			}
 		}
 	}

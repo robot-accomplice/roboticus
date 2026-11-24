@@ -197,36 +197,6 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 	return refs
 }
 
-func CompareSourceArtifactConformance(sourceInputs []string, reads []agenttools.ArtifactReadProof) SourceArtifactConformance {
-	conformance := SourceArtifactConformance{
-		ExpectedSources: append([]string(nil), sourceInputs...),
-	}
-	if len(sourceInputs) == 0 {
-		return conformance
-	}
-	readSet := make(map[string]struct{}, len(reads))
-	readBaseSet := make(map[string]struct{}, len(reads))
-	for _, read := range reads {
-		recordArtifactSupport(read.Path, readSet, readBaseSet)
-	}
-	for _, source := range sourceInputs {
-		key := normalizeArtifactPath(source)
-		base := artifactBaseName(key)
-		if _, ok := readSet[key]; ok {
-			conformance.ReadPaths = append(conformance.ReadPaths, source)
-			continue
-		}
-		if base != "" {
-			if _, ok := readBaseSet[base]; ok {
-				conformance.ReadPaths = append(conformance.ReadPaths, source)
-				continue
-			}
-		}
-		conformance.Unread = append(conformance.Unread, source)
-	}
-	return conformance
-}
-
 func parseInlineExpectedArtifactSpecs(prompt, baseDir string) []ExpectedArtifactSpec {
 	matches := inlineExactArtifactPattern.FindAllStringSubmatchIndex(prompt, -1)
 	if len(matches) == 0 {

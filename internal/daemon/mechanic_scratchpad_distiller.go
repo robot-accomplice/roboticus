@@ -112,7 +112,7 @@ func (d *Daemon) maintenanceScratchpadDistiller() memory.ScratchpadDistiller {
 // the local-route gate tests the real route rather than a configured-but-unused one. Empty routes
 // to the primary. Mirrors effectiveWorkspaceJudgeModel.
 func effectiveScratchpadDistillerModel(cfg *core.Config) string {
-	if m := strings.TrimSpace(cfg.Agent.GroundingJudgeModel); m != "" {
+	if m := strings.TrimSpace(cfg.Agent.MechanicModel); m != "" {
 		return m
 	}
 	return cfg.Models.Primary

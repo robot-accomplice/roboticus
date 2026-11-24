@@ -3,6 +3,8 @@ package tools
 import (
 	"encoding/json"
 	"strings"
+
+	"kopos/internal/pathargs"
 )
 
 // OperationClass captures the kind of real-world effect a tool can have.
@@ -94,7 +96,19 @@ func OperationClassForName(name string) OperationClass {
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
 	case "get_channel_health", "read_inbox", "recommend_local_model",
-		"search_mail", "read_mail", "list_mail_folders":
+		"search_mail", "read_mail", "list_mail_folders",
+		// The calendar reads were classified nowhere, so they fell to
+		// OperationUnknown. filterReadOnlyToolDefs fails CLOSED, so that dropped all
+		// three from EVERY read-only surface, and toolAllowedForPolicy rejects
+		// OperationUnknown on every focused profile, so they were invisible there too.
+		// The EA could not read the diary it was built to manage. Same defect shape as
+		// browser_close_tab below.
+		//
+		// Classifying them here makes ReturnsThirdPartyText stop marking them by the
+		// OperationUnknown default, so calendar_list_events and calendar_read_event are
+		// added to thirdPartyTextTools to keep the untrusted label. calendar_free_time
+		// returns computed start/end timestamps only and carries no third-party text.
+		"calendar_list_events", "calendar_read_event", "calendar_free_time":
 		return OperationInspection
 	case "set_local_model":
 		return OperationConfigWrite
@@ -127,7 +141,31 @@ func OperationClassForName(name string) OperationClass {
 		"move_mail", "archive_mail", "send_email", "draft_email",
 		// Slack writes act as the EA in Slack. Their output is ids Slack returns, not
 		// third-party text.
-		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm":
+		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm",
+		// A calendar write acts in the operator's calendar and other people see it.
+		// calendar_cancel_event cannot be taken back. They were classified nowhere, so
+		// they fell to OperationUnknown, which every focused profile rejects.
+		//
+		// Unlike the Slack writes, these do NOT return ids only: refuseIfBusy puts the
+		// clashing events into the refusal, with the title, description, location,
+		// organizer and attendee addresses that other people wrote. OperationDataWrite
+		// is exempt in ReturnsThirdPartyText, so all three are listed in
+		// thirdPartyTextTools to keep the untrusted label.
+		"calendar_create_event", "calendar_update_event", "calendar_cancel_event",
+		// channel_send starts a message as the EA on a chat channel, so a person sees
+		// it. It has four return paths and NONE of them carries third-party text, so
+		// it is deliberately NOT in thirdPartyTextTools:
+		//  1. the validation refusal, framework text;
+		//  2. the not-approved refusal, a framework constant;
+		//  3. the unknown or excluded channel refusal, which names channels from the
+		//     operator's own config and the fixed channelSendExcluded table;
+		//  4. the send failure, which is fixed text naming the platform and the
+		//     idempotency key. The platform API's own error is NOT rendered: it
+		//     carries the HTTP response body verbatim, so the sender logs it and
+		//     the model never reads it. slackCallFailed takes the same position.
+		// The tool never reads a message, so no path can return what another person
+		// wrote. Add it to thirdPartyTextTools the day a read path is added.
+		"channel_send":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",
@@ -367,7 +405,7 @@ func replayFingerprintKeyForOperation(op OperationClass, rawArgs string, metadat
 				return string(op) + ":" + path, proof.Path
 			}
 		}
-		if path := firstSemanticResource(rawArgs, "path", "file", "file_path", "target", "target_path", "note_path"); path != "" {
+		if path := firstSemanticResource(rawArgs, pathargs.FileAliases...); path != "" {
 			return string(op) + ":" + path, path
 		}
 	case OperationAuthorityWrite:
@@ -434,56 +472,4 @@ func canonicalArgumentShape(raw string) string {
 		return strings.ToLower(raw)
 	}
 	return strings.ToLower(string(buf))
-}
-
-// resolveToolNameBySuffix resolves a bare/short tool name to a single fully
-// qualified candidate. MCP tools are registered namespaced (mcp__server__tool),
-// but models routinely reference them by the bare suffix (e.g. browser_navigate).
-// Returns the exact match when present, otherwise the unique candidate ending in
-// "__<name>"; returns "" when there is no match or more than one (ambiguous —
-// callers must never guess which server's tool the model meant).
-func resolveToolNameBySuffix(name string, candidates []string) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-	suffix := "__" + name
-	var match string
-	n := 0
-	for _, c := range candidates {
-		c = strings.TrimSpace(c)
-		if c == name {
-			return c
-		}
-		if strings.HasSuffix(c, suffix) {
-			match = c
-			n++
-		}
-	}
-	if n == 1 {
-		return match
-	}
-	return ""
-}
-
-// mailReadFamily is the set of mail tools a find-then-open task needs together.
-var mailReadFamily = []string{"search_mail", "read_mail", "list_mail_folders"}
-
-// toolCompanions maps a tool to the tools that request_tools loads with it (KOP-400).
-// Only read tools are grouped: a read request must not widen the surface with a write.
-var toolCompanions = map[string][]string{
-	"search_mail":       mailReadFamily,
-	"read_mail":         mailReadFamily,
-	"list_mail_folders": mailReadFamily,
-}
-
-// ToolCompanions returns the tools to load together with name, other than name itself.
-func ToolCompanions(name string) []string {
-	var out []string
-	for _, c := range toolCompanions[name] {
-		if c != name {
-			out = append(out, c)
-		}
-	}
-	return out
 }

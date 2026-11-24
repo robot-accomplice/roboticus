@@ -46,7 +46,7 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 	} else if s.primary != "" {
 		// Bare model name — route it through the configured primary provider.
 		primaryModel = req.Model
-		chain = append(chain, providerModel{s.primary, primaryModel})
+		chain = append(chain, providerModel{s.primaryProviderName(), primaryModel})
 	} else {
 		// No configured primary and the bare name is not a known provider:
 		// there is NO configured route for this model. Leave the chain empty
@@ -220,4 +220,15 @@ func filterAvoidedRoutes(req *Request, chain []providerModel) []providerModel {
 		return chain // never strand: all routes avoided -> ignore the avoidance
 	}
 	return kept
+}
+
+// primaryProviderName returns the PROVIDER half of the configured primary
+// spec. cfg.Models.Primary is a "provider/model" spec, so a chain builder that
+// uses it as a provider name produces a candidate no provider map can satisfy.
+// That candidate is then skipped and the turn fails with the generic
+// "no providers available" (loyd, 2026-11-21: every benchmark row failed in 3s
+// when the model was named bare).
+func (s *Service) primaryProviderName() string {
+	provider, _ := splitModelSpec(s.primary)
+	return provider
 }

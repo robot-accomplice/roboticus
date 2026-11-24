@@ -6,10 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
-
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -25,10 +21,14 @@ import (
 // an operator deciding. Those must carry their own measured elapsed, so the wait lands on the
 // thing that did it and the next milestone's gap starts after it.
 //
-// These tests pin that distinction at the two sites where the waited-on work is someone else's.
-// They assert the recorder PATH, not a duration, because the path is what fixes the meaning: a
-// bare RecordEvent here silently re-bills the wait to the framework, and nothing downstream can
-// tell that it happened.
+// This test pins that distinction at the site where the waited-on work is the tool's. It asserts
+// the recorder PATH, not a duration, because the path is what fixes the meaning: a bare
+// RecordEvent here silently re-bills the wait to the framework, and nothing downstream can tell
+// that it happened.
+//
+// There used to be a second site: the synchronous approval gate, which billed the OPERATOR's
+// think time. That gate is gone. Yield-resume frees the turn at a gated call, so no operator
+// wait happens inside a turn and there is nothing left to mis-bill.
 
 func TestRecordToolExecution_BillsTheToolsTimeToTheTool(t *testing.T) {
 	obs := &recordingObserver{}
@@ -52,90 +52,6 @@ func TestRecordToolExecution_BillsTheToolsTimeToTheTool(t *testing.T) {
 	if elapsed < toolMs*time.Millisecond || elapsed > (toolMs+2000)*time.Millisecond {
 		t.Errorf("event start is %v ago; it must be the tool's measured %dms, so duration_ms is "+
 			"the tool's cost and the next milestone's gap begins at the tool's end", elapsed, toolMs)
-	}
-}
-
-func TestAwaitApprovalDecision_DoesNotBillTheOperatorsThinkTimeToTheFramework(t *testing.T) {
-	// Both events are emitted after ApprovalManager.Wait returns, i.e. after a human decided. An
-	// operator who takes four minutes would otherwise be recorded as four minutes of framework
-	// latency -- enough on its own to fail the soak's framework-latency gate, and enough to point
-	// an RCA at the framework for time a person spent thinking.
-	for _, tc := range []struct {
-		name      string
-		decide    func(*policy.ApprovalManager, string) error
-		wantEvent string
-	}{
-		{
-			name:      "approved",
-			decide:    func(m *policy.ApprovalManager, id string) error { return m.Approve(id, "operator") },
-			wantEvent: "tool_call_approved",
-		},
-		{
-			name:      "denied",
-			decide:    func(m *policy.ApprovalManager, id string) error { return m.Deny(id, "operator", "no") },
-			wantEvent: "tool_call_denied_by_approval",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			approvals := policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-			loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Approvals: approvals})
-			obs := &recordingObserver{}
-			ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-appr"), obs)
-			sess := NewSession("sess-appr", "agent-1", "TestBot")
-			call := llm.ToolCall{ID: "tc-appr"}
-
-			const approvalID = "turn-appr:bash:tc-appr"
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				loop.awaitApprovalDecision(ctx, sess, call, "bash", `{"command":"echo hi"}`)
-			}()
-
-			// Stand in for the human, but wait on the OBSERVABLE state rather than a fixed
-			// duration: the turn must actually be blocked on the decision before we make it,
-			// or the recorded span would be zero-length and prove nothing.
-			//
-			// Wait for the AWAITING-APPROVAL EVENT, not merely for the approval to be
-			// pending. awaitApprovalDecision registers the approval FIRST, records this
-			// event, and only then stamps waitStarted. Synchronising on the pending status
-			// therefore released this goroutine before the span had opened, so decidedAt
-			// could be taken first and the assertion below failed by microseconds -- a race
-			// in the test, not record-time stamping in the product. CI caught it on Linux
-			// under -race, where the scheduling gap is wide enough to lose.
-			require.Eventually(t, func() bool {
-				return approvals.Status(approvalID) == policy.ApprovalPending &&
-					obs.sawEvent("tool_call_awaiting_approval")
-			}, 10*time.Second, 20*time.Millisecond, "the turn never reached the approval wait")
-
-			decidedAt := time.Now()
-			if err := tc.decide(approvals, approvalID); err != nil {
-				t.Fatalf("decide: %v", err)
-			}
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("awaitApprovalDecision did not return after the decision")
-			}
-
-			ev := findObserverEvent(t, obs, tc.wantEvent)
-			if !ev.timed {
-				t.Fatal(tc.wantEvent + " was recorded as a bare milestone, so its duration_ms is " +
-					"the gap since the previous event -- the operator's think time, charged to " +
-					"the framework")
-			}
-			// The discriminating assertion, and the reason this needs no artificial think-time:
-			// the event's span must not open AFTER the decision was made. Stamping it at RECORD
-			// time -- the mistake -- puts the start after the decision and measures nothing.
-			// Strict Before would be the sharper check, but it races the OS monotonic-clock
-			// granularity: on Windows two reads up to ~15ms apart can be equal (the wait opens
-			// genuinely earlier, yet stamps identically), so a tie is a clock artifact, not
-			// evidence of record-time stamping.
-			if ev.started.After(decidedAt) {
-				t.Errorf("event start %v is after the decision at %v; the span must open when "+
-					"the wait begins, so the human's time lands on the approval rather than on "+
-					"whatever framework stage runs next", ev.started, decidedAt)
-			}
-		})
 	}
 }
 

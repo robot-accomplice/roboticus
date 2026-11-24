@@ -18,29 +18,19 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	// detection, with no advance event.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
 		},
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	// The judge here is an AUTHORITATIVE rejection, which is what this test has always assumed: the
-	// draft is a placeholder, the verdict against it is right, and the loop must terminate without
-	// fabricating content. Stating the route makes that assumption explicit rather than inherited.
-	//
-	// It matters because the opposite setting inverts the outcome, deliberately: a judge that marks
-	// its OWN work does not get to destroy the turn's only candidate answer, so the model's text is
-	// returned instead (TestLoop_ChurnStillDeliversAnAnswerWhenTheJudgeMarksItsOwnWork). That is the
-	// accepted cost of the route rule -- on a self-adjudicating route a placeholder can reach the
-	// user, and the alternative measured worse: 4-5 of 9 soak turns lost a CORRECT answer to canned
-	// text. No predicate separates the two cases (ToolOutputLacksReadableContent returns false for
-	// "[agent message]" and for real answers alike), so the trade is made on the route, which IS
-	// knowable.
-	cfg.JudgeIndependentlyRouted = true
-	deps := LoopDeps{DraftJudge: answersNothing(),
+	// Each response is empty with no tool call: it advanced nothing, so it is churn. Model prose is an
+	// answer and stands (the answer judge is deleted), so the churn fixture must be empty, not a
+	// placeholder string.
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -139,7 +129,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	recorder := &recordingToolCallRecorder{}
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 2
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -230,7 +220,7 @@ func TestLoop_FocusedInspectionEvidenceDoesNotCountAsExploratoryChurn(t *testing
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -292,7 +282,7 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -350,7 +340,7 @@ func TestLoop_InspectionRootEvidenceCountsAsProgressEvenWithoutFocusedProfile(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -410,7 +400,7 @@ func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -449,7 +439,7 @@ func (m *routeAvoidingCompleter) Complete(_ context.Context, req *llm.Request) (
 			return m.fallback, nil
 		}
 	}
-	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: "[agent message]"}, nil
+	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: ""}, nil
 }
 
 // HasAlternateRoute models a router whose chain holds the churning route plus a
@@ -475,7 +465,7 @@ func TestLoop_AdvancesOffChurningRouteToFallback(t *testing.T) {
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{DraftJudge: &scriptedJudge{verdicts: []bool{false, true}}, LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
+	deps := LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
 	loop := NewLoop(cfg, deps)
 	session := NewSession("sess-1", "agent-1", "TestBot")
 	session.AddUserMessage("what is the capital of France?")

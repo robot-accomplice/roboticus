@@ -71,20 +71,6 @@ func recallsPriorObservationTurn(prompt string) bool {
 	})
 }
 
-// recallsPriorInspectionObservation is the shared guard predicate for "this turn
-// asks the agent to recall a prior in-session inspection observation, grounded
-// on real prior assistant context." Both the execution-truth inspection-evidence
-// obligation and the task-deferral action-evidence obligation consult it so an
-// honest recall is treated consistently across guards (one place to fix, not
-// per-guard whack-a-mole). The prior-assistant-context gate keeps a first-turn
-// fabrication ("a file I observed" with no inspection ever) still obligated to
-// prove itself.
-func recallsPriorInspectionObservation(ctx *GuardContext) bool {
-	return ctx != nil &&
-		recallsPriorObservationTurn(ctx.UserPrompt) &&
-		len(ctx.PriorAssistantMessages) > 0
-}
-
 func referencesPriorInspectionRoot(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {

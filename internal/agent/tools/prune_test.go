@@ -9,7 +9,7 @@ import (
 // native/catalog split at the SelectToolDefsWithCatalog entrypoint:
 //   - native defs have non-nil Function.Parameters (full schema)
 //   - AlwaysInclude-pinned tools appear in the native defs
-//   - no catalog entry name also appears in defs (no duplication)
+//   - the catalog covers the WHOLE registry, native band included
 //   - catalog entries have non-empty Name
 //
 // ec=nil means no query embedding; ranking falls back to
@@ -59,10 +59,18 @@ func TestSelectToolDefsWithCatalog_NativeCallableCatalogThin(t *testing.T) {
 		}
 	}
 
-	// No catalog entry name should also appear in the native defs (no duplication).
+	// The catalog is the WHOLE registry, not the remainder after the native band, so a
+	// native tool appears in BOTH bands and that overlap is correct (8599ef28). The old
+	// band was the complement of the per-turn native selection, so its membership changed
+	// inversely with that selection every turn and llama.cpp could never keep the prefix.
+	// A duplicate row costs tokens and nothing else. Do not reinstate a subtraction here.
+	catalogNames := make(map[string]struct{}, len(catalog))
 	for _, entry := range catalog {
-		if _, ok := defNames[entry.Name]; ok {
-			t.Errorf("catalog entry %q also appears in native defs (overlap)", entry.Name)
+		catalogNames[entry.Name] = struct{}{}
+	}
+	for name := range defNames {
+		if _, ok := catalogNames[name]; !ok {
+			t.Errorf("native def %q is missing from the catalog; the catalog must list every registered tool", name)
 		}
 	}
 
@@ -73,9 +81,9 @@ func TestSelectToolDefsWithCatalog_NativeCallableCatalogThin(t *testing.T) {
 		}
 	}
 
-	// Sanity: native + catalog together must cover all registered tools.
+	// The catalog is a pure function of the registry: one entry for each registered tool.
 	totalRegistered := len(reg.List())
-	if len(defs)+len(catalog) != totalRegistered {
-		t.Errorf("native(%d)+catalog(%d) = %d; want %d (all registered tools)", len(defs), len(catalog), len(defs)+len(catalog), totalRegistered)
+	if len(catalog) != totalRegistered {
+		t.Errorf("catalog holds %d entries; want %d (one for each registered tool)", len(catalog), totalRegistered)
 	}
 }

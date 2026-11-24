@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/netguard"
+	"kopos/internal/httpx"
 	"kopos/internal/update"
 )
 
@@ -42,7 +42,7 @@ func UpdatePack(ctx context.Context, o Options) (from, to string, err error) {
 
 	client := o.Client
 	if client == nil {
-		client = netguard.GuardedHTTPClient(60 * time.Second)
+		client = httpx.GuardedHTTPClient(60 * time.Second)
 	}
 	repo := o.Repo
 	if repo == "" {

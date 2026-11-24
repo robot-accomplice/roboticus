@@ -219,6 +219,11 @@ display-only text with no behavioral effect:
   session title from the first user message. It is registered as a
   `pipeline.NicknameRefiner`, but its LLM call bypasses the guarded inference
   path, so it is listed here as an approved exemption.
+- `Pipeline.summarizeWorkOutputTask` (`pipeline/task_board_capture.go`) — writes
+  the task board card's `{understood,done,product,location}` summary for a
+  work-output task that is already recorded. It runs on the background worker,
+  off the response path, and fails soft to `""` so the card falls back to the
+  raw title/description.
 
 **Memory maintenance & retrieval** — consolidation and retrieval-quality stages
 over already-recorded data, off the behavioral guard chain:
@@ -230,19 +235,15 @@ over already-recorded data, off the behavioral guard chain:
   config-gated stage that reranks already-retrieved evidence candidates by
   relevance. It refines what context the agent sees but emits no agent output.
 
-**Guard adjudication** — a forgive-only judge over already-completed responses,
-co-located in `internal/pipeline` but off the guarded inference path:
+**Mechanic adjudication** — background classifiers that call the LLM outside the
+guarded inference path. The per-turn grounding judge that used to head this list
+was deleted: it cost one model round trip per turn and, over 337 recorded
+consultations, changed the outcome twice.
 
-- `GroundingJudge.Adjudicate` (`pipeline/grounding_judge.go`) — a default-on,
-  forgive-only adjudicator that may override a behavioral-guard rejection to
-  PASS. It calls `llm.Complete` directly over an already-generated response,
-  never feeds new agent output, and fails to the standing guard verdict on any
-  error/timeout. It is behavior-affecting (it can suppress a guard false
-  positive), so it is registered here rather than left implicit.
 - `mechanicWorkspaceJudge.ClassifyFile` (`daemon/mechanic_workspace_judge.go`) —
   a bounded, propose-only file classifier for the mechanic workspace domain's
-  AMBIGUOUS classes (abandoned test fixtures, orphaned vault notes). It reuses
-  the grounding-judge pattern (narrow LLM seam, strict-JSON verdict, bounded
+  AMBIGUOUS classes (abandoned test fixtures, orphaned vault notes). It uses a
+  narrow LLM seam (one call, strict-JSON verdict, bounded
   timeout) over a small file evidence snippet, never feeds agent output, and can
   only ADD a propose-only candidate — the move to quarantine still requires the
   operator's confirm through the mechanic shell. It fails safe to a working-file

@@ -1,7 +1,7 @@
 package policy
 
 import (
-	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -40,11 +40,18 @@ type ApprovalRequest struct {
 	MatchedRule string `json:"matched_rule,omitempty"`
 	// RefusedDecisions are decisions refused because the operator was not in approvals.approvers.
 	RefusedDecisions []RefusedDecision `json:"refused_decisions,omitempty"`
-	Operator         string            `json:"operator,omitempty"`
-	Reason           string            `json:"reason,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	DecidedAt        *time.Time        `json:"decided_at,omitempty"`
-	TimeoutAt        time.Time         `json:"timeout_at"`
+	// RequesterSenderID and RequesterPlatform name WHERE the gated turn came from. Both were
+	// already written to the persisted row and dropped from this struct, so the notifier that
+	// receives a copy could not tell a Telegram turn from any other and assumed Telegram
+	// (KOP-416). They do NOT decide where the notice goes: the notice goes to the configured
+	// operator, never back to a requester who may be any external sender.
+	RequesterSenderID string     `json:"requester_sender_id,omitempty"`
+	RequesterPlatform string     `json:"requester_platform,omitempty"`
+	Operator          string     `json:"operator,omitempty"`
+	Reason            string     `json:"reason,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	DecidedAt         *time.Time `json:"decided_at,omitempty"`
+	TimeoutAt         time.Time  `json:"timeout_at"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -57,10 +64,6 @@ type ApprovalsConfig struct {
 	GatedTools     []string `toml:"gated_tools"`
 	BlockedTools   []string `toml:"blocked_tools"`
 	TimeoutSeconds int      `toml:"timeout_seconds"`
-	// Async selects yield-resume enforcement instead of the synchronous block. See
-	// core.ApprovalsConfig.Async. The manager itself is model-agnostic; the loop reads
-	// Async() to decide whether to suspend the turn or block on Wait.
-	Async bool `toml:"async"`
 	// Rules decide per CALL rather than per tool name. See core.ApprovalsConfig.Rules.
 	Rules []ApprovalRule `toml:"rules"`
 	// Approvers are the operator ids that may decide a request. Empty means every operator.
@@ -93,6 +96,17 @@ type ApprovalPersister interface {
 	// call, and so cannot tell a rule that works from one that is too wide.
 	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform, matchedRule string)
 	Decide(id, status, decidedBy string)
+	// ClaimConsumed marks an approval that was decided AND acted on INSIDE the turn that asked,
+	// so the resume reconciler never picks it up. Yield-resume is the normal path: the turn
+	// suspends, the row stays unclaimed, and the reconciler resumes it exactly once. An approval
+	// recorded by RecordOperatorApproval is the exception -- the caller proceeds to execute the
+	// tool on this same goroutine, so the row would be an approved-and-unresumed row describing
+	// work that already ran, which is precisely the reconciler's resume candidate. It would
+	// re-seed the call and execute a send_email, a calendar_create_event or a bash a second time.
+	//
+	// This is on the MAIN interface, not an optional one, because it is a security boundary. A
+	// type assertion that silently misses would restore the double execution with no signal.
+	ClaimConsumed(id string)
 }
 
 // ApprovalManager manages approval requests in memory, optionally mirroring their
@@ -193,8 +207,8 @@ func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Only populate an ABSENT id (the empty in-memory map after a restart). Never overwrite a
-	// live entry — including a Pending one whose done channel a Wait() may be selecting on — so
-	// this can't corrupt the synchronous path or a future event-driven warm resume.
+	// live entry — including a Pending one that a suspended turn is waiting on — so this can't
+	// corrupt a pending decision or a warm resume.
 	if _, ok := m.requests[id]; ok {
 		return
 	}
@@ -207,17 +221,78 @@ func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID stri
 	}
 }
 
+// RestorePending puts a PENDING row back into memory so the one decision path can decide it.
+//
+// WHY it exists: Approve and Deny look up m.requests, which is in-memory only. After a restart
+// the map is empty, so a request that is still pending in the database answers "not found" to
+// every decision — the operator's answer is refused and the request can only time out. The
+// resume reconciler restored DECIDED rows only, which closed the resume half and left the
+// decision half open.
+//
+// It is NOT a second decision path. It rehydrates the entry and then the caller uses the same
+// Approve/Deny the API uses, so the approvers list, the status transition and the persister
+// write all stay in one place.
+//
+// The done channel is left OPEN, unlike RestoreDecided: a pending request has not been decided,
+// and Approve/Deny close it. Closing it here would panic on the real decision.
+func (m *ApprovalManager) RestorePending(id, toolName, toolInput, sessionID string, requester Requester, timeoutAt time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.requests[id]; ok {
+		return // a live entry always wins; never overwrite a warm request
+	}
+	m.requests[id] = &ApprovalRequest{
+		ID: id, ToolName: toolName, ToolInput: toolInput, SessionID: sessionID,
+		RequesterSenderID: requester.SenderID, RequesterPlatform: requester.Platform,
+		Status: ApprovalPending, CreatedAt: m.now(), TimeoutAt: timeoutAt,
+		done: make(chan struct{}),
+	}
+}
+
 // RequestApproval creates a new pending approval request and tells the operator about it.
 func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
 	m.mu.Lock()
 	req := m.createLocked(id, toolName, toolInput, sessionID, turnID, requester)
-	notifier, pending := m.notifier, *req
+	notifier := m.notifier
+	// FAIL CLOSED WHEN NOBODY CAN BE TOLD. If no operator can receive the notice, no operator
+	// can decide, so the request can only run out its approvals.timeout_seconds. Measured on
+	// loyd 2026-11-20: two gated calls stalled for 15 and 30 minutes and ended in a timeout
+	// that named nothing. Denying here turns a silent stall into an immediate, named refusal
+	// that the model and the operator both see (Jon, 2026-11-20).
+	//
+	// Reachability is a CONFIGURATION question, not a network one: it asks whether an operator
+	// identity exists and whether an adapter is registered for it. No send happens here, so the
+	// gate pays no round trip, and a channel that is up but slow still gets the notice below.
+	if notifier != nil {
+		if err := notifier.CanReachOperator(requester); err != nil {
+			m.denyUndeliverableLocked(req, err)
+			m.mu.Unlock()
+			return req
+		}
+	}
+	pending := *req
 	m.mu.Unlock()
 	// The notice is sent outside the lock: a slow channel must not stall every gate and decision.
 	if notifier != nil {
 		notifier.NotifyPending(pending)
 	}
 	return req
+}
+
+// denyUndeliverableLocked refuses a request nobody can be told about. The caller holds m.mu.
+//
+// It does NOT go through Deny: no person decided anything, so approvals.approvers must not be
+// consulted and no RefusedDecision may be recorded against an operator who never saw this.
+func (m *ApprovalManager) denyUndeliverableLocked(req *ApprovalRequest, reach error) {
+	now := m.now()
+	req.Status = ApprovalDenied
+	req.Operator = "system"
+	req.Reason = fmt.Sprintf("no operator could be notified, so no one could approve: %v", reach)
+	req.DecidedAt = &now
+	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(req.ID, string(ApprovalDenied), "system")
+	}
 }
 
 // createLocked stores and persists a new pending request. The caller holds m.mu.
@@ -238,9 +313,13 @@ func (m *ApprovalManager) createLocked(id, toolName, toolInput, sessionID, turnI
 		TurnID:      turnID,
 		Status:      ApprovalPending,
 		MatchedRule: matched,
-		CreatedAt:   now,
-		TimeoutAt:   now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
-		done:        make(chan struct{}),
+
+		RequesterSenderID: requester.SenderID,
+		RequesterPlatform: requester.Platform,
+
+		CreatedAt: now,
+		TimeoutAt: now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
+		done:      make(chan struct{}),
 	}
 	m.requests[id] = req
 	if m.persister != nil {
@@ -256,10 +335,6 @@ func (m *ApprovalManager) createLocked(id, toolName, toolInput, sessionID, turnI
 // semantics. Blocked tools are a hard control and are enforced independently of this.
 func (m *ApprovalManager) Enabled() bool { return m.config.Enabled }
 
-// Async reports whether gated tools use yield-resume (suspend the turn) instead of the
-// synchronous block. Meaningful only when Enabled(); the loop consults it at the gate.
-func (m *ApprovalManager) Async() bool { return m.config.Async }
-
 // Status returns the current status of a request, or ApprovalStatus("") when the manager
 // has never seen the id. Yield-resume reads it at the gate on every (re)entry: an approved
 // id proceeds to execution, a pending/unknown id suspends, a denied/timed_out id is
@@ -271,71 +346,6 @@ func (m *ApprovalManager) Status(id string) ApprovalStatus {
 		return req.Status
 	}
 	return ApprovalStatus("")
-}
-
-// Wait blocks until the request leaves Pending (approved/denied/timed_out) or ctx is
-// cancelled, returning the terminal status. It self-expires at TimeoutAt so a gated
-// tool never blocks a turn indefinitely even if no external sweeper runs; ctx
-// cancellation (turn deadline / shutdown) also resolves to a terminal, non-approved
-// status — fail closed, the tool does not execute.
-func (m *ApprovalManager) Wait(ctx context.Context, id string) ApprovalStatus {
-	m.mu.Lock()
-	req, ok := m.requests[id]
-	if !ok {
-		m.mu.Unlock()
-		return ApprovalDenied // unknown request: fail closed
-	}
-	if req.Status != ApprovalPending {
-		st := req.Status
-		m.mu.Unlock()
-		return st
-	}
-	done := req.done
-	wait := time.Until(req.TimeoutAt)
-	m.mu.Unlock()
-
-	if wait <= 0 {
-		m.expire(id)
-		return m.statusOf(id)
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
-		m.expire(id)
-	case <-ctx.Done():
-		m.expire(id)
-	}
-	return m.statusOf(id)
-}
-
-// expire transitions a still-pending request to TimedOut and closes its done channel.
-// The pending-status guard makes it idempotent and safe against a racing decision.
-func (m *ApprovalManager) expire(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	req, ok := m.requests[id]
-	if !ok || req.Status != ApprovalPending {
-		return
-	}
-	now := m.now()
-	req.Status = ApprovalTimedOut
-	req.DecidedAt = &now
-	close(req.done)
-	if m.persister != nil {
-		m.persister.Decide(id, string(ApprovalTimedOut), "system")
-	}
-}
-
-// statusOf returns the current status of a request, or ApprovalDenied when it is gone.
-func (m *ApprovalManager) statusOf(id string) ApprovalStatus {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if req, ok := m.requests[id]; ok {
-		return req.Status
-	}
-	return ApprovalDenied
 }
 
 // ListPending returns all pending approval requests.
@@ -438,6 +448,12 @@ func (r *ApprovalRequest) toMap() map[string]any {
 	}
 	if r.Reason != "" {
 		m["reason"] = r.Reason
+	}
+	if r.RequesterSenderID != "" {
+		m["requester_sender_id"] = r.RequesterSenderID
+	}
+	if r.RequesterPlatform != "" {
+		m["requester_platform"] = r.RequesterPlatform
 	}
 	if len(r.RefusedDecisions) > 0 {
 		m["refused_decisions"] = r.RefusedDecisions

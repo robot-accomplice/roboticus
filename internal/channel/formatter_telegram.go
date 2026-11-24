@@ -28,6 +28,28 @@ func (f *TelegramFormatter) Platform() string { return "telegram" }
 // Telegram MarkdownV2 text segments (outside of formatting delimiters).
 const telegramSpecialChars = `_*[]()~` + "`>#+-.=|{}!"
 
+// telegramEscapeCode escapes the two characters MarkdownV2 still reads inside a
+// pre or code block: the backtick, which would close the block early, and the
+// backslash, which would be consumed as an escape and vanish.
+//
+// WHY A CODE BLOCK MUST STILL BE ESCAPED. The formatter emits the line verbatim,
+// so before this the escaping was left to nobody. A "```" inside an approval
+// notice's quoted tool input ended the block and let the rest parse as markup,
+// and a "\n" inside a JSON payload rendered as "n". Both alter what the reader
+// sees. An approval notice is read to decide whether a call may run, so the bytes
+// in it must be the bytes that run.
+func telegramEscapeCode(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) + 8)
+	for _, ch := range text {
+		if ch == '`' || ch == '\\' {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(ch)
+	}
+	return b.String()
+}
+
 func telegramEscapeText(text string) string {
 	var b strings.Builder
 	b.Grow(len(text) * 2)
@@ -64,8 +86,10 @@ func (f *TelegramFormatter) Format(content string) string {
 			continue
 		}
 		if inFence {
-			// Inside code block — no escaping, no conversion.
-			out = append(out, line)
+			// Inside a code block: no Markdown conversion. The backtick and the
+			// backslash are still escaped, so the block cannot be closed early and
+			// no character is silently dropped. See telegramEscapeCode.
+			out = append(out, telegramEscapeCode(line))
 			continue
 		}
 
@@ -75,7 +99,7 @@ func (f *TelegramFormatter) Format(content string) string {
 		if end := tableBlockEnd(lines, i); end > i {
 			out = append(out, "```")
 			for _, t := range lines[i:end] {
-				out = append(out, strings.TrimRight(t, " \t"))
+				out = append(out, telegramEscapeCode(strings.TrimRight(t, " \t")))
 			}
 			out = append(out, "```")
 			i = end - 1

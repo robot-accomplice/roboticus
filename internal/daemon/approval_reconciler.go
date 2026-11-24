@@ -1,8 +1,8 @@
 // Code organization: part of package daemon. The yield-resume reconciler resumes suspended
 // turns whose gated tool call the operator has approved (async approval model). It is the
 // durable half of yield-resume: an event-driven approve could resume a warm turn, but only a
-// sweep survives a restart, so this is the authoritative driver. Started only when
-// approvals.async is enabled.
+// sweep survives a restart, so this is the authoritative driver. Started whenever approvals
+// are enforced, because yield-resume is the only approval model.
 package daemon
 
 import (
@@ -43,8 +43,39 @@ func (d *Daemon) runApprovalReconciler(ctx context.Context) {
 // sweepForResume drives both resume paths: approved suspended turns (run the approved call and
 // deliver) and denied/timed_out suspended turns (deliver the denial reply without executing the tool).
 func (d *Daemon) sweepForResume(ctx context.Context) {
+	d.expireOverdueApprovals(ctx)
 	d.sweepApprovedForResume(ctx)
 	d.sweepDeniedForResume(ctx)
+}
+
+// expireOverdueApprovals marks pending requests past their timeout as timed_out, so the denied
+// sweep that follows resumes their suspended turns.
+//
+// WHY THIS EXISTS. Under the old synchronous gate, ApprovalManager.Wait expired its own request
+// when the turn's wait ran out, and mirrored that decision to the DB. The gate no longer waits, so
+// nothing else moves a request off pending. Without this, an approval the operator never answers
+// leaves its turn suspended forever and the operator never gets the "not approved" reply.
+//
+// Two layers, because a request is either warm or cold. The manager holds the in-memory requests of
+// this process and mirrors each expiry to the DB through its persister. The repository catches the
+// rows whose in-memory entry did not survive a restart.
+func (d *Daemon) expireOverdueApprovals(ctx context.Context) {
+	if d.approvalMgr != nil {
+		if n := d.approvalMgr.ExpireTimedOut(); n > 0 {
+			log.Info().Int("count", n).Msg("approval reconciler: expired overdue pending approvals (in memory)")
+		}
+	}
+	if d.store == nil {
+		return
+	}
+	n, err := db.NewApprovalsRepository(d.store).ExpireOverduePending(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("approval reconciler: failed to expire overdue pending approvals")
+		return
+	}
+	if n > 0 {
+		log.Info().Int64("count", n).Msg("approval reconciler: expired overdue pending approvals (restored rows)")
+	}
 }
 
 // sweepDeniedForResume resumes denied/timed_out suspended turns so each delivers its "not approved"

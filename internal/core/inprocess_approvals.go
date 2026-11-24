@@ -1,17 +1,18 @@
 package core
 
 // SpendContinuationApprovalTool is the reserved approval "tool name" for a daily inference-budget
-// continuation request. A run that reaches the configured spend ceiling asks the operator what to
-// do about THIS turn rather than silently stopping or silently spending past the limit.
+// continuation request.
 //
-// Like TurnContinuationApprovalTool it is NOT a registered tool and must never be dispatched: the
-// decision is consumed in process by the inference call that is still blocked on it.
+// Like TurnContinuationApprovalTool, nothing produces one any more: reaching the spend ceiling now
+// stops the run instead of blocking the inference call on an operator decision. The constant stays
+// for the same reason -- historic pending rows in the deployed databases name it.
 const SpendContinuationApprovalTool = "continue_spend"
 
-// InProcessApprovalTools are the approval sentinels consumed IN PROCESS by a caller that is still
-// running and still holding the state the decision applies to. They are never gated tool calls, so
-// the durable resume sweep must skip every one of them: resuming one would synthesize a tool call
-// naming a tool that does not exist, against a session rebuilt without its tool observations.
+// InProcessApprovalTools are the approval sentinels that must never be resumed. They are not
+// registered tools, so the durable resume sweep skips every one of them: resuming one would
+// synthesize a tool call naming a tool that does not exist, against a session rebuilt without its
+// tool observations. No code path creates them today; the exclusion exists for rows already on
+// disk, and dropping it would start resuming exactly the records it was written to protect.
 //
 // This is a SET rather than a constant because the exclusion is enforced in more than one query.
 // While there was exactly one sentinel each query carried its own `tool_name != ?` literal, and

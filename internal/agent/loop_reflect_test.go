@@ -52,14 +52,16 @@ func TestLoop_ReflectionLogsCarryStableLLMField(t *testing.T) {
 	}
 }
 
-// A draft the answer judge rejects must not be committed, and the loop must spend a retry on it
-// rather than shipping it. This replaces TestLoop_RetriesPlaceholderOnlyFinalResponse and
+// A draft that echoes the engine's tool-history replay grammar with no real tool call must not be
+// committed, and the loop must spend a retry on it rather than shipping it: turn 054fe3b7 shipped
+// exactly this draft to a user who asked for a job title. The answer judge used to catch it; the
+// judge is deleted, and the engine recognises its own grammar instead. This replaces TestLoop_RetriesPlaceholderOnlyFinalResponse and
 // TestLoop_RetriesAgentMessagePlaceholderOnlyFinalResponse, which were the same test twice: they
 // differed only in whether the draft said "[assistant message]" or "[agent message]", two entries
 // from the removed placeholder list. Keeping both would have kept that enumeration alive in the
 // suite, where it would have gone on passing for a draft the list happened to name and failing to
 // notice every one it did not -- which is how turn 054fe3b7 shipped.
-func TestLoop_RetriesDraftTheJudgeRejectsAsAnswer(t *testing.T) {
+func TestLoop_RetriesReplayTranscriptDraft(t *testing.T) {
 	mock := &mockCompleter{
 		responses: []*llm.Response{
 			{Content: "Assistant content: [assistant message]\nAssistant requested tool browser_read_page with arguments {}."},
@@ -68,12 +70,10 @@ func TestLoop_RetriesDraftTheJudgeRejectsAsAnswer(t *testing.T) {
 	}
 
 	deps := LoopDeps{
-		// The first draft is not an answer, the second is. Scripted rather than derived from the
-		// text, so this test cannot be satisfied by re-introducing a matcher.
-		DraftJudge: &scriptedJudge{verdicts: []bool{false, true}},
-		LLM:        mock,
-		Tools:      NewToolRegistry(),
-		Context:    NewContextBuilder(DefaultContextConfig()),
+		// The first draft is a replay echo, the second is a real answer.
+		LLM:     mock,
+		Tools:   NewToolRegistry(),
+		Context: NewContextBuilder(DefaultContextConfig()),
 	}
 	loop := NewLoop(DefaultLoopConfig(), deps)
 
@@ -109,11 +109,8 @@ func TestLoop_RetriesDraftTheJudgeRejectsAsAnswer(t *testing.T) {
 	if rejection == nil {
 		t.Fatal("no draft_rejected_as_answer event recorded for the discarded draft")
 	}
-	if got := rejection["disposition"]; got != "retried_with_tools_live" {
-		t.Fatalf("disposition = %v, want retried_with_tools_live", got)
-	}
-	if got := rejection["judge_wired"]; got != true {
-		t.Fatalf("judge_wired = %v, want true", got)
+	if got := rejection["disposition"]; got != string(dispositionRetriedReplayTranscript) {
+		t.Fatalf("disposition = %v, want %s", got, dispositionRetriedReplayTranscript)
 	}
 }
 
@@ -132,7 +129,7 @@ func TestLoop_RetriesDraftTheJudgeRejectsAsAnswer(t *testing.T) {
 // and the structured evidence gates, with answer fidelity proven by the batched end-soak.
 
 func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
 	session := NewSession("sess-artifact-blocker-synth", "agent-1", "TestBot")
 	session.AddUserMessage("write the dossier to /private/kopos-soak-denied-vault")
 	session.AddToolResult("call-1", "obsidian_write", "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list", true)
@@ -187,7 +184,7 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -266,7 +263,7 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,

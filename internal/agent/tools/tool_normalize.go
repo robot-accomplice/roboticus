@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"kopos/internal/pathargs"
 )
 
 // NormalizeSourceReadArguments completes missing source-read targets from the
@@ -148,10 +149,10 @@ func (c *Context) reRootedExpectedPathKey(fields map[string]json.RawMessage) (st
 		return "", false
 	}
 	expected := strings.TrimSpace(c.ExpectedArtifactPaths[0])
-	if expected == "" || isRootedArtifactPath(expected) {
+	if expected == "" || pathargs.IsRooted(expected) {
 		return "", false
 	}
-	for _, key := range []string{"path", "file_path", "file", "target_path"} {
+	for _, key := range pathargs.FileAliases {
 		raw, ok := fields[key]
 		if !ok {
 			continue
@@ -161,32 +162,16 @@ func (c *Context) reRootedExpectedPathKey(fields map[string]json.RawMessage) (st
 			continue
 		}
 		value = strings.TrimSpace(value)
-		if isRootedArtifactPath(value) && strings.HasSuffix(filepath.ToSlash(value), "/"+filepath.ToSlash(expected)) {
+		if pathargs.IsRooted(value) && strings.HasSuffix(filepath.ToSlash(value), "/"+filepath.ToSlash(expected)) {
 			return key, true
 		}
 	}
 	return "", false
 }
 
-// isRootedArtifactPath reports a path that is absolute on this host or written POSIX-style from the
-// root. A model writes "/tmp/x" on every host, and on Windows filepath.IsAbs rejects it for lacking a
-// drive letter, so the re-root repair never fired there (Test (windows-latest), PR #471).
-func isRootedArtifactPath(p string) bool {
-	return filepath.IsAbs(p) || path.IsAbs(filepath.ToSlash(p))
-}
-
 func artifactWriteArgsHavePath(fields map[string]json.RawMessage) bool {
-	for _, key := range []string{"path", "file_path", "file", "target_path"} {
-		raw, ok := fields[key]
-		if !ok {
-			continue
-		}
-		var value string
-		if err := json.Unmarshal(raw, &value); err == nil && strings.TrimSpace(value) != "" {
-			return true
-		}
-	}
-	return false
+	_, _, ok := pathargs.First(fields, pathargs.FileAliases)
+	return ok
 }
 
 func normalizeArtifactContentRaw(raw json.RawMessage) (string, bool) {
@@ -273,7 +258,7 @@ func (c *Context) NormalizeAllowedFilesystemPathAliases(toolName, args string) (
 		return args, false
 	}
 	changed := false
-	for _, key := range filesystemPathAliasKeys {
+	for _, key := range pathargs.PathAliases {
 		raw, ok := fields[key]
 		if !ok {
 			continue
@@ -305,8 +290,6 @@ func (c *Context) NormalizeAllowedFilesystemPathAliases(toolName, args string) (
 	}
 	return string(encoded), true
 }
-
-var filesystemPathAliasKeys = []string{"path", "root", "file", "filepath", "filename", "directory", "dir"}
 
 func toolAcceptsFilesystemPathAlias(toolName string) bool {
 	switch toolName {

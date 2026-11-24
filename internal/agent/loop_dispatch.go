@@ -134,7 +134,7 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 			// surface must not advertise a write tool the turn may not use. This
 			// matters because the mandatory floor now guarantees request_tools on
 			// every read-only turn.
-			if session != nil && session.ReadOnlyToolSurface() && !agenttools.IsReadOnlyExploration(canonical) {
+			if mutatingToolBlockedUnderReadOnlySurface(session, canonical) {
 				unknown = append(unknown, name)
 				continue
 			}
@@ -150,7 +150,7 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				if _, dup := have[companion]; dup || reg.ResolveName(companion) != companion {
 					continue
 				}
-				if session != nil && session.ReadOnlyToolSurface() && !agenttools.IsReadOnlyExploration(companion) {
+				if mutatingToolBlockedUnderReadOnlySurface(session, companion) {
 					continue
 				}
 				current = append(current, reg.DefFor(companion))
@@ -158,7 +158,7 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				loaded = append(loaded, companion)
 			}
 		}
-		session.SetSelectedToolDefs(current)
+		hydrateTurnSurface(ctx, session, "request_tools", current)
 		// Rule 14: record the hydration attempt (requested / loaded / unknown) so a
 		// later capability-denial is traceable to a request_tools call from recorded
 		// state instead of being a guess — the discover->hydrate chain was previously

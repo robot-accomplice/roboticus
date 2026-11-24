@@ -25,6 +25,19 @@ func (s *Session) SetCatalogToolNames(names []string) {
 // CatalogToolNames returns the catalog-band tool names for the current turn.
 func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
 
+// SetFrozenToolNames records the names of the FROZEN persona tool surface for
+// this turn (KOP-419). Set by the persona policy stage only. The context builder
+// reads it to keep the tool-schema budget evictor from cutting a frozen tool, so
+// the rendered prefix stays byte-identical turn to turn. Stores a copy so later
+// mutations don't leak through a shared backing array.
+func (s *Session) SetFrozenToolNames(names []string) {
+	s.frozenToolNames = append([]string(nil), names...)
+}
+
+// FrozenToolNames returns the frozen persona tool names for the current turn.
+// Empty means the turn was ranked, not frozen.
+func (s *Session) FrozenToolNames() []string { return s.frozenToolNames }
+
 // NoteOffSurfaceRealToolBlocked records that the model deliberately called a REAL
 // registered tool that the selected surface had pruned (blocked
 // tool_not_selected). Deduplicates so repeated calls of the same tool record one
@@ -83,3 +96,18 @@ func (s *Session) SetReadOnlyToolSurface(v bool) { s.readOnlyToolSurface = v }
 
 // ReadOnlyToolSurface reports whether this turn is confined to read-only tools.
 func (s *Session) ReadOnlyToolSurface() bool { return s.readOnlyToolSurface }
+
+// SwapToolSurfaceDigest stores the digest of the tool surface installed for THIS
+// turn and returns the digest stored for the previous turn (KOP-419).
+//
+// One call, not a setter plus a getter, because the only use is the comparison:
+// a caller that reads and writes separately can record the wrong pair if a later
+// stage installs a second surface.
+//
+// An empty return means this is the first surface of the session, which is not a
+// change. The digest is opaque to the session: the pipeline chooses what it covers.
+func (s *Session) SwapToolSurfaceDigest(digest string) string {
+	prev := s.lastToolSurfaceDigest
+	s.lastToolSurfaceDigest = digest
+	return prev
+}

@@ -88,7 +88,7 @@ func guardRetryDecisionWithCostCeiling(dr *TurnDiagnosticsRecorder) func(ApplyRe
 // opposed to the initial answer or an in-answer multi-step follow-up.
 func modelCallPurposeIsRetry(purpose string) bool {
 	switch purpose {
-	case "guard_repair", "verifier_repair", "provider_fallback":
+	case "guard_repair", "provider_fallback":
 		return true
 	default:
 		return false

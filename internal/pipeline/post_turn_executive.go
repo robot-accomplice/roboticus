@@ -5,7 +5,6 @@ import (
 	"context"
 	agentmemory "kopos/internal/agent/memory"
 	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 )
@@ -13,16 +12,14 @@ import (
 // ExecutiveGrowthResult reports what the auto-grow pass wrote for a turn.
 type ExecutiveGrowthResult struct {
 	TaskID              string
-	VerifiedRecorded    int
 	QuestionsOpened     int
 	QuestionsResolved   int
 	AssumptionsRecorded int
 }
 
 // growExecutiveState converts the outcome of the current turn into structured
-// executive-state entries on the active task. Verified conclusions record the
-// subgoals that were both covered in the response and supported by retrieved
-// evidence. Unresolved questions record the subgoals the turn could not close.
+// executive-state entries on the active task. Unresolved questions record the
+// subgoals the turn could not close.
 // Existing unresolved questions whose keywords now appear in the response are
 // resolved so the task graph stays current.
 //
@@ -40,12 +37,13 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 		return result
 	}
 
-	vctx := p.buildVerificationContext(session)
-	if len(vctx.Subgoals) == 0 {
+	// Subgoals and evidence are derived deterministically from session state. The verifier
+	// pass that used to run here was deleted: its verdict only ever SUPPRESSED executive
+	// writes, and it cost a post-answer analysis pass plus the retries it drove.
+	ectx := p.buildExecutiveContext(session)
+	if len(ectx.Subgoals) == 0 {
 		return result
 	}
-	verifyResult := VerifyResponse(content, vctx)
-	executiveClosureBlocked := verificationBlocksExecutiveClosure(verifyResult)
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
 	state, err := mm.LoadExecutiveState(ctx, session.ID, "")
@@ -65,17 +63,15 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 		"need more", "i'm not certain", "we're not certain", "cannot confirm",
 	)
 
-	result.VerifiedRecorded += p.recordVerifiedConclusions(ctx, session, mm, taskID, vctx, lowerResponse, executiveClosureBlocked)
-	result.QuestionsOpened += p.recordUnresolvedQuestions(ctx, session, mm, taskID, vctx, lowerResponse, uncertaintyPresent)
-	result.QuestionsResolved += p.resolvePriorQuestions(ctx, session, mm, taskID, state, lowerResponse, uncertaintyPresent, executiveClosureBlocked)
+	result.QuestionsOpened += p.recordUnresolvedQuestions(ctx, session, mm, taskID, ectx, lowerResponse, uncertaintyPresent)
+	result.QuestionsResolved += p.resolvePriorQuestions(ctx, session, mm, taskID, state, lowerResponse, uncertaintyPresent)
 	result.AssumptionsRecorded += p.recordNamedAssumptions(ctx, session, mm, taskID, content)
 	result.AssumptionsRecorded += p.recordToolFactAssumptions(ctx, session, mm, taskID, content)
 
-	if result.VerifiedRecorded+result.QuestionsOpened+result.QuestionsResolved+result.AssumptionsRecorded > 0 {
+	if result.QuestionsOpened+result.QuestionsResolved+result.AssumptionsRecorded > 0 {
 		log.Info().
 			Str("session", session.ID).
 			Str("task", taskID).
-			Int("verified", result.VerifiedRecorded).
 			Int("questions_opened", result.QuestionsOpened).
 			Int("questions_resolved", result.QuestionsResolved).
 			Int("assumptions", result.AssumptionsRecorded).
@@ -85,88 +81,12 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 	return result
 }
 
-func verificationBlocksExecutiveClosure(result VerificationResult) bool {
-	if result.Passed {
-		return false
-	}
-	for _, issue := range result.Issues {
-		switch issue.Code {
-		case "unsupported_certainty",
-			"ignored_contradictions",
-			"freshness_overclaim",
-			"unsupported_subgoal",
-			"canonical_source_omitted",
-			"unresolved_contradicted_claim",
-			"weak_provenance_coverage",
-			"unsupported_absolute_claim",
-			"proof_obligation_unmet":
-			return true
-		}
-	}
-	return false
-}
-
-// recordVerifiedConclusions records verified-conclusion entries for subgoals
-// the response covers with supporting evidence. Returns the count recorded.
-// Extracted verbatim from growExecutiveState (~120-line function cap).
-func (p *Pipeline) recordVerifiedConclusions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, vctx VerificationContext, lowerResponse string, executiveClosureBlocked bool) int {
-	recorded := 0
-	for _, goal := range vctx.Subgoals {
-		trimmed := strings.TrimSpace(goal)
-		if trimmed == "" {
-			continue
-		}
-		if executiveClosureBlocked {
-			continue
-		}
-		if !verificationGoalCovered(trimmed, lowerResponse) {
-			continue
-		}
-		if len(vctx.EvidenceItems) == 0 {
-			continue
-		}
-		if verificationGoalAllowsPlanInference(trimmed) {
-			// Remediation / plan subgoals get their own check — do not record
-			// them as verified conclusions unless tool-grounded.
-			continue
-		}
-		if !verificationGoalSupportedByEvidence(trimmed, lowerResponse, vctx.EvidenceItems) {
-			continue
-		}
-		contentEntry := "subgoal verified: " + truncate(trimmed, 120)
-		exists, err := mm.HasExecutiveEntry(ctx, session.ID, taskID, agentmemory.EntryVerifiedConclusion, contentEntry)
-		if err != nil {
-			log.Debug().Err(err).Msg("executive: duplicate check failed")
-			continue
-		}
-		if exists {
-			continue
-		}
-		payload := agentmemory.VerifiedConclusionPayload{
-			SupportingEvidence: vctx.EvidenceItems,
-			VerifiedAt:         time.Now().UTC().Format(time.RFC3339),
-		}
-		if err := mm.RecordVerifiedConclusion(ctx, session.ID, taskID, contentEntry, payload); err != nil {
-			log.Debug().Err(err).Msg("executive: record verified conclusion failed")
-			continue
-		}
-		recorded++
-		log.Debug().
-			Str("session", session.ID).
-			Str("task", taskID).
-			Str("subgoal", trimmed).
-			Str("category", "executive_write").
-			Msg("executive verified_conclusion recorded")
-	}
-	return recorded
-}
-
 // recordUnresolvedQuestions opens unresolved-question entries for subgoals the
 // response does not cover or explicitly punts on. Returns the count opened.
 // Extracted verbatim from growExecutiveState (~120-line function cap).
-func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, vctx VerificationContext, lowerResponse string, uncertaintyPresent bool) int {
+func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, ectx executiveContext, lowerResponse string, uncertaintyPresent bool) int {
 	opened := 0
-	for _, goal := range vctx.Subgoals {
+	for _, goal := range ectx.Subgoals {
 		trimmed := strings.TrimSpace(goal)
 		if trimmed == "" {
 			continue
@@ -210,12 +130,9 @@ func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Sessi
 // resolvePriorQuestions resolves prior unresolved questions whose keywords now
 // appear in the response with enough confidence. Returns the count resolved.
 // Extracted verbatim from growExecutiveState (~120-line function cap).
-func (p *Pipeline) resolvePriorQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, lowerResponse string, uncertaintyPresent, executiveClosureBlocked bool) int {
+func (p *Pipeline) resolvePriorQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, lowerResponse string, uncertaintyPresent bool) int {
 	resolved := 0
 	for _, q := range state.UnresolvedQuestions {
-		if executiveClosureBlocked {
-			continue
-		}
 		keywords := verificationKeywords(q.Content)
 		if len(keywords) == 0 {
 			continue

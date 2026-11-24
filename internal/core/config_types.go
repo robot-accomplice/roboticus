@@ -114,12 +114,6 @@ type AgentConfig struct {
 	// that does not know content was withheld cannot ask for it and re-runs the tool instead.
 	// 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely.
 	ToolResultContextBytes int `json:"tool_result_context_bytes" toml:"tool_result_context_bytes" mapstructure:"tool_result_context_bytes"`
-	// AutonomyMaxTurnContinuations bounds how many times the OPERATOR may extend one autonomous
-	// run past the turn ceiling. Hitting the ceiling asks whether to continue rather than
-	// abandoning the work; this caps how many times that ask may be answered yes, so an
-	// approve-loop cannot run forever. 0 = auto (DefaultMaxTurnContinuations). Only the operator
-	// spends this budget; the agent has no path to extend its own run.
-	AutonomyMaxTurnContinuations int `toml:"autonomy_max_turn_continuations" json:"autonomy_max_turn_continuations" mapstructure:"autonomy_max_turn_continuations"`
 	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
 	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
 	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).
@@ -148,10 +142,22 @@ type AgentConfig struct {
 	RetirementSuccessThreshold float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`
 	// RetirementMinDelegations is the min delegations before retirement eligibility (Rust parity, 10 default).
 	RetirementMinDelegations int `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`
-	// GroundingJudgeEnabled enables grounding-judge adjudication; gates grounding_judge_model below.
-	GroundingJudgeEnabled bool `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
-	// GroundingJudgeModel is the model for the grounding judge (empty -> default route), with grounding_judge_enabled.
-	GroundingJudgeModel string `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
+	// SlowPathInformEnabled switches the proactive in-flight "still working" notice on and off.
+	//
+	// The notice exists for feedback_failure_ux_inform_not_giveup: a turn that runs long must not
+	// be silent. The cost is that it is FRAMEWORK text, not model text, and it is a SECOND
+	// outbound message for one prompt. On loyd 2026-11-20 both costs landed on one turn: the user
+	// read "Working through this now" and then, 8s later, the model's actual greeting.
+	//
+	// Default FALSE: the notice costs the user nothing but a silent wait, and latency may only be
+	// introduced when the value is undeniable. Turning it ON is the experiment.
+	SlowPathInformEnabled bool `json:"slow_path_inform_enabled" toml:"slow_path_inform_enabled" mapstructure:"slow_path_inform_enabled"`
+	// MechanicModel is the model for the mechanic's background LLM callers: the
+	// workspace judge and the scratchpad distiller (empty -> default route).
+	// It was named grounding_judge_model until the per-turn grounding judge was
+	// deleted; the mechanic was the only surviving reader, so the key now names
+	// the subsystem that actually routes on it.
+	MechanicModel string `json:"mechanic_model" toml:"mechanic_model" mapstructure:"mechanic_model"`
 	// HomeLocation is the agent's default physical location (e.g. "Zurich,
 	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
 	// language may carry an unbound placeholder ("current location") that a web
@@ -314,10 +320,11 @@ type TreasuryConfig struct {
 	// DailyInferenceBudget is the daily LLM inference spend cap in USD. 0 = unset, no ceiling.
 	//
 	// ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in
-	// the process. On reaching it an ATTENDED run asks the operator what to do about that turn
-	// (approval sentinel core.SpendContinuationApprovalTool); an UNATTENDED run -- an API
-	// session, a cron trigger, a benchmark -- has nobody to ask and stops instead. A spend total
-	// that cannot be read stops the turn too, rather than being read as zero spent.
+	// the process. On reaching it the run STOPS: the budget is a budget. There used to be an
+	// operator ask on attended runs, which blocked the inference call on an approval decision
+	// for up to approvals.timeout_seconds -- the whole turn budget, so the ask could cost more
+	// wall clock than the work it was rescuing. That wait is deleted. A spend total that cannot
+	// be read stops the turn too, rather than being read as zero spent.
 	DailyInferenceBudget float64           `json:"daily_inference_budget" toml:"daily_inference_budget" mapstructure:"daily_inference_budget"`
 	RevenueSwap          RevenueSwapConfig `json:"revenue_swap" toml:"revenue_swap" mapstructure:"revenue_swap"`
 }

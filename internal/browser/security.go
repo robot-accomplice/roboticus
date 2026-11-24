@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"kopos/internal/netguard"
 )
 
 // ClassifyNavigateHost reports whether a navigation URL targets an internal, loopback,
@@ -29,19 +31,14 @@ func ClassifyNavigateHost(rawURL string) (internal bool, reason string) {
 	case "localhost", "localhost.localdomain":
 		return true, "loopback host"
 	}
+	// No DNS here, so the names above are listed by name. An IP literal is classified by
+	// netguard, which owns the list of internal address classes.
 	ip := net.ParseIP(host)
 	if ip == nil {
 		return false, ""
 	}
-	switch {
-	case ip.IsLoopback():
-		return true, "loopback address"
-	case ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast():
-		return true, "link-local address"
-	case ip.IsPrivate():
-		return true, "private (RFC1918/ULA) address"
-	case ip.IsUnspecified():
-		return true, "unspecified address"
+	if reason := netguard.BlockedIPReason(ip); reason != "" {
+		return true, reason
 	}
 	return false, ""
 }

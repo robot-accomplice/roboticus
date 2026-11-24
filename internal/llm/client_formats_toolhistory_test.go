@@ -384,7 +384,7 @@ func TestUnmarshalResponse_StripsParsedToolCallJSONFromContent(t *testing.T) {
 		"usage":{"prompt_tokens":10,"completion_tokens":5}
 	}`)
 
-	resp, err := c.unmarshalResponse(body)
+	resp, err := c.unmarshalResponse(body, "")
 	if err != nil {
 		t.Fatalf("unmarshalResponse: %v", err)
 	}

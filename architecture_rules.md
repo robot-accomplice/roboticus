@@ -737,14 +737,6 @@ via `pipeline.ContextAnalyzer` and MUST NOT evolve into agent-turn paths:
   turn-analysis core both reach via `turnstate.Analyze`, which reads the recorded
   turn and delegates (the persistence layer performs no inference)
 
-**Guard adjudication** — a forgive-only judge over already-completed responses,
-co-located in `internal/pipeline` but off the guarded inference path. It calls
-`llm.Service.Complete()` directly and is behavior-affecting (it may suppress a
-behavioral-guard false positive), failing to the standing guard verdict on any
-error:
-
-- `GroundingJudge.Adjudicate` (`pipeline/grounding_judge.go`)
-
 If any additional route, connector, or workflow bypasses `pipeline.RunPipeline()`
 for agent-turn behavior, that exemption MUST be added to both
 `ARCHITECTURE.md` and this document before merge.

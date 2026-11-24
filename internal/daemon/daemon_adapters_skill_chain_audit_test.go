@@ -180,9 +180,18 @@ func TestSkillChainAudit_PolicyEngineDenialStopsAndRecords(t *testing.T) {
 	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusDenied {
 		t.Fatalf("policy-denied step must be recorded as denied; got %+v", rows)
 	}
+	// What this pins is PROVENANCE: the rule must come from the engine, not from the chain's
+	// own RiskSafe refusal (skillChainRiskRule). Which engine rule fires is the engine's
+	// business: path_protection is priority 4 and validation is priority 6, so an argument
+	// holding a protected path is caught by the first of the two. policy.TestPolicy_BlocksShellInjection
+	// declines to pin that precedence for the same reason, and a copy of it here would be a
+	// second place that has to change when the engine reorders its rules.
 	denials := chainDenials(t, ctx, store)
-	if len(denials) != 1 || denials[0].RuleName != "validation" {
-		t.Fatalf("policy denial must write the engine's rule to policy_decisions; got %+v", denials)
+	if len(denials) != 1 || denials[0].Decision != "deny" {
+		t.Fatalf("policy denial must write one deny row to policy_decisions; got %+v", denials)
+	}
+	if denials[0].RuleName == "" || denials[0].RuleName == skillChainRiskRule {
+		t.Fatalf("the deny row must carry the ENGINE's rule, not the chain's own refusal; got %+v", denials[0])
 	}
 }
 

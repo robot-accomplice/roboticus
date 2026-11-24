@@ -71,7 +71,7 @@ func TestRetryWithGuardsDetailed_WidensOnRealToolNotSelected(t *testing.T) {
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false
-	run, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil, nil,
+	run, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil,
 		func() bool { return pipe.widenEnvelopeForToolNotSelected(context.Background(), sess, light, nil) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -114,7 +114,7 @@ func TestRetryWithGuardsDetailed_NoWidenWithoutSignal(t *testing.T) {
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false
-	run, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil, nil,
+	run, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil,
 		func() bool { return pipe.widenEnvelopeForToolNotSelected(context.Background(), sess, light, nil) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -148,7 +148,7 @@ func TestRetryWithGuardsDetailed_NoWidenForFullEnvelope(t *testing.T) {
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false
-	_, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil, nil,
+	_, err := retryWithGuardsDetailed(context.Background(), exec, sess, nil, policy, nil, nil,
 		func() bool { return pipe.widenEnvelopeForToolNotSelected(context.Background(), sess, standard, nil) })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

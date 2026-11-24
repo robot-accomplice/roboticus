@@ -300,6 +300,12 @@ type Response struct {
 	// leaves the question unanswered, and an unanswered question must not be filled in with a
 	// different measurement wearing the same name.
 	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
+	// PrefillMs and PrefillTokens are the OTHER half of the same measurement: the wall time the
+	// runtime spent evaluating the prompt, and the number of prompt tokens it evaluated. Without
+	// them the decode rate answers "how fast does it generate" and nothing answers "where did the
+	// time go", which is the question a latency budget actually asks. Zero when unreported.
+	PrefillMs     float64 `json:"prefill_ms,omitempty"`
+	PrefillTokens int     `json:"prefill_tokens,omitempty"`
 
 	// Metadata set by the service — not from the provider wire format.
 	Provider  string `json:"-"` // provider name that produced this response

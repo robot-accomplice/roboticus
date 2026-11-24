@@ -366,12 +366,12 @@ func TestShouldFlushExerciseBuf(t *testing.T) {
 }
 
 // churn: multi-pass ReAct turns (calls>1, no retries) are legitimate reasoning and
-// must NOT count as wasted; only guard/verifier/fallback/replay re-calls are churn.
+// must NOT count as wasted; only guard/fallback/replay re-calls are churn.
 func TestComputeChurn(t *testing.T) {
 	rows := []churnTurnRow{
-		{turnID: "aaaa1111", modelCalls: 3},                                            // 3 legit passes, 0 wasted
-		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},             // 2 wasted
-		{turnID: "cccc3333", modelCalls: 2, verifierRetries: 1, replaySuppressions: 2}, // 3 wasted
+		{turnID: "aaaa1111", modelCalls: 3},                                         // 3 legit passes, 0 wasted
+		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},          // 2 wasted
+		{turnID: "cccc3333", modelCalls: 2, guardRetries: 1, replaySuppressions: 2}, // 3 wasted
 	}
 	r := computeChurn("sess-1", rows)
 	if r.turns != 3 || r.totalCalls != 9 {
@@ -380,7 +380,7 @@ func TestComputeChurn(t *testing.T) {
 	if r.wastedCalls != 5 {
 		t.Fatalf("wastedCalls = %d, want 5 (0+2+3); legit multi-pass must not count", r.wastedCalls)
 	}
-	if r.guardRetries != 1 || r.verifierRt != 1 || r.fallbacks != 1 || r.replaySupp != 2 {
+	if r.guardRetries != 2 || r.fallbacks != 1 || r.replaySupp != 2 {
 		t.Fatalf("cause breakdown wrong: %+v", r)
 	}
 	if got := r.churnRatio(); got < 0.55 || got > 0.56 {

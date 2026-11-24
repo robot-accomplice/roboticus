@@ -217,7 +217,7 @@ func workingMemoryRelevanceScore(entryType, content string, queryTokens map[stri
 	}
 	score := float64(matches)
 	switch entryType {
-	case "plan", "verified_conclusion", "assumption":
+	case "plan", "assumption":
 		score += 0.35
 	case "turn_summary":
 		score += 0.15

@@ -492,3 +492,62 @@ func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.
 		}
 	}
 }
+
+// TestCalendarTools_ClassifiedAndStillMarked encodes two intents that the
+// calendar classification couples.
+//
+// Intent 1: the EA must be able to read the diary it manages. Before the
+// classification the six calendar tools fell to OperationUnknown.
+// filterReadOnlyToolDefs fails CLOSED, so it dropped the three reads from every
+// read-only surface, and toolAllowedForPolicy rejects OperationUnknown on every
+// focused profile.
+//
+// Intent 2: calendar event text comes from other people and stays untrusted.
+// ReturnsThirdPartyText marked the reads only because OperationUnknown hits its
+// default arm. OperationInspection is in the exempt arm, so the classification
+// removes that marking unless thirdPartyTextTools names the tool. The three
+// writes need the same entry: refuseIfBusy puts the clashing events into the
+// refusal, and OperationDataWrite is exempt too. This test fails if a later edit
+// classifies a calendar tool and forgets the map.
+func TestCalendarTools_ClassifiedAndStillMarked(t *testing.T) {
+	reads := []string{"calendar_list_events", "calendar_read_event", "calendar_free_time"}
+	for _, name := range reads {
+		if got := OperationClassForName(name); got != OperationInspection {
+			t.Errorf("%s operation class = %q, want %q", name, got, OperationInspection)
+		}
+		if !IsReadOnlyExploration(name) {
+			t.Errorf("%s must be admitted to read-only surfaces", name)
+		}
+	}
+
+	writes := []string{"calendar_create_event", "calendar_update_event", "calendar_cancel_event"}
+	for _, name := range writes {
+		if got := OperationClassForName(name); got != OperationDataWrite {
+			t.Errorf("%s operation class = %q, want %q", name, got, OperationDataWrite)
+		}
+		if IsReadOnlyExploration(name) {
+			t.Errorf("%s writes the operator's calendar and must not be read-only", name)
+		}
+		if !MakesExecutionProgress(name) {
+			t.Errorf("%s must count as execution progress", name)
+		}
+	}
+
+	// Event titles, descriptions, organizers and attendee names are text other
+	// people wrote. The writes are here because refuseIfBusy returns the clashing
+	// events, so a write can emit the same third-party text as a read.
+	for _, name := range []string{
+		"calendar_list_events", "calendar_read_event",
+		"calendar_create_event", "calendar_update_event", "calendar_cancel_event",
+	} {
+		if !ReturnsThirdPartyText(name) {
+			t.Errorf("%s returns text a third party wrote and must stay marked", name)
+		}
+	}
+
+	// calendar_free_time returns computed start and end timestamps only. A
+	// redundant label trains the reader to skip labels.
+	if ReturnsThirdPartyText("calendar_free_time") {
+		t.Error("calendar_free_time returns slot timestamps only and must not be marked")
+	}
+}

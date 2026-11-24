@@ -272,32 +272,3 @@ func (gc *GuardChain) ApplyFullWithContext(content string, ctx *GuardContext) Ap
 	}
 	return result
 }
-
-// anyHardSafetyGuardFires reports whether any NON-forgivable hard-safety guard
-// (one whose exhaustion must fail closed: execution_truth, financial_action_truth,
-// filesystem_denial, config_protection, action_verification, output_contract) would
-// reject this content. ApplyFullWithContext short-circuits at the FIRST retry guard,
-// so when a forgivable behavioral guard fires first, a later hard-safety guard never
-// runs — and grounding-judge forgiveness would then clear the retry without that guard
-// ever voting. Forgiveness is gated on this returning false so a forgiven turn cannot
-// hide a co-occurring financial/execution/filesystem fabrication (ABORT v1.3.4
-// dealbreaker). Forgivable guards are skipped: re-running task_deferral here would
-// otherwise block its own legitimate forgiveness.
-func (gc *GuardChain) anyHardSafetyGuardFires(content string, ctx *GuardContext) bool {
-	for _, g := range gc.guards {
-		name := g.Name()
-		if guardIsForgivable(name) || !guardExhaustionMustFailClosed([]string{name}) {
-			continue
-		}
-		var gr GuardResult
-		if cg, ok := g.(ContextualGuard); ok && ctx != nil {
-			gr = cg.CheckWithContext(content, ctx)
-		} else {
-			gr = g.Check(content)
-		}
-		if !gr.Passed && (gr.Retry || gr.Blocked || gr.Verdict == GuardBlocked || gr.Verdict == GuardRetryRequested) {
-			return true
-		}
-	}
-	return false
-}

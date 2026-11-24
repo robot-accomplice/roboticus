@@ -107,7 +107,7 @@ func TestTelegramRegistrar_FlagIsTheAuthorityNotTheToken(t *testing.T) {
 		cfg := core.DefaultConfig()
 		cfg.Channels.Telegram = tc.cfg
 		b := &daemonBuilder{cfg: &cfg}
-		if got := reg.enabled(b); got != tc.want {
+		if got := reg.enabled(b.cfg); got != tc.want {
 			t.Errorf("%s: enabled = %v, want %v (the flag decides, never the credential)", name, got, tc.want)
 		}
 	}
@@ -124,7 +124,7 @@ func TestTelegramRegistrar_AgreesWithTheStatusSurfaces(t *testing.T) {
 		b := &daemonBuilder{cfg: &cfg}
 		// This is the predicate statusview/workspacestate/channelstate all use.
 		statusSurfaceView := cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled
-		if reg.enabled(b) != statusSurfaceView {
+		if reg.enabled(b.cfg) != statusSurfaceView {
 			t.Errorf("enabled=%v: the daemon and the status surfaces must not disagree about whether telegram is on", enabled)
 		}
 	}

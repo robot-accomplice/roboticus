@@ -4,41 +4,90 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
-	"kopos/internal/db"
 	"kopos/internal/llm"
 )
 
-// operatorChatChannel is the one channel whose operator message counts as the approval.
-const operatorChatChannel = "telegram"
+// WHY THERE IS NO CHANNEL LIST HERE ANY MORE. This held operatorChatChannel = "telegram", so an
+// operator asking on Slack, Discord or any other connector got the normal gate while the same
+// person asking on Telegram did not. Authority is a property of the IDENTITY, resolved by
+// ResolveSecurityClaim from the operator ids and the RBAC principal, never of the transport. The
+// claim already carries that decision, so a second, narrower rule here was a duplicate
+// authority test that could only disagree with the first one.
 
 // tryOperatorChatAutoApprove approves a gated call when the operator asked for it in their own
-// Telegram message, the chat holds no other sender, and nothing outside entered the session
-// before the call. The operator's
-// instruction is the approval (Jon, 2026-11-18). Outside text read at any point in the session
-// may carry an injected instruction that the model still follows, so that case keeps the normal
-// gate.
+// message on a messaging connector and the chat holds no other sender. The operator's
+// instruction IS the approval (Jon, 2026-11-18, restated 2026-11-23).
+//
+// WHY THERE IS NO OUTSIDE-CONTENT TEST ANY MORE. This also refused to auto-approve when any
+// message in the session could hold text the operator did not write, on the ground that an
+// injected instruction could ride the operator's authority. The rule disqualified every real
+// session: an assistant that reads mail, lists Slack users or reads a diary holds third-party
+// text within a few turns, and it then asked the operator to approve the very thing they had
+// just typed. Jon ruled the question out (2026-11-23): "If an identified Operator or principal
+// tells the agent to do something, no additional approval is required. Not only is the approval
+// redundant and annoying it has zero security value because the agent is asking on the same
+// channel on which it received the original request."
+//
+// THE REASONING IS THE CHANNEL. The question went back to the same chat that carried the
+// instruction. Anyone who can write that chat can answer the question, so the question proves
+// nothing that the instruction did not already prove. It bought no security and cost every
+// useful turn.
+//
+// WHAT STILL GUARDS THIS PATH. The claim must resolve to operator authority on a chat connector
+// (isOperatorChatClaim), the chat must hold no other sender (SharedChat), and the approver must
+// be allowed by policy. A requester who is not an operator takes the normal gate unchanged.
 //
 // It returns true only when the call is approved and may run. The approval is recorded with
 // Operator "operator_chat:<channel>:<sender>" so every auto-approval has an audit trail.
 func (l *Loop) tryOperatorChatAutoApprove(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	claim := session.SecurityClaim
-	if !isOperatorChatClaim(claim) || session.SharedChat() ||
-		sessionReadOutsideContent(session.Messages()) {
+	// Rule 13: every exit records WHY. These were one composite condition that returned false
+	// silently, so a turn that should have auto-approved and did not left nothing in the
+	// diagnostic trail to say which of the three tests failed. That is exactly what the
+	// 2026-11-23 slack_post_message investigation had to reconstruct from tool_call rows.
+	guardFields := map[string]any{
+		"tool_call_id": tc.ID, "tool_name": execToolName,
+	}
+	if claim != nil {
+		guardFields["sender_id"] = claim.SenderID
+		guardFields["channel"] = claim.Channel
+	}
+	switch {
+	case !isOperatorChatClaim(claim):
+		recordGateEvent(ctx, "tool_call_operator_chat_not_operator", "ok",
+			"the requester is not an operator, so the normal approval applies",
+			"Auto-approval needs an operator identity. This turn's security claim did not resolve to operator authority.",
+			guardFields)
+		return false
+	case session.SharedChat():
+		recordGateEvent(ctx, "tool_call_operator_chat_shared_chat", "ok",
+			"the chat holds other senders, so the normal approval applies",
+			"Another person can write in this chat, so an instruction in it is not proof the operator asked.",
+			guardFields)
+		return false
+	case instructionNotWrittenByOperator(session.Messages()):
+		recordGateEvent(ctx, "tool_call_operator_chat_relayed_instruction", "ok",
+			"the operator relayed this text rather than wrote it, so the normal approval applies",
+			"The latest message from the operator is forwarded text. The words are somebody else's, so the operator relayed an instruction rather than gave one.",
+			guardFields)
 		return false
 	}
 	approvalID := l.gateApprovalID(ctx, session, tc, execToolName, execArgs)
-	if l.approvals.Status(approvalID) != "" {
-		return false // a request is already open or decided; the gate owns it
+	if status := l.approvals.Status(approvalID); status != "" {
+		guardFields["approval_status"] = string(status)
+		recordGateEvent(ctx, "tool_call_operator_chat_already_open", "ok",
+			"a request for this call already exists",
+			"The gate owns this approval id already, so auto-approval does not touch it.",
+			guardFields)
+		return false
 	}
 	operator := fmt.Sprintf("operator_chat:%s:%s", claim.Channel, claim.SenderID)
 	fields := map[string]any{
 		"approval_id": approvalID, "tool_call_id": tc.ID, "tool_name": execToolName,
-		"sender_id": claim.SenderID, "channel": claim.Channel, "outside_content_read": false,
+		"sender_id": claim.SenderID, "channel": claim.Channel,
 	}
 	err := l.approvals.RecordOperatorApproval(approvalID, execToolName, execArgs, session.ID,
 		core.TurnIDFromCtx(ctx), approvalRequester(session), operator)
@@ -54,68 +103,59 @@ func (l *Loop) tryOperatorChatAutoApprove(ctx context.Context, session *Session,
 	}
 	recordGateEvent(ctx, "tool_call_auto_approved_operator_chat", "ok",
 		"gated tool call approved by the operator's chat instruction",
-		"The operator's own Telegram message asked for this turn and the session read no outside content before the call, so the instruction is the approval.",
+		"The operator asked for this turn in their own chat, and no other sender writes in that chat, so the instruction is the approval. A confirmation would go back to the same chat that carried the instruction, so it would prove nothing more.",
 		fields)
 	return true
 }
 
-func isOperatorChatClaim(claim *core.SecurityClaim) bool {
-	return claim != nil && claim.Authority == core.AuthorityOperator && claim.Channel == operatorChatChannel
-}
-
-// sessionReadOutsideContent reports whether any message in the session can carry text that the
-// operator did not write. It scans the whole session, not only the current turn: an injected
-// instruction read in an earlier turn stays in the model's context.
+// isOperatorChatClaim reports whether this turn was asked for by an operator in a chat.
 //
-// It fails closed. A tool result counts as outside content unless the framework wrote it, a
-// compaction summary counts because it can restate earlier outside text, and a user message
-// counts when it carries media, because the operator did not write what the media says.
-func sessionReadOutsideContent(messages []llm.Message) bool {
-	for _, m := range messages {
-		if isCompactionSummary(m) || mayCarryOutsideText(m) || userMessageCarriesOutsideText(m) {
-			return true
-		}
-	}
-	return false
+// THE CHANNEL MUST BE A LISTED CHAT CONNECTOR, not any named channel. The rule here is "the
+// operator's own message is the approval", and that holds only where a person wrote the message in
+// a conversation. The control surface resolves to Operator authority with SenderID "operator" and
+// no person in a chat at all, and the HTTP API resolves to whatever security.api_authority says,
+// which an operator may set to Operator. Both would otherwise pass this test and skip the gate on
+// every call they make. core.ChannelIsConnector answers that question in one place, from an
+// allowlist of chat connectors; this file holds no channel list of its own (see the note at the
+// top).
+func isOperatorChatClaim(claim *core.SecurityClaim) bool {
+	return claim != nil && claim.Authority == core.AuthorityOperator &&
+		core.ChannelIsConnector(claim.Channel)
 }
 
-// userMessageCarriesOutsideText reports whether a user message holds a part the operator did
-// not type. Two cases reach the model inside a message with role "user". Media ingress turns
-// an attachment into a content part and a voice note into its transcript. A forwarded message
-// relays someone else's words as plain text, and the channel marks that text with
-// llm.ProvenanceForwarded. Both are third-party text, whoever sent the message.
-func userMessageCarriesOutsideText(m llm.Message) bool {
-	if m.Role != "user" {
-		return false
-	}
-	for _, p := range m.ContentParts {
-		if p.Type != "" && p.Type != llm.ContentPartText {
-			return true
+// instructionNotWrittenByOperator reports whether the message the agent is acting on holds text
+// the operator relayed instead of wrote. It reads the LATEST message with role "user", which is
+// the instruction, and nothing else in the session.
+//
+// WHY ONLY THE LATEST ONE. The rule is "the operator's own message is the approval". Only the
+// message that carries the instruction can satisfy or fail that rule. A forward three turns ago
+// is not the instruction, and scanning for it would disqualify every later typed request, which
+// is the failure Jon reported on 2026-11-23.
+//
+// WHY IT STILL EXISTS AT ALL. A forwarded message relays someone else's words as plain text, and
+// the channel marks that text with llm.ProvenanceForwarded. The operator transmitted the words;
+// they did not choose them. "An identified Operator tells the agent to do something" is not
+// satisfied by a stranger's instruction the operator passed on, so a forward keeps the gate. The
+// question is not the redundant one Jon ruled out either: it does not travel back on the channel
+// that carried the operator's instruction, because the operator gave none.
+//
+// MEDIA IS NOT CHECKED. An attachment or a voice note from the operator IS the operator telling
+// the agent to do something, so refusing it contradicted the rule (Jon, 2026-11-23).
+//
+// No latest user message means no instruction to trust, so it fails closed.
+func instructionNotWrittenByOperator(messages []llm.Message) bool {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "user" {
+			continue
 		}
-		if p.Provenance == llm.ProvenanceForwarded {
-			return true
+		for _, p := range messages[i].ContentParts {
+			if p.Provenance == llm.ProvenanceForwarded {
+				return true
+			}
 		}
-	}
-	return false
-}
-
-func isCompactionSummary(m llm.Message) bool {
-	return m.Role == "system" && strings.HasPrefix(m.Content, contextSummaryPrefix)
-}
-
-// mayCarryOutsideText reports whether a tool result can hold third-party text. A framework
-// refusal (blocked, denied, timed out) and an empty result hold none. Any other result holds
-// outside text unless its tool returns only framework-written text.
-func mayCarryOutsideText(m llm.Message) bool {
-	if m.Role != "tool" || m.Content == "" {
 		return false
 	}
-	switch m.ToolStatus {
-	case "", db.ToolCallStatusSuccess, db.ToolCallStatusError:
-		return !agenttools.ResultIsFrameworkAuthored(m.Name)
-	default:
-		return false
-	}
+	return true
 }
 
 func recordGateEvent(ctx context.Context, eventType, status, summary, detail string, fields map[string]any) {

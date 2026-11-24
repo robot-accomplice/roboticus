@@ -45,7 +45,7 @@ func scopeFixture(t *testing.T, allowed []string) (*Loop, *Session, *mailSendFix
 	reg := NewToolRegistry()
 	reg.Register(mail)
 	rec := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg, Store: store, Recorder: rec})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg, Store: store, Recorder: rec})
 	session := NewSession("sess-scope", "scoped-agent", "Scoped")
 	obs := &recordingObserver{}
 	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-scope"), obs)

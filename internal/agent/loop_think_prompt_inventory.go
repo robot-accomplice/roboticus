@@ -48,11 +48,52 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	// must be observable when it is RIGHT, not merely when it fails.
 	obs.RecordEvent("context_budget_resolved", "info",
 		"context window resolved and input budget derived",
-		"Recorded the model context window this turn was budgeted against and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
+		"Recorded the model context window this turn was budgeted against, where that window came from, and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
 		map[string]any{
 			"model_context_window": l.modelContextWindow(),
-			"input_budget":         l.context.InputBudget(),
+			// Provenance, not decoration: the window was recorded for three days on two
+			// hosts with no way to tell that it was a guess off the model name rather than
+			// the serving sidecar's real --ctx-size. "sidecar" is measured; "table" is a
+			// guess; "unknown" is neither.
+			"model_context_window_source": l.modelContextWindowSource(),
+			// The two inputs that decide "sidecar" vs "table". Without them a table
+			// window is unattributable: it looks identical whether the sidecar had no
+			// size to give or the route string never resolved to the sidecar.
+			"model_context_window_route": l.modelContextWindowRoute(),
+			"sidecar_ctx_size":           l.sidecarCtxSize(),
+			"input_budget":               l.context.InputBudget(),
 		})
+
+	// The tool-schema backstop's decision, recorded where an observer exists.
+	//
+	// The backstop runs deep in the ContextBuilder build path, which carries no
+	// context.Context and so cannot reach an observer; until now it emitted a
+	// log.Warn() and nothing else, so neither an eviction nor its frozen-set
+	// counterpart was visible in recorded state (Rule 13). The facts are parked on the
+	// builder during the build and consumed here, exactly once per eviction.
+	if f, ok := l.context.consumeToolEviction(); ok {
+		status, summary := "warn", "evicted tool schemas to fit the input budget"
+		detail := "Recorded that the tool-schema backstop cut tools from the prompt to fit the input budget. The evicted tools stay in the always-injected catalog, so the model can re-hydrate them via request_tools, but the cut changes the rendered tool prefix and clears the llama.cpp KV cache, which costs a full re-prefill on the next turn."
+		if f.Evicted == 0 {
+			// Nothing was cut because the protected set covered the whole surface. This
+			// is the frozen-set decision's accepted cost being paid: the prompt ships
+			// over the tool budget rather than breaking the frozen prefix.
+			status, summary = "warn", "kept the protected tool set over the input budget"
+			detail = "Recorded that the protected tool set (the mandatory floor plus the frozen persona surface) cost more than the tool budget allowed, and was kept whole anyway. This is the frozen-set decision's accepted cost: the rendered tool prefix stays byte-identical so the KV cache survives, and the assembled prompt may exceed the model's real context window. A persona surface that trips this repeatedly is a configuration problem to fix in OS.toml."
+		}
+		obs.RecordEvent("context_tool_schemas_bounded", status, summary, detail,
+			map[string]any{
+				"evicted":          f.Evicted,
+				"kept":             f.Kept,
+				"tool_budget":      f.ToolBudget,
+				"kept_tool_tokens": f.KeptToolTokens,
+				// The two fields that tell a normal hydration-driven eviction apart from
+				// the frozen-set path. frozen_protected is 0 on a ranked turn.
+				"frozen_protected": f.FrozenProtected,
+				"protected_cost":   f.ProtectedCost,
+				"over_budget":      f.ProtectedCost > f.ToolBudget,
+			})
+	}
 
 	// Stable prefix: byte-stable within a session, so record its inventory once.
 	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {

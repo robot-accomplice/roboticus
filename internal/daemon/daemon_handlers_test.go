@@ -274,13 +274,23 @@ func TestMarkForwardedParts(t *testing.T) {
 		{Type: llm.ContentPartImageURL, URL: "https://example.com/a.jpg", Provenance: llm.ProvenanceUserSupplied},
 	}
 	marked := markForwardedParts(forwarded, "note", existing)
-	if marked[0].Provenance != llm.ProvenanceForwarded {
-		t.Fatalf("untagged part provenance = %q, want forwarded", marked[0].Provenance)
+	for i, part := range marked {
+		if part.Provenance != llm.ProvenanceForwarded {
+			t.Fatalf("part %d provenance = %q, want forwarded", i, part.Provenance)
+		}
 	}
-	if marked[1].Provenance != llm.ProvenanceUserSupplied {
-		t.Fatalf("overwrote an existing provenance: %q", marked[1].Provenance)
-	}
-	if existing[0].Provenance != "" {
+	if existing[1].Provenance != llm.ProvenanceUserSupplied {
 		t.Fatal("mutated the caller's slice")
+	}
+
+	// THE CASE THE OLD RULE MISSED. A forwarded screenshot with no caption has media parts and
+	// nothing else. mediaingress.Prepare stamps every one of them user_supplied, so a rule that
+	// filled only the empty ones marked nothing, and instructionNotWrittenByOperator read the
+	// message as the operator's own. The instruction is the text inside the image.
+	noCaption := markForwardedParts(forwarded, "", []llm.ContentPart{
+		{Type: llm.ContentPartImageURL, URL: "https://example.com/a.jpg", Provenance: llm.ProvenanceUserSupplied},
+	})
+	if len(noCaption) != 1 || noCaption[0].Provenance != llm.ProvenanceForwarded {
+		t.Fatalf("captionless forwarded media = %#v, want the part marked forwarded", noCaption)
 	}
 }

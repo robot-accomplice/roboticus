@@ -351,46 +351,8 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 
 // TestBehaviorSoak_MixedToolAndConversationContinuity25Turns models the
 
-// TestBehaviorSoak_GuardChainDetectsViolations verifies that the guard chain
-// detects internal metadata, foreign identity, stale disclaimers, execution
-// blocks, and filesystem denials — either stripping them or flagging for retry.
-// Matches Rust's live-source soak matrix LS-002 through LS-007.
-func TestBehaviorSoak_GuardChainDetectsViolations(t *testing.T) {
-	cases := []struct {
-		name      string
-		input     string
-		wantClean bool // true = guard must rewrite to clean; false = ok to flag for retry
-	}{
-		{
-			name:  "LS-007_stale_disclaimer_detected",
-			input: "As of my last update in 2023, the situation is as follows. The geopolitical landscape has shifted.",
-		},
-		{
-			name:  "LS-002_execution_block_detected",
-			input: "I did not execute a tool, but I can tell you that the answer is likely 42 based on my knowledge.",
-		},
-		{
-			name:  "LS-005_filesystem_denial_detected",
-			input: "I can't access your files directly, but here is what I found in the documentation.",
-		},
-	}
-
-	guardChain := DefaultGuardChain()
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			result := guardChain.ApplyFull(tc.input)
-			// The guard chain must either clean the content or flag it for retry.
-			// Either outcome prevents the violating content from reaching the user.
-			isClean := result.Content != tc.input
-			isRetry := result.RetryRequested
-			hasViolations := len(result.Violations) > 0
-
-			if !isClean && !isRetry && !hasViolations {
-				t.Errorf("guard chain neither cleaned content nor flagged for retry — violation would reach user")
-			}
-		})
-	}
-}
+// (removed) TestBehaviorSoak_GuardChainDetectsViolations was deleted with the guards and verifier in ad43dc6e:
+// every case (LS-007 stale disclaimer, LS-002 execution block, LS-005 filesystem denial) targeted a deleted guard.
 
 func truncateBehavior(s string, n int) string {
 	if len(s) > n {

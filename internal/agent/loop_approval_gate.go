@@ -4,7 +4,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -19,7 +18,7 @@ import (
 //
 // The gate is FAIL CLOSED when approvals.enabled is true: a gated tool waits for an
 // operator decision, and an unknown, denied, cancelled or expired decision never runs
-// the tool. See awaitApprovalDecision (synchronous) and yieldForApproval (async).
+// the tool. The wait NEVER blocks the turn: see yieldForApproval.
 func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	if l.approvals == nil {
 		return false
@@ -72,15 +71,21 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 			log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed (approval enforcement off)")
 			return false
 		}
-		// Enforce. Two models: synchronous block (the turn goroutine waits), or async
-		// yield-resume (the turn suspends and a reconciler resumes it after approval).
+		// Enforce by YIELD-RESUME: the turn suspends at the gated call and a reconciler
+		// resumes it after the operator decides. There is no synchronous model.
+		//
+		// WHY THE SYNCHRONOUS BLOCK IS GONE. It held the turn goroutine on
+		// ApprovalManager.Wait until the operator answered or approvals.timeout_seconds
+		// ran out, and the timeout is the whole turn budget. Measured on loyd
+		// (2026-11-21, turn e94003fa6d8d1a75e1227ce4468a646a): the model produced a valid
+		// write_file call in 95.3s, the gate then waited 804.6s for a person who never
+		// answered, and the turn died at the 900s ceiling. 89% of that turn was the
+		// framework waiting. The wait also buys nothing the yield does not: the operator
+		// decides at their own pace either way, and only the yield survives a restart.
 		if l.tryOperatorChatAutoApprove(ctx, session, tc, execToolName, execArgs) {
 			return false
 		}
-		if l.approvals.Async() {
-			return l.yieldForApproval(ctx, session, tc, execToolName, execArgs)
-		}
-		return l.awaitApprovalDecision(ctx, session, tc, execToolName, execArgs)
+		return l.yieldForApproval(ctx, session, tc, execToolName, execArgs)
 	}
 	return false
 }
@@ -123,68 +128,11 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("tool_call_suspended_for_approval", "warning",
 				"turn suspended awaiting operator approval",
-				"A gated tool call yielded the turn; it will resume after the operator approves via /api/approvals.",
+				"A gated tool call yielded the turn. It resumes when the operator answers the question in their own chat, or approves it in the approvals API. Either decision goes through the same ApprovalManager and the same reconciler.",
 				map[string]any{"approval_id": approvalID, "tool_call_id": tc.ID, "tool_name": execToolName})
 		}
 		return true // skip; act/Run unwind and Run returns ErrTurnSuspended
 	}
-}
-
-// awaitApprovalDecision creates a pending approval for a gated tool call and blocks
-// the turn until an operator approves or denies it (or it times out). Approved →
-// proceed to execution; denied/timed-out → record a non-error-free tool result the
-// model sees next turn and skip execution. The wait resolves on the SAME shared
-// ApprovalManager the daemon's /api/approvals routes mutate, so an operator decision
-// resumes the turn immediately. It is fail-closed: an unknown, cancelled, or expired
-// request never executes the tool.
-func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
-	turnID := core.TurnIDFromCtx(ctx)
-	approvalID := syncApprovalID(turnID, execToolName, tc.ID)
-	l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, turnID, approvalRequester(session))
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("tool_call_awaiting_approval", "warning",
-			"gated tool call awaiting operator approval",
-			"The framework paused a gated tool call and is waiting for the operator to approve or deny it.",
-			map[string]any{"approval_id": approvalID, "tool_call_id": tc.ID, "tool_name": execToolName},
-		)
-	}
-
-	// The wait below blocks on a HUMAN. Both events that conclude it are TIMED from this
-	// instant for the same reason tool_call_finished is: a milestone's duration is the gap
-	// since the previous event ended, so an operator who took four minutes to decide would be
-	// recorded as four minutes of framework latency -- enough on its own to fail the release
-	// soak's framework-latency gate, and to point an RCA at the framework for time a person
-	// spent thinking. Stamping the wait onto the event that ends it keeps duration_ms meaning
-	// the cost of the work the event reports, and starts the next milestone's gap after it.
-	waitStarted := time.Now()
-	status := l.approvals.Wait(ctx, approvalID)
-	if status == policy.ApprovalApproved {
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordTimedEvent("tool_call_approved", "ok",
-				"gated tool call approved",
-				"The operator approved the gated tool call; it will now run.",
-				waitStarted, "",
-				map[string]any{"approval_id": approvalID, "tool_name": execToolName},
-			)
-		}
-		return false // proceed to execution
-	}
-
-	// Denied or timed out: do not execute.
-	l.resetReadOnlyExploration()
-	output := fmt.Sprintf("Tool %s was not approved by the operator (%s); it did not run. "+
-		"Ask the operator to approve it, or choose a different action.", execToolName, status)
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(status), true, 0)
-	l.rememberApprovalRefusal(execToolName, status)
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordTimedEvent("tool_call_denied_by_approval", "error",
-			"gated tool call not approved",
-			"The gated tool call was denied or timed out awaiting approval, so it did not run.",
-			waitStarted, "",
-			map[string]any{"approval_id": approvalID, "tool_name": execToolName, "decision": string(status)},
-		)
-	}
-	return true // do not execute
 }
 
 // approvalRequester reads WHO asked for this turn from the claim the pipeline resolved onto the
@@ -204,15 +152,8 @@ func approvalRequester(session *Session) policy.Requester {
 	}
 }
 
-// gateApprovalID is the ID the active gate model uses for this call, so an approval
-// recorded before the gate runs is the one the gate reads.
+// gateApprovalID is the ID the gate uses for this call, so an approval recorded before the
+// gate runs is the one the gate reads.
 func (l *Loop) gateApprovalID(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) string {
-	if l.approvals.Async() {
-		return resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
-	}
-	return syncApprovalID(core.TurnIDFromCtx(ctx), execToolName, tc.ID)
-}
-
-func syncApprovalID(turnID, toolName, toolCallID string) string {
-	return fmt.Sprintf("%s:%s:%s", turnID, toolName, toolCallID)
+	return resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
 }

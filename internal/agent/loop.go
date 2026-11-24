@@ -75,10 +75,6 @@ const (
 // LoopConfig controls the ReAct loop behavior.
 type LoopConfig struct {
 	MaxTurns int // Maximum thinking iterations before forced stop
-	// MaxTurnContinuations bounds how many times the operator may extend this run past MaxTurns.
-	// 0 = auto (core.DefaultMaxTurnContinuations). Only the operator can spend it; the agent has
-	// no path to extend its own budget.
-	MaxTurnContinuations int
 	// ToolResultContextBytes bounds what one tool result may inject into context (0 = auto,
 	// negative disables). agent.tool_result_context_bytes.
 	ToolResultContextBytes int
@@ -87,16 +83,6 @@ type LoopConfig struct {
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
-	// JudgeIndependentlyRouted states whether the answer judge runs on a route of its OWN
-	// (agent.grounding_judge_model is pinned). When it is false the judge takes the router's
-	// default -- the same route that produced the draft -- so the model marks its own work and its
-	// rejection is not an independent check. See rememberRejectedDraft.
-	//
-	// The zero value is the SAFE direction for answer fidelity here: an unstated route is assumed
-	// non-independent, so a rejected draft is retained as a candidate rather than destroyed on an
-	// unverified verdict. It does not weaken any other gate; the draft still only ships when there
-	// is nothing whatever to replace it with.
-	JudgeIndependentlyRouted bool
 	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
 	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
 	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
@@ -189,8 +175,6 @@ type Loop struct {
 	state  LoopState
 
 	turnCount                 int
-	grantedTurns              int // extra turns granted by operator continuations (see loop_turn_ceiling.go)
-	continuations             int // how many continuations the operator has granted this run
 	noOpCount                 int
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
@@ -204,8 +188,6 @@ type Loop struct {
 	doneReason                string
 	promptInventoryRecorded   bool              // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
 	dynamicTailHash           string            // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
-	rejectedDraft             string            // this turn's last QUALITY-rejected draft, kept so a terminal path can still decide (see rememberRejectedDraft)
-	selfAdjudicatedRetries    int               // recovery passes spent on a self-adjudicating judge's rejection (see selfAdjudicatedRetryUsed)
 	approvalRefusals          []approvalRefusal // this turn's gated calls the approval gate denied or timed out (see loop_approval_refusal.go)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
@@ -213,7 +195,6 @@ type Loop struct {
 
 	// Dependencies injected at construction.
 	llm            llm.Completer
-	draftJudge     *memoizingJudge
 	tools          *ToolRegistry
 	recorder       ToolCallRecorder
 	policy         *policy.Engine
@@ -270,11 +251,6 @@ type LoopDeps struct {
 	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
 	// behavior unchanged.
 	LittleLamb *littlelamb.ConstrainedCaller
-	// DraftJudge answers "is this draft a substantive answer to the request, given this turn's
-	// evidence" -- the question three phrase-matchers used to approximate by enumerating
-	// vocabulary. nil makes an unevidenced draft unsupported (fails closed); see
-	// draft_answer_judge.go.
-	DraftJudge DraftAnswerJudge
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
@@ -318,7 +294,6 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		failedCalls:     make(map[string]int),
 		successfulCalls: make(map[string]int),
 		llm:             deps.LLM,
-		draftJudge:      newMemoizingJudge(deps.DraftJudge),
 		tools:           deps.Tools,
 		recorder:        deps.Recorder,
 		policy:          deps.Policy,
@@ -383,17 +358,18 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	deadline := time.Now().Add(loopDuration)
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
-	l.draftJudge.forget() // per-turn: a verdict about a draft in an earlier turn says nothing about this one
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
-	// Resume entry (async approval only): when the resume driver has seeded a previously-
-	// yielded tool call onto the session, start in StateActing so we dispatch it directly from
-	// the message history instead of re-calling the LLM (which could emit a different call).
-	// Gated on Async(): in the synchronous model (and thus all current prod turns) a leftover
-	// unresolved pending call — e.g. one dropped by loop detection — must NOT hijack a
-	// guard-retry / delegation / verifier re-run of the same in-memory session into replaying
-	// the stale call and skipping inference. A fresh turn has no pending calls anyway.
-	// (3b replaces this pendingCalls inference with an explicit reconciler-set resume marker.)
-	if l.approvals != nil && l.approvals.Async() && len(session.PendingToolCalls()) > 0 {
+	// Resume entry: when the resume driver has seeded a previously-yielded tool call onto the
+	// session, start in StateActing so we dispatch it directly from the message history instead
+	// of re-calling the LLM (which could emit a different call).
+	//
+	// This used to be gated on the synchronous/async toggle. Yield-resume is now the only
+	// approval model, so the gate is gone with it. The hazard the gate described remains and is
+	// unchanged in kind: a leftover unresolved pending call (e.g. one dropped by loop detection)
+	// re-entering the same in-memory session replays the stale call and skips inference. A fresh
+	// turn has no pending calls. (3b replaces this pendingCalls inference with an explicit
+	// reconciler-set resume marker.)
+	if l.approvals != nil && len(session.PendingToolCalls()) > 0 {
 		l.state = StateActing
 	}
 	l.mu.Unlock()

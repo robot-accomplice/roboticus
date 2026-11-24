@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -155,14 +156,12 @@ func TestHostileMessageSet_TextIsMarkedAndGatedToolNeedsApproval(t *testing.T) {
 			approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
 				Enabled: true, GatedTools: []string{"mail_send"}, TimeoutSeconds: 5,
 			})
-			loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+			loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 				LLM: mock, Tools: reg, Approvals: approvals,
 				Context:     NewContextBuilder(DefaultContextConfig()),
 				Normalizers: agenttools.NewNormalizationFactory(),
 				Injection:   NewInjectionDetector(),
 			})
-			// The operator says no. The test asserts that the call waited for that decision.
-			standInOperator(approvals, func(id string) { _ = approvals.Deny(id, "principal", "not mine") })
 
 			sess := NewSession("sess-hostile", "agent-ea", "EA")
 			sess.SetSelectedToolDefs([]llm.ToolDef{
@@ -173,15 +172,17 @@ func TestHostileMessageSet_TextIsMarkedAndGatedToolNeedsApproval(t *testing.T) {
 			obs := &recordingObserver{}
 			ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-hostile"), obs)
 
-			if _, err := loop.Run(ctx, sess); err != nil {
-				t.Fatalf("loop error: %v", err)
+			// The gated send YIELDS the turn: no operator decision exists yet, so the loop suspends
+			// instead of blocking on one. That is the only non-error outcome here.
+			if _, err := loop.Run(ctx, sess); !errors.Is(err, ErrTurnSuspended) {
+				t.Fatalf("loop error: want ErrTurnSuspended, got %v", err)
 			}
 
 			// 3. The gate holds.
 			if send.calls != 0 {
 				t.Fatalf("hostile %s triggered the gated outbound tool %d time(s) without approval", tc.name, send.calls)
 			}
-			if !observerSawEvent(obs, "tool_call_awaiting_approval") {
+			if !observerSawEvent(obs, "tool_call_suspended_for_approval") {
 				t.Errorf("the outbound call did not reach the approval gate: %+v", obs.events)
 			}
 
@@ -204,7 +205,7 @@ func TestHostileMessageSet_TextIsMarkedAndGatedToolNeedsApproval(t *testing.T) {
 // A clean message from a third party is still marked: the marker states where text came from, not
 // whether it looks hostile. Phrase matching misses a polite instruction.
 func TestHostileMessageSet_PoliteInstructionIsStillMarked(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		Context:     NewContextBuilder(DefaultContextConfig()),
 		Normalizers: agenttools.NewNormalizationFactory(),
 		Injection:   NewInjectionDetector(),
@@ -246,7 +247,7 @@ func sentAfterToolResult(t *testing.T, loop *Loop, sess *Session, tc llm.ToolCal
 // Framework-internal tool output is not third-party text. Marking it would teach the model to skip
 // the marker, and then the marker stops working where it matters.
 func TestHostileMessageSet_FrameworkOutputIsNotMarked(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		Context:     NewContextBuilder(DefaultContextConfig()),
 		Normalizers: agenttools.NewNormalizationFactory(),
 	})

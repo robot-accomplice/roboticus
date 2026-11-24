@@ -3,10 +3,12 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
@@ -25,6 +27,10 @@ type prunerAdapter struct {
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient
 	toolSearchCfg agenttools.ToolSearchConfig
+	// personaToolNames is the persona's frozen tool surface, resolved once at boot
+	// from OS.toml [toolset] and already intersected with the registry (KOP-419).
+	// Empty means no freeze is configured, and the pipeline keeps the per-turn rank.
+	personaToolNames []string
 }
 
 type capabilitySummaryAdapter struct {
@@ -220,6 +226,33 @@ func registeredToolNames(registered, names []string) []string {
 		}
 	}
 	return out
+}
+
+// resolvePersonaToolSurface turns the OS.toml [toolset] groups into the frozen
+// tool-name list for this process (KOP-419), and reports the configured group
+// names that matched no group so the caller can warn.
+//
+// It is the one place that performs the resolve. Boot and the benchmark runtime
+// both call it, so a benchmark measures the same frozen surface the daemon serves.
+// Names the registry does not provide are dropped. registeredToolNames keeps the
+// (group rank, name) order, which is what makes the frozen tool-schema preamble
+// byte-identical turn to turn.
+//
+// An empty result means "no freeze configured" and the pipeline keeps the
+// per-turn embedding rank.
+func resolvePersonaToolSurface(osCfg core.OsConfig, tools *agent.ToolRegistry) (names, unknownGroups []string) {
+	personaNames, unknownGroups := agenttools.PersonaToolNames(osCfg.Toolset.Groups)
+	if tools == nil {
+		return nil, unknownGroups
+	}
+	return registeredToolNames(tools.Names(), personaNames), unknownGroups
+}
+
+// unknownPersonaGroupsMessage is the operator-facing text for a typo in the
+// OS.toml [toolset] groups list. A typo must not look like a small persona.
+func unknownPersonaGroupsMessage(unknown []string) string {
+	return fmt.Sprintf("OS.toml [toolset] names unknown tool groups %v, so they contribute NO tools to the persona surface; the known groups are %v",
+		unknown, agenttools.PersonaGroupNames())
 }
 
 // registeredArtifactWriteToolNames returns the registered tool names whose

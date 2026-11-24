@@ -70,17 +70,6 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	annotateSelectedToolSurfaceForRCA(tr, session)
 
-	// Lightweight verifier pass: if the answer ignores clear evidence gaps,
-	// contradictions, or multi-part coverage, request one revision before we
-	// persist the assistant message.
-	var verifierOutcome *Outcome
-	var verifierErr error
-	var verifierDone bool
-	result, finalGuardResult, turns, verifierOutcome, verifierErr, verifierDone = p.runVerifierPass(ctx, cfg, session, policy, result, msgID, turnID, turns, guardRetried, guarded.guardExhaustedBlocked, finalGuardResult, activeGuards, tr, dr)
-	if verifierDone {
-		return verifierOutcome, verifierErr
-	}
-
 	result = p.stripLeakedScaffolds(ctx, session, result, dr)
 
 	recovered, ok := p.recoverEmptyFinalResponse(ctx, session, result, dr)

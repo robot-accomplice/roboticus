@@ -80,3 +80,32 @@ func requiredHas(required any, key string) bool {
 	}
 	return false
 }
+
+// The rewrite count is the ONLY signal that the browser ref enum moved the prompt prefix: the
+// tool count does not change, so the surface-mutation counter is blind to it. The count is
+// trustworthy only if the rewrite is idempotent. If a second pass over the same ref set
+// reported a change, every browser think pass would log a prefix break and the count would be
+// noise in the latency readout rather than evidence.
+func TestConstrainBrowserRefsToLiveSet_CountsOnlyRealChanges(t *testing.T) {
+	params := func() json.RawMessage {
+		return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"old"},"selector":{"type":"string"}},"required":[]}`)
+	}
+	tools := []llm.ToolDef{
+		{Function: llm.ToolFuncDef{Name: "browser_click", Parameters: params()}},
+		{Function: llm.ToolFuncDef{Name: "browser_type", Parameters: params()}},
+		{Function: llm.ToolFuncDef{Name: "web_search", Parameters: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`)}},
+	}
+
+	if n := constrainBrowserRefsToLiveSet(tools, []string{"e0", "e5"}); n != 2 {
+		t.Fatalf("first pass rewrote %d tools, want the 2 browser actuation tools", n)
+	}
+	if n := constrainBrowserRefsToLiveSet(tools, []string{"e0", "e5"}); n != 0 {
+		t.Fatalf("a repeat pass over the same ref set rewrote %d tools, want 0: the prefix did not move", n)
+	}
+	if n := constrainBrowserRefsToLiveSet(tools, []string{"e0", "e5", "e9"}); n != 2 {
+		t.Fatalf("a new ref set rewrote %d tools, want 2: this is a real prefix break", n)
+	}
+	if n := constrainBrowserRefsToLiveSet(tools, nil); n != 0 {
+		t.Fatalf("no live ref set must leave the schemas untouched; rewrote %d", n)
+	}
+}

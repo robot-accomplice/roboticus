@@ -7,44 +7,6 @@ import (
 	agenttools "kopos/internal/agent/tools"
 )
 
-func TestFailedSourceReadToolSummaries_SanitizesPrivateAddressBlock(t *testing.T) {
-	// The raw SSRF-guard error must never be templated into the user-facing
-	// "we couldn't reach the sources" message; it is humanized instead, with the
-	// raw detail left in the turn trace for operators.
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output:   "Error: error: fetching from private or reserved addresses is not allowed",
-			// The SSRF guard refused the fetch, so the call failed. This used to be inferred
-			// from the words "not allowed" appearing in the output, which is the coupling the
-			// typed status replaced; the row now states the outcome instead of implying it.
-			CallFailed: true,
-		}},
-	}
-	summary := failedSourceReadToolSummaries(ctx)
-	lower := strings.ToLower(summary)
-	if strings.Contains(lower, "fetching from private or reserved addresses") || strings.Contains(lower, "is not allowed") {
-		t.Fatalf("summary leaked the raw transport error: %q", summary)
-	}
-	if !strings.Contains(lower, "publicly reachable") {
-		t.Fatalf("summary should humanize the private-address failure; got %q", summary)
-	}
-}
-
-func TestFailedSourceReadToolSummaries_OmitsUnknownRawError(t *testing.T) {
-	// An uncategorized raw error is omitted (never leaked); the caller then falls
-	// through to the generic blocker message rather than echoing internals.
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output:   "error: internal tool panic\nstack trace: goroutine 42 [running]:",
-		}},
-	}
-	if summary := failedSourceReadToolSummaries(ctx); summary != "" {
-		t.Fatalf("uncategorized raw error must be omitted, not leaked; got %q", summary)
-	}
-}
-
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
@@ -69,11 +31,15 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
 	}
+	// This case was written against execution_truth, which is deleted. The
+	// contract under test survives it: a guard on the hard-safety list must keep
+	// its retry even after the turn made substantive tool progress, while a
+	// narrative-only finding has it suppressed (the test above).
 	result := ApplyResult{
 		Content:        "Created the note.",
 		RetryRequested: true,
-		RetryReason:    "claimed execution without evidence",
-		Violations:     []string{"execution_truth"},
+		RetryReason:    "claimed an action it did not verify",
+		Violations:     []string{"action_verification"},
 	}
 
 	disposition := decideGuardRetryAfterProgress(result, ctx)
@@ -88,98 +54,6 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 // exhaustion no longer substitutes a canned message — it delivers the model's
 // content (blockedOutcomeForGuardExhaustion always returns ("", false)). The
 // deliver-content contract is covered by the F25 tests and the de-fang test.
-
-func TestRecoveredOutcomeForGuardExhaustion_ProjectsWebReadEvidence(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt: "Use a browser tool to open https://example.com and report the observed page title.",
-		ToolResults: []ToolResultEntry{{
-			ToolName: "browser_navigate",
-			Output: "### Page\n" +
-				"- Page URL: https://example.com/\n" +
-				"- Page Title: Example Domain\n",
-		}},
-	}
-	result := ApplyResult{
-		Content:        "Assistant content: The observed title is Example Domain.\nFinalization complete in post-observation reflection mode.",
-		RetryRequested: true,
-		RetryReason:    "internal execution-state text leaked into assistant output",
-		Violations:     []string{"internal_protocol: internal execution-state text leaked into assistant output"},
-	}
-
-	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-	if !ok {
-		t.Fatal("expected web-read evidence recovery outcome")
-	}
-	for _, want := range []string{"https://example.com", "Example Domain"} {
-		if !strings.Contains(recovered, want) {
-			t.Fatalf("recovered outcome %q missing %q", recovered, want)
-		}
-	}
-	for _, forbidden := range []string{"Assistant content", "Finalization complete", "Nothing further was completed"} {
-		if strings.Contains(recovered, forbidden) {
-			t.Fatalf("recovered outcome leaked %q: %q", forbidden, recovered)
-		}
-	}
-}
-
-func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
-	result := ApplyResult{
-		Content:        "I could not retrieve route-specific details from the link you provided, so I can't make a grounded recommendation about this trip yet.",
-		RetryRequested: true,
-		RetryReason:    "successful web-read evidence was not used in final answer",
-		Violations:     []string{"execution_truth"},
-	}
-
-	for _, output := range []string{
-		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
-		"Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\nHTTP 200 200 OK\nContent-Type: text/html; charset=UTF-8\nContent-Length: 0",
-		"https://apis.google.com: HTTP/1.1 200 OK",
-		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
-		"HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin-allow-popups\nReport-To: {\"group\":\"g\"}\nNel: {\"report_to\":\"g\"}",
-		"Observed web evidence from https://apis.google.com: Cross-Origin-Opener-Policy: same-origin-allow-popups.",
-		"Result",
-	} {
-		ctx := &GuardContext{
-			UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
-			Intents:                []string{"current_events"},
-			SelectedToolNames:      []string{"http_fetch"},
-			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-			ToolResults: []ToolResultEntry{{
-				ToolName: "http_fetch",
-				Output:   output,
-			}},
-		}
-
-		recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-		if ok {
-			t.Fatalf("status-only web evidence should not be projected into a user-facing answer: %q", recovered)
-		}
-	}
-}
-
-func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStaticAssetWebEvidence(t *testing.T) {
-	result := ApplyResult{
-		Content:        "The weather source timestamp appears to be UTC; the local Geneva time is two hours later.",
-		RetryRequested: true,
-		RetryReason:    "successful web-read evidence was not used in final answer",
-		Violations:     []string{"execution_truth"},
-	}
-	ctx := &GuardContext{
-		UserPrompt:             "Reconcile whether the weather timestamp was UTC, stale source data, or your own mistake.",
-		Intents:                []string{"current_events"},
-		SelectedToolNames:      []string{"http_fetch"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output:   "Observed web evidence from `https://cdn.worldweatheronline.com/images/wsymbols01_png_64/wsymbol_0001_sunny.png`: {.",
-		}},
-	}
-
-	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-	if ok {
-		t.Fatalf("static asset web evidence should not be projected into a user-facing answer: %q", recovered)
-	}
-}
 
 func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
 	output := "HTTP/1.1 200 OK\n" +
@@ -290,32 +164,65 @@ func TestWebReadOutcomeFromEvidence_DoesNotLeakRawHTML(t *testing.T) {
 	}
 }
 
-func TestExecutionTruthGuard_AllowsResolvedRouteAnswerGroundedInBrowserEvidence(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:             "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
-		Intents:                []string{"current_events"},
-		SelectedToolNames:      []string{"browser_navigate"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
-			ToolName: "browser_navigate",
-			Output: "### Page\n" +
-				"- Page URL: https://www.google.com/maps/dir/Springfield/Gex/Les+Rousses/Saint-Cergue/Springfield\n" +
-				"- Page Title: Av. de Mategnin 71, 1217 Springfield nach Av. de Mategnin 71, 1217 Springfield - Google Maps\n",
-		}},
-	}
-	content := "That looks like a solid Jura motorcycle loop: Springfield to Gex, up toward Les Rousses, across Saint-Cergue, then back to Springfield. I would check same-day weather and daylight before leaving."
-
-	result := (&ExecutionTruthGuard{}).CheckWithContext(content, ctx)
-	if !result.Passed || result.Retry {
-		t.Fatalf("resolved route answer should be considered grounded in browser evidence: %+v", result)
-	}
-}
-
 func TestSynthesizePipelineResultFromToolObservations_SkipsStatusOnlyWebEvidence(t *testing.T) {
 	session := NewSession("s", "a", "n")
 	session.AddToolResult("call-1", "http_fetch", "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.", false)
 
 	if got := synthesizePipelineResultFromToolObservations(session); got != "" {
 		t.Fatalf("status-only web observation must not become fallback user content: %q", got)
+	}
+}
+
+// The guard-exhaustion recovery path is deleted along with the guards that could
+// exhaust. The same web-evidence projection is still reached from the terminal
+// inference-error path, so the properties those tests pinned (never project a bare
+// HTTP status, never project a static asset) are pinned there instead.
+
+// The single-case sibling of this test lives in post_success_retry_policy_recovery_test.go.
+// These are the extra shapes the deleted guard-exhaustion tests carried: a bare status line,
+// a transport-header block, an already-templated observation, and a one-word body.
+func TestRecoveredOutcomeForTerminalInferenceError_RejectsStatusOnlyWebEvidenceVariants(t *testing.T) {
+	for _, output := range []string{
+		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		"Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\nHTTP 200 200 OK\nContent-Type: text/html; charset=UTF-8\nContent-Length: 0",
+		"https://apis.google.com: HTTP/1.1 200 OK",
+		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+		"HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin-allow-popups\nReport-To: {\"group\":\"g\"}\nNel: {\"report_to\":\"g\"}",
+		"Observed web evidence from https://apis.google.com: Cross-Origin-Opener-Policy: same-origin-allow-popups.",
+		"Result",
+	} {
+		ctx := &GuardContext{
+			UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
+			Intents:                []string{"current_events"},
+			SelectedToolNames:      []string{"http_fetch"},
+			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+			ToolResults: []ToolResultEntry{{
+				ToolName: "http_fetch",
+				Output:   output,
+			}},
+		}
+
+		recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+		if ok {
+			t.Fatalf("status-only web evidence should not be projected into a user-facing answer: %q", recovered)
+		}
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStaticAssetWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Reconcile whether the weather timestamp was UTC, stale source data, or your own mistake.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "Observed web evidence from `https://cdn.worldweatheronline.com/images/wsymbols01_png_64/wsymbol_0001_sunny.png`: {.",
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	if ok {
+		t.Fatalf("static asset web evidence should not be projected into a user-facing answer: %q", recovered)
 	}
 }

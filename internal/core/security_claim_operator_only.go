@@ -14,7 +14,7 @@ package core
 //   - "api": the HTTP API. It binds to loopback and needs the API key, which only the operator holds.
 //
 // The control surface ("control") is not listed: it resolves to Operator and passes on authority.
-var instructionExemptChannels = map[string]bool{"cron": true, "api": true}
+var instructionExemptChannels = map[string]bool{ChannelCron: true, ChannelAPI: true}
 
 // InstructionRefused reports that this turn must not start a tool call or an agent action.
 //

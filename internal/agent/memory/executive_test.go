@@ -51,9 +51,6 @@ func TestExecutiveState_RoundTripsAllEntryTypes(t *testing.T) {
 	if err := mm.RecordUnresolvedQuestion(ctx, "s1", "t1", "is rollout gated by legal?", UnresolvedQuestionPayload{BlockingSubgoal: "schedule rollout"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := mm.RecordVerifiedConclusion(ctx, "s1", "t1", "cache invalidation was the trigger", VerifiedConclusionPayload{SupportingEvidence: []string{"incident-123"}}); err != nil {
-		t.Fatal(err)
-	}
 	if err := mm.RecordDecisionCheckpoint(ctx, "s1", "t1", "chose option B", DecisionCheckpointPayload{Chosen: "B", Considered: []string{"A", "B", "C"}, Rationale: "lower blast radius"}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +63,7 @@ func TestExecutiveState_RoundTripsAllEntryTypes(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	if len(state.Plans) != 1 || len(state.Assumptions) != 1 || len(state.UnresolvedQuestions) != 1 ||
-		len(state.VerifiedConclusions) != 1 || len(state.DecisionCheckpoints) != 1 || len(state.StoppingCriteria) != 1 {
+		len(state.DecisionCheckpoints) != 1 || len(state.StoppingCriteria) != 1 {
 		t.Fatalf("expected one of each entry, got %+v", state)
 	}
 }

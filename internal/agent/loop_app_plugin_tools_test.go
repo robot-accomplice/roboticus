@@ -93,7 +93,7 @@ func TestAppPluginTools_DeclaredRiskReachesAgentRegistry(t *testing.T) {
 func runPluginToolCall(t *testing.T, reg *agenttools.Registry, name string) *recordingToolCallRecorder {
 	t.Helper()
 	rec := &recordingToolCallRecorder{}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg, Recorder: rec}) // no Policy: dangerous tools fail closed
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg, Recorder: rec}) // no Policy: dangerous tools fail closed
 	session := NewSession("sess-app-plugin", "agent-1", "TestBot")
 	session.AddAssistantMessage("", []llm.ToolCall{{ID: "c1", Type: "function", Function: llm.ToolCallFunc{Name: name, Arguments: "{}"}}})
 	if _, err := loop.act(context.Background(), session); err != nil {

@@ -5,6 +5,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"kopos/internal/core"
 	"time"
 
@@ -97,6 +98,13 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	for i, pm := range chain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
+			// A candidate naming a provider that was never registered is a
+			// ROUTING defect, not an absent route. Skipping it silently left
+			// lastErr nil and the turn ended on the generic
+			// "no providers available", which names neither the candidate nor
+			// the reason. Record it so the failure is diagnosable from the log.
+			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("route candidate %q names a provider that is not configured", pm.provider+"/"+pm.model))
+			log.Error().Str("provider", pm.provider).Str("model", pm.model).Msg("route candidate names an unconfigured provider")
 			continue
 		}
 
@@ -145,6 +153,23 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
+			// A CANCELLED caller is not a failed provider, and the chain cannot
+			// outlive the context, so a cancellation is TERMINAL here. The same
+			// predicate already guarded the terminal return below; it is hoisted
+			// into the loop because the late guard suppressed only the final ERROR
+			// log while the loop kept running. Recording a cancellation as a failed
+			// attempt is wrong three times over: it writes a provider failure
+			// against a model that never failed (and the capability-evidence record
+			// counts it), it emits fallback_triggered and drives the next candidate
+			// into the SAME dead context (a phantom ~9ms "attempt"), and it calls
+			// cb.RecordFailure() on a healthy provider for our own shutdown.
+			// RCA 2026-11-23: a deploy pkill cancelled two in-flight turns and both
+			// produced exactly that record.
+			if callerCancelled(err) {
+				recordAbandonedAttempt(obs, pm, err, start, parentEventID)
+				lastErr = err
+				break
+			}
 			wasCreditTripped := trackBreaker && cb.IsCreditTripped()
 			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, hasFallbackRemaining, obs, start, parentEventID, rawResponse, requestBody)
 			// Persist funding state on the transition INTO credit-exhaustion so

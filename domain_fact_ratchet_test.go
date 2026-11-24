@@ -60,18 +60,13 @@ var domainFacts = []domainFact{
 		baseline: nil,
 	},
 	{
-		name: "argument names that carry a write destination",
-		// No owner yet. write_file and edit_file accept path, file_path, file and target_path;
-		// the policy guard's copy is missing two of them, so a write addressed by the alias the
-		// tool itself advertises skips the credential-file check and writes no audit row. The
-		// defect there is omission, which a restatement check cannot see -- this holds the count
-		// at three so a FOURTH copy cannot appear while the aggregation is built.
+		name:  "argument names that carry a write destination",
+		owner: "internal/pathargs/pathargs.go",
+		// KOP-203: six private alias lists disagreed, and the policy guard's copy missed two
+		// aliases write_file and edit_file resolve, so a write addressed by one of them skipped
+		// the credential-file check and wrote no audit row. pathargs is the aggregation that
+		// replaced all six; every reader calls it, so no other file may name the alias literal.
 		tells: []string{`"target_path"`},
-		baseline: []string{
-			"internal/agent/tools/builtins.go",
-			"internal/agent/tools/semantics.go",
-			"internal/agent/tools/tool_normalize.go",
-		},
 		issue: "KOP-203 (#451)",
 	},
 	{

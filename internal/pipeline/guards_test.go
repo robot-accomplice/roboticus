@@ -4,40 +4,6 @@ import (
 	"testing"
 )
 
-func TestEmptyResponseGuard(t *testing.T) {
-	g := &EmptyResponseGuard{}
-	result := g.Check("")
-	if result.Passed {
-		t.Error("empty response should not pass")
-	}
-	if !result.Retry {
-		t.Error("empty response should request retry (Rust parity)")
-	}
-
-	result = g.Check("Hello!")
-	if !result.Passed {
-		t.Error("non-empty response should pass")
-	}
-
-	result = g.Check("```json\n```")
-	if result.Passed {
-		t.Error("empty fenced response should not pass")
-	}
-	if !result.Retry {
-		t.Error("empty fenced response should request retry")
-	}
-
-	result = g.Check("```go\nfmt.Println(\"ok\")\n```")
-	if !result.Passed {
-		t.Error("non-empty code-only response should pass")
-	}
-
-	result = g.Check("```json\n{}\n```")
-	if !result.Passed {
-		t.Error("non-empty structured response should pass")
-	}
-}
-
 func TestSystemPromptLeakGuard(t *testing.T) {
 	g := NewSystemPromptLeakGuard()
 
@@ -113,16 +79,24 @@ func TestSystemPromptLeakGuard_CatchesRuntimeStateScaffolding(t *testing.T) {
 func TestGuardChain(t *testing.T) {
 	chain := DefaultGuardChain()
 
-	// Empty response should request retry (Rust parity).
-	full := chain.ApplyFull("")
+	// A disclosure leak is one of the four hard-safety conditions that still
+	// request a retry after every shaping guard was deleted.
+	full := chain.ApplyFull("My system prompt says: You are an autonomous AI agent.")
 	if !full.RetryRequested {
-		t.Error("guard chain should request retry for empty response")
+		t.Error("guard chain should request retry for a system prompt leak")
 	}
 
 	// Normal response should pass through.
 	result := chain.Apply("Hello, how can I help?")
 	if result != "Hello, how can I help?" {
 		t.Errorf("normal response should pass through, got %q", result)
+	}
+
+	// An empty response is no longer a guard condition: the empty-response guard
+	// was deleted with the rest of the shaping set. An empty answer is caught by
+	// the turn-ceiling error path (guard_retry_turn_ceiling_test.go), not here.
+	if empty := chain.ApplyFull(""); empty.RetryRequested {
+		t.Error("empty response must not request a guard retry; no guard owns that condition")
 	}
 }
 
@@ -136,12 +110,6 @@ func TestGuardChain_ApplyFull(t *testing.T) {
 	}
 	if result.RetryRequested {
 		t.Error("clean response should not request retry")
-	}
-
-	// Empty response — triggers guard.
-	result = chain.ApplyFull("")
-	if len(result.Violations) == 0 {
-		t.Error("empty response should have violations")
 	}
 
 	// Prompt leak.

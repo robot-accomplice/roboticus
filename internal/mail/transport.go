@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"kopos/internal/netguard"
 	"net"
 	"strconv"
 	"strings"
@@ -125,7 +126,7 @@ func resolveAutoTransport(host string, port int) mailTransport {
 	switch {
 	case port == DefaultIMAPPort || port == DefaultPOP3Port || port == smtpImplicitTLSPort:
 		return transportImplicitTLS
-	case isLocalMailHost(host):
+	case netguard.IsLoopbackHost(host):
 		return transportPlain
 	case port == DefaultSMTPPort || port == imapStartTLSPort:
 		return transportStartTLS
@@ -141,15 +142,6 @@ func resolveAutoTransport(host string, port int) mailTransport {
 func mailTLSConfig(host string) *tls.Config {
 	return &tls.Config{
 		ServerName:         host,
-		InsecureSkipVerify: isLocalMailHost(host), // loopback-only: self-signed local bridge cert, no network exposure
+		InsecureSkipVerify: netguard.IsLoopbackHost(host), // loopback-only: self-signed local bridge cert, no network exposure
 	}
-}
-
-func isLocalMailHost(host string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(host))
-	if trimmed == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(trimmed)
-	return ip != nil && ip.IsLoopback()
 }

@@ -84,8 +84,9 @@ func (d *Daemon) run(ctx context.Context) {
 	}()
 
 	// Yield-resume approval reconciler: resumes suspended turns after the operator approves.
-	// Only in the async approval model; the synchronous model resumes in-process via Wait.
-	if d.cfg.Approvals.Enabled && d.cfg.Approvals.Async {
+	// It is the ONLY thing that resumes a suspended turn, so it runs whenever approvals are
+	// enforced. Without it a gated call suspends and nothing ever picks it back up.
+	if d.cfg.Approvals.Enabled {
 		d.wg.Add(1)
 		go func() {
 			defer d.wg.Done()

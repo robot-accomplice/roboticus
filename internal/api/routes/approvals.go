@@ -33,18 +33,34 @@ func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 }
 
 // ApprovalService is the interface for approval operations (avoids importing agent).
+//
+// RestorePendingApproval is required, not optional. The read refills the in-memory projection
+// from the database before it projects, so a service that could not do that would show an empty
+// queue after a restart. A type assertion that silently missed would put that defect back with
+// no signal, so the method is declared here and a missing one is a compile error.
 type ApprovalService interface {
 	ListAllJSON() []map[string]any
 	ListPendingJSON() []map[string]any
 	GetJSON(id string) map[string]any
 	Approve(id, operator string) error
 	Deny(id, operator, reason string) error
+	RestorePendingApproval(p approvalstate.PendingApproval)
 }
 
 // ListApprovals returns all approval requests.
-func ListApprovals(svc ApprovalService) http.HandlerFunc {
+//
+// It takes the store because the database is the source of truth for the pending queue. The
+// in-memory projection is empty after a restart, so a read of memory alone told the operator
+// there was nothing to decide while live rows counted down to timeout. A nil store projects
+// memory only, which is the no-store case.
+func ListApprovals(svc ApprovalService, store *db.Store) http.HandlerFunc {
+	var src approvalstate.PendingSource
+	if store != nil {
+		src = db.NewApprovalsRepository(store)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, approvalstate.ReadApprovals(svc, r.URL.Query().Get("status")))
+		writeJSON(w, http.StatusOK,
+			approvalstate.ReadApprovals(r.Context(), svc, src, r.URL.Query().Get("status")))
 	}
 }
 

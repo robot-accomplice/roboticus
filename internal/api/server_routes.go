@@ -380,7 +380,7 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 
 	// Approvals.
 	if state.Approvals != nil {
-		r.Get("/api/approvals", routes.ListApprovals(state.Approvals))
+		r.Get("/api/approvals", routes.ListApprovals(state.Approvals, state.Store))
 		r.Get("/api/approvals/{id}", routes.GetApproval(state.Approvals))
 		r.Post("/api/approvals/{id}/approve", routes.ApproveRequest(state.Approvals))
 		r.Post("/api/approvals/{id}/deny", routes.DenyRequest(state.Approvals))

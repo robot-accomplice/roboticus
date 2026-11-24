@@ -98,11 +98,11 @@ func TestRetryDirectives(t *testing.T) {
 
 func TestRetryWithGuardsResume(t *testing.T) {
 	chain := NewGuardChain(
-		&EmptyResponseGuard{},
+		NewSystemPromptLeakGuard(),
 	)
 	result := retryWithGuardsResume(chain, "hello world", nil, 1)
 	if !result.RetryRequested {
-		// Should pass since "hello world" is fine for the empty-response guard.
+		// Should pass since "hello world" is fine for the leak guard.
 		_ = result // SA9003: intentionally empty — documenting expected non-retry
 	}
 	if len(result.Violations) > 0 {

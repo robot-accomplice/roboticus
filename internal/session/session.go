@@ -161,6 +161,26 @@ type Session struct {
 	// claims a PERMANENT capability/authority boundary the agent does not have.
 	catalogToolNames []string
 
+	// frozenToolNames holds the tool NAMES of the FROZEN persona surface (KOP-419)
+	// when the turn ran the persona path. The context builder reads it to protect
+	// those tools from the tool-schema budget evictor: the freeze exists to keep the
+	// rendered schemas byte-identical turn to turn, and an evictor that cuts one of
+	// them clears the llama.cpp prefix cache the freeze was added to preserve.
+	// Memory and the trailing overlay are squeezed instead.
+	//
+	// Empty means the turn was ranked, not frozen, and the evictor keeps its normal
+	// mandatory floor. It holds NAMES, not a bool, so mid-turn request_tools
+	// hydration stays evictable: the backstop must still bound what the turn adds.
+	frozenToolNames []string
+
+	// lastToolSurfaceDigest holds a digest of the tool surface the pipeline
+	// installed on the PREVIOUS turn of this session (KOP-419). It survives the
+	// turn, unlike every other field here, because its only purpose is the
+	// turn-to-turn comparison: the freeze promises the rendered tool block does
+	// not move between turns, and nothing else in the record can confirm or
+	// refute that. See Session.SwapToolSurfaceDigest.
+	lastToolSurfaceDigest string
+
 	// offSurfaceRealToolBlocked carries, per turn, the NAMES of REAL registered
 	// tools the model deliberately called but the embedding-pruned selected
 	// surface dropped (blocked tool_not_selected in the agent loop). It is the

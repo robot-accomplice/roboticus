@@ -2,24 +2,21 @@ package tools
 
 import "testing"
 
-// The auto-approval check trusts only results the framework writes. A new or unknown tool must
-// fall on the untrusted side, because a wrong "trusted" lets outside text approve a gated call.
-func TestResultIsFrameworkAuthored_FailsClosed(t *testing.T) {
-	cases := map[string]bool{
-		"write_file":          true,  // ArtifactWrite: a path and a byte count
-		"send_email":          true,  // DataWrite: a message id
-		"get_runtime_context": true,  // RuntimeContextRead: the framework's own state
-		"read_mail":           false, // third-party mail text
-		"recall_memory":       false, // stored text can come from outside
-		"compose-subagent":    false, // a subagent can read outside text
-		"bash":                false, // command output is not framework text
-		"web_search":          false,
-		"no_such_tool":        false, // unknown fails closed
-		"mcp__x__write_file":  false, // an MCP server writes its own reply
-	}
-	for name, want := range cases {
-		if got := ResultIsFrameworkAuthored(name); got != want {
-			t.Errorf("ResultIsFrameworkAuthored(%q) = %v, want %v", name, got, want)
+// THE OVERRIDE MUST BE READ BY THE CLASSIFIER.
+//
+// WHY IT MATTERS: the three calendar write tools are OperationDataWrite, and a write normally
+// returns only ids, so the class switch alone leaves their results unmarked. refuseIfBusy puts
+// the clashing events into the Result on the clash path, so that result carries other people's
+// event titles, descriptions, locations, organizers and attendees. Commit 875de064 stripped the
+// untrusted marking from these same three tools because only the happy path was checked.
+func TestOverrideIsReadByTheClassifier(t *testing.T) {
+	for name := range thirdPartyTextTools {
+		if !ReturnsThirdPartyText(name) {
+			t.Errorf("ReturnsThirdPartyText(%q) = false; the override is not read", name)
 		}
+	}
+	// A write tool the override does NOT name stays unmarked, so the override did not leak.
+	if ReturnsThirdPartyText("write_file") {
+		t.Error("write_file is now marked third-party; the override leaked to every tool")
 	}
 }

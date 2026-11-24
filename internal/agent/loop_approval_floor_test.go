@@ -33,7 +33,7 @@ func TestLoop_HardlineFloorBlockNamesTheFloor(t *testing.T) {
 	approvals := policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: true, Rules: []policy.ApprovalRule{{
 		Name: "too wide", Tool: "bash", Field: "command", Pattern: ".", Action: policy.ApprovalActionAllow,
 	}}})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM: mock, Tools: reg, Recorder: recorder, Approvals: approvals,
 		Context: NewContextBuilder(DefaultContextConfig()),
 	})

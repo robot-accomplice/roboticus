@@ -184,3 +184,37 @@ func waitOrDone(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// ApprovalQuestion describes one email to the person who must approve it (ApprovalDescriber).
+// The subject and the body are both quoted: a person approves what the mail SAYS, not its address
+// fields alone.
+//
+// THE ACCOUNT IS NAMED WHENEVER IT IS NOT THE PRIMARY ONE. Execute routes on it (pickAccount), so
+// the model chooses WHICH MAILBOX speaks. A question that hides that asks the reader to approve
+// mail sent as somebody else.
+func (t *SendEmailTool) ApprovalQuestion(args, _ string) string {
+	var p struct {
+		mailAccount
+		To      string   `json:"to"`
+		Cc      []string `json:"cc"`
+		Subject string   `json:"subject"`
+		Body    string   `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(args)), &p); err != nil {
+		return ""
+	}
+	to := strings.TrimSpace(p.To)
+	body := strings.TrimSpace(p.Body)
+	if to == "" || body == "" {
+		return ""
+	}
+	if cc := strings.TrimSpace(strings.Join(p.Cc, ", ")); cc != "" {
+		to += ", copying " + cc
+	}
+	from := ""
+	if account := strings.TrimSpace(p.Account); account != "" && account != core.EmailPrimaryAccountName {
+		from = fmt.Sprintf(" from the %s account", account)
+	}
+	return fmt.Sprintf("May I send this email%s to %s?\n\nSubject: %s\n\n%s",
+		from, to, quoteForApproval(p.Subject), quoteForApproval(body))
+}

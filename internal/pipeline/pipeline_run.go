@@ -136,6 +136,13 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// probe AND it's exceeded the threshold, log it. Polls are
 	// cheap (one RWMutex.RLock + tiny snapshot copy) so the
 	// instrumentation has no measurable steady-state cost.
+	//
+	// The watchdog cannot tell a stalled stage from a stage waiting on a PERSON, so the turn
+	// carries a human-wait marker that the approval gate sets while it blocks. Installed here,
+	// before the watchdog starts and before any stage runs, so every descendant context has it.
+	pc.humanWait = &core.HumanWait{}
+	ctx = core.WithHumanWait(ctx, pc.humanWait)
+
 	watchdogDone := make(chan struct{})
 	go p.runStageWatchdog(ctx, pc, watchdogDone)
 	defer close(watchdogDone)

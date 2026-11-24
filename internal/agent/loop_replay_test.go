@@ -45,7 +45,7 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCalls(t *testing.T) {
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -137,7 +137,7 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCallsByProtectedResou
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -202,7 +202,7 @@ func TestLoop_SuppressesReplayFromSessionHistoryAcrossFreshLoop(t *testing.T) {
 	tool := &replayProtectedTestTool{}
 	reg.Register(tool)
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -271,7 +271,7 @@ func TestLoop_ApprovalManagerBlocksToolBeforeRegistry(t *testing.T) {
 		Enabled:      true,
 		BlockedTools: []string{"bash"},
 	})
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:       mock,
 		Tools:     reg,
 		Recorder:  recorder,

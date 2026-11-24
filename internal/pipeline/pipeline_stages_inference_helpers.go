@@ -177,24 +177,6 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 			},
 		)
 		p.storeTurnDiagnostics(ctx, dr)
-		// Rule 14 triage telemetry: emit a dedicated event when the grounding
-		// judge forgave a behavioral-guard rejection so forgiveness is
-		// observable in logs and traces without parsing the suppression_reason.
-		if strings.HasPrefix(guardRun.RetrySuppressReason, "grounding judge") {
-			guardName := ""
-			if len(guardRun.FinalGuardResult.Violations) > 0 {
-				guardName = strings.TrimSpace(strings.SplitN(guardRun.FinalGuardResult.Violations[0], ":", 2)[0])
-			}
-			dr.RecordEvent("grounding_judge_forgave", "ok",
-				"grounding judge forgave a behavioral-guard rejection",
-				"The LLM grounding judge determined the response was honest grounded content and suppressed the guard retry.",
-				map[string]any{
-					"guard_name": guardName,
-					"reason":     guardRun.RetrySuppressReason,
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
 	}
 	guardDur := time.Since(guardStart).Milliseconds()
 	if activeGuards != nil {
@@ -233,87 +215,22 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 	}
 }
 
-// handleGuardExhaustion applies fail-closed guard-exhaustion handling: it
-// recovers a grounded answer from typed evidence, records a blocked outcome, or
-// signals a terminal failure. Returns done=true with a non-nil err only when
-// the turn must fail. Extracted verbatim from runStandardInferenceWithTrace
-// (~120-line function cap).
-func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
-	guardCtx := p.buildGuardContext(session)
-	previous := result
-	// A recovery must not ship machine noise: if the projected recovery is raw
-	// tool output (browser snapshot, transport, [ref=eN]), decline it and fall
-	// through to the honest blocked path rather than shipping a degenerate answer
-	// over the withheld one (audit Group C, 2026-06-17).
-	content, kind := deliverGuardExhaustionOutcome(finalGuardResult, guardCtx)
-	switch kind {
-	case guardExhaustionRecovered:
-		recovered := content
-		result = recovered
-		guardRun.Content = recovered
-		if dr != nil {
-			dr.RecordEvent("guard_exhaustion_recovered_outcome", "ok",
-				"inspection/reporting answer recovered after bounded guard retries",
-				"The model exhausted retries on the final reporting shape, but the runtime already had concrete inspection evidence and emitted a grounded recovery answer instead of surfacing an internal error.",
-				map[string]any{
-					"violations":         finalGuardResult.Violations,
-					"retry_reason":       finalGuardResult.RetryReason,
-					"inspection_roots":   guardCtx.InspectionRoots,
-					"recovered_head":     diagSnippet(recovered, 200),
-					"recovered_len":      len(recovered),
-					"previous_head":      diagSnippet(previous, 200),
-					"selection_diverged": strings.TrimSpace(recovered) != strings.TrimSpace(previous),
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-	case guardExhaustionBlocked:
-		blocked := content
-		result = blocked
-		guardRun.Content = blocked
-		guardExhaustedBlocked = true
-		// RCA (Rule 14): make the withhold visible in the INFO journal — which check
-		// withheld the answer and a head of what was suppressed — so a "held this
-		// back" non-answer is traceable to its trigger instead of being undiagnosable.
-		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
-			Int("withheld_len", len(previous)).Str("withheld_head", diagSnippet(previous, 200)).
-			Msg("guard exhaustion: model content WITHHELD, replaced by a blocked outcome (guard retry path)")
-		if dr != nil {
-			// A guard-exhaustion-blocked turn is a diagnosable outcome, but
-			// primary_diagnosis is otherwise derived only from retry counters
-			// (guard/verifier/replay). The RCA turn 696abbc9 had guard_retry_count=0,
-			// so it derived to an empty diagnosis. Set an explicit diagnosis here so
-			// every blocked-exhaustion turn is greppable regardless of the counters.
-			dr.SetSummaryField("primary_diagnosis", "guard_exhaustion_blocked")
-			blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
-			// Record the blocked replacement AND the withheld model content, so a
-			// "wrongly blocked a correct answer" RCA can see what was suppressed
-			// (audit Group E6, 2026-06-17).
-			blockedDetails["blocked_head"] = diagSnippet(blocked, 200)
-			blockedDetails["withheld_head"] = diagSnippet(previous, 200)
-			dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
-				blockedSummary,
-				blockedNarrative,
-				blockedDetails,
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-	default:
-		// F25 (operator: no canned messages): no grounded recovery and no specific
-		// honest blocker — DELIVER the model's content rather than withhold it behind
-		// a canned non-answer or a terminal error. result is the model's content here
-		// (neither branch above reassigned it). Genuine fabrication safety is a
-		// generation-time SHAPING concern, not a terminal canned/error substitution.
-		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
-			Int("delivered_len", len(result)).
-			Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
-	}
-	// A recovered or blocked outcome ships framework-authored content (a typed-evidence
-	// projection or honest blocker), not the model's evaluable answer. Tag it so the
-	// exercise scorecard does not score framework prose as model quality. The default
-	// (F25 passthrough) ships the model's own content, so it is NOT rejected.
-	responseRejected := kind != guardExhaustionNone
-	return result, guardExhaustedBlocked, responseRejected, nil, false
+// handleGuardExhaustion delivers the model's own content when the guard retry
+// loop exhausts, and records which contract contested it.
+//
+// It used to choose between a typed-evidence recovery, an honest blocked
+// outcome and a passthrough. Both substitution branches are now unreachable.
+// The blocked branch already returned no content by operator rule (2026-06-26:
+// a guard must never force a canned message). Every recovery branch was keyed
+// on the task_deferral, execution_truth, live_web_evidence and output_contract
+// guards, all of which were deleted, so no violation can select one. What is
+// left is the F25 passthrough: fabrication safety is a generation-time shaping
+// concern, not a terminal substitution.
+func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, _ *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
+	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+		Int("delivered_len", len(result)).
+		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
+	return result, guardExhaustedBlocked, false, nil, false
 }
 
 // handleInitialGuardError handles a terminal error from the guard-retry loop:

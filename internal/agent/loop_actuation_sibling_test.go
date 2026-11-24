@@ -34,7 +34,7 @@ func TestEnforceGroundedActuationRef_PreservesSiblings(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"content": sidecarBody})
 		}))
 		t.Cleanup(sidecar.Close)
-		return NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+		return NewLoop(DefaultLoopConfig(), LoopDeps{
 			LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "x"}}},
 			Context:    NewContextBuilder(DefaultContextConfig()),
 			LittleLamb: littlelamb.New(sidecar.URL, true),

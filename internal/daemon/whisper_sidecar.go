@@ -186,6 +186,7 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 			Args:        whisperServerArgs(modelPath, upstreamPort),
 			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
 			StderrLimit: proc.DefaultStderrLimit,
+			StderrTee:   sidecarStderrTee("whisper"),
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{

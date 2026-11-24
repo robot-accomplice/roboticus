@@ -233,7 +233,6 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 	live.AddAssistantMessage("final answer after tools", nil)
 
 	p.reflectOnTurn(ctx, "turn-reflect", "find something relevant", live, ExecutiveGrowthResult{
-		VerifiedRecorded:    1,
 		QuestionsOpened:     2,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 3,
@@ -262,14 +261,13 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 		"ReactTurns: 2",
 		"GuardViolations: rewrite_tracking",
 		"GuardRetried: yes",
-		"ExecutiveVerified: 1",
 		"ExecutiveQuestionsOpened: 2",
 		"ExecutiveQuestionsResolved: 1",
 		"ExecutiveAssumptions: 3",
 	) {
 		t.Fatalf("episode summary did not reflect persisted turn artifacts: %q", content)
 	}
-	if !contentJSON.Valid || !strings.Contains(contentJSON.String, "\"ModelUsed\":\"ollama/llama3\"") || !strings.Contains(contentJSON.String, "\"VerifiedRecorded\":1") {
+	if !contentJSON.Valid || !strings.Contains(contentJSON.String, "\"ModelUsed\":\"ollama/llama3\"") || !strings.Contains(contentJSON.String, "\"QuestionsOpened\":2") {
 		t.Fatalf("episode summary JSON did not carry structured payload: %+v", contentJSON)
 	}
 }
@@ -329,9 +327,9 @@ func TestReflectOnTurn_AppendsProceduralLearningCapturedEvent(t *testing.T) {
 	if !strings.Contains(detailsJSON, `"promotion_state":"captured_only"`) {
 		t.Fatalf("details_json = %q, want captured_only promotion state", detailsJSON)
 	}
-	if !strings.Contains(detailsJSON, `"outcome":"partial"`) {
-		t.Fatalf("details_json = %q, want partial outcome when reusable evidence is captured without exact proof authority", detailsJSON)
-	}
+	// The "partial" outcome assertion was removed: it came from VerifierPassed=false, and the
+	// verifier was deleted in ad43dc6e. Outcome polarity now follows the turn's own status
+	// (see TestReflectOnTurn_UsesTurnDiagnosticsStatusForOutcomePolarity).
 }
 
 func TestReflectOnTurn_UsesTurnDiagnosticsStatusForOutcomePolarity(t *testing.T) {

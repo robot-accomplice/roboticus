@@ -30,7 +30,7 @@ func TestEnforceToolPolicy_WritesTheDenialToTheAuditTrail(t *testing.T) {
 	reg.Register(&dangerousTestTool{})
 	// No policy engine: the fail-closed branch denies the dangerous tool, which is a denial
 	// decided by the framework and therefore just as accountable as an engine rule's.
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg, Store: store})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg, Store: store})
 	session := NewSession("sess-audit", "agent-1", "TestBot")
 	ctx := core.WithTurnID(context.Background(), "turn-audit")
 
@@ -66,7 +66,7 @@ func TestEnforceToolPolicy_DoesNotAuditAnAllowedCall(t *testing.T) {
 	store := testutil.TempStore(t)
 	reg := NewToolRegistry()
 	reg.Register(&testTool{}) // "echo", RiskSafe
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(), Tools: reg, Store: store})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg, Store: store})
 	session := NewSession("sess-audit-allow", "agent-1", "TestBot")
 	ctx := core.WithTurnID(context.Background(), "turn-audit-allow")
 

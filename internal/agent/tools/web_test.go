@@ -115,27 +115,28 @@ func TestHTTPFetchToolRejectsDNSRebindAtDialTime(t *testing.T) {
 	}
 }
 
-func TestPublicIPForHostRejectsMixedPublicAndPrivateAnswers(t *testing.T) {
-	resolver := &sequenceResolver{
-		answers: [][]net.IPAddr{{
-			{IP: net.ParseIP("93.184.216.34")},
-			{IP: net.ParseIP("127.0.0.1")},
-		}},
-	}
-
-	_, err := publicIPForHost(context.Background(), resolver, "mixed.test")
-	if err == nil {
-		t.Fatal("publicIPForHost returned nil error for mixed public/private DNS answer")
-	}
-	if !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "reserved") {
-		t.Fatalf("error = %q, want private/reserved rejection", err.Error())
-	}
-}
-
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+// http_fetch must refuse an mDNS name even when DNS answers with a public address. A .local
+// name always names a device on the daemon's own LAN (printer, NAS, router). The tools package
+// used to keep its own copy of the SSRF guard, and that copy had no .local rule, so the model
+// could reach LAN devices through http_fetch. This test fails if the copy comes back.
+func TestHTTPFetchToolRejectsMDNSNameEvenWithPublicAnswer(t *testing.T) {
+	tool := NewHTTPFetchTool()
+	resolver := &sequenceResolver{answers: [][]net.IPAddr{{{IP: net.ParseIP("93.184.216.34")}}}}
+	tool.resolver = resolver
+
+	_, err := tool.Execute(context.Background(), `{"url":"http://printer.local/status"}`, nil)
+	if err == nil {
+		t.Fatal("Execute returned nil error for a .local host")
+	}
+	if resolver.calls != 0 {
+		t.Fatalf("resolver calls = %d, want 0: the name must be refused before any lookup", resolver.calls)
+	}
 }
 
 type sequenceResolver struct {

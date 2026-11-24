@@ -44,6 +44,10 @@ func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {
 		return
 	}
 	AnnotateToolSearchTrace(pc.tr, stats)
+	// KOP-419: record the installed surface so a soak can tell whether the frozen
+	// prefix actually held across turns, instead of inferring it from the latency
+	// the freeze is meant to explain.
+	recordToolSurfaceInstalled(ctx, pc.session, "tool_pruning")
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
 	p.stageToolExecutionNote(pc)
 	pc.tr.EndSpan("ok")

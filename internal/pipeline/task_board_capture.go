@@ -293,6 +293,10 @@ func (p *Pipeline) summarizeWorkOutputTask(ctx context.Context, request, result,
 	if delivery != "" {
 		prompt += "\n\nDELIVERY: " + delivery
 	}
+	// APPROVED OFF-PIPELINE LLM CALLER: this runs on the background worker after a
+	// work-output task is already recorded, never on the response path. It writes a
+	// display-only board card and fails soft to "" on any error. See the off-pipeline
+	// LLM caller registry in ARCHITECTURE.md.
 	resp, err := p.llmSvc.Complete(ctx, &llm.Request{
 		Messages:  []llm.Message{{Role: "user", Content: prompt}},
 		MaxTokens: 300,

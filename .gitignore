@@ -109,5 +109,14 @@ sidecars/speech/build/
 
 .claude/
 CLAUDE.md
+# Agent scaffolding. Working plans and specs written by a coding agent are personal
+# workflow files, not project documents. Durable scope lives in docs/architext
+# Release Truth and the roadmap.
+docs/superpowers/
+
+# Timestamped backup copies. The file beside them is the live one, so a .bak in the
+# tree is always a leftover. Two index.json backups from 2026-08-17 were committed.
+*.bak
+
 # Local tear sheets, not part of the repository
 docs/tear-sheets/

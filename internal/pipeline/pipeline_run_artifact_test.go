@@ -277,8 +277,10 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
 	}
-	if exec.calls < 3 {
-		t.Fatalf("executor calls = %d, want bounded guard retries", exec.calls)
+	// The artifact-write guard that drove bounded retries was deleted in ad43dc6e,
+	// so the model's first content is delivered without a guard retry.
+	if exec.calls != 1 {
+		t.Fatalf("executor calls = %d, want 1 (no guard retry after ad43dc6e)", exec.calls)
 	}
 	// All-in on shaping (2026-06-26): guard exhaustion no longer substitutes a
 	// canned artifact-write blocker — it delivers the model's content. The

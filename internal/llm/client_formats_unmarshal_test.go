@@ -51,7 +51,7 @@ func TestUnmarshalGoogleResponse_ModelField(t *testing.T) {
 		"candidates": [{"content": {"parts": [{"text": "hi"}]}, "finishReason": "STOP"}],
 		"usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestUnmarshalGoogleResponse_ModelField(t *testing.T) {
 		"candidates": [{"content": {"parts": [{"text": "hi"}]}, "finishReason": "STOP"}],
 		"usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3}
 	}`
-	resp2, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body2)))
+	resp2, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body2)), "")
 	if err != nil {
 		t.Fatalf("unmarshal fallback: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestUnmarshalGoogleResponse_FunctionCallParsing(t *testing.T) {
 		"candidates": [{"content": {"parts": [{"functionCall": {"name": "get_weather", "args": {"city": "SF"}}}]}, "finishReason": "STOP"}],
 		"usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestUnmarshalOpenAIResponse(t *testing.T) {
 		"choices": [{"message": {"role": "assistant", "content": "Hello!"}, "finish_reason": "stop"}],
 		"usage": {"prompt_tokens": 10, "completion_tokens": 5}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestUnmarshalOpenAIResponse_PreservesReasoningContent(t *testing.T) {
 		}],
 		"usage": {"prompt_tokens": 10, "completion_tokens": 5}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestUnmarshalAnthropicResponse(t *testing.T) {
 		"stop_reason": "end_turn",
 		"usage": {"input_tokens": 8, "output_tokens": 3}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestUnmarshalOllamaResponse_UsesOpenAIFormat(t *testing.T) {
 	// Ollama's /v1/chat/completions returns OpenAI-format responses.
 	c := &Client{provider: &Provider{Format: FormatOllama}}
 	body := `{"id":"chatcmpl-1","model":"llama3","choices":[{"message":{"role":"assistant","content":"Ollama says hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":3}}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestUnmarshalGoogleResponse(t *testing.T) {
 		"candidates": [{"content": {"parts": [{"text": "Google says hi"}]}, "finishReason": "STOP"}],
 		"usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3}
 	}`
-	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)), "")
 	if err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}

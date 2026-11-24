@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/channel"
+	"kopos/internal/core"
 	"kopos/internal/pipeline"
 )
 
@@ -22,6 +23,21 @@ const slowPathDeliverTimeout = 10 * time.Second
 // inform fires at most once per turn, so the goroutine count is bounded.
 type slowPathRouterNotifier struct {
 	router *channel.Router
+}
+
+// slowPathNotifierIfEnabled returns the notifier only when the operator has turned the proactive
+// notice on. The toggle is applied HERE, at the single wiring site, rather than as a branch inside
+// the pipeline: with no notifier the pipeline's existing nil check already skips the whole path,
+// so an off switch costs nothing per turn and there is one place to read to know whether the
+// notice can fire at all. See core.AgentConfig.SlowPathInformEnabled for why the default is off.
+//
+// The nil is returned as an untyped nil, not a nil slowPathRouterNotifier: a typed nil in an
+// interface is not nil, and would turn "disabled" into a notifier that silently does nothing.
+func slowPathNotifierIfEnabled(cfg *core.Config, router *channel.Router) pipeline.SlowPathNotifier {
+	if cfg == nil || !cfg.Agent.SlowPathInformEnabled {
+		return nil
+	}
+	return slowPathRouterNotifier{router: router}
 }
 
 func (n slowPathRouterNotifier) Deliver(ctx context.Context, inform pipeline.SlowPathInform) {

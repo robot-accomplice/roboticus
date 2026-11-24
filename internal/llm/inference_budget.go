@@ -104,6 +104,17 @@ func (s *Service) dailySpend(ctx context.Context) (float64, error) {
 		`SELECT COALESCE(SUM(cost), 0) FROM inference_costs WHERE date(created_at) = date('now')`,
 	).Scan(&total)
 
+	// A failure that belongs to the CALLER's context is not a fact about the store, so it must not
+	// enter the shared memo. The memo serves every caller in the process for dailySpendTTL: caching
+	// one caller's cancellation makes the next 30s of unrelated inference fail at the budget gate,
+	// before any attempt is recorded. Observed on loyd 2026-11-20 — a judge call with an expired
+	// context failed here, and the next turn's think call died in 149ms with inference_attempts=0
+	// and a context-deadline error it never owned. Report it to this caller and leave the memo
+	// untouched so the next read goes to the store.
+	if err != nil && ctx.Err() != nil {
+		return 0, fmt.Errorf("llm: reading daily inference spend: %w", err)
+	}
+
 	s.spend.day, s.spend.at, s.spend.loadErr = today, time.Now(), err
 	if err != nil {
 		s.spend.total = 0

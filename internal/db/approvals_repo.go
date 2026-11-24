@@ -115,16 +115,28 @@ func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy 
 	return err
 }
 
-// ExpirePending marks every still-pending request as timed_out. Called once at daemon
-// start: in the synchronous approval model a pending request's turn does not survive a
-// restart, so leftover pendings are orphaned and must not linger as false "waiting"
-// rows. Returns the number reconciled. (Re-entrant resume replaces this in a later
-// increment.)
-func (r *ApprovalsRepository) ExpirePending(ctx context.Context) (int64, error) {
+// ExpireOverduePending marks pending requests PAST THEIR TIMEOUT as timed_out, and returns the
+// number reconciled. The reconciler calls it on every sweep.
+//
+// The timeout_at predicate is the whole point. Under yield-resume a pending row is a suspended
+// turn still waiting for the operator, so a blanket expiry would kill live work. This used to be
+// a blanket expiry run once at startup, which was correct only while a pending turn could not
+// survive a restart at all; that model is gone.
+//
+// It is also the only thing that expires a pending request whose in-memory entry did not survive a
+// restart. The manager expires its own warm entries; this covers the cold ones, so an approval the
+// operator never answers cannot strand its turn forever.
+//
+// datetime(timeout_at), not a string compare: timeout_at is written RFC3339 ("2026-11-21T14:03:00Z"),
+// which sorts differently from datetime('now') ("2026-11-21 14:03:00") because of the T separator
+// and the zone suffix. datetime() parses ISO8601 and normalises to UTC.
+func (r *ApprovalsRepository) ExpireOverduePending(ctx context.Context) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = 'timed_out', decided_by = 'restart', decided_at = datetime('now')
-		 WHERE status = 'pending'`)
+		 SET status = 'timed_out', decided_by = 'system', decided_at = datetime('now')
+		 WHERE status = 'pending'
+		   AND timeout_at IS NOT NULL AND timeout_at <> ''
+		   AND datetime(timeout_at) < datetime('now')`)
 	if err != nil {
 		return 0, err
 	}

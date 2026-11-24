@@ -8,9 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
+
+	"kopos/internal/netguard"
 )
 
 // WebSearchTool performs web searches using a configurable search API.
@@ -21,7 +22,7 @@ type WebSearchTool struct {
 }
 
 // NewWebSearchTool creates a web search tool. Its client applies http_fetch's SSRF policy
-// (publicIPForHost) at the boundary that matters for web_search: REDIRECTS. The initial endpoint
+// (netguard.PublicIPForHost) at the boundary that matters for web_search: REDIRECTS. The initial endpoint
 // is operator-configured and trusted — including a local search gateway (e.g. SearxNG on
 // localhost), which must keep working — and the model controls only the query param, never the
 // host, so there is no model-driven initial-host SSRF. The real vector is a (malicious or
@@ -164,7 +165,7 @@ func looksLikeSearchProviderChallenge(body []byte) bool {
 // HTTPFetchTool fetches content from a URL.
 type HTTPFetchTool struct {
 	httpClient *http.Client
-	resolver   hostResolver
+	resolver   netguard.Resolver
 }
 
 // NewHTTPFetchTool creates an HTTP fetch tool.
@@ -181,10 +182,6 @@ func NewHTTPFetchTool() *HTTPFetchTool {
 		},
 		resolver: net.DefaultResolver,
 	}
-}
-
-type hostResolver interface {
-	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
 func (t *HTTPFetchTool) Name() string { return "http_fetch" }
@@ -235,7 +232,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
-	if _, err := publicIPForHost(ctx, resolver, parsed.Hostname()); err != nil {
+	if _, err := netguard.PublicIPForHost(ctx, resolver, parsed.Hostname()); err != nil {
 		return nil, err
 	}
 
@@ -279,7 +276,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	return &Result{Output: SanitizeWebReadOutput(output)}, nil
 }
 
-func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
+func (t *HTTPFetchTool) httpClientForFetch(resolver netguard.Resolver) *http.Client {
 	base := t.httpClient
 	if base == nil {
 		base = NewHTTPFetchTool().httpClient
@@ -300,7 +297,7 @@ func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
 		if err != nil {
 			return nil, fmt.Errorf("invalid dial target: %w", err)
 		}
-		ip, err := publicIPForHost(ctx, resolver, host)
+		ip, err := netguard.PublicIPForHost(ctx, resolver, host)
 		if err != nil {
 			return nil, err
 		}
@@ -312,12 +309,12 @@ func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
 
 // newRedirectGuardedClient returns an *http.Client that trusts the initial (operator-configured)
 // request host but refuses a REDIRECT onto a private/reserved/metadata address, and bounds
-// redirect chains to 5. It reuses http_fetch's SSRF policy (publicIPForHost/isBlockedFetchIP —
+// redirect chains to 5. It reuses http_fetch's SSRF policy (netguard.PublicIPForHost —
 // single source) at web_search's real trust boundary: the initial endpoint is trusted (a local
 // search gateway must keep working), while a search provider redirecting us to 169.254.169.254 or
 // a private host is the actual SSRF escalation and is blocked. resolver is package-injectable for
 // deterministic tests.
-func newRedirectGuardedClient(timeout time.Duration, trustedHost string, resolver hostResolver) *http.Client {
+func newRedirectGuardedClient(timeout time.Duration, trustedHost string, resolver netguard.Resolver) *http.Client {
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
@@ -337,7 +334,7 @@ func newRedirectGuardedClient(timeout time.Duration, trustedHost string, resolve
 		if trustedHost != "" && strings.EqualFold(host, trustedHost) {
 			return dialer.DialContext(ctx, network, address)
 		}
-		ip, err := publicIPForHost(ctx, resolver, host)
+		ip, err := netguard.PublicIPForHost(ctx, resolver, host)
 		if err != nil {
 			return nil, fmt.Errorf("search redirect blocked: %w", err)
 		}
@@ -355,93 +352,16 @@ func newRedirectGuardedClient(timeout time.Duration, trustedHost string, resolve
 	}
 }
 
-func publicIPForHost(ctx context.Context, resolver hostResolver, host string) (net.IP, error) {
-	lower := strings.ToLower(strings.TrimSpace(host))
-	if lower == "" {
-		return nil, fmt.Errorf("URL has no host")
-	}
-	if isPrivateHostString(lower) {
-		return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
-	}
-	if resolver == nil {
-		resolver = net.DefaultResolver
-	}
-	ips, err := resolver.LookupIPAddr(ctx, lower)
-	if err != nil {
-		return nil, fmt.Errorf("resolving host: %w", err)
-	}
-	var selected net.IP
-	for _, ipAddr := range ips {
-		ip := ipAddr.IP
-		if ip == nil {
-			continue
-		}
-		if isBlockedFetchIP(ip) {
-			return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
-		}
-		if selected == nil {
-			selected = ip
-		}
-	}
-	if selected == nil {
-		return nil, fmt.Errorf("host resolved to no usable IP addresses")
-	}
-	return selected, nil
-}
-
-func isBlockedFetchIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() ||
-		ip.IsMulticast() ||
-		ip.Equal(net.ParseIP("169.254.169.254"))
-}
-
 // privateHostResolver is the DNS resolver isPrivateHost uses for its SSRF
 // pre-flight check. It is a package var so tests can inject a deterministic
 // resolver — a unit test must not depend on live DNS. (An unresolvable host on
 // a restricted CI runner made gholaValidateTargetURL hang the full lookup
 // timeout and flake the macOS race job.)
-var privateHostResolver hostResolver = net.DefaultResolver
+var privateHostResolver netguard.Resolver = net.DefaultResolver
 
-// privateHostLookupTimeout bounds the SSRF pre-flight DNS lookup so a slow or
-// unreachable resolver fails fast instead of hanging on the system default
-// resolver timeout. On lookup failure isPrivateHost stays fail-closed (treats
-// the host as private and blocks the fetch).
-const privateHostLookupTimeout = 5 * time.Second
-
+// isPrivateHost is fail-closed: a lookup failure counts as private. netguard.PublicIPForHost
+// bounds the lookup, so a slow resolver cannot hang the caller.
 func isPrivateHost(host string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), privateHostLookupTimeout)
-	defer cancel()
-	_, err := publicIPForHost(ctx, privateHostResolver, host)
+	_, err := netguard.PublicIPForHost(context.Background(), privateHostResolver, host)
 	return err != nil
-}
-
-// isPrivateHostString is a fallback string-based check when DNS resolution fails.
-func isPrivateHostString(host string) bool {
-	if host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" || host == "localhost" {
-		return true
-	}
-	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") || strings.HasPrefix(host, "169.254.") {
-		return true
-	}
-	if strings.HasPrefix(host, "172.") {
-		parts := strings.SplitN(host, ".", 3)
-		if len(parts) >= 2 {
-			second, err := strconv.Atoi(parts[1])
-			if err == nil && second >= 16 && second <= 31 {
-				return true
-			}
-		}
-	}
-	// IPv6 patterns.
-	if strings.HasPrefix(host, "::ffff:") || strings.HasPrefix(host, "fe80:") || host == "::1" {
-		return true
-	}
-	return false
 }

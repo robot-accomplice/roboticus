@@ -45,7 +45,7 @@ func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session 
 
 	guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 		return p.buildGuardContext(session)
-	}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(ctx, dr),
+	}, guardRetryDecisionWithCostCeiling(dr),
 		func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 	if guardErr != nil {
 		// Yield-resume: a suspended turn must propagate the sentinel untouched. It is not a

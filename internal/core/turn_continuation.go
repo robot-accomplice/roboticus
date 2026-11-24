@@ -1,14 +1,15 @@
 package core
 
 // TurnContinuationApprovalTool is the reserved approval "tool name" for a ReAct turn-ceiling
-// continuation request. A run that exhausts its turn budget mid-workflow asks the operator whether
-// to continue instead of abandoning the work; that ask is carried on the ordinary approval queue so
-// it reuses the existing decision, audit, and /api/approvals surfaces.
+// continuation request.
 //
-// It is NOT a registered tool and must never be dispatched. The decision is consumed IN PROCESS by
-// the loop that is still holding the run's full ReAct history (tool observations included), which is
-// precisely why this cannot go through the durable yield-resume path: a resumed turn rebuilds its
-// session from persisted user/assistant/system rows only, so a continuation resumed that way would
-// restart the workflow rather than continue it. The resume sweep therefore excludes rows naming this
-// sentinel -- see the reconciler's approved/denied queries.
+// NOTHING PRODUCES ONE ANY MORE. The turn ceiling used to ask the operator whether to extend the
+// run, and it blocked the turn goroutine on that ask for up to approvals.timeout_seconds -- which
+// IS the whole turn budget, so the rescue could cost more wall clock than the work it rescued.
+// That ask is deleted: reaching the ceiling now ends the run and finalizes the banked work.
+//
+// THE CONSTANT STAYS, and so does the resume-sweep exclusion that names it. Historic pending rows
+// carrying this tool_name exist in the deployed databases. It is NOT a registered tool, so a sweep
+// that tried to resume one would synthesize a tool call naming a tool that does not exist, against
+// a session rebuilt from persisted user/assistant/system rows without its tool observations.
 const TurnContinuationApprovalTool = "continue_run"

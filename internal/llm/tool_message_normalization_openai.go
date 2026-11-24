@@ -130,10 +130,18 @@ func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, t
 	return len(required) == 0
 }
 
+// The two line forms of a replay transcript. They are constants because
+// IsProviderReplayTranscript must recognise exactly what this file writes. A literal here and a
+// different literal there is how a recogniser silently stops matching.
+const (
+	replayContentLinePrefix  = "Assistant content: "
+	replayToolCallLinePrefix = "Assistant requested tool "
+)
+
 func historicalToolCallTranscript(m Message) string {
 	parts := make([]string, 0, len(m.ToolCalls)+1)
 	if strings.TrimSpace(m.Content) != "" {
-		parts = append(parts, "Assistant content: "+compactProviderReplayText(m.Content))
+		parts = append(parts, replayContentLinePrefix+compactProviderReplayText(m.Content))
 	}
 	for _, tc := range m.ToolCalls {
 		name := strings.TrimSpace(tc.Function.Name)
@@ -144,9 +152,36 @@ func historicalToolCallTranscript(m Message) string {
 		if args == "" {
 			args = "{}"
 		}
-		parts = append(parts, "Assistant requested tool "+name+" with arguments "+args+".")
+		parts = append(parts, replayToolCallLinePrefix+name+" with arguments "+args+".")
 	}
 	return strings.Join(parts, "\n")
+}
+
+// IsProviderReplayTranscript reports whether s is the tool-history transcript that
+// historicalToolCallTranscript synthesises above, and not an answer to the user.
+//
+// WHY THIS EXISTS. The transcript enters the model's context as an assistant message, and the
+// model imitates the format it sees. Turn 054fe3b7 shipped
+// "Assistant content: [assistant message]\nAssistant requested tool browser_read_page with
+// arguments {}." to a user who asked for a job title. The terminal answer judge used to catch
+// that, at the price of a model call on every turn. It needs no model: this engine writes the
+// grammar, so this engine can recognise it.
+//
+// Every non-blank line must match and there must be at least one. A real answer that mentions a
+// tool call does not consist ONLY of these lines.
+func IsProviderReplayTranscript(s string) bool {
+	matched := 0
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, replayContentLinePrefix) && !strings.HasPrefix(line, replayToolCallLinePrefix) {
+			return false
+		}
+		matched++
+	}
+	return matched > 0
 }
 
 // appendReplayTranscript appends a downgraded tool-history line as an assistant message, or

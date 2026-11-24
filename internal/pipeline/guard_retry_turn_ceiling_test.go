@@ -27,7 +27,7 @@ func (e *ceilingExecutor) RunLoop(_ context.Context, _ *Session) (string, int, e
 func TestGuardRetry_TurnCeilingPreservesFinalizedWork(t *testing.T) {
 	exec := &ceilingExecutor{content: "Found the listing and filled 8 of 9 fields."}
 	run, err := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "n"),
-		NewGuardChain(), RetryPolicy{MaxRetries: 2}, nil, nil, nil, nil)
+		NewGuardChain(), RetryPolicy{MaxRetries: 2}, nil, nil, nil)
 
 	if err != nil {
 		t.Fatalf("a turn-ceiling stop with salvaged content is not a turn failure: %v", err)
@@ -52,7 +52,7 @@ func TestGuardRetry_TurnCeilingPreservesFinalizedWork(t *testing.T) {
 func TestGuardRetry_TurnCeilingWithNoContentStillErrors(t *testing.T) {
 	exec := &ceilingExecutor{content: "   "}
 	run, err := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "n"),
-		NewGuardChain(), RetryPolicy{MaxRetries: 2}, nil, nil, nil, nil)
+		NewGuardChain(), RetryPolicy{MaxRetries: 2}, nil, nil, nil)
 	if err == nil {
 		t.Fatal("an empty ceiling stop has nothing to deliver and must not report success")
 	}

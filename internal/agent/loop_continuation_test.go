@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 )
 
@@ -39,7 +38,7 @@ func TestLoop_ReflectPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -114,7 +113,7 @@ func TestLoop_ReflectPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -163,7 +162,7 @@ func TestLoop_ContinuationPreservesChatHistory(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -233,7 +232,7 @@ func TestLoop_ContinuationPreservesWorkingMemoryContext(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -266,42 +265,8 @@ func TestLoop_ReflectDetectsInlineContinueExecution(t *testing.T) {
 // sentinel (still tested above) plus the structured evidence gates. Answer fidelity is proven by the
 // batched end-soak, not by string-matching future-tense prose.
 
-func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing.T) {
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	mock := &requestCapturingCompleter{
-		responses: []*llm.Response{{
-			Content: "The architecture documentation outlines several principles. The code implementation should be checked against those principles.",
-		}},
-	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
-		LLM:     mock,
-		Context: contextBuilder,
-	})
-
-	session := NewSession("sess-open-code-evidence", "agent-1", "TestBot")
-	session.AddUserMessage("review the architecture documentation and compare it directly with the code")
-	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/operator/code/kopos/ARCHITECTURE.md", "# architecture")
-	session.AddToolResultWithMetadata("call-doc", "read_file", "# architecture", docProof.Metadata(), false)
-	session.AddSystemMessage("Your previous response was rejected by the task_deferral guard: architecture review finalized without code-side comparison evidence.")
-
-	action, err := loop.reflect(context.Background(), session)
-	if err != nil {
-		t.Fatalf("reflect: %v", err)
-	}
-	if action != ActionThink {
-		t.Fatalf("action = %v, want ActionThink continuation", action)
-	}
-	artifact := session.ContinuationArtifact()
-	if artifact == nil {
-		t.Fatal("expected continuation artifact for unresolved code-side evidence issue")
-	}
-	if !strings.Contains(artifact.RemainingWork, "code-side comparison evidence") {
-		t.Fatalf("remaining work = %q, want code-side evidence issue", artifact.RemainingWork)
-	}
-	if got := session.LastAssistantContent(); strings.Contains(got, "architecture documentation outlines") {
-		t.Fatalf("reflection final content was persisted despite unresolved evidence issue: %q", got)
-	}
-}
+// (removed) TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase: it asserted that reflect
+// continued on an unresolved task_deferral evidence issue. That evidence gate was deleted in 5973a186.
 
 func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 	t.Run("mid_line_sentinel", func(t *testing.T) {
@@ -337,7 +302,7 @@ func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 		}
 		reg := NewToolRegistry()
 		reg.Register(&testTool{})
-		loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 			LLM:     mock,
 			Tools:   reg,
 			Context: contextBuilder,

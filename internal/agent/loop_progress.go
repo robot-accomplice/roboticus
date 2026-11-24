@@ -383,6 +383,30 @@ func (l *Loop) modelContextWindow() int {
 	return l.context.ModelContextWindow()
 }
 
+// modelContextWindowSource mirrors modelContextWindow for the window's provenance.
+func (l *Loop) modelContextWindowSource() string {
+	if l.context == nil {
+		return ""
+	}
+	return l.context.ModelContextWindowSource()
+}
+
+// modelContextWindowRoute mirrors modelContextWindow for the spec the window was resolved for.
+func (l *Loop) modelContextWindowRoute() string {
+	if l.context == nil {
+		return ""
+	}
+	return l.context.ModelContextWindowRoute()
+}
+
+// sidecarCtxSize mirrors modelContextWindow for the bundled chat host's --ctx-size.
+func (l *Loop) sidecarCtxSize() int {
+	if l.context == nil {
+		return 0
+	}
+	return l.context.SidecarCtxSize()
+}
+
 // toolFinishedEventDetails builds the tool_call_finished payload. A FAILED call additionally
 // carries the arguments it was given and the reason it refused.
 //

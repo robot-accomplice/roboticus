@@ -54,23 +54,6 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return l.continueReflectionWithToolCalls(ctx, session, trimmed, resp), nil
 	}
 
-	if continueNeeded, reason := reflectionOpenIssueStillRequiresExecution(totof.OpenIssues, session); continueNeeded {
-		return l.continueReflectionExecution(ctx, session, reason,
-			"post-observation reflection still has unmet evidence requirements",
-			"The reflection artifact contained a structured open issue whose required typed proof was still absent, so the framework continued execution without relying on a model control phrase.",
-			map[string]any{
-				"source": "structured_open_issue",
-				"reason": reason,
-			}), nil
-	}
-
-	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
-		return l.continueReflectionExecution(ctx, session, reason,
-			"post-observation reflection still lacks required action proof",
-			"The pipeline required action-specific proof for this turn, but the reflection response tried to finalize before that proof existed.",
-			details), nil
-	}
-
 	if trimmed == "" {
 		if toolResultCount(session) > 0 {
 			content := strings.TrimSpace(l.synthesizeFromToolResults(session))

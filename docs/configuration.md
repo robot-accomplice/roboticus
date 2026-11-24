@@ -22,7 +22,6 @@ If no file is found, sensible defaults are used.
 | `workspace` | string | `~/.kopos/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `0` | Maximum ReAct loop iterations before forcing a response. `0` = auto (100). A ceiling below ~30 cuts a complex web workflow off mid-flow. |
 | `tool_result_context_bytes` | int | `0` | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never dropped. `0` = auto (16 KiB); negative disables. |
-| `autonomy_max_turn_continuations` | int | `0` | How many times the operator may extend one run past the turn ceiling. Hitting the ceiling asks the user whether to continue instead of abandoning the work. `0` = auto (3). |
 | `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
 
 ```toml
@@ -1011,7 +1010,7 @@ The configuration is validated on load. Validation errors prevent startup.
 3. `server.port` must be 1-65535
 4. `server.bind` must be a valid IP or `"localhost"`
 5. `server.cron_max_concurrency` must be 1-16
-6. `agent.autonomy_max_react_turns` and `agent.autonomy_max_turn_continuations` must be >= 0 (`0` = auto)
+6. `agent.autonomy_max_react_turns` must be >= 0 (`0` = auto)
 7. `agent.autonomy_max_turn_duration_seconds` must be > 0
 8. `session.scope_mode` must be `"agent"`, `"peer"`, or `"group"`
 9. Memory budgets must sum to 100.0 (± 0.01)

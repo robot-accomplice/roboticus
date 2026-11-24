@@ -205,3 +205,30 @@ func (t *SlackOpenDMTool) Execute(ctx context.Context, params string, _ *Context
 		Action: "open_dm", Channel: id, Users: strings.Join(args.Users, ","),
 	})
 }
+
+// ApprovalQuestion describes one Slack post to the person who must approve it (ApprovalDescriber).
+//
+// The channel is quoted as the model gave it. A conversation id is not a name, and this tool
+// cannot resolve one without a Slack call on the gate's own path, which the gate must not pay.
+// The 2026-11-23 case is exactly why the id is still shown: the model looked up a user and built
+// a DM id the operator never typed, and the operator could see that only because the id was there.
+func (t *SlackPostMessageTool) ApprovalQuestion(args, _ string) string {
+	var a struct {
+		Channel  string `json:"channel"`
+		Text     string `json:"text"`
+		ThreadTS string `json:"thread_ts"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(args)), &a); err != nil {
+		return ""
+	}
+	text := strings.TrimSpace(a.Text)
+	channel := strings.TrimSpace(a.Channel)
+	if text == "" || channel == "" {
+		return ""
+	}
+	where := "in Slack conversation " + channel
+	if strings.TrimSpace(a.ThreadTS) != "" {
+		where += ", in a thread"
+	}
+	return fmt.Sprintf("May I post this message %s?\n\n%s", where, quoteForApproval(text))
+}

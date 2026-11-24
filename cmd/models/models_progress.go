@@ -85,10 +85,9 @@ func renderPromptProgressRow(o llm.PromptOutcome) {
 // formatTokensPerSec renders throughput so a MEASURED rate is never displayed as zero.
 //
 // %.0f rounded every rate below 0.5 to "0", which reads as "this model produced nothing" for a row
-// that plainly produced an answer. It is not a rare edge: a short reply after a long prefill on a
-// local model is genuinely sub-1 tok/s when the rate is taken over total latency, and the slower
-// the host, the more rows it hits. A measurement that renders its own result as the value meaning
-// "none" is worse than no column.
+// that plainly produced an answer. The input is now the runtime's reported DECODE rate, which is
+// rarely sub-1, but a loaded host or a tiny generation can still round down, and a measurement
+// that renders its own result as the value meaning "none" is worse than no column.
 //
 // Empty stays empty: a provider that reports no token counts has nothing to show, which is
 // different from a rate that rounds small, and the two must not look alike.
@@ -143,7 +142,7 @@ func renderPromptProgressHeader(totalPrompts int) {
 	theme := benchmarkCLITheme()
 	indexWidth := benchmarkProgressIndexWidth(totalPrompts)
 	header := fmt.Sprintf(
-		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %s",
+		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %s",
 		benchmarkFieldIndent,
 		indexWidth,
 		"ROW",
@@ -161,6 +160,8 @@ func renderPromptProgressHeader(totalPrompts int) {
 		"G",
 		benchmarkProgressLLMWidth,
 		"LLM",
+		benchmarkProgressPrefillWidth,
+		"PREFILL",
 		benchmarkProgressTokensWidth,
 		"TOK/S",
 		benchmarkProgressRuntimeWidth,
@@ -207,7 +208,7 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		gradeLabel = formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(*quality))
 	}
 	return fmt.Sprintf(
-		"%s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s",
+		"%s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s",
 		exerciseStatus(status),
 		benchmarkProgressOutcomeWidth,
 		outcome,
@@ -217,6 +218,8 @@ func formatPromptProgressPrefix(status, outcome string, quality *float64, latenc
 		gradeLabel,
 		benchmarkProgressLLMWidth,
 		truncateBenchmarkField(latency.LLM, benchmarkProgressLLMWidth),
+		benchmarkProgressPrefillWidth,
+		truncateBenchmarkField(latency.Prefill, benchmarkProgressPrefillWidth),
 		benchmarkProgressTokensWidth,
 		truncateBenchmarkField(latency.Tokens, benchmarkProgressTokensWidth),
 		benchmarkProgressRuntimeWidth,
@@ -400,10 +403,11 @@ func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
 }
 
 type promptLatencyColumns struct {
-	LLM    string
-	Tokens string
-	Kopos  string
-	Total  string
+	LLM     string
+	Prefill string
+	Tokens  string
+	Kopos   string
+	Total   string
 }
 
 func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
@@ -419,20 +423,23 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	if koposMs < 0 {
 		koposMs = 0
 	}
-	// Surface the measured effective throughput alongside the model-latency column, so an
-	// exercise run reports how FAST each model produces answers on this host (opt-in
-	// throughput profiling), not just whether it passed.
-	// Throughput gets its OWN column. Appending it to the latency cell made that
-	// cell ~15 chars against a width of 8, and %*s pads but never truncates, so
-	// every row carrying a tok/s suffix shoved TOTAL and RESPONSE right while rows
-	// without one stayed put: the table lost its columns exactly when it had the
-	// most to report.
-	tokens := formatTokensPerSec(o.TokensPerSec)
+	// Throughput and prefill each get their OWN column. Appending throughput to the latency
+	// cell made that cell ~15 chars against a width of 8, and %*s pads but never truncates, so
+	// every row carrying a tok/s suffix shoved TOTAL and RESPONSE right while rows without one
+	// stayed put: the table lost its columns exactly when it had the most to report.
+	//
+	// Both numbers are REPORTED BY THE RUNTIME, never derived here. An absent report renders
+	// empty, not "0.0s": a measurement that is missing and one that is zero must not look alike.
+	prefill := ""
+	if o.PrefillMs > 0 {
+		prefill = formatBenchmarkSeconds(int64(o.PrefillMs))
+	}
 	return promptLatencyColumns{
-		LLM:    formatBenchmarkSeconds(llmMs),
-		Tokens: tokens,
-		Kopos:  formatBenchmarkSeconds(koposMs),
-		Total:  formatBenchmarkSeconds(totalMs),
+		LLM:     formatBenchmarkSeconds(llmMs),
+		Prefill: prefill,
+		Tokens:  formatTokensPerSec(o.DecodeTokensPerSec),
+		Kopos:   formatBenchmarkSeconds(koposMs),
+		Total:   formatBenchmarkSeconds(totalMs),
 	}
 }
 

@@ -3,8 +3,8 @@
 Summarize ABC contract RCA evidence for behavior soak reports.
 
 The behavior soak report contains scenario/session outcomes. The retained
-isolated state.db contains the contract events needed to explain guard and
-verifier behavior. This script joins those two artifacts and emits a compact
+isolated state.db contains the contract events needed to explain guard
+behavior. This script joins those two artifacts and emits a compact
 JSON summary suitable for before/after comparison.
 """
 
@@ -22,8 +22,6 @@ CONTRACT_EVENT_TYPES = {
     "guard_contract_evaluated",
     "guard_retry_scheduled",
     "guard_retry_suppressed",
-    "verifier_contract_evaluated",
-    "verifier_retry_scheduled",
 }
 
 

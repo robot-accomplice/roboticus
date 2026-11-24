@@ -1,5 +1,7 @@
 package core
 
+import "strings"
+
 // SecurityClaim is the immutable security principal resolved from all authentication
 // layers. Constructed by claim resolvers (ResolveChannelClaim, ResolveAPIClaim,
 // ResolveA2AClaim) — callers receive it but cannot modify the authority decision.
@@ -193,8 +195,32 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 // channel). It is the single check shared by the config claim path
 // (ResolveChannelClaim) and the RBAC fast-path owner-floor, so the two operator-
 // identity sources are reconciled through one definition.
-func MatchesOperatorIdentity(senderID, chatID string, operatorSenderIDs []string) bool {
-	for _, id := range operatorSenderIDs {
+//
+// AN ENTRY MAY BE QUALIFIED OR BARE, and the two mean different things.
+//
+//   - A QUALIFIED entry, "telegram:8086033392", matches on that platform only. It is a
+//     full address, so it also tells the daemon where to send a notice.
+//   - A BARE entry, "8086033392", matches the id on ANY platform. It is not an address:
+//     no channel adapter exposes a membership test, so nothing can work out which
+//     platform owns it. Every config written before qualified entries existed is bare,
+//     and keeps working exactly as before.
+//
+// The platform argument is the channel the claim arrives on. An empty platform matches
+// bare entries only: a qualified entry names a platform, so it cannot match a sender
+// whose platform is unknown.
+func MatchesOperatorIdentity(platform, senderID, chatID string, operatorSenderIDs []string) bool {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	for _, entry := range operatorSenderIDs {
+		if entry == "" {
+			continue
+		}
+		id := entry
+		if p, qid, ok := SplitQualifiedAddress(entry); ok {
+			if p != platform {
+				continue
+			}
+			id = qid
+		}
 		if id != "" && (id == senderID || id == chatID) {
 			return true
 		}
@@ -313,7 +339,7 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	// onboarding. A match grants Operator (OR-composed), so the operator's own
 	// channel is recognized without manual trusted_sender_ids wiring. A
 	// non-operator allowlisted peer is unaffected and stays Peer.
-	if MatchesOperatorIdentity(ctx.SenderID, ctx.ChatID, ctx.OperatorSenderIDs) {
+	if MatchesOperatorIdentity(ctx.Channel, ctx.SenderID, ctx.ChatID, ctx.OperatorSenderIDs) {
 		grants = append(grants, sec.OperatorAuthority)
 		sources = append(sources, ClaimSourceOperatorIdentity)
 	}

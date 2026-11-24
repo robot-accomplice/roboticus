@@ -203,7 +203,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			Authority: core.AuthorityExternal,
 			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 			Ceiling:   core.AuthorityExternal,
-			Channel:   "listen",
+			Channel:   core.ChannelListen,
 		}
 	}
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based
@@ -228,7 +228,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 		// raises the OWNER to their config-granted level — it cannot escalate a non-owner
 		// — and threat caution still caps it downstream (stageAuthority), so it is not a
 		// caution bypass.
-		if core.MatchesOperatorIdentity(claim.SenderID, claim.ChatID, claim.OperatorSenderIDs) && sec.OperatorAuthority > authority {
+		if core.MatchesOperatorIdentity(claim.Platform, claim.SenderID, claim.ChatID, claim.OperatorSenderIDs) && sec.OperatorAuthority > authority {
 			authority = sec.OperatorAuthority
 			sources = append(sources, core.ClaimSourceOperatorIdentity)
 		}
@@ -250,14 +250,14 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 	}
 	switch mode {
 	case AuthorityAPIKey:
-		return core.ResolveAPIClaim(false, "api", sec)
+		return core.ResolveAPIClaim(false, core.ChannelAPI, sec)
 	case AuthoritySelfGen:
 		return core.SecurityClaim{
 			Authority: core.AuthoritySelfGenerated,
 			Sources:   []core.ClaimSource{},
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "cron",
-			Channel:   "cron",
+			Channel:   core.ChannelCron,
 		}
 	case AuthorityControlSurface:
 		// First-party local operator control surface (CLI / TUI / dashboard websocket,
@@ -269,7 +269,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			Sources:   []core.ClaimSource{core.ClaimSourceOperatorIdentity},
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "operator",
-			Channel:   "control",
+			Channel:   core.ChannelControl,
 		}
 	case AuthorityChannel:
 		if claim == nil {
@@ -277,7 +277,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 				Authority: core.AuthorityExternal,
 				Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 				Ceiling:   core.AuthorityOperator,
-				Channel:   "unknown",
+				Channel:   core.ChannelUnknown,
 			}
 		}
 		return core.ResolveChannelClaim(&core.ChannelClaimContext{

@@ -347,16 +347,13 @@ func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []Tur
 
 // attemptCount returns how many model attempts this turn made, for honest
 // "after N attempts" framing. It prefers total inference attempts, falling
-// back to guard/verifier retry counts (+1 for the initial attempt).
+// back to the guard retry count (+1 for the initial attempt).
 func attemptCount(summary *TurnDiagnosticSummary) int {
 	if summary == nil {
 		return 0
 	}
 	n := summary.InferenceAttempts
 	if c := summary.GuardRetryCount + 1; c > n {
-		n = c
-	}
-	if c := summary.VerifierRetryCount + 1; c > n {
 		n = c
 	}
 	return n

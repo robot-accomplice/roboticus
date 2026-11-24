@@ -398,28 +398,6 @@ func descriptorDims(tools []*ToolDescriptor) []int {
 	return dims
 }
 
-// SearchAndPruneWithCatalog ranks tools (embedder cosine, identical to
-// SearchAndPrune) and returns the native band — the always-include floor plus
-// the top query-ranked tools up to config.TopK — together with a catalog band
-// of every remaining ranked tool as a thin name+description row. The split is
-// at the same boundary as the native sent set, so a tool is never in both.
-func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, []ToolCatalogEntry) {
-	native, _ := SearchAndPrune(tools, queryEmbedding, config)
-	inNative := make(map[string]struct{}, len(native))
-	for _, r := range native {
-		inNative[r.Descriptor.Name] = struct{}{}
-	}
-	ranked := RankTools(tools, queryEmbedding, config)
-	catalog := make([]ToolCatalogEntry, 0, len(ranked))
-	for _, r := range ranked {
-		if _, ok := inNative[r.Descriptor.Name]; ok {
-			continue
-		}
-		catalog = append(catalog, ToolCatalogEntry{Name: r.Descriptor.Name, Description: r.Descriptor.Description})
-	}
-	return native, catalog
-}
-
 // cosineSimilarity computes the cosine similarity of two float32
 // vectors. Returns 0 when either vector has zero norm (degenerate
 // case — better to score equally-low than produce NaN).

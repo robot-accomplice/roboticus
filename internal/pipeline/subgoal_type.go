@@ -78,24 +78,6 @@ func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []Ty
 	return typed
 }
 
-// worldKnowledgeSubgoals returns the set of TASK-subgoal texts the classifier confidently
-// judged general-knowledge questions (Gate 2). The verifier reads this to treat those
-// subgoals' answers as not requiring retrieved evidence. Empty when the classifier
-// abstained on every goal — the safe default that preserves today's require-evidence
-// behaviour (no regression to the entity/artifact/freshness/policy evidence demands).
-func worldKnowledgeSubgoals(typed []TypedSubgoal) map[string]bool {
-	var out map[string]bool
-	for _, t := range typed {
-		if t.Kind == SubgoalTask && t.WorldKnowledge {
-			if out == nil {
-				out = make(map[string]bool)
-			}
-			out[t.Text] = true
-		}
-	}
-	return out
-}
-
 // taskSubgoals returns just the SubgoalTask texts — the only kind that flows into executive-state
 // population and the verifier coverage contract.
 func taskSubgoals(typed []TypedSubgoal) []string {

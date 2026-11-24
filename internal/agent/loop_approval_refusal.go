@@ -42,8 +42,12 @@ func describeApprovalRefusals(refusals []approvalRefusal) string {
 }
 
 func describeApprovalRefusal(r approvalRefusal) string {
+	// WHY THERE IS NO "approve it in Kopos" ANY MORE. That sentence sent the reader to a separate
+	// view to answer a question asked in their own chat, which is not allowed for a known operator
+	// or principal (Jon, 2026-11-23). The question is now asked and answered in the same chat, so
+	// the only fact left to state is that no answer arrived in time.
 	if r.decision == policy.ApprovalTimedOut {
-		return fmt.Sprintf("I did not run %s: the approval request timed out. Approve it in Kopos, or ask me to try again.", r.toolName)
+		return fmt.Sprintf("I did not run %s: no answer arrived before the approval timed out. Ask me again when you are ready.", r.toolName)
 	}
 	return fmt.Sprintf("I did not run %s: you denied the approval request.", r.toolName)
 }

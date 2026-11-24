@@ -93,7 +93,6 @@ def summarize_report(release: str, report_path: Path) -> Dict[str, Any]:
         "p95_framework_latency_ms": percentile(row.get("framework_latency_ms") for row in rows),
         "avg_tool_latency_ms": average(row.get("tool_execution_total_ms") for row in rows),
         "avg_guard_retries": average(row.get("guard_retry_count") for row in rows),
-        "avg_verifier_retries": average(row.get("verifier_retry_count") for row in rows),
         "avg_model_attempt_count": average(row.get("model_attempt_count") for row in rows),
         "avg_model_attempt_errors": average(row.get("model_attempt_error_count") for row in rows),
         "primary_latency_contributors": counts(row.get("primary_latency_contributor") for row in rows),

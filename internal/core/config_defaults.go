@@ -172,13 +172,7 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		MaxOutputRetries:            2,          // Rust parity
 		RetirementSuccessThreshold:  0.7,        // Rust parity
 		RetirementMinDelegations:    10,         // Rust parity
-		GroundingJudgeEnabled:       true,
-		// The judge's per-call budget is deliberately NOT a knob: it is the budget of
-		// the model the call lands on (pipeline.JudgeBudgetFromService ->
-		// llm.Service.ModelCallTimeout). A constant here failed three times -- raised
-		// 6s -> 15s in 2026-06-10, named an inference-storm driver in the 2026-06-26
-		// RCA, and 6074ms-vs-6000ms on the 2026-08-10 gate turn -- because the call's
-		// cost scales with the evidence it reads and a constant scales with nothing.
+		SlowPathInformEnabled:       false,
 	}
 }
 

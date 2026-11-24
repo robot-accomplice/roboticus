@@ -197,7 +197,6 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 		InferenceAttempts:      int(diag.InferenceAttempts),
 		ToolCallCount:          int(diag.ToolCallCount),
 		GuardRetryCount:        int(diag.GuardRetryCount),
-		VerifierRetryCount:     int(diag.VerifierRetryCount),
 		ReplaySuppressionCount: int(diag.ReplaySuppressionCount),
 		StageMs:                make(map[string]int64),
 	}
@@ -220,6 +219,29 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 			switch eventType {
 			case "model_attempt_finished":
 				timings.ModelInferenceMs += durationMs
+				// The runtime's own phase split, recorded per attempt by
+				// llm.recordAttemptUsage. The attempt event is the ONLY channel that carries
+				// it: the pipeline outcome does not, so without this read the benchmark has
+				// model inference as one opaque number and cannot say whether the time went
+				// into evaluating the prompt or into generating the answer.
+				var d struct {
+					PromptMs           float64 `json:"kv_prompt_ms"`
+					PromptN            int     `json:"kv_prompt_n"`
+					DecodeMs           float64 `json:"decode_ms"`
+					DecodeN            int     `json:"decode_n"`
+					DecodeTokensPerSec float64 `json:"decode_tokens_per_sec"`
+				}
+				if json.Unmarshal([]byte(detailsJSON), &d) == nil {
+					timings.PrefillMs += d.PromptMs
+					timings.PrefillTokens += d.PromptN
+					timings.DecodeMs += d.DecodeMs
+					timings.DecodeTokens += d.DecodeN
+					// Rates do not sum. The last attempt is the one that produced the answer
+					// the benchmark scores, so its rate is the one reported.
+					if d.DecodeTokensPerSec > 0 {
+						timings.DecodeTokensPerSec = d.DecodeTokensPerSec
+					}
+				}
 			case "tool_call_finished":
 				timings.ToolExecutionMs += durationMs
 			}

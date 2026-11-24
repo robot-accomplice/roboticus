@@ -19,7 +19,7 @@ func TestLoop_SimpleResponse(t *testing.T) {
 		},
 	}
 
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -70,7 +70,7 @@ func TestLoop_MaxTurns(t *testing.T) {
 	reg := NewToolRegistry()
 	// Don't register echo — calls will fail with "unknown tool" but loop continues.
 
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -120,7 +120,7 @@ func TestLoop_DetectsRepeatedToolCalls(t *testing.T) {
 		LoopWindow:    3,
 	}
 
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -143,7 +143,7 @@ func TestLoop_DetectsRepeatedToolCalls(t *testing.T) {
 
 func TestLoop_ReturnsCompletedStateBeforeDeadlineCheck(t *testing.T) {
 	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(cfg, LoopDeps{})
 	loop.state = StateDone
 
 	session := NewSession("sess-complete-before-deadline", "agent-1", "TestBot")
@@ -172,7 +172,7 @@ func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
 	// adjacent time.Now() reads can be equal, so the deadline branch is
 	// skipped and the loop dies on the unset max-turns limit instead.
 	cfg := LoopConfig{MaxLoopDuration: -time.Second}
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(cfg, LoopDeps{})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
@@ -193,7 +193,7 @@ func TestLoop_GenuinelyEmptyResponseReportedAsFailure(t *testing.T) {
 	// silently retries to exhaustion. (Operator directive: if there is an empty
 	// response, report it as a failure.)
 	cfg := LoopConfig{MaxLoopDuration: -time.Second} // expired by construction (see test above)
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(cfg, LoopDeps{})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-empty", "agent-1", "TestBot")
@@ -214,7 +214,7 @@ func TestLoop_ContextCancellation(t *testing.T) {
 	mock := &mockCompleter{
 		responses: []*llm.Response{{Content: "should not reach"}},
 	}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -248,7 +248,7 @@ func TestLoop_SuppressesPlaceholderContentForToolCalls(t *testing.T) {
 		},
 	}
 
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -296,7 +296,7 @@ func TestLoop_ToolCallNarrationIsNotReturnedWhenTheLoopRunsOut(t *testing.T) {
 	session.AddToolResult("call-1", "browser_read_page", "Senior Platform Engineer, Zurich", false)
 	session.AddAssistantMessageWithPhase(narration, nil, "think")
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing()})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
 	got := loop.finalizeContent(context.Background(), session)
 
 	if got == narration {
@@ -328,7 +328,7 @@ func TestLoop_PersistsToolExecutionAndIncrementsRCACounter(t *testing.T) {
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
 	recorder := &recordingToolCallRecorder{}
-	deps := LoopDeps{DraftJudge: answersEverything(),
+	deps := LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -398,7 +398,7 @@ func TestLoop_PassesDatabaseStoreIntoToolContext(t *testing.T) {
 		},
 	}}
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     completer,
 		Tools:   tools,
 		Store:   store,

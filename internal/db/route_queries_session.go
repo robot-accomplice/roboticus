@@ -239,7 +239,7 @@ func (rq *RouteQueries) GetTurnModelSelection(ctx context.Context, turnID string
 type TurnDiagnosticsSummary struct {
 	ID, TurnID, SessionID, Channel, Status, FinalModel, FinalProvider         string
 	TotalMs, InferenceAttempts, FallbackCount, ToolCallCount                  int64
-	GuardRetryCount, VerifierRetryCount, ReplaySuppressionCount               int64
+	GuardRetryCount, ReplaySuppressionCount                                   int64
 	RequestMessages, RequestTools, RequestApproxTokens                        int64
 	RequestToolSchemaTokens, RequestAssembledTokens                           int64
 	RequestToolSchemasJSON                                                    string
@@ -256,7 +256,7 @@ func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) 
 	row := rq.q.QueryRowContext(ctx,
 		`SELECT id, turn_id, session_id, channel, status, COALESCE(final_model, ''),
 		        COALESCE(final_provider, ''), total_ms, inference_attempts, fallback_count,
-		        tool_call_count, guard_retry_count, verifier_retry_count, replay_suppression_count, request_messages,
+		        tool_call_count, guard_retry_count, replay_suppression_count, request_messages,
 		        request_tools, request_approx_tokens, request_tool_schema_tokens,
 		        request_assembled_tokens, COALESCE(request_tool_schemas_json, ''), COALESCE(context_pressure, ''),
 		        COALESCE(resource_pressure, ''), COALESCE(resource_snapshot_json, ''), COALESCE(primary_diagnosis, ''),
@@ -269,7 +269,7 @@ func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) 
 	err := row.Scan(
 		&s.ID, &s.TurnID, &s.SessionID, &s.Channel, &s.Status, &s.FinalModel, &s.FinalProvider,
 		&s.TotalMs, &s.InferenceAttempts, &s.FallbackCount, &s.ToolCallCount,
-		&s.GuardRetryCount, &s.VerifierRetryCount, &s.ReplaySuppressionCount, &s.RequestMessages, &s.RequestTools,
+		&s.GuardRetryCount, &s.ReplaySuppressionCount, &s.RequestMessages, &s.RequestTools,
 		&s.RequestApproxTokens, &s.RequestToolSchemaTokens, &s.RequestAssembledTokens,
 		&s.RequestToolSchemasJSON, &s.ContextPressure, &s.ResourcePressure, &s.ResourceSnapshotJSON, &s.PrimaryDiagnosis,
 		&s.DiagnosisConfidence, &s.UserNarrative, &s.OperatorNarrative, &s.RecommendationsJSON, &s.CreatedAt,
