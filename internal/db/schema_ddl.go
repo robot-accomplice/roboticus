@@ -768,9 +768,7 @@ CREATE TABLE IF NOT EXISTS turn_diagnostics (
     fallback_count INTEGER NOT NULL DEFAULT 0,
     tool_call_count INTEGER NOT NULL DEFAULT 0,
     guard_retry_count INTEGER NOT NULL DEFAULT 0,
-    -- verifier_retry_count: dropped by migration 193. It stays here because a fresh install
-    -- runs 193 too, and DROP COLUMN on a missing column fails the boot.
-    verifier_retry_count INTEGER NOT NULL DEFAULT 0,
+    verifier_retry_count INTEGER NOT NULL DEFAULT 0, -- dropped by migration 193; it says why it stays here
     request_messages INTEGER NOT NULL DEFAULT 0,
     request_messages_json TEXT,
     request_tools INTEGER NOT NULL DEFAULT 0,
