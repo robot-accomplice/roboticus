@@ -47,9 +47,9 @@ func TestExercisePhaseTimingsFromStore_ReadsTheRealSchema(t *testing.T) {
 		`INSERT INTO turn_diagnostics
 		   (id, turn_id, session_id, channel, status, final_model, final_provider,
 		    total_ms, inference_attempts, fallback_count, tool_call_count,
-		    guard_retry_count, verifier_retry_count)
+		    guard_retry_count)
 		 VALUES ('td-1', ?, ?, 'benchmark', 'ok', 'qwen2.5-7b-instruct', 'local-qwen',
-		         4210, 1, 0, 2, 0, 0)`, tid, sid); err != nil {
+		         4210, 1, 0, 2, 0)`, tid, sid); err != nil {
 		t.Fatalf("seed turn diagnostics: %v", err)
 	}
 

@@ -1,0 +1,12 @@
+-- The verifier pass is deleted (PR 562). Nothing writes verifier_retry_count, and nothing reads it.
+-- A column that is always 0 tells a reader that the verifier ran and found nothing to retry.
+-- That is false, so the column is removed.
+--
+-- This drop cannot be undone. Retry counts recorded before the verifier was deleted are lost.
+-- No report or diagnosis uses them any more.
+--
+-- The baseline DDL in internal/db/schema_ddl.go keeps the column. A fresh install starts below
+-- this version and runs this file too, so the column is removed there as well. If the baseline
+-- dropped the column, this statement would fail with "no such column" on a fresh install, and
+-- applyMigration does not forgive that error.
+ALTER TABLE turn_diagnostics DROP COLUMN verifier_retry_count;

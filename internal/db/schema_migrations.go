@@ -3,6 +3,7 @@ package db
 import (
 	"embed"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,7 +146,7 @@ func (s *Store) applyMigration(name string, ver int, sql string) error {
 		//
 		// The version row uses INSERT OR IGNORE: the winner may have recorded it already, and a
 		// duplicate must not turn a benign race into a boot failure.
-		if migrationAlreadyApplied(err) {
+		if migrationAlreadyApplied(err, sql) {
 			_ = tx.Rollback()
 			if _, e := s.writeDB.Exec("INSERT OR IGNORE INTO schema_version (version) VALUES (?)", ver); e != nil {
 				return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), e)
@@ -171,7 +172,11 @@ func (s *Store) applyMigration(name string, ver int, sql string) error {
 // The set is deliberately narrow. Every other error is a real migration failure and must stop the
 // boot: forgiving broadly would turn a genuinely broken migration into a silently skipped one, and
 // the daemon would come up on a schema it does not have.
-func migrationAlreadyApplied(err error) bool {
+//
+// DROP COLUMN is the mirror of ADD COLUMN: re-applied, it reports "no such column". That error is
+// forgiven ONLY when it names the column this same file drops. A "no such column" for any other
+// column is a broken migration (a typo, a wrong table) and stays fatal.
+func migrationAlreadyApplied(err error, sql string) bool {
 	if err == nil {
 		return false
 	}
@@ -184,5 +189,14 @@ func migrationAlreadyApplied(err error) bool {
 			return true
 		}
 	}
+	for _, m := range dropColumnPattern.FindAllStringSubmatch(sql, -1) {
+		col := strings.ToLower(m[1])
+		if strings.Contains(msg, `no such column: "`+col+`"`) || strings.Contains(msg, "no such column: "+col) {
+			return true
+		}
+	}
 	return false
 }
+
+// dropColumnPattern captures the column name of each `DROP COLUMN <name>` in a migration file.
+var dropColumnPattern = regexp.MustCompile(`(?i)\bDROP\s+COLUMN\s+"?(\w+)"?`)
