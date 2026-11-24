@@ -41,6 +41,8 @@ func (t *GetToolListTool) Execute(_ context.Context, params string, tctx *Contex
 	var b strings.Builder
 	if ranked {
 		fmt.Fprintf(&b, "Tools ranked by relevance to %q (top %d). Call get_tool_list with no query for the full catalog. Load the ones you need with request_tools:\n", query, len(entries))
+	} else if query != "" {
+		fmt.Fprintf(&b, "Ranking is unavailable, so your query %q was not applied. This is the full catalog (%d); another query returns this same list. Choose from it and load the ones you need with request_tools:\n", query, len(entries))
 	} else {
 		fmt.Fprintf(&b, "Available tools (%d). Load the ones you need with request_tools:\n", len(entries))
 	}
