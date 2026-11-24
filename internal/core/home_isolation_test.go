@@ -14,8 +14,8 @@ import "testing"
 // short-circuits. Tests here spawn no child processes, so there is nothing to inherit env.
 func setHome(t *testing.T, home string) {
 	t.Helper()
-	SetHomeDirOverride(home)
-	t.Cleanup(func() { SetHomeDirOverride("") })
+	previous := SetHomeDirOverride(home)
+	t.Cleanup(func() { SetHomeDirOverride(previous) })
 }
 
 // Guards the fix for the 2026-07-16 config destruction: `go test ./internal/core/` on Windows
@@ -51,4 +51,20 @@ func TestSetHome_RedirectsConfigPathOnThisOS(t *testing.T) {
 
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+}
+
+// A scoped redirect must hand back the redirect it replaced, never clear it. The 2026-11-24 daemon
+// failure: TestMain pointed home at a temp dir for the whole package, the first test that called
+// testutil.SetHome cleared the override on cleanup, and every later test resolved the real ~/.kopos.
+func TestSetHome_RestoresTheOuterRedirect(t *testing.T) {
+	outer := t.TempDir()
+	setHome(t, outer)
+
+	t.Run("inner", func(t *testing.T) {
+		setHome(t, t.TempDir())
+	})
+
+	if got := ConfigFilePath(); !hasPrefix(got, outer) {
+		t.Fatalf("after a nested redirect ended, config path = %s, want it under the outer home %s", got, outer)
+	}
 }

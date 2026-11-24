@@ -259,9 +259,15 @@ var homeDirOverride atomic.Pointer[string]
 // SetHomeDirOverride pins the home directory every home-derived path resolves from, on every OS.
 // Pass "" to clear. Prefer testutil.SetHome, which also exports HOME/USERPROFILE for child
 // processes that resolve their own home.
-func SetHomeDirOverride(path string) {
+//
+// It returns the override it replaced. A scoped caller must restore that value, not "": clearing
+// undoes an outer override (a package TestMain), and every later test then resolves the real home.
+func SetHomeDirOverride(path string) (previous string) {
 	trimmed := strings.TrimSpace(path)
-	homeDirOverride.Store(&trimmed)
+	if p := homeDirOverride.Swap(&trimmed); p != nil {
+		return *p
+	}
+	return ""
 }
 
 // homeDir resolves the user's home directory. It is the SINGLE place in the tree that maps the

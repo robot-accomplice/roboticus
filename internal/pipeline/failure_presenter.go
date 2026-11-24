@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,6 +136,11 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	breakerProvider := breakerOpenBlockedTurnProvider(input.Summary, input.Events)
 	message := ""
 	switch {
+	case errors.Is(err, context.Canceled):
+		// Something stopped the turn, for example a restart that drained in-flight turns.
+		// It ranks first: no other classification is the cause when the turn was cancelled,
+		// and the ErrLLM line below blamed the model for it (loyd RCA, 2026-11-24).
+		message = "This request was stopped before it finished, for example by a restart. Nothing is wrong with the request. Send it again."
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Kopos Settings page, or run `kopos config set models.primary <provider/model>`."
 	case breakerProvider != "":

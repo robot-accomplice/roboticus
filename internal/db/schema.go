@@ -7,9 +7,13 @@
 //     and other incremental changes applied on top of the baseline.
 //
 // Rules for contributors:
-//   - NEVER modify the baseline DDL to change existing tables (add/drop columns, etc.)
+//   - A fresh install applies the baseline DDL and then EVERY migration, so each
+//     migration must succeed on a database the baseline just created
 //   - To add a NEW table: add it to schemaDDL AND create a migration for existing installs
-//   - To modify an existing table: create a numbered migration only
+//   - To add a column: create a numbered migration. Adding the column to the baseline
+//     too is allowed: applyMigration forgives "duplicate column name" (e.g. migration 192)
+//   - To drop or rename a column: create a numbered migration only. The baseline keeps
+//     the old column, or the migration fails on a fresh install (e.g. migration 193)
 //   - Migration filenames: NNN_description.sql (e.g., 040_add_foo_index.sql)
 //   - Migrations are embedded via go:embed and applied in filename order
 //   - ensureOptionalColumns handles backward-compatible column additions

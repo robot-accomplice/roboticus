@@ -36,7 +36,7 @@ func TestHomeIsolationIsCentralized(t *testing.T) {
 	// or any future top-level package hand-roll t.Setenv("HOME", ...) and silently evade the check --
 	// which is the exact "enforced by prose, not mechanism" failure this test exists to end.
 	roots := []string{".."}
-	var offenders []string
+	var offenders, clears []string
 
 	for _, root := range roots {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -71,17 +71,23 @@ func TestHomeIsolationIsCentralized(t *testing.T) {
 				if !ok || len(call.Args) == 0 {
 					return true
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "Setenv" {
-					return true
-				}
 				lit, ok := call.Args[0].(*ast.BasicLit)
 				if !ok || lit.Kind != token.STRING {
 					return true
 				}
-				switch strings.Trim(lit.Value, `"`) {
-				case "HOME", "USERPROFILE":
-					offenders = append(offenders, fmt.Sprintf("%s:%d", path, fset.Position(lit.Pos()).Line))
+				site := fmt.Sprintf("%s:%d", path, fset.Position(lit.Pos()).Line)
+				switch calledName(call) {
+				case "Setenv":
+					switch strings.Trim(lit.Value, `"`) {
+					case "HOME", "USERPROFILE":
+						offenders = append(offenders, site)
+					}
+				case "SetHomeDirOverride":
+					// Clearing undoes any outer redirect (a package TestMain), so every later test
+					// in the package resolves the real home. Restore the value the call returned.
+					if strings.Trim(lit.Value, `"`) == "" {
+						clears = append(clears, site)
+					}
 				}
 				return true
 			})
@@ -99,4 +105,21 @@ func TestHomeIsolationIsCentralized(t *testing.T) {
 			"Use testutil.SetHome(t, dir), or setHome(t, dir) inside internal/core.\nSites:\n  %s",
 			len(offenders), strings.Join(offenders, "\n  "))
 	}
+	if len(clears) > 0 {
+		t.Errorf("%d test site(s) clear the home override with SetHomeDirOverride(\"\").\n"+
+			"That undoes an outer redirect, so later tests in the package use the REAL home.\n"+
+			"Restore the previous value: previous := SetHomeDirOverride(dir); defer/Cleanup SetHomeDirOverride(previous).\nSites:\n  %s",
+			len(clears), strings.Join(clears, "\n  "))
+	}
+}
+
+// calledName is the function name of a call, with or without a package qualifier.
+func calledName(call *ast.CallExpr) string {
+	switch fn := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		return fn.Sel.Name
+	case *ast.Ident:
+		return fn.Name
+	}
+	return ""
 }
