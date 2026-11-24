@@ -170,52 +170,6 @@ func TestClassifySubgoals_RealEmbedder(t *testing.T) {
 	}
 }
 
-// TestWorldKnowledgeSubgoals_RealEmbedder validates Gate 2 through the real embedder. Two
-// bars, mirroring the two ways prior attempts failed:
-//   - NON-INERT (attempt (a) shipped an inert gate): explanatory general-knowledge subgoals
-//     must classify WorldKnowledge=true so the unsupported_subgoal repair is actually skipped.
-//   - NON-REGRESSING (attempt (b) swallowed evidence demands): entity/artifact/state subgoals
-//     must classify WorldKnowledge=false so they keep requiring retrieved evidence.
-//
-// Short bare-fact prompts ("what is the capital of Japan") are known to abstain on the pinned
-// nomic embedder; those are logged, not asserted — an abstain falls back to require-evidence
-// (no regression), so the honest coverage is "confident explanatory world-knowledge", not 100%.
-func TestWorldKnowledgeSubgoals_RealEmbedder(t *testing.T) {
-	c, _ := newSoakIntentClassifier(t)
-
-	// Non-inert bar: these MUST be recognized as world-knowledge (evidence-optional).
-	worldKnowledge := []string{
-		"how does TCP congestion control work",
-		"explain how a bloom filter works",
-		"what is the difference between a mutex and a semaphore",
-		"why is the sky blue",
-	}
-	// Non-regression bar: these MUST NOT be treated as world-knowledge (keep requiring evidence).
-	entity := []string{
-		"what is our current token balance",
-		"read the deploy config and report the timeout",
-		"which of our services were affected by the incident",
-		"summarize the RCA document in the vault",
-	}
-
-	for _, g := range worldKnowledge {
-		if !classifySubgoals(c, []string{g})[0].WorldKnowledge {
-			t.Errorf("NON-INERT bar: %q should classify WorldKnowledge=true (else Gate 2 is inert for this class)", g)
-		}
-	}
-	for _, g := range entity {
-		if classifySubgoals(c, []string{g})[0].WorldKnowledge {
-			t.Errorf("NON-REGRESSION bar: %q must NOT be world-knowledge (evidence demand would be swallowed)", g)
-		}
-	}
-
-	// Known-hard short bare facts: log-only. Abstain -> require-evidence (safe), so coverage
-	// here is a bonus, not a correctness bar.
-	for _, g := range []string{"what is the capital of Japan", "who wrote Hamlet"} {
-		t.Logf("short-fact coverage: %q -> WorldKnowledge=%t", g, classifySubgoals(c, []string{g})[0].WorldKnowledge)
-	}
-}
-
 // Delegation COMMANDS versus QUESTIONS ABOUT subagents, held out from both exemplar sets.
 //
 // Why: the delegation override (pipeline_run_stages_decomposition.go) turns an execute_directly plan

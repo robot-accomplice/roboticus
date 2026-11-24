@@ -55,7 +55,6 @@ type Session struct {
 	sourceArtifacts     []string
 	expectedArtifacts   []string
 	expectedSourceURLs  []string
-	replyOnlyLiteral    string
 	outputContractNote  string
 	productKnowledge    string
 	priorFindings       []string

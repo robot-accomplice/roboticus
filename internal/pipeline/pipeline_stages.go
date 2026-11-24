@@ -371,9 +371,6 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 	// cleared every turn, so a note never outlives the turn it was made for.
 	if session != nil {
 		session.SetSessionNamesNote(sessionNamesNote(extractSessionNames(session.Messages()), latestUserMessageContentForPipeline(session)))
-		// The operator's reply-only literal, so the answer judge cannot overrule a draft that IS
-		// it (turn 47e6e5e5). Set or cleared every turn, like the note above.
-		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
 		// The turn's output contracts, restated after the instruction (outputContractNote says why).
 		session.SetOutputContractNote(outputContractNote(latestUserMessageContentForPipeline(session)))
 		// What earlier file searches and listings found, after the question on a turn that refers

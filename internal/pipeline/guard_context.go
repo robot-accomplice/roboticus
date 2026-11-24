@@ -89,11 +89,6 @@ type GuardContext struct {
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
 
-	// ConfiguredAccessSummary is the runtime configured-access snapshot for the
-	// turn (model-facing grounding). The grounding judge uses it to adjudicate
-	// honest capability denials. Empty when not a configured-access turn.
-	ConfiguredAccessSummary string
-
 	// TurnLeansInspection is the embedder inspection head's decision for this
 	// turn, recorded at decomposition. Guards use it so they judge the turn the
 	// way the router did. False when no classifier ran.

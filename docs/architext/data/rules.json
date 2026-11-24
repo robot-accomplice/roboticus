@@ -532,7 +532,6 @@
         "current-info prompts",
         "product knowledge",
         "guards",
-        "verifier recovery",
         "behavior soaks"
       ],
       "protection": {
@@ -543,7 +542,7 @@
     {
       "id": "memory-tiering-internal",
       "title": "Memory tiering is internal; the agent's relationship to memory is transactional",
-      "summary": "Memory tiers (semantic, episodic, working, procedural, relationship, knowledge_facts) are internal organization only. They govern persistence duration, retrieval speed, and maintenance, and exist to support promotion/demotion, scoring/reinforcement, housekeeping, and acuity segregation. They must never be a model-facing concept: recall takes no tier parameter and emits no tier label in tool output or in the injected memory index. The agent asks, receives, and stores; it does not choose a tool, a tier, or how memory is organized. Machine-only consumers (the verifier/index fact harvester) read tier information from Result.Metadata, never from the rendered output.",
+      "summary": "Memory tiers (semantic, episodic, working, procedural, relationship, knowledge_facts) are internal organization only. They govern persistence duration, retrieval speed, and maintenance, and exist to support promotion/demotion, scoring/reinforcement, housekeeping, and acuity segregation. They must never be a model-facing concept: recall takes no tier parameter and emits no tier label in tool output or in the injected memory index. The agent asks, receives, and stores; it does not choose a tool, a tier, or how memory is organized. Machine-only consumers (the tool-fact harvester) read tier information from Result.Metadata, never from the rendered output.",
       "category": "Architecture",
       "criticality": "high",
       "order": 330,
@@ -820,7 +819,6 @@
         "connectors",
         "pipeline",
         "guards",
-        "verifiers",
         "retry",
         "fallback",
         "scheduler",
@@ -889,7 +887,7 @@
       "rationale": "Stated by the operator on 2026-08-10, refuting each machine-facing definition in turn: 'fail loudly == logs' assumes operators constantly scan the logs; '== db write' assumes they constantly scan the database; '== turn degraded' assumes they constantly review the observability UI; '== bounded retry' assumes they know a retry is under way and why. The originating defect is the proof: a turn delivered fabricated tool-call prose, wrote status=ok, and read to the operator as an ordinary reply -- every machine-facing record was in place and the human saw nothing. The same shape recurs across the tree: a 54-59% unmeasured soak residual nobody looked at, a config key that accepted a value and bound nothing, a latency verdict printing 'model-bound' on a turn that was 99.6% framework. All were written down; none reached a person. Corollary for design: the surfacing belongs at the point the answer is delivered and must be owned centrally, or connectors will each grow their own variant and some will omit it.",
       "appliesTo": [
         "turn finalization",
-        "verifier and guard outcomes",
+        "guard outcomes",
         "channel formatting",
         "degraded and partial results",
         "release gates",

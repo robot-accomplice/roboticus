@@ -23,16 +23,6 @@ const (
 type TypedSubgoal struct {
 	Text string
 	Kind SubgoalKind
-	// WorldKnowledge marks a task subgoal the classifier CONFIDENTLY placed in
-	// IntentQuestion — a general-knowledge question answerable from the model's
-	// parametric knowledge (e.g. "how does TCP congestion control work"). Such a
-	// subgoal's answer needs no RETRIEVED evidence, so the verifier must not fire
-	// unsupported_subgoal on it and trigger a wasted full-prefill repair (Gate 2 /
-	// foundation RCA CC-2 latency). Evidence-REQUIRING subgoals route to other intent
-	// categories (IntentFinancialAction owns "what's my balance", IntentFileOperation
-	// owns "read the config"), so IntentQuestion is a clean world-knowledge signal;
-	// abstain leaves this false (require evidence — the safe, non-regressing default).
-	WorldKnowledge bool
 }
 
 // conversationalIntents are the SemanticIntentClassifier categories that are not verifiable task
@@ -69,9 +59,8 @@ func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []Ty
 			intent, conf = classifier.ClassifyIntent(g)
 		}
 		typed = append(typed, TypedSubgoal{
-			Text:           g,
-			Kind:           subgoalKindForIntent(intent, conf),
-			WorldKnowledge: conf > 0 && intent == IntentQuestion,
+			Text: g,
+			Kind: subgoalKindForIntent(intent, conf),
 		})
 	}
 	return typed
