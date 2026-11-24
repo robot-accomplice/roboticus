@@ -57,10 +57,14 @@ func TestSupersededReadCompaction_RunsOnTheSUCCESSPath(t *testing.T) {
 // and returns SHAPED TEXT as the output, keeping the JSON only in metadata.
 func shapedReadOutput(url string, elements int) string {
 	var b strings.Builder
-	b.WriteString("url: " + url + "\ntitle: t\n")
+	b.WriteString("url: ")
+	b.WriteString(url)
+	b.WriteString("\ntitle: t\n")
 	b.WriteString("40 interactive elements, most decision-relevant first:\n")
 	for i := range elements {
-		b.WriteString("  [e" + string(rune('a'+i%26)) + "] link \"Some link label that is reasonably long\"\n")
+		b.WriteString("  [e")
+		b.WriteString(string(rune('a' + i%26)))
+		b.WriteString("] link \"Some link label that is reasonably long\"\n")
 	}
 	return b.String()
 }
