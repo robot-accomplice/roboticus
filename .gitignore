@@ -109,3 +109,5 @@ sidecars/speech/build/
 
 .claude/
 CLAUDE.md
+# Local tear sheets, not part of the repository
+docs/tear-sheets/
