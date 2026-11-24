@@ -69,7 +69,7 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 func agencyPipelinePrompt(candidate agency.CandidateAction, decision agency.Decision) string {
 	var b strings.Builder
 	b.WriteString("Autonomous agency action approved by runtime policy.\n")
-	b.WriteString("Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.\n")
+	b.WriteString("Execute only the bounded task below through the normal pipeline, tool, guard, telemetry, and finalization paths.\n")
 	b.WriteString("If execution is blocked, report the concrete blocker instead of inventing completion.\n\n")
 	fmt.Fprintf(&b, "Candidate: %s\n", strings.TrimSpace(candidate.Summary))
 	fmt.Fprintf(&b, "Scope: %s\n", strings.TrimSpace(candidate.Scope))

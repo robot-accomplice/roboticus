@@ -26,7 +26,7 @@ type AnalysisResult struct {
 }
 
 // TurnAnalysisLLM is the narrow seam turn analysis needs from the LLM service.
-// *llm.Service satisfies it. Keeping it narrow mirrors GroundingJudgeLLM: the
+// *llm.Service satisfies it. Keeping it narrow means the
 // analysis is unit-testable with a fake and decoupled from the concrete service.
 type TurnAnalysisLLM interface {
 	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)

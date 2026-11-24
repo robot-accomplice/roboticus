@@ -1,7 +1,6 @@
 package pipeline
 
-// SubgoalKind types a derived subgoal so executive-state population and the verifier coverage
-// contract can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
+// SubgoalKind types a derived subgoal so executive-state population can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
 // defect (foundation RCA CC-2): a conversational identity question captured as an executive-state
 // "subgoal verified" entry scrambled the model's operator-vs-agent pronoun resolution. Kinds are
 // decided by the embedding intent classifier — a semantic judgment — NEVER by phrase/word
@@ -79,7 +78,7 @@ func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []Ty
 }
 
 // taskSubgoals returns just the SubgoalTask texts — the only kind that flows into executive-state
-// population and the verifier coverage contract.
+// population.
 func taskSubgoals(typed []TypedSubgoal) []string {
 	out := make([]string, 0, len(typed))
 	for _, t := range typed {

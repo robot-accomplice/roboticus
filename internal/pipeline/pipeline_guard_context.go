@@ -206,20 +206,13 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
 }
 
-// groundingJudgeRouteSlow reports whether grounding-judge adjudication would run
-// on a slow local-only route — i.e. there is no healthy non-local (cloud) provider
-// for the judge to use. The judge's whole value is being FAST; on a local-only box
-// it would fire a guaranteed-slow call the fast-judge budget can't meet (a leading
-// inference-storm suspect), and with all-in-on-shaping its forgiveness is redundant
-// because guard exhaustion delivers the model's content anyway. So the judge is
-// skipped in that case.
 // inferenceRouteIsLocal reports whether THIS turn's inference routes to a slow local
 // model. On such a route — typically a single-slot CPU-bound host — post-success
-// guard/verifier RE-RUNS serialize behind the one slot and compound into a multi-minute
+// guard RE-RUNS serialize behind the one slot and compound into a multi-minute
 // wedge that saturates the model and trips the breaker (F28: strixfeind, a
 // verification/guard-recovery turn ground 169s, pegged the sidecar to ~892% CPU, then
 // opened the breaker for every later turn). So when true the pipeline issues NO extra
-// model re-runs (it delivers the first shaped output) and skips the grounding judge —
+// model re-runs (it delivers the first shaped output) —
 // consistent with all-in-on-shaping, where guard exhaustion delivers the model's
 // content anyway.
 //

@@ -217,7 +217,7 @@ func (s *Service) RouteIsLocal(model string) bool {
 // This is the SINGLE systemic resolution of the effective route; callers must not
 // re-derive "is local" from Primary() (the F28 blind spot: a cloud-primary host with
 // an agency/prefer-local turn overrides to the bundled chat route, yet a Primary()-
-// based gate still read the cloud primary and let the post-success guard/verifier
+// based gate still read the cloud primary and let the post-success guard
 // re-runs storm the one slow local slot).
 // tools must be the turn's selected tool set, because routing eligibility is tool-gated and the
 // serving model changes with it.

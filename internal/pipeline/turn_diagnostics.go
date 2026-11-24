@@ -103,7 +103,7 @@ type TurnDiagnosticsRecorder struct {
 	completedAttempts int
 	lastRetryKind     string
 	// retryTokenSpend accumulates the input+output tokens of every model attempt
-	// that completed AFTER the turn's first answer (i.e. guard/verifier/react
+	// that completed AFTER the turn's first answer (i.e. guard/react
 	// retries). It is the observable per-turn retry token spend the cost ceiling
 	// gates on (Rule 7: token budgets are not advisory). Derived from the
 	// model_attempt_finished lifecycle events the recorder already receives as the

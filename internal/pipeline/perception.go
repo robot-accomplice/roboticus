@@ -5,7 +5,7 @@
 // outputs: TaskSynthesis (intent + complexity + planned action), intent
 // classification, and ad-hoc keyword matching for policy/freshness. This
 // file consolidates those signals into a single PerceptionArtifact that
-// downstream layers (retrieval, verifier, routing) can consume as a single
+// downstream layers (retrieval, routing) can consume as a single
 // decision artifact.
 //
 // The artifact carries:

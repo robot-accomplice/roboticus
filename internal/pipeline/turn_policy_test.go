@@ -333,7 +333,7 @@ func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t 
 func TestDeriveTurnEnvelopePolicy_AgencyWrapperDoesNotLookLikeGenericToolDemonstration(t *testing.T) {
 	prompt := strings.Join([]string{
 		"Autonomous agency action approved by runtime policy.",
-		"Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.",
+		"Execute only the bounded task below through the normal pipeline, tool, guard, telemetry, and finalization paths.",
 		"If execution is blocked, report the concrete blocker instead of inventing completion.",
 		"",
 		"Candidate: Review stale high-priority task state and summarize the next safe step.",

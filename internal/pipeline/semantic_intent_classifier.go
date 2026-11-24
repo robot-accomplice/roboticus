@@ -12,18 +12,16 @@ import (
 // SemanticIntentClassifier replaces the substring-keyword intent matching with
 // embedding centroids, the same machinery as GuardSemanticClassifier and
 // TurnClassifier (computeCentroid, single per-prompt embed, cosine argmax with a
-// runner-up margin). It classifies the USER PROMPT into the Intent the guard
-// chain and verifier gate on.
+// runner-up margin). It classifies the USER PROMPT into an Intent.
 //
 // Motivation (Rule 8 conflict + 2026-06-10 manual exercise): the keyword
 // classifier mapped "what MODEL of laptop should I buy?" -> model_identity
 // (rewriting the answer to "Duncan reporting in, I run on X") and any "balance"/
 // "wallet" substring -> financial_action. The recorded decision was that an
 // embedding classifier supersedes keyword intent matching; this is that
-// classifier. Accuracy matters most for the intents that actually GATE
-// behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
-// and security_audit (verifier liability), role_play; the
-// remaining routing buckets are coarse by design.
+// classifier. Accuracy matters most for the conversational intents
+// (model_identity, role_play), which keep a subgoal out of executive state
+// (subgoal_type.go); the remaining routing buckets are coarse by design.
 //
 // Two intents stay lexical because they are exact, not fuzzy, and a centroid
 // would only add noise: a leading "/" is a slash command; a bare "ok"/"thanks"

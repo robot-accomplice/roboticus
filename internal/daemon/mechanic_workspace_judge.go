@@ -202,7 +202,7 @@ func (j cachingWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.Fil
 const workspaceJudgeTimeout = 6 * time.Second
 
 // workspaceJudgeLLM is the narrow seam this adapter needs from the LLM service,
-// identical in shape to pipeline.GroundingJudgeLLM. *llm.Service satisfies it.
+// identical in shape to pipeline.TurnAnalysisLLM. *llm.Service satisfies it.
 type workspaceJudgeLLM interface {
 	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)
 }

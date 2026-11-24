@@ -107,7 +107,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	p.recordTaskSynthesisDiagnostics(pc, perception)
 
 	// Persist the synthesis as a plan entry in working memory so later turns
-	// and the verifier can see the current task's executive state. Record only
+	// can see the current task's executive state. Record only
 	// when we have real subgoals so we do not spam the table with trivial plans.
 	if len(verificationSubgoalsHint) > 0 && pc.session != nil && p.store != nil {
 		p.recordTaskSynthesisPlan(ctx, pc, verificationSubgoalsHint)
@@ -115,7 +115,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 }
 
 // recordTaskSynthesisPlan persists the synthesized plan into working memory
-// so that context assembly, the verifier, and subsequent turns can consume
+// so that context assembly and subsequent turns can consume
 // structured executive state. When the new plan differs from a prior plan
 // for the same task, a decision_checkpoint is also recorded capturing the
 // subgoal diff so operators can audit every plan revision.

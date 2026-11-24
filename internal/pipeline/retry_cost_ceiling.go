@@ -1,7 +1,7 @@
 // Code organization: per-turn retry cost ceiling, split from turn_diagnostics.go
 // (~500-line cap). Implements Rule 7 (token budgets are not advisory): bound the
 // provider tokens a single turn may spend on retry cycles (guard retries,
-// verifier retries, react-loop retries / provider fallbacks) and FAIL CLOSED on
+// react-loop retries / provider fallbacks) and FAIL CLOSED on
 // breach rather than spinning more paid calls.
 package pipeline
 
@@ -11,7 +11,7 @@ package pipeline
 // reasoned about, and tuned in one place.
 //
 // Sizing rationale: a normal turn's retry budget is a few repair re-inferences.
-// At ~2 bounded guard retries + 1 verifier retry, each a full repair inference
+// At ~2 bounded guard retries, each a full repair inference
 // over a heavy turn's context, the legitimate ceiling is on the order of tens of
 // thousands of tokens. 60000 leaves ample room for those legitimate repairs while
 // catching a runaway retry/fallback storm long before it becomes the kind of
@@ -20,7 +20,7 @@ package pipeline
 const defaultPerTurnRetryTokenCeiling = 60000
 
 // RetryTokenSpend returns the accumulated input+output tokens spent on
-// retry-cycle model attempts (guard repair, verifier repair, provider fallback)
+// retry-cycle model attempts (guard repair, provider fallback)
 // so far this turn. It is the observable the per-turn retry cost ceiling gates
 // on (Rule 7).
 func (r *TurnDiagnosticsRecorder) RetryTokenSpend() int {

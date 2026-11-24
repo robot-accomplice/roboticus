@@ -5,7 +5,7 @@ import (
 )
 
 // ExecutionProgress captures whether the current turn has already made
-// substantive tool-backed progress. Guard and verifier retry policy use this
+// substantive tool-backed progress. Guard retry policy uses this
 // to distinguish "the answer is a little ugly" from "the claimed work is not
 // trustworthy yet".
 type ExecutionProgress struct {
