@@ -188,33 +188,17 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	if store == nil || strings.TrimSpace(turnID) == "" {
 		return nil
 	}
-	row := db.NewRouteQueries(store).GetTurnDiagnostics(ctx, turnID)
-	var (
-		id, tid, sessionID, channel, status, finalModel, finalProvider            string
-		totalMs, inferenceAttempts, fallbackCount, toolCallCount                  int64
-		guardRetryCount, verifierRetryCount, replaySuppressionCount               int64
-		requestMessages, requestTools, requestApproxTokens                        int64
-		contextPressure, resourcePressure, resourceSnapshotJSON, primaryDiagnosis string
-		userNarrative, operatorNarrative, recommendationsJSON                     string
-		createdAt                                                                 string
-		diagnosisConfidence                                                       float64
-	)
-	if err := row.Scan(
-		&id, &tid, &sessionID, &channel, &status, &finalModel, &finalProvider,
-		&totalMs, &inferenceAttempts, &fallbackCount, &toolCallCount,
-		&guardRetryCount, &verifierRetryCount, &replaySuppressionCount, &requestMessages, &requestTools,
-		&requestApproxTokens, &contextPressure, &resourcePressure, &resourceSnapshotJSON, &primaryDiagnosis,
-		&diagnosisConfidence, &userNarrative, &operatorNarrative, &recommendationsJSON, &createdAt,
-	); err != nil {
+	diag, err := db.NewRouteQueries(store).ScanTurnDiagnostics(ctx, turnID)
+	if err != nil {
 		return nil
 	}
 	timings := &llm.ExercisePhaseTimings{
-		TotalMs:                totalMs,
-		InferenceAttempts:      int(inferenceAttempts),
-		ToolCallCount:          int(toolCallCount),
-		GuardRetryCount:        int(guardRetryCount),
-		VerifierRetryCount:     int(verifierRetryCount),
-		ReplaySuppressionCount: int(replaySuppressionCount),
+		TotalMs:                diag.TotalMs,
+		InferenceAttempts:      int(diag.InferenceAttempts),
+		ToolCallCount:          int(diag.ToolCallCount),
+		GuardRetryCount:        int(diag.GuardRetryCount),
+		VerifierRetryCount:     int(diag.VerifierRetryCount),
+		ReplaySuppressionCount: int(diag.ReplaySuppressionCount),
 		StageMs:                make(map[string]int64),
 	}
 	eventsRows, err := db.NewRouteQueries(store).ListTurnDiagnosticEvents(ctx, turnID)
@@ -279,15 +263,18 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			NoEscalate:    true,
 		})
 		latencyMs := time.Since(start).Milliseconds()
+		// The pipeline may report its own turn id even when it fails. Adopt it
+		// before any read, so the error path does not query a turn id the
+		// pipeline never wrote.
+		if outcome.TurnID != "" {
+			turnID = outcome.TurnID
+		}
 		if err != nil {
 			return llm.PromptDispatch{
 				LatencyMs:    latencyMs,
 				TurnID:       turnID,
 				PhaseTimings: ExercisePhaseTimingsFromStore(ctx, store, turnID),
 			}, err
-		}
-		if outcome.TurnID != "" {
-			turnID = outcome.TurnID
 		}
 		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
 		return llm.PromptDispatch{
