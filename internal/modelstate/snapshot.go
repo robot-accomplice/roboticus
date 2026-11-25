@@ -15,14 +15,18 @@ import (
 // machine was underwater; model state tells us whether the specific model was
 // actually installed, loaded, and reachable.
 type Snapshot struct {
-	CollectedAt        string   `json:"collected_at"`
-	Model              string   `json:"model,omitempty"`
-	Provider           string   `json:"provider,omitempty"`
-	IsLocal            bool     `json:"is_local,omitempty"`
-	ProviderConfigured bool     `json:"provider_configured,omitempty"`
-	ProviderReachable  bool     `json:"provider_reachable,omitempty"`
-	ModelAvailable     bool     `json:"model_available,omitempty"`
-	ModelLoaded        bool     `json:"model_loaded,omitempty"`
+	CollectedAt        string `json:"collected_at"`
+	Model              string `json:"model,omitempty"`
+	Provider           string `json:"provider,omitempty"`
+	IsLocal            bool   `json:"is_local,omitempty"`
+	ProviderConfigured bool   `json:"provider_configured,omitempty"`
+	ProviderReachable  bool   `json:"provider_reachable,omitempty"`
+	ModelAvailable     bool   `json:"model_available,omitempty"`
+	ModelLoaded        bool   `json:"model_loaded,omitempty"`
+	// ServedModel is the file a local llama-server/MLX server reported it had loaded (basename of
+	// its /v1/models id). It is the ground truth for which model answered a row, since the label
+	// in Model is only what was asked for.
+	ServedModel        string   `json:"served_model,omitempty"`
 	StateClass         string   `json:"state_class,omitempty"`
 	ProviderHTTPStatus int      `json:"provider_http_status,omitempty"`
 	OllamaSizeBytes    uint64   `json:"ollama_size_bytes,omitempty"`
@@ -38,6 +42,7 @@ func (s Snapshot) Empty() bool {
 		!s.ProviderReachable &&
 		!s.ModelAvailable &&
 		!s.ModelLoaded &&
+		s.ServedModel == "" &&
 		s.StateClass == "" &&
 		s.ProviderHTTPStatus == 0 &&
 		s.OllamaSizeBytes == 0 &&

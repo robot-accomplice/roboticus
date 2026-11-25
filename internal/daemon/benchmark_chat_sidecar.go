@@ -49,12 +49,19 @@ func ensureBenchmarkChatSidecar(ctx context.Context, cfg *core.Config) (stop fun
 	// rather than racing a second process onto one port, but ONLY once it is confirmed to be
 	// serving the model this run is about to attribute its results to.
 	//
-	// THE DEFECT THIS CLOSES, and it invalidated a real measurement. Adoption was
+	// THE DEFECT THIS NARROWS, and it invalidated a real measurement. Adoption was
 	// reachability-only, so exercising one model while a daemon served another produced rows
 	// labelled with the requested model and answered by the resident one: a 1.5B run came back
 	// with a 7B's latency profile and nobody could see why from the output. That is the worst
 	// possible failure for a benchmark, because every number is plausible and every one is about
 	// a different model than the label claims.
+	//
+	// This check closes it ONLY for the configured host: it compares the served file with
+	// spec.File, not with the label being exercised, and it never runs for a local provider that
+	// is not the bundled route (loyd's "local-chat" on :11436). On 2026-11-24 loyd rows labelled
+	// k2-horizon-1b-q8 were answered by the configured gemma file and this check passed. The
+	// per-label check is llm.VerifyLocalServedModels, which the exercise command runs before any
+	// row is written, and modelsampler records the served file on every row.
 	//
 	// Refusing is the only honest option. The port is fixed by the provider config, so this run
 	// cannot serve its own model elsewhere, and it must not silently measure the wrong one.
