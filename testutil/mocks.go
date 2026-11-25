@@ -3,117 +3,12 @@ package testutil
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/internal/llm"
 )
-
-// --- MockCompleter ---
-
-// MockCompleter is a configurable mock for llm.Completer.
-// It returns canned responses in order and records all calls.
-type MockCompleter struct {
-	mu        sync.Mutex
-	responses []*llm.Response
-	errors    []error
-	calls     []*llm.Request
-	callIdx   int
-}
-
-// NewMockCompleter creates a mock that returns the given responses in sequence.
-func NewMockCompleter(responses ...*llm.Response) *MockCompleter {
-	return &MockCompleter{responses: responses}
-}
-
-// NewMockCompleterWithErrors creates a mock that returns errors on specified indices.
-func NewMockCompleterWithErrors(responses []*llm.Response, errors []error) *MockCompleter {
-	return &MockCompleter{responses: responses, errors: errors}
-}
-
-// SimpleResponse creates a simple text response for testing.
-func SimpleResponse(content string) *llm.Response {
-	return &llm.Response{
-		ID:           "test-resp-001",
-		Model:        "test-model",
-		Content:      content,
-		FinishReason: "stop",
-		Usage:        llm.Usage{InputTokens: 10, OutputTokens: 5},
-	}
-}
-
-// ToolCallResponse creates a response with tool calls.
-func ToolCallResponse(toolName, args string) *llm.Response {
-	return &llm.Response{
-		ID:    "test-resp-tc",
-		Model: "test-model",
-		ToolCalls: []llm.ToolCall{{
-			ID:   "tc-001",
-			Type: "function",
-			Function: llm.ToolCallFunc{
-				Name:      toolName,
-				Arguments: args,
-			},
-		}},
-		FinishReason: "tool_calls",
-		Usage:        llm.Usage{InputTokens: 15, OutputTokens: 8},
-	}
-}
-
-func (m *MockCompleter) Complete(ctx context.Context, req *llm.Request) (*llm.Response, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.calls = append(m.calls, req)
-	idx := m.callIdx
-	m.callIdx++
-
-	if m.errors != nil && idx < len(m.errors) && m.errors[idx] != nil {
-		return nil, m.errors[idx]
-	}
-
-	if idx < len(m.responses) {
-		return m.responses[idx], nil
-	}
-
-	// Default: return a simple response.
-	return SimpleResponse("default test response"), nil
-}
-
-func (m *MockCompleter) Stream(ctx context.Context, req *llm.Request) (<-chan llm.StreamChunk, <-chan error) {
-	chunks := make(chan llm.StreamChunk, 1)
-	errs := make(chan error, 1)
-
-	resp, err := m.Complete(ctx, req)
-	if err != nil {
-		errs <- err
-	} else {
-		chunks <- llm.StreamChunk{Delta: resp.Content, FinishReason: "stop"}
-	}
-	close(chunks)
-	close(errs)
-	return chunks, errs
-}
-
-// Calls returns all recorded requests.
-func (m *MockCompleter) Calls() []*llm.Request {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	result := make([]*llm.Request, len(m.calls))
-	copy(result, m.calls)
-	return result
-}
-
-// CallCount returns the number of calls made.
-func (m *MockCompleter) CallCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.calls)
-}
 
 // --- MockHTTPServer ---
 
@@ -224,24 +119,5 @@ func SeedProceduralMemory(t *testing.T, store *db.Store, toolName string, succes
 		db.NewID(), toolName, successes, failures)
 	if err != nil {
 		t.Fatalf("seed procedural memory: %v", err)
-	}
-}
-
-// --- Assertion Helpers ---
-
-// AssertJSON checks a JSON response body for a key-value match.
-func AssertJSON(t *testing.T, body []byte, key string, expected any) {
-	t.Helper()
-	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	got, ok := data[key]
-	if !ok {
-		t.Errorf("key %q not found in JSON response", key)
-		return
-	}
-	if fmt.Sprintf("%v", got) != fmt.Sprintf("%v", expected) {
-		t.Errorf("JSON[%q] = %v, want %v", key, got, expected)
 	}
 }

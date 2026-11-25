@@ -55,6 +55,8 @@ trap 'rm -rf "$work" "$lock"' EXIT
 fail=0
 step "lint: go vet"            go vet ./...
 step "lint: test-sleeps guard" bash scripts/check-test-sleeps.sh
+# Local only: ci.yml does not run it, because the hosted runner has no magma binary.
+step "lint: dead-code guard"   bash scripts/check-dead-code.sh
 step "lint: soak guards"       bash scripts/run-soak-guards.sh
 step "lint: release-gate parity" python3 scripts/release_gates.py --parity
 # Same version guard the `just lint` recipe uses, so the two entry points cannot disagree.

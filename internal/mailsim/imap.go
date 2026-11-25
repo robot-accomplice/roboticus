@@ -38,9 +38,6 @@ func ListenIMAP(mb *Mailbox, port int) (*IMAPServer, error) {
 	return s, nil
 }
 
-// Addr is the bound address, host:port.
-func (s *IMAPServer) Addr() string { return s.listener.Addr().String() }
-
 // Port is the bound TCP port.
 func (s *IMAPServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
 

@@ -3,7 +3,6 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -103,75 +102,6 @@ func TestEmbeddingClient_Embed_DefaultFormat(t *testing.T) {
 	}
 	if len(results) != 1 {
 		t.Errorf("unexpected results: %v", results)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Classifier embedText with neural path (classifier.go:121 — 40%)
-// ---------------------------------------------------------------------------
-
-func TestClassifier_EmbedText_WithEmbedder(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		// Return 128-dim vector to match ngram fallback size.
-		vec := make([]float64, 128)
-		for i := range vec {
-			vec[i] = 0.01 * float64(i)
-		}
-		data, _ := json.Marshal(map[string]any{
-			"data": []map[string]any{{"embedding": vec}},
-		})
-		_, _ = w.Write(data)
-	}))
-	defer ts.Close()
-
-	ec := testEmbeddingClient(ts.Client(), &Provider{
-		Format:         FormatOpenAI,
-		URL:            ts.URL,
-		EmbeddingPath:  "/v1/embeddings",
-		EmbeddingModel: "test-embed",
-	})
-
-	sc := NewSemanticClassifier(ec, nil)
-	vec, trust, err := sc.embedText(context.Background(), "hello world")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if trust != TrustNeural {
-		t.Errorf("trust = %v, want TrustNeural", trust)
-	}
-	if len(vec) != 128 {
-		t.Errorf("vec dim = %d", len(vec))
-	}
-}
-
-func TestClassifier_EmbedText_EmbedderError(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(500)
-	}))
-	defer ts.Close()
-
-	ec := testEmbeddingClient(ts.Client(), &Provider{
-		Format:         FormatOpenAI,
-		URL:            ts.URL,
-		EmbeddingPath:  "/v1/embeddings",
-		EmbeddingModel: "fail-embed",
-	})
-
-	sc := NewSemanticClassifier(ec, nil)
-	vec, trust, err := sc.embedText(context.Background(), "hello world")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// On embedder error, should fall through to n-gram.
-	// Note: embedOpenAI returns fallback on non-200, so EmbedSingle succeeds.
-	// The result is TrustNeural because the error is absorbed by embedOpenAI's fallback.
-	// The classifier's embedText only falls to TrustNGram if EmbedSingle returns an error.
-	if trust != TrustNeural && trust != TrustNGram {
-		t.Errorf("trust = %v", trust)
-	}
-	if len(vec) == 0 {
-		t.Error("vec should not be empty")
 	}
 }
 

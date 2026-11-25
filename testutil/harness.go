@@ -116,63 +116,6 @@ func tempStoreTemplatePath() (string, error) {
 	return testStoreTemplate.path, nil
 }
 
-// BackupAndRestoreKopos creates a backup of ~/.kopos before a test
-// and restores it when the test finishes. Use this for any test that might
-// modify the live database or config (e.g., production smoke tests).
-func BackupAndRestoreKopos(t *testing.T) {
-	t.Helper()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-		return
-	}
-	koposDir := filepath.Join(home, ".kopos")
-	if _, err := os.Stat(koposDir); os.IsNotExist(err) {
-		return // Nothing to back up.
-	}
-
-	backupDir := t.TempDir()
-	backupPath := filepath.Join(backupDir, "kopos-backup")
-
-	// Copy the entire .kopos directory.
-	if err := copyDir(koposDir, backupPath); err != nil {
-		t.Fatalf("backup ~/.kopos: %v", err)
-	}
-	t.Logf("backed up ~/.kopos to %s", backupPath)
-
-	t.Cleanup(func() {
-		// Restore from backup.
-		if err := os.RemoveAll(koposDir); err != nil {
-			t.Logf("warning: remove ~/.kopos failed: %v", err)
-		}
-		if err := copyDir(backupPath, koposDir); err != nil {
-			t.Logf("warning: restore ~/.kopos failed: %v", err)
-		} else {
-			t.Log("restored ~/.kopos from backup")
-		}
-	})
-}
-
-// copyDir recursively copies a directory.
-func copyDir(src, dst string) error {
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		relPath, _ := filepath.Rel(src, path)
-		dstPath := filepath.Join(dst, relPath)
-
-		if info.IsDir() {
-			return os.MkdirAll(dstPath, info.Mode())
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(dstPath, data, info.Mode())
-	})
-}
-
 func copyFileIfExists(src, dst string) error {
 	if _, err := os.Stat(src); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -210,15 +153,4 @@ func BGWorker(t *testing.T, concurrency int) *core.BackgroundWorker {
 		bgw.Drain(5 * time.Second)
 	})
 	return bgw
-}
-
-// TempDir creates a temporary directory for test artifacts.
-func TempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "kopos-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
 }

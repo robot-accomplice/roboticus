@@ -120,6 +120,13 @@ debounce / rate-limit). CI runs `scripts/check-test-sleeps.sh`, which fails if a
 (`scripts/test-sleeps-baseline.txt`). If a new sleep is genuinely warranted, run
 `scripts/check-test-sleeps.sh --update` and commit the baseline change in the same PR.
 
+`scripts/local-ci.sh` runs `scripts/check-dead-code.sh`. It maps the call graph with
+`magma` and fails when a symbol becomes dead (no caller) or test-only (a non-test
+symbol that only tests reach) and is not in `scripts/dead-code-baseline.txt`. Delete
+the dead code, or wire the test-only code into production. If magma is wrong (it cannot
+see a call made only through a closure), confirm with `grep`, then run
+`scripts/check-dead-code.sh --update` and commit the baseline change in the same PR.
+
 ### Config changes
 
 New config sections must be added to `internal/core/config.go` in the `Config` struct **and** given defaults in `DefaultConfig()`.

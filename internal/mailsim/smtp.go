@@ -34,9 +34,6 @@ func ListenSMTP(mb *Mailbox, port int) (*SMTPServer, error) {
 	return s, nil
 }
 
-// Addr is the bound address, host:port.
-func (s *SMTPServer) Addr() string { return s.listener.Addr().String() }
-
 // Port is the bound TCP port.
 func (s *SMTPServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
 

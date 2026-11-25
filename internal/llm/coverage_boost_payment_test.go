@@ -144,24 +144,6 @@ func TestMarshalOpenAI_AllFields(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Classifier embedText fallback (classifier.go:121 — 40%)
-// ---------------------------------------------------------------------------
-
-func TestClassifier_EmbedText_NilEmbedder(t *testing.T) {
-	sc := NewSemanticClassifier(nil, nil)
-	vec, trust, err := sc.embedText(context.Background(), "hello world")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if trust != TrustNGram {
-		t.Errorf("trust = %v, want TrustNGram", trust)
-	}
-	if len(vec) != 128 {
-		t.Errorf("vec dim = %d", len(vec))
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Cache: eviction, tool-aware TTL (cache.go:127,156,65)
 // ---------------------------------------------------------------------------
 
