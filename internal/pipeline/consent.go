@@ -48,7 +48,7 @@ func (p *Pipeline) checkCrossChannelConsent(ctx context.Context, session *Sessio
 
 	// Create a consent request and block the requester.
 	requestID := db.NewID()
-	expiresAt := time.Now().Add(consentExpirySeconds * time.Second).UTC().Format(time.RFC3339)
+	expiresAt := db.EpochMs(time.Now().Add(consentExpirySeconds * time.Second))
 	_, err := p.store.ExecContext(ctx,
 		`INSERT INTO consent_requests (id, session_id, origin_channel, origin_recipient, requesting_channel, requesting_recipient, status, expires_at)
 		 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
@@ -85,9 +85,9 @@ func (p *Pipeline) handleConsentConfirmation(ctx context.Context, session *Sessi
 	row := p.store.QueryRowContext(ctx,
 		`SELECT id, requesting_channel FROM consent_requests
 		 WHERE session_id = ? AND origin_channel = ? AND status = 'pending'
-		 AND expires_at > datetime('now')
+		 AND expires_at > ?
 		 ORDER BY created_at DESC LIMIT 1`,
-		session.ID, input.Platform,
+		session.ID, input.Platform, db.EpochMs(time.Now()),
 	)
 	if err := row.Scan(&requestID, &requestingChannel); err != nil {
 		return ConsentContinue, "" // No pending request — process normally.
@@ -95,8 +95,8 @@ func (p *Pipeline) handleConsentConfirmation(ctx context.Context, session *Sessi
 
 	// Fulfill the consent request.
 	_, err := p.store.ExecContext(ctx,
-		`UPDATE consent_requests SET status = 'fulfilled', resolved_at = datetime('now') WHERE id = ?`,
-		requestID,
+		`UPDATE consent_requests SET status = 'fulfilled', resolved_at = ? WHERE id = ?`,
+		db.EpochMs(time.Now()), requestID,
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("request", requestID).Msg("failed to fulfill consent")
