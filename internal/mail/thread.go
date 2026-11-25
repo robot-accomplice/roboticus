@@ -40,7 +40,7 @@ type MessageRecord struct {
 
 // ThreadStore keeps the thread model. A reply threads from LatestWith, so the
 // store must outlive the process for a reply after a restart to thread. The
-// durable store is internal/db.MailMessages; the in-memory store is the default
+// durable store is maildb.Threads; the in-memory store is the default
 // for a service with no database.
 type ThreadStore interface {
 	// RecordMessage keeps the first record for a Message-ID and ignores repeats.

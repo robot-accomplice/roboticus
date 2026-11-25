@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/approvalstate"
 	"kopos/internal/core"
 )
 
@@ -190,30 +189,6 @@ func TestAppAutonomy_ShadowLogKeepsOrderAndRequiresJSON(t *testing.T) {
 	}
 	if err := repo.RecordShadow(ctx, "app-1", "a", "not json"); err == nil {
 		t.Error("non-JSON intended was accepted")
-	}
-}
-
-// The gate lives in approvalstate and names its modes as strings. If those drift from the stored
-// values, a stored 'auto' would fail closed to propose and the feature would silently never graduate.
-func TestAppAutonomy_ModeNamesMatchTheGate(t *testing.T) {
-	if approvalstate.ModePropose != ModePropose || approvalstate.ModeShadow != ModeShadow || approvalstate.ModeAuto != ModeAuto {
-		t.Fatal("approvalstate mode names drifted from the db mode names")
-	}
-}
-
-// The adapter must file a real pending row and return its id, or propose mode would promise an
-// approval the operator can never see.
-func TestApprovalsRepository_CreateApprovalFilesPendingRow(t *testing.T) {
-	store := openTestStore(t)
-	repo := NewApprovalsRepository(store)
-	ctx := context.Background()
-	id, err := repo.CreateApproval(ctx, approvalstate.ApprovalDraft{ToolName: "pm.close_risk", ToolInput: `{}`, SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"})
-	if err != nil || id == "" {
-		t.Fatalf("CreateApproval = %q, %v", id, err)
-	}
-	pending, _ := repo.ListPending(ctx)
-	if len(pending) != 1 || pending[0].ID != id || pending[0].ToolName != "pm.close_risk" {
-		t.Errorf("pending = %+v", pending)
 	}
 }
 

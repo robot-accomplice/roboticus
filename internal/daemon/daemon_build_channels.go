@@ -13,7 +13,7 @@ import (
 	"kopos/internal/calendarruntime"
 	"kopos/internal/channel"
 	"kopos/internal/core"
-	"kopos/internal/db"
+	"kopos/internal/mail/maildb"
 	"kopos/internal/mailruntime"
 )
 
@@ -320,11 +320,11 @@ func (b *daemonBuilder) registerEmail() bool {
 	// Durable outbound dedup. Nil store leaves it off rather than half-on: a ledger that
 	// cannot record anything would answer "not a duplicate" to everything, which is the
 	// current behaviour wearing the name of a fix.
-	if outbox := db.NewMailOutbox(b.store); outbox != nil {
+	if outbox := maildb.NewLedger(b.store); outbox != nil {
 		emailAdapter.SetSendLedger(outbox)
 	}
 	// Durable thread model. Nil store keeps the in-memory default, which threads until restart.
-	if threads := db.NewMailMessages(b.store); threads != nil {
+	if threads := maildb.NewThreads(b.store, ""); threads != nil {
 		emailAdapter.SetThreadStore(threads)
 	}
 	b.router.Register(emailAdapter)

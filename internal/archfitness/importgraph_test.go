@@ -52,8 +52,11 @@ var layerRules = []layerRule{
 		From: "internal/db",
 		Forbid: []string{
 			"internal/api", "internal/pipeline", "internal/agent", "internal/agency", "internal/llm",
-			// Domain packages. The store owns its row types (one fact, one owner).
-			"internal/approvalstate", "internal/mail", "internal/modelstate",
+			// Domain packages whose types db would have to interpret. The store owns its row
+			// types, and an adapter subpackage (approvaldb, maildb) maps them to the domain.
+			// A pure value type that db stores as opaque JSON, such as modelstate.Snapshot,
+			// is not banned: db never reads inside it.
+			"internal/approvalstate", "internal/mail",
 		},
 		ForbidTransitive: []string{"net/http"},
 		Reason:           "db is the persistence layer and imports no domain or higher layer",
@@ -109,11 +112,8 @@ var layerRules = []layerRule{
 // issue that removes the edge. Remove an entry in the same change that
 // removes the import. Never add one: fix the import instead.
 var knownViolations = map[string]string{
-	"internal/db -> internal/approvalstate": "KOP-452",
-	"internal/db -> internal/mail":          "KOP-452",
-	"internal/db -> internal/modelstate":    "KOP-452",
-	"internal/llm -> internal/db":           "KOP-453",
-	"internal/llm -> internal/update":       "KOP-453",
+	"internal/llm -> internal/db":     "KOP-453",
+	"internal/llm -> internal/update": "KOP-453",
 }
 
 type importGraph struct {

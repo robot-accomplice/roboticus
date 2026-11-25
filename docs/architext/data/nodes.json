@@ -937,7 +937,8 @@
         "Persist runtime state.",
         "Run migrations.",
         "Provide repositories.",
-        "Support maintenance and repair."
+        "Support maintenance and repair.",
+        "Import no domain package (KOP-452). db returns its own row types and owns the stored values its SQL reads (for example the mail_outbox outcomes). An adapter subpackage beside the domain maps them: internal/approvalstate/approvaldb for approvals, internal/mail/maildb for the mail outbox and thread store. internal/archfitness/importgraph_test.go forbids db from importing approvalstate or mail."
       ],
       "owner": "internal/db",
       "sourcePaths": [
@@ -1462,14 +1463,16 @@
         "Keep the thread model keyed by Message-ID in sqlite (mail_messages, KOP-293 gap 4): record inbound mail after the sender allowlist and outbound mail after SMTP accept, and give each reply In-Reply-To and a capped References chain from the newest message with that correspondent, so a reply threads after a restart.",
         "Authenticate IMAP and SMTP with XOAUTH2 when use_oauth2 is set (KOP-293 gap 1). A refreshing token source (internal/mailruntime) gets a new access token from the provider token endpoint 60 s before expiry and after the server rejects a token, and writes a rotated refresh token back to the keystore. SMTP refuses to send a bearer token without TLS, except to localhost.",
         "Serve more than one mail account to the mail tools (KOP-293 gap 2). channels.email.accounts.<name> holds connection fields only; each account has its own services, its own keystore entries (email_<name>_*) and its own rows in mail_messages (key: account, message_id). The tools take an optional account argument. The inbound channel stays on the primary account.",
-        "Read an inbound calendar invitation (KOP-359). The IMAP and POP3 polls parse the first VEVENT of a text/calendar part with internal/ical, which has no network code, so internal/db (which imports mail) stays free of net/http. They put the record (method, UID, title, times, organizer, location, description, Message-ID) in the message metadata under invitation. The body gets the fields in a labelled block that marks them as the sender's data, one line per field, with the description capped at 2000 bytes. The engine takes no action on an invitation. A floating time is read as UTC.",
+        "Read an inbound calendar invitation (KOP-359). The IMAP and POP3 polls parse the first VEVENT of a text/calendar part with internal/ical, which has no network code, so the mail package stays light for its importers. They put the record (method, UID, title, times, organizer, location, description, Message-ID) in the message metadata under invitation. The body gets the fields in a labelled block that marks them as the sender's data, one line per field, with the description capped at 2000 bytes. The engine takes no action on an invitation. A floating time is read as UTC.",
         "Parse mail safely.",
         "Support Proton Bridge through standard local IMAP/SMTP configuration.",
-        "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
+        "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged.",
+        "Persist through internal/mail/maildb (KOP-452). maildb.Ledger and maildb.Threads adapt db.MailOutbox and db.MailMessages to the SendLedger and ThreadStore interfaces that mail declares. RecordOutcome refuses an outcome that has no stored value, and a claim verdict it does not know reads as a duplicate."
       ],
       "owner": "internal/mail",
       "sourcePaths": [
         "internal/mail/",
+        "internal/mail/maildb/",
         "internal/mailruntime/"
       ],
       "runtime": "Go service with network/local bridge endpoints",
