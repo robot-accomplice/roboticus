@@ -155,19 +155,7 @@ func (d *Daemon) Stop(s service.Service) error {
 	d.agencyLoopMu.Lock()
 	d.agencyLoopMu.Unlock() //nolint:staticcheck // intentional lock/unlock barrier
 
-	// Wait for goroutines with timeout.
-	done := make(chan struct{})
-	go func() {
-		d.wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		log.Info().Msg("graceful shutdown complete")
-	case <-time.After(shutdownDrainTimeout):
-		log.Warn().Msg("shutdown timed out")
-	}
+	drained := d.waitForWorkers(shutdownDrainTimeout)
 
 	// The background worker was drained above, before d.cancel().
 
@@ -196,7 +184,7 @@ func (d *Daemon) Stop(s service.Service) error {
 		d.errBus.Drain(3 * time.Second)
 	}
 
-	_ = d.store.Close()
+	d.closeStoreIfDrained(drained)
 
 	// v1.0.6: remove PID file as the FINAL cleanup step so `kopos
 	// daemon stop` (which polls liveness via the PID file) sees a
@@ -262,4 +250,34 @@ func (d *Daemon) stopBackgroundWork() {
 	if d.cancel != nil {
 		d.cancel()
 	}
+}
+
+// waitForWorkers waits up to timeout for the tracked worker goroutines and
+// reports whether they all finished.
+func (d *Daemon) waitForWorkers(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		d.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		log.Info().Msg("graceful shutdown complete")
+		return true
+	case <-time.After(timeout):
+		log.Warn().Dur("timeout", timeout).Msg("shutdown timed out")
+		return false
+	}
+}
+
+// closeStoreIfDrained closes the store only when no worker can still use it.
+// After a drain timeout a live goroutine may still run a query, and closing
+// the store under it is a use-after-close (KOP-440). The process exit that
+// follows releases the database file, and SQLite's journal keeps it whole.
+func (d *Daemon) closeStoreIfDrained(drained bool) {
+	if !drained {
+		log.Error().Msg("store close skipped: worker goroutines still running after the drain timeout")
+		return
+	}
+	_ = d.store.Close()
 }
