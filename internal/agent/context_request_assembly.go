@@ -409,30 +409,27 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 
 	// Trailing system overlay injection (reflect/continuation brief).
 	//
-	// Each resolved overlay note is appended AFTER the conversation
-	// history so it lands as the LAST message(s) in the request. This is
-	// the canonical seam for layering reflect/continuation briefs (TOTOF,
-	// ContinuationArtifact) on top of conversation memory: the full chat
-	// history remains visible verbatim above the brief, and the brief
-	// stays prominent as the model's most recent contextual instruction
-	// (the "given everything above, here is the canonical reflection
-	// brief" verdict).
-	//
-	// Token accounting was already performed above; oversized notes were
-	// compacted there so this loop only emits notes that fit.
+	// The resolved overlay notes go right after the first exchange of the current turn, or after
+	// the user message when the turn has no exchange yet. The full history stays visible verbatim.
+	// The fixed anchor keeps each call of a ReAct turn a byte prefix of the next call, so the
+	// local KV cache survives (overlayAnchor says why). The output-contract note is the exception:
+	// it stays the LAST message, the position the replay measured (pipeline outputContractNote).
+	// It is small, so re-reading it on each call costs little. Token accounting was already
+	// performed above; oversized notes were compacted there so this loop only emits notes that fit.
+	notes := make([]llm.Message, 0, len(st.resolvedOverlay))
 	for _, note := range st.resolvedOverlay {
 		kind := llm.ContextKindReflection
 		if strings.Contains(strings.ToLower(note), "pending action") || strings.Contains(strings.ToLower(note), "user follow-up") {
 			kind = llm.ContextKindExecutionOverlay
 		}
-		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
+		notes = append(notes, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
+	result = placeOverlayNotes(result, notes, st.contractLast)
 
-	// Dynamic grounding goes as LATE as the answer quality allows, because its bytes change on
-	// every inference and llama.cpp re-prefills everything after the first changed byte. On a new
-	// user turn that is in front of the user message; inside a ReAct turn it is last of all, after
-	// the tool results. Why, with the measurements: placeDynamicGrounding. Token cost was
-	// accounted in injectPreamble.
+	// Dynamic grounding goes in front of the turn's user message on every call, because the
+	// model must read the tool list before the task and a fixed position keeps the KV prefix.
+	// Why, with the measurements: placeDynamicGrounding. Token cost was accounted in
+	// injectPreamble.
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		grounding := llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding}
 		result = placeDynamicGrounding(result, grounding)

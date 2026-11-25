@@ -1945,7 +1945,8 @@
         "Avoid irrelevant context inflation.",
         "Preserve trust boundaries.",
         "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
-        "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn."
+        "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn.",
+        "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
