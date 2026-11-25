@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/approvalstate"
+	"kopos/internal/approvalstate/approvaldb"
 	"kopos/internal/db"
 )
 
@@ -56,7 +57,7 @@ type ApprovalService interface {
 func ListApprovals(svc ApprovalService, store *db.Store) http.HandlerFunc {
 	var src approvalstate.PendingSource
 	if store != nil {
-		src = db.NewApprovalsRepository(store)
+		src = approvaldb.New(store)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK,

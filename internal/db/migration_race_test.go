@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -64,50 +65,112 @@ func TestMigrations_ConcurrentOpenOfAMigratedDatabaseSucceeds(t *testing.T) {
 // more than one instance against a state.db is a hard rule, not a supported topology.
 //
 // So the fixable half is fixed (the benign re-apply, above) and the unfixable half is named.
-func TestMigrationAlreadyApplied_ForgivesOnlyThePresentSchemaCases(t *testing.T) {
-	for _, benign := range []string{
-		"duplicate column name: tags",
-		"table working_memory_new already exists",
-		"index idx_foo already exists",
-	} {
-		if !migrationAlreadyApplied(errors.New(benign), "") {
-			t.Errorf("%q means the schema change is already present and must be forgiven", benign)
+func TestStatementAlreadyApplied_ForgivesOnlyItsOwnObject(t *testing.T) {
+	cases := []struct {
+		stmt, err string
+		want      bool
+		why       string
+	}{
+		{"ALTER TABLE s ADD COLUMN tags TEXT;", "duplicate column name: tags", true, "the column this statement adds is there"},
+		{"ALTER TABLE s ADD COLUMN tags TEXT;", "duplicate column name: tags_v2", false, "another column is not proof"},
+		{"ALTER TABLE s ADD COLUMN tag TEXT;", "duplicate column name: tags", false, "a longer name is not the same column"},
+		{"-- note\nCREATE TABLE IF NOT EXISTS wm (id TEXT);", "table wm already exists", true, "the table this statement creates is there"},
+		{"CREATE TABLE wm_new (id TEXT);", "table wm already exists", false, "another table is not proof"},
+		{"CREATE UNIQUE INDEX idx_foo ON t(a);", "index idx_foo already exists", true, "the index this statement creates is there"},
+		{"CREATE TRIGGER trg AFTER INSERT ON t BEGIN SELECT 1; END;", "trigger trg already exists", true, "the trigger this statement creates is there"},
+		{"ALTER TABLE td DROP COLUMN verifier_retry_count;", `SQL logic error: no such column: "verifier_retry_count" (1)`, true, "the column this statement drops is gone"},
+		{"ALTER TABLE td DROP COLUMN verifier_retry_count;", `SQL logic error: no such column: "guard_retry_count" (1)`, false, "a missing column this statement does not drop is a broken migration"},
+		{"CREATE INDEX idx ON td(verifier_retry_count);", `no such column: "verifier_retry_count"`, false, "a statement that drops nothing cannot be forgiven a missing column"},
+		{"INSERT INTO t SELECT * FROM u;", "table t already exists", false, "a data statement is never forgiven"},
+		{"CREATE TABLE t (id TEXT);", "database is locked (5) (SQLITE_BUSY)", false, "a real failure on a forgivable statement stays fatal"},
+		{"CREATE TABLE t (id TEXT);", "", false, "an empty error is not proof"},
+	}
+	for _, c := range cases {
+		if got := statementAlreadyApplied(c.stmt, errors.New(c.err)); got != c.want {
+			t.Errorf("%q / %q = %v, want %v: %s", c.stmt, c.err, got, c.want, c.why)
 		}
 	}
-	// The set stays NARROW. Broadening it would turn a genuinely broken migration into a silently
-	// skipped one, and the daemon would come up on a schema it does not have -- worse than failing
-	// to start, because it then fails later and somewhere else.
-	for _, fatal := range []string{
-		"no such table: sessions",
-		"syntax error near SELECT",
-		"database disk image is malformed",
-		"UNIQUE constraint failed: sessions.id",
-		"database is locked (5) (SQLITE_BUSY)",
-		"", // an empty error string must not be read as benign
-	} {
-		if migrationAlreadyApplied(errors.New(fatal), "") {
-			t.Errorf("%q is a REAL migration failure; forgiving it would boot the daemon on a schema it does not have", fatal)
-		}
-	}
-	if migrationAlreadyApplied(nil, "") {
+	if statementAlreadyApplied("CREATE TABLE t (id TEXT);", nil) {
 		t.Error("a nil error is not a benign migration failure")
 	}
 }
 
-// A re-applied DROP COLUMN reports "no such column". It is forgiven only for the column the same
-// file drops: that column being gone IS the migration's result. The same error for another column
-// means the file is wrong (a typo, a wrong table), and forgiving it would record a migration that
-// never ran.
-func TestMigrationAlreadyApplied_ForgivesMissingColumnOnlyForTheDroppedColumn(t *testing.T) {
-	drop := "ALTER TABLE turn_diagnostics DROP COLUMN verifier_retry_count;"
-	if !migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "verifier_retry_count" (1)`), drop) {
-		t.Error("the dropped column is already gone: the drop is applied and must be forgiven")
+// The split comes from SQLite itself. A ';' in a comment, a string or a
+// trigger body must not cut a statement, or a trigger file runs as fragments.
+func TestSplitStatements_KeepsTriggerBodiesAndStringsWhole(t *testing.T) {
+	sql := "-- a; comment\nCREATE TABLE t (v TEXT DEFAULT 'a;b');\n" +
+		"CREATE TRIGGER trg AFTER INSERT ON t BEGIN\n  UPDATE t SET v = 'x;y';\n  SELECT CASE WHEN 1 THEN 1 END;\nEND;\n-- trailing comment\n"
+	got, err := splitStatements(sql)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "guard_retry_count" (1)`), drop) {
-		t.Error("a missing column that this file does not drop is a broken migration and must stay fatal")
+	if len(got) != 2 {
+		t.Fatalf("want 2 statements (table, trigger), got %d: %q", len(got), got)
 	}
-	if migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "verifier_retry_count" (1)`),
-		"CREATE INDEX idx ON turn_diagnostics(verifier_retry_count);") {
-		t.Error("a missing column in a file that drops nothing is a broken migration and must stay fatal")
+	if !strings.Contains(got[1], "END;") || !strings.Contains(got[1], "UPDATE t") {
+		t.Errorf("trigger body was cut: %q", got[1])
 	}
+}
+
+// KOP-436: a re-applied file whose FIRST statement is already present must
+// still run its later statements. The old runner skipped the whole file on the
+// first benign error and recorded it as applied, so later columns, tables and
+// indexes silently never existed.
+func TestApplyMigration_RunsTheRestOfAPartlyPresentFile(t *testing.T) {
+	s := testStore(t)
+	mustExec(t, s, "CREATE TABLE k436 (id TEXT)")
+	sql := "CREATE TABLE k436 (id TEXT);\nALTER TABLE k436 ADD COLUMN later TEXT;\n"
+	if err := s.applyMigration("9436_test.sql", 9436, sql); err != nil {
+		t.Fatalf("a present table is proven applied and must not stop the file: %v", err)
+	}
+	exists, err := s.columnExists("k436", "later")
+	if err != nil || !exists {
+		t.Fatalf("the statement after the forgiven one must run (exists=%v, err=%v)", exists, err)
+	}
+	if n := versionRows(t, s, 9436); n != 1 {
+		t.Errorf("version 9436 recorded %d times, want 1", n)
+	}
+}
+
+// KOP-436: any error that is not an exact "already applied" proof stops
+// startup and records nothing, even after an earlier statement was forgiven.
+func TestApplyMigration_FailsAndRecordsNothingOnARealError(t *testing.T) {
+	s := testStore(t)
+	mustExec(t, s, "CREATE TABLE k436b (id TEXT)")
+	sql := "CREATE TABLE k436b (id TEXT);\nALTER TABLE no_such_table ADD COLUMN x TEXT;\n"
+	if err := s.applyMigration("9437_test.sql", 9437, sql); err == nil {
+		t.Fatal("a statement on a missing table is a broken migration and must fail")
+	}
+	if n := versionRows(t, s, 9437); n != 0 {
+		t.Errorf("a failed migration was recorded %d times; it must not be recorded", n)
+	}
+}
+
+// A version another process already recorded means that process committed the
+// whole file. Nothing runs again, and the version is not recorded twice.
+func TestApplyMigration_SkipsAVersionAlreadyRecorded(t *testing.T) {
+	s := testStore(t)
+	mustExec(t, s, "INSERT INTO schema_version (version) VALUES (9438)")
+	if err := s.applyMigration("9438_test.sql", 9438, "CREATE TABLE k436c (id TEXT);"); err != nil {
+		t.Fatal(err)
+	}
+	if n := versionRows(t, s, 9438); n != 1 {
+		t.Errorf("version 9438 recorded %d times, want 1", n)
+	}
+	var tables int
+	if err := s.writeDB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name = 'k436c'").Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 0 {
+		t.Error("a migration another process recorded ran again")
+	}
+}
+
+func versionRows(t *testing.T, s *Store, ver int) int {
+	t.Helper()
+	var n int
+	if err := s.writeDB.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version = ?", ver).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

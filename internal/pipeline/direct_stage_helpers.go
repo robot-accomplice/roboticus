@@ -72,7 +72,7 @@ func mustJSON(v any) string {
 	return string(buf)
 }
 
-var htmlMarkupRE = regexp.MustCompile(`(?is)<!--|<!doctype\b|</?[a-z][a-z0-9]*(\s[^>]*)?>`)
+var htmlMarkupRE = regexp.MustCompile(`(?is)<!--|<!doctype|</?[a-z][a-z0-9]*(\s[^>]*)?>`)
 
 // containsHTMLMarkup reports whether s carries HTML tags, a doctype, or an HTML
 // comment that must never be surfaced verbatim as user-facing evidence; the
@@ -92,7 +92,7 @@ func stripHTML(text string) string {
 	text = regexp.MustCompile(`(?is)<!--.*?(?:-->|$)`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`).ReplaceAllString(text, " ")
-	text = regexp.MustCompile(`(?is)<!doctype\b[^>]*>?`).ReplaceAllString(text, " ")
+	text = regexp.MustCompile(`(?is)<!doctype[^>]*>?`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?s)<[^>]+>`).ReplaceAllString(text, " ")
 	return strings.Join(strings.Fields(text), " ")
 }

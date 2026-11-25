@@ -5,8 +5,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"kopos/internal/mail"
 )
 
 // The claim must be atomic. A SELECT-then-INSERT would leave a window for a second sender to read
@@ -35,7 +33,7 @@ func TestMailOutbox_ExactlyOneClaimantWinsUnderConcurrency(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if st == mail.ClaimWon {
+			if st == MailClaimWon {
 				mu.Lock()
 				wins++
 				mu.Unlock()
@@ -62,13 +60,13 @@ func TestMailOutbox_DistinctKeysAreIndependent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("claim %s: %v", key, err)
 		}
-		if st != mail.ClaimWon {
+		if st != MailClaimWon {
 			t.Errorf("key %s was refused; distinct messages must each be sendable", key)
 		}
 	}
 }
 
-func claim(t *testing.T, o *MailOutbox, key, hash string) mail.ClaimStatus {
+func claim(t *testing.T, o *MailOutbox, key, hash string) MailClaim {
 	t.Helper()
 	st, err := o.ClaimSend(context.Background(), key, "ops@example.com", hash)
 	if err != nil {
@@ -85,16 +83,16 @@ func TestMailOutbox_ReleaseLetsALegitimateRetryThrough(t *testing.T) {
 	ctx := context.Background()
 	const key = "turn-1:call-1"
 
-	if claim(t, outbox, key, "h1") != mail.ClaimWon {
+	if claim(t, outbox, key, "h1") != MailClaimWon {
 		t.Fatal("first claim must win")
 	}
-	if claim(t, outbox, key, "h1") != mail.ClaimDuplicate {
+	if claim(t, outbox, key, "h1") != MailClaimDuplicate {
 		t.Fatal("second claim of the same payload must be a duplicate while the first is held")
 	}
-	if err := outbox.RecordOutcome(ctx, key, mail.OutcomeReleased, "dial: connection refused"); err != nil {
+	if err := outbox.RecordOutcome(ctx, key, MailOutcomeReleased, "dial: connection refused"); err != nil {
 		t.Fatal(err)
 	}
-	if claim(t, outbox, key, "h1") != mail.ClaimWon {
+	if claim(t, outbox, key, "h1") != MailClaimWon {
 		t.Error("after a released (failed) send, the retry must be able to claim")
 	}
 }
@@ -105,15 +103,15 @@ func TestMailOutbox_SameKeyDifferentPayloadIsAMismatch(t *testing.T) {
 	outbox := NewMailOutbox(openTestStore(t))
 	ctx := context.Background()
 
-	for _, outcome := range []string{mail.OutcomeClaimed, mail.OutcomeSent, mail.OutcomeUnknown, mail.OutcomeReleased} {
+	for _, outcome := range []string{MailOutcomeClaimed, MailOutcomeSent, MailOutcomeUnknown, MailOutcomeReleased} {
 		key := "turn-1:" + outcome
 		claim(t, outbox, key, "approved")
-		if outcome != mail.OutcomeClaimed {
+		if outcome != MailOutcomeClaimed {
 			if err := outbox.RecordOutcome(ctx, key, outcome, "d"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if got := claim(t, outbox, key, "other"); got != mail.ClaimPayloadMismatch {
+		if got := claim(t, outbox, key, "other"); got != MailClaimPayloadMismatch {
 			t.Errorf("outcome %q: a different payload under the same key got status %v, want mismatch", outcome, got)
 		}
 	}
@@ -127,10 +125,10 @@ func TestMailOutbox_UnknownKeepsTheClaimAndTheErrorText(t *testing.T) {
 	const key, detail = "turn-1:call-1", "close body: read tcp 127.0.0.1:1: i/o timeout"
 
 	claim(t, outbox, key, "h1")
-	if err := outbox.RecordOutcome(context.Background(), key, mail.OutcomeUnknown, detail); err != nil {
+	if err := outbox.RecordOutcome(context.Background(), key, MailOutcomeUnknown, detail); err != nil {
 		t.Fatal(err)
 	}
-	if claim(t, outbox, key, "h1") != mail.ClaimDuplicate {
+	if claim(t, outbox, key, "h1") != MailClaimDuplicate {
 		t.Error("an unknown send must keep suppressing a retry of the same payload")
 	}
 	var outcome, got string
@@ -138,10 +136,10 @@ func TestMailOutbox_UnknownKeepsTheClaimAndTheErrorText(t *testing.T) {
 		`SELECT outcome, outcome_detail FROM mail_outbox WHERE idempotency_key = ?`, key).Scan(&outcome, &got); err != nil {
 		t.Fatal(err)
 	}
-	if outcome != mail.OutcomeUnknown || got != detail {
-		t.Errorf("row = (%q, %q), want (%q, %q)", outcome, got, mail.OutcomeUnknown, detail)
+	if outcome != MailOutcomeUnknown || got != detail {
+		t.Errorf("row = (%q, %q), want (%q, %q)", outcome, got, MailOutcomeUnknown, detail)
 	}
-	if err := outbox.RecordOutcome(context.Background(), "no-such-key", mail.OutcomeSent, ""); err == nil {
+	if err := outbox.RecordOutcome(context.Background(), "no-such-key", MailOutcomeSent, ""); err == nil {
 		t.Error("recording an outcome for a missing row must fail loudly, not land nowhere")
 	}
 }
@@ -154,7 +152,7 @@ func TestMailOutbox_LegacyRowWithoutHashIsADuplicate(t *testing.T) {
 		`INSERT INTO mail_outbox (idempotency_key, recipient) VALUES ('legacy', 'ops@example.com')`); err != nil {
 		t.Fatal(err)
 	}
-	if got := claim(t, NewMailOutbox(store), "legacy", "h1"); got != mail.ClaimDuplicate {
+	if got := claim(t, NewMailOutbox(store), "legacy", "h1"); got != MailClaimDuplicate {
 		t.Errorf("a pre-migration claim got status %v, want duplicate", got)
 	}
 }
@@ -168,8 +166,8 @@ func TestMailOutbox_AgePruneKeepsUnknownOutcomeRows(t *testing.T) {
 	aged := now.AddDate(0, 0, reclamationProbeAge).Format("2006-01-02 15:04:05")
 
 	for _, r := range []struct{ key, outcome string }{
-		{"k-unknown", mail.OutcomeUnknown}, {"k-sent", mail.OutcomeSent}, {"k-released", mail.OutcomeReleased},
-		{"k-claimed", mail.OutcomeClaimed},
+		{"k-unknown", MailOutcomeUnknown}, {"k-sent", MailOutcomeSent}, {"k-released", MailOutcomeReleased},
+		{"k-claimed", MailOutcomeClaimed},
 	} {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO mail_outbox (idempotency_key, recipient, outcome, created_at) VALUES (?, 'ops@example.com', ?, ?)`,

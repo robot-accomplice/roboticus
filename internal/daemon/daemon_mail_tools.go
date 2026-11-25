@@ -14,6 +14,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mail"
+	"kopos/internal/mail/maildb"
 	"kopos/internal/mailruntime"
 )
 
@@ -27,14 +28,11 @@ type mailAccountServices struct {
 // under its own name in the shared thread store, and all accounts share the send outbox ledger:
 // the send_email key holds the account, so two accounts never collide in it.
 func newMailAccountServices(name string, cfg mail.Config, store *db.Store) mailAccountServices {
-	var threads *db.MailMessages
-	if base := db.NewMailMessages(store); base != nil {
-		threads = base.ForAccount(name)
-	}
+	threads := maildb.NewThreads(store, name)
 	var s mailAccountServices
 	if cfg.SMTPHost != "" {
 		s.sender = mail.NewService(cfg)
-		if outbox := db.NewMailOutbox(store); outbox != nil {
+		if outbox := maildb.NewLedger(store); outbox != nil {
 			s.sender.SetSendLedger(outbox)
 		}
 		if threads != nil {

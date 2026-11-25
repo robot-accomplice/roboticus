@@ -16,7 +16,7 @@ type Service interface {
 }
 
 // PendingApproval is one row of the durable pending queue, in the only terms this package needs.
-// The db package adapts its own row type to this one, so approvalstate does not import db.
+// approvaldb maps the db row type to this one, so approvalstate and db never import each other.
 type PendingApproval struct {
 	ID, ToolName, ToolInput, SessionID   string
 	RequesterSenderID, RequesterPlatform string

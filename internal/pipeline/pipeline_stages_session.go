@@ -156,8 +156,9 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	// builds its window from, so producer and consumer can never drift (Finding 1).
 	rows, err := p.store.LoadRecentContextMessages(ctx, input.SessionID)
 	if err != nil {
-		log.Warn().Err(err).Str("session_id", input.SessionID).Msg("failed to load session history, continuing without context")
-		return sess, nil
+		// A turn without its history answers out of context and looks normal.
+		// Fail the turn so the operator sees the database fault (KOP-438).
+		return nil, core.WrapError(core.ErrDatabase, "failed to load session history", err)
 	}
 	for _, r := range rows {
 		switch r.Role {

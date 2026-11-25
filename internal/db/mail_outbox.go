@@ -5,11 +5,30 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-
-	"kopos/internal/mail"
 )
 
-// MailOutbox is the durable dedup for outbound email (KOP-110 (#344)). It implements mail.SendLedger.
+// The stored outcome values of mail_outbox. db owns them because its own SQL reads them: ClaimSend
+// re-takes only a released claim, and hygiene keeps an unknown outcome for review. maildb maps the
+// mail package's outcomes to these.
+const (
+	MailOutcomeClaimed  = "claimed"
+	MailOutcomeReleased = "released"
+	MailOutcomeSent     = "sent"
+	MailOutcomeUnknown  = "unknown"
+)
+
+// MailClaim is the verdict of ClaimSend.
+type MailClaim int
+
+const (
+	// MailClaimDuplicate is the zero value, so an error path never reads as a win.
+	MailClaimDuplicate MailClaim = iota
+	MailClaimWon
+	MailClaimPayloadMismatch
+)
+
+// MailOutbox is the durable dedup for outbound email (KOP-110 (#344)). maildb.Ledger adapts it to
+// mail.SendLedger.
 type MailOutbox struct{ store *Store }
 
 // NewMailOutbox returns the outbox, or nil for a nil store so the caller wires nothing rather than a
@@ -31,7 +50,7 @@ func NewMailOutbox(store *Store) *MailOutbox {
 //
 // The SELECT afterwards only labels a loss as duplicate or mismatch. It cannot let a second sender
 // through, because that decision was already made atomically by the INSERT.
-func (o *MailOutbox) ClaimSend(ctx context.Context, key, recipient, payloadHash string) (mail.ClaimStatus, error) {
+func (o *MailOutbox) ClaimSend(ctx context.Context, key, recipient, payloadHash string) (MailClaim, error) {
 	res, err := o.store.ExecContext(ctx,
 		`INSERT INTO mail_outbox (idempotency_key, recipient, payload_hash, outcome, outcome_at)
 		 VALUES (?, ?, ?, ?, datetime('now'))
@@ -39,16 +58,16 @@ func (o *MailOutbox) ClaimSend(ctx context.Context, key, recipient, payloadHash 
 		   recipient = excluded.recipient, outcome = excluded.outcome, outcome_detail = NULL,
 		   outcome_at = excluded.outcome_at, created_at = datetime('now')
 		 WHERE mail_outbox.outcome = ? AND mail_outbox.payload_hash = excluded.payload_hash`,
-		key, recipient, payloadHash, mail.OutcomeClaimed, mail.OutcomeReleased)
+		key, recipient, payloadHash, MailOutcomeClaimed, MailOutcomeReleased)
 	if err != nil {
-		return mail.ClaimDuplicate, err
+		return MailClaimDuplicate, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return mail.ClaimDuplicate, err
+		return MailClaimDuplicate, err
 	}
 	if n > 0 {
-		return mail.ClaimWon, nil
+		return MailClaimWon, nil
 	}
 
 	var stored sql.NullString
@@ -57,16 +76,16 @@ func (o *MailOutbox) ClaimSend(ctx context.Context, key, recipient, payloadHash 
 	if errors.Is(err, sql.ErrNoRows) {
 		// Pruned between the INSERT and this read. Not a duplicate we can vouch for, and not a win:
 		// fail so the caller stops rather than guessing.
-		return mail.ClaimDuplicate, fmt.Errorf("claim for key %q vanished while being classified", key)
+		return MailClaimDuplicate, fmt.Errorf("claim for key %q vanished while being classified", key)
 	}
 	if err != nil {
-		return mail.ClaimDuplicate, err
+		return MailClaimDuplicate, err
 	}
 	// A claim from before payload binding has no hash to compare. See migration 104.
 	if stored.Valid && stored.String != "" && stored.String != payloadHash {
-		return mail.ClaimPayloadMismatch, nil
+		return MailClaimPayloadMismatch, nil
 	}
-	return mail.ClaimDuplicate, nil
+	return MailClaimDuplicate, nil
 }
 
 // RecordOutcome writes what became of a claim. A missing row is an error, not a no-op: an outcome

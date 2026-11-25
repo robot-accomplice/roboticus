@@ -145,6 +145,65 @@ func (r *DeliveryRepository) ReplayAllDeadLetters(ctx context.Context) (int64, e
 	return res.RowsAffected()
 }
 
+// FindIDByIdempotencyKey returns the id of any row, in any status, that holds
+// the key. found is false with a nil error when no row holds it.
+func (r *DeliveryRepository) FindIDByIdempotencyKey(ctx context.Context, key string) (id string, found bool, err error) {
+	err = r.q.QueryRowContext(ctx,
+		`SELECT id FROM delivery_queue WHERE idempotency_key = ? LIMIT 1`, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+// Upsert writes the full row, replacing any row with the same id.
+func (r *DeliveryRepository) Upsert(ctx context.Context, row DeliveryRow) error {
+	_, err := r.q.ExecContext(ctx,
+		`INSERT OR REPLACE INTO delivery_queue (id, channel, recipient_id, content, idempotency_key, status, attempts, max_attempts, next_retry_at, created_at, last_error)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.ID, row.Channel, row.RecipientID, row.Content, row.IdempotencyKey,
+		row.Status, row.Attempts, row.MaxAttempts, row.NextRetryAt, row.CreatedAt, row.LastError)
+	return err
+}
+
+// UpdateState sets the mutable delivery state of one row.
+func (r *DeliveryRepository) UpdateState(ctx context.Context, id, status string, attempts int, nextRetryAt, lastError string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE delivery_queue SET status = ?, attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?`,
+		status, attempts, nextRetryAt, lastError, id)
+	return err
+}
+
+// ListUnfinished returns pending and in_flight rows regardless of retry time,
+// up to limit. Startup recovery uses it to rebuild the in-memory queue.
+func (r *DeliveryRepository) ListUnfinished(ctx context.Context, limit int) ([]DeliveryRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, channel, recipient_id, content, idempotency_key, status,
+		        attempts, max_attempts, next_retry_at, COALESCE(last_error,''), created_at
+		 FROM delivery_queue WHERE status IN ('pending', 'in_flight') LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanDeliveryRows(rows)
+}
+
+// ListDeadLetters returns dead_letter rows, newest first, up to limit.
+func (r *DeliveryRepository) ListDeadLetters(ctx context.Context, limit int) ([]DeliveryRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, channel, recipient_id, content, idempotency_key, status,
+		        attempts, max_attempts, next_retry_at, COALESCE(last_error,''), created_at
+		 FROM delivery_queue WHERE status = 'dead_letter' ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanDeliveryRows(rows)
+}
+
 func scanDeliveryRows(rows *sql.Rows) ([]DeliveryRow, error) {
 	var result []DeliveryRow
 	for rows.Next() {

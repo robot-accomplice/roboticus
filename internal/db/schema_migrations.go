@@ -3,7 +3,6 @@ package db
 import (
 	"embed"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,85 +117,56 @@ func (s *Store) appliedMigrations() (map[int]bool, int, error) {
 // transaction, so a crash between the two can never leave a migration applied
 // but unrecorded (which would re-run it on the next start — unsafe for any
 // non-idempotent migration).
+//
+// The version row is written FIRST. That write takes the database write lock,
+// so from then on no other process can apply or record anything. If the
+// version was already recorded when the lock came, another process won a
+// first-run race and committed the whole file (KOP-114 (#348)): the exact
+// proof is the version row, so this transaction rolls back and nothing runs.
+//
+// Then each statement runs on its own. A statement error is forgiven only when
+// it names the object that same statement adds, creates or drops: that object
+// is already in the schema, so the statement's change is proven present. Every
+// other error stops startup (KOP-436). Forgiving a whole file on the first
+// benign error, as before, recorded every later statement as applied when it
+// never ran.
 func (s *Store) applyMigration(name string, ver int, sql string) error {
+	stmts, err := splitStatements(sql)
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: split", name), err)
+	}
 	tx, err := s.writeDB.Begin()
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: begin tx", name), err)
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
 
-	if _, err := tx.Exec(sql); err != nil {
-		// The schema change is ALREADY PRESENT. Two ways that happens, and both mean the same
-		// thing, so both are forgiven the same way:
-		//
-		//   "duplicate column name" -- ADD COLUMN is not idempotent in SQLite, so a re-applied
-		//   migration (a schema_version rewind, a partially-recorded upgrade) reports it.
-		//
-		//   "table already exists"  -- ANOTHER PROCESS applied this migration between our
-		//   applied-set read and our Exec. Two daemons on one fresh state.db, or a CLI command
-		//   racing a starting daemon: both read the same set, both proceed, and the loser used
-		//   to fail the whole boot on a table-creating migration (KOP-114 (#348)).
-		//
-		// Forgiving the race is correct rather than merely convenient BECAUSE each migration file
-		// is atomic: the SQL and its version row commit together, so "the table exists" means the
-		// winner committed the WHOLE file, not part of it. There is no half-applied state to
-		// inherit. That is also why a lock is not needed here -- and an attempt at one deadlocked,
-		// since writeDB is a single serialized connection and holding a transaction on it starves
-		// the migrations that run inside.
-		//
-		// The version row uses INSERT OR IGNORE: the winner may have recorded it already, and a
-		// duplicate must not turn a benign race into a boot failure.
-		if migrationAlreadyApplied(err, sql) {
-			_ = tx.Rollback()
-			if _, e := s.writeDB.Exec("INSERT OR IGNORE INTO schema_version (version) VALUES (?)", ver); e != nil {
-				return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), e)
-			}
-			log.Debug().Str("file", name).Int("version", ver).
-				Msg("migration schema change already present; recorded version (idempotent re-apply or concurrent first run)")
-			return nil
-		}
-		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s failed", name), err)
-	}
 	if _, err := tx.Exec("INSERT INTO schema_version (version) VALUES (?)", ver); err != nil {
 		return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), err)
+	}
+	var rows int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version = ?", ver).Scan(&rows); err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: check version", name), err)
+	}
+	if rows > 1 {
+		log.Debug().Str("file", name).Int("version", ver).
+			Msg("migration already recorded by another process; skipped")
+		return nil
+	}
+
+	for i, stmt := range stmts {
+		_, err := tx.Exec(stmt)
+		if err == nil {
+			continue
+		}
+		if !statementAlreadyApplied(stmt, err) {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s statement %d failed", name, i+1), err)
+		}
+		log.Debug().Str("file", name).Int("version", ver).Int("statement", i+1).Err(err).
+			Msg("migration statement already applied; its object is in the schema")
 	}
 	if err := tx.Commit(); err != nil {
 		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: commit", name), err)
 	}
 	return nil
 }
-
-// migrationAlreadyApplied reports whether a migration error means the schema change is already in
-// place -- either a re-apply, or another process that won a first-run race.
-//
-// The set is deliberately narrow. Every other error is a real migration failure and must stop the
-// boot: forgiving broadly would turn a genuinely broken migration into a silently skipped one, and
-// the daemon would come up on a schema it does not have.
-//
-// DROP COLUMN is the mirror of ADD COLUMN: re-applied, it reports "no such column". That error is
-// forgiven ONLY when it names the column this same file drops. A "no such column" for any other
-// column is a broken migration (a typo, a wrong table) and stays fatal.
-func migrationAlreadyApplied(err error, sql string) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	for _, benign := range []string{
-		"duplicate column name", // ADD COLUMN re-applied
-		"already exists",        // CREATE TABLE/INDEX won by a concurrent process
-	} {
-		if strings.Contains(msg, benign) {
-			return true
-		}
-	}
-	for _, m := range dropColumnPattern.FindAllStringSubmatch(sql, -1) {
-		col := strings.ToLower(m[1])
-		if strings.Contains(msg, `no such column: "`+col+`"`) || strings.Contains(msg, "no such column: "+col) {
-			return true
-		}
-	}
-	return false
-}
-
-// dropColumnPattern captures the column name of each `DROP COLUMN <name>` in a migration file.
-var dropColumnPattern = regexp.MustCompile(`(?i)\bDROP\s+COLUMN\s+"?(\w+)"?`)

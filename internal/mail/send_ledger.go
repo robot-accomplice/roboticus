@@ -12,8 +12,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Outcomes recorded against a claim. The column is free text on purpose (the ledger owns no enum
-// the database could drift from), so the strings live here, once, for both sides to share.
+// Outcomes recorded against a claim. db owns the stored values, because its own SQL reads them;
+// maildb maps each of these to its stored value and refuses any other.
 const (
 	OutcomeClaimed  = "claimed"  // the claim was taken and the send has not finished
 	OutcomeReleased = "released" // the server provably never accepted the message; a retry may send

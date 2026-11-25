@@ -3,8 +3,6 @@ package db
 import (
 	"context"
 	"time"
-
-	"kopos/internal/mail"
 )
 
 // hygiene_retention_age_rules.go — the declarative age-prunes that make retentionAgeBounded mean
@@ -87,7 +85,7 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 		Tables:           []string{"mail_outbox"},
 		CutoffColumn:     "created_at",
 		ExtraWhere:       "COALESCE(outcome, '') <> ?",
-		ExtraWhereArgs:   []any{mail.OutcomeUnknown},
+		ExtraWhereArgs:   []any{MailOutcomeUnknown},
 		MinRetentionDays: turnDiagnosticRetentionMinDays,
 	}, retentionDays, now)
 	total += n

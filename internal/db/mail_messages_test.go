@@ -4,8 +4,6 @@ import (
 	"context"
 	"reflect"
 	"testing"
-
-	"kopos/internal/mail"
 )
 
 // The store is what lets a reply thread after a restart, so a record must come
@@ -15,11 +13,11 @@ func TestMailMessages_LatestWithReturnsTheNewestRecordWhole(t *testing.T) {
 	tm := NewMailMessages(store)
 	ctx := context.Background()
 
-	older := mail.MessageRecord{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: mail.DirectionInbound,
+	older := MailMessageRow{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: "inbound",
 		Correspondent: "zack@kustum.ae", Subject: "Budget"}
-	newer := mail.MessageRecord{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: mail.DirectionOutbound,
+	newer := MailMessageRow{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: "outbound",
 		Correspondent: "zack@kustum.ae", InReplyTo: "<a@x>", References: []string{"<a@x>"}, Subject: "Re: Budget"}
-	for _, r := range []mail.MessageRecord{older, newer} {
+	for _, r := range []MailMessageRow{older, newer} {
 		if err := tm.RecordMessage(ctx, r); err != nil {
 			t.Fatalf("RecordMessage: %v", err)
 		}
@@ -45,9 +43,9 @@ func TestMailMessages_ARepeatedMessageIDKeepsTheFirstRecord(t *testing.T) {
 	tm := NewMailMessages(store)
 	ctx := context.Background()
 
-	first := mail.MessageRecord{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: mail.DirectionInbound, Correspondent: "zack@kustum.ae"}
-	second := mail.MessageRecord{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: mail.DirectionOutbound, Correspondent: "zack@kustum.ae"}
-	for _, r := range []mail.MessageRecord{first, second, first} {
+	first := MailMessageRow{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: "inbound", Correspondent: "zack@kustum.ae"}
+	second := MailMessageRow{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: "outbound", Correspondent: "zack@kustum.ae"}
+	for _, r := range []MailMessageRow{first, second, first} {
 		if err := tm.RecordMessage(ctx, r); err != nil {
 			t.Fatalf("RecordMessage: %v", err)
 		}
@@ -68,7 +66,7 @@ func TestMailMessages_ForAccountKeepsEachMailboxApart(t *testing.T) {
 	work := primary.ForAccount("work")
 	ctx := context.Background()
 
-	shared := mail.MessageRecord{MessageID: "<cc@x>", ThreadID: "<cc@x>", Direction: mail.DirectionInbound, Correspondent: "zack@kustum.ae"}
+	shared := MailMessageRow{MessageID: "<cc@x>", ThreadID: "<cc@x>", Direction: "inbound", Correspondent: "zack@kustum.ae"}
 	if err := primary.RecordMessage(ctx, shared); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +80,7 @@ func TestMailMessages_ForAccountKeepsEachMailboxApart(t *testing.T) {
 		t.Fatalf("work LatestWith = %+v, %v: a Message-ID the primary holds was dropped for the work account", got, ok)
 	}
 
-	reply := mail.MessageRecord{MessageID: "<w@x>", ThreadID: "<cc@x>", Direction: mail.DirectionOutbound, Correspondent: "zack@kustum.ae", InReplyTo: "<cc@x>"}
+	reply := MailMessageRow{MessageID: "<w@x>", ThreadID: "<cc@x>", Direction: "outbound", Correspondent: "zack@kustum.ae", InReplyTo: "<cc@x>"}
 	if err := work.RecordMessage(ctx, reply); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"kopos/internal/agentstate"
 	"kopos/internal/api/routes"
 	"kopos/internal/approvalstate"
+	"kopos/internal/approvalstate/approvaldb"
 	"kopos/internal/breakerview"
 	"kopos/internal/comparisonview"
 	"kopos/internal/core"
@@ -96,7 +97,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		// restart it showed an empty queue while live rows counted down to timeout.
 		var src approvalstate.PendingSource
 		if state.Store != nil {
-			src = db.NewApprovalsRepository(state.Store)
+			src = approvaldb.New(state.Store)
 		}
 		return approvalstate.ReadApprovals(context.Background(), state.Approvals, src, "")
 	}

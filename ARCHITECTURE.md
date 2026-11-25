@@ -249,6 +249,13 @@ consultations, changed the outcome twice.
   operator's confirm through the mechanic shell. It fails safe to a working-file
   verdict on any error/timeout, so a file is never proposed on a failed judgment.
 
+**Operator CLI probe** — a command the operator runs by hand, outside the
+daemon:
+
+- `verifyProviderAccess` (`cmd/updatecmd/keystore_verify.go`) — sends one fixed
+  4-token prompt to check that a keystore entry can reach its provider. It has
+  no tools, memory or delegation, and its only output is pass or fail.
+
 The one direct `llm.Complete` caller that is NOT an exemption is the agent
 executor itself (`agent/loop.go`) — that IS the guarded inference path the
 pipeline drives, so it carries no marker.

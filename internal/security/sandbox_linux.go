@@ -282,7 +282,7 @@ func applyLandlockWritable(writable []string) error {
 		return fmt.Errorf("landlock: prctl(NO_NEW_PRIVS): %w", errno)
 	}
 
-	attr := unix.LandlockRulesetAttr{Access_fs: allAccess}
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: allAccess}
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
 		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if errno != 0 {
