@@ -6,11 +6,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"kopos/cmd/internal/testhelp"
 )
 
 func TestPrintMechanicBannerRepairMode(t *testing.T) {
 	restore := captureStdout(t)
-	setViper(t, "color", "never")
+	testhelp.SetViper(t, "color", "never")
 
 	printMechanicBanner(true)
 	out := restore()
@@ -25,7 +27,7 @@ func TestPrintMechanicBannerRepairMode(t *testing.T) {
 
 func TestPrintMechanicBannerCheckOnly(t *testing.T) {
 	restore := captureStdout(t)
-	setViper(t, "color", "never")
+	testhelp.SetViper(t, "color", "never")
 
 	printMechanicBanner(false)
 	out := restore()

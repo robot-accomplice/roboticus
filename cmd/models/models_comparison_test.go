@@ -3,13 +3,13 @@ package models
 // Code organization: test file split by responsibility (~500-line cap).
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 func TestFilterActiveComparisonRows_KeepsOnlyRoutedEnabledProviders(t *testing.T) {
@@ -120,9 +120,7 @@ func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 }
 
 func TestPreviousBenchmarkEvidenceComputesWeightedAggregateAndIntentGrades(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	previous := buildPreviousBenchmarkEvidence([]db.ExerciseScorecardEntry{
 		{Model: "model-a", IntentClass: "TOOL_USE", AvgQuality: 0.90, Count: 3},

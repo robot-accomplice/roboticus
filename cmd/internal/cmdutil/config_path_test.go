@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
 )
 
 // TestEffectiveConfigPathAbs_AbsolutizesRelative is the v1.0.6 P2-H
@@ -22,9 +22,7 @@ import (
 // an absolute path.
 func TestEffectiveConfigPathAbs_AbsolutizesRelative(t *testing.T) {
 	// Use viper to simulate --config flag behavior.
-	saved := viper.GetString("config")
-	t.Cleanup(func() { viper.Set("config", saved) })
-	viper.Set("config", "configs/prod.toml")
+	testhelp.SetViper(t, "config", "configs/prod.toml")
 
 	abs, err := EffectiveConfigPathAbs()
 	if err != nil {
@@ -45,10 +43,8 @@ func TestEffectiveConfigPathAbs_AbsolutizesRelative(t *testing.T) {
 // already-absolute path through EffectiveConfigPathAbs returns the
 // same path unchanged (no double-join, no mangling).
 func TestEffectiveConfigPathAbs_PreservesAbsolute(t *testing.T) {
-	saved := viper.GetString("config")
-	t.Cleanup(func() { viper.Set("config", saved) })
 	abs := filepath.Join(t.TempDir(), "kopos-test-prod.toml")
-	viper.Set("config", abs)
+	testhelp.SetViper(t, "config", abs)
 
 	got, err := EffectiveConfigPathAbs()
 	if err != nil {
@@ -64,9 +60,7 @@ func TestEffectiveConfigPathAbs_PreservesAbsolute(t *testing.T) {
 // returns an absolute path — the home-derived default is already
 // absolute, but we confirm the signature doesn't error.
 func TestEffectiveConfigPathAbs_UsesHomeDefaultWhenUnset(t *testing.T) {
-	saved := viper.GetString("config")
-	t.Cleanup(func() { viper.Set("config", saved) })
-	viper.Set("config", "")
+	testhelp.SetViper(t, "config", "")
 	t.Setenv("KOPOS_CONFIG", "")
 
 	got, err := EffectiveConfigPathAbs()

@@ -5,34 +5,22 @@ package models
 import (
 	"bytes"
 	"io"
-	"kopos/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
 )
 
 func withModelsListConfig(t *testing.T, dbPath string) {
 	t.Helper()
-	oldDB := viper.GetString("database.path")
-	oldPrimary := viper.GetString("models.primary")
-	oldFallbacks := viper.GetStringSlice("models.fallbacks")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("models.primary", "openrouter/openai/gpt-4o-mini")
-	viper.Set("models.fallbacks", []string{"ollama/gemma4"})
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("models.fallbacks", oldFallbacks)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "models.primary", "openrouter/openai/gpt-4o-mini")
+	testhelp.SetViper(t, "models.fallbacks", []string{"ollama/gemma4"})
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func testModelsConfig(primary string, fallbacks []string) core.Config {

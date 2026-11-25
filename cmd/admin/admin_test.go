@@ -3,15 +3,14 @@ package admin
 import (
 	"bytes"
 	"context"
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 )
 
 func TestAdminStatsCmd_DoesNotUseStatsAPILoopback(t *testing.T) {
@@ -257,11 +256,11 @@ VALUES ('tx1', 'credit', 10.5, 'USDC', 'operator', '0xabc')`); err != nil {
 
 func withAdminModelsConfig(t *testing.T) {
 	t.Helper()
-	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	setViper(t, "models.fallbacks", []string{"ollama/gemma4"})
-	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	setViper(t, "database.path", filepath.Join(t.TempDir(), "state.db"))
-	setViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "models.fallbacks", []string{"ollama/gemma4"})
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "state.db"))
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func withMetricsStore(t *testing.T, seed func(*db.Store)) {
@@ -276,10 +275,10 @@ func withMetricsStore(t *testing.T, seed func(*db.Store)) {
 		t.Fatalf("close stats db: %v", err)
 	}
 
-	setViper(t, "database.path", dbPath)
-	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	setViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
@@ -296,28 +295,12 @@ func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
 		t.Fatalf("close admin agents db: %v", err)
 	}
 
-	setViper(t, "database.path", dbPath)
-	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	setViper(t, "agent.id", "default")
-	setViper(t, "agent.name", "Duncan")
-	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	setViper(t, "server.port", 18789)
-}
-
-// setViper sets a global viper override for one test and restores the exact prior state on
-// cleanup. A key that was not set before is cleared with Set(key, nil): restoring "" or 0 instead
-// leaves a set-but-empty override that hides the config defaults from every later test.
-func setViper(t *testing.T, key string, value any) {
-	t.Helper()
-	wasSet, old := viper.IsSet(key), viper.Get(key)
-	viper.Set(key, value)
-	t.Cleanup(func() {
-		if wasSet {
-			viper.Set(key, old)
-			return
-		}
-		viper.Set(key, nil)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "agent.id", "default")
+	testhelp.SetViper(t, "agent.name", "Duncan")
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func seedAdminAgentRows(t *testing.T, store *db.Store) {

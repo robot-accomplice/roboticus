@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
+
 	toml "github.com/pelletier/go-toml/v2"
-	"github.com/spf13/viper"
 )
 
 func TestConfigGetCmd_FoundKey(t *testing.T) {
 	// Set a known key.
-	viper.Set("test.known.key", "hello-value")
-	defer viper.Set("test.known.key", nil)
+	testhelp.SetViper(t, "test.known.key", "hello-value")
 
 	err := configGetCmd.RunE(configGetCmd, []string{"test.known.key"})
 	if err != nil {
@@ -61,9 +61,7 @@ func TestConfigSetUnsetWritesEffectiveConfigPath(t *testing.T) {
 		t.Fatalf("write config fixture: %v", err)
 	}
 
-	oldConfig := viper.GetString("config")
-	viper.Set("config", configPath)
-	defer viper.Set("config", oldConfig)
+	testhelp.SetViper(t, "config", configPath)
 
 	if err := configSetCmd.RunE(configSetCmd, []string{"models.primary", "new"}); err != nil {
 		t.Fatalf("config set: %v", err)
@@ -88,9 +86,7 @@ func TestConfigSet_AgencyAuthorityMutationRequiresConfirmation(t *testing.T) {
 		t.Fatalf("write config fixture: %v", err)
 	}
 
-	oldConfig := viper.GetString("config")
-	viper.Set("config", configPath)
-	defer viper.Set("config", oldConfig)
+	testhelp.SetViper(t, "config", configPath)
 	if err := configSetCmd.Flags().Set("confirm-authority", "false"); err != nil {
 		t.Fatalf("reset confirm-authority: %v", err)
 	}
@@ -120,9 +116,7 @@ func TestConfigSet_ParsesTOMLArrayLiteral(t *testing.T) {
 		t.Fatalf("write config fixture: %v", err)
 	}
 
-	oldConfig := viper.GetString("config")
-	viper.Set("config", configPath)
-	defer viper.Set("config", oldConfig)
+	testhelp.SetViper(t, "config", configPath)
 
 	if err := configSetCmd.RunE(configSetCmd, []string{"channels.email.allowed_senders", "[]"}); err != nil {
 		t.Fatalf("config set array: %v", err)

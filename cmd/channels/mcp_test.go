@@ -8,8 +8,6 @@ import (
 
 	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
-
-	"github.com/spf13/viper"
 )
 
 func TestMCPControls_DoNotUseAPILoopback(t *testing.T) {
@@ -61,19 +59,11 @@ func TestMCPListCmd_UsesSharedTableGrammar(t *testing.T) {
 
 func configureMCPTestServers(t *testing.T) {
 	t.Helper()
-	oldServers := viper.Get("mcp.servers")
-	oldPort := viper.GetInt("server.port")
-	oldDBPath := viper.GetString("database.path")
-	viper.Set("server.port", 18789)
-	viper.Set("database.path", filepath.Join(t.TempDir(), "mcp.db"))
-	viper.Set("mcp.servers", []map[string]any{{
+	testhelp.SetViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "mcp.db"))
+	testhelp.SetViper(t, "mcp.servers", []map[string]any{{
 		"name":      "bad",
 		"enabled":   true,
 		"transport": "unsupported",
 	}})
-	t.Cleanup(func() {
-		viper.Set("mcp.servers", oldServers)
-		viper.Set("server.port", oldPort)
-		viper.Set("database.path", oldDBPath)
-	})
 }

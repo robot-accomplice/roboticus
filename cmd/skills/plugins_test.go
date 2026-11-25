@@ -14,8 +14,6 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/plugin"
 	"kopos/internal/pluginstate"
-
-	"github.com/spf13/viper"
 )
 
 func TestPluginsCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
@@ -157,14 +155,8 @@ func TestPluginsSearchCmd_NoCatalog(t *testing.T) {
 
 func configurePluginsTestDir(t *testing.T, dir string) {
 	t.Helper()
-	oldDir := viper.GetString("plugins.dir")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("plugins.dir", dir)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("plugins.dir", oldDir)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "plugins.dir", dir)
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func configurePluginsTestConfig(t *testing.T, dir string) string {
@@ -174,17 +166,9 @@ func configurePluginsTestConfig(t *testing.T, dir string) string {
 	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	oldConfig := viper.GetString("config")
-	oldDir := viper.GetString("plugins.dir")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("config", configPath)
-	viper.Set("plugins.dir", dir)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("config", oldConfig)
-		viper.Set("plugins.dir", oldDir)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "config", configPath)
+	testhelp.SetViper(t, "plugins.dir", dir)
+	testhelp.SetViper(t, "server.port", 18789)
 	return configPath
 }
 

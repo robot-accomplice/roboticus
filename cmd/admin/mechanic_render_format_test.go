@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/mechanic"
 )
@@ -14,7 +15,7 @@ import (
 // steps) must WRAP within the terminal width with every line carrying the indent,
 // instead of running edge-to-edge off the terminal as one unwrapped line.
 func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
-	setViper(t, "color", "off")
+	testhelp.SetViper(t, "color", "off")
 	t.Setenv("COLUMNS", "80")
 
 	var buf bytes.Buffer
@@ -55,7 +56,7 @@ func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 // detail column starts at the same visible offset regardless of status length (a short
 // "healthy" and the longest "needs_manual_action" both leave detail aligned).
 func TestPrintMechanicActionBody_StatusColumnAligned(t *testing.T) {
-	setViper(t, "color", "off")
+	testhelp.SetViper(t, "color", "off")
 
 	detailCol := func(status, detail string) int {
 		var buf bytes.Buffer

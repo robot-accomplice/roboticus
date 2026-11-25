@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/db"
 
 	"github.com/spf13/cobra"
@@ -25,26 +25,14 @@ func setupForbiddenLoopbackTrap(t *testing.T) func() {
 	})
 	server := httptest.NewServer(handler)
 	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-	oldPort := viper.GetInt("server.port")
-	oldDB := viper.GetString("database.path")
-	viper.Set("server.port", port)
-	viper.Set("database.path", filepath.Join(t.TempDir(), "api-command.db"))
+	testhelp.SetViper(t, "server.port", port)
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "api-command.db"))
 	return func() {
-		viper.Set("server.port", oldPort)
-		restoreAPITestDatabasePath(oldDB)
 		server.Close()
 		if apiCalls != 0 {
 			t.Fatalf("first-party command made %d forbidden API loopback call(s)", apiCalls)
 		}
 	}
-}
-
-func restoreAPITestDatabasePath(old string) {
-	if strings.TrimSpace(old) == "" {
-		viper.Set("database.path", core.DefaultConfig().Database.Path)
-		return
-	}
-	viper.Set("database.path", old)
 }
 
 // findSubCmd looks up a subcommand path like "cron list" on rootCmd.
@@ -118,14 +106,8 @@ func TestSessionsListCmd_Empty(t *testing.T) {
 func configureAPITestSessionsDB(t *testing.T, seed bool) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		restoreAPITestDatabasePath(oldDB)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open sessions db: %v", err)
@@ -278,14 +260,8 @@ func TestSkillsListCmd_RejectsAPILoopback(t *testing.T) {
 
 func TestSkillsReloadCmd_LocalStore(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "skills-reload.db")
-	oldDB := viper.GetString("database.path")
-	oldSkillsDir := viper.GetString("skills.directory")
-	viper.Set("database.path", dbPath)
-	viper.Set("skills.directory", filepath.Join(t.TempDir(), "skills"))
-	t.Cleanup(func() {
-		restoreAPITestDatabasePath(oldDB)
-		viper.Set("skills.directory", oldSkillsDir)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "skills.directory", filepath.Join(t.TempDir(), "skills"))
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open skills reload db: %v", err)
@@ -341,11 +317,7 @@ func TestWalletAddressCmd_WithLocalStore(t *testing.T) {
 func configureAPITestWalletDB(t *testing.T) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "wallet.db")
-	old := viper.GetString("database.path")
-	viper.Set("database.path", dbPath)
-	t.Cleanup(func() {
-		restoreAPITestDatabasePath(old)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open wallet db: %v", err)

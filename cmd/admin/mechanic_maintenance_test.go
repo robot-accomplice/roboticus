@@ -3,11 +3,12 @@ package admin
 import (
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 )
 
 func TestMechanicDaemonEndpoint_DefaultsToBindPort(t *testing.T) {
-	setViper(t, "gateway.url", "")
+	testhelp.SetViper(t, "gateway.url", "")
 
 	cfg := core.Config{}
 	cfg.Server.Bind = "127.0.0.1"
@@ -25,7 +26,7 @@ func TestMechanicDaemonEndpoint_DefaultsToBindPort(t *testing.T) {
 }
 
 func TestMechanicDaemonEndpoint_HonorsGatewayURL(t *testing.T) {
-	setViper(t, "gateway.url", "http://example:9999")
+	testhelp.SetViper(t, "gateway.url", "http://example:9999")
 	if got := mechanicDaemonEndpoint(core.Config{}); got != "http://example:9999" {
 		t.Fatalf("endpoint = %q, want the gateway.url override", got)
 	}

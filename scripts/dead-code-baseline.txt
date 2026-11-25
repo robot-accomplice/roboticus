@@ -1,3 +1,4 @@
+test-only cmd/internal/testhelp/testhelp.go SetViper
 test-only cmd/internal/testhelp/testhelp.go SetupForbiddenLoopbackTrap
 test-only cmd/models/models_exercise_plan.go resolveExerciseModelList
 test-only cmd/models/models_exercise_run.go appendExerciseRunResult

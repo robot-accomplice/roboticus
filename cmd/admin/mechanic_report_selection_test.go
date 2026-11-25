@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
@@ -182,7 +183,7 @@ func withStdin(t *testing.T, input string, fn func() mechanicDecision) mechanicD
 // quietColor forces color off for deterministic captured output for the rest of the test.
 func quietColor(t *testing.T) {
 	t.Helper()
-	setViper(t, "color", "never")
+	testhelp.SetViper(t, "color", "never")
 }
 
 // scriptedPrompter returns a prompter that yields the given decisions in order,

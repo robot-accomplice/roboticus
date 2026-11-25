@@ -2,15 +2,14 @@ package agent
 
 import (
 	"bytes"
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 )
 
 func TestSessionReadCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
@@ -193,14 +192,8 @@ func TestSessionsExportCmd_MissingSession(t *testing.T) {
 func configureSessionTestDB(t *testing.T, seed func(*db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	old := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", old)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open sessions db: %v", err)

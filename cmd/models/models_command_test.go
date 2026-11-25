@@ -5,14 +5,14 @@ package models
 import (
 	"bytes"
 	"context"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 )
 
 func TestModelsListCmd_NoLocalScorecardDoesNotRequireAPI(t *testing.T) {
@@ -171,9 +171,7 @@ func TestModelsListCmd_HidesInactiveScorecardRowsByDefault(t *testing.T) {
 }
 
 func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	report, err := modelbench.RunFixtureMediaBenchmarks(context.Background(), nil)
 	if err != nil {

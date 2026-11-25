@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kopos/cmd/internal/testhelp"
 )
 
 func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {
@@ -57,8 +59,8 @@ func TestLogsCmd_LevelFilter(t *testing.T) {
 
 func withLogDir(t *testing.T, logDir string) {
 	t.Helper()
-	setViper(t, "server.log_dir", logDir)
-	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	setViper(t, "database.path", filepath.Join(t.TempDir(), "kopos.db"))
+	testhelp.SetViper(t, "server.log_dir", logDir)
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "kopos.db"))
 }

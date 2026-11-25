@@ -6,16 +6,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/llm"
+
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 func TestResetExerciseScorecardClearsAliasModelRows(t *testing.T) {
@@ -330,9 +331,7 @@ func TestFormatExercisePreviewSingleLineSafe(t *testing.T) {
 }
 
 func TestFormatExercisePreviewRendersChatRoleTokenAsLabel(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	preview := formatExercisePreview("<|assistant|>Hey there!", 80)
 	if preview != "assistant: Hey there!" {

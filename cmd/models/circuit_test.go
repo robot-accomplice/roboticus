@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
-	"github.com/spf13/viper"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/api"
 )
 
@@ -51,14 +51,8 @@ func TestCircuitCmds_DoNotUseKoposAPILoopback(t *testing.T) {
 
 func withCircuitTestConfig(t *testing.T, gatewayURL string) {
 	t.Helper()
-	oldURL := viper.GetString("gateway.url")
-	oldQuiet := viper.GetBool("quiet")
-	viper.Set("gateway.url", gatewayURL)
-	viper.Set("quiet", true)
-	t.Cleanup(func() {
-		viper.Set("gateway.url", oldURL)
-		viper.Set("quiet", oldQuiet)
-	})
+	testhelp.SetViper(t, "gateway.url", gatewayURL)
+	testhelp.SetViper(t, "quiet", true)
 }
 
 func newCircuitControlTestServer(t *testing.T) *httptest.Server {

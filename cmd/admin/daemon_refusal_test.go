@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/daemoncontrol"
 	"kopos/internal/db"
@@ -23,7 +24,7 @@ func refusingDaemon(t *testing.T) {
 		http.Error(w, `{"error":"missing API key"}`, http.StatusUnauthorized)
 	}))
 	t.Cleanup(srv.Close)
-	setViper(t, "gateway.url", srv.URL)
+	testhelp.SetViper(t, "gateway.url", srv.URL)
 }
 
 func seededDB(t *testing.T) (string, string) {
@@ -58,7 +59,7 @@ func messageCount(t *testing.T, path string) int {
 func TestReset_DaemonRefusalAbortsWithoutLocalWrite(t *testing.T) {
 	refusingDaemon(t)
 	path, _ := seededDB(t)
-	setViper(t, "database.path", path)
+	testhelp.SetViper(t, "database.path", path)
 
 	r, w, err := os.Pipe()
 	if err != nil {

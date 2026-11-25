@@ -7,24 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
-
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 )
 
 func TestOutputTableUsesSharedHumanTableGrammar(t *testing.T) {
 	restore := captureStdout(t)
-	savedJSON := viper.GetBool("json")
-	savedQuiet := viper.GetBool("quiet")
-	savedColor := viper.GetString("color")
-	t.Cleanup(func() {
-		viper.Set("json", savedJSON)
-		viper.Set("quiet", savedQuiet)
-		viper.Set("color", savedColor)
-	})
-	viper.Set("json", false)
-	viper.Set("quiet", false)
-	viper.Set("color", "never")
+	testhelp.SetViper(t, "json", false)
+	testhelp.SetViper(t, "quiet", false)
+	testhelp.SetViper(t, "color", "never")
 
 	OutputTable([]string{"Name", "State"}, [][]string{{"telegram", "enabled"}})
 

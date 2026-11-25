@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/llm"
+	"kopos/internal/modelbench"
 )
 
 func TestWrapExerciseField(t *testing.T) {
@@ -31,9 +31,7 @@ func TestWrapExerciseField(t *testing.T) {
 // lane's response onto a TOOL_USE row). If this regresses, the live exercise
 // stream scrambles again.
 func TestRenderPromptProgressEmitsSelfContainedRow(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	out := captureStdout(t, func() {
 		renderPromptProgress(llm.PromptOutcome{
@@ -100,9 +98,7 @@ func TestFormatExerciseRowLabelAlignsSelectorsAndModel(t *testing.T) {
 }
 
 func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	quality := 0.84
 	passLatency := promptLatencyColumns{LLM: "1.2s", Kopos: "0.0s", Total: "1.2s"}
@@ -135,9 +131,7 @@ func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
 }
 
 func TestRenderPromptProgressWrapsFailureDetails(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	out := captureStdout(t, func() {
 		renderPromptProgress(llm.PromptOutcome{
@@ -162,9 +156,7 @@ func TestRenderPromptProgressWrapsFailureDetails(t *testing.T) {
 }
 
 func TestPrintPromptProgressWrapsResponseUnderResponseColumn(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	quality := 0.86
 	prefix := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 5900, ModelLatencyMs: 5900}))
@@ -180,9 +172,7 @@ func TestPrintPromptProgressWrapsResponseUnderResponseColumn(t *testing.T) {
 }
 
 func TestPrintPromptProgressWrapsSuffixInsideResponseColumn(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	quality := 0.49
 	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 95600, ModelLatencyMs: 95300}))
@@ -208,9 +198,7 @@ func TestPrintPromptProgressWrapsSuffixInsideResponseColumn(t *testing.T) {
 }
 
 func TestPrintPromptProgressRendersSuffixAsResponseWhenPreviewEmpty(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", nil, formatPromptLatency(llm.PromptOutcome{LatencyMs: 1200}))
 	out := captureStdout(t, func() {
@@ -222,9 +210,7 @@ func TestPrintPromptProgressRendersSuffixAsResponseWhenPreviewEmpty(t *testing.T
 }
 
 func TestPrintPromptProgressHardWrapsLongResponseTokens(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	quality := 0.86
 	prefix := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 5900, ModelLatencyMs: 5900}))
@@ -249,9 +235,7 @@ func TestFormatPromptLatencyBreaksOutFrameworkTime(t *testing.T) {
 }
 
 func TestRenderPromptProgressHeaderNamesLatencyAndRationaleColumns(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	out := captureStdout(t, func() { renderPromptProgressHeader(135) })
 	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "KOPOS", "TOTAL", "RATIONALE"} {
@@ -262,9 +246,7 @@ func TestRenderPromptProgressHeaderNamesLatencyAndRationaleColumns(t *testing.T)
 }
 
 func TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	var out bytes.Buffer
 	if err := printBenchmarkSectionTitle(&out, "Exercise plan"); err != nil {
@@ -276,9 +258,7 @@ func TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent(t *testing.T) {
 }
 
 func TestExerciseTimingSectionsUseSharedSectionStyle(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	latencyOut := captureStdout(t, func() {
 		printLatencyScorecard(map[string][]int64{"TOOL_USE": {95000}})
@@ -509,9 +489,7 @@ func TestFormatExerciseRationale_StatesALedgerFaultEvenOnATopGrade(t *testing.T)
 // gap look like the application collapsing, so it must stay ONE line per distinct fault with a
 // count, not one per occurrence.
 func TestWarnIfLedgerWasUnreadable_SummarizesOncePerRunWithCounts(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	same := "3 tool call(s) unreadable, invisible to grading"
 	out := captureStdout(t, func() {
@@ -568,9 +546,7 @@ func TestFormatExerciseRationale_UngradedRowNamesWhatHappened(t *testing.T) {
 // escape so `--color never` and a piped writer stay clean, which is also what keeps the index
 // column aligned: an escape sequence has bytes but no display width.
 func TestExerciseActivity_SpinnerIsColouredAndTheRestIsNot(t *testing.T) {
-	old := viper.GetString("color")
-	viper.Set("color", "always")
-	t.Cleanup(func() { viper.Set("color", old) })
+	testhelp.SetViper(t, "color", "always")
 
 	var buf bytes.Buffer
 	a := &exerciseActivity{w: &buf, total: 35, completed: 4, started: time.Now(), waitSince: time.Now()}
@@ -587,7 +563,7 @@ func TestExerciseActivity_SpinnerIsColouredAndTheRestIsNot(t *testing.T) {
 		t.Fatalf("colour escapes appear after the spinner glyph: %q", tail)
 	}
 
-	viper.Set("color", "never")
+	testhelp.SetViper(t, "color", "never")
 	buf.Reset()
 	a.draw()
 	if plain := buf.String(); strings.Contains(plain, "\x1b[") {
