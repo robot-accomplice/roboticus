@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/viper"
 
+	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/daemoncontrol"
 	"kopos/internal/db"
@@ -53,7 +54,10 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 // caller can render hygiene, dead-letters, and the integrity recheck from it
 // instead of re-running those steps — the same repair routine the agent
 // self-repair tool invokes.
-func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool, localRepair *mechanic.RepairReport) {
+//
+// A daemon that answers and refuses the caller (HTTP 401/403) returns an error: the daemon
+// is running, so mechanic must abort rather than repair locally from a second process.
+func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool, localRepair *mechanic.RepairReport, err error) {
 	endpoint := mechanicDaemonEndpoint(cfg)
 	// Maintenance runs synchronously on the daemon (RunMaintenance + RunHygiene +
 	// incremental vacuum) and can take minutes on a large or contended state.db.
@@ -62,10 +66,16 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 	// finishes. The server side keeps the connection alive across the op (the read
 	// pump marks the command in-flight so the idle timer re-arms instead of firing
 	// the "idle timeout" close frame).
-	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: maintenanceRequestTimeout}
+	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: maintenanceRequestTimeout, APIKey: cmdutil.DaemonAPIKey()}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
+	daemonUp, refused := client.Running(pingCtx)
 	cancel()
+	if refused != nil {
+		// The daemon is running and refused us. A local repair now would write the live
+		// database from a second process, so abort the whole repair.
+		report["maintenance"] = map[string]any{"status": "refused", "routed_via": "daemon", "detail": refused.Error()}
+		return false, nil, fmt.Errorf("repair aborted, no local writes: %w", refused)
+	}
 	if daemonUp {
 		if !jsonOut {
 			fmt.Println("  " + core.MaintenanceRoutedPrefix + "Routing maintenance through the running daemon (avoids second-process writes)...")
@@ -81,10 +91,10 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		})
 		if rmErr != nil {
 			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": rmErr.Error()}
-			return true, nil
+			return true, nil, nil
 		}
 		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
-		return true, nil
+		return true, nil, nil
 	}
 
 	// No daemon up: run the shared local repair routine (maintenance + hygiene +
@@ -113,10 +123,10 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 	})
 	if repairErr != nil {
 		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": repairErr.Error()}
-		return false, nil
+		return false, nil, nil
 	}
 	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": repair.Maintenance}
-	return false, &repair
+	return false, &repair, nil
 }
 
 // renderDeadLetterStatus projects the dead-letter queue summary into the

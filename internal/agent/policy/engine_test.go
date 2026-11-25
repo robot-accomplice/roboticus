@@ -3,6 +3,8 @@ package policy
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 
 	"kopos/internal/agent/tools"
@@ -181,32 +183,78 @@ func TestPolicy_BlocksSemicolonDangerousCommandAtCommandBoundary(t *testing.T) {
 	}
 }
 
-func TestPolicy_BlocksLargeFinancialTransfer(t *testing.T) {
-	pe := NewEngine(DefaultConfig())
-	req := &ToolCallRequest{
-		ToolName:  "transfer_funds",
-		Arguments: `{"amount_dollars":500}`,
-		Authority: core.AuthorityOperator,
+// spendTool is a test-only tool that declares a spend. It reads a strict
+// integer "amount_cents"; anything else is an unreadable amount.
+type spendTool struct{ mockToolAdapter }
+
+func (s *spendTool) SpendCents(params string) (int64, error) {
+	var args struct {
+		AmountCents *int64 `json:"amount_cents"`
 	}
-	result := pe.Evaluate(req)
-	if !result.Denied() {
-		t.Error("$500 transfer should exceed $100 limit")
+	if err := json.Unmarshal([]byte(params), &args); err != nil {
+		return 0, err
 	}
-	if result.Rule != "financial" {
-		t.Errorf("expected financial rule, got %s", result.Rule)
+	if args.AmountCents == nil {
+		return 0, errors.New("amount_cents is missing")
+	}
+	return *args.AmountCents, nil
+}
+
+// TestPolicy_FinancialRuleCapsDeclaredSpend checks that a tool that declares a
+// spend is capped, and fails closed: before KOP-193 the rule returned Allow for
+// a non-numeric amount ("all") or non-JSON arguments, so the cap was trivially
+// bypassed by the one kind of tool it exists to gate.
+func TestPolicy_FinancialRuleCapsDeclaredSpend(t *testing.T) {
+	cfg := DefaultConfig()
+	pe := NewEngine(cfg)
+	reg := tools.NewRegistry()
+	reg.Register(&spendTool{mockToolAdapter{name: "send_payment", risk: tools.RiskSafe}})
+
+	capCents := cfg.MaxTransferCents
+	cases := []struct {
+		name       string
+		args       string
+		wantDenied bool
+	}{
+		{"under cap", fmt.Sprintf(`{"amount_cents":%d}`, capCents/2), false},
+		{"at cap", fmt.Sprintf(`{"amount_cents":%d}`, capCents), false},
+		{"one over cap", fmt.Sprintf(`{"amount_cents":%d}`, capCents+1), true},
+		{"string amount", `{"amount_cents":"all"}`, true},
+		{"missing amount", `{"to":"0xabc"}`, true},
+		{"not JSON", `send everything`, true},
+		{"negative amount", `{"amount_cents":-5}`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := pe.EvaluateWithTools(&ToolCallRequest{
+				ToolName: "send_payment", Arguments: tc.args, Authority: core.AuthorityOperator,
+			}, reg)
+			if res.Denied() != tc.wantDenied {
+				t.Fatalf("args %s: denied=%v (rule %q: %s), want denied=%v",
+					tc.args, res.Denied(), res.Rule, res.Reason, tc.wantDenied)
+			}
+			if tc.wantDenied && res.Rule != "financial" {
+				t.Fatalf("args %s: denied by %q, want the financial rule", tc.args, res.Rule)
+			}
+		})
 	}
 }
 
-func TestPolicy_AllowsSmallFinancialTransfer(t *testing.T) {
+// TestPolicy_FinancialRuleIgnoresUndeclaredTools checks that argument names do
+// not make a tool financial. The old rule scanned "value"/"amount" on every
+// tool, so config_set {"value": 50000} was denied as a $500 transfer.
+func TestPolicy_FinancialRuleIgnoresUndeclaredTools(t *testing.T) {
 	pe := NewEngine(DefaultConfig())
-	req := &ToolCallRequest{
-		ToolName:  "transfer_funds",
-		Arguments: `{"amount_dollars":50}`,
-		Authority: core.AuthorityOperator,
-	}
-	result := pe.Evaluate(req)
-	if result.Denied() {
-		t.Errorf("$50 transfer should be allowed, denied by %s: %s", result.Rule, result.Reason)
+	reg := tools.NewRegistry()
+	reg.Register(&mockToolAdapter{name: "config_set", risk: tools.RiskSafe})
+
+	for _, args := range []string{`{"key":"limit","value":50000}`, `{"amount_dollars":500}`} {
+		res := pe.EvaluateWithTools(&ToolCallRequest{
+			ToolName: "config_set", Arguments: args, Authority: core.AuthorityOperator,
+		}, reg)
+		if res.Denied() && res.Rule == "financial" {
+			t.Fatalf("undeclared tool with args %s denied by the financial rule: %s", args, res.Reason)
+		}
 	}
 }
 
@@ -270,7 +318,7 @@ func TestConfigProtectionRule_Direct(t *testing.T) {
 				Arguments: tc.args,
 				Authority: core.AuthorityOperator,
 			}
-			result := rule.Evaluate(req, nil)
+			result := rule.Evaluate(req, writeSinkRegistry())
 			if tc.denied && !result.Denied() {
 				t.Error("expected denial")
 			}

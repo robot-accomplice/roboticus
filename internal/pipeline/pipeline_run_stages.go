@@ -215,14 +215,19 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
 	}
-	_, err = p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, content_parts_json, topic_tag)
-		 VALUES (?, ?, 'user', ?, ?, ?)`,
-		pc.msgID, pc.session.ID, storedContent, contentPartsJSON, topicTag,
-	)
+	// The message and the turn it opens go in one transaction (KOP-435). Before, a
+	// failed turn INSERT was only logged, which left a user message that no turn owns.
+	assignTurnID(pc)
+	err = db.NewSessionRepository(p.store).StoreUserTurn(ctx, db.UserMessage{
+		ID:               pc.msgID,
+		SessionID:        pc.session.ID,
+		Content:          storedContent,
+		ContentPartsJSON: contentPartsJSON,
+		TopicTag:         topicTag,
+	}, pc.turnID)
 	if err != nil {
 		pc.tr.EndSpan("error")
-		return core.WrapError(core.ErrDatabase, "failed to store user message", err)
+		return core.WrapError(core.ErrDatabase, "failed to store user message and turn", err)
 	}
 	pc.session.AddUserMessageWithParts(storedContent, pc.input.ContentParts, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
@@ -270,22 +275,30 @@ func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*
 
 // ── Stage 6: Turn creation ─────────────────────────────────────────────
 
-// stageTurnCreation returns ctx with the turn id attached. Every model call after
-// this point (decomposition, classification, judges, inference) records the turn
-// id on its cost row. Before, only the inference stage attached it: on loyd
-// (2026-11-18) a concurrent 132 s call (4,359 in, 18 out) had no turn_id.
-func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) context.Context {
+// assignTurnID sets pc.turnID from the caller's turn id, or a new one.
+func assignTurnID(pc *pipelineContext) {
 	pc.turnID = strings.TrimSpace(pc.input.TurnID)
 	if pc.turnID == "" {
 		pc.turnID = db.NewID()
 	}
-	_, turnErr := p.store.ExecContext(ctx,
-		`INSERT INTO turns (id, session_id) VALUES (?, ?)`,
-		pc.turnID, pc.session.ID,
-	)
-	if turnErr != nil {
-		log.Warn().Err(turnErr).Str("turn", pc.turnID).Msg("turn creation failed, continuing")
+}
+
+// stageTurnCreation opens a turn that has no user message stored with it (the
+// bot-command path) and returns ctx with the turn id attached. The normal path
+// opens its turn in stageMessageStorage, in the same transaction as the message.
+func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) context.Context {
+	assignTurnID(pc)
+	if err := db.NewSessionRepository(p.store).CreateTurn(ctx, pc.turnID, pc.session.ID); err != nil {
+		log.Warn().Err(err).Str("turn", pc.turnID).Msg("turn creation failed, continuing")
 	}
+	return attachTurn(ctx, pc)
+}
+
+// attachTurn returns ctx with the turn id attached. Every model call after this
+// point (decomposition, classification, judges, inference) records the turn id on
+// its cost row. Before, only the inference stage attached it: on loyd
+// (2026-11-18) a concurrent 132 s call (4,359 in, 18 out) had no turn_id.
+func attachTurn(ctx context.Context, pc *pipelineContext) context.Context {
 	// Key the diagnostics recorder to this turn as soon as the turn id exists, so
 	// EVERY flush path persists its trail. storeTurnDiagnostics drops the whole
 	// summary when turn_id is unset; direct stages (filesystem count, artifact,

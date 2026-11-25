@@ -53,6 +53,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
   1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
   reaches. `govulncheck` in CI fails on 1.27.2.
+- **`server.api_key` is now enforced (KOP-202).** With a key set, `/api` needs the key in
+  `x-api-key` or `Authorization: Bearer`, and `/ws` needs the key or a single-use ticket. The
+  dashboard is served to loopback callers only and carries a ticket that expires after 60 seconds.
+  After its connection closes, reload the page. The CLI sends the key from `--api-key` or
+  `KOPOS_API_KEY`. When a running daemon refuses the CLI, `kopos reset`, `kopos mechanic --repair`
+  and `kopos sessions list` stop and do not write the local database. Before this change they treated
+  the refusal as "daemon down" and wrote the live database. Limit: any local process can load the
+  dashboard and take a ticket, so the key protects against non-loopback callers only.
 
 ### Fixed
 

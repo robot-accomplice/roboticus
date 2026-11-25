@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
+
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 // TestRenderCommandError_StandsAlone pins the CLI design language for command
@@ -15,8 +16,7 @@ import (
 // butts against the command's own output or the usage block, and the usage still
 // follows. This is the systemic enforcement point for every command error.
 func TestRenderCommandError_StandsAlone(t *testing.T) {
-	viper.Set("color", "never")
-	defer viper.Set("color", "auto")
+	testhelp.SetViper(t, "color", "never")
 
 	cmd := &cobra.Command{Use: "demo"}
 	var buf bytes.Buffer
@@ -37,8 +37,7 @@ func TestRenderCommandError_StandsAlone(t *testing.T) {
 // TestRenderCommandError_RedWhenColorEnabled pins that the error line is rendered
 // in the error (red) color when color is enabled.
 func TestRenderCommandError_RedWhenColorEnabled(t *testing.T) {
-	viper.Set("color", "always")
-	defer viper.Set("color", "auto")
+	testhelp.SetViper(t, "color", "always")
 
 	cmd := &cobra.Command{Use: "demo"}
 	var buf bytes.Buffer

@@ -3,7 +3,9 @@ package daemoncontrol
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -19,10 +21,16 @@ const (
 	breakerOpenCommand    = "routing.breaker.open"
 )
 
+// ErrRefused means a daemon answered and refused the caller (HTTP 401 or 403). The daemon
+// is running: a caller must never treat this as "no daemon" and fall back to a local write.
+var ErrRefused = errors.New("daemon refused the request (set --api-key or KOPOS_API_KEY to server.api_key)")
+
 // Client talks to a running Kopos daemon through the non-REST control seam.
 type Client struct {
 	Endpoint string
 	Timeout  time.Duration
+	// APIKey is sent as x-api-key. Empty sends no key (loopback-only daemons).
+	APIKey string
 }
 
 // BreakerStatus reads the running daemon's live breaker snapshot.
@@ -155,9 +163,16 @@ func (c Client) dial(ctx context.Context) (*websocket.Conn, context.CancelFunc, 
 		cancel()
 		return nil, nil, err
 	}
-	conn, _, err := websocket.Dial(ctx, endpoint, nil)
+	var opts websocket.DialOptions
+	if c.APIKey != "" {
+		opts.HTTPHeader = http.Header{"X-Api-Key": []string{c.APIKey}}
+	}
+	conn, resp, err := websocket.Dial(ctx, endpoint, &opts)
 	if err != nil {
 		cancel()
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return nil, nil, fmt.Errorf("connect daemon control %s: HTTP %d: %w", endpoint, resp.StatusCode, ErrRefused)
+		}
 		return nil, nil, fmt.Errorf("connect daemon control %s: %w", endpoint, err)
 	}
 	return conn, cancel, nil

@@ -99,6 +99,9 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if pc.session != nil {
 		sessionID = pc.session.ID
 	}
+	// These writes are independent on purpose, not one transaction: a failed trace write must not
+	// also lose the diagnostics or the interruption record (KOP-435; pinned by
+	// TestFinalizeTurn_TraceWriteFailureKeepsTheOtherRecords).
 	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 

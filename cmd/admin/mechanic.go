@@ -117,7 +117,12 @@ func runMechanic(repair bool) error {
 		runMechanicHardwareAssessment(ctx, cfg, report, jsonOut)
 
 		if repair {
-			runMechanicRepairPhase(ctx, store, cfg, report, jsonOut)
+			if err := runMechanicRepairPhase(ctx, store, cfg, report, jsonOut); err != nil {
+				if jsonOut {
+					cmdutil.PrintJSON(report)
+				}
+				return err
+			}
 			// Fold in the propose-only maintenance domains (config, workspace,
 			// plugins-skills, security, autonomic, model-fit, tool-bloat): propose,
 			// show, and apply on one explicit confirmation. Interactive only — under

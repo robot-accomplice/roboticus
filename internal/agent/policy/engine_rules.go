@@ -72,34 +72,28 @@ type financialRule struct {
 func (r *financialRule) Name() string  { return "financial" }
 func (r *financialRule) Priority() int { return 3 }
 
-func (r *financialRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
-	// Parse arguments looking for amount fields.
-	var args map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(req.Arguments), &args); err != nil {
-		return Allow() // not JSON, can't check
+// Evaluate caps tools that declare a spend (tools.SpendDeclarer). It fails
+// closed for them: an amount the tool cannot read, or a negative one, is a
+// denial. Undeclared tools are not financial and pass. A nil registry (the
+// test-only Engine.Evaluate path) has no declarations, so the rule passes.
+func (r *financialRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
+	if reg == nil {
+		return Allow()
 	}
-
-	amountKeys := []string{"amount_cents", "amount_dollars", "amount", "dollars", "value"}
-	for _, key := range amountKeys {
-		raw, ok := args[key]
-		if !ok {
-			continue
-		}
-		var amount float64
-		if err := json.Unmarshal(raw, &amount); err != nil {
-			continue
-		}
-
-		// Convert dollars to cents if needed.
-		cents := amount
-		if key == "amount_dollars" || key == "dollars" {
-			cents = amount * 100
-		}
-
-		if int64(cents) > r.maxAmountCents {
-			return Deny("financial",
-				fmt.Sprintf("amount %.0f cents exceeds limit of %d cents", cents, r.maxAmountCents))
-		}
+	spender, ok := reg.Get(req.ToolName).(tools.SpendDeclarer)
+	if !ok {
+		return Allow()
+	}
+	cents, err := spender.SpendCents(req.Arguments)
+	if err != nil {
+		return Deny("financial", fmt.Sprintf("cannot read the spend amount for %q: %v", req.ToolName, err))
+	}
+	if cents < 0 {
+		return Deny("financial", fmt.Sprintf("spend amount %d cents is negative", cents))
+	}
+	if cents > r.maxAmountCents {
+		return Deny("financial",
+			fmt.Sprintf("amount %d cents exceeds limit of %d cents", cents, r.maxAmountCents))
 	}
 	return Allow()
 }
@@ -119,8 +113,18 @@ var protectedPatterns = []string{
 	"config-overrides.toml",
 }
 
-func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
+func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
 	candidates := pathProtectionCandidates(req)
+	// A declared write sink: its destination is inspected whatever its shape, and a call with no
+	// destination is denied. The shape filter in pathargs.Candidates drops a value with a line
+	// break or past MaxValueLen, but the sink still writes it, and "a\n/../.env" cleans to .env.
+	if sink := tools.FileWriteSinkFor(reg, req.ToolName); sink != nil {
+		dest := sink.WriteDestination(req.Arguments)
+		if strings.TrimSpace(dest) == "" {
+			return Deny("path_protection", "write destination cannot be determined from the arguments")
+		}
+		candidates = append(candidates, dest)
+	}
 	scanned := candidates
 	// A shell payload is exempt from the shape test: it is not a path, it CONTAINS paths, and a
 	// heredoc or a long pipeline fails the length and line-break bounds while still naming a

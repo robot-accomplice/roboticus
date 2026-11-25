@@ -136,13 +136,6 @@ func websocketReadLimitBytes(cfg *core.Config) int64 {
 	return int64(float64(mediaBytes)*base64ExpansionRatio) + websocketReadLimitOverheadBytes
 }
 
-func websocketControlAccessAllowed(apiKey, remoteAddr string) bool {
-	if apiKey != "" {
-		return true
-	}
-	return RemoteAddrIsLoopback(remoteAddr)
-}
-
 func websocketOriginPatterns() []string {
 	return []string{"localhost:*", "127.0.0.1:*", "[::1]:*"}
 }
@@ -153,18 +146,17 @@ func websocketOriginPatterns() []string {
 // lifecycle events) are always delivered.
 func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !websocketControlAccessAllowed(deps.APIKey, r.RemoteAddr) {
-			http.Error(w, "websocket control requires loopback when no API key is configured", http.StatusForbidden)
+		d := DecideAccess(AccessRequest{
+			Surface:       AccessSurfaceWebSocket,
+			ConfiguredKey: deps.APIKey,
+			RemoteAddr:    r.RemoteAddr,
+			PresentedKey:  presentedAPIKey(r),
+			Ticket:        r.URL.Query().Get(wsTicketQueryParam),
+			Tickets:       deps.Tickets,
+		})
+		if !d.Allowed {
+			writeAccessDenied(w, r, AccessSurfaceWebSocket, d)
 			return
-		}
-
-		// Ticket validation: if API key is configured, require a valid ticket.
-		if deps.APIKey != "" && deps.Tickets != nil {
-			ticket := r.URL.Query().Get("ticket")
-			if ticket == "" || !deps.Tickets.Validate(ticket) {
-				http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
-				return
-			}
 		}
 
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{

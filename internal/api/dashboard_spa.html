@@ -15891,8 +15891,9 @@
     };
     ws.onclose = function() {
       var d = document.getElementById('ws-dot'); if (d) d.classList.add('off');
-      var l = document.getElementById('ws-label'); if (l) l.textContent = 'Reconnecting...';
       App._wsSubscribedTopics = [];
+      if (App._wsTicketSpent) { App._connectWs(); return; }
+      var l = document.getElementById('ws-label'); if (l) l.textContent = 'Reconnecting...';
       clearTimeout(App._wsReconnectTimer);
       App._wsReconnectTimer = setTimeout(function() { App._connectWs(); }, App._wsReconnectDelay);
       App._wsReconnectDelay = Math.min(App._wsReconnectDelay * 2, 30000);
@@ -15959,8 +15960,19 @@
   App._connectWs = function() {
     try {
       if (App.ws && (App.ws.readyState === WebSocket.CONNECTING || App.ws.readyState === WebSocket.OPEN)) return;
+      // With server.api_key set, the page carries one single-use ticket (WS_TICKET). After it is
+      // spent, a reconnect cannot authenticate, so ask for a reload instead of retrying forever.
+      if (App._wsTicketSpent) {
+        var sd = document.getElementById('ws-dot'); if (sd) sd.classList.add('off');
+        var sl = document.getElementById('ws-label'); if (sl) sl.textContent = 'Disconnected: reload the page';
+        return;
+      }
       var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       var wsUrl = proto + '//' + window.location.host + '/ws';
+      if (typeof WS_TICKET === 'string' && WS_TICKET) {
+        wsUrl += '?ticket=' + encodeURIComponent(WS_TICKET);
+        App._wsTicketSpent = true;
+      }
       App.ws = new WebSocket(wsUrl);
       App._bindWsEvents(App.ws);
     } catch (err) { var d = document.getElementById('ws-dot'); if (d) d.classList.add('off'); var l = document.getElementById('ws-label'); if (l) l.textContent = 'No WebSocket'; }

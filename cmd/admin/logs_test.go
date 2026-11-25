@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
 )
 
 func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {
@@ -59,18 +59,8 @@ func TestLogsCmd_LevelFilter(t *testing.T) {
 
 func withLogDir(t *testing.T, logDir string) {
 	t.Helper()
-	oldLogDir := viper.GetString("server.log_dir")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldPrimary := viper.GetString("models.primary")
-	oldDB := viper.GetString("database.path")
-	viper.Set("server.log_dir", logDir)
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("database.path", filepath.Join(t.TempDir(), "kopos.db"))
-	t.Cleanup(func() {
-		viper.Set("server.log_dir", oldLogDir)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("database.path", oldDB)
-	})
+	testhelp.SetViper(t, "server.log_dir", logDir)
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "kopos.db"))
 }

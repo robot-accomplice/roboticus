@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"kopos/internal/core"
 	"kopos/testutil"
 	"os"
 	"path/filepath"
@@ -9,6 +10,23 @@ import (
 
 	"github.com/spf13/viper"
 )
+
+// isolateInitConfig undoes the process-wide config state that initConfig records: the
+// cfgFile and --config flag inputs, the loaded config path override, and the profile
+// instance root. Without it, a later test resolves core.ConfigDir() inside this test's
+// temp dir. Call it in every test that runs initConfig, directly or through rootCmd.Execute.
+func isolateInitConfig(t testing.TB) {
+	t.Helper()
+	configFlag := rootCmd.PersistentFlags().Lookup("config")
+	oldFlagValue := configFlag.Value.String()
+	oldCfgFile := cfgFile
+	t.Cleanup(func() {
+		cfgFile = oldCfgFile
+		_ = configFlag.Value.Set(oldFlagValue)
+		core.SetConfigFilePathOverride("")
+		core.SetInstanceConfigDir("")
+	})
+}
 
 func TestLoadConfig_Default(t *testing.T) {
 	// loadConfig should return a valid default config even without a config file.
@@ -25,6 +43,7 @@ func TestInitConfig_NoFile(t *testing.T) {
 	// With no config file, initConfig must still leave a USABLE configuration -- that is the whole
 	// point of the viper defaults it relies on. "Did not panic" would pass for an initConfig that
 	// left every setting empty, which is a daemon that boots with no database path and no log dir.
+	isolateInitConfig(t)
 	initConfig()
 
 	for _, key := range []string{"database.path", "server.log_dir"} {
@@ -44,9 +63,8 @@ port = 4444
 		t.Fatal(err)
 	}
 
-	oldCfgFile := cfgFile
+	isolateInitConfig(t)
 	cfgFile = configPath
-	defer func() { cfgFile = oldCfgFile }()
 
 	initConfig()
 }
@@ -74,12 +92,7 @@ func TestRootCmd_ConfigFlagFeedsSharedConfigPath(t *testing.T) {
 		t.Fatal("expected 'config' persistent flag")
 	}
 
-	oldFlagValue := flag.Value.String()
-	oldCfgFile := cfgFile
-	t.Cleanup(func() {
-		_ = flag.Value.Set(oldFlagValue)
-		cfgFile = oldCfgFile
-	})
+	isolateInitConfig(t)
 
 	explicitPath := filepath.Join(t.TempDir(), "isolated.toml")
 	if err := flag.Value.Set(explicitPath); err != nil {
@@ -109,11 +122,8 @@ func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
 		t.Fatalf("write explicit config fixture: %v", err)
 	}
 
-	oldCfgFile := cfgFile
-	t.Cleanup(func() {
-		cfgFile = oldCfgFile
-		rootCmd.SetArgs(nil)
-	})
+	isolateInitConfig(t)
+	t.Cleanup(func() { rootCmd.SetArgs(nil) })
 
 	rootCmd.SetArgs([]string{"--config", explicitConfig, "config", "set", "models.primary", "new"})
 	if err := rootCmd.Execute(); err != nil {

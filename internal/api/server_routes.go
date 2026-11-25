@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -31,13 +30,8 @@ func registerPublicRoutes(r chi.Router, state *AppState) {
 	})
 }
 
-// registerAgentSessionTurnRoutes registers dashboard, agent inference, session,
-// and turn routes.
+// registerAgentSessionTurnRoutes registers agent inference, session, and turn routes.
 func registerAgentSessionTurnRoutes(r chi.Router, state *AppState, agentName string, analysisLimit func(http.Handler) http.Handler) {
-	// Dashboard.
-	r.Get("/", DashboardHandler())
-	r.Get("/dashboard", DashboardHandler())
-
 	// Agent inference.
 	r.Post("/api/agent/message", routes.AgentMessage(state.Pipeline, agentName))
 	r.Post("/api/agent/message/stream", routes.AgentMessageStream(state.Pipeline, state.LLM, agentName, state.StreamFinalizer))
@@ -392,9 +386,24 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 	}
 }
 
-// registerWebSocketRoutes registers the WebSocket endpoint and ticket issuance.
-func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig, state *AppState, mcpToolSurface *mcpToolSurface) {
-	wsTickets := NewTicketStore(ctx, 60*time.Second)
+// registerDashboardRoutes registers the dashboard page in a loopback-only group. It sits
+// outside APIKeyAuth: a browser cannot send the key, so a key would lock the operator out.
+// With a key set, each page load carries a fresh /ws ticket instead.
+func registerDashboardRoutes(r chi.Router, cfg ServerConfig, wsTickets *TicketStore) {
+	var mint func() string
+	if cfg.APIKey != "" {
+		mint = wsTickets.Issue
+	}
+	r.Group(func(r chi.Router) {
+		r.Use(DashboardLoopbackOnly(cfg.APIKey))
+		r.Get("/", DashboardHandler(mint))
+		r.Get("/dashboard", DashboardHandler(mint))
+	})
+}
+
+// registerWebSocketRoute registers /ws outside APIKeyAuth. HandleWebSocket makes the access
+// decision itself, because a browser presents a ticket, not the key.
+func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig, state *AppState, mcpToolSurface *mcpToolSurface, wsTickets *TicketStore) {
 	r.Get("/ws", HandleWebSocket(WSHandlerDeps{
 		BackgroundCtx:            ctx,
 		Bus:                      state.EventBus,
@@ -421,5 +430,4 @@ func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig
 		ChannelTester:            state.ChannelTester,
 		Snapshots:                BuildTopicSnapshots(state),
 	}))
-	r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))
 }

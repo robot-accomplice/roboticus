@@ -8,8 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
-
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/db"
 )
 
@@ -27,9 +26,7 @@ func withTracesStore(t *testing.T, seed func(*testing.T, *db.Store)) {
 	if err := store.Close(); err != nil {
 		t.Fatalf("close traces db: %v", err)
 	}
-	oldDB := viper.GetString("database.path")
-	viper.Set("database.path", dbPath)
-	t.Cleanup(func() { viper.Set("database.path", oldDB) })
+	testhelp.SetViper(t, "database.path", dbPath)
 }
 
 func seedPrompt(t *testing.T, store *db.Store, id, turnID, sessionID, createdAt, promptJSON string) {

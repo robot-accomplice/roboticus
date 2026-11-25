@@ -218,22 +218,9 @@ func (d *Daemon) run(ctx context.Context) {
 // hand-written field by field and a field left out is invisible: not a compile error, not a test
 // failure, just a setting that silently does nothing.
 //
-// server.api_key is DELIBERATELY NOT CARRIED, and this is the single place that decides it.
-// Wiring it is a one-line change and it was made once (a767ec31, reverted): the key reached
-// APIKeyAuth, which then stops admitting loopback and answers 401 to any request without an
-// x-api-key header. No first-party client can send one. The dashboard SPA is a pure-WebSocket
-// client whose window.fetch to internal URLs is deliberately blocked and which is pinned by test
-// against depending on /api/ws-ticket, so it can neither carry a header nor obtain a ticket; /ws
-// demands a ticket as soon as a key is set; /api/ws-ticket itself sits inside the authenticated
-// group; and the CLI's daemon client has no key flag at all. Setting the key therefore locked the
-// operator out of their own dashboard with no in-product recovery, on the advice of the product's
-// own generated documentation.
-//
-// So the honest state is: the key is accepted by config, warned about at startup
-// (warnAPIKeyNotEnforced), and not enforced. Making it enforceable is one complete change -- a
-// loopback-reachable dashboard and ticket endpoint, ticket acquisition in the SPA, a CLI flag, and
-// a test that builds a server WITH a key and asserts / and /ws still work -- tracked as its own
-// issue rather than smuggled in as a line here.
+// server.api_key is enforced (KOP-202). With a key set, the REST API needs the key, /ws needs the
+// key or a single-use ticket, and the loopback-only dashboard mints a ticket per page load, so the
+// operator keeps the dashboard. The CLI presents the key from --api-key / KOPOS_API_KEY / config.
 func apiServerConfigFrom(cfg *core.Config) api.ServerConfig {
 	srvCfg := api.DefaultServerConfig()
 	if cfg.Server.Port > 0 {
@@ -242,23 +229,8 @@ func apiServerConfigFrom(cfg *core.Config) api.ServerConfig {
 	if cfg.Server.Bind != "" {
 		srvCfg.Bind = cfg.Server.Bind
 	}
+	srvCfg.APIKey = cfg.Server.APIKey
 	return srvCfg
-}
-
-// warnAPIKeyNotEnforced tells the operator, at every boot, that a key they configured is not
-// protecting anything.
-//
-// Silence here would be the worse failure: an operator who sets api_key believes the API is
-// authenticated, and a security control that is believed-on and actually-off is more dangerous
-// than one that is plainly absent. Advisory, never fatal -- the daemon still starts, because
-// refusing to boot over a setting the operator is entitled to have is parenting, not protecting.
-func warnAPIKeyNotEnforced(cfg *core.Config) {
-	if cfg.Server.APIKey == "" {
-		return
-	}
-	log.Warn().Msg("server.api_key is set but NOT ENFORCED in this release: the HTTP API still " +
-		"admits loopback callers without it, and no first-party client can present one. Do not " +
-		"treat the API as authenticated. Non-loopback callers remain refused outright.")
 }
 
 // startAPIServer configures and binds the HTTP API, then serves it in a
@@ -270,7 +242,6 @@ func warnAPIKeyNotEnforced(cfg *core.Config) {
 // abort), true once serving has been launched.
 func (d *Daemon) startAPIServer(ctx context.Context) bool {
 	srvCfg := apiServerConfigFrom(d.cfg)
-	warnAPIKeyNotEnforced(d.cfg)
 
 	// ── Startup Phase: Port conflict resolution (Rust parity) ────────────
 	// Check if the port is already in use and attempt to resolve.

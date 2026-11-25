@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/viper"
-
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
@@ -20,9 +19,7 @@ import (
 // mutates NOTHING — the read-only contract that makes check safe to run anytime.
 func TestReportMechanicDomains_ReportsStaleSkillReadOnly(t *testing.T) {
 	testutil.SetHome(t, t.TempDir()) // keep the operator's real ~/.kopos keystore out of reach
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	store := testutil.TempStore(t)
 	cold := time.Now().UTC().AddDate(0, 0, -100).Format("2006-01-02T15:04:05Z")
@@ -59,9 +56,7 @@ func TestReportMechanicDomains_ReportsStaleSkillReadOnly(t *testing.T) {
 // repair fold proposes across all domains but applies NOTHING unless the operator
 // confirms — and on confirmation the reversible action (skill enabled=0) is applied.
 func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	testhelp.SetViper(t, "color", "never")
 
 	// NAME the instance. An empty Config leaves Database.Path unset, core.InstanceDir
 	// then falls back to the operator's live ~/.kopos, and this test confirms

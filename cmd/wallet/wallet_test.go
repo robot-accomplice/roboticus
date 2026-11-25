@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/db"
-
-	"github.com/spf13/viper"
 )
 
 func TestWalletCmd_DoesNotUseWalletAPILoopback(t *testing.T) {
@@ -81,9 +80,5 @@ func prepareWalletDB(t *testing.T) string {
 
 func configureWalletDB(t *testing.T, dbPath string) {
 	t.Helper()
-	old := viper.GetString("database.path")
-	viper.Set("database.path", dbPath)
-	t.Cleanup(func() {
-		viper.Set("database.path", old)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
 }

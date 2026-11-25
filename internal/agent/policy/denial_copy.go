@@ -86,7 +86,7 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	case "rate_limit":
 		return "This tool hit the configured per-minute rate limit. Wait briefly and retry, or raise the limit in policy engine config if appropriate."
 	case "financial":
-		return "The requested amount exceeds the configured transfer cap. Operators can adjust financial limits in policy configuration if this cap should be higher."
+		return "The tool moves money, and its amount was above the configured transfer cap, negative, or not readable. Send one definite amount in the tool's own format. Operators can adjust financial limits in policy configuration if this cap should be higher."
 	case "validation":
 		return "The tool arguments failed validation (size or safety heuristics). Retry with smaller or simpler parameters; if this is a false positive, operators may adjust validation limits in policy config."
 	case "config_protection":

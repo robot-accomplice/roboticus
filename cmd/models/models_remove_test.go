@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/db"
 
@@ -15,23 +16,13 @@ import (
 
 func withModelsRemoveConfig(t *testing.T, configPath string) {
 	t.Helper()
-	oldConfig := viper.GetString("config")
-	oldDB := viper.GetString("database.path")
-	oldPrimary := viper.GetString("models.primary")
-	oldFallbacks := viper.GetStringSlice("models.fallbacks")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("config", configPath)
-	viper.Set("database.path", filepath.Join(t.TempDir(), "remove-test.db"))
-	viper.Set("models.primary", "primary-model")
-	viper.Set("models.fallbacks", []string{"fb-1", "fb-2"})
-	viper.Set("server.port", 18789)
+	testhelp.SetViper(t, "config", configPath)
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "remove-test.db"))
+	testhelp.SetViper(t, "models.primary", "primary-model")
+	testhelp.SetViper(t, "models.fallbacks", []string{"fb-1", "fb-2"})
+	testhelp.SetViper(t, "server.port", 18789)
 	core.SetConfigFilePathOverride(configPath)
 	t.Cleanup(func() {
-		viper.Set("config", oldConfig)
-		viper.Set("database.path", oldDB)
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("models.fallbacks", oldFallbacks)
-		viper.Set("server.port", oldPort)
 		core.SetConfigFilePathOverride("")
 	})
 }
@@ -84,7 +75,7 @@ func TestModelsRemoveCmd_ResolvesAliasForConfiguredFallback(t *testing.T) {
 		t.Fatalf("write config fixture: %v", err)
 	}
 	withModelsRemoveConfig(t, configPath)
-	viper.Set("models.fallbacks", []string{"ollama/phi4-mini"})
+	testhelp.SetViper(t, "models.fallbacks", []string{"ollama/phi4-mini"})
 
 	modelsRemoveCmd.SetContext(context.Background())
 	if err := modelsRemoveCmd.RunE(modelsRemoveCmd, []string{"ollama/phi4-mini:latest"}); err != nil {

@@ -33,5 +33,12 @@ func DaemonControlClient() (daemoncontrol.Client, error) {
 		}
 		endpoint = fmt.Sprintf("http://%s:%d", bind, port)
 	}
-	return daemoncontrol.Client{Endpoint: endpoint, Timeout: 10 * time.Second}, nil
+	return daemoncontrol.Client{Endpoint: endpoint, Timeout: 10 * time.Second, APIKey: DaemonAPIKey()}, nil
+}
+
+// DaemonAPIKey is the one place the CLI reads the key it presents to a running daemon:
+// server.api_key, set by --api-key, KOPOS_API_KEY, or the config file (in that order).
+// Empty means the daemon is expected to run without a key (loopback only).
+func DaemonAPIKey() string {
+	return strings.TrimSpace(viper.GetString("server.api_key"))
 }

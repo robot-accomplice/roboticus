@@ -513,3 +513,32 @@ func countRows(t *testing.T, p *Pipeline, query, turnID string) int {
 	}
 	return n
 }
+
+// KOP-435 keeps the finalize writes independent on purpose. The trace, the diagnostics and the
+// interruption record are three separate views of one turn; a failure in one must not take the
+// others with it. One transaction around them would turn a single bad write into a turn with no
+// record at all. This pins that each write lands alone.
+func TestFinalizeTurn_TraceWriteFailureKeepsTheOtherRecords(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	if _, err := p.store.ExecContext(context.Background(),
+		`CREATE TRIGGER fail_trace BEFORE INSERT ON pipeline_traces BEGIN SELECT RAISE(ABORT, 'trace refused'); END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	p.finalizeTurn(ctx, pc, ctx.Err())
+
+	if tracePersisted(t, p, pc.turnID) {
+		t.Fatal("trace persisted although the trigger refused it; the test setup is wrong")
+	}
+	if !diagnosticsPersisted(t, p, pc.turnID) {
+		t.Error("diagnostics lost with the trace: the finalize writes must stay independent")
+	}
+	if !interruptionRecorded(t, p, pc.turnID) {
+		t.Error("interruption record lost with the trace: the finalize writes must stay independent")
+	}
+	if task := p.tasks.Get(pc.taskID); task == nil || task.State != TaskInterrupted {
+		t.Errorf("task = %+v, want TaskInterrupted after a trace write failure", task)
+	}
+}

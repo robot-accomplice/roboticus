@@ -3,6 +3,7 @@ package memory
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"hash/fnv"
 	"kopos/internal/core"
@@ -14,18 +15,24 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// The entry and its memory_index row go in one transaction (KOP-435): an entry
+// without its index row is invisible to retrieval. The embedding is a network
+// call, so it runs after the commit; a miss there is backfilled later.
 func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classification, content string, importance int) {
 	entryID := db.NewID()
-	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO episodic_memory (id, classification, content, importance)
-		 VALUES (?, ?, ?, ?)`,
-		entryID, classification, content, importance,
-	)
-	if err != nil {
+	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO episodic_memory (id, classification, content, importance)
+			 VALUES (?, ?, ?, ?)`,
+			entryID, classification, content, importance,
+		); err != nil {
+			return err
+		}
+		return autoIndex(ctx, tx, "episodic_memory", entryID, content)
+	}); err != nil {
 		log.Warn().Err(err).Msg("failed to store episodic memory")
 		return
 	}
-	mm.autoIndex(ctx, "episodic_memory", entryID, content)
 	mm.embedAndStore(ctx, "episodic_memory", entryID, content)
 }
 
@@ -53,9 +60,13 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 			Msg("semantic memory: credentials scrubbed before permanent write")
 		value = safe
 	}
+	// The upsert, its index row and its knowledge facts go in one transaction
+	// (KOP-435). The embedding runs after the commit, as in the episodic path.
 	entryID := db.NewID()
-	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
+	actualID := entryID
+	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
 		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
 		 ON CONFLICT(category, key) DO UPDATE SET
 		     value = excluded.value,
@@ -72,20 +83,26 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		         WHEN semantic_memory.value = excluded.value THEN semantic_memory.effective_date
 		         ELSE datetime('now')
 		     END`,
-		entryID, category, key, value, string(provenance),
-	)
-	if err != nil {
+			entryID, category, key, value, string(provenance),
+		); err != nil {
+			return err
+		}
+		// On conflict the row keeps its old id; index and facts must point at it.
+		if err := tx.QueryRowContext(ctx,
+			`SELECT id FROM semantic_memory WHERE category = ? AND key = ?`,
+			category, key,
+		).Scan(&actualID); err != nil {
+			return fmt.Errorf("read back semantic id: %w", err)
+		}
+		if err := autoIndex(ctx, tx, "semantic_memory", actualID, key+": "+value); err != nil {
+			return err
+		}
+		return storeKnowledgeFacts(ctx, tx, "semantic_memory", actualID, key, value)
+	}); err != nil {
 		log.Warn().Err(err).Msg("failed to store semantic memory")
 		return
 	}
-	actualID := entryID
-	_ = mm.store.QueryRowContext(ctx,
-		`SELECT id FROM semantic_memory WHERE category = ? AND key = ?`,
-		category, key,
-	).Scan(&actualID)
-	mm.autoIndex(ctx, "semantic_memory", actualID, key+": "+value)
 	mm.embedAndStore(ctx, "semantic_memory", actualID, key+": "+value)
-	mm.extractKnowledgeFacts(ctx, "semantic_memory", actualID, key, value)
 }
 
 // MarkSemanticStale marks semantic entries as stale by category and key prefix.
@@ -216,13 +233,13 @@ var graphRelationPatterns = []struct {
 	{relation: "version_of", markers: []string{" version of "}},
 }
 
-func (mm *Manager) extractKnowledgeFacts(ctx context.Context, sourceTable, sourceID, key, value string) {
-	if mm.store == nil {
-		return
-	}
+// storeKnowledgeFacts writes the facts in value and their index rows through q,
+// which is the caller's transaction (KOP-435). It stops at the first failure so
+// the caller rolls the whole memory write back.
+func storeKnowledgeFacts(ctx context.Context, q db.Querier, sourceTable, sourceID, key, value string) error {
 	for _, fact := range extractKnowledgeFacts(key, value) {
 		factID := knowledgeFactID(sourceTable, sourceID, fact.Subject, fact.Relation, fact.Object)
-		if _, err := mm.store.ExecContext(ctx,
+		if _, err := q.ExecContext(ctx,
 			`INSERT INTO knowledge_facts (id, subject, relation, object, source_table, source_id, confidence)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET
@@ -235,11 +252,13 @@ func (mm *Manager) extractKnowledgeFacts(ctx context.Context, sourceTable, sourc
 			   updated_at = datetime('now')`,
 			factID, fact.Subject, fact.Relation, fact.Object, sourceTable, sourceID, 0.75,
 		); err != nil {
-			mm.errBus.ReportIfErr(err, "memory", "store_knowledge_fact", core.SevWarning)
-			continue
+			return fmt.Errorf("store knowledge fact: %w", err)
 		}
-		mm.autoIndex(ctx, "knowledge_facts", factID, fact.Subject+" "+fact.Relation+" "+fact.Object)
+		if err := autoIndex(ctx, q, "knowledge_facts", factID, fact.Subject+" "+fact.Relation+" "+fact.Object); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func extractKnowledgeFacts(key, value string) []extractedFact {
@@ -316,16 +335,18 @@ func knowledgeFactID(sourceTable, sourceID, subject, relation, object string) st
 // autoIndex creates a memory_index entry for a newly stored memory.
 // Rust parity: auto_index() is called after every store_* function during ingestion.
 // Uses INSERT OR IGNORE so consolidation backfill won't create duplicates.
-func (mm *Manager) autoIndex(ctx context.Context, sourceTable, sourceID, content string) {
+// It writes through q, the caller's transaction, and returns the error so the
+// memory row it indexes rolls back with it (KOP-435).
+func autoIndex(ctx context.Context, q db.Querier, sourceTable, sourceID, content string) error {
 	summary := content
 	if len(summary) > 200 {
 		summary = summary[:200]
 	}
-	_, err := mm.store.ExecContext(ctx,
+	if _, err := q.ExecContext(ctx,
 		`INSERT OR IGNORE INTO memory_index (id, source_table, source_id, summary)
 		 VALUES (?, ?, ?, ?)`,
-		db.NewID(), sourceTable, sourceID, summary)
-	if err != nil {
-		log.Debug().Err(err).Str("source", sourceTable).Msg("auto-index: insert failed")
+		db.NewID(), sourceTable, sourceID, summary); err != nil {
+		return fmt.Errorf("auto-index %s: %w", sourceTable, err)
 	}
+	return nil
 }

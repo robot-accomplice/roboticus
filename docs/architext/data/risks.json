@@ -34,7 +34,8 @@
       "mitigations": [
         "Keep /api/** external-only.",
         "Use websocket/control and local services for first-party flows.",
-        "Reconsider only after real auth and SSL/TLS support."
+        "Reconsider only after real auth and SSL/TLS support.",
+        "KOP-202: server.api_key is enforced on /api and /ws when set, and the CLI refuses to fall back to local writes on a 401/403. This does not close the risk: there is no TLS, and a local process can still take a /ws ticket from the loopback-only dashboard."
       ],
       "relatedNodes": [
         "api-server",

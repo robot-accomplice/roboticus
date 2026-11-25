@@ -3,15 +3,14 @@ package admin
 import (
 	"bytes"
 	"context"
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 )
 
 func TestAdminStatsCmd_DoesNotUseStatsAPILoopback(t *testing.T) {
@@ -257,23 +256,11 @@ VALUES ('tx1', 'credit', 10.5, 'USDC', 'operator', '0xabc')`); err != nil {
 
 func withAdminModelsConfig(t *testing.T) {
 	t.Helper()
-	oldPrimary := viper.GetString("models.primary")
-	oldFallbacks := viper.GetStringSlice("models.fallbacks")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("models.fallbacks", []string{"ollama/gemma4"})
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("database.path", filepath.Join(t.TempDir(), "state.db"))
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("models.fallbacks", oldFallbacks)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "models.fallbacks", []string{"ollama/gemma4"})
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "state.db"))
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func withMetricsStore(t *testing.T, seed func(*db.Store)) {
@@ -288,20 +275,10 @@ func withMetricsStore(t *testing.T, seed func(*db.Store)) {
 		t.Fatalf("close stats db: %v", err)
 	}
 
-	oldDB := viper.GetString("database.path")
-	oldPrimary := viper.GetString("models.primary")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
@@ -318,37 +295,12 @@ func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
 		t.Fatalf("close admin agents db: %v", err)
 	}
 
-	oldDB := viper.GetString("database.path")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldAgentIDSet := viper.IsSet("agent.id")
-	oldAgentID := viper.GetString("agent.id")
-	oldAgentNameSet := viper.IsSet("agent.name")
-	oldAgentName := viper.GetString("agent.name")
-	oldPrimarySet := viper.IsSet("models.primary")
-	oldPrimary := viper.GetString("models.primary")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("agent.id", "default")
-	viper.Set("agent.name", "Duncan")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("providers_file", oldProvidersFile)
-		restoreViperString("agent.id", oldAgentID, oldAgentIDSet)
-		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
-		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
-		viper.Set("server.port", oldPort)
-	})
-}
-
-func restoreViperString(key string, value string, wasSet bool) {
-	if wasSet {
-		viper.Set(key, value)
-		return
-	}
-	viper.Set(key, nil)
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	testhelp.SetViper(t, "agent.id", "default")
+	testhelp.SetViper(t, "agent.name", "Duncan")
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "server.port", 18789)
 }
 
 func seedAdminAgentRows(t *testing.T, store *db.Store) {

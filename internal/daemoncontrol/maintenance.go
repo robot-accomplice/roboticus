@@ -2,7 +2,9 @@ package daemoncontrol
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -23,6 +25,24 @@ func (c Client) Ping(ctx context.Context) error {
 	defer cancel()
 	_ = conn.Close(websocket.StatusNormalClosure, "ping")
 	return nil
+}
+
+// Running reports whether a daemon answers at the endpoint. A daemon that answers and
+// refuses the caller returns (true, ErrRefused): it is running, so the caller must abort
+// and must not write the database from a second process. Any other failure is "not running".
+func (c Client) Running(ctx context.Context) (bool, error) {
+	if strings.TrimSpace(c.Endpoint) == "" {
+		return false, nil
+	}
+	err := c.Ping(ctx)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrRefused):
+		return true, err
+	default:
+		return false, nil
+	}
 }
 
 // RunMaintenance asks the running daemon to run database maintenance through its

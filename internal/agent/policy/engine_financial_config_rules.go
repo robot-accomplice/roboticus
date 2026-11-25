@@ -16,7 +16,8 @@ import (
 // whose subject mentioned transfer_all were all denied in a measured probe, 4 of 4 benign
 // calls. Argument-text sniffing is the wrong instrument for this, and there is no
 // agent-facing money-moving tool for it to gate: fund operations are agent-absent by
-// design. Scoping a real drain gate to declared financial tools is tracked on KOP-193 (#441).
+// design. The financial rule (engine_rules.go) now applies only to tools that declare a spend
+// through tools.SpendDeclarer, and fails closed for them (KOP-193).
 
 // --- Rule: Config Protection ---
 
@@ -27,15 +28,16 @@ type configProtectionRule struct{}
 func (r *configProtectionRule) Name() string  { return "config_protection" }
 func (r *configProtectionRule) Priority() int { return 7 }
 
-// configWriteTools are tools that can modify files.
-var configWriteTools = map[string]bool{
-	"write_file": true,
+// configCommandTools are the command-payload tools that can modify files. File-writing tools are
+// not listed here: they declare tools.FileWriteSink, so edit_file is covered with write_file
+// (KOP-203) and a new sink is covered without an edit to this rule.
+var configCommandTools = map[string]bool{
 	"bash":       true,
 	"run_script": true,
 }
 
-func (r *configProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
-	if !configWriteTools[req.ToolName] {
+func (r *configProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
+	if !configCommandTools[req.ToolName] && tools.FileWriteSinkFor(reg, req.ToolName) == nil {
 		return Allow()
 	}
 

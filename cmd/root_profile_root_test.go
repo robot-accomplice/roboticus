@@ -17,10 +17,7 @@ func TestInitConfig_ProfileRecordsTheInstanceRoot(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	t.Cleanup(func() {
-		core.SetInstanceConfigDir("")
-		core.SetConfigFilePathOverride("")
-	})
+	isolateInitConfig(t)
 
 	instance := filepath.Join(home, ".kopos")
 	profileDir := filepath.Join(instance, "profiles", "pm")
@@ -31,9 +28,7 @@ func TestInitConfig_ProfileRecordsTheInstanceRoot(t *testing.T) {
 		t.Fatalf("write profile config: %v", err)
 	}
 
-	oldCfgFile := cfgFile
 	cfgFile = ""
-	t.Cleanup(func() { cfgFile = oldCfgFile })
 	t.Setenv("KOPOS_CONFIG", "")
 	t.Setenv("KOPOS_PROFILE", "pm")
 

@@ -1,16 +1,15 @@
 package agent
 
 import (
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/statusview"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/statusview"
 )
 
 func TestStatusCmd_DoesNotUseStatusAPILoopback(t *testing.T) {
@@ -126,64 +125,28 @@ func configureStatusTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 
 func configureStatusTestConfig(t *testing.T, dbPath string) {
 	t.Helper()
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	oldAgentNameSet := viper.IsSet("agent.name")
-	oldAgentName := viper.GetString("agent.name")
-	oldPrimarySet := viper.IsSet("models.primary")
-	oldPrimary := viper.GetString("models.primary")
-	oldProvidersSet := viper.IsSet("providers")
-	oldProviders := viper.GetStringMap("providers")
-	oldTelegramSet := viper.IsSet("channels.telegram")
-	oldTelegramEnabled := viper.GetBool("channels.telegram.enabled")
-	oldTelegramTokenRef := viper.GetString("channels.telegram.token_ref")
 
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	viper.Set("agent.name", "Duncan")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("providers", map[string]any{
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "agent.name", "Duncan")
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	testhelp.SetViper(t, "providers", map[string]any{
 		"deepseek": map[string]any{
 			"url":    "https://api.deepseek.com",
 			"format": "openai",
 			"tier":   "cloud",
 		},
 	})
-	viper.Set("channels.telegram.enabled", true)
-	viper.Set("channels.telegram.token_ref", "telegram_bot_token")
+	testhelp.SetViper(t, "channels.telegram.enabled", true)
+	testhelp.SetViper(t, "channels.telegram.token_ref", "telegram_bot_token")
 
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
-		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
-		if oldProvidersSet {
-			viper.Set("providers", oldProviders)
-		} else {
-			viper.Set("providers", nil)
-		}
-		if oldTelegramSet {
-			viper.Set("channels.telegram.enabled", oldTelegramEnabled)
-			viper.Set("channels.telegram.token_ref", oldTelegramTokenRef)
-		} else {
-			viper.Set("channels.telegram", nil)
-		}
-	})
 }
 
 func configureAgentHumanOutput(t *testing.T) {
 	t.Helper()
-	oldJSON := viper.GetBool("json")
-	oldQuiet := viper.GetBool("quiet")
-	oldColor := viper.GetString("color")
-	viper.Set("json", false)
-	viper.Set("quiet", false)
-	viper.Set("color", "never")
-	t.Cleanup(func() {
-		viper.Set("json", oldJSON)
-		viper.Set("quiet", oldQuiet)
-		viper.Set("color", oldColor)
-	})
+	testhelp.SetViper(t, "json", false)
+	testhelp.SetViper(t, "quiet", false)
+	testhelp.SetViper(t, "color", "never")
 }
 
 func seedStatusRows(t *testing.T, store *db.Store) {

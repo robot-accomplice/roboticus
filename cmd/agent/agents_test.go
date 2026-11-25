@@ -1,13 +1,12 @@
 package agent
 
 import (
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"net/http"
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 )
 
 func TestAgentsListCmd_DoesNotUseAgentsAPILoopback(t *testing.T) {
@@ -104,26 +103,11 @@ func TestAgentsStartStopCmd_LocalStore(t *testing.T) {
 func configureAgentsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "agents.db")
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	oldAgentIDSet := viper.IsSet("agent.id")
-	oldAgentID := viper.GetString("agent.id")
-	oldAgentNameSet := viper.IsSet("agent.name")
-	oldAgentName := viper.GetString("agent.name")
-	oldPrimarySet := viper.IsSet("models.primary")
-	oldPrimary := viper.GetString("models.primary")
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	viper.Set("agent.id", "default")
-	viper.Set("agent.name", "Duncan")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-		restoreViperString("agent.id", oldAgentID, oldAgentIDSet)
-		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
-		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "agent.id", "default")
+	testhelp.SetViper(t, "agent.name", "Duncan")
+	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
 
 	store, err := db.Open(dbPath)
 	if err != nil {
@@ -135,14 +119,6 @@ func configureAgentsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	if err := store.Close(); err != nil {
 		t.Fatalf("close agents db: %v", err)
 	}
-}
-
-func restoreViperString(key string, value string, wasSet bool) {
-	if wasSet {
-		viper.Set(key, value)
-		return
-	}
-	viper.Set(key, nil)
 }
 
 func seedAgentRows(t *testing.T, store *db.Store) {

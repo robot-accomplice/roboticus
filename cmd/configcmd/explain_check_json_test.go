@@ -7,8 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
-
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/selfknowledge"
 )
 
@@ -79,9 +78,8 @@ func TestEmitExplainCheckJSON_CleanSweepSucceeds(t *testing.T) {
 func captureStdout(t *testing.T, fn func() error) (string, error) {
 	t.Helper()
 	// PrintJSON honours --quiet by printing nothing, which would make these assertions vacuous.
-	viper.Set("quiet", false)
-	viper.Set("json", true)
-	t.Cleanup(func() { viper.Set("json", false) })
+	testhelp.SetViper(t, "quiet", false)
+	testhelp.SetViper(t, "json", true)
 
 	r, w, err := os.Pipe()
 	if err != nil {

@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/viper"
-
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
@@ -49,8 +48,7 @@ func TestSplitProposals_GroupsByKeyAndSeparatesInformational(t *testing.T) {
 // and keeps going, all accepts every remaining unit, none declines every remaining
 // unit.
 func TestWalkDomainUnits_YesNoAllNone(t *testing.T) {
-	restore := quietColor(t)
-	defer restore()
+	quietColor(t)
 
 	units := []keyedUnit{
 		{key: "k1", actions: []mechanic.Action{{Key: "k1", Summary: "1"}}},
@@ -94,8 +92,7 @@ func TestRepairMechanicDomains_AppliesAcceptedSubsetOnly(t *testing.T) {
 	// operator's real ~/.kopos keystore until the pre-rename migration (fd1995e9) made that a write
 	// the guard stops.
 	testutil.SetHome(t, t.TempDir())
-	restore := quietColor(t)
-	defer restore()
+	quietColor(t)
 
 	store := testutil.TempStore(t)
 	cold := time.Now().UTC().AddDate(0, 0, -120).Format("2006-01-02T15:04:05Z")
@@ -183,13 +180,10 @@ func withStdin(t *testing.T, input string, fn func() mechanicDecision) mechanicD
 	return got
 }
 
-// quietColor forces color off for deterministic captured output and returns a
-// restore func.
-func quietColor(t *testing.T) func() {
+// quietColor forces color off for deterministic captured output for the rest of the test.
+func quietColor(t *testing.T) {
 	t.Helper()
-	old := viper.GetString("color")
-	viper.Set("color", "never")
-	return func() { viper.Set("color", old) }
+	testhelp.SetViper(t, "color", "never")
 }
 
 // scriptedPrompter returns a prompter that yields the given decisions in order,

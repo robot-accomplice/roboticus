@@ -1,13 +1,12 @@
 package agent
 
 import (
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
 	"net/http"
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/db"
 )
 
 func TestMemoryReadCmds_DoNotUseMemoryAPILoopback(t *testing.T) {
@@ -135,14 +134,8 @@ func TestMemoryConsolidateCmd_LocalStore(t *testing.T) {
 func configureMemoryTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
-	old := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", old)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open memory db: %v", err)

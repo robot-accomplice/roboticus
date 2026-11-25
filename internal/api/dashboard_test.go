@@ -17,7 +17,7 @@ import (
 // --- Existing DashboardHandler tests ---
 
 func TestDashboardHandler_StatusOK(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -28,7 +28,7 @@ func TestDashboardHandler_StatusOK(t *testing.T) {
 }
 
 func TestDashboardHandler_ContentType(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -48,7 +48,7 @@ func TestDashboardHandler_ContentType(t *testing.T) {
 // guidance for validated config fields; if it drifts from the validator's
 // accepted set, operators are steered into inputs the load-time validator rejects.
 func TestDashboardHandler_NoStaleAuthorityEnums(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -80,7 +80,7 @@ func TestDashboardHandler_NoStaleAuthorityEnums(t *testing.T) {
 }
 
 func TestDashboardHandler_CSPHeader(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -101,7 +101,7 @@ func TestDashboardHandler_CSPHeader(t *testing.T) {
 }
 
 func TestDashboardHandler_NonceInScriptTags(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -117,7 +117,7 @@ func TestDashboardHandler_NonceInScriptTags(t *testing.T) {
 }
 
 func TestDashboardHandler_ContainsKopos(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -129,7 +129,7 @@ func TestDashboardHandler_ContainsKopos(t *testing.T) {
 }
 
 func TestDashboardHandler_PromptCompressionMarkedBenchmarkOnly(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -144,7 +144,7 @@ func TestDashboardHandler_PromptCompressionMarkedBenchmarkOnly(t *testing.T) {
 }
 
 func TestDashboardHandler_SecurityHeaders(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -158,7 +158,7 @@ func TestDashboardHandler_SecurityHeaders(t *testing.T) {
 }
 
 func TestDashboardHandler_UniqueNoncePerRequest(t *testing.T) {
-	handler := DashboardHandler()
+	handler := DashboardHandler(nil)
 
 	// Two requests should get different nonces.
 	req1 := httptest.NewRequest("GET", "/", nil)

@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/spf13/viper"
-
 	"kopos/cmd/internal/testhelp"
 	agencycore "kopos/internal/agency"
 	"kopos/internal/core"
@@ -84,14 +82,10 @@ func TestAgencyEvaluateCmd_UsesCentralService(t *testing.T) {
 func configureAgencyTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "agency.db")
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	oldAgencySet := viper.IsSet("agency")
-	oldAgency := viper.GetStringMap("agency")
 
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	viper.Set("agency", map[string]any{
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "agency", map[string]any{
 		"enabled":                 true,
 		"agency_level":            core.AgencyLevelBalanced,
 		"autonomy_level":          core.AutonomyLevelAskForWrites,
@@ -101,16 +95,6 @@ func configureAgencyTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 		"allowed_scopes":          []string{"scheduler", "tasks", "memory"},
 		"allowed_action_classes":  []string{"observe", "summarize", "diagnose"},
 		"notification_policy":     core.AgencyNotificationSummaryOnly,
-	})
-
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-		if oldAgencySet {
-			viper.Set("agency", oldAgency)
-		} else {
-			viper.Set("agency", nil)
-		}
 	})
 
 	store, err := db.Open(dbPath)

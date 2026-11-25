@@ -14,8 +14,6 @@ import (
 	"kopos/cmd/internal/testhelp"
 	"kopos/cmd/updatecmd"
 	"kopos/internal/db"
-
-	"github.com/spf13/viper"
 )
 
 func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
@@ -205,19 +203,11 @@ func configureSkillsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) (stri
 
 func configureSkillsTestConfig(t *testing.T, dbPath, skillsDir string) {
 	t.Helper()
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	oldSkillsDir := viper.GetString("skills.directory")
 
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	viper.Set("skills.directory", skillsDir)
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
+	testhelp.SetViper(t, "skills.directory", skillsDir)
 
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-		viper.Set("skills.directory", oldSkillsDir)
-	})
 }
 
 func seedSkillsRows(t *testing.T, store *db.Store) {

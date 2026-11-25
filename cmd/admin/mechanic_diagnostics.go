@@ -67,7 +67,7 @@ func runMechanicDiagnostics(ctx context.Context, store *db.Store, report map[str
 // database maintenance, hygiene, dead-letter status, integrity recheck, local
 // install layout, toolchain helpers, and install cleanup. Extracted from
 // runMechanic (~120-line cap).
-func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) {
+func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) error {
 	// Consolidated database maintenance (formerly the `defrag` command):
 	// snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum.
 	// Routes through the running daemon when it is up (avoids a
@@ -75,7 +75,10 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 	if !jsonOut {
 		printMechanicSection("Database maintenance")
 	}
-	routedViaDaemon, localRepair := runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
+	routedViaDaemon, localRepair, err := runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
+	if err != nil {
+		return err
+	}
 
 	if !jsonOut {
 		printMechanicSection("Database hygiene")
@@ -209,4 +212,5 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 			})
 		}
 	}
+	return nil
 }

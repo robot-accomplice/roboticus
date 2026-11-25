@@ -59,20 +59,12 @@ func (p *Pipeline) persistAssistantMessage(ctx context.Context, sess *Session, c
 		return "", nil
 	}
 	id := db.NewID()
-	if _, err := p.store.ExecContext(context.WithoutCancel(ctx),
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'assistant', ?, ?)`,
-		id, sess.ID, content, topicTag,
-	); err != nil {
+	// The reply and the session activity stamp go in one transaction (KOP-435).
+	// sessions.updated_at drives ListSessions order and the DB quiescence check; a
+	// stamp failure was only logged before, which left both stale.
+	if err := db.NewSessionRepository(p.store).StoreAssistantReply(
+		context.WithoutCancel(ctx), id, sess.ID, content, topicTag); err != nil {
 		return "", err
-	}
-	// Stamp session activity: sessions.updated_at was only ever written at create /
-	// archive, so ListSessions (ORDER BY updated_at DESC) never reflected real use and
-	// the DB quiescence check went permanently stale. Bump it on each reply so recency
-	// is live.
-	if _, err := p.store.ExecContext(context.WithoutCancel(ctx),
-		`UPDATE sessions SET updated_at = datetime('now') WHERE id = ?`, sess.ID); err != nil {
-		log.Warn().Err(err).Str("session_id", sess.ID).Msg("failed to stamp session activity")
 	}
 	return id, nil
 }

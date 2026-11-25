@@ -3,16 +3,15 @@ package schedule
 import (
 	"bytes"
 	"io"
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
@@ -296,14 +295,8 @@ func TestCronRepairDelivery_AssignsExplicitTarget(t *testing.T) {
 func configureCronTestDB(t *testing.T, seed func(*db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "cron.db")
-	old := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", old)
-		viper.Set("server.port", oldPort)
-	})
+	testhelp.SetViper(t, "database.path", dbPath)
+	testhelp.SetViper(t, "server.port", 18789)
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open cron db: %v", err)
@@ -318,17 +311,9 @@ func configureCronTestDB(t *testing.T, seed func(*db.Store)) {
 
 func configureScheduleHumanOutput(t *testing.T) {
 	t.Helper()
-	oldJSON := viper.GetBool("json")
-	oldQuiet := viper.GetBool("quiet")
-	oldColor := viper.GetString("color")
-	viper.Set("json", false)
-	viper.Set("quiet", false)
-	viper.Set("color", "never")
-	t.Cleanup(func() {
-		viper.Set("json", oldJSON)
-		viper.Set("quiet", oldQuiet)
-		viper.Set("color", oldColor)
-	})
+	testhelp.SetViper(t, "json", false)
+	testhelp.SetViper(t, "quiet", false)
+	testhelp.SetViper(t, "color", "never")
 }
 
 func captureScheduleStdout(t *testing.T) func() string {

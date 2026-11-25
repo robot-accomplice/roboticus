@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -31,9 +32,13 @@ func resolveSessions(ctx context.Context, limit int) (map[string]any, error) {
 	if base == "" {
 		base = defaultDaemonBaseURL
 	}
-	data, err := fetchSessionsFromDaemon(ctx, base, limit)
+	data, err := fetchSessionsFromDaemon(ctx, base, limit, cmdutil.DaemonAPIKey())
 	if err == nil {
 		return data, nil
+	}
+	if errors.Is(err, errDaemonRefused) {
+		// The daemon is up and refused us. The local database is not a substitute view.
+		return nil, fmt.Errorf("daemon at %s: %w", base, err)
 	}
 	if urlFlag != "" {
 		return nil, fmt.Errorf("could not reach the daemon at %s: %w (it may be down; not falling back to the local database, which would show a different source than the one you targeted)", base, err)
@@ -42,17 +47,26 @@ func resolveSessions(ctx context.Context, limit int) (map[string]any, error) {
 	return readLocalSessions(ctx, limit)
 }
 
-func fetchSessionsFromDaemon(ctx context.Context, base string, limit int) (map[string]any, error) {
+// errDaemonRefused means the daemon answered HTTP 401 or 403: it runs and refused this key.
+var errDaemonRefused = errors.New("daemon refused the request (set --api-key or KOPOS_API_KEY to server.api_key)")
+
+func fetchSessionsFromDaemon(ctx context.Context, base string, limit int, apiKey string) (map[string]any, error) {
 	url := fmt.Sprintf("%s/api/sessions?limit=%d", strings.TrimRight(base, "/"), limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
+	}
+	if apiKey != "" {
+		req.Header.Set("X-Api-Key", apiKey)
 	}
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("HTTP %d: %w", resp.StatusCode, errDaemonRefused)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("daemon returned HTTP %d", resp.StatusCode)
 	}
