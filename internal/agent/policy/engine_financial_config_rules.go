@@ -16,7 +16,8 @@ import (
 // whose subject mentioned transfer_all were all denied in a measured probe, 4 of 4 benign
 // calls. Argument-text sniffing is the wrong instrument for this, and there is no
 // agent-facing money-moving tool for it to gate: fund operations are agent-absent by
-// design. Scoping a real drain gate to declared financial tools is tracked on KOP-193 (#441).
+// design. The financial rule (engine_rules.go) now applies only to tools that declare a spend
+// through tools.SpendDeclarer, and fails closed for them (KOP-193).
 
 // --- Rule: Config Protection ---
 

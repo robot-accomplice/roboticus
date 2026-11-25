@@ -27,6 +27,15 @@ type ExecutableBackedTool interface {
 	WithResolvedExecutable(path string) Tool
 }
 
+// SpendDeclarer marks a tool that moves money. The policy financial rule reads
+// the amount through SpendCents and caps it. SpendCents must return an error
+// when it cannot read a definite amount from params; the rule then denies the
+// call. Tools that do not implement SpendDeclarer are not financial.
+type SpendDeclarer interface {
+	Tool
+	SpendCents(params string) (int64, error)
+}
+
 // RiskLevel classifies how dangerous a tool invocation is.
 type RiskLevel int
 
