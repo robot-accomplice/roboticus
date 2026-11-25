@@ -59,14 +59,77 @@ func (r *SessionRepository) CreateSession(ctx context.Context, id, agentID, scop
 // turns, pipeline_traces, etc. with dangling references. Every step's error
 // is propagated (fail loud), not discarded.
 func (r *SessionRepository) DeleteSession(ctx context.Context, sessionID string) error {
+	return r.inTx(ctx, func(q Querier) error {
+		return deleteSessionCascade(ctx, q, sessionID)
+	})
+}
+
+// inTx runs fn in one transaction when r.q is a *Store. When q is already a
+// transaction (or another Querier), the caller owns atomicity; fn still
+// propagates errors so a failure is not silently swallowed.
+func (r *SessionRepository) inTx(ctx context.Context, fn func(q Querier) error) error {
 	if store, ok := r.q.(*Store); ok {
-		return store.InTx(ctx, func(tx *sql.Tx) error {
-			return deleteSessionCascade(ctx, tx, sessionID)
-		})
+		return store.InTx(ctx, func(tx *sql.Tx) error { return fn(tx) })
 	}
-	// q is already a transaction (or other Querier): the caller owns atomicity;
-	// still propagate errors so a failure is not silently swallowed.
-	return deleteSessionCascade(ctx, r.q, sessionID)
+	return fn(r.q)
+}
+
+// UserMessage is one operator message as stored in session_messages.
+type UserMessage struct {
+	ID               string
+	SessionID        string
+	Content          string
+	ContentPartsJSON string
+	TopicTag         string
+}
+
+// StoreUserTurn stores the operator message and opens its turn in one
+// transaction (KOP-435). Before, a failed turn INSERT was only logged, which
+// left a user message that no turn owns.
+func (r *SessionRepository) StoreUserTurn(ctx context.Context, msg UserMessage, turnID string) error {
+	return r.inTx(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content, content_parts_json, topic_tag)
+			 VALUES (?, ?, 'user', ?, ?, ?)`,
+			msg.ID, msg.SessionID, msg.Content, msg.ContentPartsJSON, msg.TopicTag); err != nil {
+			return fmt.Errorf("insert user message: %w", err)
+		}
+		return insertTurn(ctx, q, turnID, msg.SessionID)
+	})
+}
+
+// CreateTurn opens a turn that has no user message of its own to store with it
+// (the bot-command path).
+func (r *SessionRepository) CreateTurn(ctx context.Context, turnID, sessionID string) error {
+	return insertTurn(ctx, r.q, turnID, sessionID)
+}
+
+func insertTurn(ctx context.Context, q Querier, turnID, sessionID string) error {
+	if _, err := q.ExecContext(ctx,
+		`INSERT INTO turns (id, session_id) VALUES (?, ?)`, turnID, sessionID); err != nil {
+		return fmt.Errorf("insert turn: %w", err)
+	}
+	return nil
+}
+
+// StoreAssistantReply stores an assistant reply and stamps the session's
+// activity in one transaction (KOP-435). sessions.updated_at drives
+// ListSessions order and the DB quiescence check, so a reply without its stamp
+// leaves both stale.
+func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag string) error {
+	return r.inTx(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+			 VALUES (?, ?, 'assistant', ?, ?)`,
+			id, sessionID, content, topicTag); err != nil {
+			return fmt.Errorf("insert assistant message: %w", err)
+		}
+		if _, err := q.ExecContext(ctx,
+			`UPDATE sessions SET updated_at = datetime('now') WHERE id = ?`, sessionID); err != nil {
+			return fmt.Errorf("stamp session activity: %w", err)
+		}
+		return nil
+	})
 }
 
 // deleteSessionCascade deletes a session and its dependents through the given

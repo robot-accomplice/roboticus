@@ -158,36 +158,14 @@ func (mm *Manager) IngestPolicyDocument(ctx context.Context, in PolicyIngestionI
 func (mm *Manager) ingestReplacement(ctx context.Context, in PolicyIngestionInput, newID, priorID string, priorVersion, version int, confidence float64, effectiveDate sql.NullString) (*PolicyIngestionResult, error) {
 	// We are replacing an existing row. Insert the new one first, then
 	// flip the prior row to stale with a superseded_by pointer so the
-	// Milestone 3 supersession chain stays intact.
-	if err := mm.insertSemanticRow(ctx, semanticInsert{
-		id:       newID,
-		category: in.Category,
-		// Prior row occupies the (category, key) UNIQUE slot. Park the
-		// new row under a versioned key suffix so both survive; the
-		// supersession pointer still resolves from prior to new.
-		key:           versionedKey(in.Key, version, priorVersion),
-		value:         in.Content,
-		confidence:    confidence,
-		version:       version,
-		effectiveDate: effectiveDate,
-		sourceLabel:   in.SourceLabel,
-		isCanonical:   in.Canonical,
-		asserterID:    in.AsserterID,
+	// Milestone 3 supersession chain stays intact. The insert, the flip and
+	// the index row go in one transaction (KOP-435): a failed flip before
+	// left two active revisions of one key. The embedding runs after commit.
+	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
+		return replaceSemanticRevision(ctx, tx, in, newID, priorID, priorVersion, version, confidence, effectiveDate)
 	}); err != nil {
-		return nil, fmt.Errorf("%w: insert new revision: %v", ErrPolicyIngestionRejected, err)
+		return nil, err
 	}
-	if _, err := mm.store.ExecContext(ctx,
-		`UPDATE semantic_memory
-		    SET memory_state = 'stale',
-		        state_reason = 'superseded by policy ingestion',
-		        superseded_by = ?,
-		        updated_at = datetime('now')
-		  WHERE id = ?`,
-		newID, priorID,
-	); err != nil {
-		return nil, fmt.Errorf("%w: mark prior row stale: %v", ErrPolicyIngestionRejected, err)
-	}
-	mm.autoIndex(ctx, "semantic_memory", newID, in.Key+": "+in.Content)
 	mm.embedAndStore(ctx, "semantic_memory", newID, in.Key+": "+in.Content)
 	log.Info().
 		Str("category", in.Category).
@@ -208,13 +186,14 @@ func (mm *Manager) ingestReplacement(ctx context.Context, in PolicyIngestionInpu
 	}, nil
 }
 
-// ingestFresh inserts a brand-new semantic row when no prior row exists at the
-// (category, key) slot, then indexes the new content.
-func (mm *Manager) ingestFresh(ctx context.Context, in PolicyIngestionInput, newID string, version int, confidence float64, effectiveDate sql.NullString) (*PolicyIngestionResult, error) {
-	if err := mm.insertSemanticRow(ctx, semanticInsert{
-		id:            newID,
-		category:      in.Category,
-		key:           in.Key,
+func replaceSemanticRevision(ctx context.Context, q db.Querier, in PolicyIngestionInput, newID, priorID string, priorVersion, version int, confidence float64, effectiveDate sql.NullString) error {
+	if err := insertSemanticRow(ctx, q, semanticInsert{
+		id:       newID,
+		category: in.Category,
+		// Prior row occupies the (category, key) UNIQUE slot. Park the
+		// new row under a versioned key suffix so both survive; the
+		// supersession pointer still resolves from prior to new.
+		key:           versionedKey(in.Key, version, priorVersion),
 		value:         in.Content,
 		confidence:    confidence,
 		version:       version,
@@ -223,9 +202,51 @@ func (mm *Manager) ingestFresh(ctx context.Context, in PolicyIngestionInput, new
 		isCanonical:   in.Canonical,
 		asserterID:    in.AsserterID,
 	}); err != nil {
-		return nil, fmt.Errorf("%w: insert: %v", ErrPolicyIngestionRejected, err)
+		return fmt.Errorf("%w: insert new revision: %v", ErrPolicyIngestionRejected, err)
 	}
-	mm.autoIndex(ctx, "semantic_memory", newID, in.Key+": "+in.Content)
+	if _, err := q.ExecContext(ctx,
+		`UPDATE semantic_memory
+		    SET memory_state = 'stale',
+		        state_reason = 'superseded by policy ingestion',
+		        superseded_by = ?,
+		        updated_at = datetime('now')
+		  WHERE id = ?`,
+		newID, priorID,
+	); err != nil {
+		return fmt.Errorf("%w: mark prior row stale: %v", ErrPolicyIngestionRejected, err)
+	}
+	if err := autoIndex(ctx, q, "semantic_memory", newID, in.Key+": "+in.Content); err != nil {
+		return fmt.Errorf("%w: %v", ErrPolicyIngestionRejected, err)
+	}
+	return nil
+}
+
+// ingestFresh inserts a brand-new semantic row when no prior row exists at the
+// (category, key) slot, then indexes the new content.
+func (mm *Manager) ingestFresh(ctx context.Context, in PolicyIngestionInput, newID string, version int, confidence float64, effectiveDate sql.NullString) (*PolicyIngestionResult, error) {
+	// The row and its index entry commit together (KOP-435).
+	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
+		if err := insertSemanticRow(ctx, tx, semanticInsert{
+			id:            newID,
+			category:      in.Category,
+			key:           in.Key,
+			value:         in.Content,
+			confidence:    confidence,
+			version:       version,
+			effectiveDate: effectiveDate,
+			sourceLabel:   in.SourceLabel,
+			isCanonical:   in.Canonical,
+			asserterID:    in.AsserterID,
+		}); err != nil {
+			return fmt.Errorf("%w: insert: %v", ErrPolicyIngestionRejected, err)
+		}
+		if err := autoIndex(ctx, tx, "semantic_memory", newID, in.Key+": "+in.Content); err != nil {
+			return fmt.Errorf("%w: %v", ErrPolicyIngestionRejected, err)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	mm.embedAndStore(ctx, "semantic_memory", newID, in.Key+": "+in.Content)
 	log.Info().
 		Str("category", in.Category).
@@ -311,7 +332,7 @@ type semanticInsert struct {
 	asserterID    string
 }
 
-func (mm *Manager) insertSemanticRow(ctx context.Context, r semanticInsert) error {
+func insertSemanticRow(ctx context.Context, q db.Querier, r semanticInsert) error {
 	var asserter sql.NullString
 	if r.asserterID != "" {
 		asserter = sql.NullString{String: r.asserterID, Valid: true}
@@ -320,7 +341,7 @@ func (mm *Manager) insertSemanticRow(ctx context.Context, r semanticInsert) erro
 	if r.sourceLabel != "" {
 		sourceLabel = sql.NullString{String: r.sourceLabel, Valid: true}
 	}
-	_, err := mm.store.ExecContext(ctx,
+	_, err := q.ExecContext(ctx,
 		`INSERT INTO semantic_memory (
 		   id, category, key, value, confidence, memory_state,
 		   version, effective_date, source_label, is_canonical, asserter_id
