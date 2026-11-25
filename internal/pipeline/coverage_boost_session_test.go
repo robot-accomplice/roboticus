@@ -364,3 +364,29 @@ func TestTryShortcut_NoMatch(t *testing.T) {
 		t.Error("should not match non-shortcut")
 	}
 }
+
+// A turn that cannot read its history must fail, not answer as if the
+// conversation were new (KOP-438).
+func TestLoadSession_HistoryLoadFailureFailsTheTurn(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{Store: store})
+	ctx := context.Background()
+
+	sessID := db.NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key) VALUES (?, ?, ?)`,
+		sessID, "a1", "test:"+sessID); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `DROP TABLE session_messages`); err != nil {
+		t.Fatalf("drop session_messages: %v", err)
+	}
+
+	sess, err := pipe.loadSession(ctx, Input{SessionID: sessID, AgentID: "a1", AgentName: "Bot"})
+	if err == nil {
+		t.Fatalf("loadSession returned a session with %d messages and no error; the turn would run without its history", sess.MessageCount())
+	}
+	if !errors.Is(err, core.ErrDatabase) {
+		t.Errorf("error = %v, want core.ErrDatabase", err)
+	}
+}
