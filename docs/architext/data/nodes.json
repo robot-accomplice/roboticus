@@ -2857,12 +2857,16 @@
       "responsibilities": [
         "Strip or downgrade orphaned tool calls.",
         "Normalize provider-specific message requirements.",
-        "Avoid poisoning fallback requests."
+        "Avoid poisoning fallback requests.",
+        "Downgrade assistant tool calls whose arguments are not valid JSON, with their paired results, to replay transcript before any provider normalizer runs (KOP-422)."
       ],
       "owner": "internal/llm",
       "sourcePaths": [
         "internal/llm/message_sanitize.go",
-        "internal/llm/service.go"
+        "internal/llm/service.go",
+        "internal/llm/tool_message_normalization.go",
+        "internal/llm/tool_message_normalization_invalid_args.go",
+        "internal/llm/tool_message_normalization_openai.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -2880,7 +2884,8 @@
         "Malformed assistant.tool_calls history must never be sent to any model/provider."
       ],
       "observability": [
-        "Sanitization counters, provider request diagnostics."
+        "Sanitization counters, provider request diagnostics.",
+        "model_attempt_started records tool_message_fidelity=repaired and tool_message_reason naming each downgraded tool call, id, and args_bytes."
       ],
       "relatedFlows": [
         "model-inference"
@@ -2893,7 +2898,8 @@
       ],
       "verification": [
         "LLM sanitizer tests",
-        "Fallback request tests"
+        "Fallback request tests",
+        "TestNormalizeProviderMessages_TruncatedToolArgsNeverReachTheWire"
       ]
     },
     {

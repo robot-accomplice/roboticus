@@ -512,25 +512,6 @@ func TestToolMessageNormalizationFactory_Ollama_DowngradesOrphanToolResult(t *te
 	}
 }
 
-func TestToolMessageNormalizationFactory_Ollama_InvalidArgumentsFail(t *testing.T) {
-	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-		Format: FormatOllama,
-		Messages: []Message{
-			{Role: "assistant", ToolCalls: []ToolCall{{
-				ID: "call_invalid",
-				Function: ToolCallFunc{
-					Name:      "obsidian_write",
-					Arguments: `{"path":"note.md"`,
-				},
-			}}},
-			{Role: "tool", ToolCallID: "call_invalid", Name: "obsidian_write", Content: "not reached"},
-		},
-	})
-	if result.Disposition != ToolMessageTransformFailed {
-		t.Fatalf("disposition = %q, want transform_failed", result.Disposition)
-	}
-}
-
 func TestMarshalOpenAICompatibleWithMessages_RoundTripJSON(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOllama}}
 	msgs := []map[string]any{

@@ -3,6 +3,7 @@
 package llm
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -173,10 +174,7 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 				continue
 			}
 			msg["content"] = m.Content
-			toolCalls, transformed, err := ollamaToolCalls(m.ToolCalls)
-			if err != nil {
-				return nil, ToolMessageRepaired, err
-			}
+			toolCalls, transformed := ollamaToolCalls(m.ToolCalls)
 			if transformed {
 				fidelity = ToolMessageRepaired
 			}
@@ -227,16 +225,12 @@ func openAICompatibleToolCalls(toolCalls []ToolCall) []map[string]any {
 // (see client_url.go), whose schema requires function.arguments to be a JSON
 // STRING; emitting a JSON object (native ollama /api/chat shape) produces an
 // HTTP 400 ("cannot unmarshal object into ... arguments of type string"). We
-// keep the ollama-specific validation that arguments are well-formed JSON, then
-// emit them as a normalized string.
-func ollamaToolCalls(toolCalls []ToolCall) ([]map[string]any, bool, error) {
+// emit the arguments as a compact JSON string.
+func ollamaToolCalls(toolCalls []ToolCall) ([]map[string]any, bool) {
 	out := make([]map[string]any, 0, len(toolCalls))
 	transformed := false
 	for i, tc := range toolCalls {
-		args, err := ollamaArgumentsPayload(tc.Function.Arguments)
-		if err != nil {
-			return nil, transformed, fmt.Errorf("ollama tool call %q arguments were not valid structured json: %w", tc.Function.Name, err)
-		}
+		args := ollamaArgumentsPayload(tc.Function.Arguments)
 		toolCall := map[string]any{
 			"type": defaultToolCallType(tc.Type),
 			"function": map[string]any{
@@ -253,26 +247,23 @@ func ollamaToolCalls(toolCalls []ToolCall) ([]map[string]any, bool, error) {
 			transformed = true
 		}
 	}
-	return out, transformed, nil
+	return out, transformed
 }
 
-// ollamaArgumentsPayload validates that the stored arguments are well-formed
-// JSON, then returns them as a compact JSON STRING for the OpenAI-compatible
-// endpoint. Empty arguments normalize to "{}".
-func ollamaArgumentsPayload(raw string) (string, error) {
+// ollamaArgumentsPayload returns the stored arguments as a compact JSON STRING
+// for the OpenAI-compatible endpoint. Empty arguments normalize to "{}".
+// downgradeInvalidToolCallArgs runs first and removes every call with invalid
+// JSON arguments, so Compact does not fail here (KOP-422).
+func ollamaArgumentsPayload(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "{}", nil
+		return "{}"
 	}
-	var payload any
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return "", err
+	var compact bytes.Buffer
+	if json.Compact(&compact, []byte(raw)) != nil {
+		return raw
 	}
-	compact, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	return string(compact), nil
+	return compact.String()
 }
 
 func defaultToolCallType(raw string) string {
