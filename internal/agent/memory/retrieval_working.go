@@ -57,12 +57,13 @@ func (mr *Retriever) retrievePlannedEvidence(ctx context.Context, subgoals []Sub
 // regardless of query match. This ensures the agent knows about recent actions
 // even on unrelated queries (Rust: recent ambient context injection).
 func (mr *Retriever) retrieveAmbientRecent(ctx context.Context, hours int) string {
+	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT classification, content, created_at FROM episodic_memory
 		 WHERE memory_state = 'active'
-		 AND created_at >= datetime('now', ?)
+		 AND created_at >= datetime('now', ?)`+scopeSQL+`
 		 ORDER BY created_at DESC LIMIT 5`,
-		fmt.Sprintf("-%d hours", hours),
+		append([]any{fmt.Sprintf("-%d hours", hours)}, scopeArgs...)...,
 	)
 	if err != nil {
 		return ""
@@ -101,9 +102,11 @@ type workingMemoryCandidate struct {
 // low-value summaries.
 func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query string, budgetTokens int) string {
 	maxChars := budgetTokens * mr.charsPerToken
+	scopeSQL, scopeArgs := scopeClause(ctx, "working_memory", "working_memory")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT entry_type, content FROM working_memory
-		 WHERE session_id = ? ORDER BY created_at DESC LIMIT 60`, sessionID)
+		 WHERE session_id = ?`+scopeSQL+` ORDER BY created_at DESC LIMIT 60`,
+		append([]any{sessionID}, scopeArgs...)...)
 	if err != nil {
 		return ""
 	}
@@ -143,10 +146,11 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	// inject the most recent session summary to provide context.
 	if used == 0 && mr.store != nil {
 		var summary string
+		sumScopeSQL, sumScopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT value FROM semantic_memory
-			 WHERE category = 'session_summary' AND memory_state = 'active'
-			 ORDER BY updated_at DESC LIMIT 1`).Scan(&summary)
+			 WHERE category = 'session_summary' AND memory_state = 'active'`+sumScopeSQL+`
+			 ORDER BY updated_at DESC LIMIT 1`, sumScopeArgs...).Scan(&summary)
 		if err == nil && summary != "" {
 			b.WriteString("- Previously: ")
 			b.WriteString(summary)
@@ -213,7 +217,7 @@ func workingMemoryRelevanceScore(entryType, content string, queryTokens map[stri
 	}
 	score := float64(matches)
 	switch entryType {
-	case "plan", "verified_conclusion", "assumption":
+	case "plan", "assumption":
 		score += 0.35
 	case "turn_summary":
 		score += 0.15
@@ -252,7 +256,8 @@ func workingMemoryTokens(text string) map[string]struct{} {
 func (mr *Retriever) retrieveTier(ctx context.Context, tier MemoryTier, mode RetrievalMode, query string, queryEmbed []float32, budgetTokens int, corpusSize int) []Evidence {
 	switch tier {
 	case TierEpisodic:
-		return wrapTierEntries(tier, mode, mr.retrieveEpisodic(ctx, query, queryEmbed, budgetTokens, corpusSize))
+		raw, ids := mr.retrieveEpisodicRefs(ctx, query, queryEmbed, budgetTokens, corpusSize)
+		return wrapTierEntriesWithRefs(tier, mode, raw, "episodic_memory", ids)
 	case TierSemantic:
 		return mr.retrieveSemanticEvidence(ctx, query, queryEmbed, mode, budgetTokens)
 	case TierProcedural:

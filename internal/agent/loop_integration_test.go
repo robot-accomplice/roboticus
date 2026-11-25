@@ -38,7 +38,7 @@ func TestLoop_Run_SimpleResponse(t *testing.T) {
 	ctxBuilder := NewContextBuilder(DefaultContextConfig())
 	ctxBuilder.SetSystemPrompt("You are a helpful assistant.")
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     llmSvc,
 		Tools:   NewToolRegistry(),
 		Policy:  policy.NewEngine(policy.Config{MaxTransferCents: 1000, RateLimitPerMinute: 30}),
@@ -55,7 +55,7 @@ func TestLoop_Run_SimpleResponse(t *testing.T) {
 }
 
 func TestLoop_TurnCount(t *testing.T) {
-	loop := NewLoop(LoopConfig{MaxTurns: 3}, LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(LoopConfig{MaxTurns: 3}, LoopDeps{})
 	if loop.TurnCount() != 0 {
 		t.Errorf("initial turn count = %d", loop.TurnCount())
 	}

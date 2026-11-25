@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rs/zerolog"
 	"kopos/internal/core"
+
+	"github.com/rs/zerolog"
 )
 
 // An advisory raised while boot logging is suppressed must still reach the structured trail.
@@ -113,4 +114,46 @@ func captureStderr(t *testing.T, fn func()) string {
 	out := <-done
 	_ = r.Close()
 	return out
+}
+
+// The KOP-419 freeze report must survive the same suppressed boot window.
+//
+// WHY THIS MATTERS: the first attempt reported the freeze with a bare log.Info() at the resolve
+// site. It built, it vetted, and it deployed, and it delivered NOTHING, because the resolve runs
+// inside the suppressed window. The absence was indistinguishable from a freeze that failed to
+// engage, so the deployment could not be confirmed and the latency measurement it supports could
+// not be attributed. This pins the delivery, not the call.
+func TestReportPersonaToolFreeze_SurvivesTheSuppressedBootWindow(t *testing.T) {
+	flushBootAdvisories() // start from a clean queue
+
+	func() {
+		restore := core.SuppressLogging()
+		defer restore()
+		reportPersonaToolFreeze([]string{"send_email", "web_search"}, []string{"communications", "lookups"})
+	}()
+
+	out := captureLogs(t, func() { flushBootAdvisories() })
+	if !strings.Contains(out, "persona tool surface frozen") {
+		t.Fatalf("the freeze report never reached the log after restore: %q", out)
+	}
+	if !strings.Contains(out, "frozen_tools") {
+		t.Errorf("the report must carry the resolved tool COUNT; a message alone cannot confirm the surface: %q", out)
+	}
+}
+
+// An absent freeze must be stated, not implied by silence. A missing [toolset], a typo the loader
+// dropped, and a working freeze must not produce the same output.
+func TestReportPersonaToolFreeze_StatesTheAbsenceOfAFreeze(t *testing.T) {
+	flushBootAdvisories()
+
+	func() {
+		restore := core.SuppressLogging()
+		defer restore()
+		reportPersonaToolFreeze(nil, nil)
+	}()
+
+	out := captureLogs(t, func() { flushBootAdvisories() })
+	if !strings.Contains(out, "ranked per turn") {
+		t.Fatalf("no freeze must be reported explicitly, never as silence: %q", out)
+	}
 }

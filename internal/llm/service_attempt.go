@@ -4,9 +4,7 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/hostresources"
 	"strings"
@@ -15,46 +13,31 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// localKVTimings extracts a llama.cpp server's per-request KV-cache stats from the raw
-// response — cache_n (prompt tokens REUSED from the slot's KV cache), prompt_n (tokens
-// RE-EVALUATED), and prompt_ms (prompt-eval wall time). Present only for the bundled
-// local host; cloud responses have no `timings` object (ok=false). Surfacing these makes
-// KV reuse queryable per attempt (the harness for diagnosing single-slot prefix-cache
-// eviction on the local chat host) instead of buried in the raw provider_response_json.
-func localKVTimings(rawResponse []byte) (cacheN, promptN int, promptMs float64, ok bool) {
-	if len(rawResponse) == 0 {
-		return 0, 0, 0, false
-	}
-	var envelope struct {
-		Timings *struct {
-			CacheN   int     `json:"cache_n"`
-			PromptN  int     `json:"prompt_n"`
-			PromptMs float64 `json:"prompt_ms"`
-		} `json:"timings"`
-	}
-	if err := json.Unmarshal(rawResponse, &envelope); err != nil || envelope.Timings == nil {
-		return 0, 0, 0, false
-	}
-	return envelope.Timings.CacheN, envelope.Timings.PromptN, envelope.Timings.PromptMs, true
-}
-
 // finalizeSuccessfulAttempt tags the response with provider metadata, applies
 // response transforms, records quality/latency/cost observations, and emits the
-// observer success event for a completed inference attempt. Behavior-preserving
-// extraction from completeWithFallback's success path.
+// observer success event for a completed inference attempt.
 func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, resp *Response, pm providerModel, client *Client, latencyMs int64, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte) {
-	// Tag response with provider metadata so the pipeline can make
-	// routing decisions (confidence evaluation, escalation) at its layer.
+	tagAttemptResponse(resp, pm, client, latencyMs)
+	qScore := s.recordDeliveredObservations(req, resp, latencyMs)
+	s.recordAttemptUsage(ctx, resp, pm, latencyMs, qScore, obs, start, parentEventID, rawResponse, "ok")
+	recordFinalRoute(obs, resp, pm)
+}
+
+// tagAttemptResponse tags the response with provider metadata so the pipeline
+// can make routing decisions (confidence evaluation, escalation) at its layer.
+func tagAttemptResponse(resp *Response, pm providerModel, client *Client, latencyMs int64) {
 	resp.Provider = pm.provider
 	resp.IsLocal = client.provider.IsLocal
 	resp.LatencyMs = latencyMs
+}
 
-	// Apply response transforms (strip <think> blocks, injection markers, etc.).
+// recordDeliveredObservations applies response transforms (strip <think>
+// blocks, injection markers, etc.) and records quality and latency for model
+// routing feedback. It runs only for the response the caller receives.
+func (s *Service) recordDeliveredObservations(req *Request, resp *Response, latencyMs int64) float64 {
 	if s.transforms != nil {
 		resp.Content = s.transforms.Apply(resp.Content)
 	}
-
-	// Record quality and latency observations for model routing feedback.
 	qScore := qualityFromResponse(resp)
 	if s.quality != nil {
 		s.quality.Record(resp.Model, qScore)
@@ -66,12 +49,20 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 	if s.latency != nil {
 		s.latency.Record(resp.Model, latencyMs)
 	}
+	return qScore
+}
 
-	// Record cost asynchronously via tracked worker pool.
-	// Pass quality score and latency through CostMetadata so they're
-	// persisted to inference_costs (previously always empty).
+// recordAttemptUsage records the cost row and the model_attempt_finished event
+// for every attempt that got a response, delivered ("ok") or not ("rejected").
+// Rule 13: on loyd (turn 0d2e2cba, 2026-11-18) rejected attempts recorded no
+// tokens, so the turn's real prompt cost was hidden.
+func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm providerModel, latencyMs int64, qScore float64, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte, status string) {
+	// The cost row carries the turn id from the context. Before this, every
+	// inference_costs row had an empty turn_id. Read the value now: the
+	// background worker runs with its own context.
 	pName := pm.provider
 	costMeta := CostMetadata{
+		TurnID:  core.TurnIDFromCtx(ctx),
 		Latency: latencyMs,
 		Quality: qScore,
 	}
@@ -79,35 +70,50 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 		s.recordCostWithMeta(ctx, pName, resp, costMeta)
 	})
 
-	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
-	if obs != nil {
-		attemptEndResources := hostresources.Sample(ctx)
-		details := map[string]any{
-			"provider":       pm.provider,
-			"model":          resp.Model,
-			"tokens_in":      resp.Usage.InputTokens,
-			"tokens_out":     resp.Usage.OutputTokens,
-			"latency_ms":     latencyMs,
-			"is_local":       resp.IsLocal,
-			"host_resources": attemptEndResources,
-		}
-		// Surface local KV-cache reuse (cache_n reused / prompt_n re-evaluated) as first-
-		// class fields so single-slot prefix-cache diagnosis is queryable per attempt.
-		if cacheN, promptN, promptMs, ok := localKVTimings(rawResponse); ok {
-			details["kv_cache_n"] = cacheN
-			details["kv_prompt_n"] = promptN
-			details["kv_prompt_ms"] = promptMs
-		}
-		addTraceEnvelope(details, "provider_response", rawResponse)
-		obs.RecordTimedEvent("model_attempt_finished", "ok",
-			"inference attempt succeeded",
-			"One model candidate completed successfully.",
-			start, parentEventID, details,
-		)
-		obs.SetSummaryField("resource_snapshot", attemptEndResources)
-		obs.SetSummaryField("final_model", resp.Model)
-		obs.SetSummaryField("final_provider", pm.provider)
+	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Str("status", status).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
+	if obs == nil {
+		return
 	}
+	attemptEndResources := hostresources.Sample(ctx)
+	details := map[string]any{
+		"provider":       pm.provider,
+		"model":          resp.Model,
+		"tokens_in":      resp.Usage.InputTokens,
+		"tokens_out":     resp.Usage.OutputTokens,
+		"latency_ms":     latencyMs,
+		"is_local":       resp.IsLocal,
+		"finish_reason":  resp.FinishReason,
+		"host_resources": attemptEndResources,
+	}
+	// Surface the runtime's own phase split as first-class fields so two questions are
+	// queryable per attempt: single-slot prefix-cache reuse (cache_n reused / prompt_n
+	// re-evaluated), and WHERE THE LATENCY WENT (prompt evaluation against generation).
+	// Both were recoverable before only by re-parsing the raw provider response.
+	if t, ok := ParseRuntimeTimings(rawResponse); ok {
+		details["kv_cache_n"] = t.CacheN
+		details["kv_prompt_n"] = t.PromptN
+		details["kv_prompt_ms"] = t.PromptMs
+		details["prefill_tokens_per_sec"] = t.PromptPerSecond
+		details["decode_n"] = t.PredictedN
+		details["decode_ms"] = t.PredictedMs
+		details["decode_tokens_per_sec"] = t.PredictedPerSecond
+	}
+	addTraceEnvelope(details, "provider_response", rawResponse)
+	summary, userSummary := "inference attempt succeeded", "One model candidate completed successfully."
+	if status != "ok" {
+		summary, userSummary = "inference attempt "+status, "One model candidate answered, and the system did not deliver that answer."
+	}
+	obs.RecordTimedEvent("model_attempt_finished", status, summary, userSummary, start, parentEventID, details)
+	obs.SetSummaryField("resource_snapshot", attemptEndResources)
+}
+
+// recordFinalRoute records which route produced the delivered response.
+func recordFinalRoute(obs InferenceObserver, resp *Response, pm providerModel) {
+	if obs == nil {
+		return
+	}
+	obs.SetSummaryField("final_model", resp.Model)
+	obs.SetSummaryField("final_provider", pm.provider)
 }
 
 // recordFailedAttempt records circuit-breaker outcome and the observer failure
@@ -285,58 +291,6 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	}
 }
 
-// breakerSkipError returns a non-nil error (and records the observer fallback
-// event) when the provider's circuit breaker is open, so the caller can skip the
-// candidate and try the next one. Returns nil when the breaker permits the call.
-//
-// soleLocalRoute is true when this is the only candidate in the chain AND it is a
-// local provider. A circuit breaker exists to fail OVER to an alternative; a sole
-// local route has none. recordFailedAttempt already exempts local load/deadline
-// timeouts from tripping the breaker, but other non-health-signal errors (e.g. a
-// caller cancellation) can still open it — and on a sole local route any open state
-// has no failover to offer, so blocking just converts a transient/slow local into a
-// total outage. So an ordinary open state must not BLOCK the only model. Credit
-// exhaustion (402) and the operator force-open kill-switch are explicit decisions
-// and still block.
-func breakerSkipError(ctx context.Context, cb *CircuitBreaker, pm providerModel, soleLocalRoute bool) error {
-	if cb.Allow() {
-		return nil
-	}
-	if soleLocalRoute && !cb.IsCreditTripped() && !cb.IsForcedOpen() {
-		if obs := inferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("breaker_bypassed_sole_local", "warning",
-				"circuit breaker bypassed: sole local provider has no fallback",
-				"The only available model's circuit breaker was open after recent slow or failed turns, but since there is no other model to fall back to, the system tried it anyway instead of refusing outright.",
-				map[string]any{"provider": pm.provider, "model": pm.model},
-			)
-		}
-		return nil
-	}
-	reasonCode := "provider_circuit_open"
-	var lastErr error
-	if cb.IsCreditTripped() {
-		lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
-		reasonCode = "provider_credit_exhausted"
-	} else if cb.IsForcedOpen() {
-		lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
-	} else {
-		lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
-	}
-	log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
-	// Record the skip as a fallback so terminal-failure presentation can name
-	// the real cause (a capable provider was unavailable) instead of a generic
-	// "couldn't get a confident answer". Without this, a breaker-open skip was
-	// invisible to the failure presenter.
-	if obs := inferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("fallback_triggered", "error",
-			"fallback triggered: provider circuit breaker open",
-			"A model provider was skipped because its circuit breaker was open after recent failures, so the system tried another model.",
-			map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": reasonCode},
-		)
-	}
-	return lastErr
-}
-
 // recordAttemptStarted emits the observer "model_attempt_started" event for an
 // inference attempt and returns the parent event ID used to nest the attempt's
 // finish event. Returns "" when there is no observer. Behavior-preserving
@@ -350,6 +304,7 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		"provider":       pm.provider,
 		"model":          pm.model,
 		"tools":          len(inferReq.Tools),
+		"tool_names":     toolNames(inferReq.Tools),
 		"host_resources": attemptStartResources,
 		"llm_caller":     callerTag(ctx),
 	}
@@ -369,7 +324,24 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 	)
 	obs.IncrementSummaryCounter("inference_attempts", 1)
 	obs.SetSummaryField("resource_snapshot", attemptStartResources)
+	// The messages actually sent, after context assembly, on the complete AND stream paths. The turn
+	// summary keeps the last attempt; each attempt event above keeps its own exact wire body.
+	// Only the turn's own inference writes it: a judge in the same turn shares this observer and
+	// would otherwise replace the turn's prompt with the judge's.
+	if callerTag(ctx) == core.LLMCallerPipeline {
+		obs.SetSummaryField("request_messages_json", captureAssembledPrompt(inferReq.Messages))
+	}
 	return parentEventID
+}
+
+// toolNames lists the tool names in wire order. The local chat templates render the tools at the
+// start of the prompt, so a change in this list from one call to the next is a KV-cache prefix miss.
+func toolNames(tools []ToolDef) []string {
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.Function.Name
+	}
+	return names
 }
 
 // completePreparedWithToolRetry runs a prepared inference call and, for
@@ -474,4 +446,30 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 		return nil, inferReq, err, true
 	}
 	return prepared, inferReq, nil, false
+}
+
+// recordAbandonedAttempt records an attempt the CALLER cancelled. It is not a
+// failure, so it must not look like one in the record.
+//
+// Status is "info", not "error": the provider answered nothing because we
+// stopped asking (shutdown, Ctrl-C, a finished benchmark run), and a later
+// reader who counts error events must not count our own shutdown as provider
+// unhealth. For the same reason it emits NO fallback_triggered event, bumps NO
+// fallback_count, and touches NO circuit breaker. Diagnosing from recorded
+// state only works while the record means what it says.
+func recordAbandonedAttempt(obs InferenceObserver, pm providerModel, err error, start time.Time, parentEventID string) {
+	if obs == nil {
+		return
+	}
+	obs.RecordTimedEvent("model_attempt_abandoned", "info",
+		"inference attempt abandoned: caller cancelled",
+		"The request stopped before the model answered.",
+		start, parentEventID, map[string]any{
+			"provider":    pm.provider,
+			"model":       pm.model,
+			"error":       err.Error(),
+			"reason_code": "caller_cancelled",
+			"latency_ms":  time.Since(start).Milliseconds(),
+		},
+	)
 }

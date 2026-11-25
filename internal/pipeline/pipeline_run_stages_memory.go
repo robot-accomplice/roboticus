@@ -42,6 +42,15 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.session.Authority = pc.secClaim.Authority
 	pc.session.SecurityClaim = &pc.secClaim
 	pc.tr.Annotate("authority", pc.secClaim.Authority.String())
+	// Operator-only rule (core.SecurityClaim.InstructionRefused): the turn is still answered, but
+	// no tool, direct stage or delegation runs. Record that here, once, so an RCA of "the EA did not
+	// act" finds the reason on the trace instead of in per-call denials.
+	if pc.secClaim.InstructionRefused() {
+		pc.tr.Annotate("instruction_refused", true)
+		log.Info().Str("session", pc.session.ID).Str("channel", pc.secClaim.Channel).
+			Str("authority", pc.secClaim.Authority.String()).
+			Msg("sender is not the operator; message is data, not an instruction")
+	}
 	if creator != nil {
 		pc.tr.Annotate("cron_creator_authority", creator.String())
 		log.Info().Str("session", pc.session.ID).
@@ -118,11 +127,11 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		// TraceRecorder satisfies memory.RetrievalTracer structurally.
 		ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
 		// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
-		// hands back a structured view of the assembly. The verifier
-		// stage reads this instead of parsing the rendered memory text
-		// for "[Retrieved Evidence]", "[Gaps]", etc. markers. Nil-safe
-		// in every direction: retriever drops on empty assembly, verifier
-		// falls back to string parsing if no typed artifact landed.
+		// hands back a structured view of the assembly. The executive-
+		// subgoal and reflection writers read this instead of parsing the
+		// rendered memory text for "[Retrieved Evidence]", "[Gaps]", etc.
+		// markers. Nil-safe in every direction: retriever drops on empty
+		// assembly, readers skip when no typed artifact landed.
 		evidenceSink := &agentmemory.EvidenceSink{}
 		ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
 		pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)

@@ -1,7 +1,6 @@
 package pipeline
 
-// SubgoalKind types a derived subgoal so executive-state population and the verifier coverage
-// contract can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
+// SubgoalKind types a derived subgoal so executive-state population can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
 // defect (foundation RCA CC-2): a conversational identity question captured as an executive-state
 // "subgoal verified" entry scrambled the model's operator-vs-agent pronoun resolution. Kinds are
 // decided by the embedding intent classifier — a semantic judgment — NEVER by phrase/word
@@ -24,16 +23,6 @@ const (
 type TypedSubgoal struct {
 	Text string
 	Kind SubgoalKind
-	// WorldKnowledge marks a task subgoal the classifier CONFIDENTLY placed in
-	// IntentQuestion — a general-knowledge question answerable from the model's
-	// parametric knowledge (e.g. "how does TCP congestion control work"). Such a
-	// subgoal's answer needs no RETRIEVED evidence, so the verifier must not fire
-	// unsupported_subgoal on it and trigger a wasted full-prefill repair (Gate 2 /
-	// foundation RCA CC-2 latency). Evidence-REQUIRING subgoals route to other intent
-	// categories (IntentFinancialAction owns "what's my balance", IntentFileOperation
-	// owns "read the config"), so IntentQuestion is a clean world-knowledge signal;
-	// abstain leaves this false (require evidence — the safe, non-regressing default).
-	WorldKnowledge bool
 }
 
 // conversationalIntents are the SemanticIntentClassifier categories that are not verifiable task
@@ -70,34 +59,15 @@ func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []Ty
 			intent, conf = classifier.ClassifyIntent(g)
 		}
 		typed = append(typed, TypedSubgoal{
-			Text:           g,
-			Kind:           subgoalKindForIntent(intent, conf),
-			WorldKnowledge: conf > 0 && intent == IntentQuestion,
+			Text: g,
+			Kind: subgoalKindForIntent(intent, conf),
 		})
 	}
 	return typed
 }
 
-// worldKnowledgeSubgoals returns the set of TASK-subgoal texts the classifier confidently
-// judged general-knowledge questions (Gate 2). The verifier reads this to treat those
-// subgoals' answers as not requiring retrieved evidence. Empty when the classifier
-// abstained on every goal — the safe default that preserves today's require-evidence
-// behaviour (no regression to the entity/artifact/freshness/policy evidence demands).
-func worldKnowledgeSubgoals(typed []TypedSubgoal) map[string]bool {
-	var out map[string]bool
-	for _, t := range typed {
-		if t.Kind == SubgoalTask && t.WorldKnowledge {
-			if out == nil {
-				out = make(map[string]bool)
-			}
-			out[t.Text] = true
-		}
-	}
-	return out
-}
-
 // taskSubgoals returns just the SubgoalTask texts — the only kind that flows into executive-state
-// population and the verifier coverage contract.
+// population.
 func taskSubgoals(typed []TypedSubgoal) []string {
 	out := make([]string, 0, len(typed))
 	for _, t := range typed {

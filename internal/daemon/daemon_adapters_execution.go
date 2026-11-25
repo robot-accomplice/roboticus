@@ -31,32 +31,21 @@ import (
 // agenttools.SelectToolDefs instead of bulk-injecting the full
 // registry.
 type executorAdapter struct {
-	llmSvc    *llm.Service
-	store     *db.Store
-	tools     *agent.ToolRegistry
-	policy    *policy.Engine
-	approvals *policy.ApprovalManager
-	injection *agent.InjectionDetector
-	memMgr    *memory.Manager
-	// draftJudge answers "does this draft answer the request" for the loop. Required: buildPipeline
-	// refuses to boot without it, because an absent judge fails closed on every turn rather than
-	// disabling the check.
-	draftJudge agent.DraftAnswerJudge
-	// judgeIndependentlyRouted is true only when agent.grounding_judge_model is PINNED. Unpinned,
-	// the judge takes the router's default -- the same route that produced the draft -- so it marks
-	// its own work and the loop must not let that verdict destroy the turn's only answer.
-	judgeIndependentlyRouted bool
-	embedClient              *llm.EmbeddingClient
-	toolSearchCfg            agenttools.ToolSearchConfig
-	promptConfig             agent.PromptConfig
-	budgetCfg                *core.ContextBudgetConfig
-	cacheCfg                 *core.CacheConfig
-	useDigest                bool
-	maxTurnDuration          time.Duration
-	maxReactTurns            int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
-	// maxTurnContinuations bounds operator-granted extensions past the turn ceiling
-	// (agent.autonomy_max_turn_continuations; 0 = auto).
-	maxTurnContinuations int
+	llmSvc          *llm.Service
+	store           *db.Store
+	tools           *agent.ToolRegistry
+	policy          *policy.Engine
+	approvals       *policy.ApprovalManager
+	injection       *agent.InjectionDetector
+	memMgr          *memory.Manager
+	embedClient     *llm.EmbeddingClient
+	toolSearchCfg   agenttools.ToolSearchConfig
+	promptConfig    agent.PromptConfig
+	budgetCfg       *core.ContextBudgetConfig
+	cacheCfg        *core.CacheConfig
+	useDigest       bool
+	maxTurnDuration time.Duration
+	maxReactTurns   int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
 	// toolResultContextBytes bounds what one tool result may inject into context
 	// (agent.tool_result_context_bytes; 0 = auto, negative disables).
 	toolResultContextBytes int
@@ -121,36 +110,52 @@ func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) st
 	return svc.Primary()
 }
 
-// effectiveContextWindow resolves the context window fed to the budgeter. A known
-// static model window wins; otherwise, when the serving model is the bundled chat
-// sidecar (its window is the operator-configurable --ctx-size, absent from the
-// static table), clamp to that real ctx-size so heavy turns do not build requests
-// the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
-func effectiveContextWindow(primary string, bundledCtxSize int) int {
-	return clampContextWindow(
-		llm.ContextWindowForModel(primary),
-		bundledCtxSize,
-		llm.IsBundledChatRoute(primary),
-	)
+// Window-source labels, recorded beside the window itself so an RCA reader can tell a MEASURED
+// window from a guessed one without reading the host config. The distinction is not cosmetic: the
+// sidecar number is the server's real --ctx-size, while the table number is a substring guess off
+// the model name that was wrong on both production hosts for three days (see
+// llm.Service.RouteServedByLocalChatHost).
+const (
+	windowSourceSidecar = "sidecar" // the local chat host's resolved --ctx-size
+	windowSourceTable   = "table"   // llm.ContextWindowForModel, a static name->window guess
+	windowSourceUnknown = "unknown" // neither applies; the budgeter falls back to its tier
+)
+
+// applyContextWindow resolves this turn's context window and records it, with its source, on the
+// builder. ONE site, consumed by both adapters: the two call sites held identical code, and a
+// window rule that is written twice is a window rule that will be corrected once.
+func applyContextWindow(ctx context.Context, svc *llm.Service, cb *agent.ContextBuilder, bundledCtxSize int) {
+	primary := plannedModel(ctx, svc, cb.Tools())
+	cb.SetModelContextWindow(effectiveContextWindow(primary, bundledCtxSize, svc.RouteServedByLocalChatHost(primary)))
+	cb.SetContextWindowProvenance(primary, bundledCtxSize)
+}
+
+// effectiveContextWindow resolves the context window fed to the budgeter, and names where the
+// number came from.
+//
+// servedLocally must be decided from the ROUTE'S ENDPOINT (llm.Service.RouteServedByLocalChatHost)
+// and never from the provider's name. The sidecar's real --ctx-size wins over the static table,
+// because the table is a guess and the sidecar is the server that will 400 on overflow.
+func effectiveContextWindow(primary string, bundledCtxSize int, servedLocally bool) (int, string) {
+	return clampContextWindow(llm.ContextWindowForModel(primary), bundledCtxSize, servedLocally)
 }
 
 // clampContextWindow is the pure window-selection rule (see effectiveContextWindow).
-func clampContextWindow(staticWindow, bundledCtxSize int, primaryIsBundled bool) int {
-	if primaryIsBundled && bundledCtxSize > 0 {
-		// The bundled sidecar physically caps at its resolved --ctx-size, so a model's
-		// LARGER theoretical (static-table) window must NOT override it: a recognized
-		// bundled model (e.g. Qwen2.5-7B's 32k window) served at a smaller RAM-derived
-		// --ctx-size would otherwise let the budgeter size past what the sidecar accepts
-		// and 400 on overflow. Take the min, so the budget never exceeds the real window.
-		if staticWindow > 0 && staticWindow < bundledCtxSize {
-			return staticWindow
-		}
-		return bundledCtxSize
+//
+// A locally-served route takes the sidecar's --ctx-size UNCONDITIONALLY. The previous rule took
+// the min of the sidecar size and the static table, which looks conservative and is not: the
+// table is a substring guess off the model name, and on vince it guessed 8192 for gemma on a
+// 16384 server, so the min threw away half the serving window on every turn for three days. The
+// sidecar number is not a theoretical capacity to be bounded by a second opinion. It is the
+// window the server was started with and the only window it will accept.
+func clampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (int, string) {
+	if servedLocally && bundledCtxSize > 0 {
+		return bundledCtxSize, windowSourceSidecar
 	}
 	if staticWindow > 0 {
-		return staticWindow
+		return staticWindow, windowSourceTable
 	}
-	return 0
+	return 0, windowSourceUnknown
 }
 
 // sessionBoundaryKey returns the session's per-session HMAC trust-boundary signing secret,
@@ -182,11 +187,10 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
+	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
-	loopCfg.MaxTurnContinuations = a.maxTurnContinuations
 	loopCfg.ToolResultContextBytes = a.toolResultContextBytes
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
@@ -194,7 +198,6 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
-	loopCfg.JudgeIndependentlyRouted = a.judgeIndependentlyRouted
 	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
 	loopCfg.BrowserActuation = a.browserActuation
 	loopCfg.BashUnconfined = a.bashUnconfined
@@ -210,8 +213,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Context:    ctxBuilder,
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
-		DraftJudge: a.draftJudge,
 		FetchAsset: fetchAssetProvider,
+		Embedder:   a.embedClient,
 	}
 	// Inject the managed browser only when one exists: assigning a typed-nil
 	// *browser.Browser into the BrowserActuator interface would make the interface
@@ -334,7 +337,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	}
 	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(effectiveContextWindow(plannedModel(ctx, a.llmSvc, ctxBuilder.Tools()), a.bundledChatCtxSize))
+	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

@@ -210,7 +210,7 @@ func (mm *Manager) findWorkflowsHybrid(
 	// candidate set (limit*4) so the workflow-only filter has enough
 	// headroom to find category='workflow' rows even when other tiers
 	// also match the query.
-	results := db.HybridSearch(ctx, mm.store, trimmed, queryEmbed, limit*4, hybridWeight, vectorIndex)
+	results := db.HybridSearchScoped(ctx, mm.store, trimmed, queryEmbed, limit*4, hybridWeight, vectorIndex, ScopeFiltersFrom(ctx))
 
 	// Per-leg hit counts feed the path classification. Only count rows
 	// that actually correspond to a workflow procedural row so the
@@ -278,6 +278,7 @@ func (mm *Manager) loadWorkflowsByIDs(ctx context.Context, ids []string, limit i
 		limit = len(ids)
 	}
 	out := make([]Workflow, 0, limit)
+	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
 	for _, id := range ids {
 		if len(out) >= limit {
 			break
@@ -291,9 +292,9 @@ func (mm *Manager) loadWorkflowsByIDs(ctx context.Context, ids []string, limit i
 			   FROM procedural_memory
 			  WHERE id = ?
 			    AND category = ?
-			    AND memory_state = 'active'
+			    AND memory_state = 'active'`+scopeSQL+`
 			  LIMIT 1`,
-			id, WorkflowCategoryWorkflow,
+			append([]any{id, WorkflowCategoryWorkflow}, scopeArgs...)...,
 		)
 		if err != nil {
 			continue
@@ -336,6 +337,7 @@ func (mm *Manager) FindWorkflows(ctx context.Context, query string, limit int) (
 
 	var rows *sql.Rows
 	var err error
+	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
 	if trimmed == "" {
 		rows, err = mm.store.QueryContext(ctx,
 			`SELECT id, name, steps, preconditions, error_modes, context_tags,
@@ -344,10 +346,10 @@ func (mm *Manager) FindWorkflows(ctx context.Context, query string, limit int) (
 			        last_used_at, created_at, updated_at,
 			        success_evidence, failure_evidence
 			   FROM procedural_memory
-			  WHERE category = ? AND memory_state = 'active'
+			  WHERE category = ? AND memory_state = 'active'`+scopeSQL+`
 			  ORDER BY confidence DESC, updated_at DESC
 			  LIMIT ?`,
-			WorkflowCategoryWorkflow, limit,
+			append(append([]any{WorkflowCategoryWorkflow}, scopeArgs...), limit)...,
 		)
 	} else {
 		like := "%" + trimmed + "%"
@@ -361,10 +363,10 @@ func (mm *Manager) FindWorkflows(ctx context.Context, query string, limit int) (
 			  WHERE category = ?
 			    AND memory_state = 'active'
 			    AND (name LIKE ? OR steps LIKE ? OR preconditions LIKE ?
-			         OR error_modes LIKE ? OR context_tags LIKE ?)
+			         OR error_modes LIKE ? OR context_tags LIKE ?)`+scopeSQL+`
 			  ORDER BY confidence DESC, updated_at DESC
 			  LIMIT ?`,
-			WorkflowCategoryWorkflow, like, like, like, like, like, limit,
+			append(append([]any{WorkflowCategoryWorkflow, like, like, like, like, like}, scopeArgs...), limit)...,
 		)
 	}
 	if err != nil {
@@ -390,6 +392,7 @@ func (mm *Manager) GetWorkflow(ctx context.Context, name string) (*Workflow, err
 	if mm.store == nil {
 		return nil, nil
 	}
+	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
 	rows, err := mm.store.QueryContext(ctx,
 		`SELECT id, name, steps, preconditions, error_modes, context_tags,
 		        category, version, confidence, memory_state,
@@ -397,9 +400,9 @@ func (mm *Manager) GetWorkflow(ctx context.Context, name string) (*Workflow, err
 		        last_used_at, created_at, updated_at,
 		        success_evidence, failure_evidence
 		   FROM procedural_memory
-		  WHERE LOWER(name) = LOWER(?)
+		  WHERE LOWER(name) = LOWER(?)`+scopeSQL+`
 		  LIMIT 1`,
-		name,
+		append([]any{name}, scopeArgs...)...,
 	)
 	if err != nil {
 		return nil, err

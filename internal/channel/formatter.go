@@ -35,6 +35,8 @@ func FormatFor(platform string) Formatter {
 		return &VoiceFormatter{}
 	case "matrix":
 		return &MatrixFormatter{}
+	case "slack":
+		return &SlackFormatter{}
 	default:
 		return &WebFormatter{}
 	}
@@ -50,13 +52,59 @@ var (
 	voiceRolePrefixRe  = regexp.MustCompile(`(?i)^\s*(assistant|agent|kopos)\s*:\s*(.+)$`)
 )
 
+// preprocess removes the artefacts a model leaves in its prose.
+//
+// IT MUST NOT REACH INSIDE A CODE BLOCK. The three strips below delete text. That
+// is correct for prose, where the text is an artefact nobody wrote. It is wrong
+// inside a code block, which is the Markdown that says "these bytes are the
+// content". Before this, bracketCitationRe deleted the "[1]" from an approval
+// notice's quoted tool input on every platform, so the operator approved a call
+// whose arguments the notice had changed. Measured on 2026-11-23.
 func preprocess(content string) string {
 	content = stripControlChars(content)
-	content = internalMetadataRe.ReplaceAllString(content, "")
-	content = orchestrationRe.ReplaceAllString(content, "")
-	content = bracketCitationRe.ReplaceAllString(content, "")
+
+	lines := strings.Split(content, "\n")
+	protected := fencedLines(lines)
+	for i, line := range lines {
+		if protected[i] {
+			continue
+		}
+		line = internalMetadataRe.ReplaceAllString(line, "")
+		line = orchestrationRe.ReplaceAllString(line, "")
+		lines[i] = bracketCitationRe.ReplaceAllString(line, "")
+	}
+	content = strings.Join(lines, "\n")
+
 	content = multiBlankRe.ReplaceAllString(content, "\n\n")
 	return strings.TrimSpace(content)
+}
+
+// fencedLines marks the lines that sit inside a CLOSED code block.
+//
+// IT COUNTS FENCES IN PAIRS, AND A LONE TRAILING FENCE OPENS NOTHING. A single
+// pass that flips a boolean on every "```" fails open: one unclosed fence, which
+// a model writes often enough, exempts every line after it for the rest of the
+// message. The strips in preprocess would then stop running on text nobody
+// protected. Pairing the markers first means malformed input loses the exemption
+// instead of gaining one.
+//
+// The marker lines of a closed block are protected with its contents. They are
+// Markdown, not prose, so no strip has any business editing them.
+func fencedLines(lines []string) []bool {
+	var markers []int
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			markers = append(markers, i)
+		}
+	}
+
+	protected := make([]bool, len(lines))
+	for p := 0; p+1 < len(markers); p += 2 {
+		for i := markers[p]; i <= markers[p+1]; i++ {
+			protected[i] = true
+		}
+	}
+	return protected
 }
 
 // --- Discord Formatter ---
@@ -379,73 +427,6 @@ func voiceInternalNarrativeLine(line string) bool {
 		strings.Contains(lower, "user intent identified") ||
 		strings.Contains(lower, "system detected") ||
 		strings.Contains(lower, "current local time")
-}
-
-// --- Matrix Formatter ---
-
-// MatrixFormatter converts Markdown to Matrix's HTML-subset format.
-// Matrix supports a subset of HTML in formatted_body.
-type MatrixFormatter struct{}
-
-func (f *MatrixFormatter) Platform() string { return "matrix" }
-
-// matrixBoldRe matches **text** for bold conversion.
-var matrixBoldRe = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-
-// matrixItalicRe matches *text* for italic conversion (after bold is handled).
-var matrixItalicRe = regexp.MustCompile(`\*([^*]+)\*`)
-
-// matrixInlineCodeRe matches `code` for inline code conversion.
-var matrixInlineCodeRe = regexp.MustCompile("`([^`]+)`")
-
-func (f *MatrixFormatter) Format(content string) string {
-	content = preprocess(content)
-
-	var b strings.Builder
-	inCode := false
-	for _, line := range strings.Split(content, "\n") {
-		if strings.HasPrefix(line, "```") {
-			if inCode {
-				b.WriteString("</code></pre>\n")
-			} else {
-				lang := strings.TrimPrefix(line, "```")
-				if lang != "" {
-					b.WriteString("<pre><code class=\"language-" + lang + "\">")
-				} else {
-					b.WriteString("<pre><code>")
-				}
-			}
-			inCode = !inCode
-			continue
-		}
-		if inCode {
-			b.WriteString(line + "\n")
-			continue
-		}
-
-		// Headers -> HTML.
-		if strings.HasPrefix(line, "### ") {
-			b.WriteString("<h3>" + strings.TrimPrefix(line, "### ") + "</h3>\n")
-			continue
-		}
-		if strings.HasPrefix(line, "## ") {
-			b.WriteString("<h2>" + strings.TrimPrefix(line, "## ") + "</h2>\n")
-			continue
-		}
-		if strings.HasPrefix(line, "# ") {
-			b.WriteString("<h1>" + strings.TrimPrefix(line, "# ") + "</h1>\n")
-			continue
-		}
-
-		// Inline formatting: bold, italic, code, links.
-		line = matrixBoldRe.ReplaceAllString(line, "<strong>$1</strong>")
-		line = matrixItalicRe.ReplaceAllString(line, "<em>$1</em>")
-		line = matrixInlineCodeRe.ReplaceAllString(line, "<code>$1</code>")
-		line = mdLinkRe.ReplaceAllString(line, `<a href="$2">$1</a>`)
-
-		b.WriteString(line + "\n")
-	}
-	return strings.TrimSpace(b.String())
 }
 
 // --- Web Formatter ---

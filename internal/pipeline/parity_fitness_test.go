@@ -117,6 +117,9 @@ func TestParity_PresetDifferencesAreExhaustive(t *testing.T) {
 		"BudgetTierIsCeiling": {false, false, false, true},
 		"BotCommandDispatch":  {false, false, true, false}, // Channel only (Rust parity)
 		"InjectDiagnostics":   {true, true, false, false},
+		// PresetTest only: the dry-run preset forces it. A live surface that set it would
+		// silently block every action the operator asked for.
+		"ReadOnlyToolSurface": {false, false, false, false},
 	}
 
 	rt := reflect.TypeOf(Config{})

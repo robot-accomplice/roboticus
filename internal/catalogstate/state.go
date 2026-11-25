@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -180,7 +179,7 @@ func readApps() []map[string]any {
 // from the apps registry, so the catalog can reflect installed state.
 func installedAppNames() map[string]bool {
 	out := map[string]bool{}
-	reg, err := appstate.ReadRegistry(filepath.Join(core.ConfigDir(), "profiles"))
+	reg, err := appstate.ReadRegistry(core.ProfilesRoot())
 	if err != nil {
 		return out
 	}

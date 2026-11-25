@@ -16,8 +16,6 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/internal/mail"
-	"kopos/internal/mailruntime"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
@@ -155,134 +153,6 @@ func reportPinBanConflicts(cfg *core.Config) {
 	}
 }
 
-// registerBuiltinTools registers all builtin agent tools onto the registry
-// (matching Rust's tool_registry setup): execution, filesystem, scheduling,
-// introspection, memory, channel/subagent, data, and web tools. (Boot phase 5.)
-func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *core.Keystore) {
-	// Register builtin tools (matching Rust's tool_registry setup).
-	// Execution tools.
-	tools.Register(&agenttools.EchoTool{})
-	tools.Register(&agenttools.BashTool{})
-	tools.Register(agenttools.NewScopedCLITool())
-
-	// Filesystem tools.
-	tools.Register(&agenttools.ReadFileTool{})
-	tools.Register(&agenttools.WriteFileTool{})
-	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
-		tools.Register(&agenttools.ObsidianWriteTool{VaultPath: cfg.Obsidian.VaultPath})
-	}
-	tools.Register(&agenttools.EditFileTool{})
-	tools.Register(&agenttools.ListDirectoryTool{})
-	tools.Register(&agenttools.SearchFilesTool{})
-	tools.Register(&agenttools.GlobFilesTool{})
-	tools.Register(&agenttools.ProjectInventoryTool{})
-
-	// Scheduling.
-	tools.Register(&agenttools.CronTool{})
-
-	// Introspection tools.
-	tools.Register(&agenttools.RuntimeContextTool{})
-	tools.Register(&agenttools.MemoryStatsTool{})
-	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
-	tools.Register(introspection)
-	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
-	tools.Register(&agenttools.RequestToolsTool{})
-	tools.Register(&agenttools.GetToolListTool{})
-	tools.Register(&agenttools.FetchAssetTool{})
-
-	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
-	// database-repair routine as `kopos mechanic --repair`, online-safe on the
-	// daemon's own connection.
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
-
-	// Local-model concierge (grounded): recommend_local_model reports detected
-	// hardware + the catalog so advice about which local model to run is grounded,
-	// not guessed; set_local_model switches the bundled chat host to a catalog model
-	// (user-directed) via the canonical validated config path.
-	tools.Register(agenttools.NewRecommendLocalModelTool())
-	tools.Register(agenttools.NewSetLocalModelTool(store))
-	tools.Register(agenttools.NewConfigSetTool(store))
-
-	// Memory tools.
-	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
-	tools.Register(agenttools.NewScratchpadTool(store))
-	tools.Register(agenttools.NewGraphQueryTool(store))
-	tools.Register(agenttools.NewWorkflowSearchTool(store))
-	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
-
-	// Channel and subagent introspection.
-	tools.Register(&agenttools.ChannelHealthTool{})
-	// Read-only inbox summarize — only when IMAP email is configured. Uses the
-	// same config resolution as the email channel adapter (ConfigFromCore), and
-	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
-	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, ks); err == nil && emailCfg.IMAPHost != "" {
-			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
-		}
-	}
-	tools.Register(&agenttools.SubagentStatusTool{})
-	tools.Register(&agenttools.SubagentRosterTool{})
-	tools.Register(&agenttools.AvailableSkillsTool{})
-	tools.Register(agenttools.NewComposeSkillTool(core.SkillsDir(cfg)))
-	tools.Register(&agenttools.ComposeSubagentTool{})
-	tools.Register(&agenttools.OrchestrateSubagentsTool{})
-	tools.Register(&agenttools.TaskStatusTool{})
-	tools.Register(&agenttools.ListOpenTasksTool{})
-	tools.Register(&agenttools.RetryTaskTool{})
-
-	// Data tools (hippocampus).
-	tools.Register(&agenttools.CreateTableTool{})
-	tools.Register(&agenttools.QueryTableTool{})
-	tools.Register(&agenttools.InsertRowTool{})
-	tools.Register(&agenttools.AlterTableTool{})
-	tools.Register(&agenttools.DropTableTool{})
-
-	registerWebTools(tools, cfg.WebTools)
-
-	// Native web actuation: expose the managed browser as six first-class tools when
-	// the operator opts in. The browser runtime itself is injected per turn via the
-	// ToolContext (constructed in phasePipeline); these tool structs are stateless.
-	// Gated so a disabled runtime does not advertise tools that can only report
-	// "unavailable".
-	if cfg.Browser.Enabled {
-		tools.Register(&agenttools.BrowserNavigateTool{})
-		tools.Register(&agenttools.BrowserReadPageTool{})
-		tools.Register(&agenttools.BrowserReadTextTool{})
-		tools.Register(&agenttools.BrowserScreenshotTool{})
-		tools.Register(&agenttools.BrowserClickTool{})
-		tools.Register(&agenttools.BrowserTypeTool{})
-		tools.Register(&agenttools.BrowserSetFileInputTool{})
-		tools.Register(&agenttools.BrowserEvaluateTool{})
-		tools.Register(&agenttools.BrowserTabsTool{})
-		tools.Register(&agenttools.BrowserSwitchTabTool{})
-		tools.Register(&agenttools.BrowserCloseTabTool{})
-	}
-
-	// Camera capture: expose camera_capture only when the operator enables the runtime
-	// camera and its provider is available. Gated so a disabled camera advertises no
-	// tool, which is what makes "take a photo on user direction only" structural -- there
-	// is no other capture path in the request loop.
-	registerCameraTool(tools, buildCameraService(cfg.Camera))
-
-	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
-	// that leak into (a) browser read/eval OUTPUT a page echoes back, and (b) TOOL-INPUT persisted to a
-	// durable sink (state.db tool_calls, approval rows, diagnostics — the D2 redaction chokepoint). This
-	// is where the operator's own identity/PII (name/DOB/address stored in the keystore) is scrubbed from
-	// form-typed tool input before it persists (ABORT AD-8 / D2-source). Registered REGARDLESS of the
-	// browser feature, because tool-input redaction is not browser-specific. Values are read from the
-	// unlocked keystore at boot; harmless when nil.
-	if ks != nil {
-		// Same helper the runtime mutation sites call, so boot and runtime cannot drift.
-		agenttools.RefreshRedactionFromKeystore(ks)
-	}
-
-	bootStep(5, bootSteps, "Identity resolved")
-	bootDetail("name", cfg.Agent.Name)
-	bootDetail("id", cfg.Agent.ID)
-	bootDetail("tools", fmt.Sprintf("%d registered", len(tools.Names())))
-	log.Info().Int("count", len(tools.Names())).Strs("tools", tools.Names()).Msg("[startup 5/12] identity resolved, tools registered")
-}
-
 // buildPolicyAndMemory constructs the policy engine, memory manager, and
 // retriever from config. (Boot phase 6.)
 func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *memory.Manager, *memory.Retriever) {
@@ -340,15 +210,21 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 
 // buildSkillsAndPrompt loads the skill inventory and personality/operator/
 // directive configs, then assembles the shared base prompt config. (Boot phase 7.)
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
+//
+// It also resolves the persona's frozen tool surface (KOP-419) and returns it as
+// the fourth value. This is the one boot site that has both the loaded OS.toml and
+// the registered tool names in scope, so the resolve belongs here and not in the
+// pipeline, where it would run once per turn and could drift.
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, []string, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
 	skillMatcher := skills.NewMatcher(nil)
 	skillInv := newSkillInventory(cfg, store, skillLoader, skillMatcher)
+	skillInv.SetFeatureGate(activeFeatureGate(cfg, store))
 	loadedSkills, err := skillInv.Reload(context.Background())
 	if err != nil {
-		return nil, nil, agent.PromptConfig{}, fmt.Errorf("skill inventory reload: %w", err)
+		return nil, nil, agent.PromptConfig{}, nil, fmt.Errorf("skill inventory reload: %w", err)
 	}
 
 	// Load personality files from workspace.
@@ -357,6 +233,13 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 		bootAdvisory("failed to load the OS personality file, so the agent is running with DEFAULT personality: "+err.Error(),
 			func() { log.Warn().Err(err).Msg("failed to load OS personality, using defaults") })
 		osCfg = core.DefaultOsConfig()
+	}
+	personaTools, unknownGroups := resolvePersonaToolSurface(osCfg, tools)
+	if len(unknownGroups) > 0 {
+		bootAdvisory(unknownPersonaGroupsMessage(unknownGroups), func() {
+			log.Warn().Strs("unknown", unknownGroups).Strs("known", agenttools.PersonaGroupNames()).
+				Msg("unknown persona tool groups in OS.toml [toolset]")
+		})
 	}
 	fwCfg, err := core.LoadFirmwareConfig(cfg.Agent.Workspace, "FIRMWARE.toml")
 	if err != nil {
@@ -389,7 +272,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	// it unforgeable (the old identity-derived key was attacker-recomputable).
 	boundaryKey, err := newBoundarySecret()
 	if err != nil {
-		return nil, nil, agent.PromptConfig{}, err
+		return nil, nil, agent.PromptConfig{}, nil, err
 	}
 
 	basePromptCfg := agent.PromptConfig{
@@ -418,6 +301,7 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	} else {
 		bootStep(7, bootSteps, "Skills (none configured)")
 	}
+	reportPersonaToolFreeze(personaTools, osCfg.Toolset.Groups)
 	log.Info().
 		Str("agent", cfg.Agent.Name).
 		Int("skills", len(loadedSkills)).
@@ -425,8 +309,9 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 		Bool("has_personality", basePromptCfg.Personality != "").
 		Bool("has_operator", basePromptCfg.Operator != "").
 		Bool("has_directives", basePromptCfg.Directives != "").
+		Int("persona_tools", len(personaTools)).
 		Msg("[startup 7/12] skills loaded, personality configured")
-	return skillInv, skillMatcher, basePromptCfg, nil
+	return skillInv, skillMatcher, basePromptCfg, personaTools, nil
 }
 
 // buildEmbeddings resolves and constructs the embedder (local-first, with an
@@ -442,10 +327,13 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	// 30s tolerates Ollama's cold model-load: the first /api/embed loads the
 	// model into memory and can exceed a few seconds, so a tight probe would
 	// falsely boot to the n-gram floor even with a working embedder.
-	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
-	if embedTier.Mode == llm.EmbedModeProvider {
+	embedClient, embedTier := resolveBootEmbedder(cfg)
+	switch {
+	case embedClient.Starting():
+		log.Info().Msg("bundled embedder starting; embedding callers wait for the sidecar to bind")
+	case embedTier.Mode == llm.EmbedModeProvider:
 		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
-	} else {
+	default:
 		// Hard-warn at boot: behavioral correction is running at lexical-floor
 		// strength, which the tier surfaces report as degraded. This is loud on
 		// purpose so an operator notices instead of silently shipping weak guards.
@@ -466,12 +354,27 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		mgr.PromoteSessionSummary(ctx, sessionID)
 	})
 	bootStep(9, bootSteps, "Embeddings configured")
-	if embedTier.Mode == llm.EmbedModeProvider {
+	switch {
+	case embedClient.Starting():
+		bootDetail("provider", "bundled sidecar (starting)")
+	case embedTier.Mode == llm.EmbedModeProvider:
 		bootDetail("provider", embedTier.Provider)
-	} else {
+	default:
 		bootDetail("provider", "n-gram fallback (local)")
 	}
 	return embedClient, embedTier
+}
+
+// resolveBootEmbedder builds the boot-time embedding client. The bundled engine's
+// sidecar starts later in boot, so probing it here always fails and bound the
+// n-gram floor (KOP-404). For that engine the client starts unbound and waits for
+// the sidecar instead; every other engine resolves and probes now.
+func resolveBootEmbedder(cfg *core.Config) (*llm.EmbeddingClient, llm.EmbeddingTier) {
+	if llm.EffectiveEmbeddingEngine(cfg) == llm.EngineBundled {
+		return llm.NewStartingEmbeddingClient(), llm.EmbeddingTier{Mode: llm.EmbedModeFallback, Detail: "bundled embedder starting"}
+	}
+	// 30s tolerates a cold model-load on a local embedder's first request.
+	return llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
 }
 
 // bundledChatBootProbeTimeout bounds the boot-time check for a sidecar on the chat port. Short on

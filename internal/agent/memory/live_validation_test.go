@@ -205,7 +205,7 @@ func liveValidationVerifyRetrieval(t *testing.T, ctx context.Context, store *db.
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// PHASE 4: Entity extraction — verify proper nouns detected
+// PHASE 4: Entity extraction — verify @mentions detected, prose names not
 // ═══════════════════════════════════════════════════════════════════
 
 func liveValidationVerifyEntities(t *testing.T, ctx context.Context, store *db.Store) int {
@@ -220,14 +220,12 @@ func liveValidationVerifyEntities(t *testing.T, ctx context.Context, store *db.S
 		t.Logf("✓ Entity extraction: %d distinct entities in relationship memory", entityCount)
 	}
 
-	// Check for "Sarah Chen" or "Sarah" specifically.
+	// Prose names ("Sarah Chen") are not mined: only explicit @mentions are entities.
 	var sarahCount int
 	_ = store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM relationship_memory WHERE entity_name LIKE '%Sarah%'`).Scan(&sarahCount)
-	if sarahCount == 0 {
-		t.Log("  ⚠ 'Sarah Chen' not found — proper noun extraction may need tuning for this text pattern")
-	} else {
-		t.Log("  ✓ 'Sarah' detected via proper noun extraction")
+	if sarahCount != 0 {
+		t.Error("  ✗ prose name 'Sarah' stored as an entity; only @mentions may be")
 	}
 
 	// Check for @devops (@ mention).

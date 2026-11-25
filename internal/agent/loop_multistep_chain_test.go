@@ -38,7 +38,7 @@ func TestLoop_MultiStepChain_ToolsLiveAfterObservation(t *testing.T) {
 	reg.Register(readDoc)
 	reg.Register(lookup)
 
-	loop := NewLoop(LoopConfig{MaxTurns: 8, IdleThreshold: 4, LoopWindow: 4}, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(LoopConfig{MaxTurns: 8, IdleThreshold: 4, LoopWindow: 4}, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),

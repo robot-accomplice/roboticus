@@ -57,7 +57,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// router only qualified promissory drafts on turns it could classify as direct execution. The
 	// answer judge asks whether the draft answers THIS request, which covers narration on any turn,
 	// so the flag has no work left to do and is gone rather than left inert.
-	draftInadequate, adequacyBasis := draftRouterGate(ctx, l.judge(), session, lastUserContent(session), resp.Content)
+	draftInadequate, adequacyBasis := draftRouterGate(session, resp.Content)
 	l.applyLittleLambBackstop(ctx, req, resp, draftInadequate, adequacyBasis)
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
@@ -72,44 +72,32 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 
 	// placeholderOnly is the degenerate case: a response that produced literally nothing.
 	//
-	// nonTerminalFiller is the one that matters -- a response that ADVANCED NOTHING. Emptiness is
-	// only its most obvious form. It used to be a list of placeholder strings ("[assistant
-	// message]", "[agent]", ...), the same enumeration technique as the promissory-prefix matcher
-	// removed alongside it, and it failed the same way: turn 054fe3b7 emitted the exact placeholder
-	// the list knew about, wrapped in one line of prose, and the whole-string switch missed it.
-	//
-	// So the question is put to the answer judge instead: a draft that does not answer the request
-	// advanced nothing, whatever it says, and a route that keeps producing such drafts is churning.
-	// That churn is not hypothetical -- 054fe3b7 spent FOURTEEN inference attempts producing content
-	// every time, none of it an answer, and the no-progress detector saw progress throughout.
+	// nonTerminalFiller is the one that matters -- a response that ADVANCED NOTHING. It was decided
+	// by the answer judge, one model round trip per think turn; the judge is deleted, so the test is
+	// deterministic again: no tool call, no CONTINUE_EXECUTION and no text advanced nothing. Prose
+	// the model produced is its answer and stands. Shaping, not post-hoc policing, is what keeps a
+	// draft substantive (all-in-on-shaping).
 	//
 	// An explicit CONTINUE_EXECUTION is excluded: the model asking for another execution pass has
 	// advanced the turn by saying so, and it is not offering that text as an answer.
+	//
+	// replayEcho also advanced nothing: the model wrote the engine's own tool-history replay grammar
+	// (llm.IsProviderReplayTranscript) instead of making the call it describes. It is not an answer
+	// (turn 054fe3b7 shipped one to a user), so it is not persisted; it is recorded and retried, and
+	// the same-route detector below bounds the retries.
 	continuesExecution, _ := detectContinueExecution(resp.Content)
 	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
-	nonTerminalFiller := len(resp.ToolCalls) == 0 && !continuesExecution &&
-		!l.answerMayStand(ctx, session, resp.Content)
-	// RETAIN HERE, where the verdict is COMPUTED, because the exits below are several and a draft
-	// discarded at any of them is gone. Retention was first added at the draft-adjudication block
-	// far below, and the anchor turn of the 2026-08-13 release soak (session 611c62e1, turn
-	// 0e61bcd5) never reached it: the churn check immediately below fired first, returned
-	// ActionFinish without committing the content, and finalizeContent -- holding nothing -- shipped
-	// "I wasn't able to produce an answer". That turn was the one establishing the thread's anchor,
-	// so continuity_topic_anchor then scored 0.0 grading the model's recall of something the
-	// framework had prevented it from ever committing.
-	//
-	// rememberRejectedDraft is itself a no-op when the judge is independently routed, so this
-	// records a candidate only in the case where the verdict is not evidence.
-	if nonTerminalFiller {
-		l.rememberRejectedDraft(resp.Content)
+	replayEcho := len(resp.ToolCalls) == 0 && llm.IsProviderReplayTranscript(resp.Content)
+	nonTerminalFiller := (placeholderOnly || replayEcho) && !continuesExecution
+	if replayEcho {
+		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, dispositionRetriedReplayTranscript)
 	}
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
-		// Only terminate once the route can no longer be avoided (already excluded and
-		// still churning, or no fallback exists) — surfacing a degraded turn on the
-		// churning route while a healthy fallback sat unused was the recorded defect.
-		if l.advanceOffChurningRoute(ctx, route) {
+		// Terminate when the route is already excluded and still churning, or when the
+		// router reports no other route (CC-1: a sole route has nowhere to fail over to).
+		if l.advanceOffChurningRoute(ctx, req, route) {
 			return ActionThink, nil
 		}
 		return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
@@ -125,24 +113,10 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 
 	// Tool-call turns still need an assistant message in history for call correlation. Whatever
 	// the model narrated alongside the call is kept: the turn is not terminating here, so this
-	// content is not a candidate answer, and the one gate that matters runs where the answer is
-	// actually chosen (answerMayStand, below and in finalizeContent).
+	// content is not a candidate answer.
 	if len(resp.ToolCalls) > 0 {
 		session.AddAssistantMessageWithReasoning(scrubControlSentinels(resp.Content), resp.ReasoningContent, resp.ToolCalls, "think")
 		return ActionAct, nil
-	}
-
-	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
-		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
-		session.SetContinuationArtifact(&artifact)
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("think_continues_execution", "warning",
-				"normal think still lacks required action proof",
-				"The pipeline required action-specific proof for this turn, but the normal think response tried to finalize before that proof existed.",
-				details,
-			)
-		}
-		return ActionThink, nil
 	}
 
 	// CONTINUE_EXECUTION is a model-EMITTED control sentinel (semantic, NOT a phrase heuristic): the
@@ -168,55 +142,11 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
 		return ActionReflect, nil
 	}
-
-	// LAST POINT AT WHICH THE LOOP CAN STILL ACT. This draft is about to become the turn's answer,
-	// so adjudicate it before committing it: is it a substantive answer to what was asked?
-	//
-	// A rejected draft returns ActionNoOp -- the loop's OWN existing bounded retry (noOpCount
-	// against IdleThreshold), the same bound the removed placeholder retry rode. No new budget is
-	// introduced, and the retry happens with tools still live, so the model can do the work rather
-	// than merely re-word the non-answer. Nothing is persisted, so a rejected draft cannot be read
-	// back as the turn's answer by a later terminal path.
-	//
-	// This also subsumes the empty-content retry that a placeholder list used to own: an empty
-	// draft is not an answer, and it reaches here only when there was no tool evidence to send to
-	// the reflect finalizer above.
-	if !l.answerMayStand(ctx, session, resp.Content) {
-		// A SELF-ADJUDICATING judge's rejection does not drive the retry either. The same rule
-		// already governs destruction at the terminal path -- a verdict from the model that wrote
-		// the draft is not independent, so it does not get to throw the answer away -- and
-		// re-running that same model on its own say-so is that error spending TIME instead of
-		// answers. It is re-work with no new information: the retry exists so a better-informed
-		// pass can do the work, and nothing here is better informed.
-		//
-		// MEASURED (2026-08-13 release soak, baseline-primary, 76 turns): the judge upheld 152 of
-		// 191 verdicts (80% rejected), 61 rejections forced a retry with tools live, 38 of 39 loop
-		// terminations were same_route_no_progress, and the judge alone took 3853s of 14829s of
-		// model time. Half the turns churned to termination instead of answering. Rescuing the
-		// draft at the terminal path (rememberRejectedDraft) saved the ANSWER; the loop still paid
-		// every retry to reach it, and that cost was the longest stage in the suite.
-		//
-		// The draft still stands as the turn's answer rather than being committed here, so the
-		// rejection is not simply ignored: finalizeContent applies its existing policy, which keeps
-		// readable tool evidence ahead of it and reports the honest limitation when nothing can
-		// replace it.
-		// ONE retry, not none. The retry is not pure waste: when the first draft really is
-		// scaffolding, the second pass produces a real answer, and that recovery is pinned by
-		// TestLoop_RetriesDraftTheJudgeRejectsAsAnswer and the turn-budget test. What the measured
-		// data condemns is the SECOND and later retries, where the same model re-judges its own
-		// re-worded output and the loop churns to same_route_no_progress. So a self-adjudicating
-		// judge gets exactly one recovery pass, then stands down.
-		if !l.config.JudgeIndependentlyRouted && l.selfAdjudicatedRetryUsed() {
-			l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, dispositionSelfAdjudicatedRetryExhausted)
-			l.rememberRejectedDraft(resp.Content)
-			return ActionFinish, nil
-		}
-		l.recordDraftRejectedAsAnswer(ctx, session, turn, resp.Content, dispositionRetriedWithToolsLive)
-		// An INDEPENDENT judge keeps its retry authority: the verdict is a real second opinion, so
-		// the loop re-runs with tools live and tries to do better. Nothing is persisted, so a
-		// rejected draft cannot be read back as the turn's answer by a later terminal path.
-		l.rememberRejectedDraft(resp.Content)
-		return ActionNoOp, nil
+	// A reply that advanced nothing (empty, or a replay echo) has no answer to finalize. An empty one
+	// with tool evidence went to reflect above; everything else thinks again. detectSameRouteNoProgress (above) bounds this:
+	// at MaxSameRouteNoProgress it advances off the route or terminates the turn.
+	if nonTerminalFiller {
+		return ActionThink, nil
 	}
 
 	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.
@@ -260,7 +190,10 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 	// ref cannot be formed by a schema-honoring decoder rather than being caught after the fact. No-op
 	// when there is no browser or no read has run since the last navigation.
 	if l.browser != nil {
-		constrainBrowserRefsToLiveSet(req.Tools, l.browser.CurrentRefs())
+		refs := l.browser.CurrentRefs()
+		recordTurnSurfaceSchemaMutation(llm.InferenceObserverFromContext(ctx), "browser_ref_enum",
+			constrainBrowserRefsToLiveSet(req.Tools, refs), len(refs),
+			len(session.FrozenToolNames()) > 0)
 	}
 	// F-A5: carry any routes this turn has excluded after a no-progress churn so the
 	// selector advances to a fallback instead of re-churning the dead route.
@@ -269,49 +202,87 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 		req.AvoidRoutes = append(req.AvoidRoutes, r)
 	}
 	l.mu.Unlock()
-	if phaseInstruction, constrained := constrainRequestToolsForArtifactWritePhase(session, req); constrained {
-		req.Messages = append(req.Messages, llm.Message{
-			Role:    "system",
-			Content: phaseInstruction,
+	l.applyTurnSurfacePhase(ctx, session, req, "artifact_write_phase",
+		"narrowed the surface to artifact-write tools and steered the turn to write the artifact",
+		"The turn owed artifact_write proof and had not produced it, so the framework narrowed the offered tools to the artifact-write tools and instructed the model to call one rather than close the turn with prose.",
+		func() (string, bool, string) { return constrainRequestToolsForArtifactWritePhase(session, req) })
+	l.applyTurnSurfacePhase(ctx, session, req, "memory_action_phase",
+		"pinned recall_memory and steered the turn to read memory before answering",
+		"The turn required memory-read evidence but had not yet called recall_memory, so the framework pinned that tool into the request and instructed the model to read memory rather than describe its contents from assumption.",
+		func() (string, bool, string) {
+			return constrainRequestToolsForMemoryActionPhase(session, req, l.tools)
 		})
-	}
-	if phaseInstruction, constrained := constrainRequestToolsForMemoryActionPhase(session, req, l.tools); constrained {
-		req.Messages = append(req.Messages, llm.Message{
-			Role:    "system",
-			Content: phaseInstruction,
+	l.applyTurnSurfacePhase(ctx, session, req, "delegation_phase",
+		"pinned orchestrate-subagents and steered the turn to delegate",
+		"The turn required delegation evidence but had not yet invoked orchestrate-subagents, so the framework pinned that tool into the request and instructed the model to invoke it rather than narrate or do the work itself.",
+		func() (string, bool, string) {
+			return constrainRequestToolsForDelegationPhase(session, req, l.tools)
 		})
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("memory_action_phase_shaped", "info",
-				"pinned recall_memory and steered the turn to read memory before answering",
-				"The turn required memory-read evidence but had not yet called recall_memory, so the framework pinned that tool into the request and instructed the model to read memory rather than describe its contents from assumption.",
-				map[string]any{"source": "memory_action_phase"},
-			)
-		}
-	}
-	if phaseInstruction, constrained := constrainRequestToolsForDelegationPhase(session, req, l.tools); constrained {
-		req.Messages = append(req.Messages, llm.Message{
-			Role:    "system",
-			Content: phaseInstruction,
-		})
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("delegation_phase_shaped", "info",
-				"pinned orchestrate-subagents and steered the turn to delegate",
-				"The turn required delegation evidence but had not yet invoked orchestrate-subagents, so the framework pinned that tool into the request and instructed the model to invoke it rather than narrate or do the work itself.",
-				map[string]any{"source": "delegation_phase"},
-			)
-		}
-	}
 	return req
 }
 
+// applyTurnSurfacePhase runs one mid-turn shaping phase, appends its directive when it
+// shaped the turn, and records WHAT THE PHASE DID TO THE RENDERED TOOL PREFIX.
+//
+// WHY the recording (KOP-419). These phases run per ReAct think pass, AFTER BuildRequest
+// has assembled the frozen tool prefix, so a phase that changes req.Tools changes the
+// rendered system block and clears the llama.cpp KV cache. That costs a full re-prefill,
+// measured at about 44s for 5.8k tokens on the test host. Until now the change was
+// invisible: the artifact-write phase recorded nothing at all, and the other two recorded
+// that they had shaped the turn without saying whether the surface moved. An unattributable
+// 44s in an A/B latency readout is exactly the noise this instrumentation exists to remove.
+//
+// The surface-gap case is the other half. A phase that cannot find a tool of the class the
+// turn owes now reports it instead of silently doing nothing, so "the persona set is missing
+// the write tool" is a fact in the record rather than a turn that ends in unexplained prose.
+func (l *Loop) applyTurnSurfacePhase(ctx context.Context, session *Session, req *llm.Request, site, shapedSummary, shapedDetail string, phase func() (string, bool, string)) {
+	before := len(req.Tools)
+	instruction, constrained, surfaceGap := phase()
+	if constrained {
+		req.Messages = append(req.Messages, llm.Message{Role: "system", Content: instruction})
+	}
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	frozen := len(session.FrozenToolNames()) > 0
+	if constrained {
+		obs.RecordEvent(site+"_shaped", "info", shapedSummary, shapedDetail,
+			map[string]any{"source": site})
+	}
+	recordTurnSurfaceMutation(obs, site, turnSurfaceScopeRequest, before, len(req.Tools), frozen)
+	if surfaceGap != "" {
+		obs.RecordEvent("turn_surface_gap", "warn",
+			"the turn owes an action no offered tool can perform",
+			"Recorded that this turn required evidence of an operation class, and no tool on the offered surface belongs to that class. The framework did not shape the turn, because a directive to call a tool the model cannot see produces narration instead of a call. On a frozen persona surface the cause is the tool set configured in OS.toml; on a ranked surface it is the pruner.",
+			map[string]any{
+				"source":          site,
+				"operation_class": surfaceGap,
+				"frozen":          frozen,
+				"tools_offered":   before,
+			})
+	}
+}
+
+// alternateRouteChecker is implemented by *llm.Service. It reports whether a request
+// like req, with route avoided, would reach a different registered route.
+type alternateRouteChecker interface {
+	HasAlternateRoute(req *llm.Request, route string) bool
+}
+
 // advanceOffChurningRoute excludes a no-progress route for the rest of the turn so the
-// next inference routes to a fallback (F-A5). Returns false when the route is already
-// excluded and still churning — the caller then terminates rather than loop forever. The
-// per-route no-progress streak is reset so the fallback route gets a fresh budget; the
-// avoided set is bounded by the number of distinct routes, and MaxLoopDuration/MaxTurns
-// still cap the turn. A nil selector that ignores AvoidRoutes degrades safely: the same
-// route churns again, the route is already avoided, and the turn terminates as before.
-func (l *Loop) advanceOffChurningRoute(ctx context.Context, route string) bool {
+// next inference routes to a fallback (F-A5). It returns false, and records nothing, when
+// the route is already excluded or when no other route exists. The caller then
+// terminates. A completer that cannot answer the question gets the same safe default:
+// no advance. Without this check a one-route chain "advanced" onto the same model,
+// because the router ignores an avoidance that would empty the chain (foundation RCA
+// CC-1). The per-route no-progress streak is reset so the fallback route gets a fresh
+// budget; MaxLoopDuration/MaxTurns still cap the turn.
+func (l *Loop) advanceOffChurningRoute(ctx context.Context, req *llm.Request, route string) bool {
+	checker, ok := l.llm.(alternateRouteChecker)
+	if !ok || !checker.HasAlternateRoute(req, route) {
+		return false
+	}
 	l.mu.Lock()
 	if l.avoidedRoutes[route] {
 		l.mu.Unlock()

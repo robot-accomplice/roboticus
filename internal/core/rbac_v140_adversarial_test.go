@@ -65,25 +65,25 @@ func TestAdversarial_IsGrantableRole_RejectsBogus(t *testing.T) {
 // the owner. An empty entry in the operator list must also never match a real empty sender.
 func TestAdversarial_OwnerFloor_EmptyIdentityNeverMatches(t *testing.T) {
 	// Empty sender + empty chat against a real operator list: no match.
-	if MatchesOperatorIdentity("", "", []string{"tg-owner-123"}) {
+	if MatchesOperatorIdentity("telegram", "", "", []string{"tg-owner-123"}) {
 		t.Fatal("BLOCKER: empty sender/chat matched a non-empty operator list (owner floor forgeable by blank identity)")
 	}
 	// An EMPTY entry in the operator list (mis-config) must not match a blank inbound id.
-	if MatchesOperatorIdentity("", "", []string{""}) {
+	if MatchesOperatorIdentity("telegram", "", "", []string{""}) {
 		t.Fatal("BLOCKER: empty operator-list entry matched an empty inbound identity — blank sender = owner escalation")
 	}
-	if MatchesOperatorIdentity("", "", []string{"", "tg-owner-123"}) {
+	if MatchesOperatorIdentity("telegram", "", "", []string{"", "tg-owner-123"}) {
 		t.Fatal("BLOCKER: empty operator-list entry matched blank inbound identity even with a real id present")
 	}
 	// A non-owner concrete sender must not match.
-	if MatchesOperatorIdentity("attacker-999", "chat-999", []string{"tg-owner-123"}) {
+	if MatchesOperatorIdentity("telegram", "attacker-999", "chat-999", []string{"tg-owner-123"}) {
 		t.Fatal("BLOCKER: a non-owner sender matched the operator floor")
 	}
 	// Positive control: the real owner DOES match (by sender and by chat).
-	if !MatchesOperatorIdentity("tg-owner-123", "other", []string{"tg-owner-123"}) {
+	if !MatchesOperatorIdentity("telegram", "tg-owner-123", "other", []string{"tg-owner-123"}) {
 		t.Fatal("regression: real owner sender-id no longer matches the floor")
 	}
-	if !MatchesOperatorIdentity("other", "tg-owner-123", []string{"tg-owner-123"}) {
+	if !MatchesOperatorIdentity("telegram", "other", "tg-owner-123", []string{"tg-owner-123"}) {
 		t.Fatal("regression: real owner chat-id no longer matches the floor")
 	}
 }

@@ -12,14 +12,12 @@ type EpisodeInput struct {
 	ToolEvents          []ToolEvent
 	EvidenceItems       []string // retrieved-evidence items that reached the model
 	TurnStatus          string
-	VerifierPassed      bool
 	ErrorMessages       []string // stderr / failure outputs captured from tool calls
 	Duration            time.Duration
 	ModelUsed           string
 	ReactTurns          int
 	GuardViolations     []string
 	GuardRetried        bool
-	VerifiedRecorded    int
 	QuestionsOpened     int
 	QuestionsResolved   int
 	AssumptionsRecorded int
@@ -44,7 +42,6 @@ func AnalyzeEpisode(input EpisodeInput) *EpisodeSummary {
 	}
 
 	summary.Outcome = classifyEpisodeOutcome(summary.Outcome, input)
-	summary.VerifierPassed = input.VerifierPassed
 	summary.ModelUsed = strings.TrimSpace(input.ModelUsed)
 	summary.ReactTurns = input.ReactTurns
 	summary.EvidenceRefs = evidencePreviews(input.EvidenceItems, 3)
@@ -54,7 +51,6 @@ func AnalyzeEpisode(input EpisodeInput) *EpisodeSummary {
 	summary.ErrorsSeen = dedupeAndTrim(input.ErrorMessages, 3, 200)
 	summary.GuardViolations = dedupeAndTrim(input.GuardViolations, 3, 120)
 	summary.GuardRetried = input.GuardRetried
-	summary.VerifiedRecorded = input.VerifiedRecorded
 	summary.QuestionsOpened = input.QuestionsOpened
 	summary.QuestionsResolved = input.QuestionsResolved
 	summary.AssumptionsRecorded = input.AssumptionsRecorded
@@ -80,20 +76,10 @@ func classifyEpisodeOutcome(base string, input EpisodeInput) string {
 			return "partial"
 		}
 		return "failure"
-	case "ok":
-		if !input.VerifierPassed {
-			if hasEpisodeProgress(input) {
-				return "partial"
-			}
-			return "failure"
-		}
 	}
-	if !input.VerifierPassed {
-		if hasEpisodeProgress(input) {
-			return "partial"
-		}
-		return "failure"
-	}
+	// The verifier verdict that used to downgrade an "ok" turn to partial/failure was
+	// deleted with the verifier pass. The recorded turn status is now the only outcome
+	// signal, and it is written from what actually happened in the turn.
 	return normalizedBase
 }
 
@@ -204,11 +190,6 @@ func computeResultQuality(input EpisodeInput) float64 {
 		}
 		toolComponent = float64(successes) / float64(len(input.ToolEvents))
 	}
-	// Verifier component: binary pass/fail.
-	verifierComponent := 0.5
-	if input.VerifierPassed {
-		verifierComponent = 1.0
-	}
 	// Evidence component: rewards answers that had evidence to draw from.
 	evidenceComponent := 0.5
 	if len(input.EvidenceItems) >= 3 {
@@ -216,7 +197,8 @@ func computeResultQuality(input EpisodeInput) float64 {
 	} else if len(input.EvidenceItems) >= 1 {
 		evidenceComponent = 0.75
 	}
-	blended := (toolComponent*0.5 + verifierComponent*0.3 + evidenceComponent*0.2)
+	// Two components only: the verifier component was dropped with the verifier pass.
+	blended := (toolComponent*0.7 + evidenceComponent*0.3)
 	if len(input.GuardViolations) > 0 {
 		blended -= 0.1
 	}

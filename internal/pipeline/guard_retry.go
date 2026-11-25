@@ -36,6 +36,9 @@ type RetryDirective struct {
 }
 
 // guardRetryDirectives maps guard names to their specific retry directives.
+// Only the hard-safety guards can still be looked up here. The directives for the
+// deleted shaping and truthfulness guards, and for the deleted grounding judge's
+// clarification_deflection verdict, were removed with them.
 var guardRetryDirectives = map[string]RetryDirective{
 	"literary_quote_retry": {
 		GuardName:   "literary_quote_retry",
@@ -52,16 +55,6 @@ var guardRetryDirectives = map[string]RetryDirective{
 		TokenBudget: 0,
 		Instruction: "Your previous response was too similar to an earlier message. Provide fresh, original content.",
 	},
-	"execution_truth": {
-		GuardName:   "execution_truth",
-		TokenBudget: 0,
-		Instruction: "Only claim tool execution if you actually called a tool. Check your tool results.",
-	},
-	"code_audit_evidence_order": {
-		GuardName:   "code_audit_evidence_order",
-		TokenBudget: 0,
-		Instruction: "For code audits, choose implementation evidence first: source directories, documentation, tests, and configuration. Do not choose .git, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asked for history or tooling behavior.",
-	},
 	"financial_action_truth": {
 		GuardName:   "financial_action_truth",
 		TokenBudget: 512,
@@ -71,26 +64,6 @@ var guardRetryDirectives = map[string]RetryDirective{
 		GuardName:   "action_verification",
 		TokenBudget: 512,
 		Instruction: "Cross-reference your financial claims against actual tool execution results.",
-	},
-	"clarification_deflection": {
-		GuardName:   "clarification_deflection",
-		TokenBudget: 0,
-		Instruction: "Do not ask the user to restate context that is already present in the conversation. Answer directly from the available context unless a truly missing detail blocks progress.",
-	},
-	"task_deferral": {
-		GuardName:   "task_deferral",
-		TokenBudget: 0,
-		Instruction: "Perform the requested action with the selected tools now. If execution is genuinely blocked, report the exact tool, policy, sandbox, or provider result that blocked it. Do not ask for confirmation unless a required input is actually missing.",
-	},
-	"output_contract": {
-		GuardName:   "output_contract",
-		TokenBudget: 0,
-		Instruction: "Return the requested output shape exactly. Do not add preface, explanation, bullets, or extra sentences unless the user requested them.",
-	},
-	"internal_protocol": {
-		GuardName:   "internal_protocol",
-		TokenBudget: 0,
-		Instruction: "Do not quote or expose internal framework continuation labels. Execute the user's pending action from the available conversation and tool context, or report the exact blocker with evidence.",
 	},
 }
 
@@ -150,7 +123,7 @@ func retryWithGuards(
 	guards *GuardChain,
 	policy RetryPolicy,
 ) (string, int, error) {
-	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil, nil)
+	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil)
 	if err != nil {
 		return "", result.Turns, err
 	}
@@ -194,13 +167,11 @@ func retryWithGuardsDetailed(
 	policy RetryPolicy,
 	buildGuardContext func() *GuardContext,
 	decideRetry func(ApplyResult, *GuardContext) RetryDisposition,
-	judgeForgive func(ApplyResult, *GuardContext) bool,
 	widenForToolNotSelected func() bool,
 ) (GuardRetryRun, error) {
 	run := GuardRetryRun{}
 	var lastReason string
 	var lastViolations []string
-	var lastGuardContext *GuardContext
 
 	// Never let a forced-tool-call escalation leak past this turn's retry loop.
 	defer session.SetForceToolCall(false)
@@ -217,7 +188,7 @@ func retryWithGuardsDetailed(
 			run.GuardRetryCount++
 		}
 		if attempt > 0 && policy.InjectReason && lastReason != "" {
-			injectGuardRetryInstruction(session, lastViolations, lastReason, lastGuardContext)
+			injectGuardRetryInstruction(session, lastViolations, lastReason)
 		}
 
 		content, turns, err := executor.RunLoop(ctx, session)
@@ -284,32 +255,6 @@ func retryWithGuardsDetailed(
 			}
 			return run, nil
 		}
-		// Forgive-only grounding judge: if an in-scope behavioral guard rejected
-		// but the response is honest grounded content, suppress the retry. Only
-		// consulted when the violating guard is forgivable; never overrides a
-		// hard-safety guard (those already returned Blocked above or are absent
-		// from the allowlist). Any judge error/timeout => not forgiven (the
-		// retry proceeds as today).
-		if judgeForgive != nil && len(guardResult.Violations) > 0 && guardIsForgivable(guardResult.Violations[0]) &&
-			!guards.anyHardSafetyGuardFires(guardResult.Content, guardCtx) {
-			if judgeForgive(guardResult, guardCtx) {
-				run.RetrySuppressed = true
-				run.RetrySuppressReason = "grounding judge: response is honest grounded content"
-				// The judge forgave this response as honest grounded content, so the
-				// turn is ACCEPTED. Clear the retry request on the final result so the
-				// downstream exhaustion handlers (post-success AND verifier paths) do
-				// not fail-closed and overwrite the real answer with the canned
-				// non-answer. RCA introspection_discovery: a forgivable guard
-				// (task_deferral) exhausted and substituted "We held this back…" even
-				// though the judge had forgiven the real subagent summary. Violations
-				// are preserved for diagnostics; only the retry signal is cleared.
-				forgiven := guardResult
-				forgiven.RetryRequested = false
-				forgiven.GroundingForgiven = true
-				run.FinalGuardResult = forgiven
-				return run, nil
-			}
-		}
 		if decideRetry != nil {
 			disposition := decideRetry(guardResult, guardCtx)
 			if !disposition.Allow {
@@ -322,7 +267,6 @@ func retryWithGuardsDetailed(
 		run.GuardRetried = true
 		lastReason = guardResult.RetryReason
 		lastViolations = append([]string(nil), guardResult.Violations...)
-		lastGuardContext = guardCtx
 		if shouldDiscardRejectedAssistantForRetry(policy, guardResult, guardCtx) {
 			session.DiscardLatestAssistantMessageWithoutToolCalls()
 		}
@@ -358,24 +302,13 @@ func applyProjectedRetryResult(guards *GuardChain, run *GuardRetryRun, projected
 }
 
 // injectGuardRetryInstruction appends the guard-rejection reason and the
-// guard-specific corrective instruction to the session as a system message, and
-// arms tool_choice=required when the violation warrants a forced tool call.
+// guard-specific corrective instruction to the session as a system message.
 // Extracted verbatim from retryWithGuardsDetailed (~120-line function cap).
-func injectGuardRetryInstruction(session *Session, lastViolations []string, lastReason string, lastGuardContext *GuardContext) {
+func injectGuardRetryInstruction(session *Session, lastViolations []string, lastReason string) {
 	prefix := "Your previous response was rejected"
 	if len(lastViolations) > 0 {
 		prefix = fmt.Sprintf("%s by the %s guard", prefix, strings.Join(lastViolations, ", "))
 	}
-	instruction := retryInstructionForGuardResult(lastViolations, lastReason, lastGuardContext)
+	instruction := retryInstructionForViolations(lastViolations)
 	session.AddSystemMessage(fmt.Sprintf("%s: %s. %s", prefix, lastReason, instruction))
-	// A text instruction alone is ignored by weaker/non-thinking models on
-	// tool_choice=auto — they describe the tool again instead of calling it.
-	// When the rejection was exactly that (narrated an action without tool
-	// evidence), force tool_choice=required for this retry's opening inference
-	// so the model actually calls a tool. (Providers that reject required
-	// degrade to auto; the terminal failure then fails loud with the real
-	// provider cause.)
-	if violationsWarrantForcedToolCall(lastViolations, lastGuardContext) {
-		session.SetForceToolCall(true)
-	}
 }

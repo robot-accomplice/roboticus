@@ -255,9 +255,10 @@ func TestOutcomeStructure(t *testing.T) {
 	}
 }
 
-// The skill tool-chain sink runs OUTSIDE the agent Loop, so it has no policy engine, no approval
-// manager and no policy_decisions audit record. It must therefore refuse any tool that needs
-// policing. Found by the v1.7.0 ABORT premortem: `bash` is RiskDangerous and its only stated gate
+// The skill tool-chain sink runs OUTSIDE the agent Loop and cannot wait for an operator approval,
+// so it must refuse any tool above RiskSafe even when no policy engine is wired (as here). The
+// policy, approval and audit checks are covered by TestSkillChainAudit_*.
+// Found by the v1.7.0 ABORT premortem: `bash` is RiskDangerous and its only stated gate
 // IS the policy engine, the chain manifest is model-writable via compose-skill, and the skill
 // watcher hot-reloads it -- so without this an unpoliced arbitrary-command path existed. Nothing
 // shipped exercises it (no bundled skill declares a tool chain), which is why refusing is free.
@@ -284,7 +285,7 @@ func TestExecuteToolChain_RefusesToolsThatRequirePolicyReview(t *testing.T) {
 	}
 }
 
-// A safe tool still runs: the guard bounds the unpoliced path, it does not disable the feature.
+// A safe tool still runs: the RiskSafe guard bounds the chain path, it does not disable the feature.
 func TestExecuteToolChain_StillRunsSafeTools(t *testing.T) {
 	reg := agent.NewToolRegistry()
 	reg.Register(&agenttools.EchoTool{}) // RiskSafe

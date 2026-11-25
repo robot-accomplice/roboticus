@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kopos/internal/netguard"
 )
 
 // ---------------------------------------------------------------------------
@@ -164,30 +166,7 @@ func TestA2AAdapter_NonceReplay(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// dkim.go -- Verify with signature present (DNS lookup will fail = temperror)
-// ---------------------------------------------------------------------------
-
-func TestDKIMVerifier_SignaturePresent_DNSFail(t *testing.T) {
-	v := NewDKIMVerifier(true)
-	raw := "DKIM-Signature: v=1; a=rsa-sha256; d=nonexistent-domain-test.invalid; s=selector1; b=abc123base64;\nFrom: test@example.com\n"
-	result := v.Verify(raw)
-	if !result.HasSignature {
-		t.Fatal("should detect signature")
-	}
-	if result.Status != "temperror" {
-		t.Errorf("status = %q, want temperror", result.Status)
-	}
-}
-
-func TestExtractDKIMSignature_IncompleteTags(t *testing.T) {
-	sig := extractDKIMSignature("DKIM-Signature: v=1; a=rsa-sha256; d=example.com;\n")
-	if sig != nil {
-		t.Fatal("expected nil when required tags (s, b) missing")
-	}
-}
-
-func TestCheckIP_SpecificRanges(t *testing.T) {
+func TestBlockedIP_SpecificRanges(t *testing.T) {
 	tests := []struct {
 		ip      string
 		blocked bool
@@ -205,12 +184,8 @@ func TestCheckIP_SpecificRanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		ip := net.ParseIP(tt.ip)
-		err := checkIP(ip)
-		if tt.blocked && err == nil {
-			t.Errorf("checkIP(%s) should be blocked", tt.ip)
-		}
-		if !tt.blocked && err != nil {
-			t.Errorf("checkIP(%s) should be allowed: %v", tt.ip, err)
+		if got := netguard.IsBlockedIP(ip); got != tt.blocked {
+			t.Errorf("IsBlockedIP(%s) = %v, want %v", tt.ip, got, tt.blocked)
 		}
 	}
 }

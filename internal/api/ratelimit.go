@@ -3,45 +3,145 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
-type rateBucket struct {
-	mu          sync.Mutex
-	count       int
-	windowStart time.Time
-}
+// Bucket-table caps, carried over from the Rust limiter (MAX_DISTINCT_IPS). Without a cap, a
+// client that can vary its key (spoofed headers, rotated source addresses) grows the table without
+// bound. When the IP table is full a NEW client is refused (fail closed); clients already tracked
+// keep their normal treatment, and the periodic cleanup frees room as windows expire.
+const maxTrackedIPs = 10_000
 
 // actorRequestsPerWindow is the default per-actor (API key) limit, higher than per-IP.
 const actorRequestsPerWindow = 5000
 
+type rateBucket struct {
+	count       int
+	windowStart time.Time
+	reported    bool // a rejection in this window has already been logged
+}
+
+type bucketResult int
+
+const (
+	bucketAllowed bucketResult = iota
+	bucketLimited              // the key is over its limit for this window
+	bucketFull                 // the key is new and the table is at its cap
+)
+
+// bucketTable is a fixed-window counter per key, bounded to max keys.
+type bucketTable struct {
+	mu           sync.Mutex
+	m            map[string]*rateBucket
+	max          int
+	fullReported bool // the table-full condition has been logged since the last prune
+}
+
+func newBucketTable(maxKeys int) *bucketTable {
+	return &bucketTable{m: make(map[string]*rateBucket), max: maxKeys}
+}
+
+// hit counts one request for key. firstReport is true the first time a key is rejected in a
+// window (or the first time the table is found full), so callers log once, not per request.
+func (t *bucketTable) hit(key string, limit int, window time.Duration, now time.Time) (res bucketResult, firstReport bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	b, ok := t.m[key]
+	if !ok {
+		if len(t.m) >= t.max {
+			firstReport = !t.fullReported
+			t.fullReported = true
+			return bucketFull, firstReport
+		}
+		b = &rateBucket{windowStart: now}
+		t.m[key] = b
+	}
+	if now.Sub(b.windowStart) >= window {
+		*b = rateBucket{windowStart: now}
+	}
+	b.count++
+	if b.count <= limit {
+		return bucketAllowed, false
+	}
+	firstReport = !b.reported
+	b.reported = true
+	return bucketLimited, firstReport
+}
+
+// prune drops buckets whose window started before cutoff.
+func (t *bucketTable) prune(cutoff time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, b := range t.m {
+		if b.windowStart.Before(cutoff) {
+			delete(t.m, k)
+		}
+	}
+	if len(t.m) < t.max {
+		t.fullReported = false
+	}
+}
+
+func (t *bucketTable) len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.m)
+}
+
+// rateLimiter enforces a per-client-IP limit and, for the configured API key only, a per-actor
+// limit. The client IP comes from forwarding headers only when the TCP peer is a trusted proxy.
+type rateLimiter struct {
+	ipLimit    int
+	actorLimit int
+	window     time.Duration
+	trusted    *TrustedProxyCIDRs
+	apiKey     string
+	ips        *bucketTable
+	actors     *bucketTable
+}
+
+func newRateLimiter(ipLimit int, window time.Duration, trusted *TrustedProxyCIDRs, apiKey string) *rateLimiter {
+	if trusted == nil {
+		trusted = NewTrustedProxyCIDRs()
+	}
+	return &rateLimiter{
+		ipLimit:    ipLimit,
+		actorLimit: actorRequestsPerWindow,
+		window:     window,
+		trusted:    trusted,
+		apiKey:     apiKey,
+		ips:        newBucketTable(maxTrackedIPs),
+		// Only the configured key can earn an actor bucket, so the table holds at most one.
+		actors: newBucketTable(1),
+	}
+}
+
 // RateLimitMiddleware returns chi-compatible middleware that enforces per-IP and per-actor rate limits.
-// Uses a fixed-window algorithm: each IP gets RequestsPerWindow requests per WindowSeconds window.
-// If an x-api-key header is present, a separate per-actor bucket with a higher limit is used.
-// The background cleanup goroutine exits when ctx is cancelled.
-func RateLimitMiddleware(ctx context.Context, enabled bool, requestsPerWindow, windowSeconds int) func(http.Handler) http.Handler {
-	cfg := struct {
-		Enabled           bool
-		RequestsPerWindow int
-		WindowSeconds     int
-	}{enabled, requestsPerWindow, windowSeconds}
-	if !cfg.Enabled || cfg.RequestsPerWindow <= 0 {
+// Uses a fixed-window algorithm: each client IP gets requestsPerWindow requests per windowSeconds window.
+// Forwarding headers (X-Forwarded-For, X-Real-IP) are honoured only from a peer inside trusted.
+// A request that presents apiKey (the key APIKeyAuth enforces) also counts against one per-actor
+// bucket with a higher limit; any other presented key earns nothing. Empty apiKey disables the
+// actor limit. The background cleanup goroutine exits when ctx is cancelled.
+func RateLimitMiddleware(ctx context.Context, enabled bool, requestsPerWindow, windowSeconds int, trusted *TrustedProxyCIDRs, apiKey string) func(http.Handler) http.Handler {
+	if !enabled || requestsPerWindow <= 0 {
 		return func(next http.Handler) http.Handler { return next }
 	}
 
-	window := time.Duration(cfg.WindowSeconds) * time.Second
+	window := time.Duration(windowSeconds) * time.Second
 	if window <= 0 {
 		window = 60 * time.Second
 	}
-
-	var ipBuckets sync.Map    // map[string]*rateBucket — keyed by IP
-	var actorBuckets sync.Map // map[string]*rateBucket — keyed by hashed API key
+	rl := newRateLimiter(requestsPerWindow, window, trusted, apiKey)
 
 	// Background cleanup of stale buckets every 5 minutes — exits when context cancels.
 	go func() {
@@ -51,64 +151,56 @@ func RateLimitMiddleware(ctx context.Context, enabled bool, requestsPerWindow, w
 			select {
 			case <-ticker.C:
 				cutoff := time.Now().Add(-2 * window)
-				cleanup := func(key, value any) bool {
-					b := value.(*rateBucket)
-					b.mu.Lock()
-					if b.windowStart.Before(cutoff) {
-						ipBuckets.Delete(key)
-						actorBuckets.Delete(key)
-					}
-					b.mu.Unlock()
-					return true
-				}
-				ipBuckets.Range(cleanup)
-				actorBuckets.Range(cleanup)
+				rl.ips.prune(cutoff)
+				rl.actors.prune(cutoff)
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Check per-actor limit if API key is present.
-			if apiKey := r.Header.Get("x-api-key"); apiKey != "" {
-				actorID := hashAPIKey(apiKey)
-				if checkBucket(&actorBuckets, actorID, actorRequestsPerWindow, window) {
-					w.Header().Set("Retry-After", "60")
-					http.Error(w, `{"error":"rate limit exceeded (actor)"}`, http.StatusTooManyRequests)
+	return rl.middleware
+}
+
+func (rl *rateLimiter) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now()
+		ip := clientIP(r, rl.trusted)
+		if res, first := rl.ips.hit(ip, rl.ipLimit, rl.window, now); res != bucketAllowed {
+			scope := "ip"
+			if res == bucketFull {
+				scope = "capacity"
+			}
+			rl.reject(w, r, ip, scope, first, `{"error":"rate limit exceeded"}`)
+			return
+		}
+		if rl.apiKey != "" {
+			if key := presentedAPIKey(r); key != "" && subtle.ConstantTimeCompare([]byte(key), []byte(rl.apiKey)) == 1 {
+				if res, first := rl.actors.hit(hashAPIKey(key), rl.actorLimit, rl.window, now); res != bucketAllowed {
+					rl.reject(w, r, ip, "actor", first, `{"error":"rate limit exceeded (actor)"}`)
 					return
 				}
 			}
-
-			// Check per-IP limit.
-			ip := extractIP(r)
-			if checkBucket(&ipBuckets, ip, cfg.RequestsPerWindow, window) {
-				w.Header().Set("Retry-After", "60")
-				http.Error(w, `{"error":"rate limit exceeded"}`, http.StatusTooManyRequests)
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// checkBucket increments the count for the given key and returns true if the limit is exceeded.
-func checkBucket(buckets *sync.Map, key string, limit int, window time.Duration) bool {
-	val, _ := buckets.LoadOrStore(key, &rateBucket{windowStart: time.Now()})
-	b := val.(*rateBucket)
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	now := time.Now()
-	if now.Sub(b.windowStart) >= window {
-		b.count = 0
-		b.windowStart = now
+// reject answers 429 and, once per bucket per window, records who was throttled and from which
+// peer, so an operator can see whether forwarding headers were honoured for the decision.
+func (rl *rateLimiter) reject(w http.ResponseWriter, r *http.Request, ip, scope string, logIt bool, body string) {
+	if logIt {
+		log.Warn().
+			Str("event", "rate_limited").
+			Str("scope", scope).
+			Str("client_ip", ip).
+			Str("peer", peerIP(r)).
+			Str("path", r.URL.Path).
+			Dur("window", rl.window).
+			Msg("request rate-limited")
 	}
-	b.count++
-	return b.count > limit
+	w.Header().Set("Retry-After", "60")
+	http.Error(w, body, http.StatusTooManyRequests)
 }
 
 // hashAPIKey produces a hex-encoded SHA-256 hash of the API key for use as a bucket key.
@@ -222,23 +314,47 @@ type ThrottleSnapshot struct {
 	TopOffenders     []string  `json:"top_offenders,omitempty"`
 }
 
-// extractIP gets the client IP from X-Real-IP, X-Forwarded-For, or RemoteAddr.
-func extractIP(r *http.Request) string {
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
-		return ip
-	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// Take the first IP in the chain.
-		for i := 0; i < len(xff); i++ {
-			if xff[i] == ',' {
-				return xff[:i]
-			}
-		}
-		return xff
-	}
+// peerIP returns the canonical address of the TCP peer.
+func peerIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
 	}
 	return host
+}
+
+// clientIP returns the address the rate limiter keys on.
+//
+// Forwarding headers are client-writable, so they are believed only when the TCP peer is a
+// trusted proxy. X-Forwarded-For is then walked right to left: each trusted proxy appends the
+// address it received from, so the right-most untrusted hop is the real client and anything to
+// its left may be forged. A malformed hop stops the walk at the nearest address already proven.
+// X-Real-IP is used only from a trusted peer that sent no X-Forwarded-For.
+func clientIP(r *http.Request, trusted *TrustedProxyCIDRs) string {
+	peer := peerIP(r)
+	if !trusted.IsTrusted(peer) {
+		return peer
+	}
+	if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
+		nearest := peer
+		hops := strings.Split(xff, ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			ip := net.ParseIP(strings.TrimSpace(hops[i]))
+			if ip == nil {
+				return nearest
+			}
+			nearest = ip.String()
+			if !trusted.IsTrusted(nearest) {
+				return nearest
+			}
+		}
+		return nearest
+	}
+	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
+		return ip.String()
+	}
+	return peer
 }

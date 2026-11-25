@@ -72,6 +72,14 @@ type telegramMessagePayload struct {
 	Document *telegramFile           `json:"document"`
 	Photo    []telegramPhoto         `json:"photo"`
 	ReplyTo  *telegramMessagePayload `json:"reply_to_message"`
+	// Forward markers. Telegram sends forward_origin on current Bot API versions and the
+	// forward_from family on older ones. Any one of them means the text came from elsewhere.
+	ForwardOrigin      json.RawMessage `json:"forward_origin"`
+	ForwardFrom        json.RawMessage `json:"forward_from"`
+	ForwardFromChat    json.RawMessage `json:"forward_from_chat"`
+	ForwardSenderName  string          `json:"forward_sender_name"`
+	ForwardDate        int64           `json:"forward_date"`
+	IsAutomaticForward bool            `json:"is_automatic_forward"`
 }
 
 type telegramFile struct {
@@ -368,6 +376,9 @@ func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUserna
 	metadata := map[string]any{
 		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
 	}
+	if telegramMessageIsForwarded(msg) {
+		metadata["is_forwarded"] = true
+	}
 	if msg.Chat.Type != "" {
 		metadata["chat_type"] = msg.Chat.Type
 	}
@@ -384,6 +395,14 @@ func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUserna
 		metadata["mentions_bot"] = true
 	}
 	return metadata
+}
+
+// telegramMessageIsForwarded reports whether the message relays someone else's message.
+// A forwarded message reaches the session with role "user", but the operator did not write
+// its text, so the operator-chat auto-approval must not read it as the operator's words.
+func telegramMessageIsForwarded(msg *telegramMessagePayload) bool {
+	return len(msg.ForwardOrigin) > 0 || len(msg.ForwardFrom) > 0 || len(msg.ForwardFromChat) > 0 ||
+		msg.ForwardSenderName != "" || msg.ForwardDate != 0 || msg.IsAutomaticForward
 }
 
 func telegramChatIsGroup(chatType string, chatID int64) bool {

@@ -97,15 +97,39 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		// hardcoded DefaultChatSidecarPort, so a co-located instance with a custom port (a
 		// soak/test) routed inference to 11436 while its sidecar listened elsewhere -> connection
 		// refused. Prod (env unset) still resolves to DefaultChatSidecarPort.
-		providers = append(providers, *SidecarChatProvider(SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)))
-		// Add the bundled route with the REAL resolved GGUF filename, never the
-		// an opaque placeholder (#28/#2): IsBundledChatRoute keys on the provider
-		// prefix so routing is identical, but the routing chain — and everything that
-		// displays it (models diagnostics/list/policy, /status) — now names the actual
-		// model instead of the placeholder the operator must never see.
-		fallbacks = append(fallbacks, SidecarChatRoutingSpecForSpec(BundledChatFloorSpec(cfg)))
+		providers, fallbacks = AddBundledChatRoute(cfg, providers, fallbacks)
 	}
 	return providers, fallbacks
+}
+
+// AddBundledChatRoute registers the bundled chat sidecar as a provider and appends it to the
+// fallback chain as the floor. It is the one place that adds the floor; the daemon's
+// disabled-but-reachable path calls it too.
+//
+// The floor is a fallback to ANOTHER server. When the chain already routes to the sidecar's
+// loopback port under another provider name, the floor only retries the server that just failed,
+// so it is not added (loyd RCA, 2026-11-24: primary local-chat and the floor both on
+// 127.0.0.1:11436). The check compares endpoints, not names (see loopbackPort), and reads only
+// registered providers, so a disabled provider never suppresses the floor.
+func AddBundledChatRoute(cfg *core.Config, providers []Provider, fallbacks []string) ([]Provider, []string) {
+	sidecarPort := SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)
+	urls := make(map[string]string, len(providers))
+	for _, p := range providers {
+		urls[p.Name] = p.URL
+	}
+	providers = append(providers, *SidecarChatProvider(sidecarPort))
+	for _, spec := range append([]string{cfg.Models.Primary}, fallbacks...) {
+		provider, _ := splitModelSpec(strings.TrimSpace(spec))
+		if port, ok := loopbackPort(urls[provider]); ok && port == sidecarPort {
+			log.Info().Str("route", spec).Int("sidecar_port", sidecarPort).Msg(
+				"bundled chat floor not added: the chain already routes to the chat sidecar")
+			return providers, fallbacks
+		}
+	}
+	// Name the floor by the REAL resolved GGUF filename, never an opaque placeholder (#28/#2):
+	// IsBundledChatRoute keys on the provider prefix so routing is identical, but everything that
+	// displays the chain (models diagnostics/list/policy, /status) names the actual model.
+	return providers, append(append([]string(nil), fallbacks...), SidecarChatRoutingSpecForSpec(BundledChatFloorSpec(cfg)))
 }
 
 // pricedInput / pricedOutput read a provider's rate from the catalog. A provider with no entry

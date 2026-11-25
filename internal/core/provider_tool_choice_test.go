@@ -21,7 +21,7 @@ func TestBundledProviders_LocalServersRejectRequiredToolChoice(t *testing.T) {
 	cfg.Providers = nil // start clean; rely on bundled defaults
 	cfg.MergeBundledProviders()
 
-	for _, name := range []string{"ollama", "sglang", "vllm", "docker-model-runner", "llama-cpp"} {
+	for _, name := range []string{"ollama", "sglang", "vllm", "docker-model-runner", "llama-cpp", "strata"} {
 		p, ok := cfg.Providers[name]
 		if !ok {
 			t.Fatalf("bundled provider %q missing", name)

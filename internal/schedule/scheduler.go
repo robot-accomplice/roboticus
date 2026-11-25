@@ -46,6 +46,18 @@ type CronJob struct {
 	// at min(SelfGenerated, CreatorAuthority). The zero value is External: a CronJob built
 	// without loading it runs with the least authority, not the most.
 	CreatorAuthority core.AuthorityLevel `json:"creator_authority"`
+	// RequiresFeature names an app-declared feature. While any required setting of it is unset the
+	// worker does not run the job. Empty means no gate.
+	RequiresFeature string `json:"requires_feature,omitempty"`
+	// LateWindowMs is how late a scheduled run may start. A run later than this is skipped and
+	// recorded as skipped_missed. Zero means no limit: the job catches up once, as before KOP-297.
+	LateWindowMs int64 `json:"late_window_ms,omitempty"`
+	// ActiveHours limits scheduled runs to a daily window, "[TZ=Zone ]HH:MM-HH:MM". Outside it the
+	// run is deferred to the next opening. Empty means always active.
+	ActiveHours string `json:"active_hours,omitempty"`
+	// Silent marks a run that sends a message only when it has something to report. The executor
+	// signals "nothing to report" with ErrQuietRun.
+	Silent bool `json:"silent,omitempty"`
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).
@@ -386,6 +398,12 @@ const (
 	// to know the difference between "nothing happened, we will try again" and "something happened,
 	// and we stopped so it would not happen twice".
 	CronRunDeadLettered CronRunStatus = "dead_lettered"
+	// CronRunSkippedMissed: the run was later than the job's late window, so it did not run.
+	CronRunSkippedMissed CronRunStatus = "skipped_missed"
+	// CronRunDeferredInactive: the run fell outside the job's active hours and moved to the opening.
+	CronRunDeferredInactive CronRunStatus = "deferred_inactive"
+	// CronRunQuiet: a silent run completed with nothing to report and sent no message. A success.
+	CronRunQuiet CronRunStatus = "quiet"
 )
 
 // CronRun records a single execution of a cron job.
@@ -394,7 +412,9 @@ type CronRun struct {
 	Status     CronRunStatus `json:"status"`
 	DurationMs int64         `json:"duration_ms"`
 	ErrorMsg   string        `json:"error_msg,omitempty"`
-	Timestamp  time.Time     `json:"timestamp"`
+	// Reason says which run policy acted and why (skipped_missed, deferred_inactive, quiet).
+	Reason    string    `json:"reason,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
 }
 
 // Lease acquisition itself lives elsewhere: db.TryAcquireLease writes the row and

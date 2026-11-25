@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"kopos/internal/core"
@@ -49,30 +50,99 @@ func ConfiguredAccessFromConfig(cfg *core.Config) ConfiguredAccessSnapshot {
 	if cfg == nil {
 		return ConfiguredAccessSnapshot{
 			Surfaces: []ConfiguredAccessSurface{
-				configuredCalendarAccess(),
+				configuredCalendarAccess(nil),
 				configuredEmailAccess(nil),
 			},
 		}
 	}
 	return ConfiguredAccessSnapshot{
 		Surfaces: []ConfiguredAccessSurface{
-			configuredCalendarAccess(),
+			configuredCalendarAccess(cfg.Channels.Calendar),
 			configuredEmailAccess(cfg.Channels.Email),
 		},
 	}
 }
 
-func configuredCalendarAccess() ConfiguredAccessSurface {
+// configuredCalendarAccess derives calendar access facts from config the same way
+// configuredEmailAccess does for mail. One CalDAV URL serves both directions, so read
+// and write are configured together: there is no calendar equivalent of a mailbox that
+// can receive but not send.
+func configuredCalendarAccess(cal *core.CalendarConfig) ConfiguredAccessSurface {
+	if cal == nil {
+		return ConfiguredAccessSurface{
+			Name:                "calendar",
+			Configured:          false,
+			Enabled:             false,
+			ReadPermission:      accessStateNotConfigured,
+			WritePermission:     accessStateNotConfigured,
+			ChannelReachability: accessStateNotConfigured,
+			CredentialProof:     accessStateNotConfigured,
+			Evidence:            []string{"channels.calendar is not configured"},
+		}
+	}
+
+	endpointConfigured := strings.TrimSpace(cal.CalDAVURL) != ""
+	evidence := []string{"channels.calendar is configured"}
+	if cal.Enabled {
+		evidence = append(evidence, "channels.calendar.enabled=true")
+	} else {
+		evidence = append(evidence, "channels.calendar.enabled=false")
+	}
+	if endpointConfigured {
+		evidence = append(evidence, "caldav endpoint configured at "+calendarEndpointForEvidence(cal.CalDAVURL))
+	} else {
+		evidence = append(evidence, "caldav endpoint is missing")
+	}
+	if strings.TrimSpace(cal.Username) != "" {
+		evidence = append(evidence, "username is configured")
+	} else {
+		evidence = append(evidence, "username is missing")
+	}
+	if tz := strings.TrimSpace(cal.TimeZone); tz != "" {
+		evidence = append(evidence, "time zone is "+tz)
+	} else {
+		evidence = append(evidence, "time zone is not set")
+	}
+
 	return ConfiguredAccessSurface{
 		Name:                "calendar",
-		Configured:          false,
-		Enabled:             false,
-		ReadPermission:      accessStateNotConfigured,
-		WritePermission:     accessStateNotConfigured,
-		ChannelReachability: accessStateNotConfigured,
-		CredentialProof:     accessStateNotConfigured,
-		Evidence:            []string{"no calendar runtime config section is present"},
+		Configured:          endpointConfigured || strings.TrimSpace(cal.Username) != "",
+		Enabled:             cal.Enabled,
+		ReadPermission:      accessPermissionState(endpointConfigured),
+		WritePermission:     accessPermissionState(endpointConfigured),
+		ChannelReachability: channelReachability(cal.Enabled, endpointConfigured),
+		CredentialProof:     calendarCredentialProofState(cal),
+		Evidence:            evidence,
 	}
+}
+
+// calendarEndpointForEvidence reduces a CalDAV URL to scheme and host. The evidence
+// string reaches the model prompt, and a CalDAV URL can carry userinfo
+// (https://user:pass@host/path) and a path that names the principal. Neither belongs in
+// a prompt. A URL that does not parse is reported without its value.
+func calendarEndpointForEvidence(raw string) string {
+	raw = strings.TrimSpace(raw)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "an address that is not a valid URL"
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+// calendarCredentialProofState reports which credential the config names, never whether
+// it works. The engine stores no secret in config: a password lives in the keystore and
+// is named by credential_ref, so a configured reference is still unverified auth.
+func calendarCredentialProofState(cal *core.CalendarConfig) string {
+	if cal == nil || strings.TrimSpace(cal.Username) == "" {
+		return accessStateNotConfigured
+	}
+	if cal.UseOAuth2 && strings.TrimSpace(cal.OAuth2TokenEnv) != "" {
+		return "credential_reference_configured_auth_unverified"
+	}
+	if strings.TrimSpace(cal.CredentialRef) != "" {
+		return "credential_reference_configured_auth_unverified"
+	}
+	return "username_configured_secret_unverified"
 }
 
 func configuredEmailAccess(email *core.EmailConfig) ConfiguredAccessSurface {

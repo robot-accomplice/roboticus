@@ -54,6 +54,35 @@ func cohesionDefs(pruner ToolPruner, selected []llm.ToolDef) []llm.ToolDef {
 	return cp.CohesionDefs(names)
 }
 
+// PersonaSurfaceProvider is the optional interface a ToolPruner implements to supply
+// the persona's FROZEN tool surface (KOP-419): the fixed set of tool defs a deployment
+// declares in OS.toml [toolset], resolved once at boot and identical on every turn.
+//
+// It exists for two reasons, and the second is the one that makes it a correctness fix
+// and not only a latency lever:
+//
+//  1. The rendered tool schemas are the first bytes of the prompt. A per-turn
+//     embedding rank changes them, which clears the llama.cpp prefix cache and makes
+//     the whole prompt prefill again.
+//  2. A ranked surface can silently omit a tool the persona needs. A personal
+//     assistant that cannot see slack_post_message cannot post to Slack, however the
+//     user phrases the request.
+//
+// Nil or empty means no freeze is configured, and the pipeline keeps the per-turn rank.
+// The freeze is opt-in by deployment: the group table encodes an assistant persona, and
+// the engine must not impose that on a persona it knows nothing about.
+type PersonaSurfaceProvider interface {
+	PersonaSurfaceDefs() []llm.ToolDef
+}
+
+// personaSurfaceDefs returns the frozen persona surface the pruner declares, or nil.
+func personaSurfaceDefs(pruner ToolPruner) []llm.ToolDef {
+	if pp, ok := pruner.(PersonaSurfaceProvider); ok {
+		return pp.PersonaSurfaceDefs()
+	}
+	return nil
+}
+
 // ensureFloorPresent appends any floor tool def missing from defs. Runs as the
 // final step of every applyToolPolicy path (after filtering, truncation, and the
 // read-only filter) so the floor is guaranteed regardless of how the surface was
@@ -85,7 +114,23 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 		return agenttools.ToolSearchStats{}, nil
 	}
 	floor := mandatoryFloorDefs(pruner)
-	if p.LightweightToolSurface && p.MaxTools == 0 {
+	// The persona surface is resolved ONCE, here, and it decides the whole function.
+	// There is exactly one tool-surface resolution path: frozen when the operator
+	// declared a persona, ranked when they did not.
+	//
+	// MEASURED on loyd against llama-server, kopos out of the path. Two requests whose
+	// messages were byte-identical and whose `tools` arrays differed by one entry: the
+	// second reused cache_n=0 of 87 prompt tokens. Tool schemas render at the HEAD of the
+	// prompt, so ANY membership change re-prefills everything. Not partial reuse. Zero.
+	//
+	// So a per-turn narrowing must never override the freeze. A turn classified
+	// conversational used to collapse the surface to the 3-tool floor and the next turn
+	// restored it, re-prefilling TWICE per exchange: ~70s on a ~4k token prefix at the
+	// measured 58 tok/s. It saves a few hundred tokens of schema and spends thousands
+	// re-reading the prompt around it.
+	persona := personaSurfaceDefs(pruner)
+	lightweightOnly := p.LightweightToolSurface && (p.MaxTools == 0 || pruner == nil)
+	if len(persona) == 0 && lightweightOnly {
 		// Even a lightweight (no-tools) surface keeps the mandatory floor — the
 		// operator invariant overrides the lightweight intent.
 		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
@@ -95,19 +140,25 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 		}, nil
 	}
 	pinSet := pinSetFromPruner(pruner, session)
-	if p.LightweightToolSurface && len(pinSet) == 0 {
-		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
-		return agenttools.ToolSearchStats{
-			CandidatesSelected: len(floor),
-			EmbeddingStatus:    "policy_lightweight",
-		}, nil
-	}
 	if pruner == nil {
 		return agenttools.ToolSearchStats{}, nil
 	}
 	defs, stats, err := pruner.PruneTools(ctx, session)
 	if err != nil {
 		return stats, err
+	}
+	// Persona freeze (KOP-419). PruneTools above still had to run: it is what renders
+	// the session's tool catalog, and without the catalog request_tools has no index to
+	// widen from. Its RANKED defs are then discarded, because a rank that changes with
+	// the user's wording also changes the first bytes of the prompt and clears the
+	// llama.cpp prefix cache every turn.
+	//
+	// No per-turn profile overrides this. LightweightToolSurface and the focused-web-read
+	// profile both narrow ONE turn's surface, and the measurement above shows what that
+	// costs: the narrowed turn re-prefills, and so does the turn after it. The freeze is
+	// the operator's declared set and it is the only set.
+	if len(persona) > 0 {
+		return p.applyPersonaToolPolicy(session, pruner, persona, floor, stats), nil
 	}
 
 	var filtered int
@@ -277,25 +328,10 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			filtered = append(filtered, def)
 			continue
 		}
-		// Authority-layer mutation is the one admission rule that overrides
-		// pinning: if the operator pinned an authority-mutating tool on a
-		// turn that explicitly does not allow it, the pin loses. Everything
-		// else respects the pin.
-		if policy.RequireArtifactWrite && !policy.AllowAuthorityMutation && agenttools.MutatesAuthorityLayer(name) {
-			removed++
-			continue
-		}
-		// A widened surface recovers the model's blocked NON-authority tool need; it
-		// must not newly admit an authority-mutating tool the focused envelope withheld
-		// (the model never reached for authority mutation). Dropping the focused profile
-		// to admit the blocked tool must not also lift the authority confinement (ABORT
-		// v1.3.5 finding 2). Pins do not override this — it is a security boundary.
-		if policy.WidenedSurface && agenttools.MutatesAuthorityLayer(name) {
-			removed++
-			continue
-		}
-		if policy.RequireArtifactWrite && policy.ToolProfile == ToolProfileFocusedAnalysisAuthoring &&
-			agenttools.OperationClassForName(name) == agenttools.OperationExecution {
+		// Confinement runs first and ignores pins. It is defined once, in
+		// turn_policy_confinement.go, because the frozen persona path must apply the
+		// same rules without the relevance admit-lists below.
+		if toolConfinedOutOfSurface(name, policy) {
 			removed++
 			continue
 		}
@@ -324,4 +360,119 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 		return toolPriorityForPolicy(filtered[i].Function.Name, policy) < toolPriorityForPolicy(filtered[j].Function.Name, policy)
 	})
 	return filtered, removed
+}
+
+// personaFloor is the mandatory floor with request_tools removed, for the FROZEN persona
+// path only (KOP-419).
+//
+// The floor's own rationale is about PRUNER starvation: denying request_tools makes a
+// STARVED surface unrecoverable. A frozen surface is not starved. It is the operator's
+// OS.toml [toolset] declaration, so an absent tool is a configuration fact rather than a
+// pruning accident, which is already how pinToolForPhase treats the framework side.
+//
+// Forcing request_tools on made the freeze unenforceable, not merely leaky. The agent
+// loop's hydration paths widen the surface from the catalog band, the catalog band is the
+// WHOLE registry, and the widened set is what the next think pass renders. Every frozen
+// surface could therefore become any surface, and the freeze held only until the model
+// asked.
+//
+// The operator keeps the switch and needs no new setting for it. request_tools named in
+// [toolset] is already in defs, and ensureFloorPresent only appends what is missing, so
+// that persona still gets it and still widens. An operator who did not name it gets the
+// surface they declared. recall_memory stays on the floor unconditionally: it reads
+// memory and does not mutate the surface.
+func personaFloor(floor []llm.ToolDef) []llm.ToolDef {
+	out := make([]llm.ToolDef, 0, len(floor))
+	for _, f := range floor {
+		if strings.EqualFold(strings.TrimSpace(f.Function.Name), agenttools.RequestToolsName) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// applyPersonaToolPolicy shapes and installs the FROZEN persona surface (KOP-419).
+//
+// It runs the same security and admission filters the ranked path runs, in the same
+// order, and differs from it in exactly two ways:
+//
+//   - MaxTools is NOT applied. The cap exists to bound a ranked surface whose size the
+//     operator never chose. The persona set IS the operator's choice, and truncating it
+//     would both reintroduce turn-to-turn variation and drop the tool the persona was
+//     configured to have. An oversized persona set is a configuration error to fix in
+//     OS.toml, not something to silently cut here.
+//   - The surface is re-sorted into the persona's (group rank, name) order as the LAST
+//     step. filterToolDefsForPolicy re-sorts by policy priority on any non-default
+//     envelope, and the floor and cohesion appends land at the tail. The same tool set
+//     in a different order is a different byte sequence, and clears the prefix cache
+//     exactly as a membership change would.
+func (p TurnEnvelopePolicy) applyPersonaToolPolicy(
+	session *Session,
+	pruner ToolPruner,
+	persona []llm.ToolDef,
+	floor []llm.ToolDef,
+	stats agenttools.ToolSearchStats,
+) agenttools.ToolSearchStats {
+	// CONFINEMENT ONLY. The relevance admit-lists are the last of the per-turn narrowings
+	// applyToolPolicy describes: left in, the freeze ran and the profile admit-list then
+	// cut the frozen set back to 2 tools, so the prefix moved anyway.
+	//
+	// They are skipped by calling the confinement filter directly, NOT by clearing
+	// ToolProfile. Clearing it also disabled the analysis-authoring execution exclusion,
+	// which keys off the same field. See turn_policy_confinement.go.
+	defs, filtered := filterConfinedToolDefs(persona, p)
+	if filtered > 0 {
+		stats.CandidatesPruned += filtered
+	}
+	if session.ReadOnlyToolSurface() || p.ConfinesToReadOnly() {
+		var dropped int
+		if defs, dropped = filterReadOnlyToolDefs(defs); dropped > 0 {
+			stats.CandidatesPruned += dropped
+		}
+	}
+	defs = ensureFloorPresent(defs, personaFloor(floor))
+	defs = ensureFloorPresent(defs, cohesionDefs(pruner, defs))
+	defs = sortByPersonaOrder(defs, persona)
+	stats.CandidatesSelected = len(defs)
+	stats.EmbeddingStatus = "persona_frozen"
+	session.SetSelectedToolDefs(defs)
+	// Record the frozen surface by NAME so the context builder's budget evictor
+	// cannot cut one of these tools (KOP-419). The whole installed set is frozen,
+	// not just the persona's own list: the floor and cohesion additions are part of
+	// the same rendered prefix, and dropping one changes the same bytes. Names, not
+	// a bool, so a mid-turn request_tools hydration stays evictable and the overflow
+	// backstop keeps working on what the turn adds.
+	frozen := make([]string, 0, len(defs))
+	for _, d := range defs {
+		frozen = append(frozen, d.Function.Name)
+	}
+	session.SetFrozenToolNames(frozen)
+	return stats
+}
+
+// sortByPersonaOrder restores the persona's own (group rank, name) order on defs.
+//
+// A def the persona does not name (the mandatory floor, a cohesion addition, an
+// operator pin) sorts after every persona tool, by name. Both halves are a pure
+// function of the tool NAMES present, so the same set always renders the same bytes.
+func sortByPersonaOrder(defs, persona []llm.ToolDef) []llm.ToolDef {
+	rank := make(map[string]int, len(persona))
+	for i, d := range persona {
+		rank[strings.ToLower(strings.TrimSpace(d.Function.Name))] = i
+	}
+	rankOf := func(d llm.ToolDef) int {
+		if r, ok := rank[strings.ToLower(strings.TrimSpace(d.Function.Name))]; ok {
+			return r
+		}
+		return len(persona)
+	}
+	sort.SliceStable(defs, func(i, j int) bool {
+		ri, rj := rankOf(defs[i]), rankOf(defs[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return defs[i].Function.Name < defs[j].Function.Name
+	})
+	return defs
 }

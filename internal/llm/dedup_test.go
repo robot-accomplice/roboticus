@@ -9,7 +9,7 @@ import (
 )
 
 func TestDedup_CollapsesConcurrentCalls(t *testing.T) {
-	d := NewDedup(1 * time.Second)
+	d := NewDedup()
 
 	var callCount atomic.Int32
 
@@ -22,12 +22,17 @@ func TestDedup_CollapsesConcurrentCalls(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make([]*Response, 10)
 	errs := make([]error, 10)
+	var sharedCount atomic.Int32
 
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			results[idx], errs[idx] = d.Do(context.Background(), "same-key", fn)
+			var shared bool
+			results[idx], shared, errs[idx] = d.Do(context.Background(), "same-key", fn)
+			if shared {
+				sharedCount.Add(1)
+			}
 		}(i)
 	}
 
@@ -36,6 +41,12 @@ func TestDedup_CollapsesConcurrentCalls(t *testing.T) {
 	// Should have only called fn once.
 	if callCount.Load() != 1 {
 		t.Errorf("expected 1 call, got %d", callCount.Load())
+	}
+
+	// Every caller but the one that ran fn must report shared, so the turn trail can say that no
+	// inference ran for it.
+	if sharedCount.Load() != 9 {
+		t.Errorf("expected 9 shared callers, got %d", sharedCount.Load())
 	}
 
 	// All results should be the same.
@@ -50,7 +61,7 @@ func TestDedup_CollapsesConcurrentCalls(t *testing.T) {
 }
 
 func TestDedup_DifferentKeysRunSeparately(t *testing.T) {
-	d := NewDedup(1 * time.Second)
+	d := NewDedup()
 
 	var callCount atomic.Int32
 
@@ -59,10 +70,37 @@ func TestDedup_DifferentKeysRunSeparately(t *testing.T) {
 		return &Response{Content: "ok"}, nil
 	}
 
-	_, _ = d.Do(context.Background(), "key-1", fn)
-	_, _ = d.Do(context.Background(), "key-2", fn)
+	_, _, _ = d.Do(context.Background(), "key-1", fn)
+	_, _, _ = d.Do(context.Background(), "key-2", fn)
 
 	if callCount.Load() != 2 {
 		t.Errorf("different keys should run separately, got %d calls", callCount.Load())
+	}
+}
+
+// A completed call must not be replayed to a later caller. The agent loop re-asks the model with
+// the same request when the draft judge rejects a draft; a replayed answer turns that recovery
+// pass into a no-op that returns the rejected draft again (loyd turn 7126b7c4, 2026-11-19: no
+// model_attempt_started between retried_with_tools_live and self_adjudicated_retry_exhausted).
+func TestDedup_SequentialCallAfterCompletionRunsAgain(t *testing.T) {
+	d := NewDedup()
+
+	var callCount atomic.Int32
+	fn := func() (*Response, error) {
+		n := callCount.Add(1)
+		return &Response{Content: string(rune('0' + n))}, nil
+	}
+
+	first, _, _ := d.Do(context.Background(), "same-key", fn)
+	second, shared, _ := d.Do(context.Background(), "same-key", fn)
+
+	if callCount.Load() != 2 {
+		t.Fatalf("sequential identical call was replayed from the finished one: %d provider calls, want 2", callCount.Load())
+	}
+	if shared {
+		t.Fatal("sequential call reported shared; only a caller that joined an in-flight call is shared")
+	}
+	if first.Content == second.Content {
+		t.Fatalf("second call returned the first call's response %q", first.Content)
 	}
 }

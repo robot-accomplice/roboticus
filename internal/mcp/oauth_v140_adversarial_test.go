@@ -13,7 +13,7 @@ import (
 
 // v1.4.0 ADVERSARIAL SSRF suite against the MCP OAuth discovery client. Every discovery/
 // registration/token URL is read from metadata a (compromised or DNS-rebound) MCP server
-// returns, so the guarded client (netguard.GuardedHTTPClient) MUST refuse to dial any
+// returns, so the guarded client (httpx.GuardedHTTPClient) MUST refuse to dial any
 // private/reserved/loopback/link-local/cloud-metadata address — at DIAL time (defeating
 // DNS-rebind where a public hostname resolves to an internal IP) and on every redirect hop
 // (defeating a public URL that 302s onto an internal address). Any allowed internal dial

@@ -2,6 +2,7 @@ package configstate
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 
 	"kopos/internal/core"
@@ -32,6 +33,21 @@ func ReadKeystoreStatus(ks *core.Keystore) map[string]any {
 		resp["keys"] = ks.List()
 	}
 	return resp
+}
+
+// ErrKeystoreLocked means an unlock request found the keystore locked. The keystore is opened once
+// at boot, and a failed open (wrong KOPOS_MASTER_KEY, unreadable machine-id) cannot be repaired in
+// place, so the request fails instead of claiming success.
+var ErrKeystoreLocked = errors.New("keystore is locked: it failed to open at startup; fix KOPOS_MASTER_KEY or the machine-id and restart the daemon")
+
+// KeystoreUnlockResult answers an unlock request with the REAL lock state, for both the REST and
+// websocket adapters. Rust's keystore_unlock checks is_unlocked() first and returns an error when
+// the keystore stays locked; answering "already_unlocked" for a locked keystore hides the failure.
+func KeystoreUnlockResult(ks *core.Keystore) (map[string]any, error) {
+	if ks == nil || !ks.IsUnlocked() {
+		return nil, ErrKeystoreLocked
+	}
+	return map[string]any{"unlocked": true, "action": "already_unlocked"}, nil
 }
 
 // ProviderKeyStatus resolves the operator-facing key status through the same

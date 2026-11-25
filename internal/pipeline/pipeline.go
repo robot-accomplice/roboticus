@@ -38,7 +38,7 @@ type Outcome struct {
 	ModelShiftWarning  string `json:"model_shift_warning,omitempty"`
 	ModelShiftDegraded bool   `json:"model_shift_degraded,omitempty"`
 	// ResponseRejected is true when the shipped content is framework-authored
-	// (guard/verifier blocker, typed-evidence recovery, or similar) rather than
+	// (guard blocker, typed-evidence recovery, or similar) rather than
 	// the model's evaluable answer. Benchmark exercise scoring must not treat
 	// these rows as model-quality evidence.
 	ResponseRejected bool `json:"response_rejected,omitempty"`
@@ -126,6 +126,11 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// SharedChat marks an inbound message from a chat that holds more than one sender
+	// (a Telegram group). The session is scoped to the chat, not the sender, so every
+	// member's text lands in it with role "user". Carried so the approval path can
+	// refuse to treat a role "user" message as proof the operator wrote it.
+	SharedChat bool
 	// CronCreatorAuthority, when set, caps the turn's authority at the stored authority of
 	// whoever created or last changed the cron job being run (schedule.CronJob.CreatorAuthority).
 	// PresetCron alone resolves to SelfGenerated, which clears the RiskDangerous gate, so
@@ -207,28 +212,24 @@ type Pipeline struct {
 	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe    func(context.Context, string) *bool
-	injection       InjectionChecker
-	retriever       MemoryRetriever
-	skills          SkillMatcher
-	executor        ToolExecutor
-	ingestor        Ingestor
-	refiner         NicknameRefiner
-	streamer        StreamPreparer
-	pruner          ToolPruner
-	guards          *GuardChain
-	guardRegistry   *GuardRegistry
-	usePresetGuards bool
-	bgWorker        *core.BackgroundWorker
-	dedup           *DedupTracker
-	tasks           *TaskTracker
-	turnCanceller   *TurnCanceller
-	botCmds         *BotCommandHandler
-	embeddings      *llm.EmbeddingClient
-	// certaintyClass is the embedding-backed semantic claim certainty
-	// classifier (M6 follow-on). Built once per pipeline so the corpus
-	// embedding cost is amortised across every turn.
-	certaintyClass   *llm.SemanticClassifier
+	balanceProbe     func(context.Context, string) *bool
+	injection        InjectionChecker
+	retriever        MemoryRetriever
+	skills           SkillMatcher
+	executor         ToolExecutor
+	ingestor         Ingestor
+	refiner          NicknameRefiner
+	streamer         StreamPreparer
+	pruner           ToolPruner
+	guards           *GuardChain
+	guardRegistry    *GuardRegistry
+	usePresetGuards  bool
+	bgWorker         *core.BackgroundWorker
+	dedup            *DedupTracker
+	tasks            *TaskTracker
+	turnCanceller    *TurnCanceller
+	botCmds          *BotCommandHandler
+	embeddings       *llm.EmbeddingClient
 	guardSemantic    *GuardSemanticClassifier
 	intentSemantic   *SemanticIntentClassifier
 	turnClassifier   *TurnClassifier
@@ -241,8 +242,6 @@ type Pipeline struct {
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
 	productKnowledge      ProductKnowledgeGrounder
-	groundingJudge        *GroundingJudge
-	groundingJudgeEnabled bool
 	delegationDisabled    bool
 	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot           string   // current repository / process working directory for source-backed code turns
@@ -308,11 +307,6 @@ type PipelineDeps struct {
 	// daemon sets it from !cfg.Agent.DelegationEnabled so the user's config flag
 	// actually gates dispatch instead of only advertising a capability string.
 	DelegationDisabled bool
-
-	// Grounding judge configuration. There is no timeout here: an adjudication is
-	// budgeted like any other call to the model it lands on (JudgeBudgetFromService).
-	GroundingJudgeEnabled bool
-	GroundingJudgeModel   string
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -389,7 +383,6 @@ func New(deps PipelineDeps) *Pipeline {
 		tasks:                 NewTaskTracker(),
 		turnCanceller:         NewTurnCanceller(),
 		embeddings:            deps.Embeddings,
-		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
 		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
 		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
 		turnClassifier:        NewTurnClassifier(deps.Embeddings),
@@ -401,9 +394,6 @@ func New(deps PipelineDeps) *Pipeline {
 		configuredAccess:      deps.Access,
 		productKnowledge:      deps.ProductKnowledge,
 		botCmds:               botCmds,
-		groundingJudge: NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, JudgeBudgetFromService(deps.LLM)).
-			WithSlowRoute(routeSlowFromService(deps.LLM), SkipOnSlowRoute),
-		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
 		delegationDisabled:    deps.DelegationDisabled,
 		workspace:             deps.Workspace,
 		currentRoot:           currentRoot,

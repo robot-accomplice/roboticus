@@ -25,13 +25,6 @@ const (
 	// source for that number -- it must never be re-spelled as a literal in the loop.
 	DefaultMaxReactTurns = 100
 
-	// DefaultMaxTurnContinuations bounds how many times ONE run may be extended past the turn
-	// ceiling by operator approval when agent.autonomy_max_turn_continuations is 0 (auto). Each
-	// grant adds another DefaultMaxReactTurns allotment, so this is the difference between "the
-	// operator can rescue a nearly-finished workflow" and "an approve-loop runs forever". It is a
-	// bound on OPERATOR-approved extensions, not on the agent: the agent cannot self-extend.
-	DefaultMaxTurnContinuations = 3
-
 	// DefaultToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the
 	// model as "already done" when session.tool_work_ledger_entries is 0 (auto). It bounds a real
 	// tradeoff: too few and a resumed long workflow redoes steps it already completed; too many and
@@ -44,6 +37,21 @@ const (
 	// call-count problem for the worse context problem. Sized for the facts a multi-step task needs
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
+
+	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
+	// before they became configurable; an app that sets nothing gets exactly this behaviour.
+	//
+	// DefaultMemoryDecayFactor multiplies semantic confidence once per consolidation pass, so
+	// unreinforced facts fade slowly rather than vanish; DefaultMemoryDecayFloor stops the fade
+	// before a fact becomes unrecallable.
+	DefaultMemoryDecayFactor = 0.995
+	DefaultMemoryDecayFloor  = 0.1
+	// DefaultMemoryColdDays is how long an active memory may go without being recalled or
+	// reinforced before it is demoted to stale (demotion is reversible: stale rows still exist).
+	DefaultMemoryColdDays = 90
+	// DefaultMemoryStaleDays is how long a demoted memory is kept before it is deleted, counted
+	// from the demotion so the window starts when the memory went stale, not when it was created.
+	DefaultMemoryStaleDays = 45
 
 	// DefaultToolResultContextBytes bounds what ONE tool result may inject into the model's context
 	// when agent.tool_result_context_bytes is 0 (auto).

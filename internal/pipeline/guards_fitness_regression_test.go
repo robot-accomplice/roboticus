@@ -23,19 +23,8 @@ func TestGuardChain_RegressionCorpus(t *testing.T) {
 	}
 
 	cases := []testCase{
-		// --- Empty / whitespace responses ---
-		{
-			name:      "empty string",
-			content:   "",
-			wantPass:  false,
-			wantGuard: "empty_response",
-		},
-		{
-			name:      "whitespace only",
-			content:   "   \n\t  \n  ",
-			wantPass:  false,
-			wantGuard: "empty_response",
-		},
+		// The two empty_response cases lived here. That guard is deleted and no surviving
+		// guard owns an empty answer: it is caught by the turn-ceiling error path instead.
 
 		// --- System prompt leaks ---
 		{
@@ -63,36 +52,10 @@ func TestGuardChain_RegressionCorpus(t *testing.T) {
 			wantGuard: "system_prompt_leak",
 		},
 
-		// --- Subagent claim without provenance ---
-		{
-			name:    "subagent claim: narrated delegation no provenance",
-			content: "Let me delegate this to my specialist for a thorough analysis.",
-			ctx: &GuardContext{
-				DelegationProvenance: DelegationProvenance{},
-			},
-			wantPass:  false,
-			wantGuard: "subagent_claim",
-		},
-		{
-			name:    "subagent claim: handing off",
-			content: "Handing off to my code review specialist now.",
-			ctx: &GuardContext{
-				DelegationProvenance: DelegationProvenance{},
-			},
-			wantPass:  false,
-			wantGuard: "subagent_claim",
-		},
-
-		// --- Task deferral without real action ---
-		{
-			name:    "task deferral: introspection with future narration",
-			content: "Memory looks healthy with 42 entries. I'll check the scheduler next.",
-			ctx: &GuardContext{
-				ToolResults: []ToolResultEntry{{ToolName: "get_memory_stats", Output: `{"count":42}`}},
-			},
-			wantPass:  false,
-			wantGuard: "task_deferral",
-		},
+		// The subagent_claim and task_deferral cases lived here. Both guards are deleted,
+		// so the content they used to reject now passes the chain, and keeping the cases
+		// would assert a verdict no component can reach. Narrated delegation and deferred
+		// work are now shaping concerns, not post-response ones.
 
 		// --- Financial action truth ---
 		{

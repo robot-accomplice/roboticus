@@ -844,6 +844,24 @@
       "relatedFlows": []
     },
     {
+      "id": "cron-run-policy",
+      "status": "accepted",
+      "title": "A cron job's run policy (late window, active hours, silent) is applied by the worker after the claim",
+      "context": "KOP-297. A due job used to run whenever the worker found it: after an outage, an 08:00 briefing went out at 15:00, and an interval check ran at 03:00. Every run also delivered its output, so a check that found nothing still messaged the principal. The EA design needs a late window (EA-R20), active hours and silent runs (EA-R22).",
+      "decision": "Three optional per-job columns (migration 135): late_window_ms, active_hours ('[TZ=Zone ]HH:MM-HH:MM', end exclusive, start > end wraps midnight) and silent. The worker applies the policy in CronWorker.tick after claimJobExecution, so only the lease holder decides and records. The late window is checked first: a run later than the window is skipped (status skipped_missed) and the job moves to its next slot; a missed one-shot is disabled. Outside active hours a run is deferred (status deferred_inactive) and next_run_at moves to the next opening, so one closed period writes one row. A malformed stored window fails closed. Each decision writes a cron_runs row with a reason and sets last_status and last_error. A silent job's prompt asks for the exact reply QUIET_RUN when nothing needs attention; the daemon does not deliver a quiet outcome and returns schedule.ErrQuietRun, which the worker records as a quiet success. RunJobNow ignores the policy because an operator asked for the run. Jobs without the columns behave as before.",
+      "consequences": [
+        "Run history (cron_runs.reason) states why a run did not happen, so a skipped or deferred run is not mistaken for a lost job.",
+        "A quiet run does not count as an error, so it does not retry or open the circuit breaker.",
+        "Active hours are not yet set by EA persona job creation; that wiring belongs to the persona work that creates the jobs."
+      ],
+      "relatedNodes": [
+        "scheduler"
+      ],
+      "relatedFlows": [
+        "scheduler-execution"
+      ]
+    },
+    {
       "id": "secp256k1-deprecated-stdlib-apis",
       "status": "accepted",
       "title": "secp256k1 key handling stays on deprecated crypto/elliptic APIs, suppressed per line",
@@ -959,6 +977,43 @@
       "relatedFlows": [
         "tool-execution",
         "scheduler-execution"
+      ]
+    },
+    {
+      "id": "approval-hardline-floor",
+      "status": "accepted",
+      "title": "Block a fixed list of hardline targets in code, above every approval rule",
+      "context": "KOP-373 added operator-written [[approvals.rules]], where an allow rule lifts a tool out of gated_tools. An allow rule can be written too wide (Go patterns are unanchored, so \".\" matches every value). The policy then had no part that the same config file could not remove.",
+      "decision": "policy.ClassifyCall reads a fixed floor (internal/agent/policy/approval_floor.go) before blocked_tools and every rule. A match returns ToolBlocked with a rule name prefixed hardline:, holds with approvals.enabled false, and never becomes an ask. Entries: recursive rm of / or home, mkfs or a raw write to a disk device, a fork bomb, and any write to .ssh/authorized_keys through bash, write_file or edit_file. The floor scans every string value at any depth and ignores keys, so tool aliases and case-colliding keys cannot hide a target. Each value is also tested in its path.Clean form and with quotes and backslashes removed, so \"//\", \".\" and \"..\" path elements and shell quoting cannot hide one. A recursive rm of root counts with any run of \"\", \".\" and \"..\" elements (//, /., /../). Home counts as ~, ~user, $HOME, ${HOME}, /root, /Users/<name> or /home/<name>, with the same elements or a trailing *. A disk write counts through mkfs, dd of=, a redirect, tee, shred, wipefs, blkdiscard, cp onto a device as its last argument, or a diskutil erase, zero, partition or reformat verb. Arguments that do not parse as JSON are blocked for a covered tool. Patterns are case-insensitive. The loop records reason_code hardline_floor and a result that names the entry instead of the blocked_tools advice.",
+      "consequences": [
+        "No configuration can allow a floor target. An operator who truly intends one runs it by hand.",
+        "A string the tool ignores can still block the call if it names a floor target. For a list this short that is the recoverable error.",
+        "The floor matches the plain form of each command only. Indirect forms ($(echo rm), base64, aliases) are contained by bash confinement (bash-command-confinement), not here.",
+        "The list stays short on purpose: a floor that blocks ordinary work becomes the thing operators route around."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
+    },
+    {
+      "id": "approval-approvers-list",
+      "status": "accepted",
+      "title": "Limit who can decide an approval to an optional approvers list",
+      "context": "Any caller of the approvals API could approve or deny a pending request. An operator could not say that only named people may answer a gated call.",
+      "decision": "approvals.approvers lists the operator ids that may decide. Empty, the default, keeps the old behaviour: every operator decides. When the list is set, policy.ApprovalManager.Approve and Deny compare the operator id exactly (no case folding, no trimming) and refuse any other id with ErrApproverNotAllowed. The refusal covers deny as well as approve. A refused request stays pending for a listed operator. The refusal is kept on the request as refused_decisions and sent to the persister through the optional ApprovalRefusalRecorder interface; the daemon logs it as a warning. Config validation refuses a blank entry.",
+      "consequences": [
+        "The operator id is the string the API caller supplies. Until the API binds it to the authenticated identity (KOP-312), a caller who knows a listed id can claim it. The list stops a mistaken or unlisted operator; it is not authentication.",
+        "The approvals route defaults a missing operator to \"api\". With a list set and \"api\" not on it, those decisions are refused.",
+        "Refusals are not stored in state.db. They live on the in-memory request and in the daemon log, so a restart loses the in-memory copy."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
       ]
     }
   ]

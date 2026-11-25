@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,6 +136,11 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	breakerProvider := breakerOpenBlockedTurnProvider(input.Summary, input.Events)
 	message := ""
 	switch {
+	case errors.Is(err, context.Canceled):
+		// Something stopped the turn, for example a restart that drained in-flight turns.
+		// It ranks first: no other classification is the cause when the turn was cancelled,
+		// and the ErrLLM line below blamed the model for it (loyd RCA, 2026-11-24).
+		message = "This request was stopped before it finished, for example by a restart. Nothing is wrong with the request. Send it again."
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Kopos Settings page, or run `kopos config set models.primary <provider/model>`."
 	case breakerProvider != "":
@@ -152,10 +158,11 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		message = "The system was briefly busy writing to its local store and couldn't process this just now. Please resend in a moment. This is temporary contention, not your request."
 	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
-		// The turn needed a tool action, but the only reachable model(s) accepted the
-		// forced tool-call instruction and didn't call a tool. Say that honestly
-		// rather than narrate or fabricate the action.
-		message = "We couldn't do this safely: it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
+		// The turn needed a tool action and the model answered without calling a
+		// tool. State only that. The harness does not know that another, better
+		// model exists: on loyd (2026-11-18) only one model was present, and the
+		// old text claimed "our usual tool-capable model is unavailable".
+		message = "We couldn't do this: it needs a tool action, and the model answered without calling a tool. Try again, or ask for the specific action you want."
 	case timeoutOnlyDegradation(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// The degradation was purely inference TIMEOUTS, not a network/credit outage:
@@ -346,16 +353,13 @@ func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []Tur
 
 // attemptCount returns how many model attempts this turn made, for honest
 // "after N attempts" framing. It prefers total inference attempts, falling
-// back to guard/verifier retry counts (+1 for the initial attempt).
+// back to the guard retry count (+1 for the initial attempt).
 func attemptCount(summary *TurnDiagnosticSummary) int {
 	if summary == nil {
 		return 0
 	}
 	n := summary.InferenceAttempts
 	if c := summary.GuardRetryCount + 1; c > n {
-		n = c
-	}
-	if c := summary.VerifierRetryCount + 1; c > n {
 		n = c
 	}
 	return n

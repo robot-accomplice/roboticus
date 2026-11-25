@@ -41,7 +41,7 @@ func TestLoop_ToolsStayLiveAfterObservation(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -137,7 +137,7 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -190,7 +190,7 @@ func TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence(t
 	}
 	reg := NewToolRegistry()
 	reg.Register(&namedTestTool{name: "http_fetch"})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,
@@ -253,7 +253,7 @@ func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	}
 	reg := NewToolRegistry()
 	reg.Register(&testTool{})
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: contextBuilder,

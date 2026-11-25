@@ -105,7 +105,6 @@ type VerificationEvidence struct {
 	// into the assembled context. Each slice is the set of short
 	// summary strings — NOT the rendered bullet text.
 	UnresolvedQuestions []string
-	VerifiedConclusions []string
 	StoppingCriteria    []string
 }
 
@@ -162,7 +161,6 @@ func deriveVerificationEvidenceFromMemoryContext(memoryContext string) *Verifica
 		Contradictions:       deriveContradictionsFromMemoryContext(memoryContext),
 		EvidenceItems:        verificationSectionItems(memoryContext, "[Retrieved Evidence]"),
 		UnresolvedQuestions:  verificationExecutiveSection(memoryContext, "Unresolved questions"),
-		VerifiedConclusions:  verificationExecutiveSection(memoryContext, "Verified conclusions"),
 		StoppingCriteria:     verificationExecutiveSection(memoryContext, "Stopping criteria"),
 	}
 	ve.MemoryGapKind, ve.MissingMemoryTiers = deriveMemoryGapKind(memoryContext)

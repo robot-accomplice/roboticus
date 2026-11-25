@@ -1,10 +1,30 @@
 package core
 
 // OsConfig represents the agent's identity and voice configuration (OS.toml).
+//
+// PromptText must stay declared before Toolset: in TOML a top-level key cannot
+// follow a table, so [toolset] has to be the last thing the file declares.
 type OsConfig struct {
 	Identity   OsIdentity `json:"identity" toml:"identity" mapstructure:"identity"`
 	Voice      OsVoice    `json:"voice" toml:"voice" mapstructure:"voice"`
 	PromptText string     `json:"prompt_text" toml:"prompt_text" mapstructure:"prompt_text"`
+	Toolset    OsToolset  `json:"toolset" toml:"toolset" mapstructure:"toolset"`
+}
+
+// OsToolset freezes the persona's tool surface for the whole session (KOP-419).
+//
+// Groups names the persona-relevant tool groups (see agent/tools: PersonaGroupNames).
+// When it is non-empty the pipeline supplies that fixed set on every turn instead of
+// ranking a fresh one, so the tool-schema preamble is byte-identical turn to turn and
+// the llama.cpp prefix cache survives. Two effects, both wanted: the model never loses
+// a tool it needs mid-conversation, and the prompt prefix stops moving.
+//
+// Empty (the default, and the value a present OS.toml with no [toolset] table yields)
+// keeps the existing per-turn embedding rank. The freeze is opt-in by deployment, not
+// a default: the group table encodes an assistant persona, and the engine must not
+// impose that on a persona it knows nothing about.
+type OsToolset struct {
+	Groups []string `json:"groups" toml:"groups" mapstructure:"groups"`
 }
 
 // OsIdentity holds agent identity fields.

@@ -12,11 +12,8 @@ func TestDefaultShortcuts_DoNotAnswerRuntimeStateQueries(t *testing.T) {
 	// model-directed line "Do not infer access from installed skills..."); when a
 	// shortcut emits it directly it leaks internal scaffolding to the user. The
 	// fix routes these turns to the grounded model instead, so DispatchShortcut
-	// must return nil for them even when the runtime summaries are populated.
-	ctx := &ShortcutContext{
-		CapabilitySummary:       "## Capability Snapshot\nthis is authoritative runtime state",
-		ConfiguredAccessSummary: "Configured access snapshot (authoritative runtime state):\n- calendar: configured=false",
-	}
+	// must return nil for them.
+	ctx := &ShortcutContext{}
 	for _, query := range []string{
 		"do I have calendar access configured",
 		"is my email connected",
@@ -109,9 +106,7 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 
 func TestDispatchShortcut_DoesNotShortcutProductKnowledge(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "How do I configure Kopos mail?", &ShortcutContext{
-		CapabilitySummary: "generic capability summary",
-	})
+	result := DispatchShortcut(handlers, "How do I configure Kopos mail?", &ShortcutContext{})
 	if result != nil {
 		t.Fatalf("product knowledge must be tool-mediated, not shortcut-mediated: %+v", result)
 	}

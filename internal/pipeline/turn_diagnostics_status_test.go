@@ -2,11 +2,8 @@
 package pipeline
 
 import (
-	"context"
 	"testing"
 	"time"
-
-	"kopos/testutil"
 )
 
 func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *testing.T) {
@@ -31,7 +28,7 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 			"model":    "gemma4",
 		},
 	)
-	dr.RecordEvent("verifier_retry_scheduled", "error", "verifier requested retry", "", nil)
+	dr.RecordEvent("guard_retry_scheduled", "error", "guard requested retry", "", nil)
 	dr.RecordEvent("model_attempt_started", "running",
 		"starting inference attempt", "", map[string]any{
 			"provider": "openrouter",
@@ -45,11 +42,11 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 	if retry.Message != "waiting on the current retry model call after an earlier model call completed" {
 		t.Fatalf("retry message = %q", retry.Message)
 	}
-	if retry.Details["retry_kind"] != "verifier" {
-		t.Fatalf("retry_kind = %v, want verifier", retry.Details["retry_kind"])
+	if retry.Details["retry_kind"] != "guard" {
+		t.Fatalf("retry_kind = %v, want guard", retry.Details["retry_kind"])
 	}
-	if retry.Details["model_call_purpose"] != "verifier_repair" {
-		t.Fatalf("model_call_purpose = %v, want verifier_repair", retry.Details["model_call_purpose"])
+	if retry.Details["model_call_purpose"] != "guard_repair" {
+		t.Fatalf("model_call_purpose = %v, want guard_repair", retry.Details["model_call_purpose"])
 	}
 	if got, ok := retry.Details["running_for_ms"].(int64); !ok || got >= int64((10*time.Second)/time.Millisecond) {
 		t.Fatalf("running_for_ms = %v (%T), want active attempt duration below stage duration", retry.Details["running_for_ms"], retry.Details["running_for_ms"])
@@ -188,69 +185,6 @@ func TestDiagnosticsStatusFromEvents_UnresolvedGuardRetryStaysDegraded(t *testin
 	}
 }
 
-func TestPipelineRun_PersistsVerifierDiagnosticsAgainstTurnRecord(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &sequencedExecutor{responses: []string{
-		"The deployment failed because the canary rollout was misconfigured.",
-		"Based on the available evidence, I am not certain yet. We need deployment logs to confirm the root cause.",
-	}}
-
-	pipe := New(PipelineDeps{
-		Store:     store,
-		Executor:  exec,
-		Guards:    DefaultGuardChain(),
-		Retriever: &stubRetriever{result: "[Active Memory]\n\n[Gaps]\n- No evidence retrieved from any tier"},
-	})
-
-	cfg := PresetAPI()
-	cfg.DecompositionGate = false
-	cfg.DelegatedExecution = false
-	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
-
-	outcome, err := pipe.Run(context.Background(), cfg, Input{
-		Content: "Why did the deployment fail?",
-		AgentID: "test-agent",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if outcome == nil {
-		t.Fatal("outcome should not be nil")
-	}
-
-	var turnID string
-	if err := store.QueryRowContext(context.Background(),
-		`SELECT id FROM turns WHERE session_id = ? ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
-	).Scan(&turnID); err != nil {
-		t.Fatalf("query turn id: %v", err)
-	}
-	if turnID == "" {
-		t.Fatal("expected persisted turn id")
-	}
-
-	var verifierRetries int
-	var status string
-	if err := store.QueryRowContext(context.Background(),
-		`SELECT verifier_retry_count, status FROM turn_diagnostics WHERE turn_id = ?`, turnID,
-	).Scan(&verifierRetries, &status); err != nil {
-		t.Fatalf("query diagnostics summary: %v", err)
-	}
-	if verifierRetries != 1 {
-		t.Fatalf("verifier_retry_count = %d, want 1", verifierRetries)
-	}
-	if status != "degraded" {
-		t.Fatalf("status = %q, want degraded", status)
-	}
-
-	var verifierEvents int
-	if err := store.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = ?`,
-		turnID, "verifier_retry_scheduled",
-	).Scan(&verifierEvents); err != nil {
-		t.Fatalf("query verifier event count: %v", err)
-	}
-	if verifierEvents != 1 {
-		t.Fatalf("verifier_retry_scheduled events = %d, want 1", verifierEvents)
-	}
-}
+// TestPipelineRun_PersistsVerifierDiagnosticsAgainstTurnRecord lived here. It drove a real
+// pipeline run and asserted verifier_retry_count == 1, which can no longer happen: the
+// verifier pass is deleted, so nothing emits verifier_retry_scheduled on a live turn.

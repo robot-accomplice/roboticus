@@ -241,7 +241,7 @@ func TestSynthesizeTaskState_CapabilityFitRecognizesHyphenatedSkillConcepts(t *t
 	if result.CapabilityFit <= 0 {
 		t.Fatalf("capability fit = %v, want > 0", result.CapabilityFit)
 	}
-	for _, missing := range result.MissingSkills {
+	for _, missing := range result.UnmatchedCapabilityTokens {
 		if missing == "obsidian" || missing == "vault" {
 			t.Fatalf("missing skills unexpectedly includes %q", missing)
 		}
@@ -260,7 +260,7 @@ func TestSynthesizeTaskState_RuntimeToolLexiconPreventsMissingBrowserCapability(
 	if result.CapabilityFit < 0.75 {
 		t.Fatalf("capability fit = %v, want runtime browser capability recognized", result.CapabilityFit)
 	}
-	for _, missing := range result.MissingSkills {
+	for _, missing := range result.UnmatchedCapabilityTokens {
 		switch missing {
 		case "playwright", "mcp", "surf", "page":
 			t.Fatalf("missing skills unexpectedly includes runtime tool capability %q", missing)

@@ -22,6 +22,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
@@ -122,71 +123,131 @@ func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int
 	}, retentionDays, now)
 }
 
-// staleMemoryRetentionDays bounds how long a DEMOTED memory row (memory_state='stale')
-// lingers before the mechanic prunes it. The hygiene demotes decayed/low-value memory to
-// 'stale' (non-destructive, reversible) but nothing ever pruned the stale tier, so it grew
-// unbounded — working/episodic memory ran 79-99% stale by 2026-06-26 (the DB-bloat family).
-// Episodic memory is "past events with temporal decay"; decay -> stale -> prune is the
-// intended lifecycle, this completes it. 45 days is far past any realistic re-promotion
-// window, so the prune only reclaims long-dead decayed memory; the ACTIVE/promoted brain is
-// never touched, and working_memory (no memory_state column, agency-owned executive state)
-// is deliberately excluded — its lifecycle is owned by repairOrphanedSessionRows +
-// repairAgencyChurnArtifacts, not age.
-const staleMemoryRetentionDays = 45
+// calendarRefRetentionMinDays floors how long a calendar reference is kept after its event
+// ends. The assistant must still be able to answer "which event did I create for that proposal"
+// for a meeting that happened last week, so a short configured retention must not erase the
+// recent past. 30 days covers a normal review cycle.
+const calendarRefRetentionMinDays = 30
+
+// repairAgedCalendarRefs prunes calendar references whose event is long over (EA-R85, KOP-287).
+// One row is written per event and updated on every change, so the table grows with the
+// principal's calendar and needs its own age bound.
+//
+// The cutoff compares ends_at and NOT created_at. A reference is written when the event is
+// booked, which may be months before it happens, so a created_at cutoff would delete the
+// reference for a meeting still ahead. A NULL ends_at is never matched by the comparison, so a
+// reference whose time the engine does not know is retained rather than destroyed.
+func (s *Store) repairAgedCalendarRefs(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"calendar_refs"},
+		CutoffColumn:     cutoffColumnFor("calendar_refs"),
+		MinRetentionDays: calendarRefRetentionMinDays,
+	}, retentionDays, now)
+}
+
+// memoryScope is one memory table and the column an override's category matches against.
+type memoryScope struct {
+	table, tier, categoryColumn string
+}
+
+var memoryScopes = []memoryScope{
+	{"episodic_memory", "episodic", "classification"},
+	{"semantic_memory", "semantic", "category"},
+}
+
+// forEachMemoryRule calls fn once per (table, scope) whose days value is above 0: the global
+// scope (every category that has no override) and then one scope per override. A days value of 0
+// disables the rule, so an overridden category stays untouched and a disabled global rule skips
+// the whole table. Overrides are excluded from the global scope even when their own days is 0, which
+// is what makes "0" mean "keep" rather than "fall back to the global rule". COALESCE keeps rows
+// with a NULL category in the global scope instead of letting NOT IN drop them.
+func forEachMemoryRule(r core.MemoryRetentionConfig, globalDays int, overrideDays func(core.MemoryRetentionOverride) int,
+	fn func(table, scopeWhere string, scopeArgs []any, days int) error) error {
+	for _, sc := range memoryScopes {
+		overrides := r.OverridesForTier(sc.tier)
+		if globalDays > 0 {
+			where, args := "1=1", []any(nil)
+			if len(overrides) > 0 {
+				marks := strings.TrimSuffix(strings.Repeat("?,", len(overrides)), ",")
+				where = "COALESCE(" + sc.categoryColumn + ", '') NOT IN (" + marks + ")"
+				for _, o := range overrides {
+					args = append(args, o.Category)
+				}
+			}
+			if err := fn(sc.table, where, args, globalDays); err != nil {
+				return err
+			}
+		}
+		for _, o := range overrides {
+			if days := overrideDays(o); days > 0 {
+				if err := fn(sc.table, sc.categoryColumn+" = ?", []any{o.Category}, days); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
 
 // repairAgedStaleMemory prunes long-demoted (memory_state='stale') episodic and semantic
-// memory past staleMemoryRetentionDays. Set-based per table; ONLY the stale tier, ONLY past
-// the generous cutoff — the active brain is untouched and the writer is held only briefly.
-func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64, error) {
+// memory past memory.retention.stale_days (45 by default), with per-category overrides. Set-based
+// per table and per override; ONLY the stale tier, ONLY past the generous cutoff -- the active
+// brain is untouched and the writer is held only briefly. A days value of 0 never prunes.
+func (s *Store) repairAgedStaleMemory(ctx context.Context, r core.MemoryRetentionConfig, now time.Time) (int64, error) {
 	// Cut on demoted_at, NOT created_at: the window is a REVERSAL window, so it runs from the
 	// demotion, not from the row's birth. Cutting on created_at made it zero days wide -- every row
 	// repairColdMemory demoted (90d uncontacted, so necessarily older than 45d) was deleted by this
 	// call in the same sweep. demoted_at is stamped by a trigger (migration 099) so no demotion
 	// path can skip it, and a NULL demoted_at is never matched, so an unstamped row is retained
 	// rather than destroyed.
-	return s.pruneByRetentionRule(ctx, retentionRule{
-		Tables:        []string{"episodic_memory", "semantic_memory"},
-		CutoffColumn:  "demoted_at",
-		ExtraWhere:    "memory_state = 'stale'",
-		RetentionDays: staleMemoryRetentionDays,
-	}, 0, now)
+	var total int64
+	err := forEachMemoryRule(r, r.StaleDays, r.EffectiveStaleDays,
+		func(table, scopeWhere string, scopeArgs []any, days int) error {
+			n, err := s.pruneByRetentionRule(ctx, retentionRule{
+				Tables:         []string{table},
+				CutoffColumn:   "demoted_at",
+				ExtraWhere:     "memory_state = 'stale' AND " + scopeWhere,
+				ExtraWhereArgs: scopeArgs,
+				RetentionDays:  days,
+			}, 0, now)
+			total += n
+			return err
+		})
+	return total, err
 }
-
-// coldMemoryRetentionDays bounds how long ACTIVE memory may go un-contacted (neither recalled nor
-// reinforced) before it is demoted to the 'stale' tier to make space for more relevant memory.
-// Memory earns its place by CONTACT, not creation age (operator retention principle 2026-06-29):
-// MarkContacted resets the clock on every recall/reinforcement, so a memory that is still used
-// never goes cold — this un-contacted window IS the grace period, and recalled memory survives it
-// indefinitely. Generous so nothing useful is lost. Sibling const to staleMemoryRetentionDays;
-// both are candidates to become config-driven memory-retention knobs.
-const coldMemoryRetentionDays = 90
 
 // coldMemoryStateReason records WHY a memory was demoted, so the stale tier stays auditable and a
 // cold demotion is distinguishable from a decontamination demotion.
 const coldMemoryStateReason = "cold: not recalled or reinforced within the contact window"
 
 // repairColdMemory demotes ACTIVE episodic and semantic memory whose last contact (recall or
-// reinforcement) is older than coldMemoryRetentionDays to the 'stale' tier, so un-recalled memory
-// ages out to make space while contacted memory keeps its place. Last-CONTACT, never creation
-// age: COALESCE(last_contacted_at, created_at) treats a never-contacted row's creation time as its
-// last contact, giving new memory the full window. Set-based per table; the writer lock is held
-// only briefly. The stale tier is then hard-pruned by repairAgedStaleMemory.
-func (s *Store) repairColdMemory(ctx context.Context, now time.Time) (int64, error) {
-	cutoff := now.AddDate(0, 0, -coldMemoryRetentionDays).UTC().Format("2006-01-02 15:04:05")
+// reinforcement) is older than memory.retention.cold_days (90 by default, per-category
+// overridable) to the 'stale' tier, so un-recalled memory ages out to make space while contacted
+// memory keeps its place. Memory earns its place by CONTACT, not creation age: MarkContacted
+// resets the clock on every recall/reinforcement. Last-CONTACT, never creation age:
+// COALESCE(last_contacted_at, created_at) treats a never-contacted row's creation time as its
+// last contact, giving new memory the full window. Set-based per table and per override; the
+// writer lock is held only briefly. A days value of 0 never demotes. The stale tier is then
+// hard-pruned by repairAgedStaleMemory.
+func (s *Store) repairColdMemory(ctx context.Context, r core.MemoryRetentionConfig, now time.Time) (int64, error) {
 	var total int64
-	for _, table := range []string{"episodic_memory", "semantic_memory"} {
-		res, err := s.ExecContext(ctx,
-			"UPDATE "+table+" SET memory_state = 'stale', state_reason = ? "+
-				"WHERE memory_state = 'active' AND COALESCE(last_contacted_at, created_at) < ?",
-			coldMemoryStateReason, cutoff)
-		if err != nil {
-			return total, err
-		}
-		if n, cErr := res.RowsAffected(); cErr == nil {
-			total += n
-		}
-	}
-	return total, nil
+	err := forEachMemoryRule(r, r.ColdDays, r.EffectiveColdDays,
+		func(table, scopeWhere string, scopeArgs []any, days int) error {
+			cutoff := now.AddDate(0, 0, -days).UTC().Format("2006-01-02 15:04:05")
+			args := append([]any{coldMemoryStateReason, cutoff}, scopeArgs...)
+			res, err := s.ExecContext(ctx,
+				"UPDATE "+table+" SET memory_state = 'stale', state_reason = ? "+
+					"WHERE memory_state = 'active' AND COALESCE(last_contacted_at, created_at) < ? AND "+scopeWhere,
+				args...)
+			if err != nil {
+				return err
+			}
+			if n, cErr := res.RowsAffected(); cErr == nil {
+				total += n
+			}
+			return nil
+		})
+	return total, err
 }
 
 // stuckPlannedDelegationRetentionDays bounds how long a delegation outcome may sit

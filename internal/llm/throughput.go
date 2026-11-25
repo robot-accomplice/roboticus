@@ -1,35 +1,37 @@
 package llm
 
-import "strings"
+// Throughput reporting for one exercised prompt.
+//
+// WHY THERE IS NO ESTIMATOR HERE ANY MORE. This file used to derive a rate from the response
+// text (4 characters per token) divided by TOTAL model latency. That number folded prompt
+// evaluation into generation by construction, so the benchmark's TOK/S column read 0.0 to 2.8
+// for a 12B q4 model that generates at roughly 20 tok/s. A measurement that is wrong in the
+// same direction every time is worse than no measurement: it was used to compare models.
+//
+// The runtime reports both phases itself. These resolvers only CHOOSE where the reported
+// numbers come from; they never derive one. Zero means the runtime did not report.
 
-// EstimateOutputTokens approximates the token count of generated text (~4 chars per token,
-// rune-safe) for throughput estimation where an exact provider token count is unavailable on
-// the benchmark path.
-func EstimateOutputTokens(text string) int {
-	runes := len([]rune(strings.TrimSpace(text)))
-	if runes == 0 {
-		return 0
+// reportedDecodeTokensPerSec is the generation rate for this dispatch.
+//
+// PromptDispatch.DecodeTokensPerSec is set by senders that call the provider directly. The
+// pipeline sender cannot set it: the rate is recorded per attempt as a turn diagnostic event
+// and reaches us only through PhaseTimings. Preferring the direct field keeps the direct path
+// exact; the fallback is what makes the benchmark path report anything at all.
+func reportedDecodeTokensPerSec(d PromptDispatch) float64 {
+	if d.DecodeTokensPerSec > 0 {
+		return d.DecodeTokensPerSec
 	}
-	toks := runes / 4
-	if toks < 1 {
-		toks = 1
+	if d.PhaseTimings != nil {
+		return d.PhaseTimings.DecodeTokensPerSec
 	}
-	return toks
+	return 0
 }
 
-// EffectiveTokensPerSecond is the measured END-TO-END generation throughput: estimated
-// output tokens divided by the model-attributable wall-time in seconds. It reflects what a
-// user actually experiences on this host (prompt-eval + generation together), which is the
-// throughput signal model selection needs beyond a static RAM-footprint fit — a model can
-// fit RAM yet generate too slowly to be usable. Returns 0 when there is no output or no
-// measurable latency; never divides by zero and never returns a negative rate.
-func EffectiveTokensPerSecond(responseText string, modelLatencyMs int64) float64 {
-	if modelLatencyMs <= 0 {
-		return 0
+// reportedPrefillMs is the wall time the runtime spent evaluating the prompt, summed over this
+// turn's attempts. It answers the question the decode rate cannot: where the latency went.
+func reportedPrefillMs(d PromptDispatch) float64 {
+	if d.PhaseTimings != nil {
+		return d.PhaseTimings.PrefillMs
 	}
-	toks := EstimateOutputTokens(responseText)
-	if toks == 0 {
-		return 0
-	}
-	return float64(toks) / (float64(modelLatencyMs) / 1000.0)
+	return 0
 }

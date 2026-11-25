@@ -246,12 +246,12 @@ func chunkTopicTag(messages []llm.Message) string {
 	return ""
 }
 
-// frameworkEvidenceMarker opens the block the post-success recovery APPENDS to an answer.
+// frameworkEvidenceMarker opens the block the post-success recovery appended to an answer.
 // It is framework-authored prose, not what the agent answered.
 //
-// Duplicated from the pipeline that writes it because internal/agent cannot import
-// internal/pipeline. TestTopicOutcomeDropsAppendedFrameworkEvidence pins the behaviour, so
-// a drift in the marker fails here rather than silently re-poisoning history.
+// PR 562 removed the last caller of that recovery, so new turns no longer carry the block.
+// Stored sessions written before that still do, and their history is read back here, so the
+// strip stays. TestTopicOutcomeDropsAppendedFrameworkEvidence pins the behaviour.
 const frameworkEvidenceMarker = "Here is what I gathered:"
 
 // outcomeContentForBlock returns what the agent ANSWERED in a topic block.

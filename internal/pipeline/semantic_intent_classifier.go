@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -13,27 +12,24 @@ import (
 // SemanticIntentClassifier replaces the substring-keyword intent matching with
 // embedding centroids, the same machinery as GuardSemanticClassifier and
 // TurnClassifier (computeCentroid, single per-prompt embed, cosine argmax with a
-// runner-up margin). It classifies the USER PROMPT into the Intent the guard
-// chain and verifier gate on.
+// runner-up margin). It classifies the USER PROMPT into an Intent.
 //
 // Motivation (Rule 8 conflict + 2026-06-10 manual exercise): the keyword
 // classifier mapped "what MODEL of laptop should I buy?" -> model_identity
 // (rewriting the answer to "Duncan reporting in, I run on X") and any "balance"/
 // "wallet" substring -> financial_action. The recorded decision was that an
 // embedding classifier supersedes keyword intent matching; this is that
-// classifier. Accuracy matters most for the intents that actually GATE
-// behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
-// and security_audit (verifier liability), role_play; the
-// remaining routing buckets are coarse by design.
+// classifier. Accuracy matters most for the conversational intents
+// (model_identity, role_play), which keep a subgoal out of executive state
+// (subgoal_type.go); the remaining routing buckets are coarse by design.
 //
 // Two intents stay lexical because they are exact, not fuzzy, and a centroid
 // would only add noise: a leading "/" is a slash command; a bare "ok"/"thanks"
 // is an acknowledgement. Everything else is decided by centroid margin, falling
 // back to IntentChat when no category separates cleanly.
 type SemanticIntentClassifier struct {
-	ec        *llm.EmbeddingClient
-	once      sync.Once
-	centroids map[Intent][]float32
+	ec    *llm.EmbeddingClient
+	cache centroidCache[map[Intent][]float32]
 }
 
 // NewSemanticIntentClassifier builds a classifier over the embedding client. A
@@ -205,14 +201,17 @@ var intentExemplars = map[Intent][]string{
 	},
 }
 
-func (c *SemanticIntentClassifier) ensureCentroids(ctx context.Context) {
-	c.once.Do(func() {
-		c.centroids = make(map[Intent][]float32, len(intentExemplars))
+// centroidSet returns the intent centroids for the client's current embedding
+// version.
+func (c *SemanticIntentClassifier) centroidSet(ctx context.Context) map[Intent][]float32 {
+	return c.cache.get(c.ec, func() map[Intent][]float32 {
+		centroids := make(map[Intent][]float32, len(intentExemplars))
 		for intent, phrases := range intentExemplars {
 			if centroid := computeCentroid(ctx, c.ec, phrases); centroid != nil {
-				c.centroids[intent] = centroid
+				centroids[intent] = centroid
 			}
 		}
+		return centroids
 	})
 }
 
@@ -248,8 +247,8 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	if c == nil || c.ec == nil {
 		return IntentChat, 0
 	}
-	c.ensureCentroids(ctx)
-	if len(c.centroids) == 0 {
+	centroids := c.centroidSet(ctx)
+	if len(centroids) == 0 {
 		return IntentChat, 0
 	}
 	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
@@ -259,7 +258,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	}
 	var topIntent Intent
 	topSim, runnerSim := -2.0, -2.0
-	for intent, centroid := range c.centroids {
+	for intent, centroid := range centroids {
 		sim := llm.CosineSimilarity(vec, centroid)
 		if sim > topSim {
 			runnerSim = topSim
@@ -277,7 +276,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 // Classify wires the SemanticIntentClassifier into the IntentClassifier
 // interface used by IntentRegistry. The registry calls classifiers without a
 // context, so the package background context is used (centroids are cached
-// after the first call).
+// per embedding version).
 func (c *SemanticIntentClassifier) ClassifyIntent(content string) (Intent, float64) {
 	return c.Classify(context.Background(), content)
 }

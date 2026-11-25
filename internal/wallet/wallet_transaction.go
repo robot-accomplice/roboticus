@@ -12,6 +12,9 @@ import (
 	"golang.org/x/crypto/sha3"
 )
 
+// addressLen is the byte length of an EVM address.
+const addressLen = 20
+
 // TxParams holds optional EIP-1559 transaction parameters.
 // Nil/zero values cause defaults to be used.
 type TxParams struct {
@@ -143,6 +146,11 @@ func (w *Wallet) BuildSignedTx(to string, value *big.Int, data []byte, params Tx
 	toBytes, err := hexToBytes(to)
 	if err != nil {
 		return nil, fmt.Errorf("wallet: invalid to address: %w", err)
+	}
+	// An empty `to` RLP-encodes as contract creation, so anything other than a 20-byte address is
+	// rejected, as Rust does when it parses `to` as an alloy Address.
+	if len(toBytes) != addressLen {
+		return nil, fmt.Errorf("wallet: invalid to address: must be %d bytes (got %d)", addressLen, len(toBytes))
 	}
 
 	if value == nil {

@@ -68,7 +68,19 @@ gen-release-runbook:
 lint:
     go vet ./...
     bash scripts/check-test-sleeps.sh
-    golangci-lint run ./...
+    bash scripts/golangci-pin.sh ./...
+
+# It adds the steps `ci-test` leaves out: the cross-compile matrix and release-gate parity.
+# Use `ci-test` instead to reproduce one stage, because it stops at the first failure.
+# Every CI check in one run; continues after a failure and reports every failing step.
+local-ci:
+    bash scripts/local-ci.sh
+
+# Run this before a batch, not `local-ci` after every commit. A stale generated artifact
+# otherwise fails inside `go test -race ./...`, half an hour into a local-ci run.
+# The three generators plus the cheap guards, in about 40 seconds.
+precheck:
+    bash scripts/precheck.sh
 
 test:
     go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...

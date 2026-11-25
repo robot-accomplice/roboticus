@@ -61,29 +61,6 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 	return dr
 }
 
-// buildVerificationContext builds the verification context and applies the pipeline-level
-// enrichments that need the embedding classifiers: the claim-certainty classifier, and the
-// semantic subgoal typing that keeps conversational/identity fragments out of executive state
-// and the coverage contract (RCA CC-2, pronoun scramble — replaces the phrase denylist). A
-// derived signal that depends on the subgoal set (RequiresActionPlan) is recomputed on the
-// task-only list.
-func (p *Pipeline) buildVerificationContext(session *Session) VerificationContext {
-	vctx := BuildVerificationContext(session, p.intentSemantic)
-	vctx.CertaintyClassifier = p.certaintyClass
-	typed := classifySubgoals(p.intentSemantic, vctx.Subgoals)
-	vctx.Subgoals = taskSubgoals(typed)
-	vctx.WorldKnowledgeSubgoals = worldKnowledgeSubgoals(typed)
-	vctx.RequiresActionPlan = verificationRequiresActionPlan(vctx.UserPrompt, vctx.Subgoals)
-	return vctx
-}
-
-func (p *Pipeline) verifyAssistantResult(session *Session, content string, tr *TraceRecorder) (VerificationContext, VerificationResult, VerifierSummary) {
-	verifyCtx := p.buildVerificationContext(session)
-	verifyResult := VerifyResponse(content, verifyCtx)
-	AnnotateVerifierTrace(tr, verifyResult)
-	return verifyCtx, verifyResult, SummarizeVerification(verifyResult)
-}
-
 type diagnosticsRecorderKey struct{}
 
 func WithDiagnosticsRecorder(ctx context.Context, dr *TurnDiagnosticsRecorder) context.Context {
@@ -109,38 +86,6 @@ func turnEnvelopePolicyFromContext(ctx context.Context) TurnEnvelopePolicy {
 	}
 	policy, _ := v.(TurnEnvelopePolicy)
 	return policy
-}
-
-func (p *Pipeline) maybeExpandTurnEnvelope(ctx context.Context, session *Session, policy TurnEnvelopePolicy, verifyResult VerificationResult, dr *TurnDiagnosticsRecorder) TurnEnvelopePolicy {
-	if !policy.AllowRetryExpansion || policy.Weight != TurnWeightLight || session == nil {
-		return policy
-	}
-	expanded := policy.Expanded()
-	if p.retriever != nil && session.MemoryContext() == "" {
-		query := latestUserMessageContentForPipeline(session)
-		if query != "" {
-			mem := p.retriever.Retrieve(ctx, session.ID, query, 1024)
-			if mem != "" {
-				session.SetMemoryContext(mem)
-			}
-		}
-	}
-	if _, err := expanded.applyToolPolicy(ctx, session, p.pruner); err != nil {
-		log.Debug().Err(err).Str("session", session.ID).Msg("turn envelope expansion tool policy failed")
-	}
-	if dr != nil {
-		dr.RecordEvent("turn_envelope_expanded", "ok",
-			"turn envelope widened for retry",
-			"The system widened context and tool access before retrying.",
-			map[string]any{
-				"from_weight": string(policy.Weight),
-				"to_weight":   string(expanded.Weight),
-				"reason":      expanded.Reason,
-			},
-		)
-		p.storeTurnDiagnostics(ctx, dr)
-	}
-	return expanded
 }
 
 // widenEnvelopeForToolNotSelected widens the turn envelope when the agent loop

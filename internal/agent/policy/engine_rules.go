@@ -4,7 +4,6 @@ package policy
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pathargs"
 )
 
 // --- Rule: Authority Level Gating ---
@@ -119,62 +119,67 @@ var protectedPatterns = []string{
 	"config-overrides.toml",
 }
 
-var tildePathPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_])~(?:/|$)`)
-
 func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
 	candidates := pathProtectionCandidates(req)
-	for _, candidate := range candidates {
-		lower := strings.ToLower(candidate)
-		for _, pattern := range protectedPatterns {
-			if strings.Contains(lower, pattern) {
+	scanned := candidates
+	// A shell payload is exempt from the shape test: it is not a path, it CONTAINS paths, and a
+	// heredoc or a long pipeline fails the length and line-break bounds while still naming a
+	// protected file. It is scanned for protected patterns but NOT given to the workspace_only
+	// absolute-path check below, where "bash /usr/bin/ls" would otherwise be denied.
+	payload := pathProtectionShellPayload(req)
+	if payload != "" {
+		scanned = make([]string, 0, len(candidates)+1)
+		scanned = append(scanned, candidates...)
+		scanned = append(scanned, payload)
+	}
+
+	// Patterns in the OUTER loop so the denial reason is the same on every run. Argument values
+	// arrive from a Go map, whose iteration order is random, so a candidate-first loop reported a
+	// different pattern each time two protected paths appeared in one call, and the recorded
+	// reason could not be compared across turns.
+	for _, pattern := range protectedPatterns {
+		for _, candidate := range scanned {
+			if strings.Contains(strings.ToLower(candidate), pattern) {
 				return Deny("path_protection",
 					fmt.Sprintf("arguments reference protected path pattern %q", pattern))
 			}
 		}
-
-		if looksPathTraversalValue(candidate) {
+	}
+	for _, candidate := range scanned {
+		if pathargs.LooksTraversal(candidate) {
 			return Deny("path_protection", "path traversal detected")
 		}
 	}
 
 	// Workspace-only enforcement: deny absolute paths not in allowed list and not under /tmp.
 	if r.workspaceOnly {
-		if pathProtectionCandidatesContainTilde(candidates) {
-			return Deny("path_protection", "home-directory shortcuts (~) are not allowed in workspace_only mode")
+		for _, candidate := range scanned {
+			if pathargs.ContainsTilde(candidate) {
+				return Deny("path_protection", "home-directory shortcuts (~) are not allowed in workspace_only mode")
+			}
 		}
-
-		// Extract potential file paths from arguments.
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(req.Arguments), &args); err == nil {
-			pathKeys := []string{"path", "file", "filepath", "filename", "directory", "dir"}
-			for _, key := range pathKeys {
-				raw, ok := args[key]
-				if !ok {
-					continue
+		for _, candidate := range candidates {
+			// A one-line command is path-shaped, so Candidates returns it too. It is the
+			// payload, not a path: keep it out of this check as the comment above requires.
+			if payload != "" && candidate == payload {
+				continue
+			}
+			if !pathargs.IsRooted(candidate) {
+				continue // relative paths are OK
+			}
+			if pathargs.Under(candidate, "/tmp") {
+				continue // /tmp is always allowed
+			}
+			allowed := false
+			for _, ap := range r.allowedPaths {
+				if pathargs.Under(candidate, ap) {
+					allowed = true
+					break
 				}
-				var pathVal string
-				if err := json.Unmarshal(raw, &pathVal); err != nil {
-					continue
-				}
-				if !strings.HasPrefix(pathVal, "/") {
-					continue // relative paths are OK
-				}
-				if strings.HasPrefix(pathVal, "/tmp") || strings.HasPrefix(pathVal, "/tmp/") {
-					continue // /tmp is always allowed
-				}
-				cleanPath := filepath.Clean(pathVal)
-				allowed := false
-				for _, ap := range r.allowedPaths {
-					cleanAllowed := filepath.Clean(ap)
-					if cleanPath == cleanAllowed || strings.HasPrefix(cleanPath, cleanAllowed+string(filepath.Separator)) {
-						allowed = true
-						break
-					}
-				}
-				if !allowed {
-					return Deny("path_protection",
-						fmt.Sprintf("absolute path %q not in allowed paths (workspace_only mode)", pathVal))
-				}
+			}
+			if !allowed {
+				return Deny("path_protection",
+					fmt.Sprintf("absolute path %q not in allowed paths (workspace_only mode)", candidate))
 			}
 		}
 	}
@@ -182,36 +187,32 @@ func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) D
 	return Allow()
 }
 
-var pathProtectionArgumentKeys = []string{"path", "root", "file", "filepath", "filename", "directory", "dir"}
-
+// pathProtectionCandidates returns every argument value that could name a file.
+//
+// It reads NO list of argument names. The list this rule used to read
+// ({"path","root","file","filepath","filename","directory","dir"}) disagreed with write_file and
+// edit_file, which resolve their destination from pathargs.FileAliases, so edit_file
+// with target_path=.env reached .env with no inspection at all (KOP-203). pathargs.Candidates
+// answers from the value's shape instead, so an argument name nobody has thought of is still
+// examined.
 func pathProtectionCandidates(req *ToolCallRequest) []string {
 	if req == nil {
 		return nil
 	}
-	var args map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(req.Arguments), &args); err != nil {
-		return []string{req.Arguments}
+	return pathargs.Candidates(req.Arguments)
+}
+
+// pathProtectionShellPayload returns the raw command string of a command-payload tool, unfiltered
+// by shape. For every other tool it returns "".
+func pathProtectionShellPayload(req *ToolCallRequest) string {
+	if req == nil || !pathProtectionToolUsesCommandPayload(req.ToolName) {
+		return ""
 	}
-	candidates := make([]string, 0, len(pathProtectionArgumentKeys)+1)
-	for _, key := range pathProtectionArgumentKeys {
-		raw, ok := args[key]
-		if !ok {
-			continue
-		}
-		var value string
-		if err := json.Unmarshal(raw, &value); err == nil && strings.TrimSpace(value) != "" {
-			candidates = append(candidates, value)
-		}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(req.Arguments), &fields); err != nil {
+		return ""
 	}
-	if pathProtectionToolUsesCommandPayload(req.ToolName) {
-		if raw, ok := args["command"]; ok {
-			var command string
-			if err := json.Unmarshal(raw, &command); err == nil && strings.TrimSpace(command) != "" {
-				candidates = append(candidates, command)
-			}
-		}
-	}
-	return candidates
+	return pathargs.FirstValue(fields, []string{"command"})
 }
 
 func pathProtectionToolUsesCommandPayload(toolName string) bool {
@@ -221,23 +222,6 @@ func pathProtectionToolUsesCommandPayload(toolName string) bool {
 	default:
 		return false
 	}
-}
-
-func pathProtectionCandidatesContainTilde(candidates []string) bool {
-	for _, candidate := range candidates {
-		if tildePathPattern.MatchString(candidate) {
-			return true
-		}
-	}
-	return false
-}
-
-func looksPathTraversalValue(value string) bool {
-	cleaned := strings.ReplaceAll(value, "\\", "/")
-	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") || strings.HasSuffix(cleaned, "/..") {
-		return true
-	}
-	return false
 }
 
 // --- Rule: Rate Limiting ---
@@ -298,7 +282,7 @@ func looksMalicious(s string) bool {
 	if dangerousShellChainPattern.MatchString(s) {
 		return true
 	}
-	if looksPathTraversalValue(s) {
+	if pathargs.LooksTraversal(s) {
 		return true
 	}
 	return false

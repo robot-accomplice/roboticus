@@ -28,46 +28,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// controlSurfaceAuthority is what the dashboard's control channel is worth: the same authority
-// its turns resolve to (pipeline.AuthorityControlSurface). Cron jobs written here record it.
-func controlSurfaceAuthority() core.AuthorityLevel {
-	return pipeline.SurfaceAuthority(pipeline.AuthorityControlSurface, core.DefaultClaimSecurityConfig())
-}
-
-func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	input := cronstate.JobCreate{
-		Name:              stringFromPatch(cmd.Patch, "name"),
-		Description:       stringFromPatch(cmd.Patch, "description"),
-		ScheduleKind:      stringFromPatch(cmd.Patch, "schedule_kind"),
-		ScheduleExpr:      stringFromPatch(cmd.Patch, "schedule_expr"),
-		AgentID:           stringFromPatch(cmd.Patch, "agent_id"),
-		PayloadJSON:       stringFromPatch(cmd.Patch, "payload_json"),
-		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
-		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
-		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
-		CreatorAuthority:  controlSurfaceAuthority(),
-	}
-	if deps.Config != nil {
-		input.ConfiguredAgentID = deps.Config.Agent.ID
-	}
-	if value, ok := int64FromPatch(cmd.Patch, "schedule_every_ms"); ok {
-		input.ScheduleEveryMs = &value
-	}
-	id, err := cronstate.CreateJobRecord(ctx, deps.Store, input)
-	if err != nil {
-		return cronControlError("cron.create.error", err, requestID)
-	}
-	if deps.Bus != nil {
-		deps.Bus.NotifyTopicChanged(TopicCron)
-	}
-	return ServerMessage{
-		Type:      "cron.create.response",
-		Data:      map[string]any{"request_id": requestID, "id": id, "job_id": id},
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
-}
-
 func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	id := stringFromPatch(cmd.Patch, "id")
@@ -126,7 +86,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	if agentName == "" {
 		agentName = "Kopos"
 	}
-	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, id, agentName, "dashboard-control")
+	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.Config), id, agentName, "dashboard-control")
 	if err != nil {
 		return cronControlError("cron.run.error", err, requestID)
 	}
@@ -446,12 +406,12 @@ func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps,
 	requestID, _ := cmd.Patch["request_id"].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	status := stringFromPatch(cmd.Patch, "status")
-	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status, walletstate.ServiceTaskTransition{
-		PaymentTxHash: stringFromPatch(cmd.Patch, "payment_tx_hash"),
-		FailureReason: stringFromPatch(cmd.Patch, "failure_reason"),
-	})
+	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status, serviceTransitionFromPatch(cmd.Patch))
 	if errors.Is(err, db.ErrNoRowsAffected) {
 		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
+	}
+	if errors.Is(err, walletstate.ErrTransitionRefused) || errors.Is(err, db.ErrStatusChanged) {
+		return controlErrorWithRequest("service_task.transition.error", "refused", err.Error(), nil, requestID)
 	}
 	if err != nil {
 		return controlErrorWithRequest("service_task.transition.error", "transition_failed", err.Error(), nil, requestID)

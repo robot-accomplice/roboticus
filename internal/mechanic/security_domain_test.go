@@ -154,7 +154,10 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
-	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
+	// A local provider needs no key. A key REF alone is not healthy (KOP-343): the
+	// audit now checks the keystore for the secret, and this temp home holds none.
+	cfg.Providers = map[string]core.ProviderConfig{"local": {IsLocal: true}}
+	cfg.Approvals.Enabled = true
 	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
 
 	d := securityDomain{cfg: cfg, path: path}
@@ -255,27 +258,31 @@ func TestSecurityDomain_ResidualManualCarriesRemediation(t *testing.T) {
 		t.Fatalf("remediation should give a concrete kopos command: %q", keyFinding.Remediation)
 	}
 
-	// DKIM is no longer offered as a repairable enable: dkim.require_valid claimed to
-	// reject unsigned mail while internal/channel/dkim.go's verifier had no production
-	// caller. It is now a MANUAL finding, and like every manual finding it must carry
-	// real operator steps rather than dead-end -- which is what this test is for.
+	// Inbound sender authentication is never offered as a repairable enable. The config
+	// here is HALF configured: dkim.enabled is on, channels.email.authserv_id is unset,
+	// so no sender is authenticated. The mechanic cannot close that itself, because the
+	// missing value is the identity of the operator's own mail provider. So it must
+	// surface a MANUAL finding, and like every manual finding it must carry real
+	// operator steps rather than a dead-end.
 	if actionsMatching(rep.Proposed, "dkim.require_valid") != nil {
-		t.Fatalf("dkim.require_valid must not be offered as a repair while the verifier is unwired, got %+v", rep.Proposed)
+		t.Fatalf("dkim.require_valid must not be offered as a repair; it does not authenticate anybody, got %+v", rep.Proposed)
 	}
-	var dkimFinding *Action
+	var authFinding *Action
 	for i := range rep.Proposed {
-		if strings.Contains(strings.ToLower(rep.Proposed[i].Summary), "dkim") {
-			dkimFinding = &rep.Proposed[i]
+		if strings.Contains(strings.ToLower(rep.Proposed[i].Summary), "inbound sender authentication") {
+			authFinding = &rep.Proposed[i]
 		}
 	}
-	if dkimFinding == nil {
-		t.Fatalf("expected a manual DKIM finding telling the operator verification is not implemented, got %+v", rep.Proposed)
+	if authFinding == nil {
+		t.Fatalf("expected a manual finding telling the operator inbound sender authentication is half configured, got %+v", rep.Proposed)
 	}
-	if strings.TrimSpace(dkimFinding.Remediation) == "" {
-		t.Fatalf("the DKIM manual finding must carry operator steps, not dead-end: %+v", dkimFinding)
+	if strings.TrimSpace(authFinding.Remediation) == "" {
+		t.Fatalf("the inbound sender authentication finding must carry operator steps, not dead-end: %+v", authFinding)
 	}
-	if !strings.Contains(dkimFinding.Remediation, "allowed_senders") {
-		t.Fatalf("DKIM remediation should point at the control that actually applies: %q", dkimFinding.Remediation)
+	for _, want := range []string{"authserv_id", "dkim.enabled", "allowed_senders"} {
+		if !strings.Contains(authFinding.Remediation, want) {
+			t.Fatalf("remediation must name %q, the setting the operator has to act on: %q", want, authFinding.Remediation)
+		}
 	}
 }
 

@@ -28,6 +28,8 @@ type ConsolidationOpts struct {
 	// EmbeddingBackfillBatch is the config-driven per-tier embedding backfill cap
 	// (0 = the pipeline default). Threaded to ConsolidationPipeline (RCA CC-3).
 	EmbeddingBackfillBatch int
+	// Retention is the memory.retention config (confidence decay). nil = the built-in defaults.
+	Retention *core.MemoryRetentionConfig
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -50,6 +52,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 			pipe.Distiller = &agentmemory.ServiceDistiller{LLMSvc: o.LLMService}
 		}
 		pipe.EmbeddingBackfillBatch = o.EmbeddingBackfillBatch
+		pipe.Retention = o.Retention
 	}
 	return pipe.Run(ctx, store)
 }

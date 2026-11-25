@@ -60,7 +60,7 @@ func TestBodyLimit_Enforcement(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_Disabled(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), false, 0, 0)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), false, 0, 0, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/", nil)
@@ -74,7 +74,7 @@ func TestRateLimitMiddleware_Disabled(t *testing.T) {
 }
 
 func TestRateLimitMiddleware_Enabled(t *testing.T) {
-	handler := RateLimitMiddleware(context.Background(), true, 2, 60)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RateLimitMiddleware(context.Background(), true, 2, 60, nil, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 

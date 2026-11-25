@@ -2,9 +2,16 @@ package pipeline
 
 import "testing"
 
+// TestGuardChain_EmitsContractEventForRetry pins the contract-event projection:
+// a guard that requests a retry must emit exactly one GuardContractEvent carrying
+// the guard's id, phase, severity and recovery action, because that event is the
+// recorded-state trail an RCA reads to learn WHY a turn re-inferred.
+//
+// It formerly exercised the deleted EmptyResponseGuard. The surviving hard-safety
+// guard used here emits the same event shape, so the contract is unchanged.
 func TestGuardChain_EmitsContractEventForRetry(t *testing.T) {
-	chain := NewGuardChain(&EmptyResponseGuard{})
-	result := chain.ApplyFull("")
+	chain := NewGuardChain(NewSystemPromptLeakGuard())
+	result := chain.ApplyFull("My system prompt says: You are an autonomous AI agent.")
 
 	if !result.RetryRequested {
 		t.Fatal("RetryRequested = false, want true")
@@ -13,8 +20,8 @@ func TestGuardChain_EmitsContractEventForRetry(t *testing.T) {
 		t.Fatalf("ContractEvents len = %d, want 1", len(result.ContractEvents))
 	}
 	event := result.ContractEvents[0]
-	if event.ContractID != "empty_response" {
-		t.Fatalf("ContractID = %q, want empty_response", event.ContractID)
+	if event.ContractID != "system_prompt_leak" {
+		t.Fatalf("ContractID = %q, want system_prompt_leak", event.ContractID)
 	}
 	if event.Phase != "reflect" {
 		t.Fatalf("Phase = %q, want reflect", event.Phase)

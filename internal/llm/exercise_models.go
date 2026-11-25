@@ -96,14 +96,26 @@ type ModelSender func(ctx context.Context, model, content string, timeout time.D
 // deliberately simple: model inference, tool execution, and residual framework
 // overhead, plus optional per-stage timings for deeper RCA.
 type ExercisePhaseTimings struct {
-	TotalMs                int64            `json:"total_ms"`
-	ModelInferenceMs       int64            `json:"model_inference_ms"`
-	ToolExecutionMs        int64            `json:"tool_execution_ms"`
-	FrameworkOverheadMs    int64            `json:"framework_overhead_ms"`
+	TotalMs             int64 `json:"total_ms"`
+	ModelInferenceMs    int64 `json:"model_inference_ms"`
+	ToolExecutionMs     int64 `json:"tool_execution_ms"`
+	FrameworkOverheadMs int64 `json:"framework_overhead_ms"`
+	// PrefillMs/PrefillTokens and DecodeMs/DecodeTokens split ModelInferenceMs into the two
+	// phases the runtime measures separately, summed over the turn's attempts. Without the
+	// split, model inference is one opaque number and no lever can be chosen: a turn that
+	// spends 90% of its time evaluating the prompt and one that spends 90% generating need
+	// opposite fixes and were indistinguishable here. Zero when the runtime does not report.
+	PrefillMs     float64 `json:"prefill_ms,omitempty"`
+	PrefillTokens int     `json:"prefill_tokens,omitempty"`
+	DecodeMs      float64 `json:"decode_ms,omitempty"`
+	DecodeTokens  int     `json:"decode_tokens,omitempty"`
+	// DecodeTokensPerSec is the runtime's REPORTED generation rate for the turn's last
+	// attempt. Reported, never derived: see Response.DecodeTokensPerSec.
+	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
+
 	InferenceAttempts      int              `json:"inference_attempts,omitempty"`
 	ToolCallCount          int              `json:"tool_call_count,omitempty"`
 	GuardRetryCount        int              `json:"guard_retry_count,omitempty"`
-	VerifierRetryCount     int              `json:"verifier_retry_count,omitempty"`
 	ReplaySuppressionCount int              `json:"replay_suppression_count,omitempty"`
 	StageMs                map[string]int64 `json:"stage_ms,omitempty"`
 }
@@ -185,12 +197,9 @@ type PromptOutcome struct {
 	// produced the tokens, zero when unreported. This is what "tok/s" means everywhere else,
 	// and it is the number a model comparison needs.
 	DecodeTokensPerSec float64
-	// TokensPerSec is the measured EFFECTIVE throughput of this prompt: estimated output
-	// tokens produced per model-attributable wall-second (end-to-end, so it reflects what a
-	// user experiences on this host, not raw generation eval rate). 0 when there is no
-	// response or no measurable latency. This is the "opt-in throughput profiling" signal a
-	// model's fit needs beyond static RAM footprint — a model can fit RAM yet be too slow.
-	TokensPerSec     float64
+	// PrefillMs is the OTHER half of the same measurement: wall time the runtime spent
+	// evaluating the prompt before it generated anything. Zero when unreported.
+	PrefillMs        float64
 	TurnID           string
 	Content          string  // response text (empty on err)
 	Quality          float64 // measured quality for evaluable rows

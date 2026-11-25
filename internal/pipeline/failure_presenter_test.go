@@ -126,8 +126,15 @@ func TestUserVisibleFailureMessage_ModelsIgnoredRequiredToolFailsLoud(t *testing
 		events,
 	)
 	msg := UserVisibleFailureMessage(termErr)
-	if !strings.Contains(msg, "needs a tool action") || !strings.Contains(msg, "won't actually run tools") {
+	if !strings.Contains(msg, "needs a tool action") || !strings.Contains(msg, "without calling a tool") {
 		t.Fatalf("message = %q, want honest ignore-required-tool cause", msg)
+	}
+	// Fix 4 (loyd, 2026-11-18): the host had one model. The message must not
+	// claim that another model exists or is unavailable.
+	for _, claim := range []string{"usual", "unavailable", "only model", "other model"} {
+		if strings.Contains(strings.ToLower(msg), claim) {
+			t.Fatalf("message makes an other-model claim (%q): %q", claim, msg)
+		}
 	}
 }
 

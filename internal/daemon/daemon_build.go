@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -41,7 +40,7 @@ func (b *daemonBuilder) phaseChannels() {
 
 	var enabledButUnwired []string
 	for _, reg := range channelRegistrars {
-		if !reg.enabled(b) {
+		if !reg.enabled(b.cfg) {
 			continue
 		}
 		if !reg.register(b) {
@@ -120,7 +119,7 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		}
 		warnUngatedCamera(cfg, name)
 	}
-	return gated
+	return appendChannelSendGatedTools(cfg, appendSlackGatedTools(cfg, appendCalendarGatedTools(cfg, gated)))
 }
 
 // warnUngatedBrowserEvaluate tells the operator, at boot, when the auto-gate they are relying on is
@@ -222,10 +221,11 @@ func (b *daemonBuilder) phasePipeline() error {
 	// architectural dead code (closed in v1.0.8).
 	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled:        b.cfg.Approvals.Enabled,
-		Async:          b.cfg.Approvals.Async,
 		GatedTools:     effectiveGatedTools(b.cfg),
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
+		Rules:          approvalRules(b.cfg.Approvals.Rules),
+		Approvers:      b.cfg.Approvals.Approvers,
 	})
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
@@ -234,6 +234,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
+	b.wireApprovalNotices()
 
 	// Managed browser runtime (native web actuation). Constructed once and shared by
 	// the agent's native browser_* tools (injected per turn via ToolContext) and the
@@ -269,27 +270,16 @@ func (b *daemonBuilder) phasePipeline() error {
 	boundaryKeyReg := newBoundaryKeyRegistry()
 	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
 
-	// The loop cannot verify its own answers without this, and an absent judge degrades every turn
-	// instead of degrading the check, so it is a boot precondition rather than an optional dep.
-	draftJudge := newDraftAnswerJudge(b.llmSvc, b.cfg)
-	if draftJudge == nil {
-		return errNoDraftAnswerJudge
-	}
-
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
-		SlowPathNotifier:      slowPathRouterNotifier{router: b.router},
+		SlowPathNotifier:      slowPathNotifierIfEnabled(b.cfg, b.router),
 		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
 		Injection:             &injectionAdapter{det: b.injection},
 		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
-		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store, policy: b.policyEngine, approvals: b.approvalMgr},
 		Executor: &executorAdapter{
-			llmSvc:     b.llmSvc,
-			draftJudge: draftJudge,
-			// Read from the SAME config field newDraftAnswerJudge routes on, so the loop's belief
-			// about the judge's independence cannot drift from where the judge actually runs.
-			judgeIndependentlyRouted: strings.TrimSpace(b.cfg.Agent.GroundingJudgeModel) != "",
+			llmSvc:                   b.llmSvc,
 			store:                    b.store,
 			tools:                    b.tools,
 			policy:                   b.policyEngine,
@@ -305,7 +295,6 @@ func (b *daemonBuilder) phasePipeline() error {
 			useDigest:                b.cfg.Compaction.UseDigest,
 			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
-			maxTurnContinuations:     b.cfg.Agent.AutonomyMaxTurnContinuations,
 			toolResultContextBytes:   b.cfg.Agent.ToolResultContextBytes,
 			overflowParker:           newScratchpadOverflowParker(b.store),
 			router:                   b.router,
@@ -338,9 +327,10 @@ func (b *daemonBuilder) phasePipeline() error {
 			boundaryKeys:       boundaryKeyReg,
 		},
 		Pruner: &prunerAdapter{
-			tools:         b.tools,
-			embedClient:   b.embedClient,
-			toolSearchCfg: b.toolSearchCfg,
+			tools:            b.tools,
+			embedClient:      b.embedClient,
+			toolSearchCfg:    b.toolSearchCfg,
+			personaToolNames: b.personaToolNames,
 		},
 		Capabilities: &capabilitySummaryAdapter{
 			store:      b.store,
@@ -365,9 +355,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
-		DelegationDisabled:    !b.cfg.Agent.DelegationEnabled,
-		GroundingJudgeEnabled: b.cfg.Agent.GroundingJudgeEnabled,
-		GroundingJudgeModel:   b.cfg.Agent.GroundingJudgeModel,
+		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
 	})
 
 	bootStep(10, bootSteps, "Pipeline assembled")

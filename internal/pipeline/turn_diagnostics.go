@@ -10,27 +10,29 @@ import (
 )
 
 type TurnDiagnosticSummary struct {
-	TurnID                 string `json:"turn_id"`
-	SessionID              string `json:"session_id"`
-	Channel                string `json:"channel"`
-	Status                 string `json:"status"`
-	FinalModel             string `json:"final_model,omitempty"`
-	FinalProvider          string `json:"final_provider,omitempty"`
-	TotalMs                int64  `json:"total_ms"`
-	InferenceAttempts      int    `json:"inference_attempts"`
-	TotalInferenceMs       int64  `json:"total_inference_ms"`
-	MaxAttemptMs           int64  `json:"max_attempt_ms"`
-	PromptTokensTotal      int    `json:"prompt_tokens_total"`
-	DecodeTokensTotal      int    `json:"decode_tokens_total"`
-	FallbackCount          int    `json:"fallback_count"`
-	ToolCallCount          int    `json:"tool_call_count"`
-	GuardRetryCount        int    `json:"guard_retry_count"`
-	VerifierRetryCount     int    `json:"verifier_retry_count"`
-	ReplaySuppressionCount int    `json:"replay_suppression_count"`
-	RequestMessages        int    `json:"request_messages"`
-	RequestMessagesJSON    string `json:"request_messages_json,omitempty"`
-	RequestTools           int    `json:"request_tools"`
-	RequestApproxTokens    int    `json:"request_approx_tokens"`
+	TurnID            string `json:"turn_id"`
+	SessionID         string `json:"session_id"`
+	Channel           string `json:"channel"`
+	Status            string `json:"status"`
+	FinalModel        string `json:"final_model,omitempty"`
+	FinalProvider     string `json:"final_provider,omitempty"`
+	TotalMs           int64  `json:"total_ms"`
+	InferenceAttempts int    `json:"inference_attempts"`
+	TotalInferenceMs  int64  `json:"total_inference_ms"`
+	MaxAttemptMs      int64  `json:"max_attempt_ms"`
+	PromptTokensTotal int    `json:"prompt_tokens_total"`
+	DecodeTokensTotal int    `json:"decode_tokens_total"`
+	// FirstAttemptPromptTokens is the provider-reported prompt size of the first
+	// model attempt. It is the measured value that RequestAssembledTokens estimates.
+	FirstAttemptPromptTokens int    `json:"first_attempt_prompt_tokens,omitempty"`
+	FallbackCount            int    `json:"fallback_count"`
+	ToolCallCount            int    `json:"tool_call_count"`
+	GuardRetryCount          int    `json:"guard_retry_count"`
+	ReplaySuppressionCount   int    `json:"replay_suppression_count"`
+	RequestMessages          int    `json:"request_messages"`
+	RequestMessagesJSON      string `json:"request_messages_json,omitempty"`
+	RequestTools             int    `json:"request_tools"`
+	RequestApproxTokens      int    `json:"request_approx_tokens"`
 	// RequestToolSchemaTokens and RequestAssembledTokens split the request estimate so an overflow
 	// dominated by the tool preamble is distinguishable from one dominated by the conversation.
 	RequestToolSchemaTokens int `json:"request_tool_schema_tokens"`
@@ -101,7 +103,7 @@ type TurnDiagnosticsRecorder struct {
 	completedAttempts int
 	lastRetryKind     string
 	// retryTokenSpend accumulates the input+output tokens of every model attempt
-	// that completed AFTER the turn's first answer (i.e. guard/verifier/react
+	// that completed AFTER the turn's first answer (i.e. guard/react
 	// retries). It is the observable per-turn retry token spend the cost ceiling
 	// gates on (Rule 7: token budgets are not advisory). Derived from the
 	// model_attempt_finished lifecycle events the recorder already receives as the
@@ -282,8 +284,6 @@ func (r *TurnDiagnosticsRecorder) IncrementSummaryCounter(key string, delta int)
 		r.summary.ToolCallCount += delta
 	case "guard_retry_count":
 		r.summary.GuardRetryCount += delta
-	case "verifier_retry_count":
-		r.summary.VerifierRetryCount += delta
 	case "replay_suppression_count":
 		r.summary.ReplaySuppressionCount += delta
 	}

@@ -70,6 +70,9 @@ type Manifest struct {
 	// runner to execute when enabled (F19). Bare names only (cargo, rustc); the
 	// runner rejects absolute paths and path separators.
 	CLIAllowlist []string `yaml:"cli_allowlist" json:"cli_allowlist"`
+	// RequiresFeature names an app feature (declared by the app manifest's [[settings]]). While any
+	// required setting of that feature is unset, the daemon does not load this skill.
+	RequiresFeature string `yaml:"requires_feature" json:"requires_feature,omitempty"`
 }
 
 // Skill wraps a loaded skill with its hash for change detection.

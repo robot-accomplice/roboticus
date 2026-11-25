@@ -199,7 +199,8 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesPartialToolC
 	if _, ok := assistant["tool_calls"]; ok {
 		t.Fatalf("partial assistant tool_calls should be downgraded: %v", assistant)
 	}
-	tool := result.Messages[2]
+	// The downgraded call and its result share one assistant transcript.
+	tool := result.Messages[1]
 	if tool["role"] != "assistant" {
 		t.Fatalf("partial tool result role = %v, want assistant transcript", tool["role"])
 	}
@@ -362,7 +363,12 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesToolReplayMi
 		t.Fatalf("historical assistant content = %q", got)
 	}
 
-	oldTool := result.Messages[2]
+	// Every downgraded item in the span merges into one assistant transcript, so a request
+	// never ends in two or more assistant messages (llama.cpp rejects that).
+	if len(result.Messages) != 2 {
+		t.Fatalf("got %d messages, want user + one transcript: %v", len(result.Messages), result.Messages)
+	}
+	oldTool := result.Messages[1]
 	if oldTool["role"] != "assistant" {
 		t.Fatalf("historical tool role = %v, want assistant transcript", oldTool["role"])
 	}
@@ -373,7 +379,7 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesToolReplayMi
 		t.Fatalf("historical tool content = %q", got)
 	}
 
-	currentAssistant := result.Messages[3]
+	currentAssistant := result.Messages[1]
 	if _, ok := currentAssistant["tool_calls"]; ok {
 		t.Fatalf("unpaired current assistant tool_calls should be downgraded: %v", currentAssistant)
 	}
@@ -503,25 +509,6 @@ func TestToolMessageNormalizationFactory_Ollama_DowngradesOrphanToolResult(t *te
 	}
 	if got := tool["content"].(string); !strings.Contains(got, "Tool result from search") {
 		t.Fatalf("orphan tool result content = %q", got)
-	}
-}
-
-func TestToolMessageNormalizationFactory_Ollama_InvalidArgumentsFail(t *testing.T) {
-	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-		Format: FormatOllama,
-		Messages: []Message{
-			{Role: "assistant", ToolCalls: []ToolCall{{
-				ID: "call_invalid",
-				Function: ToolCallFunc{
-					Name:      "obsidian_write",
-					Arguments: `{"path":"note.md"`,
-				},
-			}}},
-			{Role: "tool", ToolCallID: "call_invalid", Name: "obsidian_write", Content: "not reached"},
-		},
-	})
-	if result.Disposition != ToolMessageTransformFailed {
-		t.Fatalf("disposition = %q, want transform_failed", result.Disposition)
 	}
 }
 

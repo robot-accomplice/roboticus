@@ -248,3 +248,27 @@ func TestBuildSignedTx_KnownKey(t *testing.T) {
 	t.Logf("known key address: %s", w.Address())
 	t.Logf("signed tx: 0x%s", hex.EncodeToString(raw))
 }
+
+// An EIP-1559 `to` that is not exactly 20 bytes must never be signed. An empty `to` RLP-encodes as
+// the contract-creation form, so a blank or truncated recipient would deploy `data` as a contract
+// and send `value` with it instead of paying anyone. Rust parses `to` as an alloy Address (exactly
+// 20 bytes) before it builds the transaction.
+func TestBuildSignedTx_RejectsToThatIsNot20Bytes(t *testing.T) {
+	w, err := NewWallet(WalletConfig{ChainID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{
+		"",   // contract creation
+		"0x", // contract creation
+		"0x00112233445566778899aabbccddeeff001122",     // 19 bytes
+		"0x00112233445566778899aabbccddeeff0011223344", // 21 bytes
+	} {
+		if _, err := w.BuildSignedTx(to, big.NewInt(1), nil, TxParams{Nonce: NonceVal(1)}); err == nil {
+			t.Errorf("BuildSignedTx(to=%q) signed a transaction; want a rejection", to)
+		}
+	}
+	if _, err := w.BuildSignedTx("0x00112233445566778899aabbccddeeff00112233", big.NewInt(1), nil, TxParams{Nonce: NonceVal(1)}); err != nil {
+		t.Fatalf("20-byte to rejected: %v", err)
+	}
+}

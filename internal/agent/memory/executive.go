@@ -34,7 +34,6 @@ const (
 	EntryPlan               = "plan"
 	EntryAssumption         = "assumption"
 	EntryUnresolvedQuestion = "unresolved_question"
-	EntryVerifiedConclusion = "verified_conclusion"
 	EntryDecisionCheckpoint = "decision_checkpoint"
 	EntryStoppingCriteria   = "stopping_criteria"
 )
@@ -46,7 +45,6 @@ var ExecutiveEntryKinds = []string{
 	EntryPlan,
 	EntryAssumption,
 	EntryUnresolvedQuestion,
-	EntryVerifiedConclusion,
 	EntryDecisionCheckpoint,
 	EntryStoppingCriteria,
 }
@@ -69,7 +67,6 @@ type ExecutiveState struct {
 	Plans               []ExecutiveEntry
 	Assumptions         []ExecutiveEntry
 	UnresolvedQuestions []ExecutiveEntry
-	VerifiedConclusions []ExecutiveEntry
 	DecisionCheckpoints []ExecutiveEntry
 	StoppingCriteria    []ExecutiveEntry
 }
@@ -82,7 +79,6 @@ func (s *ExecutiveState) IsEmpty() bool {
 	return len(s.Plans) == 0 &&
 		len(s.Assumptions) == 0 &&
 		len(s.UnresolvedQuestions) == 0 &&
-		len(s.VerifiedConclusions) == 0 &&
 		len(s.DecisionCheckpoints) == 0 &&
 		len(s.StoppingCriteria) == 0
 }
@@ -106,12 +102,6 @@ type AssumptionPayload struct {
 type UnresolvedQuestionPayload struct {
 	BlockingSubgoal string   `json:"blocking_subgoal,omitempty"`
 	Related         []string `json:"related,omitempty"`
-}
-
-// VerifiedConclusionPayload captures why a conclusion was considered verified.
-type VerifiedConclusionPayload struct {
-	SupportingEvidence []string `json:"supporting_evidence,omitempty"`
-	VerifiedAt         string   `json:"verified_at,omitempty"`
 }
 
 // DecisionCheckpointPayload captures the alternatives considered for a choice.
@@ -143,12 +133,6 @@ func (mm *Manager) RecordAssumption(ctx context.Context, sessionID, taskID, cont
 // yet but must preserve so later turns can return to it.
 func (mm *Manager) RecordUnresolvedQuestion(ctx context.Context, sessionID, taskID, content string, payload UnresolvedQuestionPayload) error {
 	return mm.recordExecutiveEntry(ctx, sessionID, taskID, EntryUnresolvedQuestion, content, 8, payload, false)
-}
-
-// RecordVerifiedConclusion persists a conclusion that the verifier signed off
-// on. Multiple verified conclusions can coexist per task.
-func (mm *Manager) RecordVerifiedConclusion(ctx context.Context, sessionID, taskID, content string, payload VerifiedConclusionPayload) error {
-	return mm.recordExecutiveEntry(ctx, sessionID, taskID, EntryVerifiedConclusion, content, 8, payload, false)
 }
 
 // RecordDecisionCheckpoint persists a decision event with the alternatives that
@@ -236,11 +220,11 @@ func (mm *Manager) LoadExecutiveState(ctx context.Context, sessionID, taskID str
 	rows, err := mm.store.QueryContext(ctx,
 		`SELECT id, session_id, task_id, entry_type, content, importance, payload, created_at
 		   FROM working_memory
-		  WHERE session_id = ? AND task_id = ? AND entry_type IN (?, ?, ?, ?, ?, ?)
+		  WHERE session_id = ? AND task_id = ? AND entry_type IN (?, ?, ?, ?, ?)
 		  ORDER BY created_at ASC`,
 		sessionID, taskID,
 		EntryPlan, EntryAssumption, EntryUnresolvedQuestion,
-		EntryVerifiedConclusion, EntryDecisionCheckpoint, EntryStoppingCriteria,
+		EntryDecisionCheckpoint, EntryStoppingCriteria,
 	)
 	if err != nil {
 		return nil, err
@@ -270,11 +254,11 @@ func (mm *Manager) LoadAllExecutiveState(ctx context.Context, sessionID string) 
 	rows, err := mm.store.QueryContext(ctx,
 		`SELECT id, session_id, task_id, entry_type, content, importance, payload, created_at
 		   FROM working_memory
-		  WHERE session_id = ? AND task_id IS NOT NULL AND entry_type IN (?, ?, ?, ?, ?, ?)
+		  WHERE session_id = ? AND task_id IS NOT NULL AND entry_type IN (?, ?, ?, ?, ?)
 		  ORDER BY task_id ASC, created_at ASC`,
 		sessionID,
 		EntryPlan, EntryAssumption, EntryUnresolvedQuestion,
-		EntryVerifiedConclusion, EntryDecisionCheckpoint, EntryStoppingCriteria,
+		EntryDecisionCheckpoint, EntryStoppingCriteria,
 	)
 	if err != nil {
 		return nil, err
@@ -310,11 +294,11 @@ func (mm *Manager) latestTaskID(ctx context.Context, sessionID string) (string, 
 	var taskID sql.NullString
 	row := mm.store.QueryRowContext(ctx,
 		`SELECT task_id FROM working_memory
-		  WHERE session_id = ? AND task_id IS NOT NULL AND entry_type IN (?, ?, ?, ?, ?, ?)
+		  WHERE session_id = ? AND task_id IS NOT NULL AND entry_type IN (?, ?, ?, ?, ?)
 		  ORDER BY created_at DESC LIMIT 1`,
 		sessionID,
 		EntryPlan, EntryAssumption, EntryUnresolvedQuestion,
-		EntryVerifiedConclusion, EntryDecisionCheckpoint, EntryStoppingCriteria,
+		EntryDecisionCheckpoint, EntryStoppingCriteria,
 	)
 	if err := row.Scan(&taskID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

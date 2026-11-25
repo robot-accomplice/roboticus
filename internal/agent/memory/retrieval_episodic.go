@@ -25,6 +25,12 @@ type episodicCandidate struct {
 }
 
 func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
+	text, _ := mr.retrieveEpisodicRefs(ctx, query, queryEmbed, budgetTokens, corpusSize)
+	return text
+}
+
+// retrieveEpisodicRefs is retrieveEpisodic plus the row ids of the rendered lines, in order.
+func (mr *Retriever) retrieveEpisodicRefs(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) (string, []string) {
 	maxChars := budgetTokens * mr.charsPerToken
 
 	// Effective hybrid weight: config override takes precedence over adaptive.
@@ -32,10 +38,10 @@ func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEm
 
 	candidates := mr.gatherEpisodicCandidates(ctx, query, queryEmbed, hybridWeight)
 	if len(candidates) == 0 {
-		return ""
+		return "", nil
 	}
 
-	return mr.rankAndRenderEpisodic(ctx, candidates, queryEmbed, hybridWeight, maxChars)
+	return mr.rankAndRenderEpisodicIDs(ctx, candidates, queryEmbed, hybridWeight, maxChars)
 }
 
 // effectiveHybridWeight resolves the BM25/vector blend: a positive config
@@ -55,7 +61,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := db.HybridSearch(ctx, mr.store, query, queryEmbed, 20, hybridWeight, mr.vectorIndex)
+		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 20, hybridWeight, mr.vectorIndex, ScopeFiltersFrom(ctx))
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
@@ -89,14 +95,15 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		if len(candidates) == 0 {
 			ftsQuery := db.SanitizeFTSQuery(query)
 			if ftsQuery != "" {
+				scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 				rows, err := mr.store.QueryContext(ctx,
 					`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
 					 FROM memory_fts fts
 					 JOIN episodic_memory em ON em.id = fts.source_id
 					 WHERE fts.source_table = 'episodic_memory'
 					   AND memory_fts MATCH ?
-					   AND em.memory_state = 'active'
-					 LIMIT 20`, ftsQuery)
+					   AND em.memory_state = 'active'`+scopeSQL+`
+					 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
 				if err != nil {
 					log.Debug().Err(err).Str("fts_query", ftsQuery).Msg("episodic FTS fallback failed")
 				} else {
@@ -117,10 +124,11 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 2: Recency — recent memories regardless of query match.
 	{
+		scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
 		rows, err := mr.store.QueryContext(ctx,
 			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
-			 FROM episodic_memory WHERE memory_state = 'active'
-			 ORDER BY created_at DESC LIMIT 20`)
+			 FROM episodic_memory WHERE memory_state = 'active'`+scopeSQL+`
+			 ORDER BY created_at DESC LIMIT 20`, scopeArgs...)
 		if err == nil {
 			for rows.Next() {
 				var c episodicCandidate
@@ -145,14 +153,15 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 	// which resets its cold-demotion clock — so recalling durable memory keeps it alive.
 	if query != "" {
 		if ftsQuery := db.SanitizeFTSQuery(query); ftsQuery != "" {
+			scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 			rows, err := mr.store.QueryContext(ctx,
 				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
 				 FROM memory_fts fts
 				 JOIN episodic_memory em ON em.id = fts.source_id
 				 WHERE fts.source_table = 'episodic_memory'
 				   AND memory_fts MATCH ?
-				   AND em.memory_state = 'promoted'
-				 LIMIT 20`, ftsQuery)
+				   AND em.memory_state = 'promoted'`+scopeSQL+`
+				 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
 			if err == nil {
 				for rows.Next() {
 					var c episodicCandidate
@@ -175,10 +184,11 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 	// recover recent CONSOLIDATED memory so "what do you remember?" answers instead of
 	// denying, rather than returning empty against a full store.
 	if len(candidates) == 0 {
+		scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
 		rows, err := mr.store.QueryContext(ctx,
 			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
-			 FROM episodic_memory WHERE memory_state = 'promoted'
-			 ORDER BY created_at DESC LIMIT 20`)
+			 FROM episodic_memory WHERE memory_state = 'promoted'`+scopeSQL+`
+			 ORDER BY created_at DESC LIMIT 20`, scopeArgs...)
 		if err == nil {
 			for rows.Next() {
 				var c episodicCandidate
@@ -202,6 +212,13 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 // relevance, and precomputed embedding similarity, then renders the
 // budget-bounded result.
 func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) string {
+	text, _ := mr.rankAndRenderEpisodicIDs(ctx, candidates, queryEmbed, hybridWeight, maxChars)
+	return text
+}
+
+// rankAndRenderEpisodicIDs is rankAndRenderEpisodic plus the row id of each emitted line, in
+// emitted order, so the scope boost can find the row behind each line.
+func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) (string, []string) {
 	// Pre-load stored embeddings for re-ranking (single bulk query).
 	storedEmbeds := make(map[string][]float32)
 	if queryEmbed != nil && mr.store != nil {
@@ -249,11 +266,13 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 	}
 
 	var b strings.Builder
+	var emitted []string
 	used := 0
 	perCluster := map[string]int{}
 	emit := func(e scored) {
 		fmt.Fprintf(&b, "- (sim=%.2f) %s\n", e.score, e.content)
 		used += len(e.content)
+		emitted = append(emitted, e.id)
 	}
 	// Pass 1: fill the budget in score order, but skip a candidate whose cluster already hit the
 	// diversity cap (deferring it to pass 2 so no budget is wasted).
@@ -279,7 +298,7 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 		}
 		emit(e)
 	}
-	return b.String()
+	return b.String(), emitted
 }
 
 // episodicClusterDiversityCap bounds how many of the top episodic results may come from one
@@ -329,10 +348,12 @@ func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string) 
 		args[i] = id
 	}
 
+	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
+	args = append(args, scopeArgs...)
 	q := fmt.Sprintf(
 		`SELECT id, content, julianday('now') - julianday(created_at)
 		 FROM episodic_memory WHERE id IN (%s) AND memory_state = 'active'`,
-		strings.Join(placeholders, ","))
+		strings.Join(placeholders, ",")) + scopeSQL
 
 	rows, err := mr.store.QueryContext(ctx, q, args...)
 	if err != nil {

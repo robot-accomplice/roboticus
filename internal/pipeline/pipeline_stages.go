@@ -14,6 +14,12 @@ import (
 // defaultTokenBudget is the target context window size in tokens for compaction.
 const defaultTokenBudget = 8192
 
+// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
+// gets fewer tools, but the embedder still ranks which tools those are: the
+// turn's word count must never decide which capabilities the model can see
+// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
+const lightweightRankedMaxTools = 6
+
 // FinalizeStream runs post-turn pipeline work after streaming completes.
 // This is the streaming-parity guarantee (Rule 7.2): the same post-turn
 // behavior that runs for standard inference also runs for streaming.
@@ -365,9 +371,6 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 	// cleared every turn, so a note never outlives the turn it was made for.
 	if session != nil {
 		session.SetSessionNamesNote(sessionNamesNote(extractSessionNames(session.Messages()), latestUserMessageContentForPipeline(session)))
-		// The operator's reply-only literal, so the answer judge cannot overrule a draft that IS
-		// it (turn 47e6e5e5). Set or cleared every turn, like the note above.
-		session.SetReplyOnlyLiteral(replyOnlyLiteralCased(latestUserMessageContentForPipeline(session)))
 		// The turn's output contracts, restated after the instruction (outputContractNote says why).
 		session.SetOutputContractNote(outputContractNote(latestUserMessageContentForPipeline(session)))
 		// What earlier file searches and listings found, after the question on a turn that refers

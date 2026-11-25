@@ -33,15 +33,15 @@ func TestLoop_LittleLambBackstopForcesToolCall(t *testing.T) {
 	defer sidecar.Close()
 
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	// Main model finalizes with prose and NO tool call — the empty-ToolCalls case
-	// that strands a weak local turn at the floor guard.
+	// Main model produces nothing and NO tool call: the only draft the router may act on
+	// (draftRouterGate). Non-empty prose is kept, so it cannot exercise the backstop.
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{{
-			Content:      "I can't access that link right now.",
+			Content:      "",
 			FinishReason: "stop",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:        mock,
 		Context:    contextBuilder,
 		LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -88,15 +88,15 @@ func TestLoop_LittleLambBackstopFailOpen(t *testing.T) {
 	defer sidecar.Close()
 
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	// Inadequate draft (false capability denial) so the narrowed trigger fires the router;
-	// the router then errors, exercising the fail-open path this test guards.
+	// Empty draft so the gate fires the router; the router then errors, exercising the
+	// fail-open path this test guards.
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{{
-			Content:      "I can't access that link right now.",
+			Content:      "",
 			FinishReason: "stop",
 		}},
 	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:        mock,
 		Context:    contextBuilder,
 		LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -135,21 +135,17 @@ func (b *refStubBrowser) Execute(_ context.Context, _ *browser.BrowserAction) br
 func (b *refStubBrowser) CurrentRefs() []string { return b.refs }
 func (b *refStubBrowser) CurrentURL() string    { return "" }
 
-// TestLoop_NarrateStopForcesActuation pins the narrate-stop perseverance fix AND its bound. A
-// no-tool-call turn whose draft narrates the next action instead of taking it ("Next, I will fill in
-// the first name field") is the finalize-instead-of-act failure, and it must be force-routed to the
-// constrained router. A SUBSTANTIVE answer on the same turn must be trusted and kept -- blanket-
-// firing on every post-read turn (the v1.6.0-HEAD bug) reinstated the v1.3.9 over-fire regression.
+// TestLoop_EmptyDraftForcesActuation pins the narrate-stop trigger AND its bound. A
+// no-tool-call turn that produced NOTHING is force-routed to the constrained router. Any
+// draft the model actually wrote is kept, narration included.
 //
-// Rewritten from the mid-web variant. That version made a LIVE REF SET the thing that decided
-// whether narration counted as inadequate, because the phrase-matcher underneath could not tell
-// narration from conversation on its own and needed a turn classification to lean on. The judge
-// decides on meaning, so the ref set no longer participates in the decision, and the case that
-// asserted "no refs, therefore never fire" has inverted: it was never a property worth having, only
-// the shape of the matcher's blind spot. The over-fire guard is unchanged and still asserted -- it
-// is the JUDGE'S VERDICT and the evidence fast path that protect a good answer, not the turn's
-// classification.
-func TestLoop_NarrateStopForcesActuation(t *testing.T) {
+// The trigger used to be the answer judge's verdict on the draft: one model round trip per
+// think turn. With the judge deleted the gate reads the draft alone, so narration like
+// "Next, I will fill in the first name field" is now KEPT rather than force-tooled. That is
+// the deliberate trade: forcing a tool onto prose the model chose to write is the v1.3.9
+// over-fire regression, and the judge that was supposed to tell the two apart changed the
+// outcome twice in 337 recorded consultations.
+func TestLoop_EmptyDraftForcesActuation(t *testing.T) {
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"content": `{"name":"browser_click","arguments":{"ref":"e12"}}`,
@@ -157,10 +153,9 @@ func TestLoop_NarrateStopForcesActuation(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
-	run := func(draft string, refs []string, judge DraftAnswerJudge) (Action, *recordingObserver) {
+	run := func(draft string, refs []string) (Action, *recordingObserver) {
 		mock := &requestCapturingCompleter{responses: []*llm.Response{{Content: draft, FinishReason: "stop"}}}
 		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-			DraftJudge: judge,
 			LLM:        mock,
 			Context:    NewContextBuilder(DefaultContextConfig()),
 			LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -177,20 +172,19 @@ func TestLoop_NarrateStopForcesActuation(t *testing.T) {
 		return action, obs
 	}
 
-	// Narration the judge rules is not an answer -> forced to actuate.
-	promissory := "Next, I will fill in the first name field."
-	if action, obs := run(promissory, []string{"e12"}, answersNothing()); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
-		t.Fatalf("narration mid-workflow must force an actuation: action=%v events=%v", action, obs.events)
+	// Nothing drafted at all -> forced to actuate. This is the whole trigger.
+	if action, obs := run("   ", []string{"e12"}); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Fatalf("an empty draft must force an actuation: action=%v events=%v", action, obs.events)
 	}
-	// A substantive answer on the same turn -> KEPT. This is the v1.3.9 over-fire guard.
+	// A substantive answer -> KEPT. This is the v1.3.9 over-fire guard.
 	substantive := "The form shows the first name is already filled as Jon and the email field contains jon@example.com, so the application is complete."
-	if action, obs := run(substantive, []string{"e12"}, answersEverything()); action == ActionAct {
+	if action, obs := run(substantive, []string{"e12"}); action == ActionAct {
 		t.Fatalf("a substantive answer on a web turn must NOT be force-tooled (v1.3.9 over-fire guard); got ActionAct events=%v", obs.events)
 	}
-	// Same narration with NO live ref set is STILL not an answer, and is still forced. The old
-	// gate declined here, which is exactly how a false capability denial off a plain turn escaped
-	// the rescue it was supposed to get.
-	if action, _ := run(promissory, nil, answersNothing()); action != ActionAct {
-		t.Fatalf("a draft that answers nothing must be force-routed whether or not a ref set is live; got %v", action)
+	// Narration is prose the model chose to write, so it is kept too, with or without a live
+	// ref set. Force-tooling it needed a verdict on meaning, and that verdict is gone.
+	promissory := "Next, I will fill in the first name field."
+	if action, _ := run(promissory, nil); action == ActionAct {
+		t.Fatalf("narration must not be force-tooled once the gate reads the draft alone; got ActionAct")
 	}
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func newHydrationTestLoop() *Loop {
-	return NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	return NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     &requestCapturingCompleter{},
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),

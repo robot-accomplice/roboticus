@@ -34,7 +34,7 @@ func TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft(t *testing.T) {
 		Content:      "The three values are ID=9300, region=us-west-2, fee=$500.",
 		FinishReason: "stop",
 	}}}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:        mock,
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),
@@ -75,10 +75,9 @@ func TestLoop_LittleLambRecordsRouterInputAndDecision(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
-	// An INADEQUATE draft (a false capability denial) so the narrowed trigger still fires the
-	// router — that is when the RCA detail must be recorded.
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing(),
-		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "I can't access that resource right now.", FinishReason: "stop"}}},
+	// An empty draft so the gate fires the router; that is when the RCA detail must be recorded.
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "", FinishReason: "stop"}}},
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),
 	})
@@ -115,10 +114,10 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
-	// Inadequate draft (false denial) so the narrowed trigger fires the router — the fire that
-	// then errors is what must be RECORDED (not just logged).
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersNothing(),
-		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "I can't access it.", FinishReason: "stop"}}},
+	// Empty draft so the gate fires the router; the fire that then errors is what must be
+	// RECORDED (not just logged).
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "", FinishReason: "stop"}}},
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),
 	})
@@ -135,45 +134,33 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 	}
 }
 
-// TestDraftWarrantsConstrainedRouter locks the condition-6 trigger narrowing: LittleLamb runs only
-// on a draft that does not answer the request, never on a substantive direct answer — the
-// distinction that stops the over-fire that degraded a correct answer to tool noise on a weak local
-// primary. What protects the good answer is EVIDENCE, not a turn classification: an answer backed
-// by real tool work is trusted even when the judge disagrees.
+// TestDraftWarrantsConstrainedRouter locks the condition-6 trigger: LittleLamb runs only
+// on an EMPTY draft, never on prose the model chose to write.
+//
+// The gate used to ask the answer judge whether the draft counted as an answer: one model
+// round trip per think turn, to decide whether to force a tool onto the model's own words.
+// The judge is deleted, so the question is answered from the draft alone. Forcing a tool
+// onto non-empty prose is the measured over-fire this gate exists to prevent (soak-observed:
+// get_memory_stats fired on a "repeat the value I gave you" turn).
+//
+// The drafts below are deliberately worded like the entries of the old phrasing table. A
+// matcher reintroduced into this function would now get them WRONG, which is the property a
+// contract test should have.
 func TestDraftWarrantsConstrainedRouter(t *testing.T) {
-	// Rewritten from a phrasing table to the CONTRACT. The old version enumerated drafts
-	// ("I don't have access...", "Next, I will...") and asserted an outcome per wording, which is
-	// the technique that let turn 054fe3b7 finalize fabricated tool-call prose: the model wrapped
-	// a known placeholder in one line of text and every list missed it. What must hold is not
-	// which words appear, but whether the draft is a supported answer.
-	//
-	// The drafts below are deliberately worded like the old list entries while the verdicts are
-	// injected independently of them. A matcher reintroduced into this function would now get the
-	// cases WRONG, which is the property a contract test should have.
 	cases := []struct {
 		name        string
 		draft       string
 		toolResults bool
-		judge       DraftAnswerJudge
 		want        bool
 	}{
-		{"empty draft always fires", "   ", false, &stubJudge{answers: true, known: true}, true},
-		{"judged not-an-answer fires", "I don't have access to your email.", false, &stubJudge{answers: false, known: true}, true},
-		{"judged an answer is trusted", "The vault token is LAMB-INWIN-7731.", false, &stubJudge{answers: true, known: true}, false},
-		// A false denial is rescued wherever it happens. The execution-context qualifier this
-		// function used to take narrowed that rescue to execution turns, which is precisely the
-		// case the old inability list did NOT qualify — the qualifier belonged to the promissory
-		// branch alone, and hoisting it in front of everything silently dropped coverage.
-		{"a non-answer off an execution turn still fires", "Next, I will fill in the first name field.", false, &stubJudge{answers: false, known: true}, true},
-		// Over-fire guard, restated after turn 8a121094: the judge is handed this turn's tool
-		// output, so it affirms a report of real work - and where it has NO verdict, evidence
-		// stands in. What no longer holds is evidence OUTRANKING a verdict: that made every
-		// executing turn un-routable, which is every turn this router exists to rescue.
-		{"over-fire guard: evidence-backed answer affirmed by an informed judge", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, &stubJudge{answers: true, known: true}, false},
-		{"over-fire guard: evidence stands in when the judge has no verdict", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, &stubJudge{answers: false, known: false}, false},
-		{"a judge-rejected draft fires even after tool work", recordedChurnDraft, true, &stubJudge{answers: false, known: true}, true},
-		{"unknown verdict fires (fails closed)", "something ambiguous", false, &stubJudge{answers: true, known: false}, true},
-		{"no judge wired fires (fails closed)", "something ambiguous", false, nil, true},
+		{"empty draft fires", "   ", false, true},
+		{"a false denial is prose, so it is kept", "I don't have access to your email.", false, false},
+		{"a substantive answer is kept", "The vault token is LAMB-INWIN-7731.", false, false},
+		{"a promissory draft is prose, so it is kept", "Next, I will fill in the first name field.", false, false},
+		{"an evidence-backed answer is kept", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, false},
+		// A replay echo is the engine's own grammar, not prose: the model described a call instead
+		// of making it, so the router may force one even after tool work.
+		{"the recorded replay-echo draft fires after tool work", recordedChurnDraft, true, true},
 	}
 	for _, c := range cases {
 		sess := NewSession("s", "a", "B")
@@ -181,7 +168,7 @@ func TestDraftWarrantsConstrainedRouter(t *testing.T) {
 		if c.toolResults {
 			sess.AddToolResult("c1", "list_directory", "notes.md", false)
 		}
-		got := draftWarrantsConstrainedRouter(context.Background(), c.judge, sess, "list the notes in my vault", c.draft)
+		got := draftWarrantsConstrainedRouter(sess, c.draft)
 		if got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}

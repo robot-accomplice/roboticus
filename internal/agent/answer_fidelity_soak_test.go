@@ -179,7 +179,7 @@ func TestAnswerFidelitySoak_CompactionPreservesCorrectAnswer(t *testing.T) {
 // returned UNCHANGED, and when the terminal content is raw machine noise the
 // framework synthesizes readable tool evidence instead of shipping the noise.
 func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything()})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
 	corpus := fidelityCorpus()
 	checks, failures := 0, 0
 

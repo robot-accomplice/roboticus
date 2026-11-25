@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"kopos/internal/core"
 	"testing"
 	"time"
 )
@@ -24,7 +25,7 @@ func TestRepairColdMemory_DemotesUncontactedNotRecalled(t *testing.T) {
 	}
 
 	// Age 'cold' and 'warm' past the cold window (both created and last-contacted long ago).
-	old := time.Now().AddDate(0, 0, -(coldMemoryRetentionDays + 10)).UTC().Format("2006-01-02 15:04:05")
+	old := time.Now().AddDate(0, 0, -(core.DefaultMemoryColdDays + 10)).UTC().Format("2006-01-02 15:04:05")
 	if _, err := store.ExecContext(ctx,
 		"UPDATE episodic_memory SET created_at = ?, last_contacted_at = ? WHERE id IN ('cold','warm')", old, old); err != nil {
 		t.Fatalf("age rows: %v", err)
@@ -34,7 +35,7 @@ func TestRepairColdMemory_DemotesUncontactedNotRecalled(t *testing.T) {
 		t.Fatalf("mark contacted: %v", err)
 	}
 
-	demoted, err := store.repairColdMemory(ctx, time.Now())
+	demoted, err := store.repairColdMemory(ctx, core.DefaultMemoryRetention(), time.Now())
 	if err != nil {
 		t.Fatalf("repairColdMemory: %v", err)
 	}

@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent"
+	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
@@ -55,6 +56,10 @@ type skillAdapter struct {
 	matcher *skills.Matcher
 	tools   *agent.ToolRegistry
 	store   *db.Store
+	// policy and approvals police each tool-chain step as the agent Loop polices its tool calls.
+	// Either may be nil (tests, minimal builds); the RiskSafe gate in checkChainStep still holds.
+	policy    *policy.Engine
+	approvals *policy.ApprovalManager
 }
 
 func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
@@ -99,53 +104,55 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 		AgentName: sess.AgentName,
 	}
 
+	run := a.newChainRun(ctx, skill.Name(), skill.Hash)
 	var lastOutput string
 	for i, step := range chain {
+		stepNo := i + 1
 		tool := a.tools.Get(step.ToolName)
 		if tool == nil {
-			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool not found in registry; aborting skill chain")
-			return &pipeline.Outcome{
-				SessionID: sess.ID,
-				Content:   fmt.Sprintf("Skill %q failed: tool %q not found (step %d)", skill.Name(), step.ToolName, i+1),
-			}
+			log.Warn().Str("tool", step.ToolName).Int("step", stepNo).Str("skill", skill.Name()).Msg("tool not found in registry; aborting skill chain")
+			msg := fmt.Sprintf("Skill %q failed: tool %q not found (step %d)", skill.Name(), step.ToolName, stepNo)
+			run.recordStep(ctx, stepNo, step.ToolName, "", msg, db.ToolCallStatusUnknownTool, 0)
+			return &pipeline.Outcome{SessionID: sess.ID, Content: msg}
 		}
 
-		// This sink has NO policy engine, NO approval manager and NO policy_decisions audit
-		// record -- unlike the agent Loop, where every tool call passes enforceToolPolicy. So it
-		// may only run tools that need no policing. Without this, a structured skill's chain could
-		// execute any registered tool, including `bash` (RiskDangerous, whose only stated gate IS
-		// the policy engine), with authority, command-safety, path-protection, financial,
-		// rate-limit and RBAC rules all skipped and nothing written to the accountability trail --
-		// and the chain manifest is model-writable via compose-skill, which the skill watcher
-		// hot-reloads. Refusing above RiskSafe here keeps the unpoliced path harmless; routing the
-		// chain through policy.Engine properly is tracked separately (GH KOP-200 (#448)), and until then no
-		// capability is lost that was ever exercised, because no shipped skill declares a chain.
-		if tool.Risk() > agenttools.RiskSafe {
-			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).
-				Str("risk", tool.Risk().String()).
-				Msg("skill tool chain refused a non-safe tool: this path has no policy engine, approvals or audit trail")
-			return &pipeline.Outcome{
-				SessionID: sess.ID,
-				Content: fmt.Sprintf("Skill %q refused at step %d: %q requires policy review, which the skill "+
-					"tool-chain path cannot perform.", skill.Name(), i+1, step.ToolName),
-			}
-		}
-
-		// Build params JSON: merge default params with dynamic substitutions.
+		// Build params JSON: merge default params with dynamic substitutions. Built before the
+		// checks so a refused step records the exact input it was refused for.
 		params := a.buildParams(step.Params, userInput, lastOutput)
 
-		result, err := tool.Execute(ctx, params, tctx)
-		if err != nil {
-			log.Warn().Err(err).Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool chain step failed")
+		// Every step passes the RiskSafe gate, the policy engine and the approval manager before
+		// it runs (see checkChainStep). A refusal stops the chain and is written to tool_calls and
+		// policy_decisions.
+		if denial, status := a.checkChainStep(sess, tool, params); denial != nil {
+			log.Warn().Str("tool", step.ToolName).Int("step", stepNo).Str("skill", skill.Name()).
+				Str("rule", denial.Rule).Str("reason", denial.Reason).Msg("skill tool chain refused a step")
+			run.recordStep(ctx, stepNo, step.ToolName, params, denial.Reason, status, 0)
+			run.recordDenial(ctx, step.ToolName, *denial)
 			return &pipeline.Outcome{
 				SessionID: sess.ID,
-				Content:   fmt.Sprintf("Skill %q failed at step %d (%s): %v", skill.Name(), i+1, step.ToolName, err),
+				Content: fmt.Sprintf("Skill %q refused at step %d (%s): %s.",
+					skill.Name(), stepNo, step.ToolName, denial.Reason),
 			}
 		}
 
+		started := time.Now()
+		result, err := tool.Execute(ctx, params, tctx)
+		elapsed := time.Since(started).Milliseconds()
+		if err != nil {
+			log.Warn().Err(err).Str("tool", step.ToolName).Int("step", stepNo).Str("skill", skill.Name()).Msg("tool chain step failed")
+			run.recordStep(ctx, stepNo, step.ToolName, params, err.Error(), db.ToolCallStatusError, elapsed)
+			return &pipeline.Outcome{
+				SessionID: sess.ID,
+				Content:   fmt.Sprintf("Skill %q failed at step %d (%s): %v", skill.Name(), stepNo, step.ToolName, err),
+			}
+		}
+
+		var output string
 		if result != nil {
+			output = result.Output
 			lastOutput = result.Output
 		}
+		run.recordStep(ctx, stepNo, step.ToolName, params, output, db.ToolCallStatusSuccess, elapsed)
 	}
 
 	if lastOutput == "" {

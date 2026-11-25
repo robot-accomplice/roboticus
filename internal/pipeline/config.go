@@ -71,6 +71,11 @@ type Config struct {
 	SkillFirstEnabled      bool // Match input against skill triggers
 	ShortFollowupExpansion bool // Expand short reactions by prepending prior context
 
+	// ReadOnlyToolSurface forces every turn of this preset onto the read-only tool surface,
+	// whatever the caller's Input says. A preset that exists to exercise the agent without
+	// side effects owns that guarantee here, so no route has to remember to set it.
+	ReadOnlyToolSurface bool
+
 	// Inference.
 	InferenceMode InferenceMode
 	GuardSet      GuardSetPreset // Guard set for fresh inference
@@ -121,210 +126,6 @@ type Config struct {
 	ChannelLabel      string // Human-readable label for logging/cost tracking
 }
 
-// PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
-//
-// Stage rationale for non-default values:
-//
-//	SpecialistControls: false  — API clients manage their own specialist UX
-//	SkillFirstEnabled:  false  — skill-first routing only for interactive channels
-//	NicknameRefinement: true   — web sessions display nicknames
-//	InjectDiagnostics:  true   — API clients benefit from diagnostic hints
-func PresetAPI() Config {
-	return Config{
-		InjectionDefense:       true,
-		DedupTracking:          true,
-		SessionResolution:      SessionFromBody,
-		DecompositionGate:      true,
-		DelegatedExecution:     true,
-		SpecialistControls:     false,
-		ShortcutsEnabled:       true,
-		SkillFirstEnabled:      false,
-		ShortFollowupExpansion: true,
-		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
-		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
-		PostTurnIngest:         true,
-		NicknameRefinement:     true,
-		InjectDiagnostics:      true,
-		ChannelLabel:           "api",
-	}
-}
-
-// PresetBenchmark returns the in-process benchmark preset. It intentionally
-// mirrors the standard API pipeline behavior, but carries a distinct connector
-// label so exercise/warm-up traces are not misclassified as external API
-// traffic.
-func PresetBenchmark() Config {
-	cfg := PresetAPI()
-	cfg.ChannelLabel = "benchmark"
-	// Benchmark turns DELIBERATELY repeat the same prompt across models, iterations,
-	// and (with parallel exercise) concurrently — that is the measurement, not a
-	// double-submission. In-flight dedup would reject concurrent same-prompt turns
-	// from different models as "duplicate request" (surfaced by parallel exercise),
-	// so it must be off here.
-	cfg.DedupTracking = false
-	return cfg
-}
-
-// PresetBenchmarkControlSurface is the benchmark preset for an exercise started from a control
-// surface: the CLI (`kopos models exercise`) or the dashboard's control channel. An exercise runs
-// at the authority of the surface that starts it, like every other turn. The control surfaces
-// act AS the operator, so they get Operator; the HTTP route keeps PresetBenchmark and the
-// configured API authority. The CLI used to reach Operator only through the claim fallback that
-// granted the API Operator, and the control channel ran at the API's Peer.
-func PresetBenchmarkControlSurface() Config {
-	cfg := PresetBenchmark()
-	cfg.AuthorityMode = AuthorityControlSurface
-	return cfg
-}
-
-// PresetCLI returns the in-process CLI/manual-operation preset. It mirrors the
-// standard pipeline path without implying an HTTP API loopback.
-func PresetCLI() Config {
-	cfg := PresetAPI()
-	cfg.ChannelLabel = "cli"
-	cfg.AuthorityMode = AuthorityControlSurface
-	return cfg
-}
-
-// PresetTUI returns the in-process terminal UI preset. It intentionally mirrors
-// the CLI path but preserves the invoking surface in traces and logs.
-func PresetTUI() Config {
-	cfg := PresetCLI()
-	cfg.ChannelLabel = "tui"
-	return cfg
-}
-
-// PresetVoice returns the in-process voice command preset. STT/TTS policy lives
-// outside the pipeline, but the agent turn still needs voice-specific telemetry.
-func PresetVoice() Config {
-	cfg := PresetCLI()
-	cfg.ChannelLabel = "voice"
-	return cfg
-}
-
-// PresetDashboard returns the first-party Web UI preset. It uses the same
-// canonical pipeline as other interactive entry points without labeling the
-// turn as an external HTTP API invocation.
-func PresetDashboard() Config {
-	cfg := PresetAPI()
-	cfg.ChannelLabel = "dashboard"
-	cfg.AuthorityMode = AuthorityControlSurface
-	return cfg
-}
-
-// PresetStreaming returns the SSE streaming preset (reduced guards, no nickname).
-//
-// Stage rationale for non-default values:
-//
-//	GuardSet:           GuardSetStream (6 guards) — retry-capable guards excluded from streaming
-//	NicknameRefinement: false  — can't update session nickname mid-stream
-//	SkillFirstEnabled:  false  — skill-first routing only for interactive channels
-//	SpecialistControls: false  — API clients manage their own specialist UX
-func PresetStreaming() Config {
-	return Config{
-		InjectionDefense:       true,
-		DedupTracking:          true,
-		SessionResolution:      SessionFromBody,
-		DecompositionGate:      true,
-		DelegatedExecution:     true,
-		SpecialistControls:     false,
-		ShortcutsEnabled:       true,
-		SkillFirstEnabled:      false,
-		ShortFollowupExpansion: true,
-		InferenceMode:          InferenceStreaming,
-		GuardSet:               GuardSetStream,
-		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
-		PostTurnIngest:         true,
-		NicknameRefinement:     false,
-		InjectDiagnostics:      true,
-		ChannelLabel:           "streaming",
-	}
-}
-
-// PresetChannel returns the channel adapter preset (full pipeline, channel auth).
-//
-// Stage rationale for non-default values:
-//
-//	SpecialistControls: true   — channels have interactive specialist creation UX
-//	SkillFirstEnabled:  true   — trigger-based skills on channel interactions
-//	NicknameRefinement: false  — channels don't show session nicknames
-//	InjectDiagnostics:  false  — diagnostic hints are API-specific
-func PresetChannel(platform string) Config {
-	return Config{
-		InjectionDefense:       true,
-		DedupTracking:          true,
-		SessionResolution:      SessionFromChannel,
-		DecompositionGate:      true,
-		DelegatedExecution:     true,
-		SpecialistControls:     true,
-		ShortcutsEnabled:       true,
-		SkillFirstEnabled:      true,
-		ShortFollowupExpansion: true,
-		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
-		AuthorityMode:          AuthorityChannel,
-		BudgetTier:             1,    // L1: channel minimum
-		BotCommandDispatch:     true, // Channels support /help, /status, /tools, /whoami
-		PostTurnIngest:         true,
-		NicknameRefinement:     false,
-		InjectDiagnostics:      false,
-		ChannelLabel:           platform,
-	}
-}
-
-// PresetListen returns the always-on microphone preset. It mirrors the channel
-// pipeline (full guards, injection defense, channel session resolution) because a
-// mic turn is an external channel message in every other respect, but it resolves
-// authority through AuthorityAmbient: the listen surface is unauthenticated and
-// ambient, so the turn is pinned to the least authority and can never escalate to
-// operator or peer, no matter what the transcript says or who is speaking. Making
-// the posture explicit here is the point: it must not depend on the accident of an
-// identity-less channel claim resolving to External.
-func PresetListen(platform string) Config {
-	cfg := PresetChannel(platform)
-	cfg.AuthorityMode = AuthorityAmbient
-	return cfg
-}
-
-// PresetCron returns the scheduled task preset (self-generated authority, minimal).
-//
-// Stage rationale for non-default values:
-//
-//	DedupTracking:      false  — scheduler guarantees uniqueness
-//	DelegatedExecution: false  — cron tasks are self-contained
-//	SpecialistControls: false  — no interactive specialist creation UX
-//	ShortcutsEnabled:   false  — cron tasks are machine-generated; ack shortcuts don't apply
-//	SkillFirstEnabled:  false  — cron tasks are self-contained
-//	NicknameRefinement: false  — cron sessions are ephemeral
-//	InjectDiagnostics:  false  — no user to see diagnostics
-//	CronDelegationWrap: true   — prepend subagent delegation context
-func PresetCron() Config {
-	return Config{
-		InjectionDefense:       true,
-		DedupTracking:          false,
-		SessionResolution:      SessionDedicated,
-		DecompositionGate:      true,
-		DelegatedExecution:     false,
-		SpecialistControls:     false,
-		ShortcutsEnabled:       false, // Cron tasks are machine-generated; ack shortcuts don't apply (Rust parity)
-		SkillFirstEnabled:      false,
-		ShortFollowupExpansion: false,
-		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
-		AuthorityMode:          AuthoritySelfGen,
-		BudgetTier:             0,    // L0: minimal (cron tasks are self-contained)
-		BudgetTierIsCeiling:    true, // ...and L0 is a LIMIT here, not a target: see BudgetTierIsCeiling
-		PostTurnIngest:         true,
-		NicknameRefinement:     false,
-		InjectDiagnostics:      false,
-		ChannelLabel:           "cron",
-		CronDelegationWrap:     true,
-	}
-}
-
 // ChannelClaimContext carries channel-specific authority data for ChannelClaim resolution.
 type ChannelClaimContext struct {
 	SenderID            string
@@ -344,6 +145,8 @@ type ChannelClaimContext struct {
 	// policy can enforce; it bypasses config-based resolution. It is nil when the
 	// sender has no RBAC binding, so config-based resolution runs unchanged.
 	PreResolvedPrincipal *core.PrincipalResolution
+	// SenderAuth is the sender-authentication result for the message, nil when none ran.
+	SenderAuth *core.SenderAuthResult
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -400,7 +203,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			Authority: core.AuthorityExternal,
 			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 			Ceiling:   core.AuthorityExternal,
-			Channel:   "listen",
+			Channel:   core.ChannelListen,
 		}
 	}
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based
@@ -425,7 +228,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 		// raises the OWNER to their config-granted level — it cannot escalate a non-owner
 		// — and threat caution still caps it downstream (stageAuthority), so it is not a
 		// caution bypass.
-		if core.MatchesOperatorIdentity(claim.SenderID, claim.ChatID, claim.OperatorSenderIDs) && sec.OperatorAuthority > authority {
+		if core.MatchesOperatorIdentity(claim.Platform, claim.SenderID, claim.ChatID, claim.OperatorSenderIDs) && sec.OperatorAuthority > authority {
 			authority = sec.OperatorAuthority
 			sources = append(sources, core.ClaimSourceOperatorIdentity)
 		}
@@ -442,18 +245,19 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			SenderID:            claim.SenderID,
 			Channel:             claim.Platform,
 			PrincipalResolution: principal,
+			SenderAuth:          claim.SenderAuth,
 		}
 	}
 	switch mode {
 	case AuthorityAPIKey:
-		return core.ResolveAPIClaim(false, "api", sec)
+		return core.ResolveAPIClaim(false, core.ChannelAPI, sec)
 	case AuthoritySelfGen:
 		return core.SecurityClaim{
 			Authority: core.AuthoritySelfGenerated,
 			Sources:   []core.ClaimSource{},
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "cron",
-			Channel:   "cron",
+			Channel:   core.ChannelCron,
 		}
 	case AuthorityControlSurface:
 		// First-party local operator control surface (CLI / TUI / dashboard websocket,
@@ -465,7 +269,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			Sources:   []core.ClaimSource{core.ClaimSourceOperatorIdentity},
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "operator",
-			Channel:   "control",
+			Channel:   core.ChannelControl,
 		}
 	case AuthorityChannel:
 		if claim == nil {
@@ -473,7 +277,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 				Authority: core.AuthorityExternal,
 				Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 				Ceiling:   core.AuthorityOperator,
-				Channel:   "unknown",
+				Channel:   core.ChannelUnknown,
 			}
 		}
 		return core.ResolveChannelClaim(&core.ChannelClaimContext{
@@ -484,6 +288,7 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			AllowlistConfigured: claim.AllowlistConfigured,
 			TrustedSenderIDs:    claim.TrustedSenderIDs,
 			OperatorSenderIDs:   claim.OperatorSenderIDs,
+			SenderAuth:          claim.SenderAuth,
 		}, sec)
 	}
 	return core.SecurityClaim{

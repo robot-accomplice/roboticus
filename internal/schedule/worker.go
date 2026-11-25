@@ -3,7 +3,6 @@ package schedule
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -20,6 +19,7 @@ type CronWorker struct {
 	interval   time.Duration
 	executor   CronExecutor
 	errBus     *core.ErrorBus
+	gate       FeatureGate
 
 	leaseDuration   time.Duration
 	leaseRenewEvery time.Duration
@@ -33,6 +33,9 @@ type CronWorker struct {
 	//     of polling the whole-second-rounded lease_expires_at.
 	newRenewTicker func(time.Duration) (<-chan time.Time, func())
 	onLeaseRenewed func()
+	//   now overrides the clock the worker reads in tick and RunJobNow, so a test can place a run
+	//     before, inside or after a late window or active-hours window.
+	now func() time.Time
 }
 
 // CronExecutor defines how a cron job is executed.
@@ -77,8 +80,15 @@ func (w *CronWorker) Run(ctx context.Context) {
 	}
 }
 
+func (w *CronWorker) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
 func (w *CronWorker) tick(ctx context.Context) {
-	now := time.Now()
+	now := w.clock()
 
 	jobs, err := w.listEnabledJobs(ctx)
 	if err != nil {
@@ -90,8 +100,19 @@ func (w *CronWorker) tick(ctx context.Context) {
 		if !w.scheduler.IsDue(job, now) {
 			continue
 		}
+		if err := w.featureBlock(ctx, job); err != nil {
+			logFeatureBlock(job, err)
+			continue
+		}
 
 		if !w.claimJobExecution(ctx, job, now) {
+			continue
+		}
+		// The run policy acts after the claim, so exactly one instance records each decision, and the
+		// claim has already advanced next_run_at past the slot being skipped or deferred.
+		if d := decideRunPolicy(job, now); d.status != "" {
+			w.applyPolicyDecision(ctx, job, now, d)
+			w.releaseLease(ctx, job.ID)
 			continue
 		}
 		if err := w.executeJob(ctx, job, now); err != nil {
@@ -110,11 +131,15 @@ func (w *CronWorker) RunJobNow(ctx context.Context, jobID string) error {
 	if err != nil {
 		return err
 	}
+	if err := w.featureBlock(ctx, job); err != nil {
+		logFeatureBlock(job, err)
+		return err
+	}
 	if !w.acquireLease(ctx, job.ID) {
 		return &LeaseError{JobID: job.ID, Holder: "another instance"}
 	}
 	defer w.releaseLease(ctx, job.ID)
-	return w.executeJob(ctx, job, time.Now())
+	return w.executeJob(ctx, job, w.clock())
 }
 
 func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
@@ -123,7 +148,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
-		        COALESCE(run_occurrence_id, ''), creator_authority
+		        COALESCE(run_occurrence_id, ''), creator_authority, COALESCE(requires_feature, ''),
+		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0)
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -139,7 +165,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
-			&job.RunOccurrenceID, &creatorAuthority); err != nil {
+			&job.RunOccurrenceID, &creatorAuthority, &job.RequiresFeature,
+			&job.LateWindowMs, &job.ActiveHours, &job.Silent); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
@@ -175,7 +202,10 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		DurationMs: duration.Milliseconds(),
 		Timestamp:  now,
 	}
-	if err != nil {
+	// A quiet run is a silent job that found nothing to report. It is a success, not an error: it
+	// must not retry, dead-letter or count toward the circuit breaker.
+	quiet := errors.Is(err, ErrQuietRun)
+	if err != nil && !quiet {
 		run.Status = CronRunFailed
 		run.ErrorMsg = err.Error()
 		log.Warn().Str("job", job.Name).Str("job_id", job.ID).Str("agent_id", job.AgentID).Err(err).Int64("duration_ms", duration.Milliseconds()).Msg("cron job failed")
@@ -204,7 +234,11 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	}
 
 	run.Status = CronRunSuccess
-	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent_id", job.AgentID).Int64("duration_ms", duration.Milliseconds()).Msg("cron job completed")
+	if quiet {
+		run.Status = CronRunQuiet
+		run.Reason = quietRunReason
+	}
+	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent_id", job.AgentID).Int64("duration_ms", duration.Milliseconds()).Str("status", string(run.Status)).Msg("cron job completed")
 	w.recordRun(ctx, run)
 	w.resetConsecutiveErrors(ctx, job.ID)
 	w.resetRetry(ctx, job.ID)
@@ -232,7 +266,8 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
-		        creator_authority
+		        creator_authority, COALESCE(requires_feature, ''),
+		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0)
 		 FROM cron_jobs
 		 WHERE id = ? AND enabled = 1`,
 		jobID,
@@ -244,7 +279,8 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority); err != nil {
+		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient, &creatorAuthority, &job.RequiresFeature,
+		&job.LateWindowMs, &job.ActiveHours, &job.Silent); err != nil {
 		return nil, err
 	}
 	job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
@@ -260,70 +296,6 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		job.NextRunAt = &t
 	}
 	return &job, nil
-}
-
-const (
-	// cronCircuitBreakerThreshold is the consecutive-failure count after which a job
-	// enters SOFT backoff (not a permanent disable). A genuinely broken job (e.g. a
-	// one-shot-as-recurring job in a tool-starved lockout) keeps failing; this stops
-	// it firing every cycle while still letting it recover if the cause is fixed.
-	cronCircuitBreakerThreshold = 5
-	cronBackoffBaseCooldown     = 5 * time.Minute
-	cronBackoffMaxCooldown      = 6 * time.Hour
-)
-
-// bumpConsecutiveErrors increments the job's consecutive-failure counter and
-// returns the new value.
-func (w *CronWorker) bumpConsecutiveErrors(ctx context.Context, jobID string) int {
-	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET consecutive_errors = consecutive_errors + 1 WHERE id = ?`, jobID); err != nil {
-		w.reportSchedulerErr(err, "bump_consecutive_errors")
-		return 0
-	}
-	var n int
-	if err := w.store.QueryRowContext(ctx,
-		`SELECT COALESCE(consecutive_errors, 0) FROM cron_jobs WHERE id = ?`, jobID).Scan(&n); err != nil {
-		w.reportSchedulerErr(err, "read_consecutive_errors")
-		return 0
-	}
-	return n
-}
-
-// resetConsecutiveErrors clears the failure counter after a successful run — the
-// self-heal that closes the circuit and restores normal cadence.
-func (w *CronWorker) resetConsecutiveErrors(ctx context.Context, jobID string) {
-	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET consecutive_errors = 0 WHERE id = ?`, jobID); err != nil {
-		w.reportSchedulerErr(err, "reset_consecutive_errors")
-	}
-}
-
-// applyCircuitBackoff is SOFT degradation, not a permanent disable: after a job
-// fails cronCircuitBreakerThreshold times in a row it is paused with an
-// exponentially growing (capped) cooldown via next_run_at, but stays ENABLED and
-// self-heals on its next success. This stops a broken job hammering every cycle
-// without trading the runaway for a sticky/permanent failure that needs a manual
-// daemon restart to clear.
-func (w *CronWorker) applyCircuitBackoff(ctx context.Context, job *CronJob, now time.Time, failures int) {
-	cooldown := cronBackoffBaseCooldown
-	for i := cronCircuitBreakerThreshold; i < failures && cooldown < cronBackoffMaxCooldown; i++ {
-		cooldown *= 2
-	}
-	if cooldown > cronBackoffMaxCooldown {
-		cooldown = cronBackoffMaxCooldown
-	}
-	nextRun := now.Add(cooldown).UTC().Format(time.RFC3339)
-	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET last_status = 'backoff', last_error = ?, next_run_at = ?,
-		        lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,
-		fmt.Sprintf("circuit backoff: %d consecutive failures, paused %s (self-heals on next success)", failures, cooldown),
-		nextRun, job.ID); err != nil {
-		w.reportSchedulerErr(err, "circuit_backoff")
-		return
-	}
-	w.resetRetry(ctx, job.ID)
-	log.Warn().Str("job", job.Name).Str("job_id", job.ID).Int("consecutive_errors", failures).
-		Dur("cooldown", cooldown).Msg("cron circuit backoff: job paused (soft degradation, self-heals on next success)")
 }
 
 // completeOneShot disables a one-shot (ScheduleAt) job after it has run, so a
@@ -342,10 +314,10 @@ func (w *CronWorker) completeOneShot(ctx context.Context, job *CronJob, now time
 
 func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 	_, err := w.store.ExecContext(ctx,
-		`INSERT INTO cron_runs (job_id, status, duration_ms, error_msg, timestamp)
-		 VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO cron_runs (job_id, status, duration_ms, error_msg, timestamp, reason)
+		 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		run.JobID, run.Status, run.DurationMs, run.ErrorMsg,
-		run.Timestamp.UTC().Format(time.RFC3339))
+		run.Timestamp.UTC().Format(time.RFC3339), run.Reason)
 	if err != nil {
 		w.errBus.ReportIfErr(err, "scheduler", "record_run", core.SevWarning)
 	}

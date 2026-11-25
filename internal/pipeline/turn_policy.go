@@ -38,7 +38,12 @@ type TurnEnvelopePolicy struct {
 	RequireDelegation      bool
 	AllowAuthorityMutation bool
 	ToolProfile            ToolProfile
-	Reason                 string
+	// RequireCommunication marks a turn whose user text is an explicit instruction to
+	// SEND a message out (mail, chat, reply). It obliges the turn to produce data_write
+	// evidence, so a turn that only ANNOUNCES a send cannot finalize. See
+	// requiredActionEvidenceForTurnPolicy for the recorded defect.
+	RequireCommunication bool
+	Reason               string
 	// WidenedSurface marks a policy produced by Expanded() to recover a real
 	// registered tool the model reached for off a narrow focused surface. The widen
 	// honors the model's non-authority tool need but must NOT lift the focused
@@ -53,79 +58,6 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 
 func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
 	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, TurnClassification{})
-}
-
-// turnPolicySignals bundles the derived routing predicates consumed by the
-// DeriveTurnEnvelopePolicyClassified decision table. Extracted so the predicate
-// derivation and the policy switch each stay under the ~120-line function cap.
-type turnPolicySignals struct {
-	words                      int
-	lower                      string
-	requiresArtifactWrite      bool
-	allowAuthorityMutation     bool
-	requiresInspection         bool
-	requiresAnalysisAuthoring  bool
-	requiresScheduling         bool
-	requiresWebRead            bool
-	requiresWebSourceAuthoring bool
-	requiresToolDemonstration  bool
-	requiresMemoryBackedAction bool
-	requiresSubagentDelegation bool
-}
-
-// deriveTurnPolicySignals computes the routing predicates for a turn. Extracted
-// verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
-func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl TurnClassification) turnPolicySignals {
-	lower := strings.ToLower(content)
-	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
-		looksLikeArtifactWriteRetryTurn(content) ||
-		looksLikeBoundedAuthoringTask(lower) ||
-		looksLikeFilesystemAuthoringTurn(lower)
-	requiresInspection := looksLikeFocusedInspectionTurn(content)
-	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
-	// The FUZZY embedding scheduling-lean must not steal a turn that carries an
-	// explicit filesystem obligation (artifact-write, inspection, or
-	// inspection-backed authoring). Live freeze-break soak exposed two misroutes
-	// the lean caused: "Create a Markdown note at tmp/x.md ... write the file" and
-	// the inspection continuation "section, not session ... name one docs/testing
-	// file you observed" both scored as scheduling-leaning, so the scheduling case
-	// preempted the correct case — RequireArtifactWrite / the inspection profile
-	// were never set, and write_file / list_directory were pruned off the surface
-	// and rejected. An EXPLICIT scheduling keyword (looksLikeSchedulingTask) still
-	// wins (a genuine "set up a cron that writes report.md" is unaffected); only the
-	// margin-only lean yields to a stronger explicit filesystem obligation.
-	// The margin-only lean also yields to return-to-prior-topic and
-	// recall-of-prior-observation continuations: those resume existing
-	// conversation rather than initiate a scheduling task. Live run-6 fact: the
-	// lean routed "Return to the original topic..." onto the scheduling envelope
-	// (looksLikeSchedulingTask=false), arming task_deferral with
-	// scheduling-evidence obligations a discussion answer cannot satisfy.
-	requiresScheduling := looksLikeSchedulingTask(lower) ||
-		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower) &&
-			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
-			!returnToPriorTopicPrompt(lower) && !recallsPriorObservationTurn(lower))
-	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
-	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
-	// the live-verified misroute for scheduler questions that also smell like
-	// live info. A decisive scheduling margin flips the tie — except for turns
-	// with an explicit URL, where web intent is not in question.
-	if requiresWebRead && requiresScheduling && cl.LeansScheduling() && !containsExplicitURL(lower) {
-		requiresWebRead = false
-	}
-	return turnPolicySignals{
-		words:                      len(strings.Fields(strings.TrimSpace(content))),
-		lower:                      lower,
-		requiresArtifactWrite:      requiresArtifactWrite,
-		allowAuthorityMutation:     requiresExplicitAuthorityMutation(content),
-		requiresInspection:         requiresInspection,
-		requiresAnalysisAuthoring:  requiresAnalysisAuthoring,
-		requiresScheduling:         requiresScheduling,
-		requiresWebRead:            requiresWebRead,
-		requiresWebSourceAuthoring: requiresArtifactWrite && requiresWebRead,
-		requiresToolDemonstration:  looksLikeToolDemonstrationTurn(lower),
-		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower),
-		requiresSubagentDelegation: looksLikeSubagentDelegationTask(lower),
-	}
 }
 
 // synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
@@ -144,6 +76,17 @@ func synthesisRequestsDelegation(synthesis TaskSynthesis) bool {
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
 func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
+	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, cl)
+	// Set at the single exit, not in the branches: the decision table below has seven
+	// return points plus focusedTurnPolicy, and a send imperative can land in any of
+	// them (the recorded sends classified as intent "task", which carries no profile
+	// at all). Setting the flag per branch would leave the rest of the table silently
+	// uncovered, which is exactly how the obligation came to be missing.
+	policy.RequireCommunication = looksLikeCommunicationCommand(strings.ToLower(content))
+	return policy
+}
+
+func deriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
 	sig := deriveTurnPolicySignals(content, perception, cl)
 	if policy, ok := focusedTurnPolicy(sig, synthesis, content); ok {
 		return policy
@@ -196,6 +139,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			ContextBudget:          1536,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
+			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "derivable direct-fact questions should stay on a minimal no-retrieval envelope",
 		}
@@ -207,6 +151,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			ContextBudget:          1536,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
+			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "simple conversational turn should start with a minimal envelope",
 		}

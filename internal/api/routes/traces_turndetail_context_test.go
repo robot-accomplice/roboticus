@@ -19,12 +19,12 @@ func TestGetTurnDiagnostics_HappyPath(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO turn_diagnostics (
 			id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
-			inference_attempts, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count,
+			inference_attempts, fallback_count, tool_call_count, guard_retry_count,
 			request_messages, request_tools, request_approx_tokens, context_pressure, resource_pressure, resource_snapshot_json,
 			primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
 		) VALUES (
 			'd1', 't1', 's1', 'telegram', 'degraded', 'phi4-mini:latest', 'ollama', 8123,
-			3, 1, 0, 1, 1, 5, 0, 1100, 'low', 'high', '{"cpu_percent":92.5,"memory_available_bytes":2147483648}',
+			3, 1, 0, 1, 5, 0, 1100, 'low', 'high', '{"cpu_percent":92.5,"memory_available_bytes":2147483648}',
 			'local_model_resource_instability', 0.91, 'The turn was slow and degraded.',
 			'First attempt stalled on a local model.', '[{"kind":"model_policy","reason_code":"latency_nonviable"}]'
 		)`)
@@ -88,12 +88,12 @@ func TestGetTurnDiagnostics_DerivesInterpretiveNarrativesForLegacyRows(t *testin
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO turn_diagnostics (
 			id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
-			inference_attempts, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count,
+			inference_attempts, fallback_count, tool_call_count, guard_retry_count,
 			request_messages, request_tools, request_approx_tokens, context_pressure, resource_pressure, resource_snapshot_json,
 			primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
 		) VALUES (
 			'd-derived', 't-derived', 's2', 'api', 'degraded', 'kimi-k2-turbo-preview', 'moonshot', 57673,
-			2, 0, 0, 1, 0, 3, 0, 900, 'low', 'medium', '',
+			2, 0, 0, 1, 3, 0, 900, 'low', 'medium', '',
 			'guard_retry', 0.83, 'The system is collecting evidence about request size, retries, and model behavior for this turn.',
 			'Turn diagnostics active: request-shape, fallback, and provider-attempt facts are being recorded.', '[]'
 		)`)

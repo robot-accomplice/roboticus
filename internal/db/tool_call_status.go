@@ -21,7 +21,8 @@ const (
 	ToolCallStatusBlockedReadonly            = "blocked_readonly_action"      // mutating call on a read-only turn
 	ToolCallStatusBlockedSourceReadRequired  = "blocked_source_read_required" // answer needed a source read first
 	ToolCallStatusBlockedDuplicateSourceRead = "blocked_duplicate_source_read"
-	ToolCallStatusOutOfSurface               = "out_of_surface" // tool not on this turn's surface
+	ToolCallStatusOutOfSurface               = "out_of_surface"              // tool not on this turn's surface
+	ToolCallStatusBlockedSubagentToolScope   = "blocked_subagent_tool_scope" // tool outside the subagent's allow-list (or scope unresolvable)
 	ToolCallStatusSuppressed                 = "suppressed"
 	ToolCallStatusSuppressedReplay           = "suppressed_replay"
 
@@ -52,6 +53,7 @@ var toolCallDenialStatuses = map[string]struct{}{
 	ToolCallStatusBlockedSourceReadRequired:  {},
 	ToolCallStatusBlockedDuplicateSourceRead: {},
 	ToolCallStatusOutOfSurface:               {},
+	ToolCallStatusBlockedSubagentToolScope:   {},
 }
 
 // toolCallSuppressionStatuses are the statuses where the framework dropped a call it judged

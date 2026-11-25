@@ -43,11 +43,12 @@ func TestRetryTokenSpend_CountsOnlyRetryPurposeAttempts(t *testing.T) {
 		t.Fatalf("guard repair retry spend = %d, want 950", got)
 	}
 
-	// A verifier retry adds to the same per-turn accumulator.
-	r.RecordEvent("verifier_retry_scheduled", "error", "", "", nil)
+	// A second repair cycle adds to the same per-turn accumulator, not a fresh one:
+	// the ceiling caps the whole turn's retry spend.
+	r.RecordEvent("guard_retry_scheduled", "error", "", "", nil)
 	finishAttempt(r, 400, 50)
 	if got := r.RetryTokenSpend(); got != 1400 {
-		t.Fatalf("verifier repair retry spend = %d, want 1400", got)
+		t.Fatalf("second repair retry spend = %d, want 1400", got)
 	}
 }
 

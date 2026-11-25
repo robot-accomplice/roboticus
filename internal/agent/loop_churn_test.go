@@ -10,35 +10,27 @@ import (
 )
 
 func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
-	// The only route keeps churning (mockCompleter returns the same placeholder even
-	// after F-A5 excludes it — modelling never-strand: the selector returns the sole
-	// route anyway). F-A5 advances ONCE, the route stays dead, and the loop terminates
-	// rather than looping forever — the advance never masks a genuinely dead single route.
+	// The only route keeps churning. mockCompleter has no HasAlternateRoute, so the loop
+	// knows of no other route and must NOT advance (foundation RCA CC-1: failover on a
+	// sole provider does harm). The old code avoided the route anyway; the router ignored
+	// the avoidance (never strand) and ran the same model again, which spent a full extra
+	// churn cycle before the turn terminated. The loop must terminate on the FIRST churn
+	// detection, with no advance event.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
-			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: "[agent message]"},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
+			{Model: "deepseek-v4-flash", Provider: "deepseek", Content: ""},
 		},
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	// The judge here is an AUTHORITATIVE rejection, which is what this test has always assumed: the
-	// draft is a placeholder, the verdict against it is right, and the loop must terminate without
-	// fabricating content. Stating the route makes that assumption explicit rather than inherited.
-	//
-	// It matters because the opposite setting inverts the outcome, deliberately: a judge that marks
-	// its OWN work does not get to destroy the turn's only candidate answer, so the model's text is
-	// returned instead (TestLoop_ChurnStillDeliversAnAnswerWhenTheJudgeMarksItsOwnWork). That is the
-	// accepted cost of the route rule -- on a self-adjudicating route a placeholder can reach the
-	// user, and the alternative measured worse: 4-5 of 9 soak turns lost a CORRECT answer to canned
-	// text. No predicate separates the two cases (ToolOutputLacksReadableContent returns false for
-	// "[agent message]" and for real answers alike), so the trade is made on the route, which IS
-	// knowable.
-	cfg.JudgeIndependentlyRouted = true
-	deps := LoopDeps{DraftJudge: answersNothing(),
+	// Each response is empty with no tool call: it advanced nothing, so it is churn. Model prose is an
+	// answer and stands (the answer judge is deleted), so the churn fixture must be empty, not a
+	// placeholder string.
+	deps := LoopDeps{
 		LLM:     mock,
 		Tools:   NewToolRegistry(),
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -79,6 +71,14 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected loop_terminated event")
+	}
+	for _, ev := range obs.events {
+		if ev.eventType == "route_advanced_on_churn" {
+			t.Fatalf("advanced off the only route: %+v", ev.details)
+		}
+	}
+	if mock.callIdx != cfg.MaxSameRouteNoProgress {
+		t.Fatalf("inference calls = %d, want %d: a one-route turn must end on the first churn detection", mock.callIdx, cfg.MaxSameRouteNoProgress)
 	}
 }
 
@@ -129,7 +129,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 	recorder := &recordingToolCallRecorder{}
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 2
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:      mock,
 		Tools:    reg,
 		Recorder: recorder,
@@ -220,7 +220,7 @@ func TestLoop_FocusedInspectionEvidenceDoesNotCountAsExploratoryChurn(t *testing
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -282,7 +282,7 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -340,7 +340,7 @@ func TestLoop_InspectionRootEvidenceCountsAsProgressEvenWithoutFocusedProfile(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -400,7 +400,7 @@ func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t 
 
 	cfg := DefaultLoopConfig()
 	cfg.MaxReadOnlyExploration = 1
-	loop := NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(),
+	loop := NewLoop(cfg, LoopDeps{
 		LLM:     mock,
 		Tools:   reg,
 		Context: NewContextBuilder(DefaultContextConfig()),
@@ -439,8 +439,12 @@ func (m *routeAvoidingCompleter) Complete(_ context.Context, req *llm.Request) (
 			return m.fallback, nil
 		}
 	}
-	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: "[agent message]"}, nil
+	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: ""}, nil
 }
+
+// HasAlternateRoute models a router whose chain holds the churning route plus a
+// healthy fallback.
+func (m *routeAvoidingCompleter) HasAlternateRoute(_ *llm.Request, _ string) bool { return true }
 
 func (m *routeAvoidingCompleter) Stream(_ context.Context, _ *llm.Request) (<-chan llm.StreamChunk, <-chan error) {
 	ch := make(chan llm.StreamChunk)
@@ -461,7 +465,7 @@ func TestLoop_AdvancesOffChurningRouteToFallback(t *testing.T) {
 	}
 	cfg := DefaultLoopConfig()
 	cfg.MaxSameRouteNoProgress = 2
-	deps := LoopDeps{DraftJudge: &scriptedJudge{verdicts: []bool{false, true}}, LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
+	deps := LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
 	loop := NewLoop(cfg, deps)
 	session := NewSession("sess-1", "agent-1", "TestBot")
 	session.AddUserMessage("what is the capital of France?")

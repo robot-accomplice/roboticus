@@ -128,7 +128,7 @@ func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	before, at, after := straddle(now, staleMemoryRetentionDays)
+	before, at, after := straddle(now, core.DefaultMemoryStaleDays)
 
 	exec := func(q string, args ...any) {
 		if _, err := store.ExecContext(ctx, q, args...); err != nil {
@@ -143,7 +143,7 @@ func TestRetentionBoundary_AgedStaleMemory(t *testing.T) {
 	exec(`INSERT INTO episodic_memory (id, classification, content, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?)`, "ep-active", "x", "c", "active", before, nil)
 	exec(`INSERT INTO semantic_memory (id, category, key, value, memory_state, created_at, demoted_at) VALUES (?,?,?,?,?,?,?)`, "sm-before", "c", "k", "v", "stale", before, before)
 
-	removed, err := store.repairAgedStaleMemory(ctx, now)
+	removed, err := store.repairAgedStaleMemory(ctx, core.DefaultMemoryRetention(), now)
 	if err != nil {
 		t.Fatal(err)
 	}

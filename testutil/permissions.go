@@ -27,8 +27,8 @@ func SetHome(t testing.TB, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	core.SetHomeDirOverride(home)
-	t.Cleanup(func() { core.SetHomeDirOverride("") })
+	previous := core.SetHomeDirOverride(home)
+	t.Cleanup(func() { core.SetHomeDirOverride(previous) })
 }
 
 func WriteTOML(t testing.TB, path string, value any, perm os.FileMode) {

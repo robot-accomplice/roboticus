@@ -57,12 +57,14 @@ func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingE
 }
 
 func TestDeriveTurnEnvelopePolicy_FilesystemInspectionUsesFocusedInspectionEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("Count markdown files recursively in the target docs dir and return only the number.", TaskSynthesis{
+	// The embedder inspection head decides this turn (inspectionLeaningTurn);
+	// no word list does. The soak proves the head on real prompts.
+	policy := DeriveTurnEnvelopePolicyClassified("Count markdown files recursively in the target docs dir and return only the number.", TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, 2)
+	}, PerceptionArtifact{}, 2, inspectionLeaningTurn)
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -75,9 +77,11 @@ func TestDeriveTurnEnvelopePolicy_FilesystemInspectionUsesFocusedInspectionEnvel
 }
 
 func TestDeriveTurnEnvelopePolicy_InspectionQuestionUsesFocusedInspectionEnvelope(t *testing.T) {
+	// The embedder inspection head decides this turn (inspectionLeaningTurn);
+	// no word list does. The soak proves the head on real prompts.
 	prompt := "What's in your vault right now?"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, inspectionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, inspectionLeaningTurn)
 
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)

@@ -188,33 +188,16 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	if store == nil || strings.TrimSpace(turnID) == "" {
 		return nil
 	}
-	row := db.NewRouteQueries(store).GetTurnDiagnostics(ctx, turnID)
-	var (
-		id, tid, sessionID, channel, status, finalModel, finalProvider            string
-		totalMs, inferenceAttempts, fallbackCount, toolCallCount                  int64
-		guardRetryCount, verifierRetryCount, replaySuppressionCount               int64
-		requestMessages, requestTools, requestApproxTokens                        int64
-		contextPressure, resourcePressure, resourceSnapshotJSON, primaryDiagnosis string
-		userNarrative, operatorNarrative, recommendationsJSON                     string
-		createdAt                                                                 string
-		diagnosisConfidence                                                       float64
-	)
-	if err := row.Scan(
-		&id, &tid, &sessionID, &channel, &status, &finalModel, &finalProvider,
-		&totalMs, &inferenceAttempts, &fallbackCount, &toolCallCount,
-		&guardRetryCount, &verifierRetryCount, &replaySuppressionCount, &requestMessages, &requestTools,
-		&requestApproxTokens, &contextPressure, &resourcePressure, &resourceSnapshotJSON, &primaryDiagnosis,
-		&diagnosisConfidence, &userNarrative, &operatorNarrative, &recommendationsJSON, &createdAt,
-	); err != nil {
+	diag, err := db.NewRouteQueries(store).ScanTurnDiagnostics(ctx, turnID)
+	if err != nil {
 		return nil
 	}
 	timings := &llm.ExercisePhaseTimings{
-		TotalMs:                totalMs,
-		InferenceAttempts:      int(inferenceAttempts),
-		ToolCallCount:          int(toolCallCount),
-		GuardRetryCount:        int(guardRetryCount),
-		VerifierRetryCount:     int(verifierRetryCount),
-		ReplaySuppressionCount: int(replaySuppressionCount),
+		TotalMs:                diag.TotalMs,
+		InferenceAttempts:      int(diag.InferenceAttempts),
+		ToolCallCount:          int(diag.ToolCallCount),
+		GuardRetryCount:        int(diag.GuardRetryCount),
+		ReplaySuppressionCount: int(diag.ReplaySuppressionCount),
 		StageMs:                make(map[string]int64),
 	}
 	eventsRows, err := db.NewRouteQueries(store).ListTurnDiagnosticEvents(ctx, turnID)
@@ -236,6 +219,29 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 			switch eventType {
 			case "model_attempt_finished":
 				timings.ModelInferenceMs += durationMs
+				// The runtime's own phase split, recorded per attempt by
+				// llm.recordAttemptUsage. The attempt event is the ONLY channel that carries
+				// it: the pipeline outcome does not, so without this read the benchmark has
+				// model inference as one opaque number and cannot say whether the time went
+				// into evaluating the prompt or into generating the answer.
+				var d struct {
+					PromptMs           float64 `json:"kv_prompt_ms"`
+					PromptN            int     `json:"kv_prompt_n"`
+					DecodeMs           float64 `json:"decode_ms"`
+					DecodeN            int     `json:"decode_n"`
+					DecodeTokensPerSec float64 `json:"decode_tokens_per_sec"`
+				}
+				if json.Unmarshal([]byte(detailsJSON), &d) == nil {
+					timings.PrefillMs += d.PromptMs
+					timings.PrefillTokens += d.PromptN
+					timings.DecodeMs += d.DecodeMs
+					timings.DecodeTokens += d.DecodeN
+					// Rates do not sum. The last attempt is the one that produced the answer
+					// the benchmark scores, so its rate is the one reported.
+					if d.DecodeTokensPerSec > 0 {
+						timings.DecodeTokensPerSec = d.DecodeTokensPerSec
+					}
+				}
 			case "tool_call_finished":
 				timings.ToolExecutionMs += durationMs
 			}
@@ -279,7 +285,13 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			NoEscalate:    true,
 		})
 		latencyMs := time.Since(start).Milliseconds()
+		// Adopt the turn id the pipeline wrote before any read, so phase timings
+		// query the real turn. On failure the outcome is nil and the id travels
+		// in the error (pipeline.TurnError), so err is checked first.
 		if err != nil {
+			if _, failedTurnID, ok := pipeline.TurnIdentity(err); ok && failedTurnID != "" {
+				turnID = failedTurnID
+			}
 			return llm.PromptDispatch{
 				LatencyMs:    latencyMs,
 				TurnID:       turnID,

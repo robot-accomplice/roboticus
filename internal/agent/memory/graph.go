@@ -280,9 +280,13 @@ func LoadGraphFacts(ctx context.Context, store *db.Store, maxFacts int) ([]Graph
 	if store == nil {
 		return nil, nil
 	}
+	// A scope filter on ctx applies here too: this loader feeds the graph_query tool, and a path
+	// must not bridge through a fact the filter removed.
+	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
 	query := `SELECT id, subject, relation, object, confidence,
 		 julianday('now') - julianday(updated_at) AS age_days
 		 FROM knowledge_facts
+		 WHERE 1=1` + scopeSQL + `
 		 ORDER BY updated_at DESC, confidence DESC`
 	var (
 		rows interface {
@@ -294,9 +298,9 @@ func LoadGraphFacts(ctx context.Context, store *db.Store, maxFacts int) ([]Graph
 		err error
 	)
 	if maxFacts > 0 {
-		rows, err = store.QueryContext(ctx, query+" LIMIT ?", maxFacts)
+		rows, err = store.QueryContext(ctx, query+" LIMIT ?", append(scopeArgs, maxFacts)...)
 	} else {
-		rows, err = store.QueryContext(ctx, query)
+		rows, err = store.QueryContext(ctx, query, scopeArgs...)
 	}
 	if err != nil {
 		return nil, err

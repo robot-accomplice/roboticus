@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -53,6 +52,7 @@ type Service struct {
 	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
 	fundingObserver      func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
 	chatHostBackend      atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
+	declaredRoute        atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -164,7 +164,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		providers:            clients,
 		router:               NewRouter(targets, cfg.Router),
 		breakers:             NewBreakerRegistry(cfg.Breaker),
-		dedup:                NewDedup(120 * time.Second), // Rust parity: 120s dedup window
+		dedup:                NewDedup(),
 		transforms:           DefaultTransformPipeline(),
 		primary:              cfg.Primary,
 		fallbacks:            cfg.Fallbacks,

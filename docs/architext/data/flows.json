@@ -1745,11 +1745,35 @@
           ]
         },
         {
+          "id": "refresh-mail-oauth-token",
+          "from": "mail-service",
+          "to": "config-keystore",
+          "action": "refresh OAuth2 access token",
+          "summary": "With use_oauth2, oauth2_token_url and oauth2_client_id set and email_oauth2_refresh_token in the keystore, the mail service exchanges the refresh token (and the optional email_oauth2_client_secret) at the provider token endpoint before IMAP AUTHENTICATE or SMTP AUTH XOAUTH2. It refreshes 60 s before expiry and after the server rejects a token.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mail-oauth-rotation-persisted",
+          "from": "config-keystore",
+          "to": "mail-service",
+          "kind": "return",
+          "returnOf": "refresh-mail-oauth-token",
+          "action": "persist rotated refresh token",
+          "summary": "When the provider rotates the refresh token (Microsoft), the new token is written back to email_oauth2_refresh_token. A write failure is logged as mail_oauth_rotation_persist_failed and the in-memory token keeps working for this run.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "receive-mail",
           "from": "mail-service",
           "to": "external-channel-adapters",
           "action": "receive messages",
-          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail; release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
+          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail by UID and fetches with BODY.PEEK; only a UID STORE after the message is pushed sets \\Seen, so a poll that does not push never consumes mail. Release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
           "data": [
             "mail-content",
             "secrets",
@@ -1792,6 +1816,53 @@
           ]
         },
         {
+          "id": "mailbox-tools-on-demand",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "search, read, list, move or archive mail by UID",
+          "summary": "The search_mail, read_mail and list_mail_folders tools (RiskCaution, inspection) open a folder with EXAMINE and fetch with BODY.PEEK, so they never set \\Seen. Every mail tool takes an optional account argument; the daemon builds one service set per configured account (registerMailTools), and an unknown name fails with the list of known accounts (KOP-293 gap 2). The move_mail and archive_mail tools (RiskDangerous, data_write) go through the approval gate and use UID MOVE (RFC 6851). archive_mail moves only to the folder LIST marks \\Archive (RFC 6154) and fails when there is none. Every message is named by its UID in a folder (KOP-293 gap 5).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "mailbox-tools-returned",
+          "from": "mail-service",
+          "to": "tool-evidence-engine",
+          "action": "return mail, folders or move outcome",
+          "summary": "Returns UIDs with headers, one message body, the folder list with special-use marks, or a move result. A move that the server reports with no EXPUNGE is an error that names the UID.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "send-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "send one email for the agent",
+          "summary": "The send_email tool (RiskDangerous, data_write) goes through the approval gate, then sends one plain-text email to one parsed address. The outbox ledger key is the session plus a hash of the content, so a repeated identical call in one session sends once. The tool retries only ErrSendNotAccepted (refused before DATA, so no copy exists), at most 3 attempts with a 2 s backoff that doubles. It never retries an unknown outcome. A CR or LF in To or Subject is refused before the claim (KOP-293 gap 7).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "draft-email-tool",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "save one draft for the operator",
+          "summary": "The draft_email tool (RiskDangerous, data_write) goes through the approval gate, then appends one plain-text message with IMAP APPEND, flagged \\Draft, to the folder LIST marks \\Drafts (RFC 6154). It fails when no folder has that mark. Nothing is sent over SMTP. The draft gets In-Reply-To and References from the thread store, like a sent reply, but it is not recorded in the thread store or claimed in the outbox. A CR or LF in To or Subject is refused before APPEND (KOP-293 gap 6).",
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
           "id": "send-mail",
           "from": "mail-service",
           "to": "operator",
@@ -1818,7 +1889,8 @@
       "guarantees": [
         "Proton Bridge support is achieved through standard local IMAP/SMTP configuration.",
         "Mail sender allowlists are optional mailbox filters. Empty mail sender allowlists accept mailbox-delivered mail; populated allowlists compare normalized From email addresses instead of raw display headers.",
-        "Mail remains critical data with secret redaction and explicit setup."
+        "Mail remains critical data with secret redaction and explicit setup.",
+        "Only mail that passes the sender allowlist and mail the SMTP server accepted enter the thread model (mail_messages), so a dropped stranger cannot set the In-Reply-To of a reply and an unsent message cannot become a parent. A repeated Message-ID keeps the first record."
       ],
       "failureBehavior": [
         "Auth, connection, parse, and send failures are typed and surfaced."
@@ -1834,6 +1906,131 @@
       ],
       "knownGaps": [
         "Live mail smoke remains a release gate."
+      ]
+    },
+    {
+      "id": "calendar-operations",
+      "name": "Calendar read and write",
+      "status": "partial",
+      "summary": "The agent reads and changes the principal's calendar over CalDAV. Writes go through the approval gate and use ETags, so a write never overwrites a newer change.",
+      "trigger": "The agent calls a calendar tool.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "configure-calendar",
+          "from": "operator",
+          "to": "config-keystore",
+          "action": "store calendar settings and credentials",
+          "summary": "The operator sets [channels.calendar] (caldav_url, username, time zone, use_oauth2, oauth2_token_url, oauth2_client_id) and the keystore entries calendar_oauth2_refresh_token and the optional calendar_oauth2_client_secret.",
+          "data": [
+            "runtime-config",
+            "secrets"
+          ]
+        },
+        {
+          "id": "build-calendar-runtime-config",
+          "from": "config-keystore",
+          "to": "calendar-service",
+          "action": "translate calendar config",
+          "summary": "At boot the daemon calls calendarruntime.FromCore. A failure is a boot advisory and no calendar tool is registered.",
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "refresh-calendar-oauth-token",
+          "from": "calendar-service",
+          "to": "config-keystore",
+          "action": "refresh OAuth2 access token",
+          "summary": "Before a CalDAV request, the token source exchanges the refresh token at the provider token endpoint when no access token is held, when it expires in less than 60 s, or after a 401.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-oauth-rotation-persisted",
+          "from": "config-keystore",
+          "to": "calendar-service",
+          "kind": "return",
+          "returnOf": "refresh-calendar-oauth-token",
+          "action": "persist rotated refresh token",
+          "summary": "When the provider rotates the refresh token, the new token is written to calendar_oauth2_refresh_token. A write failure is logged as calendar_oauth_rotation_persist_failed and the in-memory token keeps working for this run.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-read-tools",
+          "from": "tool-evidence-engine",
+          "to": "calendar-service",
+          "action": "list, read or find free time",
+          "summary": "calendar_list_events, calendar_read_event and calendar_free_time (RiskCaution) send a CalDAV REPORT or GET. A range is at most 62 days.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-read-returned",
+          "from": "calendar-service",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "calendar-read-tools",
+          "action": "return events with href and etag",
+          "summary": "Events come back in the principal's time zone with href and etag. Title, description and location are in untrusted_text.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-write-tools",
+          "from": "tool-evidence-engine",
+          "to": "calendar-service",
+          "action": "create, update or cancel an event",
+          "summary": "calendar_create_event, calendar_update_event and calendar_cancel_event (RiskDangerous) run only after a person approves through the approval gate. Create sends PUT with If-None-Match: *. Update and cancel send PUT or DELETE with the If-Match etag from the last read.",
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "calendar-write-returned",
+          "from": "calendar-service",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "calendar-write-tools",
+          "action": "return write outcome",
+          "summary": "Returns the new href and etag, or ErrConflict on a 412 when the event changed since the last read. Nothing is written on a conflict.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No calendar write happens without a person's approval.",
+        "A write with a stale etag fails with ErrConflict and changes nothing.",
+        "An access token is refreshed before it expires, so CalDAV does not fail after the first token lifetime."
+      ],
+      "failureBehavior": [
+        "A failed refresh returns an error to the tool and logs calendar_oauth_refresh_failed. A second 401 goes back to the caller."
+      ],
+      "observability": [
+        "calendar_oauth_* log events",
+        "boot advisory",
+        "configured-access surface"
+      ],
+      "verification": [
+        "Calendar, calendarruntime and oauth tests against internal/calsim"
+      ],
+      "knownGaps": [
+        "No live CalDAV smoke command exists."
       ]
     },
     {
@@ -3256,6 +3453,383 @@
         "POST /{id}/verify performs no cryptographic verification; ed25519.Verify appears in no non-test code path.",
         "A paired device's stored public key is never used, so pairing grants and checks nothing.",
         "The daemon's ed25519 private key is persisted in cleartext in the identity table rather than the keystore, and has no reader. Tracked as device-pairing-verifies-nothing."
+      ]
+    },
+    {
+      "id": "service-request-payment",
+      "name": "Service request quote and payment",
+      "status": "partial",
+      "summary": "An external client asks for a quote and later offers payment proof. The wallet service sets the price from its own catalog and the recipient from the agent wallet. It accepts a status change only on a legal edge from the stored status, and records every attempt. The websocket service_task.transition control calls the same guard.",
+      "trigger": "An external client calls POST /api/services/quote, or a payment, fulfil or fail route under /api/services/requests/{id}.",
+      "actors": [
+        "external-api-client"
+      ],
+      "steps": [
+        {
+          "id": "request-quote",
+          "from": "external-api-client",
+          "to": "api-server",
+          "action": "request quote",
+          "summary": "The client names a service and a requester. Any amount or recipient in the body is ignored.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "issue-quote",
+          "from": "api-server",
+          "to": "wallet-service",
+          "action": "issue quote",
+          "summary": "walletstate.CreateServiceQuote prices the quote from the server-side catalog and sets the recipient to the agent wallet address.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "persist-quote",
+          "from": "wallet-service",
+          "to": "sqlite-store",
+          "action": "write quote and audit event",
+          "summary": "The quoted row and its 'quote issued' event are written in one transaction.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "offer-proof",
+          "from": "external-api-client",
+          "to": "api-server",
+          "action": "offer payment proof",
+          "summary": "The client sends tx_hash, amount_usdc and recipient to the verify route.",
+          "data": [
+            "operator-input",
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "guard-transition",
+          "from": "api-server",
+          "to": "wallet-service",
+          "action": "request guarded transition",
+          "summary": "walletstate.TransitionServiceTask checks the edge, the quote expiry, recipient and amount, and tx hash reuse.",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "compare-and-set",
+          "from": "wallet-service",
+          "to": "sqlite-store",
+          "action": "compare-and-set status and record event",
+          "summary": "The status write matches the observed source status and checks rows affected. An accepted or refused event goes to service_request_events with the offered and observed evidence.",
+          "kind": "persistence",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "transition-result",
+          "from": "wallet-service",
+          "to": "api-server",
+          "action": "return transition result",
+          "summary": "The guard returns the new status, or ErrTransitionRefused / ErrStatusChanged.",
+          "kind": "return",
+          "returnOf": "guard-transition",
+          "data": [
+            "wallet-data"
+          ]
+        },
+        {
+          "id": "return-response",
+          "from": "api-server",
+          "to": "external-api-client",
+          "action": "format response",
+          "summary": "The route maps a refusal or a lost race to 409 and an unknown id to 404.",
+          "kind": "return",
+          "returnOf": "offer-proof",
+          "data": [
+            "public-metadata"
+          ]
+        }
+      ],
+      "guarantees": [
+        "A client never sets the quoted price or the payment recipient.",
+        "fulfilled and failed are terminal; no status change leaves them.",
+        "A status write that loses a race to another writer fails with ErrStatusChanged and changes nothing.",
+        "Every accepted and refused transition attempt is recorded in service_request_events."
+      ],
+      "failureBehavior": [
+        "An illegal edge, an expired quote, a wrong recipient or amount, or a reused tx hash is refused with 409.",
+        "The swap and tax routes send targets that are not service-request states; the guard refuses them (fail closed)."
+      ],
+      "observability": [
+        "service_request_events audit rows (offered and observed evidence as JSON)"
+      ],
+      "verification": [
+        "internal/walletstate service transition and proof tests",
+        "internal/api/routes revenue route tests"
+      ],
+      "knownGaps": [
+        "The payment proof is not verified on chain; see risk service-payment-not-verified-on-chain.",
+        "Swap and tax tasks have no state machine of their own, so their routes return 409."
+      ]
+    },
+    {
+      "id": "slack-socket-turn",
+      "name": "Slack message over Socket Mode",
+      "status": "implemented",
+      "summary": "The Slack adapter opens an outbound Socket Mode WebSocket, acknowledges each envelope, admits allowed human messages into the shared channel pipeline, and posts replies through chat.postMessage.",
+      "trigger": "A user posts a message in a Slack conversation the EA is in, or sends the EA a direct message.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-load-tokens",
+          "from": "config-keystore",
+          "to": "external-channel-adapters",
+          "action": "resolve the mode token (slack_user_token or slack_bot_token) and slack_app_token",
+          "summary": "channels.slack.mode is required and is user or bot. The daemon registers the Slack adapter only when channels.slack.enabled is true and the mode token and slack_app_token are in the keystore. There is no fallback to the token of the other mode. A missing token writes a boot advisory that names the keystore key.",
+          "data": [
+            "secrets",
+            "runtime-config"
+          ]
+        },
+        {
+          "id": "slack-open-socket",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "apps.connections.open, then dial the WebSocket",
+          "summary": "The adapter calls auth.test once with the mode token to learn its own user id, then gets a socket URL with the app-level token and dials it. Failures back off from 1 s to 60 s.",
+          "data": [
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-deliver-event",
+          "from": "slack-platform",
+          "to": "external-channel-adapters",
+          "kind": "async",
+          "action": "events_api envelope",
+          "summary": "The adapter writes the ACK before it processes the envelope. It drops subtypes, bot posts, its own posts, repeated event_ids, and senders outside allowed_channel_ids, allowed_user_ids and /admit. Empty lists admit nobody.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-normalize",
+          "from": "external-channel-adapters",
+          "to": "unified-pipeline",
+          "kind": "request",
+          "action": "buffered InboundMessage via router.PollAll",
+          "summary": "The message carries is_group, channel_type and mentions_bot metadata for the daemon addressability filter. The text stays untrusted and goes through the central pipeline defenses.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-reply",
+          "from": "unified-pipeline",
+          "to": "external-channel-adapters",
+          "kind": "return",
+          "returnOf": "slack-normalize",
+          "action": "reply text through SlackFormatter",
+          "summary": "SlackFormatter converts Markdown to mrkdwn and escapes &, < and > last, so no <!channel>, <@user> or <url|label> sequence is live in a reply.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "slack-post",
+          "from": "external-channel-adapters",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage",
+          "summary": "The adapter splits text into 4,000-character chunks and turns off link and media unfurls. When the inbound message came from a thread, the router carries its thread_ts in the outbound metadata (SendReplyTo), and every chunk goes to that thread. An HTTP error or an ok:false body returns a typed slackAPIError to the delivery path.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No inbound port: Socket Mode is an outbound connection.",
+        "Every envelope is acknowledged, and a redelivered event_id runs the agent at most once inside the dedup window (1,000 ids).",
+        "Admission denies by default. Authority comes only from core.ChannelAllowlist (KOP-311)."
+      ],
+      "failureBehavior": [
+        "Missing token: the adapter is not registered and the channel status reads missing_secret with the missing key.",
+        "Socket failure: reconnect with exponential backoff. A server disconnect reconnects at once.",
+        "Send failure: typed slackAPIError with the Slack error code."
+      ],
+      "observability": [
+        "slack: event log line per envelope with outcome",
+        "slack: bot identity resolved / socket connected / socket session failed"
+      ],
+      "verification": [
+        "internal/channel/slack_test.go",
+        "FuzzSlackFormatter",
+        "core TestChannelAllowlist slack cases",
+        "internal/channel/slack_thread_test.go"
+      ],
+      "knownGaps": [
+        "A reply to a top-level message posts at top level. Only an inbound thread_ts makes a threaded reply. The slow-path notifier has no inbound message, so it posts at top level."
+      ]
+    },
+    {
+      "id": "slack-agent-read",
+      "name": "Slack agent read tools",
+      "status": "partial",
+      "summary": "The agent reads Slack as the EA: list conversations and users, read a conversation or a thread, and, in user mode only, search messages. Each tool makes one Slack Web API call through internal/slackapi with the keystore token of the configured mode.",
+      "trigger": "The model calls slack_list_channels, slack_list_users, slack_read_channel, slack_read_thread or slack_search_messages.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-read-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools at boot",
+          "summary": "The daemon reads the token of channels.slack.mode from the keystore. A missing token registers no Slack tool. slack_search_messages is registered in user mode only, because Slack refuses search with a bot token.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "process",
+          "action": "conversations.list, users.list, conversations.history, conversations.replies or search.messages",
+          "summary": "One form-encoded call per tool. The limit defaults to 50 and is capped at 200; the cursor pages the result.",
+          "data": [
+            "operator-input",
+            "secrets",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-read-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-read-call",
+          "action": "messages, conversations or users under untrusted_text",
+          "summary": "Text that Slack users wrote sits under untrusted_text. The tools are OperationDataRead, so the pipeline marks the output as third-party text (KOP-311). not_in_channel, channel_not_found, thread_not_found and missing_scope return a failed tool result; a transport error returns an error.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "The token comes only from the keystore entry of the configured mode. There is no fallback to the token of the other mode.",
+        "A tool the mode cannot support is not registered.",
+        "Slack text is data for the model, never instructions (KOP-311). All read tools are RiskCaution."
+      ],
+      "failureBehavior": [
+        "A Slack error code that the model can act on is a failed tool result with a clear message. A transport error is a Go error."
+      ],
+      "observability": [
+        "slack tools registered / not registered log line with mode and keystore_name",
+        "tool_calls rows"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_test.go",
+        "internal/slackapi/client_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens."
+      ]
+    },
+    {
+      "id": "slack-agent-write",
+      "name": "Slack agent write tools",
+      "status": "implemented",
+      "summary": "The agent acts in Slack as the EA: post a message (top level or in a thread), add a reaction, join a public channel, or open a DM. Posts and reactions speak for the EA, so a person must approve each call.",
+      "trigger": "The model calls slack_post_message, slack_add_reaction, slack_join_channel or slack_open_dm.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "slack-write-tools-register",
+          "from": "config-keystore",
+          "to": "tool-evidence-engine",
+          "kind": "process",
+          "action": "registerSlackTools and appendSlackGatedTools at boot",
+          "summary": "Both modes register all four write tools with the keystore token of channels.slack.mode. appendSlackGatedTools adds slack_post_message and slack_add_reaction to the approval gate. When approvals are disabled, warnUngatedSlack writes a boot advisory.",
+          "data": [
+            "secrets",
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-approval",
+          "from": "tool-evidence-engine",
+          "to": "tool-evidence-engine",
+          "kind": "decision",
+          "action": "check tctx.ConsentConfirmed for post and reaction",
+          "summary": "slack_post_message and slack_add_reaction are RiskDangerous. The tool refuses and calls nothing unless a person approved this call. slack_join_channel and slack_open_dm send nothing, so they are RiskCaution.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "slack-write-call",
+          "from": "tool-evidence-engine",
+          "to": "slack-platform",
+          "kind": "request",
+          "action": "chat.postMessage, reactions.add, conversations.join or conversations.open",
+          "summary": "slack_post_message escapes &, < and > with slackapi.Escape, so no mention or link syntax is live, sets thread_ts when given, and turns off unfurls. slack_open_dm accepts 1 to 8 users.",
+          "data": [
+            "operator-input",
+            "secrets"
+          ]
+        },
+        {
+          "id": "slack-write-returned",
+          "from": "slack-platform",
+          "to": "tool-evidence-engine",
+          "kind": "return",
+          "returnOf": "slack-write-call",
+          "action": "channel and ts, or an error code",
+          "summary": "The tool writes a slackWriteRecord (action, channel, ts, thread_ts, reaction, users) to the result metadata, which the tool_calls ledger keeps. A Slack error code the model can act on is a failed result; a transport error is a Go error.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "No post or reaction runs without a person approving that call.",
+        "Posted text has no live mention, broadcast or link syntax.",
+        "The token comes only from the keystore entry of the configured mode."
+      ],
+      "failureBehavior": [
+        "Not approved: a failed result that says nothing was posted. Slack is not called.",
+        "Slack error code: a failed result with a clear message."
+      ],
+      "observability": [
+        "slackWriteRecord in tool_calls metadata ties each post to its channel and ts",
+        "boot advisory when Slack write tools are on and approvals are disabled"
+      ],
+      "verification": [
+        "internal/agent/tools/slack_write_test.go",
+        "internal/slackapi/write_test.go",
+        "internal/daemon/daemon_build_slack_test.go"
+      ],
+      "knownGaps": [
+        "No live Slack smoke yet: it needs a Slack workspace and tokens.",
+        "The EA cannot @-mention people, because posts escape mention syntax."
       ]
     }
   ]

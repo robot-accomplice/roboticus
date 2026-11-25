@@ -240,9 +240,6 @@ func buildVerificationEvidenceFromAssembly(
 		for _, e := range execState.UnresolvedQuestions {
 			ve.UnresolvedQuestions = append(ve.UnresolvedQuestions, e.Content)
 		}
-		for _, e := range execState.VerifiedConclusions {
-			ve.VerifiedConclusions = append(ve.VerifiedConclusions, e.Content)
-		}
 		for _, e := range execState.StoppingCriteria {
 			ve.StoppingCriteria = append(ve.StoppingCriteria, e.Content)
 		}

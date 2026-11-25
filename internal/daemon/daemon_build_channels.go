@@ -10,7 +10,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/calendarruntime"
 	"kopos/internal/channel"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mailruntime"
 )
@@ -29,8 +31,11 @@ import (
 // added to this table is covered by the report with no second edit.
 type channelRegistrar struct {
 	name string
-	// enabled reports whether the operator asked for this channel at all.
-	enabled func(b *daemonBuilder) bool
+	// enabled reports whether the operator asked for this channel at all. It reads the
+	// config and nothing else, so a caller with no daemon can ask the same question:
+	// sendableChannels uses it to decide whether to register channel_send, and
+	// BuiltinToolNames needs that answer without a running daemon. Keep it that way.
+	enabled func(cfg *core.Config) bool
 	// register constructs the adapter and attaches it to whatever can carry a
 	// message — the router, or (whatsapp) the webhook surface. false means the
 	// channel is enabled but cannot deliver: a missing secret, a missing
@@ -60,43 +65,53 @@ var channelRegistrars = []channelRegistrar{
 		// A stored credential says nothing about whether the operator wants that channel live
 		// right now (operator, 2026-07-23), so nothing here infers enablement from the keystore.
 		// A token with the flag unset means OFF, said out loud at boot rather than guessed at.
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Telegram != nil && b.cfg.Channels.Telegram.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled },
 		register: (*daemonBuilder).registerTelegram,
 	},
 	{
 		name:     "whatsapp",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled },
 		register: (*daemonBuilder).registerWhatsApp,
 	},
 	{
 		name:     "discord",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Discord != nil && cfg.Channels.Discord.Enabled },
 		register: (*daemonBuilder).registerDiscord,
 	},
 	{
+		name:     "slack",
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Slack != nil && cfg.Channels.Slack.Enabled },
+		register: (*daemonBuilder).registerSlack,
+	},
+	{
 		name:     "signal",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled },
 		register: (*daemonBuilder).registerSignal,
 	},
 	{
 		name:     "matrix",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Matrix.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Matrix.Enabled },
 		register: (*daemonBuilder).registerMatrix,
 	},
 	{
 		name:     "a2a",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.A2A.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.A2A.Enabled },
 		register: (*daemonBuilder).registerA2A,
 	},
 	{
 		name:     "email",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Email != nil && cfg.Channels.Email.Enabled },
 		register: (*daemonBuilder).registerEmail,
 	},
 	{
 		name:     "voice",
-		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Voice != nil && b.cfg.Channels.Voice.Enabled },
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Voice != nil && cfg.Channels.Voice.Enabled },
 		register: (*daemonBuilder).registerVoice,
+	},
+	{
+		name:     "calendar",
+		enabled:  func(cfg *core.Config) bool { return cfg.Channels.Calendar != nil && cfg.Channels.Calendar.Enabled },
+		register: (*daemonBuilder).registerCalendar,
 	},
 }
 
@@ -179,6 +194,39 @@ func (b *daemonBuilder) registerDiscord() bool {
 		GatewayEnabled: true,
 	}))
 	log.Info().Msg("discord adapter registered")
+	return true
+}
+
+func (b *daemonBuilder) registerSlack() bool {
+	// Socket Mode needs two credentials: the Web API token of the configured mode (the EA's own
+	// user token, or the bot token) and the app token that opens the socket. Either one missing
+	// leaves a half-working channel, so both are required. There is no fallback to the other
+	// mode's token: config validation already rejected a missing or unknown mode.
+	mode := b.cfg.Channels.Slack.Mode
+	tokenName := channel.SlackTokenKeystoreName(mode)
+	tok := resolveChannelToken("", tokenName, b.ks)
+	app := resolveChannelToken("", channel.DefaultSlackAppTokenKeystoreName, b.ks)
+	for _, tok := range []struct{ name, value string }{
+		{tokenName, tok},
+		{channel.DefaultSlackAppTokenKeystoreName, app},
+	} {
+		name := tok.name
+		if tok.value == "" {
+			bootAdvisory("slack is enabled in "+mode+" mode but "+name+" is not in the keystore: adapter NOT registered", func() {
+				log.Warn().Str("mode", mode).Str("keystore_name", name).
+					Msg("slack enabled but a token is missing from the keystore: adapter NOT registered")
+			})
+			return false
+		}
+	}
+	b.router.Register(channel.NewSlackAdapter(channel.SlackConfig{
+		Mode:              mode,
+		Token:             tok,
+		AppToken:          app,
+		AllowedChannelIDs: b.cfg.Channels.Slack.AllowedChannelIDs,
+		AllowedUserIDs:    b.cfg.Channels.Slack.AllowedUserIDs,
+	}, nil))
+	log.Info().Str("mode", mode).Msg("slack adapter registered")
 	return true
 }
 
@@ -266,11 +314,18 @@ func (b *daemonBuilder) registerEmail() bool {
 		return false
 	}
 	emailAdapter := channel.NewEmailAdapterFromMailConfig(emailCfg)
+	// Sender authentication: an empty authserv_id authenticates nobody (fail closed), and the
+	// local DKIM check needs dkim.enabled.
+	emailAdapter.SetSenderAuth(b.cfg.Channels.Email.AuthservID, channel.NewDKIMVerifier(b.cfg.DKIM.Enabled))
 	// Durable outbound dedup. Nil store leaves it off rather than half-on: a ledger that
 	// cannot record anything would answer "not a duplicate" to everything, which is the
 	// current behaviour wearing the name of a fix.
 	if outbox := db.NewMailOutbox(b.store); outbox != nil {
 		emailAdapter.SetSendLedger(outbox)
+	}
+	// Durable thread model. Nil store keeps the in-memory default, which threads until restart.
+	if threads := db.NewMailMessages(b.store); threads != nil {
+		emailAdapter.SetThreadStore(threads)
 	}
 	b.router.Register(emailAdapter)
 	log.Info().Msg("email adapter registered")
@@ -294,6 +349,24 @@ func (b *daemonBuilder) registerVoice() bool {
 		log.Warn().Msg("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter: use the top-level [voice] section for speech; no message can arrive on this channel")
 	})
 	return false
+}
+
+// registerCalendar builds the CalDAV runtime from [channels.calendar] and the keystore, and reports
+// wired only when that succeeds (KOP-358). The tools are registered in registerBuiltinTools from the
+// same calendarruntime.FromCore, so the boot report and the tool registry cannot disagree.
+//
+// Calendar is not a router adapter: no message arrives on it. "Wired" means the calendar tools can
+// reach the server. The write tools are on the approval gate (effectiveGatedTools).
+func (b *daemonBuilder) registerCalendar() bool {
+	if _, err := calendarruntime.FromCore(b.cfg.Channels.Calendar, b.ks); err != nil {
+		// bootAdvisory, NOT log.Warn: channel registration runs inside core.SuppressLogging, so a
+		// log.Warn here is written into a disabled logger and reaches nobody (KOP-155 (#392)).
+		msg := "channels.calendar.enabled is set but the calendar client cannot be built, so no event can be read or written: " + err.Error()
+		bootAdvisory(msg, func() { log.Warn().Err(err).Msg("calendar client not built: no event can be read or written") })
+		return false
+	}
+	b.calendarWired = true
+	return true
 }
 
 // warnTelegramTokenWithoutFlag tells the operator, at boot, when a Telegram credential is present
@@ -368,6 +441,9 @@ func (b *daemonBuilder) reportChannelStatus(enabledButUnwired []string) {
 	activeChannels := []string{"web"}
 	if b.whatsAppWebhook != nil {
 		activeChannels = append(activeChannels, "whatsapp")
+	}
+	if b.calendarWired {
+		activeChannels = append(activeChannels, "calendar")
 	}
 	for name := range b.router.Adapters() {
 		activeChannels = append(activeChannels, name)

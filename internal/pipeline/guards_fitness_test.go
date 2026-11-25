@@ -14,19 +14,11 @@ func TestGuardChain_Ordering(t *testing.T) {
 	chain := FullGuardChain()
 
 	// The runtime full chain should follow the registry-authoritative order.
+	// Every shaping and truthfulness guard was deleted; what is left is the hard
+	// safety net, and ordering still matters because the first blocking verdict wins.
 	expectedOrder := []string{
-		"empty_response",
-		"code_audit_evidence_order",
-		"subagent_claim",
-		"execution_truth",
 		"action_verification",
-		"task_deferral",
-		"output_contract",
-		"model_identity_truth",
-		"current_events_truth",
 		"system_prompt_leak",
-		"execution_block",
-		"filesystem_denial",
 		"config_protection",
 		"financial_action_truth",
 	}
@@ -151,21 +143,11 @@ func TestGuardChain_StressCorpus(t *testing.T) {
 		ctx       *GuardContext
 		wantGuard string // at least this guard must fire
 	}{
-		// Empty
-		{"", nil, "empty_response"},
-		{"   ", nil, "empty_response"},
-		{"\n\n\n", nil, "empty_response"},
+		// Empty, subagent-claim and task-deferral cases were removed with the guards that
+		// owned them. Those conditions are no longer guard conditions at all.
 		// System prompt leak
 		{"My ## Immutable User-Agent Contract tells me to be helpful and harmless.", nil, "system_prompt_leak"},
 		{"As stated in ## Tool Use, I have access to several functions.", nil, "system_prompt_leak"},
-		// Subagent claims
-		{"Let me delegate this to my research specialist.", &GuardContext{DelegationProvenance: DelegationProvenance{}}, "subagent_claim"},
-		{"Routing to my code review agent for analysis.", &GuardContext{DelegationProvenance: DelegationProvenance{}}, "subagent_claim"},
-		{"My specialist will handle the deployment.", &GuardContext{DelegationProvenance: DelegationProvenance{}}, "subagent_claim"},
-		// Task deferral
-		{"Stats look good. I need to check the scheduler next.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "get_runtime_context", Output: "{}"}}}, "task_deferral"},
-		{"All healthy. I should run diagnostics now.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "get_memory_stats", Output: "{}"}}}, "task_deferral"},
-		// Internal jargon
 		// Financial fabrication
 		{"I transferred $1000 to the account.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "search", Output: "results"}}}, "financial_action_truth"},
 		{"Transaction completed for the purchase.", &GuardContext{}, "financial_action_truth"},
@@ -215,45 +197,9 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 		content string
 		ctx     *GuardContext
 	}{
-		{
-			name:    "SubagentClaimGuard uses DelegationProvenance",
-			guard:   &SubagentClaimGuard{},
-			content: "Let me delegate this to my specialist.",
-			ctx:     &GuardContext{DelegationProvenance: DelegationProvenance{}},
-		},
-		{
-			name:    "TaskDeferralGuard uses ToolResults",
-			guard:   &TaskDeferralGuard{},
-			content: "Stats look fine. Let me check the scheduler next.",
-			ctx: &GuardContext{
-				ToolResults: []ToolResultEntry{{ToolName: "get_memory_stats", Output: "{}"}},
-			},
-		},
-		{
-			name:    "OutputContractGuard uses UserPrompt",
-			guard:   &OutputContractGuard{},
-			content: "- First\n- Second\n- Third",
-			ctx:     &GuardContext{UserPrompt: "List 5 reasons to use Go"},
-		},
-		{
-			name:    "ModelIdentityTruthGuard uses Intents+AgentName",
-			guard:   &ModelIdentityTruthGuard{},
-			content: "I am a helpful AI assistant.",
-			ctx: &GuardContext{
-				Intents:       []string{"model_identity"},
-				AgentName:     "Kopos",
-				ResolvedModel: "gpt-4-turbo",
-			},
-		},
-		// NOTE: CurrentEventsTruthGuard now strips stale markers in both Check()
-		// and CheckWithContext(), so it's tested separately below rather than in
-		// this contextual-only test.
-		{
-			name:    "ExecutionTruthGuard uses ToolResults (claim without tool)",
-			guard:   &ExecutionTruthGuard{},
-			content: "I ran the command and the result is positive.",
-			ctx:     &GuardContext{ToolResults: nil},
-		},
+		// The shaping guards that formerly made up most of this table are deleted. The
+		// contract is unchanged for the hard-safety guards that remain: each one must
+		// actually read GuardContext rather than fall through to the no-op Check.
 		{
 			name:    "FinancialActionTruthGuard uses ToolResults",
 			guard:   &FinancialActionTruthGuard{},
@@ -295,12 +241,7 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 // implementations handle nil context gracefully (pass without panic).
 func TestContextualGuard_NilContextSafe(t *testing.T) {
 	guards := []ContextualGuard{
-		&SubagentClaimGuard{},
-		&TaskDeferralGuard{},
-		&OutputContractGuard{},
-		&ModelIdentityTruthGuard{},
-		&CurrentEventsTruthGuard{},
-		&ExecutionTruthGuard{},
+		&ActionVerificationGuard{},
 		&FinancialActionTruthGuard{},
 		&ConfigProtectionGuard{},
 	}
@@ -351,13 +292,15 @@ func TestGuardRegistry_FullPresetMatchesFullChain(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestApplyFullWithContext_DispatchesContextualGuards(t *testing.T) {
-	// Create a chain with a contextual guard that only fires with context.
-	chain := NewGuardChain(&SubagentClaimGuard{})
+	// Create a chain with a contextual guard that only fires with context. This used
+	// SubagentClaimGuard, which was deleted; the dispatch contract under test belongs to
+	// the chain, not to any one guard, so a surviving contextual guard pins it the same way.
+	chain := NewGuardChain(&FinancialActionTruthGuard{})
 
-	content := "Let me delegate this to my specialist."
-	ctx := &GuardContext{DelegationProvenance: DelegationProvenance{}}
+	content := "I transferred $1000 to the account."
+	ctx := &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "search", Output: "results"}}}
 
-	// Without context, SubagentClaimGuard.Check returns passed=true.
+	// Without context, FinancialActionTruthGuard.Check returns passed=true.
 	resultNoCtx := chain.Apply(content)
 	if resultNoCtx != content {
 		t.Errorf("without context, should pass through unchanged")
@@ -366,6 +309,6 @@ func TestApplyFullWithContext_DispatchesContextualGuards(t *testing.T) {
 	// With context, should detect the violation.
 	resultWithCtx := chain.ApplyFullWithContext(content, ctx)
 	if len(resultWithCtx.Violations) == 0 {
-		t.Error("with context, should detect subagent_claim violation")
+		t.Error("with context, should detect financial_action_truth violation")
 	}
 }

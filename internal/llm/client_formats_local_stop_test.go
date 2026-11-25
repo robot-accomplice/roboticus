@@ -36,6 +36,16 @@ func TestMarshalOpenAICompatible_LocalRouteSetsStopSequences(t *testing.T) {
 	}
 }
 
+// The OpenAI chat API accepts at most 4 stop strings, and a strict OpenAI-compatible local
+// server enforces it: Strata (a bundled local provider) answers HTTP 400 "stop takes at most
+// 4 strings" to every request that carries 5. llama.cpp accepts more, which hid the defect.
+func TestLocalChatStopSequencesFitTheOpenAILimit(t *testing.T) {
+	const openAIMaxStop = 4
+	if n := len(localChatStopSequences); n > openAIMaxStop {
+		t.Fatalf("localChatStopSequences has %d entries; strict OpenAI-compatible servers reject more than %d", n, openAIMaxStop)
+	}
+}
+
 func marshalStops(t *testing.T, c *Client, req *Request) []string {
 	t.Helper()
 	data, err := c.marshalRequest(req)

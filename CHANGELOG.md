@@ -4,6 +4,61 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **An app can declare required settings, and the engine blocks features until they are set (KOP-288).**
+  An app manifest adds one `[[settings]]` table per setting with `key` (`[a-z0-9_.]+`, unique),
+  `type` (`string`, `int`, `bool` or `secret`), `description` and `feature`. A `default` is
+  refused, so no package ships a value. A skill (`requires_feature` in its frontmatter) or a cron
+  job (`requires_feature` on create) names a feature. While any setting of that feature is unset,
+  the engine does not load the skill and does not run the job (manual run-now returns 409), and it
+  logs the feature and every missing key. Both gates fail closed. App code calls
+  `configstate.FeatureReady` to get the missing keys. `kopos setup` asks for each unset setting
+  (hidden input for secrets, an empty answer skips) and lists the features that stay blocked.
+  `kopos config set-app-setting <key> <value>` sets one without a prompt; `--stdin` keeps a secret
+  out of shell history. One central function, `configstate.SetAppSetting`, writes every value and
+  one `setting_audit` row (migration 102: key, redacted value, actor, source, time) in one
+  transaction. No REST route writes these settings. A secret goes to the keystore under
+  `app_setting.<key>`; the database holds only a reference, and a locked keystore makes the set
+  fail. Migration 103 adds `requires_feature` to cron jobs. `kopos apps install` now keeps
+  `manifest.toml` in the profile directory, because the runtime reads the declared settings from
+  there. Reinstall an older profile with `--force`, then restart, to pick up its settings.
+  A feature that no manifest declares now fails closed: `configstate.FeatureReady` returns
+  `ErrUndeclaredFeature`, so a skill or job with a mistyped `requires_feature` (or whose app is
+  not installed) does not load or run, cron create over REST and the dashboard rejects it, and
+  run-now answers 409. `configstate.AppSettingValue` reads a setting's value for app code (a
+  non-secret from `runtime_settings`, a secret through the keystore); a locked or missing
+  keystore is an error, never an empty value.
+
+- **Memory rows can carry scopes, and retrieval can filter or boost by scope (KOP-287).** A new
+  `memory_scope` table (migration 101) tags a memory row with one or more `kind:id` scopes. The
+  engine gives no kind a meaning. Put `memory.WithScopes` on the context of a retrieval call to add
+  constraints. A `ScopeFilter` constraint is a hard AND: it removes rows that lack the scope and
+  rows with no scope, in every tier and in the FTS, vector and ANN paths. If the scope lookup
+  fails, the filter returns nothing. A `ScopeBoost` constraint multiplies the score of a matching
+  row by `ScopeBoostMultiplier` (default 1.25) and removes nothing. A call with no constraint is
+  unchanged. Memory curation keeps the boundary: it does not merge rows with different scope
+  sets, it promotes episodes only inside one scope set and copies that set to the new row, and
+  it sweeps orphaned tags. The curation report and the retrieval metrics count scope work.
+- **Memory decay, demotion and pruning thresholds are configurable (KOP-286).** The new
+  `[memory.retention]` section sets `decay_factor`, `decay_floor`, `cold_days` and `stale_days`.
+  The defaults are the old hard-coded values (0.995, 0.1, 90 and 45), so nothing changes without
+  config. An `[[memory.retention.override]]` entry sets any of them for one category, so an app
+  can keep its decisions from aging out. A days value of `0` disables that rule.
+
+### Security
+
+- **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
+  1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
+  reaches. `govulncheck` in CI fails on 1.27.2.
+
+### Fixed
+
+- **The mail send path now uses `channels.email.smtp_security`.** The runtime did not copy this
+  setting, so SMTP always used `auto`. The IMAP and POP3 settings were not affected.
+
 ## [1.7.0] - 2026-10-16
 
 ### Security

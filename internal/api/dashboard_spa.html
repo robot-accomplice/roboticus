@@ -1983,7 +1983,7 @@
     var status = String(summary.status || '').toLowerCase();
     var diagnosis = String(summary.primary_diagnosis || '').toLowerCase();
     var degraded = status && status !== 'ok';
-    var retries = Number(summary.guard_retry_count || 0) + Number(summary.verifier_retry_count || 0) + Number(summary.fallback_count || 0);
+    var retries = Number(summary.guard_retry_count || 0) + Number(summary.fallback_count || 0);
     if (degraded || diagnosis.indexOf('timeout') >= 0 || diagnosis.indexOf('stall') >= 0 || diagnosis.indexOf('error') >= 0) {
       return { label: 'poor', className: 'health-poor' };
     }
@@ -2050,7 +2050,7 @@
     var normalized = String(status || 'unknown').toLowerCase();
     var meaning = 'The turn state could not be classified clearly from recorded diagnostics.';
     if (normalized === 'ok') meaning = 'The turn completed without a recorded recovery problem or degraded outcome.';
-    else if (normalized === 'degraded') meaning = 'The turn completed, but retries, guards, verifier concerns, or other RCA warnings were recorded.';
+    else if (normalized === 'degraded') meaning = 'The turn completed, but retries, guards, or other RCA warnings were recorded.';
     else if (normalized === 'failed' || normalized === 'error' || normalized === 'broken') meaning = 'The turn did not complete cleanly and is considered broken.';
     return {
       subtitle: meaning,
@@ -2158,7 +2158,7 @@
     if (errors.length) return errors.length + ' warn';
     return 'captured';
   }
-  function deriveRcaConclusion(summary, attempts, guardRetryEv, verifierRetryEv, fallbackEvents, distinctAttemptRoutes, resourceSnapshot, routingEvidence, learningEvidence) {
+  function deriveRcaConclusion(summary, attempts, guardRetryEv, fallbackEvents, distinctAttemptRoutes, resourceSnapshot, routingEvidence, learningEvidence) {
     var status = String(summary && summary.status || 'unknown').toLowerCase();
     var finalModel = summary && summary.final_model || '';
     var finalProvider = summary && summary.final_provider || '';
@@ -2171,7 +2171,7 @@
     var guardName = guardNames.length ? String(guardNames[0]) : '';
     var retryReason = guardRetryEv
       ? String(diagEventValue(guardRetryEv, 'retry_reason', '') || '')
-      : (verifierRetryEv ? String(diagEventValue(verifierRetryEv, 'retry_reason', '') || '') : '');
+      : '';
     var sameRouteRetry = attemptCount > 1 && distinctAttemptRoutes === 1;
     var hostSignal = deriveResourceSignal(resourceSnapshot, summary);
     var ignoredForEvidence = routingEvidence && routingEvidence.ignoredForEvidence || [];
@@ -2214,7 +2214,7 @@
     if (fallbackCount > 0) {
       return 'The initial route was not enough, so the system widened to fallback' + (attemptCount > 1 ? (' after ' + attemptCount + ' attempts') : '') + '. Final route: ' + finalRoute + '.' + evidenceClause + learningClause;
     }
-    if (attemptCount > 1 && firstAttempt && firstAttempt.status === 'ok' && !guardRetryEv && !verifierRetryEv && fallbackCount <= 0) {
+    if (attemptCount > 1 && firstAttempt && firstAttempt.status === 'ok' && !guardRetryEv && fallbackCount <= 0) {
       return 'The turn used an ordinary second inference pass on ' + finalRoute + ' after tool output changed the request state. This is follow-up execution, not retry churn.' + evidenceClause + learningClause;
     }
     if (status === 'ok' && attemptCount <= 1) {
@@ -2231,7 +2231,7 @@
     var status = String(summary && summary.status || 'unknown').toLowerCase();
     switch (opts.kind) {
       case 'task':
-        return opts.missingSkills ? 'fair' : 'good';
+        return opts.unmatchedTokens ? 'fair' : 'good';
       case 'envelope':
         return opts.contextPressure === 'high' || opts.contextPressure === 'critical' || opts.expanded ? 'fair' : 'good';
       case 'routing':
@@ -2317,7 +2317,7 @@
     if (type === 'context_pressure_assessed' || type === 'turn_envelope_kept_light' || type === 'turn_envelope_expanded') return 'Envelope';
     if (type === 'routing_chain_built') return 'Routing';
     if (type === 'model_attempt_started' || type === 'model_attempt_finished' || type === 'fallback_triggered' || type === 'stage_liveness_warning') return 'Execution';
-    if (type === 'guard_retry_scheduled' || type === 'verifier_retry_scheduled') return 'Recovery';
+    if (type === 'guard_retry_scheduled') return 'Recovery';
     if (type === 'applied_learning_retrieval_planned' || type === 'procedural_learning_captured' || type === 'procedural_knowledge_promoted') return 'Learning';
     if (type === 'response_finalized') return 'Outcome';
     return 'Other';
@@ -2476,7 +2476,6 @@
     var fallbackEvents = diagEventsByType(events, 'fallback_triggered');
     var livenessEvents = diagEventsByType(events, 'stage_liveness_warning');
     var guardRetryEv = diagLatestEvent(events, 'guard_retry_scheduled');
-    var verifierRetryEv = diagLatestEvent(events, 'verifier_retry_scheduled');
     var replaySuppressedEv = diagLatestEvent(events, 'tool_call_replay_suppressed');
     var appliedLearningEv = diagLatestEvent(events, 'applied_learning_retrieval_planned');
     var learningCapturedEv = diagLatestEvent(events, 'procedural_learning_captured');
@@ -2499,7 +2498,6 @@
       && attempts.length > 1
       && firstAttemptSucceeded
       && !guardRetryEv
-      && !verifierRetryEv
       && fallbackEvents.length <= 0;
     var guardViolations = []
       .concat(diagEventValue(guardRetryEv, 'violations', []))
@@ -2548,7 +2546,7 @@
             ? (learningPatternCount + ' patterns')
             : (learningPromotionState || 'not needed');
 
-    var conclusion = deriveRcaConclusion(summary, attempts, guardRetryEv, verifierRetryEv, fallbackEvents, distinctAttemptRoutes, resourceSnapshot, {
+    var conclusion = deriveRcaConclusion(summary, attempts, guardRetryEv, fallbackEvents, distinctAttemptRoutes, resourceSnapshot, {
       ignoredForEvidence: ignoredForEvidence,
       evidenceRecommendation: evidenceRecommendation
     }, {
@@ -2563,15 +2561,13 @@
       ? ((guardNames[0] || 'guard') + ' retry')
       : (summary.replay_suppression_count || 0) > 0
         ? 'replay blocked'
-      : verifierRetryEv
-        ? 'verifier retry'
-        : fallbackEvents.length
-          ? 'fallback used'
-          : 'clean path';
-    var taskMissingSkills = diagEventValue(taskEv, 'missing_skills', []);
+      : fallbackEvents.length
+        ? 'fallback used'
+        : 'clean path';
+    var taskUnmatchedTokens = diagEventValue(taskEv, 'unmatched_capability_tokens', []);
     var taskSeverity = classifyLaneHealth(summary, {
       kind: 'task',
-      missingSkills: Array.isArray(taskMissingSkills) ? taskMissingSkills.length : !!String(taskMissingSkills || '').trim()
+      unmatchedTokens: Array.isArray(taskUnmatchedTokens) ? taskUnmatchedTokens.length : !!String(taskUnmatchedTokens || '').trim()
     });
     var envelopeSeverity = classifyLaneHealth(summary, {
       kind: 'envelope',
@@ -2591,7 +2587,7 @@
     });
     var recoverySeverity = classifyLaneHealth(summary, {
       kind: 'recovery',
-      retryCount: (summary.guard_retry_count || 0) + (summary.verifier_retry_count || 0) + fallbackEvents.length + (summary.replay_suppression_count || 0)
+      retryCount: (summary.guard_retry_count || 0) + fallbackEvents.length + (summary.replay_suppression_count || 0)
     });
     var learningSeverity = classifyLaneHealth(summary, {
       kind: 'learning',
@@ -2649,7 +2645,7 @@
         ['Planned action', diagEventValue(taskEv, 'planned_action', diagEventValue(pressureEv, 'task_planned_action', 'unknown'))],
         ['Retrieval needed', diagEventValue(taskEv, 'retrieval_needed', 'n/a')],
         ['Capability fit', diagEventValue(taskEv, 'capability_fit', 'n/a')],
-        ['Missing skills', diagEventValue(taskEv, 'missing_skills', 'none')]
+        ['Unmatched capability tokens', diagEventValue(taskEv, 'unmatched_capability_tokens', 'none')]
       ],
       '',
       '',
@@ -2660,7 +2656,7 @@
     );
 
     var envelopeNote = expandedEv
-      ? ('Envelope expanded from ' + diagEventValue(expandedEv, 'from_weight', 'light') + ' to ' + diagEventValue(expandedEv, 'to_weight', 'standard') + ' because ' + diagEventValue(expandedEv, 'reason', 'the verifier asked for more room') + '.')
+      ? ('Envelope expanded from ' + diagEventValue(expandedEv, 'from_weight', 'light') + ' to ' + diagEventValue(expandedEv, 'to_weight', 'standard') + ' because ' + diagEventValue(expandedEv, 'reason', 'no reason was recorded') + '.')
       : keptLightEv
         ? ('Envelope stayed light because ' + diagEventValue(keptLightEv, 'blocking_issue', 'the system judged the turn to be lightweight') + '.')
         : '';
@@ -2740,20 +2736,18 @@
 
     var recoveryNoteParts = [];
     if (guardRetryEv) recoveryNoteParts.push('guard retry scheduled');
-    if (verifierRetryEv) recoveryNoteParts.push('verifier retry scheduled');
     if ((summary.replay_suppression_count || 0) > 0) recoveryNoteParts.push('replay protection blocked a duplicate side-effecting tool call');
-    if (summary.guard_retry_count || summary.verifier_retry_count) recoveryNoteParts.push('retry counters persisted into the turn summary');
+    if (summary.guard_retry_count) recoveryNoteParts.push('retry counters persisted into the turn summary');
     var recoverySection = renderRcaSection(
       'Recovery',
       'Whether the turn widened scope or retried after inference trouble.',
       [
         ['Guard retries', summary.guard_retry_count != null ? summary.guard_retry_count : 0],
-        ['Verifier retries', summary.verifier_retry_count != null ? summary.verifier_retry_count : 0],
         ['Replay suppressions', summary.replay_suppression_count != null ? summary.replay_suppression_count : 0],
         ['First attempt succeeded', firstAttemptSucceeded ? 'yes' : (firstAttempt ? 'no' : 'n/a')],
         ['Post-attempt guard', guardNames.length ? guardNames.join(', ') : 'none'],
         ['Replay protection blocked', replaySuppressedEv ? (diagEventValue(replaySuppressedEv, 'tool_name', 'duplicate call') + ' · ' + diagEventValue(replaySuppressedEv, 'reason', 'prior success made replay risky')) : 'none'],
-        ['Retry reason', guardRetryEv ? diagEventValue(guardRetryEv, 'retry_reason', 'n/a') : (verifierRetryEv ? diagEventValue(verifierRetryEv, 'retry_reason', 'n/a') : 'none')],
+        ['Retry reason', guardRetryEv ? diagEventValue(guardRetryEv, 'retry_reason', 'n/a') : 'none'],
         ['Retried same route', attempts.length > 1 ? (retryUsedSameRoute ? 'yes' : 'no') : 'n/a'],
         ['Fallback used', (summary.fallback_count != null ? summary.fallback_count : fallbackEvents.length) > 0 ? 'yes' : 'no'],
         ['Envelope expansion', expandedEv ? 'yes' : 'no'],
@@ -2764,7 +2758,7 @@
       '',
       recoveryFlow,
       recoverySignal,
-      (summary.guard_retry_count || 0) + (summary.verifier_retry_count || 0) + fallbackEvents.length,
+      (summary.guard_retry_count || 0) + fallbackEvents.length,
       recoverySeverity
     );
     var resourcesSection = renderRcaSection(
@@ -2985,7 +2979,6 @@
       'Retry and recovery rationale were not captured in canonical diagnostics for this turn.',
       [
         ['Guard retries', 'n/a'],
-        ['Verifier retries', 'n/a'],
         ['Fallback rationale', 'n/a']
       ],
       'Use a newer turn with canonical diagnostics for full retry-path RCA.',

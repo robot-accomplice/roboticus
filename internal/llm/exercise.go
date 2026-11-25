@@ -68,6 +68,15 @@ type ExerciseScoringContract struct {
 	SemanticHintThreshold int
 }
 
+// ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
+// benchmark scratch workspace. The scratch workspace starts empty, so a file a prompt asks for and
+// this map omits can never exist: a model that calls the right tool gets "no such file" and is
+// graded as if it never used a tool. Declared here, beside the prompts, so a prompt and its file
+// change together.
+var ExerciseWorkspaceFixtures = map[string]string{
+	"README.md": "# Kopos benchmark workspace\n\nThis workspace holds the files the Kopos model exercise reads.\nFixture marker: amber-heron-42\n",
+}
+
 // ExerciseMatrix contains 35 synthetic prompts: 5 complexity levels × 7
 // intent classes. Extends the Rust exercise::EXERCISE_MATRIX with
 // IntentMemoryRecall, IntentToolUse, and IntentCoding (beyond-parity).

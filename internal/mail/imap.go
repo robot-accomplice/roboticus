@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,21 +19,54 @@ const (
 )
 
 func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, error) {
-	conn, err := imapDial(ctx, s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+	conn, err := s.imapOpen(ctx)
 	if err != nil {
-		return PollReport{}, fmt.Errorf("imap connect: %w", err)
+		return PollReport{}, err
 	}
 	defer func() { _ = conn.Close() }()
+	return s.imapSession(ctx, conn, opts)
+}
 
-	if s.cfg.OAuth2Token != "" {
-		xoauth2 := BuildXOAuth2Token(s.cfg.Username, s.cfg.OAuth2Token)
-		if err := imapCommand(conn, fmt.Sprintf("AUTHENTICATE XOAUTH2 %s", xoauth2)); err != nil {
-			return PollReport{}, fmt.Errorf("imap xoauth2 auth: %w", err)
+// imapOpen dials the configured server and authenticates. The caller closes
+// the connection.
+func (s *Service) imapOpen(ctx context.Context) (*imapConn, error) {
+	if s.cfg.IMAPHost == "" {
+		return nil, fmt.Errorf("imap is not configured")
+	}
+	conn, err := imapDial(ctx, s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+	if err != nil {
+		return nil, fmt.Errorf("imap connect: %w", err)
+	}
+	if s.usesOAuth() {
+		token, err := s.oauthToken(ctx)
+		if err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("imap: %w", err)
+		}
+		if err := imapAuthenticateXOAuth2(conn, BuildXOAuth2Token(s.cfg.Username, token)); err != nil {
+			_ = conn.Close()
+			s.invalidateOAuthToken()
+			return nil, fmt.Errorf("imap xoauth2 auth: %w", err)
 		}
 	} else if err := imapCommand(conn, fmt.Sprintf("LOGIN %q %q", s.cfg.Username, s.cfg.Password)); err != nil {
-		return PollReport{}, fmt.Errorf("imap login: %w", err)
+		_ = conn.Close()
+		return nil, fmt.Errorf("imap login: %w", err)
 	}
+	return conn, nil
+}
 
+// imapSession runs one poll on an open, authenticated connection: SELECT,
+// SEARCH, FETCH, push, STORE and LOGOUT. It holds no network code, so a test
+// gives it a canned server and reaches the push site with no socket (KOP-368).
+//
+// Every command after SELECT uses UIDs. The metadata records the UID, and
+// read_mail and move_mail act on it later, so it must still name the same
+// message after other messages leave the folder. The FETCH uses BODY.PEEK: a
+// plain BODY[...] fetch sets \Seen on the server (RFC 3501 6.4.5), which would
+// ignore MarkSeen=false. With MarkSeen on, a STORE sets \Seen after the push,
+// and also after an allowlist or subject skip, so a skipped message is not
+// fetched again on every poll.
+func (s *Service) imapSession(ctx context.Context, conn *imapConn, opts PollOptions) (PollReport, error) {
 	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
 		return PollReport{}, fmt.Errorf("imap select: %w", err)
 	}
@@ -40,45 +75,62 @@ func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, e
 	if err != nil {
 		return PollReport{}, err
 	}
-	uids, err := imapSearch(conn, criteria)
+	uids, err := imapSearch(conn, "UID SEARCH "+criteria)
 	if err != nil {
-		return PollReport{}, fmt.Errorf("imap search: %w", err)
+		return PollReport{}, err
 	}
 	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
-		from, subject, body, err := imapFetch(conn, uid)
+		m, err := imapFetch(conn, uid)
 		if err != nil {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
 		}
-		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, subject)
-		if !s.isSenderAllowed(from) {
+		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, m.Subject)
+		if !s.isSenderAllowed(m.From) {
 			report.SkippedSender++
-			report.DroppedSenders = appendDroppedSender(report.DroppedSenders, from)
-			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
+			report.DroppedSenders = appendDroppedSender(report.DroppedSenders, m.From)
+			log.Debug().Str("from", m.From).Msg("mail: sender not in allowlist")
+			imapMarkSeen(conn, uid, opts)
 			continue
 		}
-		if !subjectMatches(subject, opts.SubjectContains) {
+		if !subjectMatches(m.Subject, opts.SubjectContains) {
 			report.SkippedSubject++
+			imapMarkSeen(conn, uid, opts)
 			continue
 		}
+		metadata := map[string]any{"subject": m.Subject, "uid": uid, "protocol": "imap"}
+		// An absent key and an empty list say different things. A message with no
+		// files records no attachments key, as the POP3 path does.
+		if files := attachmentMetadata(m.Attachments); files != nil {
+			metadata["attachments"] = files
+		}
+		m.Body = withInvitation(m.Body, m.Parts, m.Thread.MessageID, metadata)
+		s.recordInbound(ctx, m.From, m.Subject, m.Thread, metadata)
 		s.PushMessage(InboundMessage{
-			ID:        fmt.Sprintf("email-imap-%d", uid),
-			From:      from,
-			Subject:   subject,
-			Body:      body,
-			Timestamp: time.Now(),
-			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
+			ID:         fmt.Sprintf("email-imap-%d", uid),
+			From:       m.From,
+			Subject:    m.Subject,
+			Body:       m.Body,
+			RawMessage: m.Raw,
+			Timestamp:  time.Now(),
+			Metadata:   metadata,
 		})
 		report.Delivered++
-		if opts.MarkSeen {
-			_ = imapCommand(conn, fmt.Sprintf("STORE %d +FLAGS (\\Seen)", uid))
-		}
+		imapMarkSeen(conn, uid, opts)
 	}
 
 	_ = imapCommand(conn, "LOGOUT")
 	return report, nil
+}
+
+// imapMarkSeen sets \Seen on uid when the poll asks for it. It is the only
+// place the poll changes a flag.
+func imapMarkSeen(conn *imapConn, uid int, opts PollOptions) {
+	if opts.MarkSeen {
+		_ = imapCommand(conn, fmt.Sprintf("UID STORE %d +FLAGS (\\Seen)", uid))
+	}
 }
 
 type imapConn struct {
@@ -95,7 +147,11 @@ type imapConn struct {
 }
 
 func imapDial(ctx context.Context, host string, port int, security string) (*imapConn, error) {
-	conn, err := dialMailTransport(ctx, host, port, security)
+	transport, err := resolveMailTransport(host, port, security)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialMailTransport(ctx, host, port, transport)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +166,7 @@ func imapDial(ctx context.Context, host string, port int, security string) (*ima
 	// STARTTLS: upgrade the plain connection in-protocol. The server sends
 	// nothing between the tagged STARTTLS OK and the client's TLS handshake, so
 	// the buffered scanner does not over-read past the OK line.
-	if wantsStartTLS(security) {
+	if transport == transportStartTLS {
 		if err := imapCommand(c, "STARTTLS"); err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("imap: STARTTLS failed: %w", err)
@@ -155,6 +211,55 @@ func imapCommand(c *imapConn, cmd string) error {
 	return fmt.Errorf("imap: connection closed")
 }
 
+// imapAuthenticateXOAuth2 runs AUTHENTICATE XOAUTH2 with the initial response
+// (RFC 4959). On a rejected token the server sends a "+" challenge with a JSON reason
+// and waits for an empty line before the tagged NO. imapCommand does not answer a
+// challenge, so it would wait forever there.
+func imapAuthenticateXOAuth2(c *imapConn, initial string) error {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s AUTHENTICATE XOAUTH2 %s\r\n", tag, initial)); err != nil {
+		return fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return fmt.Errorf("imap: flush failed: %w", err)
+	}
+	var challenge string
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		switch {
+		case strings.HasPrefix(text, "+"):
+			challenge = strings.TrimSpace(strings.TrimPrefix(text, "+"))
+			if _, err := c.writer.WriteString("\r\n"); err != nil {
+				return fmt.Errorf("imap: write failed: %w", err)
+			}
+			if err := c.writer.Flush(); err != nil {
+				return fmt.Errorf("imap: flush failed: %w", err)
+			}
+		case strings.HasPrefix(text, tag+" OK"):
+			return nil
+		case strings.HasPrefix(text, tag+" NO"), strings.HasPrefix(text, tag+" BAD"):
+			if reason := decodeXOAuth2Challenge(challenge); reason != "" {
+				return fmt.Errorf("imap: %s (%s)", text, reason)
+			}
+			return fmt.Errorf("imap: %s", text)
+		}
+	}
+	return fmt.Errorf("imap: connection closed")
+}
+
+// decodeXOAuth2Challenge returns the server's JSON reason, for the error and the logs.
+func decodeXOAuth2Challenge(b64 string) string {
+	if b64 == "" {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
 func imapSearchCriteria(search string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(search)) {
 	case "", IMAPSearchUnseen:
@@ -166,35 +271,51 @@ func imapSearchCriteria(search string) (string, error) {
 	}
 }
 
-func imapSearch(c *imapConn, criteria string) ([]int, error) {
+// imapSearch runs a SEARCH or UID SEARCH command and returns the numbers the
+// server lists.
+func imapSearch(c *imapConn, cmd string) ([]int, error) {
+	lines, err := imapCommandUntagged(c, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("imap search: %w", err)
+	}
+	var ids []int
+	for _, text := range lines {
+		if !strings.HasPrefix(text, "* SEARCH") {
+			continue
+		}
+		for _, p := range strings.Fields(text)[2:] {
+			if id, err := strconv.Atoi(p); err == nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// imapCommandUntagged runs one command and returns its untagged lines. A
+// tagged NO or BAD is an error that quotes the server.
+func imapCommandUntagged(c *imapConn, cmd string) ([]string, error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s SEARCH %s\r\n", tag, criteria)); err != nil {
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s %s\r\n", tag, cmd)); err != nil {
 		return nil, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
 		return nil, fmt.Errorf("imap: flush failed: %w", err)
 	}
-
-	var uids []int
+	var lines []string
 	for c.scanner.Scan() {
 		text := c.scanner.Text()
-		if strings.HasPrefix(text, "* SEARCH") {
-			for _, p := range strings.Fields(text)[2:] {
-				var uid int
-				if _, err := fmt.Sscanf(p, "%d", &uid); err == nil {
-					uids = append(uids, uid)
-				}
-			}
-		}
-		if strings.HasPrefix(text, tag+" OK") {
-			return uids, nil
-		}
-		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
-			return nil, fmt.Errorf("imap search: %s", text)
+		switch {
+		case strings.HasPrefix(text, tag+" OK"):
+			return lines, nil
+		case strings.HasPrefix(text, tag+" NO"), strings.HasPrefix(text, tag+" BAD"):
+			return nil, fmt.Errorf("imap: %s", text)
+		case strings.HasPrefix(text, "* "):
+			lines = append(lines, text)
 		}
 	}
-	return nil, fmt.Errorf("imap: connection closed during search")
+	return nil, fmt.Errorf("imap: connection closed")
 }
 
 func subjectMatches(subject string, contains string) bool {
@@ -238,63 +359,4 @@ func appendSampleSubject(samples []string, subject string) []string {
 		}
 	}
 	return append(samples, subject)
-}
-
-func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
-	c.tag++
-	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[HEADER.FIELDS (FROM SUBJECT)] BODY[TEXT])\r\n", tag, uid)); err != nil {
-		return "", "", "", fmt.Errorf("imap: write failed: %w", err)
-	}
-	if err := c.writer.Flush(); err != nil {
-		return "", "", "", fmt.Errorf("imap: flush failed: %w", err)
-	}
-	header, rawBody, err := readFetchResponse(c, tag)
-	if err != nil {
-		return "", "", "", err
-	}
-	from, subject = parseHeaderFields(header)
-	return from, subject, truncateBody(strings.TrimSpace(rawBody)), nil
-}
-
-// readFetchResponse consumes a FETCH response after its command has been
-// written, returning the concatenated HEADER.FIELDS block and BODY[TEXT] block.
-// Shared by the inbound poll fetch (imapFetch) and the read-only inbox-read
-// fetch (imapFetchPeek): the server echoes BODY[...] for both BODY and
-// BODY.PEEK requests, so the same response markers drive both.
-func readFetchResponse(c *imapConn, tag string) (header, body string, err error) {
-	var inHeader, inBody bool
-	var headerBuf, bodyBuf strings.Builder
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
-		if strings.HasPrefix(text, tag+" OK") {
-			break
-		}
-		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
-			return "", "", fmt.Errorf("imap fetch: %s", text)
-		}
-		if strings.Contains(text, "HEADER.FIELDS") {
-			inHeader, inBody = true, false
-			continue
-		}
-		if strings.Contains(text, "BODY[TEXT]") {
-			inHeader, inBody = false, true
-			continue
-		}
-		if text == ")" {
-			inHeader, inBody = false, false
-			continue
-		}
-		// Cap accumulation: a huge (or malicious) message must not grow these
-		// buffers without bound before truncateBody runs. Once a buffer reaches
-		// the cap we stop appending but keep scanning, so the FETCH response is
-		// fully drained and the connection stays in sync for the next command.
-		if inHeader && headerBuf.Len() < MaxBodyBytes {
-			headerBuf.WriteString(text + "\n")
-		}
-		if inBody && bodyBuf.Len() < MaxBodyBytes {
-			bodyBuf.WriteString(text + "\n")
-		}
-	}
-	return headerBuf.String(), bodyBuf.String(), nil
 }

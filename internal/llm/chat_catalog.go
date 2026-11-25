@@ -76,8 +76,9 @@ var chatModelCatalog = []ChatModel{
 		// likely any other (operator, 2026-08-13). The 1.5B held this slot and was measured unfit
 		// in five independent places recorded in this repo: 0/3 on multi-step tool turns (the
 		// evaluation directly below this catalog's sibling list), 23 of 23 broken verdict contracts
-		// as an answer judge (grounding_judge_verdict.go), "roboricus" when asked its own name
-		// (chat_sidecar.go), and as a self-judging primary it rejects correct answers incoherently
+		// as an answer judge (measured by the since-deleted grounding judge), "roboricus" when
+		// asked its own name (chat_sidecar.go), and as a self-judging primary it rejects
+		// correct answers incoherently
 		// and churns the loop (recorded in testdata/soak/baseline.toml).
 		//
 		// That mattered because the floor is not a theoretical entry. It is what the provisioner

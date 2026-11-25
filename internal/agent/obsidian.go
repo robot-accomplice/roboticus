@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,6 +53,10 @@ var (
 	tagRE         = regexp.MustCompile(`(?:^|\s)#([a-zA-Z][a-zA-Z0-9_/-]*)`)
 	frontmatterRE = regexp.MustCompile(`(?s)^---\n(.+?)\n---`)
 )
+
+// maxObsidianNoteBytes caps one note read during a vault scan, as Rust does, so one huge file cannot
+// exhaust memory. A larger note is skipped and logged.
+const maxObsidianNoteBytes = 5 << 20
 
 // NewObsidianVault creates a vault manager.
 func NewObsidianVault(cfg ObsidianConfig) *ObsidianVault {
@@ -108,7 +113,12 @@ func (v *ObsidianVault) Scan() error {
 		relPath, _ := filepath.Rel(v.root, path)
 		relPath = filepath.ToSlash(relPath)
 
-		data, err := os.ReadFile(path)
+		if info.Size() > maxObsidianNoteBytes {
+			log.Warn().Str("path", relPath).Int64("bytes", info.Size()).Int("max_bytes", maxObsidianNoteBytes).
+				Msg("obsidian: note too large; skipped from index")
+			return nil
+		}
+		data, err := readCappedNote(path)
 		if err != nil {
 			return nil
 		}
@@ -318,4 +328,15 @@ func autoDetectVault() string {
 		}
 	}
 	return ""
+}
+
+// readCappedNote reads at most maxObsidianNoteBytes from path, so a note that grows after the size check
+// still cannot be read whole.
+func readCappedNote(path string) ([]byte, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, maxObsidianNoteBytes))
 }

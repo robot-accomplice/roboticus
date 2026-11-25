@@ -42,7 +42,10 @@ func TestArchitecture_DocsStaySynchronizedOnOffPipelineExemptions(t *testing.T) 
 		"/api/interview/finish",
 		"AnalyzeSession",
 		"AnalyzeTurn",
-		"GroundingJudge.Adjudicate",
+		// GroundingJudge.Adjudicate was an approved off-pipeline exemption. The
+		// judge is deleted and both documents dropped the row with it; the
+		// contract under test is that the two lists stay identical, not that any
+		// particular exemption survives.
 	}
 
 	for _, phrase := range requiredMentions {
@@ -200,20 +203,32 @@ func TestArchitecture_DirectLLMCallersAreMarked(t *testing.T) {
 	}
 }
 
-// TestArchitecture_GroundingJudgeIsMarkedOffPipeline asserts the grounding judge
-// carries the off-pipeline marker. The grounding judge lives under
-// internal/pipeline (which TestArchitecture_DirectLLMCallersAreMarked skips
-// wholesale, because that package IS the guarded path), but the judge is a
-// forgive-only, default-on, behavior-affecting direct llm.Complete caller —
-// exactly the off-pipeline class. Without this targeted check it would silently
-// escape the registry the way the v1.2.0 audit found (finding A1).
-func TestArchitecture_GroundingJudgeIsMarkedOffPipeline(t *testing.T) {
-	src := readRepoFile(t, repoRootPath("internal", "pipeline", "grounding_judge.go"))
-	if !strings.Contains(src, ".Complete(") {
-		t.Fatal("grounding_judge.go no longer calls llm.Complete — update this test to match")
+// TestArchitecture_PipelineLLMCallersAreMarked is the internal/pipeline half of the
+// off-pipeline registry. TestArchitecture_DirectLLMCallersAreMarked skips that package
+// wholesale, because it IS the guarded path, so anything inside it that calls
+// llm.Complete on its own escapes the registry — which is how the v1.2.0 audit found
+// finding A1. The original subject was the grounding judge, a forgive-only, default-on
+// caller that cost one model round trip per turn; it is now deleted. The contract
+// outlived it and matters more without it: every surviving direct caller in this package
+// is off the response path by design, so a NEW unmarked one is a new per-turn round trip
+// and must fail here.
+func TestArchitecture_PipelineLLMCallersAreMarked(t *testing.T) {
+	found := 0
+	for _, path := range walkGoFiles(t, repoRootPath("internal", "pipeline")) {
+		src := readRepoFile(t, path)
+		if !strings.Contains(src, "llm.Request{") || !strings.Contains(src, ".Complete(") {
+			continue
+		}
+		found++
+		if !strings.Contains(src, offPipelineMarker) {
+			rel, _ := filepath.Rel(repoRootPath(), filepath.Clean(path))
+			t.Errorf("%s calls llm.Complete directly inside internal/pipeline but is missing the %q marker — "+
+				"a new per-turn model round trip is a defect; document it in the ARCHITECTURE.md off-pipeline "+
+				"LLM caller registry or route it through the agent executor",
+				filepath.ToSlash(rel), offPipelineMarker)
+		}
 	}
-	if !strings.Contains(src, offPipelineMarker) {
-		t.Errorf("grounding_judge.go calls llm.Complete directly but is missing the %q marker — "+
-			"document it in the ARCHITECTURE.md off-pipeline LLM caller registry", offPipelineMarker)
+	if found == 0 {
+		t.Fatal("no direct llm.Complete callers found under internal/pipeline — the sweep is matching nothing; update it to match the code")
 	}
 }

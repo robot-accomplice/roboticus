@@ -108,6 +108,11 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		}
 	}
 
+	// Provenance (KOP-311): wrap each third-party tool result in the untrusted-content envelope.
+	// After digest splicing, because consumeDigest fingerprints the stored message bytes; before
+	// budgeting, so the envelope bytes are counted. Request-only.
+	messages = markUntrustedToolResults(messages)
+
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
 	stage := stageFromExcess(float64(cb.sumMessageTokens(currentTopicMsgs)) / float64(max(st.remaining, 1)))
@@ -199,6 +204,15 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// injection entirely rather than emit an empty memory message. An
 	// empty system message is worse than no message: it tells the
 	// model "memory is intentionally blank."
+	// The three retrieval-driven bands below are COLLECTED here and INJECTED after the tool
+	// catalog, not appended in place. Their bytes are chosen per turn by retrieval, so they are
+	// the most volatile part of the preamble, while the system prompt and the catalog are
+	// near-stable (tools.StableToolCatalog). llama.cpp caches a longest common prefix, so the
+	// first block whose bytes move costs every token after it: putting the volatile bands ahead
+	// of a stable block throws away that block's cache for no gain. Accounting stays HERE,
+	// because boundToolPreamble's reserve must see these tokens before it bounds the schemas.
+	var volatileBands []llm.Message
+
 	memCap := residentMemoryCap(st.budget)
 	if cb.memory != "" {
 		memTokens := cb.estimateTokens(cb.memory)
@@ -208,7 +222,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		}
 		if cb.memory != "" {
 			st.memTokCount = memTokens
-			st.result = append(st.result, llm.Message{Role: "system", Content: cb.memory, ContextKind: llm.ContextKindMemory})
+			volatileBands = append(volatileBands, llm.Message{Role: "system", Content: cb.memory, ContextKind: llm.ContextKindMemory})
 		}
 	}
 
@@ -216,7 +230,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	if cb.memoryIndex != "" {
 		indexTokens := cb.estimateTokens(cb.memoryIndex)
 		st.memTokCount += indexTokens
-		st.result = append(st.result, llm.Message{Role: "system", Content: cb.memoryIndex, ContextKind: llm.ContextKindMemoryIndex})
+		volatileBands = append(volatileBands, llm.Message{Role: "system", Content: cb.memoryIndex, ContextKind: llm.ContextKindMemoryIndex})
 	}
 
 	// Inject ambient system notes queued by pipeline stages
@@ -226,7 +240,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// time, so every surviving entry reaches the model.
 	for _, note := range cb.systemNotes {
 		st.memTokCount += cb.estimateTokens(note)
-		st.result = append(st.result, llm.Message{Role: "system", Content: note, ContextKind: llm.ContextKindAmbient})
+		volatileBands = append(volatileBands, llm.Message{Role: "system", Content: note, ContextKind: llm.ContextKindAmbient})
 	}
 
 	// Prefer the session's current selected tools so mid-turn request_tools
@@ -280,20 +294,26 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	cb.boundToolPreamble(st)
 
 	// Inject tool catalog (thin name+description list for request_tools hydration).
-	// Token-capped at budget/8; compacted if oversized. Counted in toolTokCount so
-	// budget accounting includes the catalog overhead before remaining is computed.
-	// Injected into result here (adjacent to memoryIndex above) so it appears in
-	// the system-message preamble before conversation history.
-	if cb.toolCatalog != "" {
-		catalog := cb.toolCatalog
-		if catTokens := cb.estimateTokens(catalog); catTokens > st.budget/8 {
-			catalog = memory.CompactText(catalog, st.budget/8)
-		}
-		if strings.TrimSpace(catalog) != "" {
-			st.toolTokCount += cb.estimateTokens(catalog)
-			st.result = append(st.result, llm.Message{Role: "system", Content: catalog, ContextKind: llm.ContextKindToolCatalog})
-		}
+	// Counted in toolTokCount so budget accounting includes the catalog overhead before
+	// remaining is computed. Injected into result here (adjacent to memoryIndex above) so
+	// it appears in the system-message preamble before conversation history.
+	//
+	// NOT capped against the budget. The block is bounded by construction, at a fixed
+	// per-row width over a fixed tool set (tools.StableToolCatalog), because its value to
+	// latency is that llama.cpp can keep its KV prefix across turns. The budget/8 cap that
+	// used to stand here destroyed exactly that: measured on loyd (2026-11-21) the rendered
+	// catalog sat ON the cap at both a 6144 and a 12288 input budget, so the block's bytes
+	// moved whenever the window, the history or the memory band moved, and every token
+	// after it re-prefilled. A window correction DOUBLED the catalog instead of ending the
+	// truncation. Rows were also cut mid-sentence, hiding what a tool does from the model.
+	if strings.TrimSpace(cb.toolCatalog) != "" {
+		st.toolTokCount += cb.estimateTokens(cb.toolCatalog)
+		st.result = append(st.result, llm.Message{Role: "system", Content: cb.toolCatalog, ContextKind: llm.ContextKindToolCatalog})
 	}
+
+	// The volatile retrieval bands go here, AFTER the two near-stable blocks, so a change in
+	// what retrieval returned this turn no longer moves the catalog's bytes.
+	st.result = append(st.result, volatileBands...)
 
 	// Per-turn dynamic grounding tail: token-accounted HERE (so the budget is unchanged) but
 	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest, NOT in

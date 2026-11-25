@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/pathargs"
 )
 
 // --- Echo Tool ---
@@ -112,20 +113,20 @@ func (t *WriteFileTool) ParameterSchema() json.RawMessage {
 }
 func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path       string `json:"path"`
-		FilePath   string `json:"file_path"`
-		File       string `json:"file"`
-		TargetPath string `json:"target_path"`
-		Content    string `json:"content"`
-		Text       string `json:"text"`
-		Markdown   string `json:"markdown"`
-		NewText    string `json:"new_text"`
-		Append     bool   `json:"append"`
+		Path     string
+		Content  string `json:"content"`
+		Text     string `json:"text"`
+		Markdown string `json:"markdown"`
+		NewText  string `json:"new_text"`
+		Append   bool   `json:"append"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	args.Path = firstNonEmpty(args.Path, args.FilePath, args.File, args.TargetPath)
+	// The destination alias list lives in pathargs so the policy rule that inspects this call
+	// reads the SAME list. When they disagreed, edit_file with target_path=.env was written with
+	// no inspection (KOP-203).
+	args.Path = pathArgument(params)
 	args.Content = firstNonEmpty(args.Content, args.Text, args.Markdown, args.NewText)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
@@ -294,10 +295,7 @@ func (t *EditFileTool) ParameterSchema() json.RawMessage {
 }
 func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path       string `json:"path"`
-		FilePath   string `json:"file_path"`
-		File       string `json:"file"`
-		TargetPath string `json:"target_path"`
+		Path       string
 		OldText    string `json:"old_text"`
 		NewText    string `json:"new_text"`
 		ReplaceAll bool   `json:"replace_all"`
@@ -305,7 +303,7 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	args.Path = firstNonEmpty(args.Path, args.FilePath, args.File, args.TargetPath)
+	args.Path = pathArgument(params)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
 	}
@@ -347,4 +345,15 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
 	}, nil
+}
+
+// pathArgument resolves the file a tool call acts on. It is the ONLY place a builtin tool decides
+// which argument holds its destination, and it reads pathargs.FileAliases, the same list the
+// path_protection policy rule and the artifact normalizer read.
+func pathArgument(params string) string {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(params), &fields); err != nil {
+		return ""
+	}
+	return pathargs.FirstValue(fields, pathargs.FileAliases)
 }

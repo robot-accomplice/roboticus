@@ -6,12 +6,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
+
 	"kopos/internal/core"
 
 	"github.com/rs/zerolog/log"
 )
 
-func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
+// unmarshalResponse parses a provider response body. requestedModel is the
+// catalog name this client asked for; it is authoritative over the model name
+// the server echoes back. Local llama.cpp servers echo the on-disk gguf path,
+// which then leaked into every log line and route string as
+// "local-qwen//Users/.../embedder/gemma-4-12b-it-qat-q4_0.gguf". The catalog
+// name is the only name the rest of the system knows, so normalize here, at
+// the single point every response format converges on, rather than in each of
+// the three format decoders.
+func (c *Client) unmarshalResponse(body io.Reader, requestedModel string) (*Response, error) {
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return nil, core.WrapError(core.ErrNetwork, "failed to read response", err)
@@ -64,6 +74,10 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 		}
 	}
 
+	if trimmed := strings.TrimSpace(requestedModel); trimmed != "" {
+		resp.Model = trimmed
+	}
+
 	return resp, nil
 }
 
@@ -83,13 +97,6 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
 		} `json:"usage"`
-		// llama.cpp reports prompt evaluation and generation SEPARATELY, which is the only
-		// place the real decode rate exists: it cannot be derived from total latency without
-		// folding prefill into it. Absent from providers that do not send it, which leaves
-		// DecodeTokensPerSec zero rather than estimated.
-		Timings struct {
-			PredictedPerSecond float64 `json:"predicted_per_second"`
-		} `json:"timings"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, core.WrapError(core.ErrLLM, "failed to parse OpenAI response", err)
@@ -97,6 +104,9 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 	if len(raw.Choices) == 0 {
 		return nil, core.NewError(core.ErrLLM, "empty choices in OpenAI response")
 	}
+	// The runtime's own prefill/decode split, parsed through the single extractor so the
+	// response, the diagnostic event and the benchmark all report the same numbers.
+	timings, _ := ParseRuntimeTimings(data)
 	return &Response{
 		ID:                 raw.ID,
 		Model:              raw.Model,
@@ -105,7 +115,9 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		ToolCalls:          raw.Choices[0].Message.ToolCalls,
 		FinishReason:       normalizeFinishReason(c.provider.Format, raw.Choices[0].FinishReason),
 		Usage:              Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
-		DecodeTokensPerSec: raw.Timings.PredictedPerSecond,
+		DecodeTokensPerSec: timings.PredictedPerSecond,
+		PrefillMs:          timings.PromptMs,
+		PrefillTokens:      timings.PromptN,
 	}, nil
 }
 

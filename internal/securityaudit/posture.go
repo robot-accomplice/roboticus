@@ -20,8 +20,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 
+	"kopos/internal/configstate"
 	"kopos/internal/core"
+	"kopos/internal/netguard"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.
@@ -56,41 +60,42 @@ func CountIssues(findings []Finding) int {
 
 // AuditPosture runs the authoritative security-posture checks against the loaded
 // config. configPath is the persisted config file used only for the file-permission
-// check; pass "" to skip it (e.g. report-only callers without a path). The checks
-// and their severities are exactly those `kopos security audit` historically
-// produced — moved here verbatim so both that command and the mechanic share them.
-func AuditPosture(cfg core.Config, configPath string) []Finding {
+// check; pass "" to skip it (e.g. report-only callers without a path). ks is the
+// keystore the provider keys resolve from; pass nil when it cannot be opened, and
+// every non-local provider then reports its key as missing (fail loud, never a
+// believed-present key). Both `kopos security audit` and the mechanic share it.
+func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Finding {
 	var findings []Finding
 	add := func(level Level, check, detail string) {
 		findings = append(findings, Finding{Level: level, Check: check, Detail: detail})
 	}
 
-	// Provider API keys (via keystore refs).
+	// Provider API keys. A key ref names a secret; only the keystore says whether the
+	// secret exists, so the check resolves each provider the same way the runtime does.
 	hasAPIKey := false
 	for _, p := range cfg.Providers {
 		if p.APIKeyRef != "" {
 			hasAPIKey = true
 		}
 	}
-	if !hasAPIKey {
-		add(LevelWarn, "Provider API keys", "No provider API keys found in environment")
-	} else {
-		add(LevelOK, "Provider API keys", "present")
-	}
+	add(providerKeyFinding(cfg.Providers, ks))
 
 	// Bind address.
 	bind := cfg.Server.Bind
 	if bind == "" {
 		bind = "localhost"
 	}
-	ip := net.ParseIP(bind)
+	// All-interfaces is decided once: the bind finding and the exposure finding below both
+	// read it. IsUnspecified covers "0.0.0.0", "::" and every other spelling of them.
+	bindIP := net.ParseIP(bind)
+	allInterfaces := bindIP != nil && bindIP.IsUnspecified()
 	switch {
-	case ip != nil && !ip.IsLoopback() && bind != "0.0.0.0":
-		add(LevelOK, "Bind address", bind)
-	case bind == "0.0.0.0" || bind == "::":
+	case allInterfaces:
 		add(LevelWarn, "Bind address", fmt.Sprintf("%s exposes service to all interfaces", bind))
-	default:
+	case netguard.IsLoopbackHost(bind):
 		add(LevelOK, "Bind address", fmt.Sprintf("%s (loopback)", bind))
+	default:
+		add(LevelOK, "Bind address", bind)
 	}
 
 	// Config file permissions. POSIX mode bits only, so skip on Windows: Go
@@ -119,7 +124,7 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	if cfg.Approvals.Enabled {
 		add(LevelOK, "Approval workflow", "enabled")
 	} else {
-		add(LevelInfo, "Approval workflow", "disabled")
+		add(LevelWarn, "Approval workflow", "disabled: gated tools run without an operator decision")
 	}
 
 	// Wallet file encryption.
@@ -139,7 +144,7 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 	}
 
 	// Bind address + API key combination.
-	if (bind == "0.0.0.0" || bind == "::") && !hasAPIKey {
+	if allInterfaces && !hasAPIKey {
 		add(LevelWarn, "Network exposure", "service exposed on all interfaces without API key authentication")
 	}
 
@@ -167,23 +172,63 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 		}
 	}
 
-	// DKIM configuration.
+	// Inbound sender authentication (KOP-324).
 	//
-	// The verifier in internal/channel/dkim.go has NO production caller: it is dead
-	// code, and dkim.go's own comment concedes its canonicalization is "simplified"
-	// and would be wrong even if wired. This block previously reported LevelOK
-	// "enabled" off the config flag alone, so an operator who turned DKIM on was told
-	// a protection was active while every inbound message went unverified.
+	// Report the implementation, not the flag. This block once reported LevelOK off
+	// cfg.DKIM.Enabled alone while the verifier had no production caller, so an operator
+	// who turned DKIM on was told a protection was active while every inbound message
+	// went unverified. A posture report that asserts an unwired control turns an unknown
+	// risk into a believed-safe one, which is worse than reporting nothing.
 	//
-	// Report the implementation, not the flag. A posture report that asserts an
-	// unwired control turns an unknown risk into a believed-safe one, which is worse
-	// than reporting nothing. Inbound mail is capped below owner authority by
-	// core.ChannelSenderIdentityIsUnauthenticated precisely because this is missing.
-	if cfg.DKIM.Enabled {
-		add(LevelWarn, "DKIM verification", "configured but NOT IMPLEMENTED - no signature is verified; inbound mail is capped below operator authority")
-	} else {
-		add(LevelInfo, "DKIM verification", "not implemented")
+	// The control now exists, and it takes TWO settings. The provider's own
+	// Authentication-Results header is the primary check and is read only when
+	// channels.email.authserv_id names the provider; local DKIM verification is the second
+	// check and runs only when dkim.enabled is on. A sender passes only when both pass, so
+	// either one alone authenticates nobody and inbound mail stays capped at Peer authority
+	// (core.ChannelSenderIdentityIsUnauthenticated). Half-configured must therefore read as
+	// an issue, not as OK.
+	//
+	// cfg.Channels.Email is nil when the email channel is off. There is then no inbound
+	// mail to authenticate, so the id reads as unset and the report falls to the "off"
+	// row rather than warning about a channel the operator does not run.
+	authserv := ""
+	if cfg.Channels.Email != nil {
+		authserv = cfg.Channels.Email.AuthservID
+	}
+	switch {
+	case cfg.DKIM.Enabled && authserv != "":
+		add(LevelOK, "Inbound sender authentication", "active: provider Authentication-Results from "+authserv+", plus local DKIM verification")
+	case cfg.DKIM.Enabled:
+		add(LevelWarn, "Inbound sender authentication", "INCOMPLETE - local DKIM verification runs, but channels.email.authserv_id is unset, so the provider's Authentication-Results header is never read and NO sender is authenticated; inbound mail stays capped at Peer authority")
+	case authserv != "":
+		add(LevelWarn, "Inbound sender authentication", "INCOMPLETE - channels.email.authserv_id is set, but dkim.enabled is off, so no local signature is verified and NO sender is authenticated; inbound mail stays capped at Peer authority")
+	default:
+		add(LevelInfo, "Inbound sender authentication", "off - no sender is authenticated; inbound mail is capped at Peer authority. Restrict who may mail the agent with channels.email.allowed_senders")
 	}
 
 	return findings
+}
+
+// providerKeyFinding reports whether every configured provider can authenticate. A
+// local provider needs no key. Any other provider whose key does not resolve in the
+// keystore is named in the warning, so the operator knows which one to fix.
+func providerKeyFinding(providers map[string]core.ProviderConfig, ks *core.Keystore) (Level, string, string) {
+	const check = "Provider API keys"
+	if len(providers) == 0 {
+		return LevelWarn, check, "no providers configured"
+	}
+	var missing []string
+	for name, p := range providers {
+		if status, _ := configstate.ProviderKeyStatus(name, p, ks); status == "missing" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return LevelOK, check, "present"
+	}
+	sort.Strings(missing)
+	if ks == nil || !ks.IsUnlocked() {
+		return LevelWarn, check, "keystore unavailable; cannot verify key for provider(s): " + strings.Join(missing, ", ")
+	}
+	return LevelWarn, check, "no stored key for provider(s): " + strings.Join(missing, ", ")
 }

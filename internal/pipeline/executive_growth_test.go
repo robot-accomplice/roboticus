@@ -29,7 +29,9 @@ func seedPlan(t *testing.T, store *db.Store, sessionID, taskID string, subgoals 
 	}
 }
 
-func TestGrowExecutiveState_RecordsVerifiedConclusion(t *testing.T) {
+// A covered subgoal must not leave an open question: it would be re-injected
+// into the next prompt as unfinished work.
+func TestGrowExecutiveState_CoveredSubgoalOpensNoQuestion(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems"})
 
@@ -45,9 +47,6 @@ func TestGrowExecutiveState_RecordsVerifiedConclusion(t *testing.T) {
 	state, err := mm.LoadExecutiveState(context.Background(), "s1", "t1")
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(state.VerifiedConclusions) != 1 {
-		t.Fatalf("expected one verified conclusion, got %+v", state.VerifiedConclusions)
 	}
 	if len(state.UnresolvedQuestions) != 0 {
 		t.Fatalf("expected no unresolved questions when subgoal is covered, got %+v", state.UnresolvedQuestions)
@@ -128,9 +127,6 @@ func TestGrowExecutiveState_ResolvesPriorOpenQuestion(t *testing.T) {
 	if len(state.UnresolvedQuestions) != 0 {
 		t.Fatalf("expected prior question resolved, got %+v", state.UnresolvedQuestions)
 	}
-	if len(state.VerifiedConclusions) != 1 {
-		t.Fatalf("expected verified conclusion recorded, got %+v", state.VerifiedConclusions)
-	}
 }
 
 func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) {
@@ -163,44 +159,8 @@ func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) 
 	}
 }
 
-func TestGrowExecutiveState_DoesNotVerifyOrResolveWhenVerifierFails(t *testing.T) {
-	p := newGrowthTestPipeline(t)
-	ctx := context.Background()
-	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems"})
-
-	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
-	if err := mm.RecordUnresolvedQuestion(ctx, "s1", "t1",
-		"unresolved: identify affected systems",
-		agentmemory.UnresolvedQuestionPayload{BlockingSubgoal: "identify affected systems"}); err != nil {
-		t.Fatal(err)
-	}
-
-	sess := session.New("s1", "a1", "Bot")
-	sess.AddUserMessage("Which systems were affected?")
-	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
-	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger are affected\n[Gaps]\n- Missing authoritative confirmation\n")
-
-	result := p.growExecutiveState(ctx, sess,
-		"The affected systems are billing and ledger.")
-
-	if result.VerifiedRecorded != 0 {
-		t.Fatalf("expected no verified conclusions on verifier failure, got %+v", result)
-	}
-	if result.QuestionsResolved != 0 {
-		t.Fatalf("expected no question resolution on verifier failure, got %+v", result)
-	}
-
-	state, err := mm.LoadExecutiveState(ctx, "s1", "t1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(state.VerifiedConclusions) != 0 {
-		t.Fatalf("expected no verified conclusions persisted, got %+v", state.VerifiedConclusions)
-	}
-	if len(state.UnresolvedQuestions) == 0 {
-		t.Fatalf("expected unresolved question to remain, got %+v", state.UnresolvedQuestions)
-	}
-}
+// (removed) TestGrowExecutiveState_DoesNotVerifyOrResolveWhenVerifierFails was deleted with the guards and verifier in ad43dc6e:
+// the verifier it exercised no longer exists.
 
 func TestGrowExecutiveState_ReturnsCountsForTelemetry(t *testing.T) {
 	p := newGrowthTestPipeline(t)
@@ -218,9 +178,6 @@ func TestGrowExecutiveState_ReturnsCountsForTelemetry(t *testing.T) {
 
 	if result.TaskID != "t1" {
 		t.Fatalf("expected TaskID=t1, got %q", result.TaskID)
-	}
-	if result.VerifiedRecorded != 1 {
-		t.Fatalf("expected one verified recorded, got %+v", result)
 	}
 	if result.QuestionsOpened != 1 {
 		t.Fatalf("expected one question opened (remediation plan uncovered), got %+v", result)
@@ -322,11 +279,12 @@ func TestGrowExecutiveState_RecordsAssumptionsFromResponse(t *testing.T) {
 func TestGrowExecutiveState_IdempotentOnRepeatedRuns(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	ctx := context.Background()
-	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems"})
+	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems", "propose remediation plan"})
 
 	sess := session.New("s1", "a1", "Bot")
 	sess.AddUserMessage("What systems are affected?")
-	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
+	sess.SetTaskVerificationHints("analysis", "complex", "execute_directly",
+		[]string{"identify affected systems", "propose remediation plan"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger affected\n")
 
 	for i := 0; i < 3; i++ {
@@ -339,7 +297,8 @@ func TestGrowExecutiveState_IdempotentOnRepeatedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(state.VerifiedConclusions) != 1 {
-		t.Fatalf("expected exactly one verified conclusion after repeat runs, got %d", len(state.VerifiedConclusions))
+	// Repeat turns on the same uncovered subgoal must not stack duplicate questions.
+	if len(state.UnresolvedQuestions) != 1 {
+		t.Fatalf("expected exactly one unresolved question after repeat runs, got %d", len(state.UnresolvedQuestions))
 	}
 }

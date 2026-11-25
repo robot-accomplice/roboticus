@@ -21,11 +21,16 @@ type ApprovalRow struct {
 	// unknown (a row predating migration 091) and must not be treated as a real sender.
 	RequesterSenderID string
 	RequesterPlatform string
-	Status            string // "pending", "approved", "denied", "timed_out"
-	DecidedBy         string
-	DecidedAt         string
-	TimeoutAt         string
-	CreatedAt         string
+	// MatchedRule names the [[approvals.rules]] entry that caused this approval. Empty means the
+	// gated_tools name list caused it (or the row predates migration 104). Read by the operator-
+	// facing queries only (Get, ListPending): the resume queries rebuild a turn rather than
+	// display it, so they do not carry it.
+	MatchedRule string
+	Status      string // "pending", "approved", "denied", "timed_out"
+	DecidedBy   string
+	DecidedAt   string
+	TimeoutAt   string
+	CreatedAt   string
 	// ResumeError is non-empty when a claimed resume failed to complete (the dead-letter marker);
 	// populated only by ListStrandedResumes.
 	ResumeError string
@@ -45,10 +50,10 @@ func NewApprovalsRepository(q Querier) *ApprovalsRepository {
 func (r *ApprovalsRepository) Create(ctx context.Context, row ApprovalRow) error {
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at,
-		                               requester_sender_id, requester_platform)
-		 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+		                               requester_sender_id, requester_platform, matched_rule)
+		 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
 		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt,
-		row.RequesterSenderID, row.RequesterPlatform)
+		row.RequesterSenderID, row.RequesterPlatform, row.MatchedRule)
 	return err
 }
 
@@ -62,12 +67,13 @@ func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow,
 	row := r.q.QueryRowContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at,
+		        COALESCE(matched_rule, '')
 		 FROM approval_requests WHERE id = ?`, id)
 	var a ApprovalRow
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 		&a.RequesterSenderID, &a.RequesterPlatform,
-		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt)
+		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.MatchedRule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -109,16 +115,28 @@ func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy 
 	return err
 }
 
-// ExpirePending marks every still-pending request as timed_out. Called once at daemon
-// start: in the synchronous approval model a pending request's turn does not survive a
-// restart, so leftover pendings are orphaned and must not linger as false "waiting"
-// rows. Returns the number reconciled. (Re-entrant resume replaces this in a later
-// increment.)
-func (r *ApprovalsRepository) ExpirePending(ctx context.Context) (int64, error) {
+// ExpireOverduePending marks pending requests PAST THEIR TIMEOUT as timed_out, and returns the
+// number reconciled. The reconciler calls it on every sweep.
+//
+// The timeout_at predicate is the whole point. Under yield-resume a pending row is a suspended
+// turn still waiting for the operator, so a blanket expiry would kill live work. This used to be
+// a blanket expiry run once at startup, which was correct only while a pending turn could not
+// survive a restart at all; that model is gone.
+//
+// It is also the only thing that expires a pending request whose in-memory entry did not survive a
+// restart. The manager expires its own warm entries; this covers the cold ones, so an approval the
+// operator never answers cannot strand its turn forever.
+//
+// datetime(timeout_at), not a string compare: timeout_at is written RFC3339 ("2026-11-21T14:03:00Z"),
+// which sorts differently from datetime('now') ("2026-11-21 14:03:00") because of the T separator
+// and the zone suffix. datetime() parses ISO8601 and normalises to UTC.
+func (r *ApprovalsRepository) ExpireOverduePending(ctx context.Context) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = 'timed_out', decided_by = 'restart', decided_at = datetime('now')
-		 WHERE status = 'pending'`)
+		 SET status = 'timed_out', decided_by = 'system', decided_at = datetime('now')
+		 WHERE status = 'pending'
+		   AND timeout_at IS NOT NULL AND timeout_at <> ''
+		   AND datetime(timeout_at) < datetime('now')`)
 	if err != nil {
 		return 0, err
 	}
@@ -288,7 +306,8 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at,
+		        COALESCE(matched_rule, '')
 		 FROM approval_requests
 		 WHERE status = ?
 		 ORDER BY created_at ASC`, status)
@@ -301,7 +320,7 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.MatchedRule); err != nil {
 			return nil, err
 		}
 		result = append(result, a)

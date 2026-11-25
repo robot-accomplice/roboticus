@@ -140,7 +140,7 @@ func TestFinancialActionTruthGuard_Name(t *testing.T) {
 
 func TestApplyFullWithContext_NilContextCoverage(t *testing.T) {
 	// Covers the basic guard path when ctx is nil (guards fall back to Check).
-	chain := NewGuardChain(&EmptyResponseGuard{})
+	chain := NewGuardChain(NewSystemPromptLeakGuard())
 	result := chain.ApplyFullWithContext("hello world", nil)
 	if result.Content != "hello world" {
 		t.Errorf("content should pass through, got %q", result.Content)

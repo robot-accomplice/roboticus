@@ -6,10 +6,10 @@ import (
 	"errors"
 	"kopos/internal/agent/tools"
 	"kopos/internal/appstate"
+	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/pluginstate"
 	corewallet "kopos/internal/wallet"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -30,7 +30,10 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	res, err := appstate.InstallByName(ctx, appstate.InstallByNameOptions{
 		Name:         name,
 		Source:       source,
-		ProfilesRoot: filepath.Join(core.ConfigDir(), "profiles"),
+		ProfilesRoot: core.ProfilesRoot(),
+		// The live registry, so MCP and plugin tools count. nil Tools passes a nil validator,
+		// which appstate treats as fail-closed for any manifest that sets allowed_tools.
+		ValidateToolName: liveToolNameValidator(deps.Tools),
 	})
 	if err != nil {
 		return controlErrorWithRequest("app.install.error", "install_failed", err.Error(), nil, requestID)
@@ -49,6 +52,19 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 			"subagents":  res.SubagentsCount,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// liveToolNameValidator accepts a name only when it is registered in the running daemon's registry.
+func liveToolNameValidator(reg *tools.Registry) func(string) error {
+	if reg == nil {
+		return nil
+	}
+	return func(name string) error {
+		if reg.Get(name) == nil {
+			return errors.New("not a registered tool")
+		}
+		return nil
 	}
 }
 
@@ -232,11 +248,16 @@ func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) Server
 	}
 }
 
-func handleKeystoreUnlockControl(cmd ControlCommand) ServerMessage {
+func handleKeystoreUnlockControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
+	data, err := configstate.KeystoreUnlockResult(deps.Keystore)
+	if err != nil {
+		return controlErrorWithRequest("keystore.unlock.error", "keystore_locked", err.Error(), nil, requestID)
+	}
+	data["request_id"] = requestID
 	return ServerMessage{
 		Type:      "keystore.unlock.response",
-		Data:      map[string]any{"request_id": requestID, "unlocked": true, "action": "already_unlocked"},
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

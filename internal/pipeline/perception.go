@@ -5,7 +5,7 @@
 // outputs: TaskSynthesis (intent + complexity + planned action), intent
 // classification, and ad-hoc keyword matching for policy/freshness. This
 // file consolidates those signals into a single PerceptionArtifact that
-// downstream layers (retrieval, verifier, routing) can consume as a single
+// downstream layers (retrieval, routing) can consume as a single
 // decision artifact.
 //
 // The artifact carries:
@@ -25,6 +25,8 @@ package pipeline
 
 import (
 	"strings"
+
+	"kopos/internal/textutil"
 )
 
 // RiskLevel classifies how consequential a wrong answer is. It matches the
@@ -81,6 +83,14 @@ var freshExternalInfoActions = []string{
 	"plan", "help me plan", "breakdown", "give me a breakdown",
 }
 
+// Both lists are matched at word boundaries, not as raw substrings. Substring
+// matching made "score" fire inside "scored" and "read" inside "ready", which
+// classified a plain status report as a live-web-evidence turn.
+var (
+	freshExternalInfoSubjectSet = textutil.NewPhraseSet(freshExternalInfoSubjects)
+	freshExternalInfoActionSet  = textutil.NewPhraseSet(freshExternalInfoActions)
+)
+
 func IsFreshExternalInfoRequest(content string) bool {
 	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
 	if strings.TrimSpace(normalized) == "" {
@@ -91,22 +101,10 @@ func IsFreshExternalInfoRequest(content string) bool {
 		strings.Contains(normalized, "www.") {
 		return true
 	}
-	hasSubject := false
-	for _, subject := range freshExternalInfoSubjects {
-		if strings.Contains(normalized, subject) {
-			hasSubject = true
-			break
-		}
-	}
-	if !hasSubject {
+	if !freshExternalInfoSubjectSet.MatchesAny(normalized) {
 		return false
 	}
-	for _, action := range freshExternalInfoActions {
-		if strings.Contains(normalized, action) {
-			return true
-		}
-	}
-	return false
+	return freshExternalInfoActionSet.MatchesAny(normalized)
 }
 
 func stripMediaReferenceProjectionLines(content string) string {

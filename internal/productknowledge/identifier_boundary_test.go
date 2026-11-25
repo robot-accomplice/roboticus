@@ -9,7 +9,7 @@ import (
 //
 // THE DEFECT THIS CLOSES (KOP-92 (#325) residual): identifierForms yields the bare key alongside the dotted
 // path, and it was matched with a naked strings.Contains. So `enabled` hit `delegation_enabled` and
-// `grounding_judge_enabled`, `timeout_seconds` hit `per_provider_timeout_seconds`, and those lines
+// `grounding_judge_enabled` (a config key since deleted), `timeout_seconds` hit `per_provider_timeout_seconds`, and those lines
 // collected the 100-point exact-identifier bonus while the row actually asked about did not.
 //
 // Measured, not theorised: 12 of the 22 residual failures in a 490-field sweep were this, every one a
@@ -20,7 +20,9 @@ import (
 func TestContainsIdentifier_DoesNotMatchInsideALongerKey(t *testing.T) {
 	for _, line := range []string{
 		"| `delegation_enabled` | bool | `true` | n/a | enables subagent delegation |",
-		"| `grounding_judge_enabled` | bool | `true` | n/a | enables grounding-judge adjudication |",
+		// The original fixture here was `grounding_judge_enabled`, deleted with the judge. Any
+		// long key whose tail is a common bare word reproduces the defect; this is a live one.
+		"| `llm_reranker_enabled` | bool | `true` | n/a | enables the LLM reranker |",
 		"| `routing.per_provider_timeout_seconds` | int | `30` | n/a | bounds one provider attempt |",
 	} {
 		for _, ident := range []string{"enabled", "timeout_seconds"} {

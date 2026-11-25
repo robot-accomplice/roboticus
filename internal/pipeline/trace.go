@@ -20,7 +20,6 @@ const (
 	TraceNSMCP        = "mcp"         // MCP server interaction spans
 	TraceNSDelegation = "delegation"  // Subagent delegation spans
 	TraceNSTaskState  = "task_state"  // Task state machine transition spans (Rust parity: ns::TASK_STATE)
-	TraceNSVerifier   = "verifier"    // Verification / critic stage annotations
 	TraceNSExecutive  = "executive"   // Executive working-memory write annotations
 	TraceNSPerception = "perception"  // Unified perception artifact annotations
 )
@@ -201,34 +200,6 @@ func (t *PipelineTrace) StagesJSON() string {
 // matching Rust's annotate_task_state_trace(), annotate_delegation_trace(), and
 // annotate_retrieval_strategy().
 
-// AnnotateVerifierTrace writes structured verifier output onto the current
-// span. The full claim-to-evidence map is embedded as JSON so operators can
-// audit every unsupported-claim decision without re-running the verifier.
-func AnnotateVerifierTrace(tr *TraceRecorder, result VerificationResult) {
-	if tr == nil {
-		return
-	}
-	summary := SummarizeVerification(result)
-	tr.Annotate(TraceNSVerifier+".passed", summary.Passed)
-	if len(summary.IssueCodes) > 0 {
-		tr.Annotate(TraceNSVerifier+".issue_codes", summary.IssueCodes)
-	}
-	tr.Annotate(TraceNSVerifier+".claim_count", summary.ClaimCount)
-	tr.Annotate(TraceNSVerifier+".absolute_count", summary.AbsoluteCount)
-	tr.Annotate(TraceNSVerifier+".anchored_count", summary.AnchoredCount)
-	tr.Annotate(TraceNSVerifier+".unsupported_absolute_count", summary.UnsupportedAbs)
-	tr.Annotate(TraceNSVerifier+".coverage_ratio", summary.CoverageRatio)
-	tr.Annotate(TraceNSVerifier+".flagged_claims", summary.FlaggedClaims)
-	tr.Annotate(TraceNSVerifier+".contested_count", summary.ContestedCount)
-	tr.Annotate(TraceNSVerifier+".proof_gap_count", summary.ProofGapCount)
-	tr.Annotate(TraceNSVerifier+".reconciled_count", summary.ReconciledCount)
-	if len(result.ClaimAudits) > 0 {
-		if buf, err := json.Marshal(result.ClaimAudits); err == nil {
-			tr.Annotate(TraceNSVerifier+".claim_map_json", string(buf))
-		}
-	}
-}
-
 // RetrievalArtifact is the compact signature of what retrieval produced
 // for a turn. It is the authoritative record Milestone 1 relies on for
 // proving that streaming and non-streaming runs consume identical state.
@@ -366,8 +337,8 @@ func AnnotateTaskStateTrace(tr *TraceRecorder, synthesis TaskSynthesis) {
 	tr.Annotate(TraceNSTaskState+".retrieval_needed", synthesis.RetrievalNeeded)
 	tr.Annotate(TraceNSTaskState+".retrieval_reason", synthesis.RetrievalReason)
 	tr.Annotate(TraceNSTaskState+".procedural_uncertainty", synthesis.ProceduralUncertainty)
-	if len(synthesis.MissingSkills) > 0 {
-		tr.Annotate(TraceNSTaskState+".missing_skills", synthesis.MissingSkills)
+	if len(synthesis.UnmatchedCapabilityTokens) > 0 {
+		tr.Annotate(TraceNSTaskState+".unmatched_capability_tokens", synthesis.UnmatchedCapabilityTokens)
 	}
 }
 
@@ -416,13 +387,14 @@ type GuardTraceEntry struct {
 
 // AnnotateGuardTrace writes guard chain evaluation results as namespaced trace
 // annotations. Groups under the "guard" namespace.
-func AnnotateGuardTrace(tr *TraceRecorder, results map[string]GuardTraceEntry, chainType string, totalMs int64) {
+func AnnotateGuardTrace(tr *TraceRecorder, results map[string]GuardTraceEntry, chainType string, totalMs int64, semanticScores map[string]float64) {
 	if tr == nil {
 		return
 	}
 	tr.Annotate(TraceNSGuard+".results", results)
 	tr.Annotate(TraceNSGuard+".chain", chainType)
 	tr.Annotate(TraceNSGuard+".total_ms", totalMs)
+	tr.Annotate(TraceNSGuard+".semantic_scores", semanticScores)
 }
 
 // ── Routing Trace Annotations ────────────────────────────────────────────────

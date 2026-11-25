@@ -37,6 +37,9 @@ const (
 type EmailAdapter struct {
 	cfg     EmailConfig
 	service *mail.Service
+	// authservID and dkim are set by SetSenderAuth. See verifySender.
+	authservID string
+	dkim       *DKIMVerifier
 }
 
 func NewEmailAdapter(cfg EmailConfig) *EmailAdapter {
@@ -68,6 +71,12 @@ func (e *EmailAdapter) SetSendLedger(ledger mail.SendLedger) {
 	e.service.SetSendLedger(ledger)
 }
 
+// SetThreadStore wires the durable thread model (KOP-293 gap 4). Without it a reply threads only
+// until the next restart.
+func (e *EmailAdapter) SetThreadStore(store mail.ThreadStore) {
+	e.service.SetThreadStore(store)
+}
+
 func (e *EmailAdapter) PushMessage(msg InboundMessage) {
 	e.service.PushMessage(mail.InboundMessage{
 		ID:        msg.ID,
@@ -84,14 +93,17 @@ func (e *EmailAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	if err != nil || msg == nil {
 		return nil, err
 	}
+	auth := e.verifySender(ctx, msg.From, msg.RawMessage)
+	msg.RawMessage = nil // transient: only the verdict travels on
 	return &InboundMessage{
-		ID:        msg.ID,
-		Platform:  mail.PlatformEmail,
-		SenderID:  msg.From,
-		ChatID:    msg.From,
-		Content:   msg.Body,
-		Timestamp: msg.Timestamp,
-		Metadata:  msg.Metadata,
+		ID:         msg.ID,
+		Platform:   mail.PlatformEmail,
+		SenderID:   msg.From,
+		ChatID:     msg.From,
+		Content:    msg.Body,
+		Timestamp:  msg.Timestamp,
+		Metadata:   msg.Metadata,
+		SenderAuth: auth,
 	}, nil
 }
 
@@ -101,6 +113,7 @@ func (e *EmailAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 		Body:           msg.Content,
 		Metadata:       msg.Metadata,
 		IdempotencyKey: msg.IdempotencyKey,
+		ApprovalID:     msg.ApprovalID,
 	})
 }
 

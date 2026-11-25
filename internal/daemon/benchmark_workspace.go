@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // benchmarkWorkspacesDirName is the directory, sibling to the operator's real
@@ -43,6 +44,13 @@ func establishBenchmarkWorkspace(cfg *core.Config) (string, error) {
 	dir, err := os.MkdirTemp(base, ts+"-")
 	if err != nil {
 		return "", fmt.Errorf("benchmark runtime: create scratch workspace in %q: %w", base, err)
+	}
+	// Seed the files the exercise prompts read. An empty workspace graded every model that
+	// called read_file correctly as a tool failure (llm.ExerciseWorkspaceFixtures).
+	for rel, content := range llm.ExerciseWorkspaceFixtures {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+			return "", fmt.Errorf("benchmark runtime: seed exercise fixture %q: %w", rel, err)
+		}
 	}
 	pruneBenchmarkWorkspaces(base, resolveBenchmarkRetentionRuns(cfg))
 	// Record the path: a failed run's artifacts are only useful for triage if the

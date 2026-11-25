@@ -71,6 +71,9 @@ func (f *ToolMessageNormalizationFactory) NormalizeProviderMessages(input Provid
 	}
 	// Conform BEFORE any normalizer runs, so every provider path inherits it.
 	input.Messages = conformToolCallIDs(input.Messages)
+	// Repair BEFORE any normalizer runs, for the same reason: no provider accepts invalid JSON.
+	var repairReason string
+	input.Messages, repairReason = downgradeInvalidToolCallArgs(input.Messages)
 	for _, normalizer := range f.normalizers {
 		if !normalizer.Qualifies(input) {
 			continue
@@ -82,8 +85,11 @@ func (f *ToolMessageNormalizationFactory) NormalizeProviderMessages(input Provid
 				Transformer: normalizer.Name(),
 				Disposition: ToolMessageTransformFailed,
 				Fidelity:    fidelity,
-				Reason:      err.Error(),
+				Reason:      joinNormalizationReasons(repairReason, err.Error()),
 			}
+		}
+		if repairReason != "" {
+			fidelity = ToolMessageRepaired
 		}
 		disposition := ToolMessageQualifiedTransform
 		if fidelity == ToolMessageExact {
@@ -94,6 +100,7 @@ func (f *ToolMessageNormalizationFactory) NormalizeProviderMessages(input Provid
 			Transformer: normalizer.Name(),
 			Disposition: disposition,
 			Fidelity:    fidelity,
+			Reason:      repairReason,
 		}
 	}
 	return ProviderMessageNormalizationResult{

@@ -54,6 +54,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
 	// and stay tagged "diagnostics" (background), so they remain separable here.
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
+	input = withPresetToolSurface(cfg, input)
 
 	pc := &pipelineContext{
 		cfg:        cfg,
@@ -135,6 +136,13 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// probe AND it's exceeded the threshold, log it. Polls are
 	// cheap (one RWMutex.RLock + tiny snapshot copy) so the
 	// instrumentation has no measurable steady-state cost.
+	//
+	// The watchdog cannot tell a stalled stage from a stage waiting on a PERSON, so the turn
+	// carries a human-wait marker that the approval gate sets while it blocks. Installed here,
+	// before the watchdog starts and before any stage runs, so every descendant context has it.
+	pc.humanWait = &core.HumanWait{}
+	ctx = core.WithHumanWait(ctx, pc.humanWait)
+
 	watchdogDone := make(chan struct{})
 	go p.runStageWatchdog(ctx, pc, watchdogDone)
 	defer close(watchdogDone)
@@ -168,7 +176,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	if err := p.stageMessageStorage(ctx, pc); err != nil {
 		return nil, err
 	}
-	p.stageTurnCreation(ctx, pc)
+	ctx = p.stageTurnCreation(ctx, pc)
 	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
 	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
 	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
@@ -254,7 +262,7 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 	// direct_stage_authority.go for why this is a table rather than a check inside the one
 	// stage a premortem happened to find.
 	for _, stage := range directStages() {
-		if !directStageAuthorized(pc.secClaim.Authority, stage.risk) {
+		if !directStageAllowed(&pc.secClaim, stage.risk) {
 			// Skip rather than refuse: a stage that does not match its trigger returns
 			// (nil, nil) and the turn falls through to the model path, which then applies
 			// the SAME rule at loop_dispatch and produces a proper, explained denial. An
@@ -263,7 +271,8 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 			log.Debug().
 				Str("stage", stage.name).
 				Str("authority", pc.secClaim.Authority.String()).
-				Msg("direct stage skipped: authority below the effect risk it performs")
+				Bool("instruction_refused", pc.secClaim.InstructionRefused()).
+				Msg("direct stage skipped: sender may not instruct the EA, or authority below the effect risk")
 			continue
 		}
 		if out, err := stage.fn(p, ctx, pc); out != nil || err != nil {
@@ -341,4 +350,11 @@ func pipelineSessionSerializationKey(cfg Config, input Input) string {
 	default:
 		return ""
 	}
+}
+
+// withPresetToolSurface applies the preset's tool-surface limit to one turn's input.
+// A preset can only narrow the tool surface, never widen what the caller asked for.
+func withPresetToolSurface(cfg Config, input Input) Input {
+	input.ReadOnlyToolSurface = input.ReadOnlyToolSurface || cfg.ReadOnlyToolSurface
+	return input
 }

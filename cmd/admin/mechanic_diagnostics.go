@@ -36,7 +36,7 @@ func runMechanicDiagnostics(ctx context.Context, store *db.Store, report map[str
 		// spinner. work() runs regardless of jsonOut to populate rowCounts.
 		mechanicStep(jsonOut, t, func() mechanicRepairAction {
 			var count int
-			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
+			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) // table names are static constants
 			if err := store.QueryRowContext(ctx, query).Scan(&count); err != nil {
 				rowCounts[t] = map[string]string{"error": err.Error()}
 				return mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()}

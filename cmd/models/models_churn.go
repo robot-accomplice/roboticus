@@ -17,7 +17,6 @@ type churnTurnRow struct {
 	createdAt          string
 	modelCalls         int // inference_attempts == count(model_attempt_started); every actual call to the model
 	guardRetries       int
-	verifierRetries    int
 	fallbacks          int
 	replaySuppressions int
 	toolCalls          int
@@ -26,13 +25,13 @@ type churnTurnRow struct {
 }
 
 // wasted is the model calls this turn spent NOT advancing the task: retries a
-// guard or verifier forced, provider fallbacks (a re-call on another provider),
+// guard forced, provider fallbacks (a re-call on another provider),
 // and suppressed tool replays. A multi-pass ReAct turn (modelCalls > 1 with no
 // retries) is legitimate step-by-step reasoning, NOT waste — verified from
 // recorded state (inference_attempts == model_attempt_started, retries 0), so it
 // is deliberately excluded here.
 func (r churnTurnRow) wasted() int {
-	return r.guardRetries + r.verifierRetries + r.fallbacks + r.replaySuppressions
+	return r.guardRetries + r.fallbacks + r.replaySuppressions
 }
 
 type churnReport struct {
@@ -41,7 +40,6 @@ type churnReport struct {
 	totalCalls   int
 	wastedCalls  int
 	guardRetries int
-	verifierRt   int
 	fallbacks    int
 	replaySupp   int
 	promptTokens int
@@ -64,7 +62,6 @@ func computeChurn(sessionID string, rows []churnTurnRow) churnReport {
 		rep.totalCalls += t.modelCalls
 		rep.wastedCalls += t.wasted()
 		rep.guardRetries += t.guardRetries
-		rep.verifierRt += t.verifierRetries
 		rep.fallbacks += t.fallbacks
 		rep.replaySupp += t.replaySuppressions
 		rep.promptTokens += t.promptTokens
@@ -77,7 +74,7 @@ var modelsChurnCmd = &cobra.Command{
 	Use:   "churn [session-id]",
 	Short: "Wasted-call churn for a session's calls to the model",
 	Long: "Reports per-turn and per-session model-call churn from recorded turn\n" +
-		"diagnostics: total calls to the model, and the WASTED ones (guard/verifier\n" +
+		"diagnostics: total calls to the model, and the WASTED ones (guard\n" +
 		"retries, provider fallbacks, suppressed tool replays) that did not advance\n" +
 		"the task. Defaults to the most recent session; safe to re-run live during a\n" +
 		"workflow to watch churn accumulate. Legitimate multi-pass reasoning is NOT\n" +
@@ -128,7 +125,7 @@ func latestChurnSession(ctx context.Context, store *db.Store) (string, error) {
 
 func loadChurnRows(ctx context.Context, store *db.Store, sessionID string) ([]churnTurnRow, error) {
 	rows, err := store.QueryContext(ctx,
-		`SELECT turn_id, created_at, inference_attempts, guard_retry_count, verifier_retry_count,
+		`SELECT turn_id, created_at, inference_attempts, guard_retry_count,
 		        fallback_count, replay_suppression_count, tool_call_count,
 		        prompt_tokens_total, decode_tokens_total
 		 FROM turn_diagnostics WHERE session_id = ? ORDER BY created_at ASC`, sessionID)
@@ -139,7 +136,7 @@ func loadChurnRows(ctx context.Context, store *db.Store, sessionID string) ([]ch
 	var out []churnTurnRow
 	for rows.Next() {
 		var t churnTurnRow
-		if err := rows.Scan(&t.turnID, &t.createdAt, &t.modelCalls, &t.guardRetries, &t.verifierRetries,
+		if err := rows.Scan(&t.turnID, &t.createdAt, &t.modelCalls, &t.guardRetries,
 			&t.fallbacks, &t.replaySuppressions, &t.toolCalls, &t.promptTokens, &t.decodeTokens); err != nil {
 			return nil, err
 		}
@@ -153,8 +150,8 @@ func renderChurn(r churnReport) {
 	_ = printBenchmarkField(os.Stdout, "Session", r.sessionID)
 	_ = printBenchmarkField(os.Stdout, "Turns", fmt.Sprintf("%d", r.turns))
 	_ = printBenchmarkField(os.Stdout, "Model calls", fmt.Sprintf("%d total", r.totalCalls))
-	_ = printBenchmarkField(os.Stdout, "Wasted", fmt.Sprintf("%d (%.0f%%): guard %d, verifier %d, fallback %d, replay-suppressed %d",
-		r.wastedCalls, r.churnRatio()*100, r.guardRetries, r.verifierRt, r.fallbacks, r.replaySupp))
+	_ = printBenchmarkField(os.Stdout, "Wasted", fmt.Sprintf("%d (%.0f%%): guard %d, fallback %d, replay-suppressed %d",
+		r.wastedCalls, r.churnRatio()*100, r.guardRetries, r.fallbacks, r.replaySupp))
 	_ = printBenchmarkField(os.Stdout, "Tokens", fmt.Sprintf("%d prompt + %d decode", r.promptTokens, r.decodeTokens))
 
 	var table [][]string
@@ -168,12 +165,12 @@ func renderChurn(r churnReport) {
 			t.turnID[:min(8, len(t.turnID))],
 			fmt.Sprintf("%d", t.modelCalls),
 			fmt.Sprintf("%d", t.wasted()),
-			fmt.Sprintf("%d/%d/%d/%d", t.guardRetries, t.verifierRetries, t.fallbacks, t.replaySuppressions),
+			fmt.Sprintf("%d/%d/%d", t.guardRetries, t.fallbacks, t.replaySuppressions),
 			fmt.Sprintf("%d", t.toolCalls),
 			flag,
 		})
 	}
 	if len(table) > 0 {
-		cmdutil.OutputTable([]string{"#", "turn", "calls", "wasted", "g/v/f/r", "tools", ""}, table)
+		cmdutil.OutputTable([]string{"#", "turn", "calls", "wasted", "g/f/r", "tools", ""}, table)
 	}
 }

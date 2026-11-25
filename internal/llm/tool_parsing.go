@@ -89,7 +89,7 @@ func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 		}
 	}
 
-	return calls, shapes
+	return uniqueRecoveredIDs(calls), shapes
 }
 
 type toolCallTextSpan struct {

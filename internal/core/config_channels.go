@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 const (
 	// DefaultListenMaxSegmentSeconds bounds how long one voiced run may grow before
@@ -163,8 +166,12 @@ type ChannelsConfig struct {
 	WhatsApp *WhatsAppConfig `json:"whatsapp,omitempty" toml:"whatsapp" mapstructure:"whatsapp"`
 	// Discord is the Discord bot adapter config. Nil leaves the channel off.
 	Discord *DiscordConfig `json:"discord,omitempty" toml:"discord" mapstructure:"discord"`
+	// Slack is the Slack adapter config (Socket Mode, user or bot mode). Nil leaves the channel off.
+	Slack *SlackConfig `json:"slack,omitempty" toml:"slack" mapstructure:"slack"`
 	// Signal is the Signal messenger adapter config. Nil leaves the channel off.
 	Signal *SignalConfig `json:"signal,omitempty" toml:"signal" mapstructure:"signal"`
+	// Calendar is the calendar (CalDAV) adapter config. Nil leaves the channel off.
+	Calendar *CalendarConfig `json:"calendar,omitempty" toml:"calendar" mapstructure:"calendar"`
 	// Email is the email (IMAP/POP3/SMTP) adapter config. Nil leaves the channel off.
 	Email *EmailConfig `json:"email,omitempty" toml:"email" mapstructure:"email"`
 	// Voice is the legacy voice channel adapter config; new speech policy belongs in the
@@ -276,6 +283,14 @@ type EmailConfig struct {
 	FromAddress string `json:"from_address" toml:"from_address" mapstructure:"from_address"`
 	// AllowedSenders restricts which sender addresses may reach the agent. Empty allows none.
 	AllowedSenders []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
+	// AuthservID is the authserv-id of the receiving mail provider: the name that provider writes at
+	// the start of the Authentication-Results header it adds to every message (for example
+	// "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every
+	// other one is ignored. There is no default. When it is empty NO inbound sender is authenticated,
+	// so inbound mail is always capped at Peer authority. A sender is authenticated only when the
+	// provider reports DMARC pass with alignment AND a local DKIM signature also passes, so
+	// dkim.enabled must be on as well.
+	AuthservID string `json:"authserv_id,omitempty" toml:"authserv_id" mapstructure:"authserv_id"`
 	// PollIntervalSecs is how often the mailbox is polled when IMAP IDLE is off. 0 = auto
 	// (mail.DefaultPollIntervalSec, 30).
 	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
@@ -283,9 +298,69 @@ type EmailConfig struct {
 	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
 	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
 	UseOAuth2 bool `json:"use_oauth2" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// OAuth2TokenURL is the provider token endpoint used to refresh the access token (with
+	// use_oauth2), e.g. https://oauth2.googleapis.com/token or
+	// https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes
+	// from the keystore (email_oauth2_refresh_token). Empty disables refresh.
+	OAuth2TokenURL string `json:"oauth2_token_url,omitempty" toml:"oauth2_token_url" mapstructure:"oauth2_token_url"`
+	// OAuth2ClientID is the OAuth client id the refresh is made for (with oauth2_token_url).
+	// A client secret, when the provider needs one, comes from the keystore
+	// (email_oauth2_client_secret).
+	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
 	// IMAPIdleEnabled uses IMAP IDLE for push delivery instead of interval polling.
 	IMAPIdleEnabled bool `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
+	// Accounts adds more mailboxes, keyed by name, for the agent mail tools (the "account"
+	// argument). The settings above are the primary account, named "default". Inbound
+	// mail is read from the primary account only. A name must match
+	// ^[a-z0-9][a-z0-9_-]{0,31}$; its secrets use the keystore keys email_<name>_password,
+	// email_<name>_oauth2_token, email_<name>_oauth2_refresh_token and
+	// email_<name>_oauth2_client_secret.
+	Accounts map[string]EmailAccountConfig `json:"accounts,omitempty" toml:"accounts" mapstructure:"accounts"`
 }
+
+// EmailAccountConfig is one additional mailbox under channels.email.accounts. It holds
+// connection settings only. The sender allowlist, polling and IDLE belong to the inbound
+// channel, which reads the primary account only. The field meanings match EmailConfig.
+type EmailAccountConfig struct {
+	// IMAPHost is the IMAP server hostname of this account.
+	IMAPHost string `json:"imap_host,omitempty" toml:"imap_host" mapstructure:"imap_host"`
+	// IMAPPort is the IMAP server port.
+	IMAPPort int `json:"imap_port,omitempty" toml:"imap_port" mapstructure:"imap_port"`
+	// IMAPSecurity is auto, tls, plain or starttls.
+	IMAPSecurity string `json:"imap_security,omitempty" toml:"imap_security" mapstructure:"imap_security"`
+	// POP3Host is the POP3 server hostname.
+	POP3Host string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	// POP3Port is the POP3 server port.
+	POP3Port int `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	// POP3Security is auto, tls, plain or starttls.
+	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
+	// SMTPHost is the SMTP server hostname of this account.
+	SMTPHost string `json:"smtp_host,omitempty" toml:"smtp_host" mapstructure:"smtp_host"`
+	// SMTPPort is the SMTP server port. 0 = auto (587).
+	SMTPPort int `json:"smtp_port,omitempty" toml:"smtp_port" mapstructure:"smtp_port"`
+	// SMTPSecurity is auto, tls, plain or starttls.
+	SMTPSecurity string `json:"smtp_security,omitempty" toml:"smtp_security" mapstructure:"smtp_security"`
+	// Username is the mailbox account name used for auth.
+	Username string `json:"username,omitempty" toml:"username" mapstructure:"username"`
+	// FromAddress is the address mail from this account is sent as.
+	FromAddress string `json:"from_address,omitempty" toml:"from_address" mapstructure:"from_address"`
+	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
+	UseOAuth2 bool `json:"use_oauth2,omitempty" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// OAuth2TokenEnv names the environment variable holding an OAuth2 access token.
+	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
+	// OAuth2TokenURL is the provider token endpoint used to refresh the access token.
+	OAuth2TokenURL string `json:"oauth2_token_url,omitempty" toml:"oauth2_token_url" mapstructure:"oauth2_token_url"`
+	// OAuth2ClientID is the OAuth client id the refresh is made for.
+	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
+}
+
+// EmailPrimaryAccountName is the name the agent mail tools use for the account configured
+// directly under channels.email. It is reserved: no entry in Accounts may use it.
+const EmailPrimaryAccountName = "default"
+
+// emailAccountNamePattern bounds an account name to characters that are safe in a
+// keystore key name and in a tool argument.
+var emailAccountNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // VoiceRuntimeConfig holds centralized speech I/O runtime settings.
 // Channels may provide transport audio, but STT/TTS backend selection and
@@ -377,4 +452,45 @@ type VoiceConfig struct {
 	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	// WhisperModelPath is the whisper model file path (legacy; superseded by [voice]).
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+}
+
+// CalendarConfig holds calendar adapter settings. The first backend is CalDAV with
+// iCalendar, chosen on KOP-294 because one open protocol reaches several providers and
+// keeps the delegate-only access model: the assistant uses its own account against a
+// delegated calendar URL.
+type CalendarConfig struct {
+	// Enabled turns the calendar adapter on.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// CalDAVURL is the calendar collection URL the client reads and writes. It is one
+	// endpoint for both directions, unlike the separate IMAP and SMTP hosts of email.
+	CalDAVURL string `json:"caldav_url" toml:"caldav_url" mapstructure:"caldav_url"`
+	// Username is the delegate account name used for CalDAV auth. The password is never
+	// stored here: it comes from the keystore.
+	Username string `json:"username" toml:"username" mapstructure:"username"`
+	// CredentialRef names the keystore entry holding the account password. Passwords are
+	// never read from the environment or stored in config.
+	CredentialRef string `json:"credential_ref,omitempty" toml:"credential_ref" mapstructure:"credential_ref"`
+	// OAuth2TokenEnv names the environment variable holding an OAuth2 access token (with use_oauth2).
+	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
+	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
+	UseOAuth2 bool `json:"use_oauth2" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// OAuth2TokenURL is the provider token endpoint used to refresh the access token (with
+	// use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token).
+	// Empty disables refresh: the token from oauth2_token_env is used until it expires.
+	OAuth2TokenURL string `json:"oauth2_token_url,omitempty" toml:"oauth2_token_url" mapstructure:"oauth2_token_url"`
+	// OAuth2ClientID is the OAuth client id the refresh is made for (with oauth2_token_url).
+	// A client secret, when the provider needs one, comes from the keystore
+	// (calendar_oauth2_client_secret).
+	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
+	// TimeZone is the IANA time zone the principal's hours are read in (e.g. Asia/Dubai).
+	// Empty leaves the runtime to fall back to the host zone.
+	TimeZone string `json:"time_zone,omitempty" toml:"time_zone" mapstructure:"time_zone"`
+	// WorkingHours is the free-time search window, for example "Mon-Fri 09:00-17:00". Empty means
+	// no working hours, so the search finds no free time.
+	WorkingHours string `json:"working_hours,omitempty" toml:"working_hours" mapstructure:"working_hours"`
+	// ProposedSlotCount is the most free slots one search returns (EA-R14). 0 means the search
+	// returns no slots: the cap is a required setting with no shipped value.
+	ProposedSlotCount int `json:"proposed_slot_count,omitempty" toml:"proposed_slot_count" mapstructure:"proposed_slot_count"`
+	// PollIntervalSecs is how often the calendar is polled. 0 = auto.
+	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
 }

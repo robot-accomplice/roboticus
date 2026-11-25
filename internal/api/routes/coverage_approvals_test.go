@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"kopos/internal/approvalstate"
 )
 
 // =============================================================================
@@ -42,6 +44,11 @@ func newMockApprovalSvc() *mockApprovalService {
 func (m *mockApprovalService) ListAllJSON() []map[string]any     { return m.all }
 func (m *mockApprovalService) ListPendingJSON() []map[string]any { return m.pending }
 func (m *mockApprovalService) GetJSON(id string) map[string]any  { return m.byID[id] }
+
+// The mock holds its rows in memory already, so a restore is a no-op here. The method exists
+// because the interface requires it: the compile error is the signal that a new service must
+// decide how it rehydrates.
+func (m *mockApprovalService) RestorePendingApproval(approvalstate.PendingApproval) {}
 func (m *mockApprovalService) Approve(id, _ string) error {
 	if err, ok := m.errMap[id]; ok {
 		return err
@@ -65,7 +72,7 @@ func (m *mockApprovalService) Deny(id, _, _ string) error {
 
 func TestListApprovals_All(t *testing.T) {
 	svc := newMockApprovalSvc()
-	handler := ListApprovals(svc)
+	handler := ListApprovals(svc, nil)
 	req := httptest.NewRequest("GET", "/api/approvals", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -82,7 +89,7 @@ func TestListApprovals_All(t *testing.T) {
 
 func TestListApprovals_Pending(t *testing.T) {
 	svc := newMockApprovalSvc()
-	handler := ListApprovals(svc)
+	handler := ListApprovals(svc, nil)
 	req := httptest.NewRequest("GET", "/api/approvals?status=pending", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -100,7 +107,7 @@ func TestListApprovals_NilResult(t *testing.T) {
 		byID:   make(map[string]map[string]any),
 		errMap: make(map[string]error),
 	}
-	handler := ListApprovals(svc)
+	handler := ListApprovals(svc, nil)
 	req := httptest.NewRequest("GET", "/api/approvals", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

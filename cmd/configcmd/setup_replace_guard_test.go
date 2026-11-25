@@ -106,7 +106,7 @@ func TestSetupWrite_ForceReplacesButBacksUpFirst(t *testing.T) {
 	var found bool
 	err = filepath.Walk(home, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
-			return nil //nolint:nilerr // a walk error on one entry must not fail the search
+			return nil // a walk error on one entry must not fail the search
 		}
 		if b, rerr := os.ReadFile(p); rerr == nil && string(b) == operatorConfigFixture {
 			found = true

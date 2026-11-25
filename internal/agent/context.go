@@ -2,9 +2,9 @@ package agent
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 )
@@ -47,6 +47,19 @@ type ContextConfig struct {
 	// and starves history/memory/evidence every turn. Set per turn from
 	// llm.ContextWindowForModel(primary model).
 	ModelContextWindow int
+	// ModelContextWindowSource names WHERE ModelContextWindow came from, so recorded
+	// state distinguishes a measured window from a guessed one. The daemon sets it
+	// alongside the window ("sidecar", "table", "unknown"); empty means unrecorded.
+	ModelContextWindowSource string
+	// ModelContextWindowRoute is the EXACT model spec the window was resolved for: the string
+	// handed to llm.Service.RouteServedByLocalChatHost. Recorded because the sidecar-vs-table
+	// decision turns entirely on this string, and a window that fell back to the table is
+	// otherwise indistinguishable from a route that was never local. Empty means unrecorded.
+	ModelContextWindowRoute string
+	// SidecarCtxSize is the bundled chat host's resolved --ctx-size at the moment the window was
+	// resolved (0 = no bundled host). With the route above it separates "the sidecar size never
+	// reached the budgeter" from "the route did not resolve to the sidecar".
+	SidecarCtxSize int
 	// InputBudgetFraction is the share of ModelContextWindow used for input
 	// context, reserving the remainder for output (default 0.75 when unset).
 	InputBudgetFraction float64
@@ -192,6 +205,32 @@ type ContextBuilder struct {
 	systemPrompt string
 	toolDefs     []llm.ToolDef
 
+	// frozenToolNames are the tool NAMES of the FROZEN persona surface for this turn
+	// (KOP-419), carried from the session. boundToolPreamble widens its eviction floor
+	// by this set, so the budget evictor can never cut a tool out of the frozen prefix:
+	// the freeze exists to keep those bytes identical turn to turn, and evicting one
+	// clears the llama.cpp prefix cache the freeze was added to preserve. Memory and the
+	// trailing overlay are squeezed instead, and the assembled prompt may then exceed the
+	// model's real n_ctx -- the accepted cost of the decision, and the same trade
+	// boundToolDefsToBudget already makes for the mandatory floor.
+	//
+	// Empty on a ranked turn, which keeps the evictor's normal mandatory floor. It holds
+	// NAMES, not a bool: a bool would mean "protect everything in cb.toolDefs", and
+	// mid-turn request_tools hydration APPENDS to cb.toolDefs, so a bool would protect
+	// hydrated tools too and disable the overflow backstop entirely.
+	frozenToolNames []string
+
+	// toolEviction carries the facts of the most recent boundToolPreamble eviction out of
+	// the build path to the turn diagnostics. There is no context.Context anywhere on the
+	// ContextBuilder build path, so boundToolPreamble cannot reach an InferenceObserver to
+	// record the event itself; plumbing a ctx would change three signatures. This follows
+	// the operativeBudget shape instead: the build WRITES the facts here, and
+	// recordPromptInventory (which already holds the observer) READS them back and emits.
+	// Guarded by a mutex rather than split across atomics so the recorded event cannot tear
+	// into an incoherent mix of two builds.
+	toolEvictionMu sync.Mutex
+	toolEviction   *toolEvictionFacts
+
 	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
 	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a
 	// build and read by the turn's diagnostics; see InputBudget for why the nominal budget was
@@ -247,6 +286,15 @@ func (cb *ContextBuilder) SetDigestProvider(p func(sessionID string) ([]llm.Mess
 // SetTools sets the available tool definitions.
 func (cb *ContextBuilder) SetTools(defs []llm.ToolDef) {
 	cb.toolDefs = defs
+}
+
+// SetFrozenToolNames marks which of the turn's tools belong to the FROZEN persona
+// surface, so the budget evictor cannot cut one of them (see frozenToolNames). Set
+// only on the persona path. A ranked turn leaves it unset, and a mid-turn narrowing
+// of the surface (a subagent scope) must NOT inherit the parent turn's set. Stores a
+// copy so later mutations don't leak through a shared backing array.
+func (cb *ContextBuilder) SetFrozenToolNames(names []string) {
+	cb.frozenToolNames = append([]string(nil), names...)
 }
 
 // InputBudget is the token budget the LAST assembled request was actually built against, exposed
@@ -306,10 +354,41 @@ func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroun
 // SetModelContextWindow sets the resolved model's input context window so the
 // budget tracks the model's real capacity instead of the fixed tier. A value of
 // 0 (unknown model) leaves the tier fallback in effect.
-func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
+//
+// The SOURCE is required rather than optional: a window this system got wrong for three days
+// on two hosts is a number no reader should have to trust on sight, and a caller that cannot
+// say where its number came from is a caller that has not checked.
+func (cb *ContextBuilder) SetModelContextWindow(w int, source string) {
+	cb.config.ModelContextWindow = w
+	cb.config.ModelContextWindowSource = source
+}
 
 // ModelContextWindow returns the resolved model's input context window in tokens (0 = unknown).
 func (cb *ContextBuilder) ModelContextWindow() int { return cb.config.ModelContextWindow }
+
+// ModelContextWindowSource returns where ModelContextWindow came from ("" = unrecorded).
+func (cb *ContextBuilder) ModelContextWindowSource() string {
+	return cb.config.ModelContextWindowSource
+}
+
+// SetContextWindowProvenance records WHICH model spec the window was resolved for and WHAT
+// --ctx-size the bundled chat host had at that moment. The window has now been sized off the
+// static name table three times while a local sidecar served a larger window, and each time the
+// recorded state could say the window was a guess but not WHY the sidecar lost. These two fields
+// separate "the sidecar size never reached the budgeter" from "the route did not resolve to the
+// sidecar".
+func (cb *ContextBuilder) SetContextWindowProvenance(route string, sidecarCtxSize int) {
+	cb.config.ModelContextWindowRoute = route
+	cb.config.SidecarCtxSize = sidecarCtxSize
+}
+
+// ModelContextWindowRoute returns the model spec the window was resolved for ("" = unrecorded).
+func (cb *ContextBuilder) ModelContextWindowRoute() string {
+	return cb.config.ModelContextWindowRoute
+}
+
+// SidecarCtxSize returns the bundled chat host's --ctx-size at window resolution (0 = none).
+func (cb *ContextBuilder) SidecarCtxSize() int { return cb.config.SidecarCtxSize }
 
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
@@ -361,62 +440,4 @@ func (cb *ContextBuilder) BuildRequest(session *Session) *llm.Request {
 // "intentionally blank" system messages.
 func (cb *ContextBuilder) BuildRequestWithTrailingSystemOverlay(session *Session, overlay []string) *llm.Request {
 	return cb.buildRequestFromMessages(session, session.Messages(), overlay)
-}
-
-func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
-	if session == nil {
-		return ""
-	}
-	// One-shot escalation: a guard retry detected the model narrating an action
-	// instead of calling a tool, OR the turn classifier marked the turn tool-grounded
-	// up front. Force tool_choice=required so weaker/non-thinking models actually call
-	// a tool this inference instead of describing one. Consume unconditionally (even
-	// with no tools) so a proactively-armed flag can never leak to a later turn; only
-	// return required when a tool surface actually exists.
-	forced := session.ConsumeForceToolCall()
-	if len(tools) == 0 {
-		return ""
-	}
-	if forced {
-		return llm.ToolChoiceRequired
-	}
-	required := session.RequiredActionEvidence()
-	if len(required) == 0 {
-		return ""
-	}
-	requiredClasses := make(map[agenttools.OperationClass]struct{}, len(required))
-	for _, item := range required {
-		class := agenttools.OperationClass(strings.TrimSpace(item))
-		if class == "" || class == agenttools.OperationUnknown {
-			continue
-		}
-		requiredClasses[class] = struct{}{}
-	}
-	if len(requiredClasses) == 0 {
-		return ""
-	}
-	for _, def := range tools {
-		if _, ok := requiredClasses[agenttools.OperationClassForName(def.Function.Name)]; ok {
-			return llm.ToolChoiceRequired
-		}
-	}
-	return ""
-}
-
-func llmIntentClassForSession(session *Session) string {
-	if session == nil {
-		return ""
-	}
-	switch strings.TrimSpace(strings.ToLower(session.TaskIntent())) {
-	case "conversational", "creative":
-		return llm.IntentConversation.String()
-	case "code":
-		return llm.IntentCoding.String()
-	case "task":
-		return llm.IntentToolUse.String()
-	case "question":
-		return llm.IntentExecution.String()
-	default:
-		return ""
-	}
 }

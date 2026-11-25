@@ -99,6 +99,9 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 	}
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
+	if selectedSet {
+		selectedDefs = scopeToolSurfaceForSubagent(ctx, store, sess, ctxBuilder, selectedDefs)
+	}
 
 	// The boot-stable registry roster: the only valid source for capability facts in the
 	// byte-stable prompt prefix. The selected/catalog bands both vary with the turn's query,
@@ -161,6 +164,12 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
 		ctxBuilder.SetToolCatalog(sess.ToolCatalog())
+		// Carry the FROZEN persona surface (KOP-419) so the builder's budget evictor
+		// cannot cut one of those schemas and clear the KV prefix the freeze protects.
+		// The signal must travel on the Session: searchStats stays zero-valued on this
+		// branch, so the pipeline's EmbeddingStatus == "persona_frozen" marker is not
+		// readable here. Empty on a ranked turn, which leaves the evictor unchanged.
+		ctxBuilder.SetFrozenToolNames(sess.FrozenToolNames())
 	} else if tools != nil {
 		query := toolPruningQuery(sess)
 		cfg := toolSearchCfg
@@ -192,9 +201,14 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	if selectedSet {
 		cfg.ToolNames, cfg.ToolDescs = promptToolSurface(selectedDefs)
 	}
-	// The full hydratable catalog band (session-stable), so the STABLE prompt prefix can key
-	// capability wording ("real shell access") on what the agent CAN use, not this turn's pruned
-	// selection — keeping the prefix byte-stable for the KV cache.
+	// The full hydratable catalog band, so the STABLE prompt prefix can key capability wording
+	// ("real shell access") on what the agent CAN use, not this turn's pruned selection.
+	//
+	// This is session-stable BECAUSE tools.StableToolCatalog emits the whole registry in
+	// (Source, Name) order. It was NOT before: the band used to be the complement of the
+	// per-turn ranked selection, so its membership moved inversely with that selection and the comment here
+	// asserted a stability the code did not provide (measured on loyd 2026-11-21: two
+	// consecutive turns differed by five tools).
 	cfg.CatalogToolNames = sess.CatalogToolNames()
 	cfg.CapabilitySummary = buildCapabilitySummary(
 		ctx,

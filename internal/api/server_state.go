@@ -37,7 +37,6 @@ type AppState struct {
 	Approvals                routes.ApprovalService
 	Tools                    *tools.Registry
 	MCP                      *mcp.ConnectionManager
-	MCPGateway               *mcp.Gateway // serves the agent's tools to external MCP clients
 	Plugins                  *plugin.Registry
 	Browser                  *browser.Browser
 	TelegramWebhook          routesTelegramWebhook

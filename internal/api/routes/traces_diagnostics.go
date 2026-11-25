@@ -10,36 +10,6 @@ import (
 	"kopos/internal/pipeline"
 )
 
-// turnDiagnosticsRow holds the raw scanned summary fields for a turn's RCA
-// artifact, shared between the typed and map projections.
-type turnDiagnosticsRow struct {
-	id, tid, sessionID, channel, status, finalModel, finalProvider            string
-	totalMs, inferenceAttempts, fallbackCount, toolCallCount                  int64
-	guardRetryCount, verifierRetryCount, replaySuppressionCount               int64
-	requestMessages, requestTools, requestApproxTokens                        int64
-	requestToolSchemaTokens, requestAssembledTokens                           int64
-	requestToolSchemasJSON                                                    string
-	contextPressure, resourcePressure, resourceSnapshotJSON, primaryDiagnosis string
-	userNarrative, operatorNarrative, recommendationsJSON                     string
-	createdAt                                                                 string
-	diagnosisConfidence                                                       float64
-}
-
-// scanTurnDiagnosticsSummary loads the canonical turn-diagnostics summary row.
-func scanTurnDiagnosticsSummary(ctx context.Context, store *db.Store, turnID string) (turnDiagnosticsRow, error) {
-	row := db.NewRouteQueries(store).GetTurnDiagnostics(ctx, turnID)
-	var s turnDiagnosticsRow
-	err := row.Scan(
-		&s.id, &s.tid, &s.sessionID, &s.channel, &s.status, &s.finalModel, &s.finalProvider,
-		&s.totalMs, &s.inferenceAttempts, &s.fallbackCount, &s.toolCallCount,
-		&s.guardRetryCount, &s.verifierRetryCount, &s.replaySuppressionCount, &s.requestMessages, &s.requestTools,
-		&s.requestApproxTokens, &s.requestToolSchemaTokens, &s.requestAssembledTokens,
-		&s.requestToolSchemasJSON, &s.contextPressure, &s.resourcePressure, &s.resourceSnapshotJSON, &s.primaryDiagnosis,
-		&s.diagnosisConfidence, &s.userNarrative, &s.operatorNarrative, &s.recommendationsJSON, &s.createdAt,
-	)
-	return s, err
-}
-
 // loadTurnDiagnosticEvents reads the diagnostic event trail for a turn,
 // returning both the wire (map) projection and the typed events used to derive
 // the interpretive summary. On a row-level read error it writes the error to w
@@ -110,76 +80,74 @@ func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID strin
 
 // buildTurnDiagnosticsSummary derives the interpretive diagnostics summary and
 // projects it (plus the raw scanned fields) into the wire map.
-func buildTurnDiagnosticsSummary(s turnDiagnosticsRow, typedEvents []pipeline.TurnDiagnosticEvent) map[string]any {
+func buildTurnDiagnosticsSummary(s db.TurnDiagnosticsSummary, typedEvents []pipeline.TurnDiagnosticEvent) map[string]any {
 	typedSummary := pipeline.TurnDiagnosticSummary{
-		TurnID:                  s.tid,
-		SessionID:               s.sessionID,
-		Channel:                 s.channel,
-		Status:                  s.status,
-		FinalModel:              s.finalModel,
-		FinalProvider:           s.finalProvider,
-		TotalMs:                 s.totalMs,
-		InferenceAttempts:       int(s.inferenceAttempts),
-		FallbackCount:           int(s.fallbackCount),
-		ToolCallCount:           int(s.toolCallCount),
-		GuardRetryCount:         int(s.guardRetryCount),
-		VerifierRetryCount:      int(s.verifierRetryCount),
-		ReplaySuppressionCount:  int(s.replaySuppressionCount),
-		RequestMessages:         int(s.requestMessages),
-		RequestTools:            int(s.requestTools),
-		RequestApproxTokens:     int(s.requestApproxTokens),
-		RequestToolSchemaTokens: int(s.requestToolSchemaTokens),
-		RequestAssembledTokens:  int(s.requestAssembledTokens),
-		RequestToolSchemasJSON:  s.requestToolSchemasJSON,
-		ContextPressure:         s.contextPressure,
-		ResourcePressure:        s.resourcePressure,
-		ResourceSnapshotJSON:    s.resourceSnapshotJSON,
-		PrimaryDiagnosis:        s.primaryDiagnosis,
-		DiagnosisConfidence:     s.diagnosisConfidence,
-		UserNarrative:           s.userNarrative,
-		OperatorNarrative:       s.operatorNarrative,
-		RecommendationsJSON:     s.recommendationsJSON,
+		TurnID:                  s.TurnID,
+		SessionID:               s.SessionID,
+		Channel:                 s.Channel,
+		Status:                  s.Status,
+		FinalModel:              s.FinalModel,
+		FinalProvider:           s.FinalProvider,
+		TotalMs:                 s.TotalMs,
+		InferenceAttempts:       int(s.InferenceAttempts),
+		FallbackCount:           int(s.FallbackCount),
+		ToolCallCount:           int(s.ToolCallCount),
+		GuardRetryCount:         int(s.GuardRetryCount),
+		ReplaySuppressionCount:  int(s.ReplaySuppressionCount),
+		RequestMessages:         int(s.RequestMessages),
+		RequestTools:            int(s.RequestTools),
+		RequestApproxTokens:     int(s.RequestApproxTokens),
+		RequestToolSchemaTokens: int(s.RequestToolSchemaTokens),
+		RequestAssembledTokens:  int(s.RequestAssembledTokens),
+		RequestToolSchemasJSON:  s.RequestToolSchemasJSON,
+		ContextPressure:         s.ContextPressure,
+		ResourcePressure:        s.ResourcePressure,
+		ResourceSnapshotJSON:    s.ResourceSnapshotJSON,
+		PrimaryDiagnosis:        s.PrimaryDiagnosis,
+		DiagnosisConfidence:     s.DiagnosisConfidence,
+		UserNarrative:           s.UserNarrative,
+		OperatorNarrative:       s.OperatorNarrative,
+		RecommendationsJSON:     s.RecommendationsJSON,
 	}
 	typedSummary = pipeline.DeriveInterpretiveDiagnosticsSummary(typedSummary, typedEvents)
 
 	summary := map[string]any{
-		"id":                         s.id,
-		"turn_id":                    s.tid,
-		"session_id":                 s.sessionID,
-		"channel":                    s.channel,
-		"status":                     s.status,
-		"final_model":                s.finalModel,
-		"final_provider":             s.finalProvider,
-		"total_ms":                   s.totalMs,
-		"inference_attempts":         s.inferenceAttempts,
-		"fallback_count":             s.fallbackCount,
-		"tool_call_count":            s.toolCallCount,
-		"guard_retry_count":          s.guardRetryCount,
-		"verifier_retry_count":       s.verifierRetryCount,
-		"replay_suppression_count":   s.replaySuppressionCount,
-		"request_messages":           s.requestMessages,
-		"request_tools":              s.requestTools,
-		"request_approx_tokens":      s.requestApproxTokens,
-		"request_tool_schema_tokens": s.requestToolSchemaTokens,
-		"request_assembled_tokens":   s.requestAssembledTokens,
-		"request_tool_schemas_json":  s.requestToolSchemasJSON,
-		"context_pressure":           s.contextPressure,
-		"resource_pressure":          s.resourcePressure,
-		"primary_diagnosis":          s.primaryDiagnosis,
-		"diagnosis_confidence":       s.diagnosisConfidence,
+		"id":                         s.ID,
+		"turn_id":                    s.TurnID,
+		"session_id":                 s.SessionID,
+		"channel":                    s.Channel,
+		"status":                     s.Status,
+		"final_model":                s.FinalModel,
+		"final_provider":             s.FinalProvider,
+		"total_ms":                   s.TotalMs,
+		"inference_attempts":         s.InferenceAttempts,
+		"fallback_count":             s.FallbackCount,
+		"tool_call_count":            s.ToolCallCount,
+		"guard_retry_count":          s.GuardRetryCount,
+		"replay_suppression_count":   s.ReplaySuppressionCount,
+		"request_messages":           s.RequestMessages,
+		"request_tools":              s.RequestTools,
+		"request_approx_tokens":      s.RequestApproxTokens,
+		"request_tool_schema_tokens": s.RequestToolSchemaTokens,
+		"request_assembled_tokens":   s.RequestAssembledTokens,
+		"request_tool_schemas_json":  s.RequestToolSchemasJSON,
+		"context_pressure":           s.ContextPressure,
+		"resource_pressure":          s.ResourcePressure,
+		"primary_diagnosis":          s.PrimaryDiagnosis,
+		"diagnosis_confidence":       s.DiagnosisConfidence,
 		"user_narrative":             typedSummary.UserNarrative,
 		"operator_narrative":         typedSummary.OperatorNarrative,
-		"created_at":                 s.createdAt,
+		"created_at":                 s.CreatedAt,
 	}
-	if strings.TrimSpace(s.recommendationsJSON) != "" {
+	if strings.TrimSpace(s.RecommendationsJSON) != "" {
 		var recommendations any
-		if json.Unmarshal([]byte(s.recommendationsJSON), &recommendations) == nil {
+		if json.Unmarshal([]byte(s.RecommendationsJSON), &recommendations) == nil {
 			summary["recommendations"] = recommendations
 		}
 	}
-	if strings.TrimSpace(s.resourceSnapshotJSON) != "" {
+	if strings.TrimSpace(s.ResourceSnapshotJSON) != "" {
 		var resourceSnapshot any
-		if json.Unmarshal([]byte(s.resourceSnapshotJSON), &resourceSnapshot) == nil {
+		if json.Unmarshal([]byte(s.ResourceSnapshotJSON), &resourceSnapshot) == nil {
 			summary["resource_snapshot"] = resourceSnapshot
 		}
 	}
@@ -191,7 +159,7 @@ func buildTurnDiagnosticsSummary(s turnDiagnosticsRow, typedEvents []pipeline.Tu
 // surface identical canonical RCA data. Returns sql.ErrNoRows (via the summary scan) when
 // the turn has no diagnostics row.
 func TurnDiagnosticsData(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
-	s, err := scanTurnDiagnosticsSummary(ctx, store, turnID)
+	s, err := db.NewRouteQueries(store).ScanTurnDiagnostics(ctx, turnID)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +171,7 @@ func TurnDiagnosticsData(ctx context.Context, store *db.Store, turnID string) (m
 		"route_family": "traces",
 		"artifact":     "turn_diagnostics",
 		"fidelity":     "macro_detail",
-		"turn_id":      s.tid,
+		"turn_id":      s.TurnID,
 		"summary":      buildTurnDiagnosticsSummary(s, typed),
 		"events":       events,
 	}, nil

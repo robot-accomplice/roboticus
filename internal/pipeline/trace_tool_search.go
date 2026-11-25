@@ -21,6 +21,13 @@ package pipeline
 //                             pair. Preserved as an intentional Go
 //                             improvement (see System 01 Intentional
 //                             Deviations).
+//   - query                 — the exact text that was ranked
+//   - query_dim             — query vector width
+//   - descriptor_dims       — distinct descriptor vector widths; a width
+//                             other than query_dim scores every tool 0
+//   - ranked                — head of the full ranked set, pruned tools
+//                             included (omitted when empty)
+//   - query_embed_error     — embedder error when the query embed failed
 //
 // Safe to call with a nil recorder — no-ops. Safe to call outside a span —
 // the underlying Annotate is a no-op when no span is open.
@@ -51,5 +58,15 @@ func AnnotateToolSearchTrace(tr *TraceRecorder, stats agenttools.ToolSearchStats
 
 	if stats.EmbeddingStatus != "" {
 		tr.Annotate(TraceNSToolSearch+".embedding_status", stats.EmbeddingStatus)
+	}
+
+	tr.Annotate(TraceNSToolSearch+".query", stats.Query)
+	tr.Annotate(TraceNSToolSearch+".query_dim", stats.QueryDim)
+	tr.Annotate(TraceNSToolSearch+".descriptor_dims", stats.DescriptorDims)
+	if len(stats.Ranked) > 0 {
+		tr.Annotate(TraceNSToolSearch+".ranked", stats.Ranked)
+	}
+	if stats.QueryEmbedError != "" {
+		tr.Annotate(TraceNSToolSearch+".query_embed_error", stats.QueryEmbedError)
 	}
 }

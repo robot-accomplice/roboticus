@@ -3,6 +3,8 @@ package tools
 import (
 	"encoding/json"
 	"strings"
+
+	"kopos/internal/pathargs"
 )
 
 // OperationClass captures the kind of real-world effect a tool can have.
@@ -29,7 +31,8 @@ const (
 	OperationDelegation          OperationClass = "delegation"
 	OperationConfigWrite         OperationClass = "config_write"
 	// OperationDataRead covers reads against the hippocampus / structured
-	// data store (e.g. query_table). Treated as read-only exploration for
+	// data store (e.g. query_table) and the Slack read tools. Their output is
+	// marked untrusted (ReturnsThirdPartyText). Treated as read-only exploration for
 	// replay and admission purposes.
 	OperationDataRead OperationClass = "data_read"
 	// OperationDataWrite covers schema or row mutations against the
@@ -92,7 +95,20 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health", "read_inbox", "recommend_local_model":
+	case "get_channel_health", "read_inbox", "recommend_local_model",
+		"search_mail", "read_mail", "list_mail_folders",
+		// The calendar reads were classified nowhere, so they fell to
+		// OperationUnknown. filterReadOnlyToolDefs fails CLOSED, so that dropped all
+		// three from EVERY read-only surface, and toolAllowedForPolicy rejects
+		// OperationUnknown on every focused profile, so they were invisible there too.
+		// The EA could not read the diary it was built to manage. Same defect shape as
+		// browser_close_tab below.
+		//
+		// Classifying them here makes ReturnsThirdPartyText stop marking them by the
+		// OperationUnknown default, so calendar_list_events and calendar_read_event are
+		// added to thirdPartyTextTools to keep the untrusted label. calendar_free_time
+		// returns computed start/end timestamps only and carries no third-party text.
+		"calendar_list_events", "calendar_read_event", "calendar_free_time":
 		return OperationInspection
 	case "set_local_model":
 		return OperationConfigWrite
@@ -115,9 +131,41 @@ func OperationClassForName(name string) OperationClass {
 		return OperationDelegation
 	case "bash", "echo":
 		return OperationExecution
-	case "query_table":
+	case "query_table", "slack_list_channels", "slack_list_users", "slack_read_channel",
+		"slack_read_thread", "slack_search_messages":
 		return OperationDataRead
-	case "create_table", "insert_row", "alter_table", "drop_table":
+	case "create_table", "insert_row", "alter_table", "drop_table",
+		// move_mail and archive_mail change where the operator finds mail;
+		// send_email writes a message that cannot be taken back; draft_email
+		// writes a message into the operator's mailbox.
+		"move_mail", "archive_mail", "send_email", "draft_email",
+		// Slack writes act as the EA in Slack. Their output is ids Slack returns, not
+		// third-party text.
+		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm",
+		// A calendar write acts in the operator's calendar and other people see it.
+		// calendar_cancel_event cannot be taken back. They were classified nowhere, so
+		// they fell to OperationUnknown, which every focused profile rejects.
+		//
+		// Unlike the Slack writes, these do NOT return ids only: refuseIfBusy puts the
+		// clashing events into the refusal, with the title, description, location,
+		// organizer and attendee addresses that other people wrote. OperationDataWrite
+		// is exempt in ReturnsThirdPartyText, so all three are listed in
+		// thirdPartyTextTools to keep the untrusted label.
+		"calendar_create_event", "calendar_update_event", "calendar_cancel_event",
+		// channel_send starts a message as the EA on a chat channel, so a person sees
+		// it. It has four return paths and NONE of them carries third-party text, so
+		// it is deliberately NOT in thirdPartyTextTools:
+		//  1. the validation refusal, framework text;
+		//  2. the not-approved refusal, a framework constant;
+		//  3. the unknown or excluded channel refusal, which names channels from the
+		//     operator's own config and the fixed channelSendExcluded table;
+		//  4. the send failure, which is fixed text naming the platform and the
+		//     idempotency key. The platform API's own error is NOT rendered: it
+		//     carries the HTTP response body verbatim, so the sender logs it and
+		//     the model never reads it. slackCallFailed takes the same position.
+		// The tool never reads a message, so no path can return what another person
+		// wrote. Add it to thirdPartyTextTools the day a read path is added.
+		"channel_send":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",
@@ -357,7 +405,7 @@ func replayFingerprintKeyForOperation(op OperationClass, rawArgs string, metadat
 				return string(op) + ":" + path, proof.Path
 			}
 		}
-		if path := firstSemanticResource(rawArgs, "path", "file", "file_path", "target", "target_path", "note_path"); path != "" {
+		if path := firstSemanticResource(rawArgs, pathargs.FileAliases...); path != "" {
 			return string(op) + ":" + path, path
 		}
 	case OperationAuthorityWrite:
@@ -424,77 +472,4 @@ func canonicalArgumentShape(raw string) string {
 		return strings.ToLower(raw)
 	}
 	return strings.ToLower(string(buf))
-}
-
-// resolveToolNameBySuffix resolves a bare/short tool name to a single fully
-// qualified candidate. MCP tools are registered namespaced (mcp__server__tool),
-// but models routinely reference them by the bare suffix (e.g. browser_navigate).
-// Returns the exact match when present, otherwise the unique candidate ending in
-// "__<name>"; returns "" when there is no match or more than one (ambiguous —
-// callers must never guess which server's tool the model meant).
-func resolveToolNameBySuffix(name string, candidates []string) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-	suffix := "__" + name
-	var match string
-	n := 0
-	for _, c := range candidates {
-		c = strings.TrimSpace(c)
-		if c == name {
-			return c
-		}
-		if strings.HasSuffix(c, suffix) {
-			match = c
-			n++
-		}
-	}
-	if n == 1 {
-		return match
-	}
-	return ""
-}
-
-// DescribesAgentItself reports whether a tool's output describes the AGENT'S OWN MACHINERY rather
-// than the world the user asked about.
-//
-// It exists for one narrow but load-bearing purpose: deciding what may be shown to a user as an
-// answer when the model produced none. Such output is legitimate and necessary AS INPUT TO THE
-// MODEL -- "Not in the catalog: playwright_mcp. Check the tool catalog for exact names." is how the
-// loop tells the model to pick a different tool, and a memory recall is how it grounds itself. It
-// is never an answer to a user's question, because it is not about their question.
-//
-// Measured 2026-08-02, baseline-primary soak, web_capability_truth: a turn asked to open
-// example.com returned, as its user-visible reply, that catalog instruction concatenated with three
-// recalled cron-job memories. The turn had made 58 tool calls over 30 attempts and ended degraded
-// with no answer, and the finalize fallback joined its last tool results into prose. Both filters
-// then in place passed the text -- it is readable, and it is not a serialized payload -- because
-// they ask whether output LOOKS like prose, and this output does. The missing question was whose
-// voice it is in.
-//
-// Keyed on the operation class rather than on phrases in the text, so a new introspective tool is
-// covered by classifying it (which it needs anyway) instead of by anyone remembering to add its
-// wording to a list of strings to suppress.
-//
-// Memory reads are deliberately NOT included, though the same soak turn leaked those too. Their
-// output is an envelope wrapped around genuine content: "recall_memory found 3 stored value(s)" is
-// the subsystem narrating itself, but the values under it can be exactly what was asked for -- a
-// deadline-bail turn recalling "Your mentor is Dr. Priya Venkataraman" must still answer with it.
-// Suppressing the whole tool would trade a leak for a silence. The envelope is stripped instead,
-// by StripMemoryRecallEnvelope, which lives next to the code that writes it.
-func DescribesAgentItself(toolName string) bool {
-	if OperationClassForName(toolName) == OperationCapabilityInventory {
-		return true
-	}
-	// get_memory_stats is classed OperationMemoryRead beside recall_memory, but the two differ in
-	// exactly the way that matters here: recall_memory returns remembered CONTENT, while this
-	// returns counts about the memory subsystem. "memory: 3 entries, 0 pending" answers no
-	// question a user asked.
-	//
-	// Named here rather than reclassified. Four subsystems key on OperationMemoryRead -- the
-	// weak-model floor guard, behavioural deferral evidence, tool selection and policy priority --
-	// and moving this tool between classes would silently change all of them to fix a finalize
-	// bug. The class is right for what it is used for; this predicate simply needs a finer cut.
-	return toolName == "get_memory_stats"
 }

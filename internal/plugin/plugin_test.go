@@ -3,6 +3,9 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -124,5 +127,72 @@ func TestValidateManifest(t *testing.T) {
 	empty := &Manifest{Name: "", Version: "1.0.0"}
 	if err := ValidateManifest(empty); err == nil {
 		t.Error("empty name should be rejected")
+	}
+}
+
+// TestValidateManifest_RejectsUnknownRiskLevel protects against a typo such as "hgih" reaching the
+// agent registry, where an unknown level maps to safe.
+func TestValidateManifest_RejectsUnknownRiskLevel(t *testing.T) {
+	bad := &Manifest{Name: "p", Version: "1", Tools: []ManifestTool{{Name: "t", RiskLevel: "hgih"}}}
+	if err := ValidateManifest(bad); err == nil {
+		t.Fatal("unknown risk_level must be rejected")
+	}
+	for _, level := range []string{"", "safe", "caution", "high"} {
+		ok := &Manifest{Name: "p", Version: "1", Tools: []ManifestTool{{Name: "t", RiskLevel: level}}}
+		if err := ValidateManifest(ok); err != nil {
+			t.Errorf("risk_level %q must stay valid: %v", level, err)
+		}
+	}
+}
+
+// TestScriptPluginTools_RiskLevelPrecedenceAndDangerousFloor protects all three halves of the
+// mapping: an explicit risk_level wins (caution is unreachable from the boolean), a standalone plugin
+// that omits it keeps today's dangerous-flag behaviour, and dangerous = true is a FLOOR. A manifest
+// that sets dangerous = true and risk_level = "safe" states two contradictory things; the dangerous
+// flag must not be silently lowered by the field added beside it.
+func TestScriptPluginTools_RiskLevelPrecedenceAndDangerousFloor(t *testing.T) {
+	m := Manifest{Name: "p", Version: "1", Tools: []ManifestTool{
+		{Name: "explicit", RiskLevel: RiskLevelCaution},
+		{Name: "raises-over-flag", RiskLevel: RiskLevelHigh, Dangerous: false},
+		{Name: "cannot-lower-flag", RiskLevel: RiskLevelSafe, Dangerous: true},
+		{Name: "cannot-lower-flag-caution", RiskLevel: RiskLevelCaution, Dangerous: true},
+		{Name: "flag-high", Dangerous: true},
+		{Name: "flag-none"},
+	}}
+	want := map[string]string{
+		"explicit":                  RiskLevelCaution,
+		"raises-over-flag":          RiskLevelHigh,
+		"cannot-lower-flag":         RiskLevelHigh,
+		"cannot-lower-flag-caution": RiskLevelHigh,
+		"flag-high":                 RiskLevelHigh,
+		"flag-none":                 RiskLevelSafe,
+	}
+	for _, td := range NewScriptPlugin(m, t.TempDir()).Tools() {
+		if td.RiskLevel != want[td.Name] {
+			t.Errorf("tool %s risk = %q, want %q", td.Name, td.RiskLevel, want[td.Name])
+		}
+	}
+}
+
+// TestLoadManifestDir_TomlToolDeclarationReachesToolDef protects the ticket's declaration fields:
+// the TOML decoder matches snake_case keys only through tags, so without them a TOML manifest's
+// parameters_schema and risk_level were silently dropped and the tool got the default schema.
+func TestLoadManifestDir_TomlToolDeclarationReachesToolDef(t *testing.T) {
+	dir := t.TempDir()
+	body := "name = \"p\"\nversion = \"1\"\n[[tools]]\nname = \"t\"\ndescription = \"d\"\nrisk_level = \"caution\"\n" +
+		"parameters_schema = '{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}'\n"
+	if err := os.WriteFile(filepath.Join(dir, "manifest.toml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadManifestDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	td := NewScriptPlugin(*m, dir).Tools()[0]
+	if td.RiskLevel != RiskLevelCaution {
+		t.Errorf("risk = %q, want caution", td.RiskLevel)
+	}
+	if !strings.Contains(string(td.Parameters), "city") {
+		t.Errorf("declared parameter schema was dropped: %s", td.Parameters)
 	}
 }

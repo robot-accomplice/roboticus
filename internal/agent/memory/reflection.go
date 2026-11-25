@@ -43,9 +43,7 @@ type EpisodeSummary struct {
 	ErrorsSeen          []string      // error messages from failed tool calls
 	GuardViolations     []string      // final guard violations applied to the answer
 	GuardRetried        bool          // whether the turn required a guard-triggered retry
-	ResultQuality       float64       // 0-1 blended signal: verifier pass + tool success rate
-	VerifierPassed      bool          // whether the verifier passed the final answer
-	VerifiedRecorded    int           // verified conclusions written into executive state
+	ResultQuality       float64       // 0-1 blended signal: tool success rate + evidence coverage
 	QuestionsOpened     int           // unresolved questions opened for uncovered subgoals
 	QuestionsResolved   int           // prior unresolved questions closed by this turn
 	AssumptionsRecorded int           // assumptions written into executive state
@@ -210,10 +208,6 @@ func (es *EpisodeSummary) FormatForStorage() string {
 	}
 	if es.GuardRetried {
 		b.WriteString(" | GuardRetried: yes")
-	}
-	if es.VerifiedRecorded > 0 {
-		b.WriteString(" | ExecutiveVerified: ")
-		b.WriteString(strconv.Itoa(es.VerifiedRecorded))
 	}
 	if es.QuestionsOpened > 0 {
 		b.WriteString(" | ExecutiveQuestionsOpened: ")

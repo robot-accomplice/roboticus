@@ -184,22 +184,6 @@ func TestConfig_Validate_AutonomyLimitsRejectNegatives(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Error("negative autonomy_max_turn_duration_seconds must be rejected")
 	}
-	// Its sibling had NO check (KOP-113 (#347)): a negative was accepted at load and absorbed
-	// at runtime by continuationBudget() reading max <= 0 as "use the default", so an
-	// operator who wrote -1 meaning "unlimited" silently got the default instead. A
-	// runtime fallback is not validation, and docs/configuration.md asserted the rule
-	// that was never enforced.
-	cfg = DefaultConfig()
-	cfg.Agent.AutonomyMaxTurnContinuations = -1
-	if err := cfg.Validate(); err == nil {
-		t.Error("negative autonomy_max_turn_continuations must be rejected")
-	}
-	// 0 stays meaningful: it is the documented "auto" and must keep validating.
-	cfg = DefaultConfig()
-	cfg.Agent.AutonomyMaxTurnContinuations = 0
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("0 (auto) autonomy_max_turn_continuations must validate: %v", err)
-	}
 }
 
 // agent.autonomy_max_react_turns was VALIDATED but never consumed: the loop used a hardcoded
@@ -229,5 +213,23 @@ func TestHealLegacyAutonomyMaxReactTurns(t *testing.T) {
 		if got := healLegacyAutonomyMaxReactTurns(deliberate); got != deliberate {
 			t.Errorf("deliberate value %d must be left alone, got %d", deliberate, got)
 		}
+	}
+}
+
+// server.trusted_proxy_cidrs decides whose X-Forwarded-For the rate limiter believes. A typo
+// there used to surface only at runtime, where the limiter fails closed to "trust no proxy" and
+// every client behind the real proxy then shares one bucket. Reject it at load instead.
+func TestConfig_Validate_RejectsInvalidTrustedProxyCIDR(t *testing.T) {
+	for _, bad := range []string{"10.0.0.1", "10.0.0.0/33", "not-a-cidr", ""} {
+		cfg := DefaultConfig()
+		cfg.Server.TrustedProxyCIDRs = []string{"192.168.0.0/16", bad}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("trusted_proxy_cidrs entry %q passed validation", bad)
+		}
+	}
+	cfg := DefaultConfig()
+	cfg.Server.TrustedProxyCIDRs = []string{"10.0.0.0/8", "fd00::/8"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid trusted_proxy_cidrs rejected: %v", err)
 	}
 }

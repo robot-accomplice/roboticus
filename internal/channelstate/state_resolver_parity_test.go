@@ -39,6 +39,7 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 		"telegram": channel.DefaultTelegramTokenKeystoreName,
 		"whatsapp": channel.DefaultWhatsAppTokenKeystoreName,
 		"discord":  channel.DefaultDiscordTokenKeystoreName,
+		"slack":    channel.DefaultSlackBotTokenKeystoreName,
 		"email":    mailruntime.SecretEmailPassword,
 	}
 
@@ -49,6 +50,7 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 		cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
 		cfg.Channels.WhatsApp = &core.WhatsAppConfig{Enabled: true}
 		cfg.Channels.Discord = &core.DiscordConfig{Enabled: true}
+		cfg.Channels.Slack = &core.SlackConfig{Enabled: true, Mode: core.SlackModeBot}
 		cfg.Channels.Email = &core.EmailConfig{Enabled: true}
 		return cfg
 	}
@@ -88,6 +90,10 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// Slack is the one channel with a second fixed key (the Socket Mode app token).
+		if err := ks.Set(channel.DefaultSlackAppTokenKeystoreName, "secret-value"); err != nil {
+			t.Fatal(err)
+		}
 		cfg := newCfg()
 		rows := Channels(&cfg, ks)
 		for name := range keyByChannel {
@@ -101,4 +107,65 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestChannels_SlackNamesTheMissingAppToken pins the two-key Slack contract. The runtime will not
+// register Slack without BOTH tokens, so a bot token alone must still read missing_secret, and the
+// row must name the app token: an operator told "slack_bot_token is missing" when it is present
+// would chase the wrong secret.
+func TestChannels_SlackNamesTheMissingAppToken(t *testing.T) {
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "ks.enc"),
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Set(channel.DefaultSlackBotTokenKeystoreName, "xoxb-test"); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.DefaultConfig()
+	cfg.Channels.Slack = &core.SlackConfig{Enabled: true, Mode: core.SlackModeBot}
+	c := channelByName(Channels(&cfg, ks), "slack")
+	if c == nil {
+		t.Fatal("slack channel not present")
+	}
+	if c.Status != "missing_secret" || c.TokenRef != channel.DefaultSlackAppTokenKeystoreName {
+		t.Fatalf("bot token only: want missing_secret naming %q, got %q naming %q",
+			channel.DefaultSlackAppTokenKeystoreName, c.Status, c.TokenRef)
+	}
+}
+
+// TestChannels_SlackPicksTheKeyOfItsMode pins the no-fallback rule. In user mode the runtime
+// registers Slack only with slack_user_token, so a bot token in the keystore must not make the row
+// read configured: the operator would see a healthy channel that never starts.
+func TestChannels_SlackPicksTheKeyOfItsMode(t *testing.T) {
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "ks.enc"),
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{
+		channel.DefaultSlackBotTokenKeystoreName: "xoxb-test",
+		channel.DefaultSlackAppTokenKeystoreName: "xapp-test",
+	} {
+		if err := ks.Set(name, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := core.DefaultConfig()
+	cfg.Channels.Slack = &core.SlackConfig{Enabled: true, Mode: core.SlackModeUser}
+	c := channelByName(Channels(&cfg, ks), "slack")
+	if c == nil || c.Status != "missing_secret" || c.TokenRef != channel.DefaultSlackUserTokenKeystoreName {
+		t.Fatalf("user mode with only a bot token: want missing_secret naming %q, got %+v",
+			channel.DefaultSlackUserTokenKeystoreName, c)
+	}
+	if err := ks.Set(channel.DefaultSlackUserTokenKeystoreName, "xoxp-test"); err != nil {
+		t.Fatal(err)
+	}
+	if c = channelByName(Channels(&cfg, ks), "slack"); c.Status != "configured" {
+		t.Fatalf("user mode with user and app tokens: want configured, got %q", c.Status)
+	}
 }

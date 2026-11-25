@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"time"
+
+	"kopos/internal/mail"
 )
 
 // hygiene_retention_age_rules.go — the declarative age-prunes that make retentionAgeBounded mean
@@ -43,16 +45,12 @@ var agedTelemetryTables = []string{
 	"task_steps", // child of agent_tasks — must precede it
 	"agent_tasks",
 	"actuation_ledger",
-	// An outbound-mail dedup claim is useful only while a resend of that message is still possible.
-	// Once no retry chain can fire again the row protects nothing and is pure growth, one per email
-	// the agent has ever sent. It prunes on the same operational window as the rest: far longer than
-	// any retry chain, far shorter than forever.
-	"mail_outbox",
 	"agency_evaluations",
 	"agent_delegation_outcomes",
 	"consolidation_log",
 	"discovered_agents",
 	"heartbeat_task_results",
+	"mail_messages",
 	"metric_snapshots",
 	"os_personality_history",
 	"revenue_feedback",
@@ -79,10 +77,28 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 		return total, err
 	}
 
+	// mail_outbox has its own rule because it is the one age-bounded table with rows that must NOT be
+	// pruned by age. A dedup claim is useful only while a resend of that message is still possible,
+	// so the row is pure growth once no retry chain can fire (one per email the agent has ever sent).
+	// But an 'unknown' outcome is a send whose delivery nobody can vouch for, waiting for a human to
+	// resolve it (KOP-326). Pruning it by age would delete the only record that the send was
+	// ambiguous. COALESCE keeps rows written before the outcome column (NULL) prunable.
+	n, err := s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"mail_outbox"},
+		CutoffColumn:     "created_at",
+		ExtraWhere:       "COALESCE(outcome, '') <> ?",
+		ExtraWhereArgs:   []any{mail.OutcomeUnknown},
+		MinRetentionDays: turnDiagnosticRetentionMinDays,
+	}, retentionDays, now)
+	total += n
+	if err != nil {
+		return total, err
+	}
+
 	// hygiene_log stamps sweep_at, not created_at, so it needs its own rule — and it is exactly
 	// the table a created_at-keyed prune (or the created_at-keyed enumeration test) skips
 	// silently. cutoffColumnFor records the departure; this consumes it.
-	n, err := s.pruneByRetentionRule(ctx, retentionRule{
+	n, err = s.pruneByRetentionRule(ctx, retentionRule{
 		Tables:           []string{"hygiene_log"},
 		CutoffColumn:     cutoffColumnFor("hygiene_log"),
 		MinRetentionDays: turnDiagnosticRetentionMinDays,
@@ -128,8 +144,8 @@ var userDecidedClasses = []userDecidedClass{
 		//
 		// service_requests belongs here, not in agedTelemetryTables, because it is the ONLY
 		// place a payment RECEIVED is recorded: payment_tx_hash, paid_amount and
-		// payment_verified_at are written by ServiceRequestsRepository.UpdateStatusDetails and
-		// nowhere else, and the transactions table -- the one that looks like the books -- has a
+		// payment_verified_at are written by ServiceRequestsRepository.CompareAndSetStatus and
+		// nowhere else (service_request_events holds the audit trail of each attempt), and the transactions table -- the one that looks like the books -- has a
 		// single writer (RevenueAccountingRepository.RecordTransaction) with no production
 		// caller. Deleting a service_requests row therefore destroys the sole evidence that a
 		// customer paid, with no second copy to reconstruct it from. It sat under the 30-day
@@ -137,16 +153,21 @@ var userDecidedClasses = []userDecidedClass{
 		// destroyed along with the proof of payment; the registry's own recorded intent
 		// ("prune TERMINAL rows by age") was narrower than what the code did. An 85x shorter
 		// clock than every other money table was a misclassification, not a decision.
-		tables: []string{"transactions", "x402_payments", "inference_costs", "service_requests"},
+		tables: []string{"transactions", "x402_payments", "inference_costs", "service_requests", "service_request_events"},
 		days:   func(p RetentionPolicy) int { return p.FinancialDays },
 	},
 	{
 		// Authority + accountability: who authorized what, what the agent decided on its own
 		// (Rule 14), and what the user consented to. consent_requests/approval_requests are also
 		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
+		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
+			"skill_cli_grant_events",
+			"setting_audit", "subagent_retirements",
 			"approval_requests", "consent_requests",
+			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",
+			"outbound_write_attempts",
 		},
 		days: func(p RetentionPolicy) int { return p.AuditDays },
 	},

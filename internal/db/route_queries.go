@@ -73,17 +73,6 @@ func (rq *RouteQueries) ListSkillsFull(ctx context.Context) (*sql.Rows, error) {
 		 FROM skills ORDER BY name`)
 }
 
-// --- Sub-agents ---
-
-// ListRetirementCandidates returns sub-agents not used in 30+ days.
-func (rq *RouteQueries) ListRetirementCandidates(ctx context.Context) (*sql.Rows, error) {
-	return rq.q.QueryContext(ctx,
-		`SELECT id, name, display_name, model, role, created_at
-		 FROM sub_agents
-		 WHERE created_at < datetime('now', '-30 days')
-		 ORDER BY created_at ASC`)
-}
-
 // --- Workspace ---
 
 // ListSubAgentRoster returns subagent roster data.

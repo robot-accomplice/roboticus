@@ -25,31 +25,45 @@ func TestDefaultConfig_FillsProtocolDefaults(t *testing.T) {
 	}
 }
 
-func TestImplicitTLSPolicySupportsLocalBridgePorts(t *testing.T) {
+// The dialer and the STARTTLS upgrade both follow one resolver. In auto mode a
+// remote SMTP submission port (587) must connect plain and upgrade: dialing TLS
+// there broke every send on loyd with "first record does not look like a TLS
+// handshake". A loopback bridge stays plain, and explicit modes always win.
+func TestResolveMailTransport(t *testing.T) {
 	tests := []struct {
 		name     string
 		host     string
 		port     int
 		security string
-		wantTLS  bool
+		want     mailTransport
 	}{
-		{name: "remote imap default uses implicit tls", host: "imap.example.com", port: DefaultIMAPPort, wantTLS: true},
-		{name: "local bridge imap port uses plain socket in auto mode", host: "127.0.0.1", port: 1143, wantTLS: false},
-		{name: "localhost pop3 bridge port uses plain socket in auto mode", host: "localhost", port: 1110, wantTLS: false},
-		{name: "explicit tls overrides local endpoint", host: "127.0.0.1", port: 1143, security: SecurityTLS, wantTLS: true},
-		{name: "explicit plain overrides remote default port", host: "imap.example.com", port: DefaultIMAPPort, security: SecurityPlain, wantTLS: false},
+		{name: "remote imap default uses implicit tls", host: "imap.example.com", port: DefaultIMAPPort, want: transportImplicitTLS},
+		{name: "remote smtps port uses implicit tls", host: "smtp.example.com", port: smtpImplicitTLSPort, want: transportImplicitTLS},
+		{name: "remote smtp submission port upgrades with starttls", host: "smtp.example.com", port: DefaultSMTPPort, want: transportStartTLS},
+		{name: "remote imap 143 upgrades with starttls", host: "imap.example.com", port: imapStartTLSPort, want: transportStartTLS},
+		{name: "local bridge imap port uses plain socket in auto mode", host: "127.0.0.1", port: 1143, want: transportPlain},
+		{name: "localhost pop3 bridge port uses plain socket in auto mode", host: "localhost", port: 1110, want: transportPlain},
+		{name: "explicit tls overrides local endpoint", host: "127.0.0.1", port: 1143, security: SecurityTLS, want: transportImplicitTLS},
+		{name: "explicit plain overrides remote default port", host: "imap.example.com", port: DefaultIMAPPort, security: SecurityPlain, want: transportPlain},
+		{name: "explicit starttls on a local bridge", host: "127.0.0.1", port: 1143, security: SecurityStartTLS, want: transportStartTLS},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := implicitTLSEnabledForEndpoint(tt.host, tt.port, tt.security)
+			got, err := resolveMailTransport(tt.host, tt.port, tt.security)
 			if err != nil {
-				t.Fatalf("implicitTLSEnabledForEndpoint: %v", err)
+				t.Fatalf("resolveMailTransport: %v", err)
 			}
-			if got != tt.wantTLS {
-				t.Fatalf("tls = %v, want %v", got, tt.wantTLS)
+			if got != tt.want {
+				t.Fatalf("transport = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestResolveMailTransport_RejectsUnknownMode(t *testing.T) {
+	if _, err := resolveMailTransport("smtp.example.com", DefaultSMTPPort, "ssl3"); err == nil {
+		t.Fatal("an unknown security mode must fail, not fall back to a transport")
 	}
 }
 
@@ -66,9 +80,12 @@ func TestService_BufferRoundTrip(t *testing.T) {
 }
 
 func TestParseRawMessage(t *testing.T) {
-	from, subject, body := parseRawMessage("From: alice@example.com\nSubject: Hi\n\nBody text")
+	from, subject, body, attachments := parseRawMessage("From: alice@example.com\nSubject: Hi\n\nBody text")
 	if from != "alice@example.com" || subject != "Hi" || body != "Body text" {
 		t.Fatalf("parsed = %q %q %q", from, subject, body)
+	}
+	if len(attachments) != 0 {
+		t.Fatalf("a plain message reports attachments: %#v", attachments)
 	}
 }
 

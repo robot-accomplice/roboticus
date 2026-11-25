@@ -150,9 +150,14 @@ func TestFitness_DefaultGuardChain_ContainsRequiredGuards(t *testing.T) {
 		names[name] = true
 	}
 
+	// The chain must still carry the hard safety net. empty_response used to be
+	// listed here; that guard is deleted, so the surviving contract is that every
+	// safety guard is present and none was dropped by accident.
 	required := []string{
-		"empty_response",
+		"action_verification",
 		"system_prompt_leak",
+		"config_protection",
+		"financial_action_truth",
 	}
 	for _, guard := range required {
 		if !names[guard] {
@@ -364,10 +369,14 @@ func TestFitness_Wallet_DoesNotImportAPI(t *testing.T) {
 func TestFitness_GuardRegistry_CoversRequiredGuards(t *testing.T) {
 	src := readRepoFile(t, repoRootPath("internal", "pipeline", "guard_registry.go"))
 
-	// The default registry must register at least these guard names.
+	// The default registry must register at least these guard names. The list was
+	// EmptyResponseGuard + SystemPromptLeakGuard; the shaping guards are deleted,
+	// so it now names the full hard-safety set and fails if any one is dropped.
 	required := []string{
-		"EmptyResponseGuard",
+		"ActionVerificationGuard",
 		"SystemPromptLeakGuard",
+		"ConfigProtectionGuard",
+		"FinancialActionTruthGuard",
 	}
 	for _, guard := range required {
 		if !strings.Contains(src, guard) {

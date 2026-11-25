@@ -120,18 +120,28 @@ func CORSMiddleware(allowedOrigins []string, maxAge int) func(http.Handler) http
 	}
 }
 
+// RemoteAddrIsLoopback reports whether a request came from this host.
+//
+// It reads the RAW RemoteAddr, never a forwarded-for header, so a reverse proxy cannot be made to
+// vouch for a remote caller. Every loopback decision in this package calls it, so there is one
+// answer to "is this caller local" rather than one per gate.
+func RemoteAddrIsLoopback(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // APIKeyAuth is middleware that validates the API key from x-api-key header
 // or Authorization: Bearer token. Empty apiKey means loopback-only access.
 func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// If no API key configured, allow loopback only.
-			// IMPORTANT: Use the raw RemoteAddr (before X-Forwarded-For rewriting)
-			// to prevent header-spoofing auth bypass behind reverse proxies.
 			if apiKey == "" {
-				host, _, _ := net.SplitHostPort(r.RemoteAddr)
-				ip := net.ParseIP(host)
-				if ip != nil && ip.IsLoopback() {
+				if RemoteAddrIsLoopback(r.RemoteAddr) {
 					r = r.WithContext(routes.WithUnauthenticatedLoopback(r.Context()))
 					next.ServeHTTP(w, r)
 					return
@@ -140,15 +150,7 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 				return
 			}
 
-			// Extract key from x-api-key header or Authorization: Bearer.
-			key := r.Header.Get("x-api-key")
-			if key == "" {
-				auth := r.Header.Get("Authorization")
-				if strings.HasPrefix(auth, "Bearer ") {
-					key = strings.TrimPrefix(auth, "Bearer ")
-				}
-			}
-
+			key := presentedAPIKey(r)
 			if key == "" {
 				http.Error(w, `{"error":"missing API key"}`, http.StatusUnauthorized)
 				return
@@ -163,6 +165,18 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// presentedAPIKey returns the key a request presents in x-api-key or Authorization: Bearer.
+// APIKeyAuth and the rate limiter share it, so both read the same credential the same way.
+func presentedAPIKey(r *http.Request) string {
+	if key := r.Header.Get("x-api-key"); key != "" {
+		return key
+	}
+	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		return strings.TrimPrefix(auth, "Bearer ")
+	}
+	return ""
 }
 
 // SecurityHeaders adds security headers to every response.

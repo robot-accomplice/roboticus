@@ -77,12 +77,7 @@ func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestName
 	}
 
 	extractDir := filepath.Join(tmpDir, "extract")
-	if strings.HasSuffix(sourceURL, ".tar.gz") || strings.HasSuffix(sourceURL, ".tgz") {
-		err = extractTarGz(archivePath, extractDir)
-	} else {
-		err = extractZip(archivePath, extractDir)
-	}
-	if err != nil {
+	if err := ExtractArchive(archivePath, extractDir, sourceURL); err != nil {
 		cleanup()
 		return "", func() {}, err
 	}
@@ -93,6 +88,16 @@ func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestName
 		return "", func() {}, err
 	}
 	return sourceDir, cleanup, nil
+}
+
+// ExtractArchive extracts archive into dest with the package-archive guards: no path traversal, no
+// links, and at most MaxExtractBytes decompressed. name picks the format: a .tar.gz or .tgz suffix is a
+// gzip tarball, anything else is a zip.
+func ExtractArchive(archive, dest, name string) error {
+	if strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".tgz") {
+		return extractTarGz(archive, dest)
+	}
+	return extractZip(archive, dest)
 }
 
 func resolveSourceDir(extractDir, subdir string, manifestNames []string) (string, error) {

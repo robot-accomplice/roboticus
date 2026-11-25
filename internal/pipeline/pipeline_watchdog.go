@@ -64,6 +64,16 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 		if cs.Duration < stageLivenessThreshold {
 			return
 		}
+		// A turn waiting on an operator approval is not stalled, and saying so is wrong three
+		// times over: it records error-level stage_liveness_warning events for work the framework
+		// is not doing, it writes turn diagnostics on every probe, and it sends the user a
+		// "still working" message while the thing being waited on is the user. Observed on loyd
+		// 2026-11-20: one send_email approval produced eight warnings, eight writes and one
+		// filler message in 140s. The wait is bounded by the approval timeout, which is the
+		// guard that belongs here.
+		if pc.humanWait.Waiting() {
+			return
+		}
 		// Log on first detection OR after another probe
 		// interval has elapsed. Prevents both spam (every
 		// probe) and silence (only on transitions).

@@ -3,7 +3,6 @@ package pipeline
 
 import (
 	"fmt"
-	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
 
@@ -18,50 +17,6 @@ func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool)
 		return recovered, true
 	}
 	return "", false
-}
-
-func artifactWriteOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if !result.RetryRequested || ctx == nil {
-		return "", false
-	}
-	if !artifactProofGapRetryReason(result.RetryReason) {
-		return "", false
-	}
-	proof := latestSuccessfulArtifactWriteProof(ctx.ToolResults)
-	if proof == nil {
-		return "", false
-	}
-	path := strings.TrimSpace(proof.Path)
-	if path == "" {
-		path = strings.TrimSpace(proof.ResolvedPath)
-	}
-	if path == "" {
-		return "Artifact write completed and was verified by typed write proof.", true
-	}
-	return "Wrote and verified `" + path + "`.", true
-}
-
-func latestSuccessfulArtifactWriteProof(results []ToolResultEntry) *agenttools.ArtifactProof {
-	for i := len(results) - 1; i >= 0; i-- {
-		tr := results[i]
-		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) {
-			continue
-		}
-		if tr.ArtifactProof != nil {
-			return tr.ArtifactProof
-		}
-		if proof, ok := agenttools.ParseArtifactProof(tr.Metadata); ok {
-			return proof
-		}
-	}
-	return nil
-}
-
-func schedulerCreateOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if !result.RetryRequested || ctx == nil {
-		return "", false
-	}
-	return schedulerCreateOutcomeFromEvidence(ctx)
 }
 
 func schedulerCreateOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
@@ -141,15 +96,4 @@ func replyOnlyLiteralCased(prompt string) string {
 	default:
 		return literal
 	}
-}
-
-func projectInspectionListingResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
-	if ctx == nil || !inspectionListingCoverageRequired(ctx.UserPrompt) {
-		return "", false
-	}
-	entries := inspectionEvidenceEntries(ctx.ToolResults)
-	if len(entries) == 0 || contentMentionsObservedInspectionEntry(content, entries) {
-		return "", false
-	}
-	return formatInspectionListingOutcome(entries, ctx), true
 }

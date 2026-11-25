@@ -27,20 +27,39 @@ const (
 	llConvoMaxPerMessage = 800
 )
 
-func draftWarrantsConstrainedRouter(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) bool {
-	inadequate, _ := draftRouterGate(ctx, judge, session, request, content)
+// Adequacy basis values. They name WHAT decided the constrained router's gate, which an RCA
+// cannot infer from the boolean alone.
+const (
+	draftBasisEmpty            = "empty_draft"                // nothing to keep, so the router may choose a tool
+	draftBasisReplayTranscript = "provider_replay_transcript" // the model echoed the engine's tool-history grammar instead of calling
+	draftBasisNonEmpty         = "non_empty_draft"            // the model produced prose; it stands
+)
+
+func draftWarrantsConstrainedRouter(session *Session, content string) bool {
+	inadequate, _ := draftRouterGate(session, content)
 	return inadequate
 }
 
-// draftRouterGate is draftWarrantsConstrainedRouter plus the basis that decided it, so the skip
-// event can record WHY the router stood down instead of asserting an adequacy judgement that may
-// never have been made. See draftSupportBasis.
-func draftRouterGate(ctx context.Context, judge DraftAnswerJudge, session *Session, request, content string) (bool, string) {
+// draftRouterGate decides whether the constrained router may fire, and reports the basis.
+//
+// The question used to go to the answer judge: one model round trip per think turn, to decide
+// whether the model's own prose counted as an answer. That judge is deleted, so the gate is
+// deterministic: only an EMPTY draft lets the router act. Forcing a tool onto prose the model
+// chose to write is the measured over-fire this gate exists to prevent (soak-observed:
+// get_memory_stats on a "repeat the value I gave you" turn), and a non-empty draft is kept.
+//
+// One non-empty draft is not prose: the engine's own tool-history replay grammar echoed back
+// (llm.IsProviderReplayTranscript). It describes a call the model did not make (turn 8a121094),
+// so it is the exact case the router exists for. The engine writes that grammar, so recognising
+// it is structural, not a reading of the model's meaning.
+func draftRouterGate(_ *Session, content string) (bool, string) {
 	if strings.TrimSpace(content) == "" {
 		return true, draftBasisEmpty
 	}
-	supported, basis := draftSupportBasis(ctx, judge, session, request, content)
-	return !supported, basis
+	if llm.IsProviderReplayTranscript(content) {
+		return true, draftBasisReplayTranscript
+	}
+	return false, draftBasisNonEmpty
 }
 
 // applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic

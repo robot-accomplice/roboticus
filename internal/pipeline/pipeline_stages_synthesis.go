@@ -49,6 +49,7 @@ func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)
+	sess.SetSharedChat(input.SharedChat)
 }
 
 // expandShortFollowup detects short reactions and prepends prior context.
@@ -82,15 +83,13 @@ func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core
 // so handlers can make context-aware decisions about whether to match.
 func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content string, correctionTurn bool, channelLabel string) *Outcome {
 	sctx := &ShortcutContext{
-		CorrectionTurn:          correctionTurn,
-		DelegationProvenance:    false, // Set by caller when applicable
-		HasConversationContext:  session.TurnCount() > 0,
-		AgentName:               session.AgentName,
-		CapabilitySummary:       "",
-		ConfiguredAccessSummary: "",
-		SessionTurnCount:        session.TurnCount(),
-		PreviousAssistantText:   session.LastAssistantContent(),
-		ChannelLabel:            channelLabel,
+		CorrectionTurn:         correctionTurn,
+		DelegationProvenance:   false, // Set by caller when applicable
+		HasConversationContext: session.TurnCount() > 0,
+		AgentName:              session.AgentName,
+		SessionTurnCount:       session.TurnCount(),
+		PreviousAssistantText:  session.LastAssistantContent(),
+		ChannelLabel:           channelLabel,
 	}
 	// Capability / configured-access summaries are no longer consumed by any
 	// shortcut: those runtime-state questions are grounded in the model prompt

@@ -52,6 +52,12 @@ const (
 	DBWriterDiagnostics = "diagnostics"
 	// DBWriterHygiene tags the mechanic/hygiene maintenance writer (background loop).
 	DBWriterHygiene = "hygiene"
+	// DBWriterAppAutonomy tags the app-autonomy mode writer: the operator sets or revokes the
+	// autonomy mode for one (app, action). It is rare and operator-driven, so it YIELDS like a
+	// background loop. It is a separate tag from hygiene because the per-subsystem accounting
+	// exists to NAME the subsystem holding the writer, and an operator action is not the
+	// mechanic loop. The per-turn outcome and shadow rows are untagged, so they stay critical.
+	DBWriterAppAutonomy = "app_autonomy"
 	// DBWriterMemoryConsolidation tags the memory-consolidation writer (background loop).
 	DBWriterMemoryConsolidation = "memory_consolidation"
 	// DBWriterAgency tags the autonomous agency-evaluation writer (background loop).
@@ -60,8 +66,12 @@ const (
 	DBWriterTreasury = "treasury"
 )
 
+// LLMCallerPipeline tags the turn's own inference. It is the only caller inside
+// a turn: every other tagged caller runs off the response path.
+const LLMCallerPipeline = "pipeline"
+
 // WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
-// "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for
+// "pipeline", "turn_analysis", "model_exerciser", "warmup"). It exists for
 // RCA (Rule 14): when inference fails, the service logs which subsystem drove
 // it, and an UNTAGGED caller is flagged so a background driver firing inference
 // directly (bypassing the pipeline logger) can be identified instead of guessed.

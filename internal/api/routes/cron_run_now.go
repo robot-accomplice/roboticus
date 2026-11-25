@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
@@ -18,19 +19,22 @@ import (
 
 // RunCronJobNow triggers immediate execution of a cron job through the same
 // lease/run-history lifecycle used by the durable cron worker.
-func RunCronJobNow(p pipeline.Runner, store *db.Store, agentName ...string) http.HandlerFunc {
+func RunCronJobNow(p pipeline.Runner, store *db.Store, gate schedule.FeatureGate, agentName ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		cronAgentName := "Kopos"
 		if len(agentName) > 0 && agentName[0] != "" {
 			cronAgentName = agentName[0]
 		}
-		outcome, err := ExecuteCronJobNow(r.Context(), p, store, id, cronAgentName, "manual-route")
+		outcome, err := ExecuteCronJobNow(r.Context(), p, store, gate, id, cronAgentName, "manual-route")
 		if err != nil {
 			var leaseErr *schedule.LeaseError
+			var blockedErr *schedule.FeatureBlockedError
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				writeError(w, http.StatusNotFound, "cron job not found or disabled")
+			case errors.As(err, &blockedErr), errors.Is(err, configstate.ErrUndeclaredFeature):
+				writeError(w, http.StatusConflict, err.Error())
 			case errors.As(err, &leaseErr):
 				writeError(w, http.StatusConflict, err.Error())
 			default:
@@ -53,6 +57,7 @@ func ExecuteCronJobNow(
 	ctx context.Context,
 	runner pipeline.Runner,
 	store *db.Store,
+	gate schedule.FeatureGate,
 	id string,
 	agentName string,
 	instanceID string,
@@ -97,6 +102,7 @@ func ExecuteCronJobNow(
 		errBus,
 	)
 
+	worker.SetFeatureGate(gate)
 	if err := worker.RunJobNow(ctx, id); err != nil {
 		return nil, err
 	}

@@ -31,7 +31,7 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 	} else if s.primary != "" {
 		// Bare model name — route it through the configured primary provider.
 		streamPrimaryModel = req.Model
-		streamChain = append(streamChain, providerModel{s.primary, streamPrimaryModel})
+		streamChain = append(streamChain, providerModel{s.primaryProviderName(), streamPrimaryModel})
 	} else {
 		// No configured route for this bare model: leave the chain empty (no
 		// blind fanout across all registered providers). Stream returns a clean

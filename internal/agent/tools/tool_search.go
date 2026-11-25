@@ -51,6 +51,7 @@ package tools
 
 import (
 	"kopos/internal/vecmath"
+	"slices"
 	"sort"
 )
 
@@ -205,6 +206,21 @@ type ToolSearchStats struct {
 	// we fell back to static ordering. A persistent "failed"
 	// signals an embedding-provider configuration problem.
 	EmbeddingStatus string
+
+	// Query is the exact text that was embedded and ranked against.
+	Query string
+
+	// QueryEmbedError is the embedder error when the query embed failed.
+	QueryEmbedError string
+
+	// QueryDim and DescriptorDims are the vector widths that met in the
+	// cosine. Distinct widths score every tool 0 (the KOP-404 signature).
+	QueryDim       int
+	DescriptorDims []int
+
+	// Ranked is the head of the full ranked set, pruned tools included, so a
+	// trace shows what lost and by how much, not only what won.
+	Ranked []ScoredTool
 }
 
 // ScoredTool is a (name, score) tuple for TopScores reporting.
@@ -322,16 +338,7 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 		selectedTokens += r.Descriptor.TokenCost
 	}
 
-	topScores := make([]ScoredTool, 0, 10)
-	for i, r := range selected {
-		if i >= 10 {
-			break
-		}
-		topScores = append(topScores, ScoredTool{
-			Name:  r.Descriptor.Name,
-			Score: r.AdjustedScore,
-		})
-	}
+	topScores := scoredHead(selected, topScoreLimit)
 
 	status := "ok"
 	if len(queryEmbedding) == 0 {
@@ -356,31 +363,39 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 		TokenSavings:         totalRankedTokens - selectedTokens,
 		TopScores:            topScores,
 		EmbeddingStatus:      status,
+		QueryDim:             len(queryEmbedding),
+		DescriptorDims:       descriptorDims(tools),
+		Ranked:               scoredHead(ranked, rankedTraceLimit),
 	}
 
 	return selected, stats
 }
 
-// SearchAndPruneWithCatalog ranks tools (embedder cosine, identical to
-// SearchAndPrune) and returns the native band — the always-include floor plus
-// the top query-ranked tools up to config.TopK — together with a catalog band
-// of every remaining ranked tool as a thin name+description row. The split is
-// at the same boundary as the native sent set, so a tool is never in both.
-func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, []ToolCatalogEntry) {
-	native, _ := SearchAndPrune(tools, queryEmbedding, config)
-	inNative := make(map[string]struct{}, len(native))
-	for _, r := range native {
-		inNative[r.Descriptor.Name] = struct{}{}
+// topScoreLimit and rankedTraceLimit bound the per-turn trace payload.
+const (
+	topScoreLimit    = 10
+	rankedTraceLimit = 30
+)
+
+// scoredHead returns the first limit tools as (name, adjusted score) pairs.
+func scoredHead(tools []RankedTool, limit int) []ScoredTool {
+	out := make([]ScoredTool, 0, min(limit, len(tools)))
+	for _, r := range tools[:min(limit, len(tools))] {
+		out = append(out, ScoredTool{Name: r.Descriptor.Name, Score: r.AdjustedScore})
 	}
-	ranked := RankTools(tools, queryEmbedding, config)
-	catalog := make([]ToolCatalogEntry, 0, len(ranked))
-	for _, r := range ranked {
-		if _, ok := inNative[r.Descriptor.Name]; ok {
-			continue
+	return out
+}
+
+// descriptorDims returns the distinct embedding widths across tools, ascending.
+func descriptorDims(tools []*ToolDescriptor) []int {
+	var dims []int
+	for _, t := range tools {
+		if n := len(t.Embedding); n > 0 && !slices.Contains(dims, n) {
+			dims = append(dims, n)
 		}
-		catalog = append(catalog, ToolCatalogEntry{Name: r.Descriptor.Name, Description: r.Descriptor.Description})
 	}
-	return native, catalog
+	slices.Sort(dims)
+	return dims
 }
 
 // cosineSimilarity computes the cosine similarity of two float32

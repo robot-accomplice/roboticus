@@ -21,7 +21,6 @@ func TestEpisodeSummary_KeepsPerToolOutcomeThroughTheJSONRoundTrip(t *testing.T)
 			{ToolName: "write_memory", Success: true, Duration: 400 * time.Millisecond},
 			{ToolName: "http_fetch", Success: false, Duration: 9 * time.Second},
 		},
-		VerifierPassed: true,
 	})
 	if summary == nil {
 		t.Fatal("AnalyzeEpisode returned nil for a turn that ran two tools")

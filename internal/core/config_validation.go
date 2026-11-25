@@ -23,6 +23,7 @@ func (c *Config) Validate() error {
 		c.validateSession,
 		c.validateContextBudget,
 		c.validateMemory,
+		c.validateMemoryRetention,
 		c.validateTreasury,
 		c.validateWallet,
 		c.validateSecurityPaths,
@@ -36,6 +37,8 @@ func (c *Config) Validate() error {
 		c.validateHeartbeat,
 		c.validateRevenue,
 		c.validateCompaction,
+		c.validateApprovalRules,
+		c.validateSlack,
 	} {
 		if err := validate(); err != nil {
 			return err
@@ -71,6 +74,11 @@ func (c *Config) validateServer() error {
 	if c.Server.Bind != "" && c.Server.Bind != "localhost" {
 		if net.ParseIP(c.Server.Bind) == nil {
 			return fmt.Errorf("%w: server.bind must be a valid IP or 'localhost', got %q", ErrConfig, c.Server.Bind)
+		}
+	}
+	for _, cidr := range c.Server.TrustedProxyCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return fmt.Errorf("%w: server.trusted_proxy_cidrs entry %q is not a CIDR (e.g. 10.0.0.0/8): %v", ErrConfig, cidr, err)
 		}
 	}
 	if c.Server.CronMaxConcurrency < 1 || c.Server.CronMaxConcurrency > 16 {
@@ -112,13 +120,6 @@ func (c *Config) validateAgent() error {
 	}
 	if c.Agent.AutonomyMaxReactTurns < 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_react_turns must be >= 0 (0 = auto)", ErrConfig)
-	}
-	// Its sibling had no check at all: a negative was accepted at load and only
-	// survived because continuationBudget() reads max <= 0 as "use the default".
-	// That is a runtime fallback silently absorbing a typo, not validation — the
-	// operator who wrote -1 meaning "unlimited" got the default and no word about it.
-	if c.Agent.AutonomyMaxTurnContinuations < 0 {
-		return fmt.Errorf("%w: agent.autonomy_max_turn_continuations must be >= 0 (0 = auto)", ErrConfig)
 	}
 	if c.Agent.AutonomyMaxTurnDurationSecs <= 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
@@ -221,6 +222,9 @@ func (c *Config) validateAgency() error {
 		}
 		if !validMailSecurity(c.Channels.Email.POP3Security) {
 			return fmt.Errorf("%w: channels.email.pop3_security must be one of auto, tls, plain, starttls, got %q", ErrConfig, c.Channels.Email.POP3Security)
+		}
+		if err := validateEmailAccounts(c.Channels.Email.Accounts); err != nil {
+			return err
 		}
 	}
 	return nil

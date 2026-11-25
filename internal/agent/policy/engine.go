@@ -2,6 +2,7 @@ package policy
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,10 +57,11 @@ type Engine struct {
 // NewEngine creates an engine with the default rule chain.
 func NewEngine(cfg Config) *Engine {
 	rules := []Rule{
+		&operatorOnlyRule{},
 		&authorityRule{},
 		&commandSafetyRule{},
 		&financialRule{maxAmountCents: cfg.MaxTransferCents},
-		&pathProtectionRule{workspaceOnly: cfg.WorkspaceOnly, allowedPaths: cfg.AllowedPaths},
+		&pathProtectionRule{workspaceOnly: cfg.WorkspaceOnly, allowedPaths: workspaceOnlyRoots(cfg)},
 		&rateLimitRule{
 			maxPerMinute: cfg.RateLimitPerMinute,
 			calls:        make(map[string][]time.Time),
@@ -76,6 +78,17 @@ func NewEngine(cfg Config) *Engine {
 	return &Engine{rules: rules}
 }
 
+// workspaceOnlyRoots is every root an absolute path may sit under in workspace_only mode:
+// the operator's allowed_paths plus the workspace itself. The workspace is added here, at
+// the one place the rule is built, so no caller can wire one without the other.
+func workspaceOnlyRoots(cfg Config) []string {
+	roots := append([]string(nil), cfg.AllowedPaths...)
+	if ws := strings.TrimSpace(cfg.Workspace); ws != "" {
+		roots = append(roots, ws)
+	}
+	return roots
+}
+
 // Config controls policy engine thresholds.
 type Config struct {
 	MaxTransferCents   int64    // max financial transfer in cents (default 10000 = $100)
@@ -83,6 +96,11 @@ type Config struct {
 	MaxParamBytes      int      // max serialized param size (default 102400)
 	WorkspaceOnly      bool     // if true, deny absolute paths outside allowed paths and /tmp
 	AllowedPaths       []string // paths allowed when WorkspaceOnly is true
+	// Workspace is the root the tools resolve relative paths against. An absolute path
+	// under it is the workspace itself, so WorkspaceOnly must allow it: the tool sandbox
+	// (tools.ResolvePath) already does, and a policy that denies what the sandbox allows
+	// refuses the model's own files.
+	Workspace string
 	// RoleToolPolicyLoader, when non-nil, enables per-role tool gating (v1.4.0 RBAC):
 	// the engine adds a rule that denies a tool the bound user's RBAC role forbids.
 	// Injected by the daemon over the RBAC repo; nil elsewhere leaves behavior unchanged.

@@ -95,7 +95,7 @@ func looksLikeFilesystemAuthoringTurn(lower string) bool {
 	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
 }
 
-func looksLikeInspectionBackedArtifactAuthoring(content string) bool {
+func looksLikeInspectionBackedArtifactAuthoring(content string, cl TurnClassification) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" || !looksLikeFilesystemAuthoringTurn(lower) {
 		return false
@@ -110,7 +110,7 @@ func looksLikeInspectionBackedArtifactAuthoring(content string) bool {
 		"code folder", "code directory", "workspace", "vault", "folder", "directory",
 		"remote origin", "origin repo", "git",
 	}
-	targetBacked := looksLikeFocusedInspectionTurn(content) ||
+	targetBacked := looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) ||
 		containsAnyMarker(lower, []string{"code folder", "code directory", "workspace", "desktop vault", "desktop"}) ||
 		len(extractInspectionPathCandidates(content)) > 0
 	return targetBacked && containsAnyMarker(lower, reportMarkers) && containsAnyMarker(lower, sourceMarkers)

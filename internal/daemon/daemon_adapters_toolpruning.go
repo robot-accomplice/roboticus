@@ -3,11 +3,12 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"strings"
-	"unicode"
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
@@ -26,6 +27,10 @@ type prunerAdapter struct {
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient
 	toolSearchCfg agenttools.ToolSearchConfig
+	// personaToolNames is the persona's frozen tool surface, resolved once at boot
+	// from OS.toml [toolset] and already intersected with the registry (KOP-419).
+	// Empty means no freeze is configured, and the pipeline keeps the per-turn rank.
+	personaToolNames []string
 }
 
 type capabilitySummaryAdapter struct {
@@ -200,7 +205,54 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 			"recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
 		)
 	}
+	if a != nil && a.tools != nil {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredToolNames(a.tools.Names(), sess.CarriedToolNames())...)
+	}
 	return cfg
+}
+
+// registeredToolNames keeps the names that are still registered, in order. A
+// tool carried from an earlier turn may have been removed since (an MCP server
+// went away); it must not reach the surface.
+func registeredToolNames(registered, names []string) []string {
+	known := make(map[string]struct{}, len(registered))
+	for _, n := range registered {
+		known[n] = struct{}{}
+	}
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if _, ok := known[n]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// resolvePersonaToolSurface turns the OS.toml [toolset] groups into the frozen
+// tool-name list for this process (KOP-419), and reports the configured group
+// names that matched no group so the caller can warn.
+//
+// It is the one place that performs the resolve. Boot and the benchmark runtime
+// both call it, so a benchmark measures the same frozen surface the daemon serves.
+// Names the registry does not provide are dropped. registeredToolNames keeps the
+// (group rank, name) order, which is what makes the frozen tool-schema preamble
+// byte-identical turn to turn.
+//
+// An empty result means "no freeze configured" and the pipeline keeps the
+// per-turn embedding rank.
+func resolvePersonaToolSurface(osCfg core.OsConfig, tools *agent.ToolRegistry) (names, unknownGroups []string) {
+	personaNames, unknownGroups := agenttools.PersonaToolNames(osCfg.Toolset.Groups)
+	if tools == nil {
+		return nil, unknownGroups
+	}
+	return registeredToolNames(tools.Names(), personaNames), unknownGroups
+}
+
+// unknownPersonaGroupsMessage is the operator-facing text for a typo in the
+// OS.toml [toolset] groups list. A typo must not look like a small persona.
+func unknownPersonaGroupsMessage(unknown []string) string {
+	return fmt.Sprintf("OS.toml [toolset] names unknown tool groups %v, so they contribute NO tools to the persona surface; the known groups are %v",
+		unknown, agenttools.PersonaGroupNames())
 }
 
 // registeredArtifactWriteToolNames returns the registered tool names whose
@@ -262,115 +314,6 @@ func requestedWebReadRegisteredTools(query string, registered []string) []string
 	return out
 }
 
-func explicitlyRequestedRegisteredTools(query string, registered []string) []string {
-	normalizedQuery := normalizeToolMentionText(query)
-	if normalizedQuery == "" || len(registered) == 0 || !containsToolRequestVerb(normalizedQuery) {
-		return nil
-	}
-	queryWords := strings.Fields(normalizedQuery)
-	out := make([]string, 0, len(registered))
-	for _, name := range registered {
-		needle := normalizeToolMentionText(name)
-		if needle == "" {
-			continue
-		}
-		if explicitToolMention(normalizedQuery, queryWords, needle) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-func explicitToolMention(normalizedQuery string, queryWords []string, normalizedToolName string) bool {
-	for _, verb := range []string{"use", "using", "call", "invoke", "run"} {
-		if containsNormalizedPhrase(normalizedQuery, verb+" "+normalizedToolName) ||
-			containsNormalizedPhrase(normalizedQuery, verb+" the "+normalizedToolName) ||
-			containsNormalizedPhrase(normalizedQuery, verb+" "+normalizedToolName+" tool") ||
-			containsNormalizedPhrase(normalizedQuery, verb+" the "+normalizedToolName+" tool") {
-			return true
-		}
-	}
-	if !containsToolNounNearName(queryWords, strings.Fields(normalizedToolName), 4) {
-		return false
-	}
-	for _, verb := range []string{"reattempt", "retry", "try", "use", "using", "call", "invoke", "run"} {
-		if containsNormalizedPhrase(normalizedQuery, verb) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsToolRequestVerb(normalizedQuery string) bool {
-	for _, verb := range []string{"use", "using", "call", "invoke", "run", "reattempt", "retry", "try"} {
-		if containsNormalizedPhrase(normalizedQuery, verb) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsToolNounNearName(queryWords, nameWords []string, maxDistance int) bool {
-	if len(queryWords) == 0 || len(nameWords) == 0 {
-		return false
-	}
-	for i := 0; i <= len(queryWords)-len(nameWords); i++ {
-		matched := true
-		for j, word := range nameWords {
-			if queryWords[i+j] != word {
-				matched = false
-				break
-			}
-		}
-		if !matched {
-			continue
-		}
-		for k, word := range queryWords {
-			if word != "tool" {
-				continue
-			}
-			if absInt(k-i) <= maxDistance || absInt(k-(i+len(nameWords)-1)) <= maxDistance {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func normalizeToolMentionText(text string) string {
-	text = strings.ToLower(strings.TrimSpace(text))
-	var b strings.Builder
-	b.Grow(len(text))
-	lastSpace := true
-	for _, r := range text {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-			lastSpace = false
-			continue
-		}
-		if !lastSpace {
-			b.WriteByte(' ')
-			lastSpace = true
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-func containsNormalizedPhrase(haystack, needle string) bool {
-	needle = strings.TrimSpace(needle)
-	if haystack == "" || needle == "" {
-		return false
-	}
-	return strings.Contains(" "+haystack+" ", " "+needle+" ")
-}
-
-func absInt(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 // latestUserMessageContent returns the Content of the most recent user
 // message in sess, or "" if the session has no user messages yet.
 // Used by buildAgentContext to derive a ranking query for semantic
@@ -391,7 +334,7 @@ func toolPruningQuery(sess *session.Session) string {
 	if sess == nil {
 		return base
 	}
-	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
+	if note := turnRankingContext(sess); note != "" {
 		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
 	} else if pipeline.LooksLikeFreshExternalInfoContinuation(base) {
 		if prior := latestFreshExternalUserMessage(base, sess.Messages()); prior != "" {
@@ -403,6 +346,15 @@ func toolPruningQuery(sess *session.Session) string {
 		return base
 	}
 	return base + "\n\nAuthoritative source artifacts to read before answering: " + strings.Join(sources, ", ")
+}
+
+// turnRankingContext prefers the resolved action and task over the full execution
+// note: the note carries instruction boilerplate that dilutes the ranking query.
+func turnRankingContext(sess *session.Session) string {
+	if focus := strings.TrimSpace(sess.ToolRankingFocus()); focus != "" {
+		return focus
+	}
+	return strings.TrimSpace(sess.TurnExecutionNote())
 }
 
 func latestFreshExternalUserMessage(current string, messages []llm.Message) string {

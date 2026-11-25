@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"kopos/internal/llm"
@@ -25,19 +26,33 @@ var browserRefActuationTools = map[string]bool{
 // With no live ref set (no read since the last navigation), the tools are left untouched so a CSS
 // selector remains the agent's only lever until it reads the page. Any unparseable schema is left as-is
 // (fail-open): shaping never blocks a turn.
-func constrainBrowserRefsToLiveSet(tools []llm.ToolDef, refs []string) {
+//
+// Returns the number of tools whose rendered parameter schema CHANGED (KOP-419). The tool
+// count never moves here, so the turn_surface_tools_mutated counter is blind to this rewrite
+// by construction, yet the schema is rendered into the same system block as the tool names: a
+// changed ref set changes the prompt prefix and clears the llama.cpp KV cache. The rewrite is
+// idempotent while the ref set holds, because json.Marshal orders a map's keys, so a non-zero
+// count means the live ref set really moved since the last think pass.
+func constrainBrowserRefsToLiveSet(tools []llm.ToolDef, refs []string) int {
 	if len(refs) == 0 {
-		return
+		return 0
 	}
 	enum := make([]any, len(refs))
 	for i, r := range refs {
 		enum[i] = r
 	}
+	rewritten := 0
 	for i := range tools {
-		if browserRefActuationTools[tools[i].Function.Name] {
-			tools[i].Function.Parameters = constrainRefParam(tools[i].Function.Parameters, enum)
+		if !browserRefActuationTools[tools[i].Function.Name] {
+			continue
 		}
+		next := constrainRefParam(tools[i].Function.Parameters, enum)
+		if !bytes.Equal(next, tools[i].Function.Parameters) {
+			rewritten++
+		}
+		tools[i].Function.Parameters = next
 	}
+	return rewritten
 }
 
 // constrainRefParam rewrites a browser tool's parameter schema so `ref` is an enum of the live refs and

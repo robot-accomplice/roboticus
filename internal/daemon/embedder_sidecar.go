@@ -37,6 +37,7 @@ func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
 	if err != nil {
 		log.Warn().Str("path", binPath).Err(err).
 			Msg("bundled embedder selected but llama-server is not provisioned/usable; staying on the config-resolved embedder")
+		d.embedClient.MarkStartFailed("llama-server not provisioned or not executable")
 		return
 	}
 	if healed {
@@ -77,6 +78,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 		log.Info().Str("embedder", "provision").Msg(msg)
 	}, nil); err != nil {
 		log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
+		d.embedClient.MarkStartFailed("GGUF provisioning failed")
 		return
 	}
 
@@ -87,7 +89,8 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 			Args:        llamaServerArgs(ggufPath, port),
 			Env:         sidecarLibraryEnv(binPath),
 			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
-			Sandbox:     d.cfg.SandboxApplier(),  // confine the supervised llama-server (no-op when disabled)
+			StderrTee:   sidecarStderrTee("embedder"),
+			Sandbox:     d.cfg.SandboxApplier(), // confine the supervised llama-server (no-op when disabled)
 		},
 		proc.SupervisorConfig{
 			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
@@ -103,6 +106,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				cancel()
 				if err != nil {
 					log.Error().Err(err).Msg("bundled embedder sidecar is up but failed embedding validation; NOT binding; staying on fallback embedder")
+					d.embedClient.MarkStartFailed("sidecar failed embedding validation")
 					return
 				}
 				d.embedClient.BindProvider(sidecarProvider, llm.SidecarRuntimeToken(spec))
@@ -136,6 +140,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				// crash-on-load is diagnosable rather than a silent fall-back-to-n-gram.
 				log.Error().Str("llama_server", diagnostic).
 					Msg("bundled embedder sidecar failed to start; staying on the fallback embedder")
+				d.embedClient.MarkStartFailed("llama-server failed to start")
 			},
 		},
 	)

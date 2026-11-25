@@ -14,6 +14,15 @@ func (s *Session) SetTurnExecutionNote(note string) {
 // TurnExecutionNote returns execution-only current-turn context, if present.
 func (s *Session) TurnExecutionNote() string { return s.turnExecutionNote }
 
+// SetToolRankingFocus stores the text that tool ranking embeds for this turn,
+// or "" to clear it. A resumed pending action sets it to the action and the
+// original task only, so the execution note's instruction boilerplate does not
+// dilute the ranking query.
+func (s *Session) SetToolRankingFocus(focus string) { s.toolRankingFocus = focus }
+
+// ToolRankingFocus returns the tool-ranking text set for this turn, if any.
+func (s *Session) ToolRankingFocus() string { return s.toolRankingFocus }
+
 // SetSessionNamesNote stores the names the user gave things in this session, rendered for this turn,
 // or "" to clear it. Kept apart from the execution note on purpose: conversation mode and tool pruning
 // read the execution note, and this note must not change either.
@@ -125,6 +134,14 @@ func (s *Session) TurnClassificationMargins() (requiresTool, topicShift float64)
 	return s.turnRequiresTool, s.turnTopicShift
 }
 
+// SetTurnLeansInspection records the inspection head's decision for the turn
+// (TurnClassification.LeansInspection) so the guards judge the same turn the
+// router judged. False when no classifier ran: abstain never forces inspection.
+func (s *Session) SetTurnLeansInspection(lean bool) { s.turnLeansInspection = lean }
+
+// TurnLeansInspection returns the value recorded by SetTurnLeansInspection.
+func (s *Session) TurnLeansInspection() bool { return s.turnLeansInspection }
+
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
 
@@ -172,17 +189,6 @@ func (s *Session) ExpectedArtifactPaths() []string {
 	return append([]string(nil), s.expectedArtifacts...)
 }
 
-// SetReplyOnlyLiteral records the literal the operator demanded as the whole reply on the current
-// turn ("Reply only READY."), or "" when the turn carries no such contract. The pipeline sets it
-// every turn, so a literal never carries over. The answer judge reads it: a draft that IS the
-// literal answers the request by definition and is not put to the judge.
-func (s *Session) SetReplyOnlyLiteral(literal string) {
-	s.replyOnlyLiteral = strings.TrimSpace(literal)
-}
-
-// ReplyOnlyLiteral returns the current turn's reply-only literal, or "".
-func (s *Session) ReplyOnlyLiteral() string { return s.replyOnlyLiteral }
-
 // SetOutputContractNote records the current turn's output contracts, restated for the model, or ""
 // when the turn has none. The pipeline sets it every turn; the context builder renders it as the
 // last message of the request.
@@ -192,22 +198,6 @@ func (s *Session) SetOutputContractNote(note string) {
 
 // OutputContractNote returns the current turn's output-contract note, or "".
 func (s *Session) OutputContractNote() string { return s.outputContractNote }
-
-// replyOnlyLiteralTrim is the punctuation and quoting a reply may wrap around the literal and still
-// be the literal.
-const replyOnlyLiteralTrim = " \t\r\n.!,;:\"'`"
-
-// MatchesReplyOnlyLiteral reports whether reply IS literal: one line, equal ignoring case and the
-// wrapping in replyOnlyLiteralTrim. It is the one definition of compliance, shared by the output
-// guard that enforces the contract and the answer judge that must not overrule it, so the two can
-// never disagree about the same reply.
-func MatchesReplyOnlyLiteral(reply, literal string) bool {
-	literal = strings.TrimSpace(literal)
-	if literal == "" || strings.Contains(strings.TrimSpace(reply), "\n") {
-		return false
-	}
-	return strings.EqualFold(strings.Trim(reply, replyOnlyLiteralTrim), literal)
-}
 
 // SetExpectedSourceURLs records operator-specified source URLs for the current
 // turn. These are used only to ground source-read tool arguments; they do not
@@ -259,6 +249,22 @@ func (s *Session) PriorFailedSources() map[string]int {
 		out[k] = v
 	}
 	return out
+}
+
+// SetCarriedToolNames records the tools carried over from earlier turns of
+// this session. The session stores a defensive copy.
+func (s *Session) SetCarriedToolNames(names []string) {
+	if len(names) == 0 {
+		s.carriedToolNames = nil
+		return
+	}
+	s.carriedToolNames = append([]string(nil), names...)
+}
+
+// CarriedToolNames returns a defensive copy of the tools carried over from
+// earlier turns of this session, most recent first.
+func (s *Session) CarriedToolNames() []string {
+	return append([]string(nil), s.carriedToolNames...)
 }
 
 // SetPriorFailedSourcesSummary records the model-facing hint that lists web
@@ -358,3 +364,10 @@ func (s *Session) SetSessionFindingsNote(note string) {
 
 // SessionFindingsNote returns the current turn's findings note, or "".
 func (s *Session) SessionFindingsNote() string { return s.sessionFindingsNote }
+
+// SetSharedChat marks a session whose scope holds more than one sender (a group chat).
+// See sharedChat.
+func (s *Session) SetSharedChat(v bool) { s.sharedChat = v }
+
+// SharedChat reports whether this session's scope holds more than one sender.
+func (s *Session) SharedChat() bool { return s.sharedChat }

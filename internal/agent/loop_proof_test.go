@@ -2,7 +2,6 @@
 package agent
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -78,9 +77,12 @@ func TestConstrainRequestToolsForArtifactWritePhase(t *testing.T) {
 		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
 	}}
 
-	instruction, constrained := constrainRequestToolsForArtifactWritePhase(sess, req)
+	instruction, constrained, surfaceGap := constrainRequestToolsForArtifactWritePhase(sess, req)
 	if !constrained {
 		t.Fatal("expected artifact-write phase to narrow request tools")
+	}
+	if surfaceGap != "" {
+		t.Fatalf("surfaceGap = %q, want none when a write tool is on the surface", surfaceGap)
 	}
 	if !strings.Contains(instruction, "Source-read evidence has already been collected") {
 		t.Fatalf("instruction = %q, want source-read phase message", instruction)
@@ -99,7 +101,7 @@ func TestConstrainRequestToolsForDirectArtifactWriteTurn(t *testing.T) {
 		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
 	}}
 
-	instruction, constrained := constrainRequestToolsForArtifactWritePhase(sess, req)
+	instruction, constrained, _ := constrainRequestToolsForArtifactWritePhase(sess, req)
 	if !constrained {
 		t.Fatal("expected direct artifact write turn to narrow request tools")
 	}
@@ -120,10 +122,18 @@ func TestConstrainRequestToolsForDelegationPhase(t *testing.T) {
 	req := &llm.Request{Tools: []llm.ToolDef{
 		{Type: "function", Function: llm.ToolFuncDef{Name: "get_subagent_status"}},
 	}}
+	// A REAL registry, so the pin has something to pin. The phase no longer issues its
+	// directive when it cannot put the tool on the surface: steering toward a tool the model
+	// cannot see produces narration, which is the failure this phase exists to stop.
+	reg := NewToolRegistry()
+	reg.Register(&agenttools.OrchestrateSubagentsTool{})
 
-	instruction, constrained := constrainRequestToolsForDelegationPhase(sess, req, nil)
+	instruction, constrained, surfaceGap := constrainRequestToolsForDelegationPhase(sess, req, reg)
 	if !constrained {
 		t.Fatal("expected delegation phase to fire after compose-without-orchestrate")
+	}
+	if surfaceGap != "" {
+		t.Fatalf("surfaceGap = %q, want none when the tool could be pinned", surfaceGap)
 	}
 	if !strings.Contains(instruction, "orchestrate-subagents tool call") {
 		t.Fatalf("instruction = %q, want orchestrate-subagents steer", instruction)
@@ -131,158 +141,12 @@ func TestConstrainRequestToolsForDelegationPhase(t *testing.T) {
 
 	// Once orchestrate-subagents has actually run, the action is satisfied — no steer.
 	sess.AddToolResult("c2", "orchestrate-subagents", `{"started":true}`, false)
-	if _, constrained := constrainRequestToolsForDelegationPhase(sess, req, nil); constrained {
+	if _, constrained, _ := constrainRequestToolsForDelegationPhase(sess, req, reg); constrained {
 		t.Fatal("delegation phase must not fire once orchestrate-subagents has succeeded")
 	}
 }
 
-func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *testing.T) {
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	mock := &requestCapturingCompleter{
-		responses: []*llm.Response{{
-			Content: "The dossier has been successfully created and written to your Obsidian vault.",
-		}},
-	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
-		LLM:     mock,
-		Context: contextBuilder,
-	})
-
-	session := NewSession("sess-missing-artifact-proof", "agent-1", "TestBot")
-	session.AddUserMessage("Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault")
-	session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
-	session.AddToolResult("call-search", "browser_navigate", "Metacritic page loaded", false)
-
-	action, err := loop.reflect(context.Background(), session)
-	if err != nil {
-		t.Fatalf("reflect: %v", err)
-	}
-	if action != ActionThink {
-		t.Fatalf("action = %v, want ActionThink continuation", action)
-	}
-	artifact := session.ContinuationArtifact()
-	if artifact == nil {
-		t.Fatal("expected continuation artifact for missing artifact-write proof")
-	}
-	if !strings.Contains(artifact.RemainingWork, "artifact-write proof") {
-		t.Fatalf("remaining work = %q, want artifact-write proof issue", artifact.RemainingWork)
-	}
-	if got := session.LastAssistantContent(); strings.Contains(got, "successfully created") {
-		t.Fatalf("reflection false success was persisted despite missing proof: %q", got)
-	}
-}
-
-func TestLoop_ThinkMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *testing.T) {
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	mock := &requestCapturingCompleter{
-		responses: []*llm.Response{{
-			Content: "I drafted the Acme interview prep note and saved it in your vault.",
-		}},
-	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
-		LLM:     mock,
-		Context: contextBuilder,
-	})
-
-	session := NewSession("sess-think-missing-artifact-proof", "agent-1", "TestBot")
-	session.AddUserMessage("Create a Acme interview prep note in my Obsidian vault.")
-	session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
-
-	action, err := loop.think(context.Background(), session)
-	if err != nil {
-		t.Fatalf("think: %v", err)
-	}
-	if action != ActionThink {
-		t.Fatalf("action = %v, want ActionThink continuation", action)
-	}
-	artifact := session.ContinuationArtifact()
-	if artifact == nil {
-		t.Fatal("expected continuation artifact for missing artifact-write proof")
-	}
-	if !strings.Contains(artifact.RemainingWork, "artifact-write proof") {
-		t.Fatalf("remaining work = %q, want artifact-write proof issue", artifact.RemainingWork)
-	}
-	if got := session.LastAssistantContent(); strings.Contains(got, "saved it") {
-		t.Fatalf("think false write success was persisted despite missing proof: %q", got)
-	}
-}
-
-func TestLoop_ThinkMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T) {
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	mock := &requestCapturingCompleter{
-		responses: []*llm.Response{{
-			Content: "Error: Required live web evidence was not produced. Selected web-read tools were available, but no successful web-read tool call completed for this turn.",
-		}},
-	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
-		LLM:     mock,
-		Context: contextBuilder,
-	})
-
-	session := NewSession("sess-think-missing-web-proof", "agent-1", "TestBot")
-	session.AddUserMessage("What is the current weather in Springfield, Switzerland?")
-	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
-	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
-
-	obs := &recordingObserver{}
-	ctx := llm.WithInferenceObserver(context.Background(), obs)
-
-	action, err := loop.think(ctx, session)
-	if err != nil {
-		t.Fatalf("think: %v", err)
-	}
-	if action != ActionThink {
-		t.Fatalf("action = %v, want ActionThink continuation", action)
-	}
-	artifact := session.ContinuationArtifact()
-	if artifact == nil {
-		t.Fatal("expected continuation artifact for missing web-read proof")
-	}
-	if !strings.Contains(artifact.RemainingWork, "web-read proof") {
-		t.Fatalf("remaining work = %q, want web-read proof issue", artifact.RemainingWork)
-	}
-	if got := session.LastAssistantContent(); strings.Contains(got, "Required live web evidence was not produced") {
-		t.Fatalf("generic framework blocker was persisted despite missing proof: %q", got)
-	}
-	assertRequiredActionEvidenceEvent(t, obs, "think_continues_execution", string(agenttools.OperationWebRead), []string{"http_fetch"})
-}
-
-func TestLoop_ReflectMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T) {
-	contextBuilder := NewContextBuilder(DefaultContextConfig())
-	mock := &requestCapturingCompleter{
-		responses: []*llm.Response{{
-			Content: "I can't look up live weather conditions or flight statuses.",
-		}},
-	}
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{DraftJudge: answersEverything(),
-		LLM:     mock,
-		Context: contextBuilder,
-	})
-
-	session := NewSession("sess-reflect-missing-web-proof", "agent-1", "TestBot")
-	session.AddUserMessage("What is the current weather in Springfield, Switzerland?")
-	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
-	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
-
-	obs := &recordingObserver{}
-	ctx := llm.WithInferenceObserver(context.Background(), obs)
-
-	action, err := loop.reflect(ctx, session)
-	if err != nil {
-		t.Fatalf("reflect: %v", err)
-	}
-	if action != ActionThink {
-		t.Fatalf("action = %v, want ActionThink continuation", action)
-	}
-	artifact := session.ContinuationArtifact()
-	if artifact == nil {
-		t.Fatal("expected continuation artifact for missing web-read proof")
-	}
-	if !strings.Contains(artifact.RemainingWork, "web-read proof") {
-		t.Fatalf("remaining work = %q, want web-read proof issue", artifact.RemainingWork)
-	}
-	if got := session.LastAssistantContent(); strings.Contains(got, "can't look up") {
-		t.Fatalf("reflection false capability denial was persisted despite missing proof: %q", got)
-	}
-	assertRequiredActionEvidenceEvent(t, obs, "reflection_continues_execution", string(agenttools.OperationWebRead), []string{"http_fetch"})
-}
+// (removed) TestLoop_{Think,Reflect}Missing{ArtifactWrite,WebRead}ProofContinuesInsteadOfFinalizing:
+// these asserted that think and reflect refused to finalize without artifact-write or web-read proof.
+// Those evidence gates were deleted in 5973a186 ("shaping, not guards"): the first request is shaped
+// so the model makes the call, and a turn is not held back by a post-hoc proof check.

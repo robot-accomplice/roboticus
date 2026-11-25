@@ -212,39 +212,42 @@ func TestApprovalsRepository_Decide(t *testing.T) {
 	}
 }
 
-// TestApprovalsRepository_ExpirePending proves startup reconciliation marks exactly the
-// still-pending rows timed_out, so a restart never leaves false "waiting" rows (the
-// synchronous model cannot resume a pending turn across a restart).
-func TestApprovalsRepository_ExpirePending(t *testing.T) {
+// TestApprovalsRepository_ExpireOverduePending proves the sweep expires an OVERDUE pending row and
+// nothing else. The timeout_at predicate is the load-bearing part: under yield-resume a pending row
+// is a suspended turn still waiting for its operator, so expiring one that is not yet overdue would
+// kill live work. The RFC3339 timeout_at is also the format the manager writes, so this pins the
+// datetime() parse too: a string compare against datetime('now') would not match.
+func TestApprovalsRepository_ExpireOverduePending(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewApprovalsRepository(store)
 	ctx := context.Background()
 
-	for _, id := range []string{"p1", "p2"} {
+	create := func(id, timeoutAt string) {
 		if err := repo.Create(ctx, ApprovalRow{
-			ID: id, ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00",
+			ID: id, ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: timeoutAt,
 		}); err != nil {
 			t.Fatalf("Create %s: %v", id, err)
 		}
 	}
-	if err := repo.Approve(ctx, "p1", "op"); err != nil { // p1 already decided; must be untouched
+	create("decided", "2000-01-01T00:00:00Z") // overdue, but already decided below
+	create("overdue", "2000-01-01T00:00:00Z")
+	create("waiting", "2099-01-01T00:00:00Z") // a live suspended turn
+	if err := repo.Approve(ctx, "decided", "op"); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	n, err := repo.ExpirePending(ctx)
+	n, err := repo.ExpireOverduePending(ctx)
 	if err != nil {
-		t.Fatalf("ExpirePending: %v", err)
+		t.Fatalf("ExpireOverduePending: %v", err)
 	}
 	if n != 1 {
-		t.Fatalf("expired %d, want 1 (only p2 pending)", n)
+		t.Fatalf("expired %d rows, want 1 (only the overdue pending)", n)
 	}
-	p1, _ := repo.Get(ctx, "p1")
-	if p1.Status != "approved" {
-		t.Fatalf("p1 status = %q, want approved (decided rows untouched)", p1.Status)
-	}
-	p2, _ := repo.Get(ctx, "p2")
-	if p2.Status != "timed_out" {
-		t.Fatalf("p2 status = %q, want timed_out", p2.Status)
+	for id, want := range map[string]string{"decided": "approved", "overdue": "timed_out", "waiting": "pending"} {
+		got, _ := repo.Get(ctx, id)
+		if got.Status != want {
+			t.Fatalf("%s status = %q, want %q", id, got.Status, want)
+		}
 	}
 }
 
@@ -336,5 +339,63 @@ func TestApprovalsRepository_ContinuationRowsNeverEnterTheResumeQueues(t *testin
 	}
 	if len(denied) != 1 || denied[0].ID != "gated-no" {
 		t.Errorf("denied resume queue = %+v, want only the gated tool call", denied)
+	}
+}
+
+// TestApprovalsRepository_MatchedRuleRoundTrips proves the operator-facing queries carry the name
+// of the [[approvals.rules]] entry that caused the ask (KOP-373, migration 104).
+//
+// The row IS the approval queue. With several rules on one tool, an operator who cannot see which
+// rule stopped a call cannot tell a rule that works from one that is too wide.
+//
+// A row written by the gated_tools name list has no rule to name and must read empty, which is
+// also how every row from before the column reads.
+func TestApprovalsRepository_MatchedRuleRoundTrips(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	byRule := ApprovalRow{
+		ID: "apr-rule", ToolName: "send_email", ToolInput: `{"to":"zack@example.com"}`,
+		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00", MatchedRule: "external recipient",
+	}
+	byList := ApprovalRow{
+		ID: "apr-list", ToolName: "bash", ToolInput: `{"command":"ls"}`,
+		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00",
+	}
+	for _, row := range []ApprovalRow{byRule, byList} {
+		if err := repo.Create(ctx, row); err != nil {
+			t.Fatalf("Create(%s): %v", row.ID, err)
+		}
+	}
+
+	got, err := repo.Get(ctx, "apr-rule")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.MatchedRule != "external recipient" {
+		t.Errorf("Get MatchedRule = %q, want %q", got.MatchedRule, "external recipient")
+	}
+	gotList, err := repo.Get(ctx, "apr-list")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if gotList.MatchedRule != "" {
+		t.Errorf("gated_tools row MatchedRule = %q, want empty", gotList.MatchedRule)
+	}
+
+	pending, err := repo.ListPending(ctx)
+	if err != nil {
+		t.Fatalf("ListPending: %v", err)
+	}
+	seen := map[string]string{}
+	for _, p := range pending {
+		seen[p.ID] = p.MatchedRule
+	}
+	if seen["apr-rule"] != "external recipient" {
+		t.Errorf("ListPending MatchedRule = %q, want %q", seen["apr-rule"], "external recipient")
+	}
+	if seen["apr-list"] != "" {
+		t.Errorf("ListPending gated_tools row MatchedRule = %q, want empty", seen["apr-list"])
 	}
 }

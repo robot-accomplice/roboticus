@@ -35,6 +35,9 @@ const (
 	ProvenanceUserSupplied  = "user_supplied"
 	ProvenanceAgentCaptured = "agent_captured"
 	ProvenanceToolResult    = "tool_result"
+	// ProvenanceForwarded marks text the sender relayed from someone else, such as a
+	// forwarded chat message. The sender transmitted it; the sender did not write it.
+	ProvenanceForwarded = "forwarded"
 
 	MediaTypeImageJPEG = "image/jpeg"
 	MediaTypeAudioWAV  = "audio/wav"

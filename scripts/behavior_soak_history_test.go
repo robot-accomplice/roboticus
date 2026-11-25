@@ -36,7 +36,6 @@ func TestBehaviorSoakHistoryScript_TracksModelTierLatencyAndRetries(t *testing.T
 			AvgFrameworkLatencyMS   float64        `json:"avg_framework_latency_ms"`
 			AvgToolLatencyMS        float64        `json:"avg_tool_latency_ms"`
 			AvgGuardRetries         float64        `json:"avg_guard_retries"`
-			AvgVerifierRetries      float64        `json:"avg_verifier_retries"`
 			MaxLocalModelCPU        float64        `json:"max_local_model_process_cpu_pct"`
 			PrimaryContributors     map[string]int `json:"primary_latency_contributors"`
 		} `json:"runs"`
@@ -67,8 +66,8 @@ func TestBehaviorSoakHistoryScript_TracksModelTierLatencyAndRetries(t *testing.T
 	if run.AvgAggregateLatencyMS != 121000 || run.AvgModelLatencyMS != 119000 || run.AvgFrameworkLatencyMS != 1600 || run.AvgToolLatencyMS != 800 {
 		t.Fatalf("latency averages = aggregate %.1f model %.1f framework %.1f tool %.1f", run.AvgAggregateLatencyMS, run.AvgModelLatencyMS, run.AvgFrameworkLatencyMS, run.AvgToolLatencyMS)
 	}
-	if run.AvgGuardRetries != 0 || run.AvgVerifierRetries != 0 {
-		t.Fatalf("retry averages = guard %.1f verifier %.1f", run.AvgGuardRetries, run.AvgVerifierRetries)
+	if run.AvgGuardRetries != 0 {
+		t.Fatalf("guard retry average = %.1f", run.AvgGuardRetries)
 	}
 	if run.MaxLocalModelCPU != 102.5 {
 		t.Fatalf("max local CPU = %.1f", run.MaxLocalModelCPU)
@@ -113,7 +112,6 @@ func writeBehaviorSoakReportFixture(t *testing.T, path string) {
 				"tool_execution_total_ms":     800,
 				"primary_latency_contributor": "model",
 				"guard_retry_count":           0,
-				"verifier_retry_count":        0,
 				"model_attempt_count":         1,
 				"model_attempt_error_count":   0,
 				"resource_contention": map[string]any{
@@ -140,7 +138,6 @@ func writeBehaviorSoakReportFixture(t *testing.T, path string) {
 				"model_latency_ms":          0,
 				"framework_latency_ms":      200,
 				"guard_retry_count":         0,
-				"verifier_retry_count":      0,
 				"model_attempt_count":       0,
 				"model_attempt_error_count": 0,
 			},

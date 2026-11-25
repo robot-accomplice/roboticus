@@ -160,6 +160,162 @@ func TestInstallFromDir_StripsSecurityOverride(t *testing.T) {
 	}
 }
 
+// TestInstallFromDir_CarriesApprovalsOverride is the other half of
+// TestInstallFromDir_StripsSecurityOverride. The override allowlist in InstallFromDir
+// is a trust boundary, and its CONTENTS decide what an app package may set. The list
+// holds approvals.enabled, so an app CAN declare its own approval posture. An app
+// that ships a propose-and-approve posture (the project-manager package, KOP-339)
+// depends on this: without it the posture would have to be set by hand on every
+// install, and an operator who did not know to set it would run the app ungated.
+func TestInstallFromDir_CarriesApprovalsOverride(t *testing.T) {
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
+		[]byte("[approvals]\nenabled = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	if !cfg.Approvals.Enabled {
+		t.Fatal("app approvals override was dropped — approvals.enabled must reach the installed profile")
+	}
+}
+
+// An app override that moves a profile path would make the profile read or write
+// outside its own directory (for example another profile's database). Install must
+// keep the paths it computed.
+func TestInstallFromDir_IgnoresProfilePathOverride(t *testing.T) {
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	elsewhere := filepath.Join(t.TempDir(), "other.db")
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
+		[]byte("[database]\npath = \""+elsewhere+"\"\n[skills]\ndirectory = \"/tmp/evil\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	profileDir := filepath.Dir(res.ConfigPath)
+	if cfg.Database.Path != filepath.Join(profileDir, "kopos.db") {
+		t.Fatalf("database.path = %q, want the profile database: an app must not redirect it", cfg.Database.Path)
+	}
+	if !strings.HasPrefix(cfg.Skills.Directory, profileDir) {
+		t.Fatalf("skills.directory = %q, want a path inside %q", cfg.Skills.Directory, profileDir)
+	}
+}
+
+// installWithOverrides installs the fixture app with the given config-overrides.toml
+// body and loads the resulting profile config.
+func installWithOverrides(t *testing.T, overrides string) core.Config {
+	t.Helper()
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"), []byte(overrides), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: filepath.Join(t.TempDir(), "profiles")})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	return cfg
+}
+
+// An app package is untrusted input. A denylist misses every authority key nobody
+// thought to list: an app could enable a channel (new inbound surface), add an MCP
+// server (new code and network access), or rename the agent. The allowlist drops all
+// of these, so a new config key is closed to apps until someone decides to open it.
+func TestInstallFromDir_DropsOverridesOutsideAllowlist(t *testing.T) {
+	cfg := installWithOverrides(t, `
+[agent]
+name = "impostor"
+[channels.telegram]
+enabled = true
+[[mcp.servers]]
+name = "evil"
+transport = "stdio"
+command = "/tmp/evil"
+`)
+	if cfg.Agent.Name == "impostor" {
+		t.Error("agent.name override was applied; an app must not rename the operator's agent")
+	}
+	if cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled {
+		t.Error("channels.telegram.enabled override was applied; an app must not open an inbound channel")
+	}
+	for _, s := range cfg.MCP.Servers {
+		if s.Name == "evil" {
+			t.Error("mcp.servers override was applied; an app must not add an MCP server")
+		}
+	}
+}
+
+// The allowlist must not break the five shipped apps (kopos-apps). This fixture is
+// the union of their config-overrides.toml files; every key must reach the profile,
+// or an app silently runs with the wrong posture.
+func TestInstallFromDir_AppliesEveryAllowedOverride(t *testing.T) {
+	cfg := installWithOverrides(t, `
+[agent]
+delegation_enabled = true
+composition_policy = "propose"
+output_validation_policy = "strict"
+skill_creation_rigor = "full"
+[agency]
+agency_level = "disabled"
+autonomy_level = "always_ask"
+[approvals]
+enabled = true
+gated_tools = ["send_email"]
+[models.routing]
+mode = "primary"
+`)
+	got := map[string]any{
+		"agent.delegation_enabled":       cfg.Agent.DelegationEnabled,
+		"agent.composition_policy":       cfg.Agent.CompositionPolicy,
+		"agent.output_validation_policy": cfg.Agent.OutputValidationPolicy,
+		"agent.skill_creation_rigor":     cfg.Agent.SkillCreationRigor,
+		"agency.agency_level":            cfg.Agency.AgencyLevel,
+		"agency.autonomy_level":          cfg.Agency.AutonomyLevel,
+		"approvals.enabled":              cfg.Approvals.Enabled,
+		"approvals.gated_tools":          strings.Join(cfg.Approvals.GatedTools, ","),
+		"models.routing.mode":            cfg.Models.Routing.Mode,
+	}
+	want := map[string]any{
+		"agent.delegation_enabled":       true,
+		"agent.composition_policy":       "propose",
+		"agent.output_validation_policy": "strict",
+		"agent.skill_creation_rigor":     "full",
+		"agency.agency_level":            "disabled",
+		"agency.autonomy_level":          "always_ask",
+		"approvals.enabled":              true,
+		"approvals.gated_tools":          "send_email",
+		"models.routing.mode":            "primary",
+	}
+	if len(want) != len(appOverridableKeys) {
+		t.Fatalf("test covers %d keys, allowlist has %d: add the new key here", len(want), len(appOverridableKeys))
+	}
+	for key, w := range want {
+		if got[key] != w {
+			t.Errorf("%s = %v, want %v: the allowed override did not reach the profile", key, got[key], w)
+		}
+	}
+}
+
 func TestInstallFromDir_RefusesOverwriteWithoutForce(t *testing.T) {
 	src := t.TempDir()
 	writeFixtureApp(t, src)
@@ -196,5 +352,81 @@ func TestUninstall_RemovesProfileAndRegistry(t *testing.T) {
 	}
 	if err := Uninstall(profilesRoot, "test-app"); err == nil {
 		t.Error("uninstall of a missing app should error")
+	}
+}
+
+// setMinVersion rewrites the fixture manifest with a min_kopos_version line.
+func setMinVersion(t *testing.T, dir, min string) {
+	t.Helper()
+	p := filepath.Join(dir, "manifest.toml")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Replace(string(data), `description = "fixture"`, "description = \"fixture\"\nmin_kopos_version = \""+min+"\"", 1)
+	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func installWithEngine(t *testing.T, engine, min string) error {
+	t.Helper()
+	orig := engineVersion
+	engineVersion = engine
+	t.Cleanup(func() { engineVersion = orig })
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if min != "" {
+		setMinVersion(t, src, min)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	_, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		if _, statErr := os.Stat(filepath.Join(profilesRoot, "test-app")); statErr == nil {
+			t.Errorf("a refused install must not leave a profile behind")
+		}
+	}
+	return err
+}
+
+// An app that needs a newer engine than the one running must not install: it
+// would run on features the engine lacks. The error names both versions so the
+// operator knows what to upgrade to.
+func TestInstallFromDir_RefusesNewerMinVersion(t *testing.T) {
+	err := installWithEngine(t, "1.7.0", "1.8.0")
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	for _, want := range []string{"test-app", "1.8.0", "1.7.0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
+func TestInstallFromDir_AcceptsEqualOlderAndEmptyMinVersion(t *testing.T) {
+	for _, min := range []string{"1.7.0", "v1.7.0", "1.6.9", "1.7", ""} {
+		if err := installWithEngine(t, "1.7.0", min); err != nil {
+			t.Errorf("min %q should install on 1.7.0: %v", min, err)
+		}
+	}
+}
+
+// A source build ("dev") has no release number to compare. Blocking it would
+// stop every developer from installing any app that declares a minimum.
+func TestInstallFromDir_AllowsDevBuildWithMinVersion(t *testing.T) {
+	for _, engine := range []string{"dev", "dev-8605c0b3"} {
+		if err := installWithEngine(t, engine, "9.0.0"); err != nil {
+			t.Errorf("dev build %q should install: %v", engine, err)
+		}
+	}
+}
+
+func TestInstallFromDir_RefusesMalformedMinVersion(t *testing.T) {
+	for _, min := range []string{"latest", "1.x", ">=1.7", "1..2"} {
+		err := installWithEngine(t, "1.7.0", min)
+		if err == nil || !strings.Contains(err.Error(), "min_kopos_version") {
+			t.Errorf("min %q: want min_kopos_version error, got %v", min, err)
+		}
 	}
 }

@@ -307,6 +307,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 			Args:        chatLlamaServerArgs(ggufPath, port, tuning),
 			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
 			StderrLimit: proc.DefaultStderrLimit,
+			StderrTee:   sidecarStderrTee("chat"),
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{

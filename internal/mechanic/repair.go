@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -29,6 +30,8 @@ type RepairOptions struct {
 	// SessionRetentionDays bounds how long a dormant conversation is kept before the
 	// hygiene reap deletes it (sessions.retention_days). 0 = the configured default.
 	SessionRetentionDays int
+	// MemoryRetention is memory.retention (cold, stale and per-category windows). nil = built-in defaults.
+	MemoryRetention *core.MemoryRetentionConfig
 }
 
 // DeadLetterStatus reports the delivery dead-letter queue depth after repair.
@@ -42,6 +45,7 @@ type RepairReport struct {
 	Maintenance               db.MaintenanceReport `json:"maintenance"`
 	Hygiene                   db.HygieneReport     `json:"hygiene"`
 	DeadLetters               DeadLetterStatus     `json:"dead_letters"`
+	OutboundDeadLetters       DeadLetterStatus     `json:"outbound_dead_letters"`
 	IntegrityRecheck          string               `json:"integrity_recheck"`
 	IntegrityRecheckHealthy   bool                 `json:"integrity_recheck_healthy"`
 	IntegrityRecheckTransient bool                 `json:"integrity_recheck_transient,omitempty"`
@@ -71,6 +75,7 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 	hygiene, err := store.RunHygiene(ctx, db.RetentionPolicy{
 		QuarantineDays: opts.QuarantineRetentionDays,
 		SessionDays:    opts.SessionRetentionDays,
+		Memory:         opts.MemoryRetention,
 	}, time.Now().UTC())
 	if err != nil {
 		return report, err
@@ -82,6 +87,12 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 		return report, err
 	}
 	report.DeadLetters = DeadLetterStatus{Count: count, OldestCreatedAt: oldest}
+
+	outCount, outOldest, err := db.NewOutboundWriteRepository(store).DeadLetterSummary(ctx)
+	if err != nil {
+		return report, err
+	}
+	report.OutboundDeadLetters = DeadLetterStatus{Count: outCount, OldestCreatedAt: outOldest}
 
 	// Deep integrity recheck with transient-race disambiguation: the bare
 	// PRAGMA integrity_check used to false-positive an "fts5: checksum mismatch"

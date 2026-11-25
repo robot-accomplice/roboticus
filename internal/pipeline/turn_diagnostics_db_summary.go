@@ -14,7 +14,6 @@ type diagnosticDerivation struct {
 	firstAttemptSucceeded   bool
 	distinctRoutes          int
 	guardRetry              *TurnDiagnosticEvent
-	verifierRetry           *TurnDiagnosticEvent
 	loopTermination         *TurnDiagnosticEvent
 	replaySuppressed        *TurnDiagnosticEvent
 	callNormalized          *TurnDiagnosticEvent
@@ -31,11 +30,7 @@ type diagnosticDerivation struct {
 func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) diagnosticDerivation {
 	attempts := diagnosticAttemptsFromEvents(events)
 	guardRetry := latestDiagnosticEvent(events, "guard_retry_scheduled")
-	verifierRetry := latestDiagnosticEvent(events, "verifier_retry_scheduled")
 	retryReason := diagnosticDetailString(guardRetry, "retry_reason")
-	if retryReason == "" {
-		retryReason = diagnosticDetailString(verifierRetry, "retry_reason")
-	}
 	hostClause := ""
 	if pressure := strings.TrimSpace(summary.ResourcePressure); pressure != "" && pressure != "unknown" {
 		hostClause = fmt.Sprintf(" Host pressure: %s.", pressure)
@@ -45,7 +40,6 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == diagStatusOK,
 		distinctRoutes:          diagnosticDistinctRoutes(attempts),
 		guardRetry:              guardRetry,
-		verifierRetry:           verifierRetry,
 		loopTermination:         latestDiagnosticEvent(events, "loop_terminated"),
 		replaySuppressed:        latestDiagnosticEvent(events, "tool_call_replay_suppressed"),
 		callNormalized:          latestDiagnosticEvent(events, "tool_call_normalized"),
@@ -183,7 +177,6 @@ func deriveOperatorNarrative(summary TurnDiagnosticSummary, d diagnosticDerivati
 	firstAttemptSucceeded := d.firstAttemptSucceeded
 	distinctRoutes := d.distinctRoutes
 	guardRetry := d.guardRetry
-	verifierRetry := d.verifierRetry
 	loopTermination := d.loopTermination
 	replaySuppressed := d.replaySuppressed
 	callNormalized := d.callNormalized
@@ -248,9 +241,6 @@ func deriveOperatorNarrative(summary TurnDiagnosticSummary, d diagnosticDerivati
 		if summary.FallbackCount > 0 {
 			parts = append(parts, fmt.Sprintf("fallbacks=%d", summary.FallbackCount))
 		}
-		if summary.VerifierRetryCount > 0 || verifierRetry != nil {
-			parts = append(parts, fmt.Sprintf("verifier_retries=%d", maxDiagnosticInt(summary.VerifierRetryCount, boolToInt(verifierRetry != nil))))
-		}
 		if summary.ReplaySuppressionCount > 0 || replaySuppressed != nil {
 			parts = append(parts, fmt.Sprintf("replay_suppressions=%d", maxDiagnosticInt(summary.ReplaySuppressionCount, boolToInt(replaySuppressed != nil))))
 		}
@@ -294,7 +284,6 @@ func deriveOperatorNarrative(summary TurnDiagnosticSummary, d diagnosticDerivati
 // DeriveInterpretiveDiagnosticsSummary.
 func applyPrimaryDiagnosis(summary TurnDiagnosticSummary, d diagnosticDerivation) TurnDiagnosticSummary {
 	guardRetry := d.guardRetry
-	verifierRetry := d.verifierRetry
 	loopTermination := d.loopTermination
 	replaySuppressed := d.replaySuppressed
 	callNormalized := d.callNormalized
@@ -304,9 +293,6 @@ func applyPrimaryDiagnosis(summary TurnDiagnosticSummary, d diagnosticDerivation
 		case guardRetry != nil:
 			summary.PrimaryDiagnosis = "guard_retry_recovered"
 			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.83)
-		case verifierRetry != nil:
-			summary.PrimaryDiagnosis = "verifier_retry_recovered"
-			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.78)
 		case replaySuppressed != nil || summary.ReplaySuppressionCount > 0:
 			summary.PrimaryDiagnosis = "side_effect_replay_suppressed"
 			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.86)

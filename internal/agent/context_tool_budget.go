@@ -137,8 +137,51 @@ func (cb *ContextBuilder) boundToolPreamble(st *buildState) {
 	for _, n := range agenttools.MandatoryToolFloor() {
 		floor[n] = struct{}{}
 	}
+	// Widen the floor by the FROZEN persona surface (KOP-419). The freeze keeps the
+	// rendered tool prefix byte-identical turn to turn so llama.cpp can reuse the KV
+	// cache; an evictor that cuts one of those schemas changes the prefix and clears
+	// the very cache the freeze was added to preserve, which costs a full re-prefill
+	// (measured at about 44s for 5.8k tokens on the test host). So the frozen set is
+	// protected exactly as the mandatory floor is, and the squeeze lands on memory and
+	// the trailing overlay instead. The accepted consequence, that the assembled prompt
+	// may then exceed the model's real n_ctx, is the same trade boundToolDefsToBudget
+	// already documents for the mandatory floor.
+	//
+	// Only NAMED tools are protected. A tool the model hydrated mid-turn via
+	// request_tools is not in the frozen set and stays evictable, so the overflow
+	// backstop still bounds what the turn adds.
+	frozenProtected := 0
+	for _, n := range cb.frozenToolNames {
+		if _, already := floor[n]; already {
+			continue
+		}
+		floor[n] = struct{}{}
+		frozenProtected++
+	}
+	// Protected cost measured with the SAME estimator the eviction decision uses, so
+	// "the protected set alone is over budget" is a statement about the decision that
+	// was actually made and not about a second, differently-fudged number.
+	protectedCost := 0
+	for _, td := range cb.toolDefs {
+		if _, isFloor := floor[td.Function.Name]; isFloor {
+			protectedCost += decide(td)
+		}
+	}
 	var evicted int
 	if cb.toolDefs, evicted = boundToolDefsToBudget(cb.toolDefs, floor, toolBudget, decide); evicted == 0 {
+		// Still record when the protected set alone blew the budget. This is the
+		// frozen-set decision's accepted cost ACTUALLY being paid, and nothing else
+		// observes it: with every tool protected there is no eviction to warn about, so
+		// without this the turn would silently ship a prompt over the model's n_ctx.
+		if protectedCost > toolBudget {
+			cb.recordToolEviction(toolEvictionFacts{
+				ToolBudget:      toolBudget,
+				Kept:            len(cb.toolDefs),
+				KeptToolTokens:  st.toolTokCount,
+				FrozenProtected: frozenProtected,
+				ProtectedCost:   protectedCost,
+			})
+		}
 		return
 	}
 	// Recompute st.toolTokCount from the kept set with the RAW estimate (accounting
@@ -147,10 +190,69 @@ func (cb *ContextBuilder) boundToolPreamble(st *buildState) {
 	for _, td := range cb.toolDefs {
 		st.toolTokCount += cb.rawToolSchemaTokens(td)
 	}
+	cb.recordToolEviction(toolEvictionFacts{
+		Evicted:         evicted,
+		ToolBudget:      toolBudget,
+		Kept:            len(cb.toolDefs),
+		KeptToolTokens:  st.toolTokCount,
+		FrozenProtected: frozenProtected,
+		ProtectedCost:   protectedCost,
+	})
 	log.Warn().
 		Int("evicted", evicted).
 		Int("kept", len(cb.toolDefs)).
 		Int("tool_budget", toolBudget).
 		Int("kept_tool_tokens", st.toolTokCount).
+		Int("frozen_protected", frozenProtected).
 		Msg("context: bounded the hydrated tool-schema preamble to the budget (evicted tools remain in the catalog for re-hydration)")
+}
+
+// toolEvictionFacts is what the tool-schema backstop did on the most recent build.
+// It exists because boundToolPreamble runs with no context.Context and so cannot
+// reach an InferenceObserver to record the event where the decision is made; see the
+// ContextBuilder.toolEviction field doc.
+type toolEvictionFacts struct {
+	// Evicted is how many tools the backstop cut. ZERO with a non-zero ProtectedCost
+	// over ToolBudget means the opposite outcome: nothing could be cut because the
+	// protected set covered everything, so the prompt ships over budget.
+	Evicted int
+	// ToolBudget is what the tool schemas were allowed, after the system prompt,
+	// memory and the trailing overlay took their share.
+	ToolBudget int
+	// Kept and KeptToolTokens describe the surviving surface. KeptToolTokens is the
+	// RAW estimate (the accounting convention), not the fudged decision estimate.
+	Kept           int
+	KeptToolTokens int
+	// FrozenProtected is how many tools the FROZEN persona set added to the eviction
+	// floor beyond the mandatory floor. It is what distinguishes a normal
+	// hydration-driven eviction from the frozen-set decision's accepted cost.
+	FrozenProtected int
+	// ProtectedCost is the fudged cost of the whole protected set (mandatory floor
+	// plus frozen). ProtectedCost > ToolBudget is the over-n_ctx condition.
+	ProtectedCost int
+}
+
+// recordToolEviction parks the backstop's facts for the turn diagnostics to pick up.
+// The most recent build wins: a later build's facts replace an unread earlier set,
+// so the event describes the request that actually shipped.
+func (cb *ContextBuilder) recordToolEviction(f toolEvictionFacts) {
+	cb.toolEvictionMu.Lock()
+	defer cb.toolEvictionMu.Unlock()
+	cb.toolEviction = &f
+}
+
+// consumeToolEviction takes the parked backstop facts, clearing them, so one
+// eviction is recorded once however many ReAct think passes follow it.
+func (cb *ContextBuilder) consumeToolEviction() (toolEvictionFacts, bool) {
+	if cb == nil {
+		return toolEvictionFacts{}, false
+	}
+	cb.toolEvictionMu.Lock()
+	defer cb.toolEvictionMu.Unlock()
+	f := cb.toolEviction
+	cb.toolEviction = nil
+	if f == nil {
+		return toolEvictionFacts{}, false
+	}
+	return *f, true
 }

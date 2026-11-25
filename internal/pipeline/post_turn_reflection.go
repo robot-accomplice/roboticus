@@ -14,7 +14,7 @@ func episodeMemoryDisposition(summary *agentmemory.EpisodeSummary) (importance i
 		return 1, "stale", "empty episode summary"
 	}
 	outcome := strings.ToLower(strings.TrimSpace(summary.Outcome))
-	if outcome == "failure" || outcome == "partial" || !summary.VerifierPassed || len(summary.GuardViolations) > 0 {
+	if outcome == "failure" || outcome == "partial" || len(summary.GuardViolations) > 0 {
 		return 2, "stale", "non-reinforcing episode outcome"
 	}
 	return 8, "active", ""

@@ -148,9 +148,9 @@ websocket/webchannel seams when a direct local service seam exists.
 
 Benchmark and direct-measurement turns MAY disable model escalation, fallback,
 cache replay, and cache writes so the measured model remains attributable.
-They MUST NOT disable response guards, verifier contracts, internal-protocol
-leak prevention, or RCA evidence capture. A route-selection control is not a
-behavioral-safety bypass; `GuardSetNone` is the only explicit guard-disable
+They MUST NOT disable response guards, internal-protocol leak prevention, or
+RCA evidence capture. A route-selection control is not a behavioral-safety
+bypass; `GuardSetNone` is the only explicit guard-disable
 contract.
 
 The browser dashboard is a different class of first-party surface because it
@@ -161,14 +161,6 @@ Dashboard websocket controls that carry media MUST size their transport limit
 from runtime multimodal media limits. The websocket seam is not allowed to
 silently preserve a framework default that makes configured media sizes
 impossible to submit.
-
-Verifier retries are correction turns, not fresh action-discovery turns. They
-MUST default to the existing evidence context with no structured tools. A
-verifier retry may expose a narrow tool surface only when the retry plan names
-a specific authoritative evidence-gathering obligation, such as reading a
-prompt-named source artifact. Generic verifier retries must not widen tools or
-send tool definitions to a model that was otherwise selected for a media,
-conversation, or no-tool response.
 
 Media ingress follows the same connector boundary. A connector or first-party
 surface MAY identify transport-native media objects, capture local browser
@@ -202,11 +194,11 @@ state. Connectors MAY translate transport metadata into canonical fields and
 format returned outcomes for their channel, but they MUST NOT create RCA blind
 spots around initiator identity, trigger/run identity, normalized input,
 selected pipeline path, required obligations, model routing,
-tool/media/memory activity, guard/verifier/retry/fallback decisions, terminal
+tool/media/memory activity, guard/retry/fallback decisions, terminal
 blockers, delivery state, or framework-originated failures. When a fact is
 knowable, it MUST be emitted as a named structured field rather than only as
 free-form text. New connector, UI, CLI/TUI, scheduler, agency, voice, video,
-guard, verifier, retry, or fallback work is incomplete unless the full evidence
+guard, retry, or fallback work is incomplete unless the full evidence
 chain remains reconstructable from logs/traces/RCA surfaces and is covered by
 tests where practical.
 
@@ -235,15 +227,7 @@ bounded recovery over broad prose steering or repeated model repair. This rule
 does not weaken hard safety gates; it prevents using guards as a substitute for
 accurate model-visible state.
 
-Verifier recovery is evidence-first. When a verifier finding identifies a
-missing proof obligation but the turn already contains typed evidence that can
-deterministically satisfy or fail-close that obligation, the pipeline MUST
-project from that evidence and preserve diagnostics instead of scheduling
-another model repair. Verifier retries are for genuinely missing or ambiguous
-evidence, not for deterministic transforms over evidence the runtime already
-owns.
-
-Focused inspection finalization follows the same rule before verifier recovery.
+Focused inspection finalization is evidence-first.
 When a successful filesystem/read inspection tool has already produced typed
 current-turn evidence and the user's requested answer is a bounded confirmation,
 single-filename request, count, listing, representative-entry report, or
@@ -736,14 +720,6 @@ via `pipeline.ContextAnalyzer` and MUST NOT evolve into agent-turn paths:
 - `pipeline.AnalyzeRecordedTurn` (`pipeline/turn_analysis.go`) — the shared
   turn-analysis core both reach via `turnstate.Analyze`, which reads the recorded
   turn and delegates (the persistence layer performs no inference)
-
-**Guard adjudication** — a forgive-only judge over already-completed responses,
-co-located in `internal/pipeline` but off the guarded inference path. It calls
-`llm.Service.Complete()` directly and is behavior-affecting (it may suppress a
-behavioral-guard false positive), failing to the standing guard verdict on any
-error:
-
-- `GroundingJudge.Adjudicate` (`pipeline/grounding_judge.go`)
 
 If any additional route, connector, or workflow bypasses `pipeline.RunPipeline()`
 for agent-turn behavior, that exemption MUST be added to both

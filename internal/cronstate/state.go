@@ -43,6 +43,14 @@ type JobCreate struct {
 	// could. The zero value is core.AuthorityExternal, the lowest level: a caller that forgets to
 	// set it creates a job that can do almost nothing, rather than one that runs at SelfGenerated.
 	CreatorAuthority core.AuthorityLevel
+	// RequiresFeature gates the job on an app-declared feature: while any required setting of it is
+	// unset the worker does not run the job. Empty means no gate.
+	RequiresFeature string
+	// LateWindowMs, ActiveHours and Silent are the scheduler run policy (KOP-297). Zero values keep
+	// the behaviour every job had before: catch up once, always active, every run delivers.
+	LateWindowMs int64
+	ActiveHours  string
+	Silent       bool
 }
 
 type JobUpdate struct {
@@ -166,8 +174,8 @@ func readRuns(ctx context.Context, store db.Querier, limit int, tolerateMissingS
 	for rows.Next() {
 		var id, jobID, status, createdAt string
 		var durationMs *int64
-		var errMsg, outputText *string
-		if err := rows.Scan(&id, &jobID, &status, &durationMs, &errMsg, &outputText, &createdAt); err != nil {
+		var errMsg, outputText, reason *string
+		if err := rows.Scan(&id, &jobID, &status, &durationMs, &errMsg, &outputText, &createdAt, &reason); err != nil {
 			return nil, err
 		}
 		run := map[string]any{
@@ -184,6 +192,9 @@ func readRuns(ctx context.Context, store db.Querier, limit int, tolerateMissingS
 		}
 		if outputText != nil {
 			run["output_text"] = *outputText
+		}
+		if reason != nil {
+			run["reason"] = *reason
 		}
 		runs = append(runs, run)
 	}

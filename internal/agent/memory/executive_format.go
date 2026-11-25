@@ -104,8 +104,6 @@ func appendExecutiveEntry(state *ExecutiveState, entry ExecutiveEntry) {
 		state.Assumptions = append(state.Assumptions, entry)
 	case EntryUnresolvedQuestion:
 		state.UnresolvedQuestions = append(state.UnresolvedQuestions, entry)
-	case EntryVerifiedConclusion:
-		state.VerifiedConclusions = append(state.VerifiedConclusions, entry)
 	case EntryDecisionCheckpoint:
 		state.DecisionCheckpoints = append(state.DecisionCheckpoints, entry)
 	case EntryStoppingCriteria:
@@ -128,7 +126,6 @@ func (s *ExecutiveState) FormatForContext() string {
 	writeSection(&b, "Plan", s.Plans)
 	writeSection(&b, "Assumptions", s.Assumptions)
 	writeSection(&b, "Unresolved questions", s.UnresolvedQuestions)
-	writeSection(&b, "Verified conclusions", s.VerifiedConclusions)
 	writeSection(&b, "Decision checkpoints", s.DecisionCheckpoints)
 	writeSection(&b, "Stopping criteria", s.StoppingCriteria)
 	return strings.TrimRight(b.String(), "\n")

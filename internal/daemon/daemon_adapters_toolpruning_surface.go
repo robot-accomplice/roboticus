@@ -1,7 +1,8 @@
 // Code organization: the prunerAdapter's tool-surface GUARANTEE methods, split from
-// daemon_adapters_toolpruning.go (~500-line cap). These three implement the pipeline provider
+// daemon_adapters_toolpruning.go (~500-line cap). These four implement the pipeline provider
 // interfaces that shape/guarantee the final selected surface: operator pins (AlwaysIncluder), the
-// unconditional floor (MandatoryFloorProvider), and capability cohesion (CohesionProvider).
+// unconditional floor (MandatoryFloorProvider), capability cohesion (CohesionProvider), and the
+// persona freeze (PersonaSurfaceProvider).
 package daemon
 
 import (
@@ -62,6 +63,25 @@ func (a *prunerAdapter) CohesionDefs(selectedNames []string) []llm.ToolDef {
 	}
 	defs := make([]llm.ToolDef, 0, len(add))
 	for _, name := range add {
+		if def := a.tools.DefFor(name); def.Function.Name != "" {
+			defs = append(defs, def)
+		}
+	}
+	return defs
+}
+
+// PersonaSurfaceDefs returns the persona's frozen tool surface as schema defs, in the
+// (group rank, name) order resolvePersonaToolSurface produced at boot (KOP-419).
+//
+// Nil means no freeze is configured, and the pipeline keeps the per-turn embedding
+// rank. A name the registry does not provide is skipped, exactly as MandatoryFloorDefs
+// skips one: the registry is the authority on what this build can actually call.
+func (a *prunerAdapter) PersonaSurfaceDefs() []llm.ToolDef {
+	if a == nil || a.tools == nil || len(a.personaToolNames) == 0 {
+		return nil
+	}
+	defs := make([]llm.ToolDef, 0, len(a.personaToolNames))
+	for _, name := range a.personaToolNames {
 		if def := a.tools.DefFor(name); def.Function.Name != "" {
 			defs = append(defs, def)
 		}

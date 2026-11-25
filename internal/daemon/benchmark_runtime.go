@@ -45,6 +45,12 @@ type BenchmarkRuntime struct {
 // real one.
 type pipelineRuntimeOptions struct {
 	isolateWorkspace bool
+	// noOperator says NOBODY can answer an approval gate on this runtime. The
+	// benchmark runs unattended, so a gated call can only run out
+	// approvals.timeout_seconds and then deny. It is a separate property from
+	// isolateWorkspace on purpose: the reason the benchmark must not gate is the
+	// missing operator, not the throwaway workspace.
+	noOperator bool
 }
 
 func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
@@ -55,7 +61,7 @@ func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.St
 func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*BenchmarkRuntime, error) {
 	// A benchmark turn acts in an isolated scratch workspace so a model-invented
 	// write neither litters production nor moves the score (establishBenchmarkWorkspace).
-	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{isolateWorkspace: true})
+	return newPipelineRuntime(ctx, cfg, store, pipelineRuntimeOptions{isolateWorkspace: true, noOperator: true})
 }
 
 func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, opts pipelineRuntimeOptions) (*BenchmarkRuntime, error) {
@@ -83,12 +89,29 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	// Start the bundled chat host if nothing is serving, BEFORE the provider list is built:
 	// the prune below probes reachability, and a benchmark that silently drops the local
 	// provider measures a different set of models than the operator asked for.
-	stopSidecar, startedSidecar, sidecarErr := ensureBenchmarkChatSidecar(ctx, cfg)
+	stopChat, startedChat, sidecarErr := ensureBenchmarkChatSidecar(ctx, cfg)
 	if sidecarErr != nil {
 		// Fail the run rather than measure. A benchmark that cannot attribute its rows to a known
 		// model produces numbers that are all plausible and all about the wrong thing.
 		return nil, sidecarErr
 	}
+
+	// Start the bundled embedder on the same terms, and BEFORE benchmarkEmbeddingClient below
+	// resolves the bundled provider. Without this the client resolves to the n-gram floor and
+	// every semantic retrieval score is a hard zero (see ensureBenchmarkEmbedderSidecar).
+	stopEmbedder, startedEmbedder, embedErr := ensureBenchmarkEmbedderSidecar(ctx, cfg)
+	if embedErr != nil {
+		stopChat()
+		return nil, embedErr
+	}
+
+	// One teardown for both halves of the stack, so every early return below stops what this
+	// runtime started without each site having to know how many hosts there are.
+	stopSidecar := func() {
+		stopEmbedder()
+		stopChat()
+	}
+	startedSidecar := startedChat || startedEmbedder
 
 	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
 		return bundledChatSidecarReachable(ctx)
@@ -114,13 +137,34 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 
 	tools := benchmarkToolRegistry(cfg, store)
 	injection := agent.NewInjectionDetector()
-	policyEngine := policy.NewEngine(benchmarkPolicyConfig(cfg))
-	approvalMgr := policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:        cfg.Approvals.Enabled,
-		GatedTools:     cfg.Approvals.GatedTools,
-		BlockedTools:   cfg.Approvals.BlockedTools,
-		TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
-	})
+	policyEngine := policy.NewEngine(benchmarkPolicyConfig(cfg, modelWorkspace))
+	// THE BENCHMARK HAS NO OPERATOR, SO IT MUST NEVER GATE. A gated call waits for a human
+	// decision that cannot arrive in an unattended run, so it can only run out
+	// approvals.timeout_seconds and then deny. The wait is pure harness latency and it also
+	// CORRUPTS THE MEASUREMENT: the row is scored as a model timeout although the model
+	// answered. Measured on loyd 2026-11-21, turn e94003fa6d8d1a75e1227ce4468a646a: the model
+	// finished in 95.3s with a write_file call, the gate waited 804.6s for nobody, and the row
+	// was recorded as CODING:C0 900.0s "provider_timeout" (Jon, 2026-11-21).
+	//
+	// BlockedTools is KEPT. A block is a refusal, not a wait: it costs no wall-clock and it is
+	// the one approvals behavior whose verdict does not need a person.
+	//
+	// THE DISABLE IS SCOPED TO opts.noOperator. A tui or media-capture turn runs in front of
+	// the operator who started it, so its gate CAN be answered. Disabling approvals there would
+	// remove a real authorization boundary from an interactive session, which no measurement
+	// problem justifies.
+	approvalsCfg := policy.ApprovalsConfig{BlockedTools: cfg.Approvals.BlockedTools}
+	if !opts.noOperator {
+		approvalsCfg = policy.ApprovalsConfig{
+			Enabled:        cfg.Approvals.Enabled,
+			GatedTools:     effectiveGatedTools(cfg),
+			BlockedTools:   cfg.Approvals.BlockedTools,
+			TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
+			Rules:          approvalRules(cfg.Approvals.Rules),
+			Approvers:      cfg.Approvals.Approvers,
+		}
+	}
+	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
 	memMgr := memory.NewManager(memory.Config{
 		TotalTokenBudget: 2048,
@@ -286,15 +330,23 @@ type benchmarkPipelineParams struct {
 func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	cfg := p.cfg
 	toolSearchCfg := resolveToolSearchConfig(cfg.ToolSearch)
+	// The benchmark must measure the same frozen persona surface the daemon serves
+	// (KOP-419), so it resolves it through the same helper boot uses. The OS.toml load
+	// mirrors benchmarkPromptConfig: a missing or unreadable file falls back to the
+	// default persona, which configures no toolset and so freezes nothing.
+	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
+	if err != nil {
+		osCfg = core.DefaultOsConfig()
+	}
+	personaToolNames, _ := resolvePersonaToolSurface(osCfg, p.tools)
 	return pipeline.New(pipeline.PipelineDeps{
 		Store:     p.store,
 		LLM:       p.llmSvc,
 		Injection: &injectionAdapter{det: p.injection},
 		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
-		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
+		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,
-			draftJudge:               newDraftAnswerJudge(p.llmSvc, cfg),
 			store:                    p.store,
 			tools:                    p.tools,
 			policy:                   p.policyEngine,
@@ -310,7 +362,6 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			useDigest:                false,
 			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
-			maxTurnContinuations:     cfg.Agent.AutonomyMaxTurnContinuations,
 			toolResultContextBytes:   cfg.Agent.ToolResultContextBytes,
 			overflowParker:           newScratchpadOverflowParker(p.store),
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
@@ -337,9 +388,10 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			skillNames:         p.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
-			tools:         p.tools,
-			embedClient:   p.embedClient,
-			toolSearchCfg: toolSearchCfg,
+			tools:            p.tools,
+			embedClient:      p.embedClient,
+			toolSearchCfg:    toolSearchCfg,
+			personaToolNames: personaToolNames,
 		},
 		Capabilities: &capabilitySummaryAdapter{
 			store:      p.store,
@@ -387,7 +439,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.RequestToolsTool{})
 	tools.Register(&agenttools.GetToolListTool{})
 	tools.Register(&agenttools.FetchAssetTool{})
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
 	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
 	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))

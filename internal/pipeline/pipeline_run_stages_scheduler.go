@@ -23,7 +23,9 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 	// preserving inversion (unset = enabled, so existing/test callers are unchanged);
 	// the daemon sets it from !cfg.Agent.DelegationEnabled. A real "pause subagent
 	// delegation" lever, gating the dispatch the preset's DelegatedExecution allows.
-	if pc.cfg.DelegatedExecution && !p.delegationDisabled && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
+	// A sender who may not instruct the EA (core.SecurityClaim.InstructionRefused) cannot start
+	// delegated work: subtasks act without the policy engine that refuses their tool calls.
+	if pc.cfg.DelegatedExecution && !p.delegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil && delegOutcome.Parked {
@@ -80,7 +82,8 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 
 func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("skill_dispatch")
-	dispatch := p.trySkillFirst(ctx, pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
+	// The turn id rides in ctx so a structured skill's tool chain can tie its audit rows to this turn.
+	dispatch := p.trySkillFirst(core.WithTurnID(ctx, pc.turnID), pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
 	if dispatch == nil {
 		pc.tr.EndSpan("skipped")
 		return nil, nil

@@ -146,7 +146,7 @@ if _FACT_FILTER:
 
 # Terminal pipeline-failure templates (failure_presenter.go). These are
 # platform-voice ("we") fallbacks emitted when the turn produced NO usable
-# model answer — guard/verifier retry exhaustion, empty/unparseable output,
+# model answer — guard retry exhaustion, empty/unparseable output,
 # provider errors. They are NOT model content, so they must be classified as
 # no_answer, distinct from a genuine model abstention or confabulation.
 # Detecting them honestly is what keeps the A/B from mistaking a model-

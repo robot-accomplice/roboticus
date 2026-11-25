@@ -138,29 +138,11 @@ func TestToolResultSignalsFailure_TrustsTheExecutorNotTheProse(t *testing.T) {
 	}
 }
 
-func TestApplyFullWithContext_ContextualGuard(t *testing.T) {
-	chain := NewGuardChain(&ModelIdentityTruthGuard{})
-	ctx := &GuardContext{
-		Intents:       []string{"model_identity"},
-		AgentName:     "TestBot",
-		ResolvedModel: "test-model",
-	}
-	result := chain.ApplyFullWithContext("I am a large language model.", ctx)
-	if result.Content == "I am a large language model." {
-		t.Error("should have rewritten content")
-	}
-}
-
-func TestApplyFullWithContext_BasicGuard(t *testing.T) {
-	chain := NewGuardChain(&EmptyResponseGuard{})
-	result := chain.ApplyFullWithContext("", nil)
-	if len(result.Violations) == 0 {
-		t.Error("empty response should trigger violation")
-	}
-}
-
 func TestApplyFullWithContext_NilContext(t *testing.T) {
-	chain := NewGuardChain(&SubagentClaimGuard{})
+	// SubagentClaimGuard was deleted with the rest of the shaping set; the guard here is a
+	// surviving hard-safety guard that also implements CheckWithContext, so the contract is
+	// unchanged.
+	chain := NewGuardChain(&ActionVerificationGuard{})
 
 	// A nil context means the contextual guard has nothing to check against, so it must fall back to
 	// the basic Check and PASS. The previous body computed the condition and then discarded it
@@ -178,16 +160,16 @@ func TestApplyFullWithContext_NilContext(t *testing.T) {
 
 func TestFullGuardChain_Length(t *testing.T) {
 	chain := FullGuardChain()
-	if len(chain.guards) != 14 {
-		t.Errorf("full chain has %d guards, want 14", len(chain.guards))
+	if len(chain.guards) != 4 {
+		t.Errorf("full chain has %d guards, want 4", len(chain.guards))
 	}
 }
 
 func TestStreamGuardChain_Length(t *testing.T) {
 	chain := StreamGuardChain()
-	// Streaming chain includes output-contract protection in addition to the
-	// lightweight truth/behavior guards.
-	if len(chain.guards) != 3 {
-		t.Errorf("stream chain has %d guards, want 3", len(chain.guards))
+	// Full and stream now carry the same four hard-safety guards: a disclosure or
+	// fabricated-financial-action risk does not depend on whether the answer streamed.
+	if len(chain.guards) != 4 {
+		t.Errorf("stream chain has %d guards, want 4", len(chain.guards))
 	}
 }

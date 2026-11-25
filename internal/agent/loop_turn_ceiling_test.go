@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
 	"kopos/internal/session"
 )
 
@@ -16,126 +14,85 @@ func (c *captureInformer) Inform(_ context.Context, message string) {
 	c.messages = append(c.messages, message)
 }
 
-func ceilingLoop(t *testing.T, maxTurns, maxContinuations int, approvals *policy.ApprovalManager, informer UserInformer) *Loop {
+func ceilingLoop(t *testing.T, maxTurns int, informer UserInformer) *Loop {
 	t.Helper()
 	cfg := DefaultLoopConfig()
 	cfg.MaxTurns = maxTurns
-	cfg.MaxTurnContinuations = maxContinuations
-	return NewLoop(cfg, LoopDeps{DraftJudge: answersEverything(), Approvals: approvals, Informer: informer})
+	return NewLoop(cfg, LoopDeps{Informer: informer})
 }
 
-func enabledApprovals() *policy.ApprovalManager {
-	return policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-}
-
-// Below the ceiling nothing is asked and nothing is spent: the ask must be triggered by
-// exhaustion, not by proximity to it.
-func TestTurnCeiling_UnderCeilingDoesNotAsk(t *testing.T) {
+// Below the ceiling the run continues untouched: enforcement must be triggered by exhaustion,
+// not by proximity to it. The boundary is INCLUSIVE -- turn 10 of 10 is the last legal turn.
+func TestTurnCeiling_UnderCeilingDoesNotStop(t *testing.T) {
 	inf := &captureInformer{}
-	l := ceilingLoop(t, 10, 0, enabledApprovals(), inf)
+	l := ceilingLoop(t, 10, inf)
 	if l.turnCeilingReached(context.Background(), &session.Session{ID: "s"}, 10, 10, "think") {
 		t.Error("turn 10 of 10 must not stop the run")
 	}
 	if len(inf.messages) != 0 {
-		t.Errorf("no ask below the ceiling, got %v", inf.messages)
+		t.Errorf("nothing to say below the ceiling, got %v", inf.messages)
 	}
 }
 
-// An UNATTENDED run (no informer: API session, cron, benchmark) must enforce the ceiling
-// IMMEDIATELY. Opening an approval nobody can see would block the run until the approval timeout
-// for no possible benefit.
-func TestTurnCeiling_UnattendedRunEnforcesImmediately(t *testing.T) {
-	l := ceilingLoop(t, 3, 0, enabledApprovals(), nil)
-	if !l.turnCeilingReached(context.Background(), &session.Session{ID: "s"}, 4, 3, "think") {
-		t.Error("an unattended run must stop at the ceiling rather than wait on an ask")
-	}
-}
-
-// With approvals disabled there is no decision mechanism at all, so the ceiling stands.
-func TestTurnCeiling_ApprovalsDisabledEnforces(t *testing.T) {
+// Past the ceiling the run STOPS at once and says so. The stop is not silent: the work banked so
+// far is finalized, and whoever is driving has to know the answer is partial.
+func TestTurnCeiling_StopsAtOnceAndTellsTheOperator(t *testing.T) {
 	inf := &captureInformer{}
-	l := ceilingLoop(t, 3, 0, policy.NewApprovalManager(policy.ApprovalsConfig{Enabled: false}), inf)
+	l := ceilingLoop(t, 3, inf)
 	if !l.turnCeilingReached(context.Background(), &session.Session{ID: "s"}, 4, 3, "think") {
-		t.Error("with approvals disabled the ceiling must be enforced")
+		t.Fatal("past the ceiling the run must stop")
 	}
-	if len(inf.messages) != 0 {
-		t.Errorf("must not ask when no decision can be made, got %v", inf.messages)
+	if len(inf.messages) != 1 {
+		t.Fatalf("the operator must be told exactly once, got %v", inf.messages)
+	}
+	if !strings.Contains(inf.messages[0], "not finished") {
+		t.Errorf("the notice must say the task is unfinished, got %q", inf.messages[0])
 	}
 }
 
-// The whole point: an approved continuation lets the run CONTINUE, and the extra turns are real
-// (the ceiling actually moves), not just a logged intention.
-func TestTurnCeiling_ApprovedContinuationExtendsTheBudget(t *testing.T) {
-	approvals := enabledApprovals()
-	inf := &captureInformer{}
-	l := ceilingLoop(t, 5, 0, approvals, inf)
-	sess := &session.Session{ID: "s"}
-
-	go approveWhenPending(approvals, "")
-
-	if l.turnCeilingReached(context.Background(), sess, 6, 5, "think") {
-		t.Fatal("an approved continuation must let the run continue")
+// An UNATTENDED run -- an API session, a cron trigger, a benchmark -- has nobody to tell. It must
+// still stop, and it must not panic on the nil informer.
+func TestTurnCeiling_UnattendedRunStopsWithNobodyToTell(t *testing.T) {
+	l := ceilingLoop(t, 3, nil)
+	if !l.turnCeilingReached(context.Background(), &session.Session{ID: "s"}, 4, 3, "think") {
+		t.Error("an unattended run must stop at the ceiling")
 	}
+}
+
+// The ceiling no longer MOVES. It used to grow by an allotment for every operator continuation
+// granted mid-run; that ask is deleted, so the configured value is the whole budget. A ceiling
+// that could still move would mean a continuation path survived the deletion somewhere.
+func TestTurnCeiling_EffectiveCeilingIsTheConfiguredCeiling(t *testing.T) {
+	l := ceilingLoop(t, 7, &captureInformer{})
 	l.mu.Lock()
-	granted, newMax := l.grantedTurns, l.effectiveMaxTurnsLocked()
+	got := l.effectiveMaxTurnsLocked()
 	l.mu.Unlock()
-	if granted != 5 {
-		t.Errorf("one allotment is the configured ceiling (5), got %d", granted)
+	if got != 7 {
+		t.Errorf("effective ceiling must be the configured 7, got %d", got)
 	}
-	if newMax != 10 {
-		t.Errorf("effective ceiling must move to 10, got %d", newMax)
-	}
-	if len(inf.messages) != 1 || !strings.Contains(inf.messages[0], "more turns") {
-		t.Errorf("the user must be told the run is blocked on their answer, got %v", inf.messages)
+	// Enforcing it must not change it either.
+	l.turnCeilingReached(context.Background(), &session.Session{ID: "s"}, 8, 7, "think")
+	l.mu.Lock()
+	after := l.effectiveMaxTurnsLocked()
+	l.mu.Unlock()
+	if after != 7 {
+		t.Errorf("the ceiling must not move when it is reached, got %d", after)
 	}
 }
 
-// The operator's budget is finite: once spent, the ceiling is enforced without asking again.
-// Otherwise an approve-loop could run forever.
-func TestTurnCeiling_ContinuationBudgetIsBounded(t *testing.T) {
-	approvals := enabledApprovals()
+// The spend ceiling resolves the same way as the turn ceiling, and for the same reason: the ask it
+// used to open blocked the inference call on ApprovalManager.Wait for up to
+// approvals.timeout_seconds, which IS the turn budget. Refusing costs nothing and reaches the same
+// outcome. A true here means the overspend ask was restored.
+func TestSpendCeiling_AlwaysRefusesAndTellsTheOperator(t *testing.T) {
 	inf := &captureInformer{}
-	l := ceilingLoop(t, 5, 1, approvals, inf) // exactly one continuation allowed
-	sess := &session.Session{ID: "s"}
+	l := ceilingLoop(t, 10, inf)
+	auth := &spendCeilingAuthorizer{loop: l, session: &session.Session{ID: "s"}}
 
-	go approveWhenPending(approvals, "")
-	if l.turnCeilingReached(context.Background(), sess, 6, 5, "think") {
-		t.Fatal("the first continuation must be granted")
+	if auth.AuthorizeOverspend(context.Background(), 12.50, 10.00) {
+		t.Fatal("the daily inference budget must never be authorized past")
 	}
-	asksAfterFirst := len(inf.messages)
-
-	if !l.turnCeilingReached(context.Background(), sess, 11, 10, "think") {
-		t.Error("with the continuation budget spent the ceiling must be enforced")
-	}
-	if len(inf.messages) != asksAfterFirst {
-		t.Errorf("must not ask again once the budget is spent, got %v", inf.messages)
-	}
-}
-
-// 0 means auto, so the operator gets core.DefaultMaxTurnContinuations extensions rather than none.
-// Reading 0 literally would silently disable continuations for every default install.
-func TestTurnCeiling_ZeroContinuationsMeansAuto(t *testing.T) {
-	l := ceilingLoop(t, 7, 0, enabledApprovals(), &captureInformer{})
-	allotment, granted, remaining := l.continuationBudget()
-	if allotment != 7 {
-		t.Errorf("one allotment is the configured ceiling, got %d", allotment)
-	}
-	if granted != 0 {
-		t.Errorf("nothing granted yet, got %d", granted)
-	}
-	if remaining != core.DefaultMaxTurnContinuations {
-		t.Errorf("0 must resolve to auto (%d), got %d", core.DefaultMaxTurnContinuations, remaining)
-	}
-}
-
-// approveWhenPending approves the first pending continuation request it sees.
-func approveWhenPending(m *policy.ApprovalManager, _ string) {
-	for {
-		for _, req := range m.ListPending() {
-			if req.ToolName == core.TurnContinuationApprovalTool {
-				_ = m.Approve(req.ID, "test-operator")
-				return
-			}
-		}
+	if len(inf.messages) != 1 || !strings.Contains(inf.messages[0], "$10.00") {
+		t.Errorf("the operator must be told the budget that stopped the run, got %v", inf.messages)
 	}
 }

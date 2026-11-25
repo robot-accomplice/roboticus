@@ -23,8 +23,6 @@ func TestABCContractSoakReportScript_PinsEvidenceContract(t *testing.T) {
 		`"guard_contract_evaluated"`,
 		`"guard_retry_scheduled"`,
 		`"guard_retry_suppressed"`,
-		`"verifier_contract_evaluated"`,
-		`"verifier_retry_scheduled"`,
 		`turn_diagnostics`,
 		`turn_diagnostic_events`,
 		`state_db_snapshot`,

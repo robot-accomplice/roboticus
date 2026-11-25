@@ -1,29 +1,10 @@
 package mail
 
-import "testing"
-
-// STARTTLS connects on a plain socket and upgrades in-protocol, so the implicit-
-// TLS dialer must NOT wrap it in TLS at connect time.
-func TestImplicitTLS_StartTLSConnectsPlain(t *testing.T) {
-	useTLS, err := implicitTLSEnabledForEndpoint("127.0.0.1", 1143, SecurityStartTLS)
-	if err != nil {
-		t.Fatalf("implicitTLSEnabledForEndpoint: %v", err)
-	}
-	if useTLS {
-		t.Fatal("STARTTLS must connect on a plain socket (upgrade happens in-protocol)")
-	}
-}
-
-func TestWantsStartTLS(t *testing.T) {
-	if !wantsStartTLS(SecurityStartTLS) {
-		t.Error("wantsStartTLS(starttls) = false, want true")
-	}
-	for _, s := range []string{SecurityAuto, SecurityTLS, SecurityPlain, ""} {
-		if wantsStartTLS(s) {
-			t.Errorf("wantsStartTLS(%q) = true, want false", s)
-		}
-	}
-}
+import (
+	"context"
+	"strings"
+	"testing"
+)
 
 // A loopback bridge (Proton Bridge on 127.0.0.1) presents a self-signed cert and
 // cannot be MITM'd over the network, so its TLS is verified with skip-verify;
@@ -39,5 +20,15 @@ func TestMailTLSConfig_SkipsVerifyOnlyForLoopback(t *testing.T) {
 	remote := mailTLSConfig("imap.example.com")
 	if remote.InsecureSkipVerify {
 		t.Error("remote host must be certificate-verified (InsecureSkipVerify must be false)")
+	}
+}
+
+// POP3 has no STARTTLS upgrade here. Before the single resolver, a starttls
+// POP3 account connected plain and never upgraded, so USER/PASS crossed the
+// wire in clear text. The dial must refuse before it opens a socket.
+func TestPOP3Dial_RefusesStartTLS(t *testing.T) {
+	_, err := pop3Dial(context.Background(), "pop.example.com", DefaultPOP3Port, SecurityStartTLS)
+	if err == nil || !strings.Contains(err.Error(), "STARTTLS is not supported") {
+		t.Fatalf("pop3Dial with starttls: err = %v, want a STARTTLS refusal", err)
 	}
 }

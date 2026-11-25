@@ -6,19 +6,24 @@
 package appstate
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"kopos/internal/configstate"
 )
 
 // Manifest is the parsed manifest.toml of an app package.
 type Manifest struct {
-	Package      Package      `toml:"package"`
-	Profile      Profile      `toml:"profile"`
-	Requirements Requirements `toml:"requirements"`
-	Tested       []TestResult `toml:"tested"`
+	Package      Package                      `toml:"package"`
+	Profile      Profile                      `toml:"profile"`
+	Requirements Requirements                 `toml:"requirements"`
+	Tested       []TestResult                 `toml:"tested"`
+	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
 // Package holds the app identity/metadata.
@@ -48,13 +53,21 @@ type Requirements struct {
 	DelegationEnabled bool   `toml:"delegation_enabled"`
 }
 
-// TestResult is one row of the app's [[tested]] compatibility matrix.
+// TestResult is one row of the app's [[tested]] compatibility matrix: a model
+// and hardware pair with the app-defined metrics measured on it.
 type TestResult struct {
-	Model            string  `toml:"model"`
-	Hardware         string  `toml:"hardware"`
-	BehaviorPassRate float64 `toml:"behavior_pass_rate"`
-	GMPassRate       float64 `toml:"gm_pass_rate"`
-	Notes            string  `toml:"notes"`
+	Model    string       `toml:"model"`
+	Hardware string       `toml:"hardware"`
+	Metrics  []TestMetric `toml:"metrics"`
+	Notes    string       `toml:"notes"`
+}
+
+// TestMetric is one named measurement. The app chooses the name and unit; the
+// engine does not interpret them.
+type TestMetric struct {
+	Name  string  `toml:"name"`
+	Value float64 `toml:"value"`
+	Unit  string  `toml:"unit"`
 }
 
 // ReadManifest reads and parses an app manifest.toml.
@@ -63,12 +76,23 @@ func ReadManifest(path string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	// Strict decode: an unknown key (a removed key such as min_version, or a
+	// typo) refuses the manifest instead of being dropped without a signal.
 	var m Manifest
-	if err := toml.Unmarshal(data, &m); err != nil {
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		var strict *toml.StrictMissingError
+		if errors.As(err, &strict) {
+			return nil, fmt.Errorf("parse manifest: unknown keys:\n%s", strict.String())
+		}
 		return nil, fmt.Errorf("parse manifest: %w", err)
 	}
 	if err := validatePackageName(m.Package.Name); err != nil {
 		return nil, err
+	}
+	if err := configstate.ValidateAppSettingDecls(m.Settings); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
 	}
 	return &m, nil
 }
@@ -96,5 +120,8 @@ type subagentFile struct {
 		Model       string   `toml:"model"`
 		Description string   `toml:"description"`
 		Skills      []string `toml:"skills"`
+		// AllowedTools is the tool-name allow-list (KOP-325). Absent = nil = unset = every tool
+		// (today's behaviour); `allowed_tools = []` = set and empty = no tool.
+		AllowedTools []string `toml:"allowed_tools"`
 	} `toml:"subagent"`
 }

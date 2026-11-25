@@ -346,7 +346,7 @@ func dirSizeBytes(root string) int64 {
 	var total int64
 	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil //nolint:nilerr // partial size is better than no candidate
+			return nil // partial size is better than no candidate
 		}
 		if info, err := d.Info(); err == nil {
 			total += info.Size()

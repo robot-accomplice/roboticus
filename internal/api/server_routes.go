@@ -12,7 +12,12 @@ import (
 )
 
 // registerPublicRoutes registers the unauthenticated routes (health, agent
-// card, webhooks, MCP gateway).
+// card, webhooks).
+//
+// There is deliberately no /mcp route here. An unauthenticated /mcp gateway served the agent's
+// whole tool surface to any caller that could reach the port. No production code ever set it, so
+// the route was never live. Add an /mcp route again only behind authentication, and only when a
+// client needs it.
 func registerPublicRoutes(r chi.Router, state *AppState) {
 	r.Group(func(r chi.Router) {
 		r.Get("/api/health", routes.Health(state.Store, state.LLM, state.Config))
@@ -23,11 +28,6 @@ func registerPublicRoutes(r chi.Router, state *AppState) {
 		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages, state.ClaimFacts))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
 		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages, state.ClaimFacts))
-
-		// MCP gateway — external MCP clients authenticate via their own mechanism.
-		if state.MCPGateway != nil {
-			r.Handle("/mcp", state.MCPGateway)
-		}
 	})
 }
 
@@ -78,7 +78,7 @@ func registerMemoryRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/memory/semantic/categories", routes.GetSemanticCategories(state.Store))
 	r.Get("/api/memory/semantic/{category}", routes.GetSemanticMemoryByCategory(state.Store))
 	r.Get("/api/memory/search", routes.SearchMemory(state.Store))
-	r.Post("/api/memory/consolidate", routes.TriggerConsolidation(state.Store))
+	r.Post("/api/memory/consolidate", routes.TriggerConsolidation(state.Store, state.Config))
 	r.Post("/api/memory/reindex", routes.TriggerReindex(state.Store))
 	r.Post("/api/knowledge/ingest", routes.IngestKnowledge(state.Store))
 	r.Get("/api/stats/memory-analytics", routes.GetMemoryAnalytics(state.Store))
@@ -103,12 +103,12 @@ func registerRoutingRoutes(r chi.Router, state *AppState) {
 // registerCronRoutes registers cron job and run routes.
 func registerCronRoutes(r chi.Router, state *AppState, agentName string) {
 	r.Get("/api/cron/jobs", routes.ListCronJobs(state.Store))
-	r.Post("/api/cron/jobs", routes.CreateCronJob(state.Store, configuredAgentID(state), apiAuthority(state)))
+	r.Post("/api/cron/jobs", routes.CreateCronJob(state.Store, configuredAgentID(state), apiAuthority(state), cronFeatureGate(state.Store, state.Config)))
 	r.Get("/api/cron/runs", routes.ListCronRuns(state.Store))
 	r.Get("/api/cron/jobs/{id}", routes.GetCronJob(state.Store))
 	r.Put("/api/cron/jobs/{id}", routes.UpdateCronJob(state.Store, apiAuthority(state)))
 	r.Delete("/api/cron/jobs/{id}", routes.DeleteCronJob(state.Store))
-	r.Post("/api/cron/jobs/{id}/run", routes.RunCronJobNow(state.Pipeline, state.Store, agentName))
+	r.Post("/api/cron/jobs/{id}/run", routes.RunCronJobNow(state.Pipeline, state.Store, cronFeatureGate(state.Store, state.Config), agentName))
 }
 
 // registerSkillPluginRoutes registers skill and plugin routes.
@@ -183,6 +183,14 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/channels/dead-letter", routes.GetDeadLetters(state.Store))
 	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
+
+	// Outbound write queue. It is a separate queue from delivery: delivery sends messages to a
+	// person on a channel, outbound writes to an external system on the agent's behalf.
+	r.Get("/api/outbound/writes", routes.GetOutboundWrites(state.Store))
+	r.Get("/api/outbound/writes/{id}/attempts", routes.GetOutboundAttempts(state.Store))
+	r.Get("/api/outbound/dead-letter", routes.GetOutboundDeadLetters(state.Store))
+	r.Post("/api/outbound/dead-letter/{id}/replay", routes.ReplayOutboundDeadLetter(state.Store, state.EventBus))
+	r.Post("/api/outbound/prune", routes.PruneOutboundSucceeded(state.Store, state.EventBus))
 
 	// Config.
 	r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
@@ -355,7 +363,7 @@ func registerAgentAdminRoutes(r chi.Router, state *AppState) {
 
 	// Keystore.
 	r.Get("/api/keystore/status", routes.KeystoreStatus(state.Keystore))
-	r.Post("/api/keystore/unlock", routes.KeystoreUnlock())
+	r.Post("/api/keystore/unlock", routes.KeystoreUnlock(state.Keystore))
 }
 
 // registerInterviewApprovalRoutes registers interview and approval routes.
@@ -372,7 +380,7 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 
 	// Approvals.
 	if state.Approvals != nil {
-		r.Get("/api/approvals", routes.ListApprovals(state.Approvals))
+		r.Get("/api/approvals", routes.ListApprovals(state.Approvals, state.Store))
 		r.Get("/api/approvals/{id}", routes.GetApproval(state.Approvals))
 		r.Post("/api/approvals/{id}/approve", routes.ApproveRequest(state.Approvals))
 		r.Post("/api/approvals/{id}/deny", routes.DenyRequest(state.Approvals))

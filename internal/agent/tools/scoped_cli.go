@@ -99,7 +99,11 @@ func (t *ScopedCLITool) Execute(ctx context.Context, params string, tctx *Contex
 		return nil, fmt.Errorf("scoped_cli: resolving allowlist: %w", err)
 	}
 	if _, ok := allow[binary]; !ok {
-		return nil, fmt.Errorf("scoped_cli: %q is not in any enabled skill's cli_allowlist", binary)
+		// Two different causes read the same here, so name both: no enabled skill
+		// declares the binary, or one declares it and no operator granted it.
+		return nil, fmt.Errorf(
+			"scoped_cli: %q is not granted. An enabled skill must declare it in cli_allowlist, "+
+				"and an operator must run `kopos skills grant-cli <SKILL> %s`", binary, binary)
 	}
 
 	timeout := scopedCLIDefaultTimeoutSeconds

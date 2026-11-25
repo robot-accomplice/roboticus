@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/memorystate"
 	"kopos/internal/pipeline"
@@ -121,10 +122,14 @@ func SearchMemory(store *db.Store) http.HandlerFunc {
 // TriggerConsolidation runs memory curation on demand. The route keeps the
 // legacy "consolidate" path for compatibility; consolidation is now a sub-phase
 // of the broader memory curation lifecycle.
-func TriggerConsolidation(store *db.Store) http.HandlerFunc {
+func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		force, _ := strconv.ParseBool(r.URL.Query().Get("force"))
-		report := pipeline.RunMemoryConsolidation(r.Context(), store, force)
+		opts := pipeline.ConsolidationOpts{}
+		if cfg != nil {
+			opts.Retention = &cfg.Memory.Retention
+		}
+		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"operation": "memory_curation",

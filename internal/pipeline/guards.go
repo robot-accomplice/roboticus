@@ -72,11 +72,9 @@ type ApplyResult struct {
 	BlockReason    string
 	Violations     []string
 	ContractEvents []GuardContractEvent
-	// GroundingForgiven is set when the forgive-only grounding judge accepted this
-	// response as honest grounded content. It makes forgiveness TERMINAL across the
-	// downstream retry paths (guard exhaustion AND the verifier pass): a forgiven
-	// answer must not be re-run and risk exhausting to a canned non-answer.
-	GroundingForgiven bool
+	// SemanticScores are the classifier scores the guards read, kept so the
+	// guard trace records what each verdict rested on.
+	SemanticScores map[string]float64
 }
 
 // Len returns the number of guards in the chain.
@@ -272,54 +270,6 @@ func (gc *GuardChain) GuardIndex(name string) int {
 }
 
 // --- Built-in Guards ---
-
-// EmptyResponseGuard catches empty or structurally-empty responses.
-type EmptyResponseGuard struct{}
-
-func (g *EmptyResponseGuard) Name() string { return "empty_response" }
-func (g *EmptyResponseGuard) Check(content string) GuardResult {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || isStructurallyEmptyResponse(trimmed) {
-		return GuardResult{
-			Passed:        false,
-			Retry:         true,
-			Reason:        "empty response",
-			Verdict:       GuardRetryRequested,
-			ContractEvent: newGuardContractEvent("empty_response", "availability", "reflect", "hard", "response must contain usable content", "response was empty", "retry", "-1"),
-		}
-	}
-	return GuardResult{Passed: true, Content: content}
-}
-
-func isStructurallyEmptyResponse(content string) bool {
-	if strings.TrimSpace(stripFencedCodeBlocks(content)) != "" {
-		return false
-	}
-	hasFence := false
-	hasFenceContent := false
-	inFence := false
-	fenceMarker := ""
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !inFence {
-			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-				hasFence = true
-				inFence = true
-				fenceMarker = trimmed[:3]
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, fenceMarker) {
-			inFence = false
-			fenceMarker = ""
-			continue
-		}
-		if trimmed != "" {
-			hasFenceContent = true
-		}
-	}
-	return hasFence && !hasFenceContent
-}
 
 // SystemPromptLeakGuard catches accidental system prompt disclosure.
 type SystemPromptLeakGuard struct {

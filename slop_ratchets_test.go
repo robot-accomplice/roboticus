@@ -50,11 +50,10 @@ var oversizedGoFiles = map[string]int{
 	"internal/db/schema_ddl.go":                  1071, // one contiguous DDL corpus; splitting it splits the schema
 	"internal/core/config_subsystems.go":         698,
 	"internal/llm/tool_parsing.go":               652,
-	"internal/daemon/daemon_heartbeats.go":       637,
+	"internal/daemon/daemon_heartbeats.go":       613,
 	"internal/daemon/daemon_build.go":            525,
 	"internal/agent/tools/memory_recall.go":      580,
 	"cmd/configcmd/setup.go":                     537,
-	"internal/core/config_defaults.go":           503,
 	"internal/channel/delivery.go":               520,
 	"internal/agent/memory/scratchpad.go":        519,
 	"internal/mechanic/plugins_skills_domain.go": 511,
@@ -222,9 +221,20 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 //
 // They surfaced only when CI ran on Linux for the first time. A single-platform lint run cannot
 // see a finding that exists only in another platform's build.
+//
+// LOWERED 6 -> 0 on 2026-11-20. All six "other" directives were inert. The repository has no
+// golangci configuration file, so golangci-lint runs its DEFAULT linter set: errcheck, govet,
+// ineffassign, staticcheck and unused. Neither gosec nor nilerr is in it, so no gosec or nilerr
+// finding could ever have been raised, and nothing was being suppressed. Removing all six leaves
+// `golangci-lint run` at 0 issues on every affected package. The stated reasons were kept as plain
+// comments, because the reasons were real even though the directives did nothing.
+//
+// The budget is now 0 and that is the honest number: while no linter outside the default set is
+// enabled, any //nolint for one of them is decoration. If gosec or another linter is enabled later,
+// this gate fires on the first suppression, which is the point -- raise it then, with the reason.
 const (
 	maxNolintStaticcheck = 51
-	maxNolintOther       = 6
+	maxNolintOther       = 0
 )
 
 func TestSlopRatchet_LintSuppressionsDoNotGrow(t *testing.T) {

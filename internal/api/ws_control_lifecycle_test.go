@@ -451,7 +451,7 @@ func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO service_requests (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
-		 VALUES ('svc-evidence', 'token-swap', 'user', '{}', 'pending', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
+		 VALUES ('svc-evidence', 'token-swap', 'user', '{}', 'quoted', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
 		t.Fatalf("seed service request: %v", err)
 	}
 	payload, err := json.Marshal(ControlCommand{
@@ -460,6 +460,9 @@ func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
 			"id":              "svc-evidence",
 			"status":          "payment_verified",
 			"payment_tx_hash": "0xabc123",
+			// The proof must match the quote; recipient case is not significant.
+			"paid_amount": 1.25,
+			"recipient":   "0xABC",
 		},
 	})
 	if err != nil {

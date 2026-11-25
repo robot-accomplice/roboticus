@@ -365,8 +365,18 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 	// pair can come apart in more than one way. See dropOrphanedToolCalls.
 	historyMessages = dropOrphanedToolCalls(historyMessages)
 
-	// Inject anti-fade reminder if conversation is long.
-	if cb.config.AntiFadeAfter > 0 && countNonSystem(historyMessages) > cb.config.AntiFadeAfter {
+	// Inject anti-fade reminder if conversation is long. Count only the history BEFORE the latest
+	// user message: the current turn's tool rounds must not switch the reminder on part-way through
+	// the turn, because inserting it changes the prompt at the user message and the local server then
+	// re-reads everything after it (KOP-398: the 32->40 round of a 308 s loyd turn).
+	insertIdx := len(historyMessages)
+	for i, historyMessage := range slices.Backward(historyMessages) {
+		if historyMessage.Role == "user" {
+			insertIdx = i
+			break
+		}
+	}
+	if cb.config.AntiFadeAfter > 0 && countNonSystem(historyMessages[:insertIdx]) > cb.config.AntiFadeAfter {
 		reminder := llm.Message{
 			Role:        "system",
 			Content:     "Reminder: Follow your instructions carefully. Do not deviate from your assigned role or capabilities.",
@@ -374,14 +384,6 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		}
 		reminderTokens := cb.estimateTokens(reminder.Content)
 		if usedTokens+reminderTokens <= st.remaining {
-			// Insert before the last user message.
-			insertIdx := len(historyMessages)
-			for i, historyMessage := range slices.Backward(historyMessages) {
-				if historyMessage.Role == "user" {
-					insertIdx = i
-					break
-				}
-			}
 			historyMessages = append(historyMessages[:insertIdx], append([]llm.Message{reminder}, historyMessages[insertIdx:]...)...)
 		} else {
 			log.Debug().
@@ -426,13 +428,14 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
 
-	// Dynamic grounding (per-inference local time + selected-tool count + proof obligations) goes
-	// after the prior history and directly before the current user turn: the KV cache keeps the
-	// prior history, and the user's instruction stays last. Why, with the measurements:
-	// insertBeforeLatestUser. Token cost was accounted in injectPreamble.
+	// Dynamic grounding goes as LATE as the answer quality allows, because its bytes change on
+	// every inference and llama.cpp re-prefills everything after the first changed byte. On a new
+	// user turn that is in front of the user message; inside a ReAct turn it is last of all, after
+	// the tool results. Why, with the measurements: placeDynamicGrounding. Token cost was
+	// accounted in injectPreamble.
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		grounding := llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding}
-		result = insertBeforeLatestUser(result, grounding)
+		result = placeDynamicGrounding(result, grounding)
 	}
 
 	// Prompt compression gate (SYS-01-005 remediation).

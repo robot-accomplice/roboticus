@@ -222,12 +222,12 @@ func TestListObservabilityTraces_HappyPath(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO turn_diagnostics (
 			id, turn_id, session_id, channel, status, total_ms,
-			inference_attempts, fallback_count, tool_call_count, guard_retry_count, verifier_retry_count,
+			inference_attempts, fallback_count, tool_call_count, guard_retry_count,
 			request_messages, request_tools, request_approx_tokens, context_pressure, resource_pressure,
 			primary_diagnosis, diagnosis_confidence, user_narrative, operator_narrative, recommendations_json
 		) VALUES (
 			'd1', 't1', 's1', 'api', 'ok', 200,
-			1, 0, 0, 0, 0,
+			1, 0, 0, 0,
 			2, 0, 128, 'low', 'low',
 			'healthy', 0.95, 'Diagnostics available.', 'Canonical diagnostics were persisted.', '[]'
 		)`)

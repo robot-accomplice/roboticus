@@ -18,7 +18,7 @@
 // "orphaned vault notes". Both need judgment, not a deterministic signature —
 // fixtures look like real content, and orphaned-vault detection is exactly the kind of
 // name-matching that has produced false positives before. They are the bounded propose-only
-// grounding-judge follow-up (see groundingJudgeWorkspaceSeam below); this domain
+// follow-up handled by mechanicWorkspaceJudge (daemon/mechanic_workspace_judge.go); this domain
 // deliberately does not implement them.
 
 package mechanic

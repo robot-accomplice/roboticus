@@ -3,6 +3,7 @@
 package llm
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -28,6 +29,23 @@ const textRecoveredIDPrefix = "text_"
 // (e.g. exfil-composition denial) while leaving native-channel calls unchanged.
 func (tc ToolCall) RecoveredFromText() bool {
 	return strings.HasPrefix(tc.ID, textRecoveredIDPrefix)
+}
+
+// uniqueRecoveredIDs gives each recovered call its own id. The matchers mint ids from the tool
+// name (text_<name>), so a response that repeats a call yields duplicates. A call and its result
+// pair by id; with duplicates the history cannot pair, and the normalizer downgrades the whole
+// span to a lossy transcript (arnold turn 913c3b0f: 161 calls, one id). A repeat gets _<n>; the
+// first keeps its id, and the text_ provenance prefix is kept on all.
+func uniqueRecoveredIDs(calls []ToolCall) []ToolCall {
+	seen := make(map[string]int, len(calls))
+	for i := range calls {
+		id := calls[i].ID
+		seen[id]++
+		if n := seen[id]; n > 1 {
+			calls[i].ID = fmt.Sprintf("%s_%d", id, n)
+		}
+	}
+	return calls
 }
 
 var fencedCodeBlockPattern = regexp.MustCompile("(?s)```.*?```|~~~.*?~~~")

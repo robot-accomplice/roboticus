@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
@@ -37,6 +38,7 @@ type pipelineContext struct {
 	isBotCommand     bool
 	threatCaution    bool
 	correctionTurn   bool
+	toolGrounded     bool // embedder verdict: the answer needs current or external state
 	decomp           *DecompositionResult
 	synthesis        TaskSynthesis
 	policy           TurnEnvelopePolicy
@@ -82,4 +84,20 @@ type pipelineContext struct {
 	// watchdog goroutine (slowPathInform) so a long stage producing repeated
 	// liveness probes delivers exactly ONE inform — never spam.
 	slowPathInformed bool
+
+	// humanWait marks the spans of this turn that are blocked on the OPERATOR rather than on the
+	// framework. Written by whatever waits on a person (today: the ReAct loop's approval gate, via
+	// the context), read by the stage watchdog so an approval wait is not reported as a stall.
+	humanWait *core.HumanWait
+}
+
+// operatorText is what the operator wrote this turn. Short-followup expansion
+// rewrites content into a harness instruction for the model; anything that
+// derives the operator's goals (transcript, verification subgoals) must read
+// the operator's words, not the harness wrapper (turn 3c7099a5).
+func (pc *pipelineContext) operatorText() string {
+	if strings.TrimSpace(pc.storedContent) == "" {
+		return pc.content
+	}
+	return pc.storedContent
 }

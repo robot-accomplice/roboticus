@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	sessionpkg "kopos/internal/session"
 	"kopos/testutil"
 )
 
@@ -40,28 +39,5 @@ func TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty(t *testing.T) 
 	// (b) retrieval empty → active fallback still delivers working state.
 	if got := run("", "[Working State]\n- ACTIVE-FALLBACK"); !strings.Contains(got, "ACTIVE-FALLBACK") {
 		t.Fatalf("retrieval-empty turn must still receive active working state, got %q", got)
-	}
-}
-
-// TestVerificationRequiresGapAwareUncertainty_IndexDegraded: a degraded index is not
-// proof of absence, so a non-derivable prompt must require the answer to hedge (block
-// a confident false denial), while a prompt answerable without recall (arithmetic)
-// stays unconstrained. WHY: RCA CC-3 — the model must not confidently deny memory when
-// the empty result is really a gutted FTS index.
-func TestVerificationRequiresGapAwareUncertainty_IndexDegraded(t *testing.T) {
-	degraded := func(prompt, intent string) VerificationContext {
-		return VerificationContext{
-			UserPrompt:    prompt,
-			Intent:        intent,
-			HasGaps:       true,
-			MemoryGapKind: sessionpkg.MemoryGapIndexDegraded,
-		}
-	}
-
-	if !verificationRequiresGapAwareUncertainty(degraded("what do you remember about my preferences?", "question")) {
-		t.Fatal("degraded index + non-derivable prompt must require gap-aware uncertainty")
-	}
-	if verificationRequiresGapAwareUncertainty(degraded("what is 2+2?", "question")) {
-		t.Fatal("a prompt answerable without recall must not be constrained by a degraded index")
 	}
 }

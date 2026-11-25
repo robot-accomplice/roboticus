@@ -8,8 +8,8 @@ func TestGuardRegistry_Chain(t *testing.T) {
 		preset    GuardSetPreset
 		wantCount int
 	}{
-		{"full set", GuardSetFull, 14},
-		{"stream set", GuardSetStream, 3},
+		{"full set", GuardSetFull, 4},
+		{"stream set", GuardSetStream, 4},
 		{"none set", GuardSetNone, 0},
 	}
 	for _, tt := range tests {
@@ -26,12 +26,12 @@ func TestGuardRegistry_Chain(t *testing.T) {
 func TestGuardRegistry_Get(t *testing.T) {
 	reg := NewDefaultGuardRegistry()
 
-	g, ok := reg.Get("empty_response")
+	g, ok := reg.Get("system_prompt_leak")
 	if !ok {
-		t.Fatal("expected to find empty_response guard")
+		t.Fatal("expected to find system_prompt_leak guard")
 	}
-	if g.Name() != "empty_response" {
-		t.Errorf("Name() = %q, want %q", g.Name(), "empty_response")
+	if g.Name() != "system_prompt_leak" {
+		t.Errorf("Name() = %q, want %q", g.Name(), "system_prompt_leak")
 	}
 
 	_, ok = reg.Get("nonexistent")
@@ -42,9 +42,9 @@ func TestGuardRegistry_Get(t *testing.T) {
 
 func TestGuardRegistry_Register(t *testing.T) {
 	reg := NewGuardRegistry()
-	reg.Register(&EmptyResponseGuard{})
+	reg.Register(NewSystemPromptLeakGuard())
 
-	if _, ok := reg.Get("empty_response"); !ok {
+	if _, ok := reg.Get("system_prompt_leak"); !ok {
 		t.Error("registered guard not found")
 	}
 }
@@ -70,7 +70,7 @@ func TestPipeline_GuardsForPreset_UsesRegistryWhenNoCustomGuards(t *testing.T) {
 }
 
 func TestPipeline_GuardsForPreset_PreservesCustomGuardChains(t *testing.T) {
-	custom := NewGuardChain(&EmptyResponseGuard{})
+	custom := NewGuardChain(NewSystemPromptLeakGuard())
 	pipe := New(PipelineDeps{Guards: custom})
 
 	if got := pipe.guardsForPreset(GuardSetFull); got != custom {

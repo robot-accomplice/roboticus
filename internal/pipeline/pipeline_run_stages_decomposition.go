@@ -17,7 +17,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	p.tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
-		d := EvaluateDecomposition(pc.content, len(pc.session.Messages()))
+		d := EvaluateDecomposition(pc.operatorText(), len(pc.session.Messages()))
 		pc.decomp = &d
 		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
 		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
@@ -59,6 +59,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// force-tool-call decision below all consume the same classification.
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
@@ -97,7 +98,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 
 	if len(verificationSubgoalsHint) == 0 {
-		verificationSubgoalsHint = verificationSubgoals(pc.content)
+		verificationSubgoalsHint = verificationSubgoals(pc.operatorText())
 	}
 	if pc.session != nil {
 		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
@@ -106,7 +107,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	p.recordTaskSynthesisDiagnostics(pc, perception)
 
 	// Persist the synthesis as a plan entry in working memory so later turns
-	// and the verifier can see the current task's executive state. Record only
+	// can see the current task's executive state. Record only
 	// when we have real subgoals so we do not spam the table with trivial plans.
 	if len(verificationSubgoalsHint) > 0 && pc.session != nil && p.store != nil {
 		p.recordTaskSynthesisPlan(ctx, pc, verificationSubgoalsHint)
@@ -114,7 +115,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 }
 
 // recordTaskSynthesisPlan persists the synthesized plan into working memory
-// so that context assembly, the verifier, and subsequent turns can consume
+// so that context assembly and subsequent turns can consume
 // structured executive state. When the new plan differs from a prior plan
 // for the same task, a decision_checkpoint is also recorded capturing the
 // subgoal diff so operators can audit every plan revision.
@@ -254,10 +255,11 @@ func summarizePlanChange(added, removed []string) string {
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
+	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
 	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
+	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(
 		pc.synthesis.Intent,
 		pc.synthesis.Complexity,
@@ -265,19 +267,13 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		verificationSubgoalsHint,
 	)
 	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurn(pc.policy, pc.synthesis))
-	// Proactive tool grounding (embedding turn classifier). When no structured
-	// action evidence already forces a tool call and the turn's truthful
-	// answer/action needs one (current/mutable/external state — scheduled jobs,
-	// tasks, files, balances, live web), arm the one-shot force flag so the
-	// opening inference uses tool_choice=required. This makes a weak/non-thinking
-	// model call the tool instead of narrating, without depending on a guard
-	// catching the narration after the fact, and generalizes across tools rather
-	// than keyword-matching. Skipped on light/conversational turns.
-	if pc.policy.Weight != TurnWeightLight &&
+	// Tool grounding is shaping, not force. The embedding classifier's verdict
+	// becomes a note in the first request (stageToolExecutionNote). It does not
+	// set tool_choice=required: on loyd (turns 554ea9c0, 0d2e2cba, 2026-11-18)
+	// the forced request was ignored, rejected and retried, and the turn failed.
+	pc.toolGrounded = pc.policy.Weight != TurnWeightLight &&
 		len(pc.session.RequiredActionEvidence()) == 0 &&
-		turnCl.RequiresToolGrounding() {
-		pc.session.SetForceToolCall(true)
-	}
+		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
 	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
@@ -319,16 +315,16 @@ func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perceptio
 			"task synthesis classified the turn before routing",
 			"The system classified the task and selected an initial turn envelope.",
 			map[string]any{
-				"intent":                 pc.synthesis.Intent,
-				"complexity":             pc.synthesis.Complexity,
-				"planned_action":         pc.synthesis.PlannedAction,
-				"retrieval_needed":       pc.synthesis.RetrievalNeeded,
-				"retrieval_reason":       pc.synthesis.RetrievalReason,
-				"procedural_uncertainty": pc.synthesis.ProceduralUncertainty,
-				"capability_fit":         pc.synthesis.CapabilityFit,
-				"missing_skills":         append([]string(nil), pc.synthesis.MissingSkills...),
-				"turn_weight":            string(pc.policy.Weight),
-				"turn_policy_reason":     pc.policy.Reason,
+				"intent":                      pc.synthesis.Intent,
+				"complexity":                  pc.synthesis.Complexity,
+				"planned_action":              pc.synthesis.PlannedAction,
+				"retrieval_needed":            pc.synthesis.RetrievalNeeded,
+				"retrieval_reason":            pc.synthesis.RetrievalReason,
+				"procedural_uncertainty":      pc.synthesis.ProceduralUncertainty,
+				"capability_fit":              pc.synthesis.CapabilityFit,
+				"unmatched_capability_tokens": append([]string(nil), pc.synthesis.UnmatchedCapabilityTokens...),
+				"turn_weight":                 string(pc.policy.Weight),
+				"turn_policy_reason":          pc.policy.Reason,
 			},
 		)
 		if pc.synthesis.ProceduralUncertainty {

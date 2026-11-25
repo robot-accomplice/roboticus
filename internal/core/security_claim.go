@@ -1,5 +1,7 @@
 package core
 
+import "strings"
+
 // SecurityClaim is the immutable security principal resolved from all authentication
 // layers. Constructed by claim resolvers (ResolveChannelClaim, ResolveAPIClaim,
 // ResolveA2AClaim) — callers receive it but cannot modify the authority decision.
@@ -22,10 +24,13 @@ type SecurityClaim struct {
 	ThreatDowngraded bool `json:"threat_downgraded"`
 	// SenderUnauthenticated is true if the claim was capped because the channel's
 	// sender identity is unverified (see CapUnauthenticatedSenderChannel). It is a
-	// STANDING property of the channel, not a threat signal: it is true on every email
-	// turn, including entirely benign ones, and must never gate memory or be reported
-	// as injection caution.
+	// property of the sender's authentication, not a threat signal: it is true on every email
+	// turn whose sender did not pass (see ChannelSenderIdentityIsUnauthenticated), including
+	// entirely benign ones, and must never gate memory or be reported as injection caution.
 	SenderUnauthenticated bool `json:"sender_unauthenticated,omitempty"`
+	// SenderAuth is the recorded sender-authentication result the cap consulted. Nil when no check
+	// ran. It is never serialized: its Header holds sender-influenced bytes.
+	SenderAuth *SenderAuthResult `json:"-"`
 	// SenderID is the original sender identifier for audit trail.
 	SenderID string `json:"sender_id"`
 	// Channel is the channel that produced this claim.
@@ -103,6 +108,8 @@ type ChannelClaimContext struct {
 	// Operator authority via ClaimSourceOperatorIdentity — the operator's own
 	// channel is recognized as the owner without manual trusted_sender_ids wiring.
 	OperatorSenderIDs []string
+	// SenderAuth is the sender-authentication result for this message, nil when none ran.
+	SenderAuth *SenderAuthResult
 }
 
 // ClaimSecurityConfig holds the configurable authority levels used by claim
@@ -188,8 +195,32 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 // channel). It is the single check shared by the config claim path
 // (ResolveChannelClaim) and the RBAC fast-path owner-floor, so the two operator-
 // identity sources are reconciled through one definition.
-func MatchesOperatorIdentity(senderID, chatID string, operatorSenderIDs []string) bool {
-	for _, id := range operatorSenderIDs {
+//
+// AN ENTRY MAY BE QUALIFIED OR BARE, and the two mean different things.
+//
+//   - A QUALIFIED entry, "telegram:8086033392", matches on that platform only. It is a
+//     full address, so it also tells the daemon where to send a notice.
+//   - A BARE entry, "8086033392", matches the id on ANY platform. It is not an address:
+//     no channel adapter exposes a membership test, so nothing can work out which
+//     platform owns it. Every config written before qualified entries existed is bare,
+//     and keeps working exactly as before.
+//
+// The platform argument is the channel the claim arrives on. An empty platform matches
+// bare entries only: a qualified entry names a platform, so it cannot match a sender
+// whose platform is unknown.
+func MatchesOperatorIdentity(platform, senderID, chatID string, operatorSenderIDs []string) bool {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	for _, entry := range operatorSenderIDs {
+		if entry == "" {
+			continue
+		}
+		id := entry
+		if p, qid, ok := SplitQualifiedAddress(entry); ok {
+			if p != platform {
+				continue
+			}
+			id = qid
+		}
 		if id != "" && (id == senderID || id == chatID) {
 			return true
 		}
@@ -206,17 +237,40 @@ const UnauthenticatedSenderCeiling = AuthorityPeer
 // ChannelSenderIdentityIsUnauthenticated reports whether a channel's sender identity
 // arrives as text the sender chose, rather than an account the transport authenticated.
 //
-// Email is the case this exists for. The SMTP `From:` header is unauthenticated, and
-// nothing in this process checks it: internal/channel/dkim.go's verifier has NO
-// production caller, so DKIM is dead code (and dkim.go:122 admits its canonicalization
-// would be wrong even if wired). Without that check, granting Operator on a `From:`
-// match makes an attacker-chosen header the owner's credential.
+// Email is the case this exists for. The SMTP `From:` header is text the sender chose.
+// Without a check, granting Operator on a `From:` match makes an attacker-chosen header
+// the owner's credential.
+//
+// An email sender is treated as authenticated ONLY when both hold:
+//  1. claim.SenderAuth says the provider reported DMARC pass with alignment for the sender's
+//     domain, and the full verdict (which also needs a local DKIM pass) is Authenticated.
+//  2. The sender matches a bound identity: an allowlist entry, a trusted or operator sender
+//     id, or an RBAC binding, as resolved by the daemon's claimFacts.
+//
+// Anything else keeps the Peer ceiling, including a nil SenderAuth and an empty
+// channels.email.authserv_id.
 //
 // This is a ceiling rather than a removed grant on purpose: the grant layers stay
-// intact and legible, and the cap states WHY the authority cannot be honoured, so
-// wiring real sender authentication later is one condition here rather than a rewrite.
-func ChannelSenderIdentityIsUnauthenticated(channel string) bool {
-	return channel == channelEmail
+// intact and legible, and the cap states WHY the authority cannot be honoured.
+func ChannelSenderIdentityIsUnauthenticated(claim SecurityClaim) bool {
+	if claim.Channel != channelEmail {
+		return false
+	}
+	return !claim.SenderAuth.DMARCAligned() || !claim.SenderAuth.Authenticated || !senderIdentityIsBound(claim)
+}
+
+// senderIdentityIsBound reports whether the claim resolved the sender to a configured identity.
+func senderIdentityIsBound(claim SecurityClaim) bool {
+	if claim.PrincipalResolution != nil {
+		return true
+	}
+	for _, s := range claim.Sources {
+		switch s {
+		case ClaimSourceChannelAllowList, ClaimSourceTrustedSenderID, ClaimSourceOperatorIdentity, ClaimSourceRBAC:
+			return true
+		}
+	}
+	return false
 }
 
 // channelEmail mirrors mail.PlatformEmail. core cannot import internal/mail, so
@@ -224,7 +278,9 @@ func ChannelSenderIdentityIsUnauthenticated(channel string) bool {
 const channelEmail = "email"
 
 // CapUnauthenticatedSenderChannel enforces UnauthenticatedSenderCeiling on a claim that
-// has ALREADY been resolved, whatever resolved it.
+// has ALREADY been resolved, whatever resolved it. It lifts the ceiling only through
+// ChannelSenderIdentityIsUnauthenticated, i.e. on a real sender-authentication pass for a
+// bound identity.
 //
 // It exists because the ceiling inside ResolveChannelClaim was not enough. That function
 // has exactly one production caller, inside one arm of pipeline.ResolveSecurityClaim's
@@ -239,7 +295,7 @@ const channelEmail = "email"
 // Ceiling are capped: leaving Ceiling at Operator would let a later stage raise the
 // authority back up.
 func CapUnauthenticatedSenderChannel(claim SecurityClaim) SecurityClaim {
-	if !ChannelSenderIdentityIsUnauthenticated(claim.Channel) {
+	if !ChannelSenderIdentityIsUnauthenticated(claim) {
 		return claim
 	}
 	if claim.Authority > UnauthenticatedSenderCeiling {
@@ -283,7 +339,7 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	// onboarding. A match grants Operator (OR-composed), so the operator's own
 	// channel is recognized without manual trusted_sender_ids wiring. A
 	// non-operator allowlisted peer is unaffected and stays Peer.
-	if MatchesOperatorIdentity(ctx.SenderID, ctx.ChatID, ctx.OperatorSenderIDs) {
+	if MatchesOperatorIdentity(ctx.Channel, ctx.SenderID, ctx.ChatID, ctx.OperatorSenderIDs) {
 		grants = append(grants, sec.OperatorAuthority)
 		sources = append(sources, ClaimSourceOperatorIdentity)
 	}
@@ -298,9 +354,9 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	// indistinguishable from an injection-caution downgrade, and it must be the SAME
 	// mechanism the pipeline applies to every other resolution path -- a second copy
 	// here is how the two would drift.
-	return CapUnauthenticatedSenderChannel(
-		composeClaim(grants, sources, ceilings, ctx.ThreatIsCaution, ctx.SenderID, ctx.Channel),
-	)
+	claim := composeClaim(grants, sources, ceilings, ctx.ThreatIsCaution, ctx.SenderID, ctx.Channel)
+	claim.SenderAuth = ctx.SenderAuth
+	return CapUnauthenticatedSenderChannel(claim)
 }
 
 // ResolveAPIClaim resolves a SecurityClaim for an HTTP API or WebSocket request.

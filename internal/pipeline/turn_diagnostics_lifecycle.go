@@ -96,8 +96,6 @@ func (r *TurnDiagnosticsRecorder) nextModelCallPurpose() string {
 	switch r.lastRetryKind {
 	case "guard":
 		return "guard_repair"
-	case "verifier":
-		return "verifier_repair"
 	case "provider_fallback":
 		return "provider_fallback"
 	}
@@ -118,7 +116,7 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		}
 	case "model_attempt_finished":
 		// Accumulate retry token spend BEFORE clearing the active attempt: a
-		// repair-purpose attempt (guard/verifier repair or provider fallback) is a
+		// repair-purpose attempt (guard repair or provider fallback) is a
 		// retry-cycle paid call, so its tokens count against the per-turn ceiling.
 		// initial_answer and multi_step_followup attempts are NOT retries and are
 		// excluded. The active attempt carries the purpose captured at start.
@@ -148,14 +146,15 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 			r.summary.MaxAttemptMs = attemptMs
 		}
 		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
+		if r.summary.FirstAttemptPromptTokens == 0 {
+			r.summary.FirstAttemptPromptTokens = diagnosticToInt(details["tokens_in"])
+		}
 		r.summary.DecodeTokensTotal += diagnosticToInt(details["tokens_out"])
 		if status == diagStatusOK {
 			r.lastRetryKind = ""
 		}
 	case "guard_retry_scheduled":
 		r.lastRetryKind = "guard"
-	case "verifier_retry_scheduled":
-		r.lastRetryKind = "verifier"
 	case "fallback_triggered":
 		r.lastRetryKind = "provider_fallback"
 	case "response_finalized":

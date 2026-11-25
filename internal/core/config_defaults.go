@@ -172,13 +172,7 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		MaxOutputRetries:            2,          // Rust parity
 		RetirementSuccessThreshold:  0.7,        // Rust parity
 		RetirementMinDelegations:    10,         // Rust parity
-		GroundingJudgeEnabled:       true,
-		// The judge's per-call budget is deliberately NOT a knob: it is the budget of
-		// the model the call lands on (pipeline.JudgeBudgetFromService ->
-		// llm.Service.ModelCallTimeout). A constant here failed three times -- raised
-		// 6s -> 15s in 2026-06-10, named an inference-storm driver in the 2026-06-26
-		// RCA, and 6074ms-vs-6000ms on the 2026-08-10 gate turn -- because the call's
-		// cost scales with the evidence it reads and a constant scales with nothing.
+		SlowPathInformEnabled:       false,
 	}
 }
 
@@ -219,34 +213,6 @@ func defaultModelsConfig() ModelsConfig {
 			ConfidenceFloor:           0.6,
 			EscalationLatencyBudgetMs: 3000,
 		},
-	}
-}
-
-// defaultMemoryConfig returns the default MemoryConfig sub-struct.
-func defaultMemoryConfig() MemoryConfig {
-	return MemoryConfig{
-		WorkingBudget:        30,
-		EpisodicBudget:       25,
-		SemanticBudget:       20,
-		ProceduralBudget:     15,
-		RelationshipBudget:   10,
-		HybridWeightOverride: 0, // 0 = adaptive (corpus-size based)
-		DecayHalfLifeDays:    7.0,
-		VectorIndexThreshold: 1000,
-		// DECOMMISSIONED in v1.2.0 (WS6): the bundled embedder sidecar owns
-		// its runtime and is pinned by GGUF content hash, which supersedes
-		// the legacy Ollama runtime-version drift guard. Empty by default
-		// (check disabled); an operator on their own Ollama embedder can
-		// still opt into version pinning by setting it.
-		ExpectedEmbedderRuntime:  "",
-		RerankerMinScore:         0.1,
-		RerankerAuthorityBoost:   1.5,
-		RerankerRecencyPenalty:   0.8,
-		RerankerCollapseSpread:   0.05,
-		LLMRerankerEnabled:       false,
-		LLMRerankerMinCandidates: 5,
-		LLMRerankerMaxCandidates: 8,
-		LLMRerankerKeepTop:       5,
 	}
 }
 

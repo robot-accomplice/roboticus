@@ -347,7 +347,7 @@
       "id": "external-channel-adapters",
       "type": "service",
       "name": "External channel adapters",
-      "summary": "Transport adapters for Telegram, Discord, email, Matrix, Signal, phone, web, A2A, and related channels.",
+      "summary": "Transport adapters for Telegram, Discord, Slack, email, Matrix, Signal, phone, web, A2A, and related channels.",
       "responsibilities": [
         "Parse channel payloads.",
         "Call the unified pipeline with channel context.",
@@ -356,7 +356,8 @@
       "owner": "internal/channel",
       "sourcePaths": [
         "internal/channel/",
-        "ARCHITECTURE.md"
+        "ARCHITECTURE.md",
+        "internal/netguard/netguard.go"
       ],
       "runtime": "Daemon process",
       "interfaces": [
@@ -377,15 +378,21 @@
         "mail-content"
       ],
       "security": [
-        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services."
+        "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
+        "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes.",
+        "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through httpx.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply.",
+        "Slack (internal/channel/slack.go, slack_socket.go) uses Socket Mode, an outbound WebSocket; Kopos binds no port for it. channels.slack.mode (user or bot) is required and selects slack_user_token or slack_bot_token; that token and slack_app_token come only from the keystore, with no fallback. Admission passes a listed conversation, a listed user, or an /admit conversation, and denies all when both lists are empty. Slack text is untrusted (KOP-311), and SlackFormatter escapes &, < and > in replies."
       ],
       "observability": [
-        "Channel delivery logs, dead letters, channel status snapshots."
+        "Channel delivery logs, dead letters, channel status snapshots.",
+        "A refused outbound fetch logs event=egress_blocked (host, reason, ip).",
+        "Slack logs one line per events_api envelope with envelope_id, event_id, channel, user and outcome, never the text."
       ],
       "relatedFlows": [
         "interactive-turn",
         "mail-operations",
-        "media-turn"
+        "media-turn",
+        "slack-socket-turn"
       ],
       "relatedDecisions": [
         "connector-factory-boundary",
@@ -510,7 +517,8 @@
       "sourcePaths": [
         "internal/api/server.go",
         "internal/api/routes/",
-        "internal/api/ws.go"
+        "internal/api/ws.go",
+        "internal/api/ratelimit.go"
       ],
       "runtime": "Go HTTP server",
       "interfaces": [
@@ -534,10 +542,13 @@
         "public-metadata"
       ],
       "security": [
-        "External API routes are not internal UI buses; dashboard state uses webchannels."
+        "External API routes are not internal UI buses; dashboard state uses webchannels.",
+        "The global rate limiter keys on the TCP peer. It honours X-Forwarded-For / X-Real-IP only when the peer is inside server.trusted_proxy_cidrs, and then takes the right-most untrusted hop. An invalid CIDR list is rejected at config load; if parsing still fails at runtime the limiter trusts no proxy (fail closed).",
+        "Only the configured API key (compared in constant time) earns a per-actor bucket. The per-IP bucket table is capped at 10,000 keys; a new key on a full table gets 429."
       ],
       "observability": [
-        "Request duration logs, route errors, websocket control responses."
+        "Request duration logs, route errors, websocket control responses.",
+        "A rejected request logs event=rate_limited (scope ip|actor|capacity, client_ip, peer, path) once per bucket per window."
       ],
       "relatedFlows": [
         "dashboard-control",
@@ -954,7 +965,8 @@
         "Holds the audited RBAC authority tables (rbac_users, rbac_identity_bindings, rbac_role_assignments, rbac_role_tool_policies, rbac_audit_events) as the identity source of truth, plus a passive, non-authority rbac_channel_usernames directory (@handle->sender_id, populated from inbound messages) used only to resolve /grant by @handle."
       ],
       "observability": [
-        "Database health checks, quick_check, migration status, repair reports."
+        "Database health checks, quick_check, migration status, repair reports.",
+        "subagent_retirements: one audit row per subagent that POST /api/subagents/retire-unused disables (subagent_id, name, derived last_used_at, reason, actor), written in the same transaction as the disable. Retirement disables; it does not delete."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -1055,6 +1067,7 @@
       "responsibilities": [
         "Persist cron jobs.",
         "Acquire due work safely.",
+        "Apply each job's run policy after the claim: skip a run later than its late window, defer a run outside its active hours to the next opening, and record the decision and its reason in cron_runs.",
         "Execute scheduled tasks through central runtime/pipeline services.",
         "Emit results through configured notification paths."
       ],
@@ -1241,14 +1254,17 @@
         "Load skills.",
         "Track enabled/usage state.",
         "Install catalog items.",
-        "Expose shared skill/plugin state to CLI and dashboard."
+        "Expose shared skill/plugin state to CLI and dashboard.",
+        "Run a structured skill's tool chain (skillAdapter.executeToolChain) as a policed tool sink: each step passes the RiskSafe gate, policy.Engine.EvaluateWithTools and ApprovalManager.ClassifyCall before tool.Execute, and a refused, failed or unknown step stops the chain."
       ],
       "owner": "internal/skillstate, internal/plugin, internal/pluginstate, internal/db skills repositories",
       "sourcePaths": [
         "internal/skillstate/",
         "internal/plugin/",
         "internal/pluginstate/",
-        "internal/db/skills_repo.go"
+        "internal/db/skills_repo.go",
+        "internal/daemon/daemon_adapters_skill.go",
+        "internal/daemon/daemon_adapters_skill_chain.go"
       ],
       "runtime": "Go services backed by filesystem and SQLite",
       "interfaces": [
@@ -1268,10 +1284,12 @@
         "tool-artifacts"
       ],
       "security": [
-        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions."
+        "Plugin installs must validate manifests and avoid executing untrusted catalog assumptions.",
+        "Skill tool chains run only RiskSafe tools. A gated tool is refused while approvals are enabled, because the chain short-circuits the turn and cannot wait for an operator decision."
       ],
       "observability": [
-        "Skill usage, last-used fields, catalog errors, install results."
+        "Skill usage, last-used fields, catalog errors, install results.",
+        "Every skill tool-chain step writes a tool_calls row (chain_id, chain_step, skill_name, skill_hash, input, output, status, duration_ms) under the turn id. A refused step also writes a policy_decisions deny row with the policy-engine rule, skill_chain_requires_policy_review or skill_chain_approval. Write failures are logged and do not fail the turn."
       ],
       "relatedFlows": [
         "skill-plugin-lifecycle",
@@ -1434,13 +1452,21 @@
         "Connect to configured mailboxes.",
         "Receive via IMAP/POP3.",
         "Read recent mailbox messages read-only on demand (ListRecent, BODY.PEEK, date-scoped, bounded bodies) for agent inbox summarization, distinct from inbound channel polling and never marking mail seen.",
-        "Send via SMTP.",
+        "Search, read, list, move and archive mail by IMAP UID for the agent mailbox tools (KOP-293 gap 5): reads use EXAMINE and BODY.PEEK, moves use UID MOVE, and archive uses only the folder marked \\Archive.",
+        "Send via SMTP, for the email channel and for the agent send_email tool (KOP-293 gap 7). Both claim in the outbox ledger before they dial, and a CR or LF in To or Subject is refused before the claim.",
+        "Save drafts for the agent draft_email tool (KOP-293 gap 6) with IMAP APPEND into the folder marked \\Drafts. The draft uses the same header builder and CR/LF guard as a send, but nothing goes over SMTP and nothing is recorded as sent.",
+        "Keep the thread model keyed by Message-ID in sqlite (mail_messages, KOP-293 gap 4): record inbound mail after the sender allowlist and outbound mail after SMTP accept, and give each reply In-Reply-To and a capped References chain from the newest message with that correspondent, so a reply threads after a restart.",
+        "Authenticate IMAP and SMTP with XOAUTH2 when use_oauth2 is set (KOP-293 gap 1). A refreshing token source (internal/mailruntime) gets a new access token from the provider token endpoint 60 s before expiry and after the server rejects a token, and writes a rotated refresh token back to the keystore. SMTP refuses to send a bearer token without TLS, except to localhost.",
+        "Serve more than one mail account to the mail tools (KOP-293 gap 2). channels.email.accounts.<name> holds connection fields only; each account has its own services, its own keystore entries (email_<name>_*) and its own rows in mail_messages (key: account, message_id). The tools take an optional account argument. The inbound channel stays on the primary account.",
+        "Read an inbound calendar invitation (KOP-359). The IMAP and POP3 polls parse the first VEVENT of a text/calendar part with internal/ical, which has no network code, so internal/db (which imports mail) stays free of net/http. They put the record (method, UID, title, times, organizer, location, description, Message-ID) in the message metadata under invitation. The body gets the fields in a labelled block that marks them as the sender's data, one line per field, with the description capped at 2000 bytes. The engine takes no action on an invitation. A floating time is read as UTC.",
         "Parse mail safely.",
-        "Support Proton Bridge through standard local IMAP/SMTP configuration."
+        "Support Proton Bridge through standard local IMAP/SMTP configuration.",
+        "Hand each inbound message to the email adapter with its raw bytes, once, for sender authentication (KOP-324). The raw bytes are never stored or logged."
       ],
       "owner": "internal/mail",
       "sourcePaths": [
-        "internal/mail/"
+        "internal/mail/",
+        "internal/mailruntime/"
       ],
       "runtime": "Go service with network/local bridge endpoints",
       "interfaces": [
@@ -1461,7 +1487,9 @@
         "Mail credentials and content are critical data and require explicit configuration and redaction."
       ],
       "observability": [
-        "Mail smoke results, typed connection/auth/send failures."
+        "Mail smoke results, typed connection/auth/send failures.",
+        "Log events mail_oauth_refreshed, mail_oauth_refresh_failed and mail_oauth_rotation_persist_failed.",
+        "Log event mail_invitation_parse_failed, with message_id, when a calendar part does not parse. The message is still delivered."
       ],
       "relatedFlows": [
         "mail-operations",
@@ -1480,6 +1508,63 @@
       ]
     },
     {
+      "id": "calendar-service",
+      "type": "service",
+      "name": "Calendar service",
+      "summary": "CalDAV client and agent calendar tools for the principal's calendar.",
+      "responsibilities": [
+        "Translate [channels.calendar] and the keystore into one CalDAV client (calendarruntime.FromCore). The daemon boot report and the tool registry use the same translation, so they cannot disagree.",
+        "List events in a half-open time range with a CalDAV REPORT that the server filters, and read one event by href with its ETag.",
+        "Create an event with PUT and If-None-Match: *, with the href taken from the UID. Update with PUT and If-Match, and cancel with DELETE and If-Match. A 412 returns ErrConflict, so a write never overwrites a change made after the last read.",
+        "Bound every response body. A truncated body is an error, not a partial result.",
+        "Serve six agent tools: calendar_list_events, calendar_read_event and calendar_free_time (RiskCaution), and calendar_create_event, calendar_update_event and calendar_cancel_event (RiskDangerous, on the approval gate, KOP-358). A write tool refuses without a confirmed approval. A list or free-time range is at most 62 days.",
+        "Return the event title, description and location to the model as untrusted_text fields, because other people write them.",
+        "Authenticate with a bearer token when use_oauth2 is set. With oauth2_token_url, oauth2_client_id and calendar_oauth2_refresh_token in the keystore, a refreshing token source (internal/oauth) gets a new access token 60 s before expiry and after a 401, and writes a rotated refresh token back to calendar_oauth2_refresh_token. Without them the static access token is used. On a 401 with a token source the client retries one time; a second 401 goes back to the caller.",
+        "Rewrite the ATTENDEE PARTSTAT of the configured identity for an invitation reply (Client.Reply). No agent tool calls it."
+      ],
+      "owner": "internal/calendar",
+      "sourcePaths": [
+        "internal/calendar/",
+        "internal/calendarruntime/",
+        "internal/agent/tools/calendar.go",
+        "internal/agent/tools/calendar_write.go",
+        "internal/calsim/"
+      ],
+      "runtime": "Go client inside the daemon process",
+      "interfaces": [
+        "CalDAV (REPORT, GET, PUT, DELETE)"
+      ],
+      "dependencies": [
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "mail-content",
+        "secrets",
+        "telemetry"
+      ],
+      "security": [
+        "Calendar writes need a person's approval through the approval gate.",
+        "Third-party event text reaches the model only as untrusted_text.",
+        "The OAuth refresh token and client secret are keystore entries of their own, separate from the mail entries, because Microsoft retires the old refresh token at rotation."
+      ],
+      "observability": [
+        "Boot advisory when channels.calendar.enabled is set but the client cannot be built.",
+        "Configured-access surface \"calendar\" (internal/pipeline/configured_access.go): endpoint, username, time zone and credential-proof state.",
+        "Log events calendar_oauth_refreshed, calendar_oauth_refresh_failed and calendar_oauth_rotation_persist_failed."
+      ],
+      "relatedFlows": [
+        "calendar-operations"
+      ],
+      "relatedDecisions": [],
+      "knownRisks": [
+        "secrets-exposure",
+        "external-integration-drift"
+      ],
+      "verification": [
+        "internal/calendar, internal/calendarruntime and internal/oauth tests, against the internal/calsim CalDAV simulator"
+      ]
+    },
+    {
       "id": "wallet-service",
       "type": "service",
       "name": "Wallet service",
@@ -1489,20 +1574,24 @@
         "Preserve financial safety boundaries.",
         "Avoid unconfirmed spend actions.",
         "Own service-task status transitions and payment/failure evidence persistence.",
-        "Gate and record autonomous x402 micropayments (treasury policy + spend ledger), and support self-custody key import."
+        "Gate and record autonomous x402 micropayments (treasury policy + spend ledger), and support self-custody key import.",
+        "Price service quotes from the server-side catalog and pay them to the agent wallet; guard every service-request transition with a compare-and-set status write and record each accepted or refused attempt in service_request_events."
       ],
       "owner": "internal/wallet and internal/walletstate",
       "sourcePaths": [
         "internal/wallet/",
         "internal/walletstate/",
         "internal/db/x402_payments_repo.go",
-        "cmd/wallet/"
+        "cmd/wallet/",
+        "internal/db/service_requests_repo.go",
+        "internal/db/service_request_events_repo.go"
       ],
       "runtime": "Go library/service",
       "interfaces": [
         "wallet commands",
         "wallet dashboard state",
-        "websocket service-task controls"
+        "websocket service-task controls",
+        "external service quote and payment routes (/api/services/**)"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1521,7 +1610,8 @@
       ],
       "relatedFlows": [
         "dashboard-control",
-        "first-party-local-control"
+        "first-party-local-control",
+        "service-request-payment"
       ],
       "relatedDecisions": [
         "authority-config-central-policy",
@@ -1529,7 +1619,8 @@
       ],
       "knownRisks": [
         "authority-escalation",
-        "secrets-exposure"
+        "secrets-exposure",
+        "service-payment-not-verified-on-chain"
       ],
       "verification": [
         "Wallet tests",
@@ -2766,12 +2857,16 @@
       "responsibilities": [
         "Strip or downgrade orphaned tool calls.",
         "Normalize provider-specific message requirements.",
-        "Avoid poisoning fallback requests."
+        "Avoid poisoning fallback requests.",
+        "Downgrade assistant tool calls whose arguments are not valid JSON, with their paired results, to replay transcript before any provider normalizer runs (KOP-422)."
       ],
       "owner": "internal/llm",
       "sourcePaths": [
         "internal/llm/message_sanitize.go",
-        "internal/llm/service.go"
+        "internal/llm/service.go",
+        "internal/llm/tool_message_normalization.go",
+        "internal/llm/tool_message_normalization_invalid_args.go",
+        "internal/llm/tool_message_normalization_openai.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -2789,7 +2884,8 @@
         "Malformed assistant.tool_calls history must never be sent to any model/provider."
       ],
       "observability": [
-        "Sanitization counters, provider request diagnostics."
+        "Sanitization counters, provider request diagnostics.",
+        "model_attempt_started records tool_message_fidelity=repaired and tool_message_reason naming each downgraded tool call, id, and args_bytes."
       ],
       "relatedFlows": [
         "model-inference"
@@ -2802,7 +2898,8 @@
       ],
       "verification": [
         "LLM sanitizer tests",
-        "Fallback request tests"
+        "Fallback request tests",
+        "TestNormalizeProviderMessages_TruncatedToolArgsNeverReachTheWire"
       ]
     },
     {
@@ -4354,6 +4451,66 @@
       "verification": [
         "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
         "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned"
+      ]
+    },
+    {
+      "id": "slack-platform",
+      "type": "external-service",
+      "name": "Slack",
+      "summary": "Slack workspace that sends message events to the Slack adapter over Socket Mode and takes replies through the Web API.",
+      "responsibilities": [
+        "Open a Socket Mode WebSocket URL for the app-level token (apps.connections.open).",
+        "Deliver message events as events_api envelopes and redeliver an envelope that is not acknowledged.",
+        "Accept replies through chat.postMessage and report the bot identity through auth.test.",
+        "Answer the agent read tools: conversations.list, users.list, conversations.history, conversations.replies and search.messages (user token only).",
+        "Answer the agent write tools: chat.postMessage (with thread_ts), reactions.add, conversations.join and conversations.open."
+      ],
+      "owner": "Slack (third party)",
+      "sourcePaths": [
+        "internal/channel/slack.go",
+        "internal/channel/slack_socket.go",
+        "internal/slackapi/client.go",
+        "internal/slackapi/read.go",
+        "internal/agent/tools/slack.go",
+        "internal/slackapi/write.go",
+        "internal/agent/tools/slack_write.go",
+        "internal/daemon/daemon_build_slack.go"
+      ],
+      "runtime": "Slack cloud",
+      "interfaces": [
+        "Socket Mode WebSocket (outbound from Kopos)",
+        "Web API: apps.connections.open, auth.test, chat.postMessage, reactions.add, conversations.join, conversations.open, conversations.list, users.list, conversations.history, conversations.replies, search.messages"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "operator-input",
+        "secrets",
+        "telemetry"
+      ],
+      "security": [
+        "Trust boundary: all Slack message text is untrusted input (KOP-311). Authority comes only from core.ChannelAllowlist, never from message content.",
+        "Kopos opens the connection. It binds no port and exposes no HTTP endpoint for Slack.",
+        "The mode token (slack_user_token or slack_bot_token, set by channels.slack.mode) and the app-level token (slack_app_token) are read only from the keystore. User mode is the EA own Slack account, not the operator account."
+      ],
+      "observability": [
+        "One structured log line per events_api envelope (envelope_id, retry_attempt, event_id, channel, user, outcome). Message text is never logged."
+      ],
+      "relatedFlows": [
+        "slack-socket-turn",
+        "slack-agent-read",
+        "slack-agent-write"
+      ],
+      "relatedDecisions": [
+        "connector-factory-boundary"
+      ],
+      "knownRisks": [],
+      "verification": [
+        "internal/channel/slack_test.go fake Web API and fake Socket Mode server",
+        "FuzzSlackFormatter",
+        "internal/channel/slack_thread_test.go",
+        "internal/agent/tools/slack_write_test.go",
+        "internal/slackapi/write_test.go",
+        "internal/daemon/daemon_build_slack_test.go"
       ]
     }
   ]

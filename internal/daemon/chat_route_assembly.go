@@ -46,9 +46,6 @@ func assembleChatProviders(cfg *core.Config, reachable func() bool) ([]llm.Provi
 			Msg("bundled chat host is disabled and nothing is serving its port; not registering it as a routing candidate (it would fail on the request path, not skip for free)")
 		return providers, fallbacks
 	}
-	providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-	// Name the last-resort route by the real floor model (core.BundledChatFloorGGUFFile),
-	// not an opaque placeholder, so /status and /model report the actual model (#28).
-	fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
+	providers, fallbacks = llm.AddBundledChatRoute(cfg, providers, fallbacks)
 	return providers, fallbacks
 }

@@ -232,12 +232,31 @@ func (rq *RouteQueries) GetTurnModelSelection(ctx context.Context, turnID string
 		 FROM model_selection_events WHERE turn_id = ? LIMIT 1`, turnID)
 }
 
-// GetTurnDiagnostics returns the canonical diagnostics summary for a turn.
-func (rq *RouteQueries) GetTurnDiagnostics(ctx context.Context, turnID string) *sql.Row {
-	return rq.q.QueryRowContext(ctx,
+// TurnDiagnosticsSummary is one turn_diagnostics row. It exists so the column
+// list and the Scan destinations live together. They were apart: the query grew
+// three columns, one of two hand-written destination lists did not, every Scan
+// failed, and the caller returned its zero value instead.
+type TurnDiagnosticsSummary struct {
+	ID, TurnID, SessionID, Channel, Status, FinalModel, FinalProvider         string
+	TotalMs, InferenceAttempts, FallbackCount, ToolCallCount                  int64
+	GuardRetryCount, ReplaySuppressionCount                                   int64
+	RequestMessages, RequestTools, RequestApproxTokens                        int64
+	RequestToolSchemaTokens, RequestAssembledTokens                           int64
+	RequestToolSchemasJSON                                                    string
+	ContextPressure, ResourcePressure, ResourceSnapshotJSON, PrimaryDiagnosis string
+	UserNarrative, OperatorNarrative, RecommendationsJSON                     string
+	CreatedAt                                                                 string
+	DiagnosisConfidence                                                       float64
+}
+
+// ScanTurnDiagnostics returns the canonical diagnostics summary for a turn.
+// It is the only reader of turn_diagnostics: the query and its destinations
+// cannot drift apart while they are in one function.
+func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) (TurnDiagnosticsSummary, error) {
+	row := rq.q.QueryRowContext(ctx,
 		`SELECT id, turn_id, session_id, channel, status, COALESCE(final_model, ''),
 		        COALESCE(final_provider, ''), total_ms, inference_attempts, fallback_count,
-		        tool_call_count, guard_retry_count, verifier_retry_count, replay_suppression_count, request_messages,
+		        tool_call_count, guard_retry_count, replay_suppression_count, request_messages,
 		        request_tools, request_approx_tokens, request_tool_schema_tokens,
 		        request_assembled_tokens, COALESCE(request_tool_schemas_json, ''), COALESCE(context_pressure, ''),
 		        COALESCE(resource_pressure, ''), COALESCE(resource_snapshot_json, ''), COALESCE(primary_diagnosis, ''),
@@ -246,6 +265,16 @@ func (rq *RouteQueries) GetTurnDiagnostics(ctx context.Context, turnID string) *
 		   FROM turn_diagnostics
 		  WHERE turn_id = ?
 		  LIMIT 1`, turnID)
+	var s TurnDiagnosticsSummary
+	err := row.Scan(
+		&s.ID, &s.TurnID, &s.SessionID, &s.Channel, &s.Status, &s.FinalModel, &s.FinalProvider,
+		&s.TotalMs, &s.InferenceAttempts, &s.FallbackCount, &s.ToolCallCount,
+		&s.GuardRetryCount, &s.ReplaySuppressionCount, &s.RequestMessages, &s.RequestTools,
+		&s.RequestApproxTokens, &s.RequestToolSchemaTokens, &s.RequestAssembledTokens,
+		&s.RequestToolSchemasJSON, &s.ContextPressure, &s.ResourcePressure, &s.ResourceSnapshotJSON, &s.PrimaryDiagnosis,
+		&s.DiagnosisConfidence, &s.UserNarrative, &s.OperatorNarrative, &s.RecommendationsJSON, &s.CreatedAt,
+	)
+	return s, err
 }
 
 // ListTurnDiagnosticEvents returns the ordered event stream for a turn.

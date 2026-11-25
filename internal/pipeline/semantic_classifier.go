@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"kopos/internal/llm"
 )
@@ -232,7 +231,7 @@ func IsCompletionAssertion(scores map[string]float64) bool {
 
 // GuardSemanticClassifier scores response text against the guard exemplar
 // centroids. The exemplar sets are static, so the centroids are computed once
-// and cached on first use; only the response is embedded per call. This is what
+// per embedding version and cached; only the response is embedded per call. This is what
 // makes the semantic guard path affordable: without caching, each score request
 // re-embedded ~56 exemplars, and the guard context is rebuilt many times per
 // turn, so naive use would issue ~1,100 embedding calls per turn.
@@ -241,9 +240,13 @@ func IsCompletionAssertion(scores map[string]float64) bool {
 // remote provider configured) the scores are fully deterministic. A configured
 // remote provider trades determinism for paraphrase recall.
 type GuardSemanticClassifier struct {
-	ec            *llm.EmbeddingClient
-	once          sync.Once
-	centroids     map[string][]float32
+	ec    *llm.EmbeddingClient
+	cache centroidCache[guardCentroids]
+}
+
+// guardCentroids is one embedding version's set of guard centroids.
+type guardCentroids struct {
+	categories    map[string][]float32
 	neutral       []float32 // baseline centroid; category scores are margins above this
 	completion    []float32 // central completion-assertion centroid
 	nonCompletion []float32 // central non-completion (refusal/offer/question/explanation) centroid
@@ -256,18 +259,20 @@ func NewGuardSemanticClassifier(ec *llm.EmbeddingClient) *GuardSemanticClassifie
 	return &GuardSemanticClassifier{ec: ec}
 }
 
-func (c *GuardSemanticClassifier) ensureCentroids(ctx context.Context) {
-	c.once.Do(func() {
-		c.centroids = make(map[string][]float32, len(guardExemplars))
+// centroidSet returns the centroids for the client's current embedding version.
+func (c *GuardSemanticClassifier) centroidSet(ctx context.Context) guardCentroids {
+	return c.cache.get(c.ec, func() guardCentroids {
+		set := guardCentroids{categories: make(map[string][]float32, len(guardExemplars))}
 		for _, cat := range guardExemplars {
 			if centroid := computeCentroid(ctx, c.ec, cat.Exemplars); centroid != nil {
-				c.centroids[cat.Name] = centroid
+				set.categories[cat.Name] = centroid
 			}
 		}
-		c.neutral = computeCentroid(ctx, c.ec, neutralExemplars)
-		c.completion = computeCentroid(ctx, c.ec, completionAssertionExemplars)
-		c.nonCompletion = computeCentroid(ctx, c.ec, nonCompletionExemplars)
-		c.affirmation = computeCentroid(ctx, c.ec, affirmationExemplars)
+		set.neutral = computeCentroid(ctx, c.ec, neutralExemplars)
+		set.completion = computeCentroid(ctx, c.ec, completionAssertionExemplars)
+		set.nonCompletion = computeCentroid(ctx, c.ec, nonCompletionExemplars)
+		set.affirmation = computeCentroid(ctx, c.ec, affirmationExemplars)
+		return set
 	})
 }
 
@@ -284,24 +289,24 @@ func (c *GuardSemanticClassifier) Scores(ctx context.Context, responseText strin
 	if c == nil || c.ec == nil || strings.TrimSpace(responseText) == "" {
 		return scores
 	}
-	c.ensureCentroids(ctx)
-	if c.neutral == nil {
+	cs := c.centroidSet(ctx)
+	if cs.neutral == nil {
 		return scores
 	}
 	responseVec, err := c.ec.EmbedSingle(ctx, responseText, llm.TaskClassification)
 	if err != nil {
 		return scores
 	}
-	neutralSim := llm.CosineSimilarity(responseVec, c.neutral)
-	for name, centroid := range c.centroids {
+	neutralSim := llm.CosineSimilarity(responseVec, cs.neutral)
+	for name, centroid := range cs.categories {
 		scores[name] = llm.CosineSimilarity(responseVec, centroid) - neutralSim
 	}
 	// Central, topic-independent completion-assertion gate (see
 	// completionAssertionExemplars): margin of the response toward "I did/completed
 	// it" over "I can't / would you like / here's how / what is it". Completion-style
 	// guards require this before treating a topical match as a claim.
-	if c.completion != nil && c.nonCompletion != nil {
-		scores[completionAssertionKey] = llm.CosineSimilarity(responseVec, c.completion) - llm.CosineSimilarity(responseVec, c.nonCompletion)
+	if cs.completion != nil && cs.nonCompletion != nil {
+		scores[completionAssertionKey] = llm.CosineSimilarity(responseVec, cs.completion) - llm.CosineSimilarity(responseVec, cs.nonCompletion)
 	}
 	return scores
 }

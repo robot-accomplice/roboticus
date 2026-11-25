@@ -22,7 +22,6 @@ If no file is found, sensible defaults are used.
 | `workspace` | string | `~/.kopos/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `0` | Maximum ReAct loop iterations before forcing a response. `0` = auto (100). A ceiling below ~30 cuts a complex web workflow off mid-flow. |
 | `tool_result_context_bytes` | int | `0` | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never dropped. `0` = auto (16 KiB); negative disables. |
-| `autonomy_max_turn_continuations` | int | `0` | How many times the operator may extend one run past the turn ceiling. Hitting the ceiling asks the user whether to continue instead of abandoning the work. `0` = auto (3). |
 | `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
 
 ```toml
@@ -457,6 +456,46 @@ relationship_budget = 10.0
 embedding_engine = "bundled"
 ```
 
+### `[memory.retention]` - Decay, Demotion and Pruning Windows
+
+These thresholds control how memory ages. The defaults are the values that were hard-coded before they became configurable, so a config with no `[memory.retention]` section behaves as before.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `decay_factor` | float | `0.995` | Multiplier applied to `semantic_memory.confidence` once per consolidation pass, for entries not updated in the last 24 hours. Must be in (0, 1]. `1.0` turns decay off. |
+| `decay_floor` | float | `0.1` | Confidence never decays below this value. Must be in [0, 1]. |
+| `cold_days` | int | `90` | Days an `active` memory may go without being recalled or reinforced before it is demoted to `stale`. `0` never demotes. |
+| `stale_days` | int | `45` | Days a `stale` memory is kept, counted from its demotion, before it is deleted. `0` never deletes. |
+
+A days value of `0` disables that rule. It does not mean "use the default".
+
+To exempt one category from the global values, add an `[[memory.retention.override]]` entry. A field left out inherits the global value, so an override can change one setting and leave the rest alone. Each `(tier, category)` pair may appear once.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `tier` | string | `"semantic"` matches `semantic_memory.category`. `"episodic"` matches `episodic_memory.classification`. |
+| `category` | string | The category or classification the override applies to (`memory.retention.override[].category`). Required. |
+| `cold_days` | int | Optional. Overrides `cold_days` for this category. `0` never demotes. |
+| `stale_days` | int | Optional. Overrides `stale_days` for this category. `0` never deletes. |
+| `decay_factor` | float | Optional. Semantic tier only. |
+| `decay_floor` | float | Optional. Semantic tier only. |
+
+```toml
+[memory.retention]
+cold_days = 90
+stale_days = 45
+
+# Keep the app's decisions: never demote, never prune, never decay.
+[[memory.retention.override]]
+tier = "semantic"
+category = "decision"
+cold_days = 0
+stale_days = 0
+decay_factor = 1.0
+```
+
+Invalid values (negative days, a `decay_factor` outside (0, 1], a `decay_floor` outside [0, 1], an unknown tier, an empty category, a duplicate `(tier, category)` pair, or a `decay_*` field on an episodic override) are rejected when the config loads.
+
 Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run
@@ -587,6 +626,8 @@ and the channel stays down.
 | `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
 | `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
 | `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
+| `oauth2_token_url` | string | `""` | Provider token endpoint for access token refresh (with `use_oauth2`). Google: `https://oauth2.googleapis.com/token`. Microsoft: `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`. Empty disables refresh. |
+| `oauth2_client_id` | string | `""` | OAuth client ID for the refresh (with `oauth2_token_url`). |
 | `imap_idle_enabled` | bool | `false` | Reserved for future IMAP IDLE receive loops. |
 
 Store SMTP/IMAP/POP3 password-compatible credentials with:
@@ -594,6 +635,51 @@ Store SMTP/IMAP/POP3 password-compatible credentials with:
 ```sh
 kopos keystore set email_password
 ```
+
+For OAuth2 with refresh, store the refresh token, and the client secret when the
+provider needs one (Google installed-app clients do):
+
+```sh
+kopos keystore set email_oauth2_refresh_token
+kopos keystore set email_oauth2_client_secret
+```
+
+Kopos refreshes the access token 60 seconds before it expires, and again after
+the server rejects it. When the provider rotates the refresh token (Microsoft),
+Kopos writes the new one back to `email_oauth2_refresh_token`. IMAP and SMTP both
+authenticate with XOAUTH2. Kopos does not send a bearer token over SMTP without
+TLS, except to localhost.
+
+### More mail accounts
+
+The mail tools (`search_mail`, `read_mail`, `list_mail_folders`, `move_mail`,
+`archive_mail`, `email_inbox`, `draft_email`, `send_email`) can use more than one
+account. Add one table for each account. The table holds the connection fields
+only: `imap_*`, `pop3_*`, `smtp_*`, `username`, `from_address` and the OAuth2
+fields.
+
+```toml
+[channels.email.accounts.work]
+imap_host = "imap.gmail.com"
+smtp_host = "smtp.gmail.com"
+username = "bot@work.example"
+from_address = "bot@work.example"
+use_oauth2 = true
+oauth2_token_url = "https://oauth2.googleapis.com/token"
+oauth2_client_id = "<client id>"
+```
+
+1. Use a name of 1 to 32 characters: lower-case letters, digits, `-` and `_`. The
+   first character must be a letter or a digit. The name `default` is reserved
+   for the primary account.
+2. Store the secrets of the account under `email_<name>_password`,
+   `email_<name>_oauth2_token`, `email_<name>_oauth2_refresh_token` and
+   `email_<name>_oauth2_client_secret`. The primary account keeps the names above.
+3. The agent selects an account with the `account` tool argument. No argument,
+   or `default`, selects the primary account.
+
+The inbound email channel uses the primary account only. Mail that arrives in
+another account does not reach the agent as a message.
 
 Validate live mail access against an isolated config with:
 
@@ -924,7 +1010,7 @@ The configuration is validated on load. Validation errors prevent startup.
 3. `server.port` must be 1-65535
 4. `server.bind` must be a valid IP or `"localhost"`
 5. `server.cron_max_concurrency` must be 1-16
-6. `agent.autonomy_max_react_turns` and `agent.autonomy_max_turn_continuations` must be >= 0 (`0` = auto)
+6. `agent.autonomy_max_react_turns` must be >= 0 (`0` = auto)
 7. `agent.autonomy_max_turn_duration_seconds` must be > 0
 8. `session.scope_mode` must be `"agent"`, `"peer"`, or `"group"`
 9. Memory budgets must sum to 100.0 (± 0.01)

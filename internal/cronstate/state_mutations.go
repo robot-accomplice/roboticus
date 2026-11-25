@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -57,6 +58,9 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	if strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.ScheduleKind) == "" {
 		return "", fmt.Errorf("%w: name and schedule_kind are required", ErrInvalidJob)
 	}
+	if err := validateSchedule(input.ScheduleKind, input.ScheduleExpr, input.ScheduleEveryMs); err != nil {
+		return "", err
+	}
 	input.AgentID = normalizeAgentID(input.AgentID, input.ConfiguredAgentID)
 	if strings.TrimSpace(input.AgentID) == "" {
 		input.AgentID = agentSentinelDefault
@@ -82,6 +86,12 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
 	}
+	if input.LateWindowMs < 0 {
+		return "", fmt.Errorf("%w: late_window_ms must not be negative", ErrInvalidJob)
+	}
+	if _, err := scheduler.ParseActiveHours(input.ActiveHours); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidJob, err)
+	}
 	repo := db.NewCronRepository(store)
 	// Idempotent create: a re-POST of the same job (same name + schedule +
 	// agent) returns the existing job rather than creating a duplicate — the
@@ -92,7 +102,7 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		return existing, nil
 	}
 	id := db.NewID()
-	if err := repo.CreateJob(ctx, id,
+	if err := repo.CreateJobRequiringFeature(ctx, id,
 		input.Name,
 		input.Description,
 		input.ScheduleKind,
@@ -104,11 +114,40 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 		input.DeliveryChannel,
 		input.DeliveryRecipient,
 		input.CreatorAuthority,
+		input.RequiresFeature,
+		db.CronRunPolicy{LateWindowMs: input.LateWindowMs, ActiveHours: input.ActiveHours, Silent: input.Silent},
 	); err != nil {
 		return "", err
 	}
 	logJobCreated(id, input.Name, input.CreatorAuthority)
 	return id, nil
+}
+
+// MinIntervalMs is the shortest interval a job may repeat at. A shorter interval makes the
+// worker start a model turn every tick, which starves the host.
+const MinIntervalMs int64 = 60_000
+
+// validateSchedule rejects a schedule the worker cannot run as intended: an unknown kind,
+// a bad cron expression, an interval below MinIntervalMs, or an `at` time that is not RFC3339.
+func validateSchedule(kind, expr string, everyMs *int64) error {
+	expr = strings.TrimSpace(expr)
+	switch scheduler.ScheduleKind(kind) {
+	case scheduler.ScheduleCron:
+		if !scheduler.IsValidCronExpression(expr) {
+			return fmt.Errorf("%w: invalid cron expression %q", ErrInvalidJob, expr)
+		}
+	case scheduler.ScheduleInterval:
+		if everyMs == nil || *everyMs < MinIntervalMs {
+			return fmt.Errorf("%w: interval jobs need every_ms of at least %d", ErrInvalidJob, MinIntervalMs)
+		}
+	case scheduler.ScheduleAt:
+		if _, err := time.Parse(time.RFC3339, expr); err != nil {
+			return fmt.Errorf("%w: at time %q is not RFC3339", ErrInvalidJob, expr)
+		}
+	default:
+		return fmt.Errorf("%w: unknown schedule_kind %q", ErrInvalidJob, kind)
+	}
+	return nil
 }
 
 // logJobCreated records who a job's runs are capped by, at the moment that is decided.

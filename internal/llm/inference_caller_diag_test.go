@@ -19,9 +19,9 @@ func TestLLMCallerContextTag(t *testing.T) {
 	if got := core.LLMCallerFromCtx(context.Background()); got != "" {
 		t.Fatalf("untagged ctx caller = %q, want empty", got)
 	}
-	ctx := core.WithLLMCaller(context.Background(), "grounding_judge")
-	if got := core.LLMCallerFromCtx(ctx); got != "grounding_judge" {
-		t.Fatalf("tagged ctx caller = %q, want grounding_judge", got)
+	ctx := core.WithLLMCaller(context.Background(), "turn_analysis")
+	if got := core.LLMCallerFromCtx(ctx); got != "turn_analysis" {
+		t.Fatalf("tagged ctx caller = %q, want turn_analysis", got)
 	}
 }
 

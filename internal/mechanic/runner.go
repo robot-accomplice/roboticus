@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"kopos/internal/browserruntime"
+	"kopos/internal/core"
 )
 
 // RunMechanic is the mechanic shell entry point: it runs the selected repair
@@ -92,6 +93,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 				FullVacuum:              false,
 				QuarantineRetentionDays: deps.QuarantineRetentionDays,
 				SessionRetentionDays:    deps.SessionRetentionDays,
+				MemoryRetention:         memoryRetentionOf(deps.Config),
 			},
 		})
 	}
@@ -171,4 +173,12 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		}
 	}
 	return selected
+}
+
+// memoryRetentionOf returns the memory.retention config, or nil (built-in defaults) when no config is loaded.
+func memoryRetentionOf(cfg *core.Config) *core.MemoryRetentionConfig {
+	if cfg == nil {
+		return nil
+	}
+	return &cfg.Memory.Retention
 }

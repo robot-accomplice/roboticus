@@ -184,16 +184,44 @@ func (r *Router) SendTo(ctx context.Context, platform string, msg OutboundMessag
 
 // SendReply is a convenience wrapper for replying to a platform.
 func (r *Router) SendReply(ctx context.Context, platform, recipientID, content string) error {
-	formatted := FormatFor(platform).Format(content)
-	metadata := map[string]any{
-		"raw_content": content,
-	}
-	return r.SendTo(ctx, platform, OutboundMessage{
-		Content:     formatted,
+	return r.sendReply(ctx, platform, recipientID, content, "")
+}
+
+// MetaThreadTS is the inbound metadata key of the thread a message was posted in. An adapter
+// that supports threads sets it on inbound messages and reads it on outbound ones.
+const MetaThreadTS = "thread_ts"
+
+// SendReplyTo replies to one inbound message. When the inbound message was in a thread, the
+// reply goes to the same thread: a person answers in the thread where they were asked, and a
+// top-level reply would split the conversation.
+func (r *Router) SendReplyTo(ctx context.Context, in InboundMessage, content string) error {
+	threadTS, _ := in.Metadata[MetaThreadTS].(string)
+	return r.sendReply(ctx, in.Platform, in.ChatID, content, threadTS)
+}
+
+// FormattedOutbound builds the outbound message for one platform. It applies the platform's
+// formatter and keeps the unformatted text in raw_content.
+//
+// IT IS THE ONE PLACE OUTBOUND TEXT IS FORMATTED. Replies came through here, but the approval
+// notifier built its own OutboundMessage and called SendTo directly, so a notice reached the
+// platform with the markup the formatter exists to convert and with no raw_content for an adapter
+// to fall back on. Both paths build the message here now, so a change to how text is formatted
+// cannot reach replies and miss notices.
+func FormattedOutbound(platform, recipientID, content string) OutboundMessage {
+	return OutboundMessage{
+		Content:     FormatFor(platform).Format(content),
 		RecipientID: recipientID,
 		Platform:    platform,
-		Metadata:    metadata,
-	})
+		Metadata:    map[string]any{"raw_content": content},
+	}
+}
+
+func (r *Router) sendReply(ctx context.Context, platform, recipientID, content, threadTS string) error {
+	msg := FormattedOutbound(platform, recipientID, content)
+	if threadTS != "" {
+		msg.Metadata[MetaThreadTS] = threadTS
+	}
+	return r.SendTo(ctx, platform, msg)
 }
 
 // TypingIndicator is an optional interface for adapters that support typing indicators.

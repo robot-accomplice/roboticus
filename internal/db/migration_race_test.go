@@ -70,7 +70,7 @@ func TestMigrationAlreadyApplied_ForgivesOnlyThePresentSchemaCases(t *testing.T)
 		"table working_memory_new already exists",
 		"index idx_foo already exists",
 	} {
-		if !migrationAlreadyApplied(errors.New(benign)) {
+		if !migrationAlreadyApplied(errors.New(benign), "") {
 			t.Errorf("%q means the schema change is already present and must be forgiven", benign)
 		}
 	}
@@ -85,11 +85,29 @@ func TestMigrationAlreadyApplied_ForgivesOnlyThePresentSchemaCases(t *testing.T)
 		"database is locked (5) (SQLITE_BUSY)",
 		"", // an empty error string must not be read as benign
 	} {
-		if migrationAlreadyApplied(errors.New(fatal)) {
+		if migrationAlreadyApplied(errors.New(fatal), "") {
 			t.Errorf("%q is a REAL migration failure; forgiving it would boot the daemon on a schema it does not have", fatal)
 		}
 	}
-	if migrationAlreadyApplied(nil) {
+	if migrationAlreadyApplied(nil, "") {
 		t.Error("a nil error is not a benign migration failure")
+	}
+}
+
+// A re-applied DROP COLUMN reports "no such column". It is forgiven only for the column the same
+// file drops: that column being gone IS the migration's result. The same error for another column
+// means the file is wrong (a typo, a wrong table), and forgiving it would record a migration that
+// never ran.
+func TestMigrationAlreadyApplied_ForgivesMissingColumnOnlyForTheDroppedColumn(t *testing.T) {
+	drop := "ALTER TABLE turn_diagnostics DROP COLUMN verifier_retry_count;"
+	if !migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "verifier_retry_count" (1)`), drop) {
+		t.Error("the dropped column is already gone: the drop is applied and must be forgiven")
+	}
+	if migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "guard_retry_count" (1)`), drop) {
+		t.Error("a missing column that this file does not drop is a broken migration and must stay fatal")
+	}
+	if migrationAlreadyApplied(errors.New(`SQL logic error: no such column: "verifier_retry_count" (1)`),
+		"CREATE INDEX idx ON turn_diagnostics(verifier_retry_count);") {
+		t.Error("a missing column in a file that drops nothing is a broken migration and must stay fatal")
 	}
 }

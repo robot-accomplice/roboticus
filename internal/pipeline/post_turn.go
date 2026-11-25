@@ -252,25 +252,23 @@ func (p *Pipeline) reflectOnTurn(ctx context.Context, turnID, userContent string
 	selectedModel, params := p.loadReflectionInferenceArtifacts(ctx, turnID)
 	turnStatus := p.loadReflectionTurnStatus(ctx, turnID)
 
-	// Enriched reflection: pass evidence items and verifier outcome so the
-	// summary captures evidence refs, fix patterns, failed hypotheses, and
-	// a blended result-quality score.
-	verifyCtx := p.buildVerificationContext(session)
-	verifyResult := VerifyResponse(session.LastAssistantContent(), verifyCtx)
+	// Enriched reflection: pass the turn's evidence items so the summary captures evidence
+	// refs, fix patterns and failed hypotheses. The verifier verdict that used to feed
+	// VerifierPassed was deleted with the verifier pass; the turn's own status already says
+	// whether the turn succeeded, so reflection reads that instead.
+	ectx := p.buildExecutiveContext(session)
 	summary := agentmemory.AnalyzeEpisode(agentmemory.EpisodeInput{
 		UserContent:         userContent,
 		AssistantAnswer:     session.LastAssistantContent(),
 		ToolEvents:          toolEvents,
-		EvidenceItems:       verifyCtx.EvidenceItems,
+		EvidenceItems:       ectx.EvidenceItems,
 		TurnStatus:          turnStatus,
-		VerifierPassed:      verifyResult.Passed,
 		ErrorMessages:       errorMessages,
 		Duration:            turnDuration,
 		ModelUsed:           selectedModel,
 		ReactTurns:          reflectionReactTurns(params),
 		GuardViolations:     reflectionGuardViolations(params),
 		GuardRetried:        params != nil && params.GuardRetried,
-		VerifiedRecorded:    growth.VerifiedRecorded,
 		QuestionsOpened:     growth.QuestionsOpened,
 		QuestionsResolved:   growth.QuestionsResolved,
 		AssumptionsRecorded: growth.AssumptionsRecorded,

@@ -119,14 +119,37 @@ func (r *CronRepository) FindEquivalentJob(ctx context.Context, name, kind, expr
 // CreateJob inserts a new cron job. creatorAuthority is the authority of whoever is creating it;
 // every run of the job is capped at that level (see CronCreatorAuthorityFromColumn).
 func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string, creatorAuthority core.AuthorityLevel) error {
+	return r.CreateJobRequiringFeature(ctx, id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, creatorAuthority, "", CronRunPolicy{})
+}
+
+// CreateJobRequiringFeature is CreateJob plus the feature gate: while any required setting of
+// requiresFeature is unset the worker does not run the job. Empty means no gate. It is one INSERT,
+// so a job is never stored without the gate it was created with.
+func (r *CronRepository) CreateJobRequiringFeature(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string, creatorAuthority core.AuthorityLevel, requiresFeature string, policy CronRunPolicy) error {
 	if err := validateCronJobWriteInput(payloadJSON); err != nil {
 		return err
 	}
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient, creator_authority)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, cronAuthorityColumnValue(creatorAuthority))
+		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient, creator_authority, requires_feature, late_window_ms, active_hours, silent)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, name, description, kind, expr, intervalMs, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient, cronAuthorityColumnValue(creatorAuthority), nullIfEmpty(requiresFeature),
+		policy.lateWindowColumn(), nullIfEmpty(policy.ActiveHours), policy.Silent)
 	return err
+}
+
+// CronRunPolicy is the scheduler run policy stored with a job (KOP-297). The zero value is the
+// behaviour every job had before: no late window, always active, not silent. The caller validates it.
+type CronRunPolicy struct {
+	LateWindowMs int64
+	ActiveHours  string
+	Silent       bool
+}
+
+func (p CronRunPolicy) lateWindowColumn() any {
+	if p.LateWindowMs <= 0 {
+		return nil
+	}
+	return p.LateWindowMs
 }
 
 // CreatorAuthority reads a job's stored creator authority, decoded as a run would decode it.

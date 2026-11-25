@@ -25,6 +25,11 @@ const (
 	benchmarkProgressQualityWidth = 5
 	benchmarkProgressGradeWidth   = 2
 	benchmarkProgressLLMWidth     = 8
+	// benchmarkProgressPrefillWidth holds the prompt-evaluation share of LLM time. It sits
+	// next to LLM because the pair is the whole point: LLM alone cannot say whether a slow
+	// row was slow to read the prompt or slow to write the answer, and those need opposite
+	// fixes. Wide enough for "120.5s".
+	benchmarkProgressPrefillWidth = 7
 	// benchmarkProgressTokensWidth holds throughput on its own, wide enough for a
 	// four-digit rate so a fast host cannot overflow it back into the neighbours.
 	benchmarkProgressTokensWidth    = 5

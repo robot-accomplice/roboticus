@@ -71,19 +71,6 @@ func (e *inspectionRootCaptureExecutor) RunLoop(_ context.Context, session *Sess
 	return "captured inspection root", 1, nil
 }
 
-type contentPartsCaptureExecutor struct {
-	parts []llm.ContentPart
-}
-
-func (e *contentPartsCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	messages := session.Messages()
-	if len(messages) > 0 {
-		e.parts = append([]llm.ContentPart(nil), messages[len(messages)-1].ContentParts...)
-	}
-	session.AddAssistantMessage("captured multimodal parts", nil)
-	return "captured multimodal parts", 1, nil
-}
-
 type destinationRootCaptureExecutor struct {
 	rootsByCall []string
 }
@@ -102,18 +89,6 @@ type falseArtifactWriteSuccessExecutor struct {
 func (e *falseArtifactWriteSuccessExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
 	e.calls++
 	content := "The dossier has been successfully created and written to your Obsidian vault at Jordan Kessler - Public Dossier.md."
-	session.AddAssistantMessage(content, nil)
-	return content, 1, nil
-}
-
-type falseCapabilityDenialExecutor struct {
-	calls int
-}
-
-func (e *falseCapabilityDenialExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	session.AddToolResult("repo-list", "list_directory", "ARCHITECTURE.md\narchitecture_rules.md\ndocs", false)
-	content := "The architecture documentation was located, but because tools are now disabled, I can't directly read or compare its content with the code implementation."
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil
 }
@@ -192,102 +167,6 @@ func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (str
 	}
 	session.AddAssistantMessage("routed model response", nil)
 	return "routed model response", 1, nil
-}
-
-type mismatchedArtifactRetryExecutor struct {
-	calls int
-}
-
-func (e *mismatchedArtifactRetryExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	switch e.calls {
-	case 1:
-		proof := agenttools.NewArtifactProof("workspace_file", "tmp/out.txt", "goodbye", false)
-		session.AddToolResultWithMetadata("call-1", "write_file", proof.Output(), proof.Metadata(), false)
-		session.AddAssistantMessage("I wrote tmp/out.txt.", nil)
-		return "I wrote tmp/out.txt.", 1, nil
-	default:
-		proof := agenttools.NewArtifactProof("workspace_file", "tmp/out.txt", "still wrong", false)
-		session.AddToolResultWithMetadata("call-2", "write_file", proof.Output(), proof.Metadata(), false)
-		session.AddAssistantMessage("I wrote tmp/out.txt containing exactly hello.", nil)
-		return "I wrote tmp/out.txt containing exactly hello.", 1, nil
-	}
-}
-
-type extraArtifactRetryExecutor struct {
-	calls int
-}
-
-func (e *extraArtifactRetryExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	switch e.calls {
-	case 1:
-		alpha := agenttools.NewArtifactProof("workspace_file", "tmp/check/alpha.txt", "ALPHA", false)
-		beta := agenttools.NewArtifactProof("workspace_file", "tmp/check/beta.txt", "BETA", false)
-		session.AddToolResultWithMetadata("call-1", "write_file", alpha.Output(), alpha.Metadata(), false)
-		session.AddToolResultWithMetadata("call-2", "write_file", beta.Output(), beta.Metadata(), false)
-		session.AddAssistantMessage("I created alpha.txt, beta.txt, and gamma.txt.", nil)
-		return "I created alpha.txt, beta.txt, and gamma.txt.", 1, nil
-	default:
-		session.AddAssistantMessage("I created alpha.txt, beta.txt, and gamma.txt.", nil)
-		return "I created alpha.txt, beta.txt, and gamma.txt.", 1, nil
-	}
-}
-
-type unexpectedArtifactWriteRetryExecutor struct {
-	calls int
-}
-
-func (e *unexpectedArtifactWriteRetryExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	switch e.calls {
-	case 1:
-		alpha := agenttools.NewArtifactProof("workspace_file", "tmp/check/alpha.txt", "ALPHA", false)
-		beta := agenttools.NewArtifactProof("workspace_file", "tmp/check/beta.txt", "BETA", false)
-		gamma := agenttools.NewArtifactProof("workspace_file", "tmp/check/gamma.txt", "GAMMA", false)
-		session.AddToolResultWithMetadata("call-1", "write_file", alpha.Output(), alpha.Metadata(), false)
-		session.AddToolResultWithMetadata("call-2", "write_file", beta.Output(), beta.Metadata(), false)
-		session.AddToolResultWithMetadata("call-3", "write_file", gamma.Output(), gamma.Metadata(), false)
-		session.AddAssistantMessage("I created alpha.txt, beta.txt, and gamma.txt.", nil)
-		return "I created alpha.txt, beta.txt, and gamma.txt.", 1, nil
-	default:
-		session.AddAssistantMessage("I created alpha.txt, beta.txt, and gamma.txt.", nil)
-		return "I created alpha.txt, beta.txt, and gamma.txt.", 1, nil
-	}
-}
-
-type emptyVerifierRetryExecutor struct {
-	calls int
-}
-
-func (e *emptyVerifierRetryExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	var content string
-	if e.calls == 1 {
-		content = "The root cause was a stale cache entry in billing."
-	}
-	session.AddAssistantMessage(content, nil)
-	return content, 1, nil
-}
-
-type reflectFinalizationExecutor struct {
-	calls int
-}
-
-func (e *reflectFinalizationExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	e.calls++
-	proof := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 1).WithPattern("*.yml")
-	session.AddToolResultWithMetadata("call-1", "glob_files", "tmp/config.yml", proof.Metadata(), false)
-	content := "The active model settings are configured in tmp/config.yml."
-	session.AddAssistantMessageWithPhase(content, nil, "reflect")
-	return content, 1, nil
-}
-
-type emptyAfterToolProgressExecutor struct{}
-
-func (e *emptyAfterToolProgressExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	session.AddToolResult("call-1", "get_runtime_context", "runtime context captured", false)
-	return "", 1, nil
 }
 
 type emptyFinalExecutor struct{}

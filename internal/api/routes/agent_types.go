@@ -22,6 +22,9 @@ type agentMessageRequest struct {
 	NoEscalate         bool  `json:"no_escalate,omitempty"`
 	ExecutionTimeoutMs int64 `json:"execution_timeout_ms,omitempty"`
 	ModelCallTimeoutMs int64 `json:"model_call_timeout_ms,omitempty"`
+	// DryRun runs the turn on pipeline.PresetTest: persona skills dispatch, and every
+	// tool that is not read-only is blocked.
+	DryRun bool `json:"dry_run,omitempty"`
 }
 
 // agentMessageResponse wraps the pipeline Outcome with Rust-parity response fields.

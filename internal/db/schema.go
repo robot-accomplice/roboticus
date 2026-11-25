@@ -7,9 +7,13 @@
 //     and other incremental changes applied on top of the baseline.
 //
 // Rules for contributors:
-//   - NEVER modify the baseline DDL to change existing tables (add/drop columns, etc.)
+//   - A fresh install applies the baseline DDL and then EVERY migration, so each
+//     migration must succeed on a database the baseline just created
 //   - To add a NEW table: add it to schemaDDL AND create a migration for existing installs
-//   - To modify an existing table: create a numbered migration only
+//   - To add a column: create a numbered migration. Adding the column to the baseline
+//     too is allowed: applyMigration forgives "duplicate column name" (e.g. migration 192)
+//   - To drop or rename a column: create a numbered migration only. The baseline keeps
+//     the old column, or the migration fails on a fresh install (e.g. migration 193)
 //   - Migration filenames: NNN_description.sql (e.g., 040_add_foo_index.sql)
 //   - Migrations are embedded via go:embed and applied in filename order
 //   - ensureOptionalColumns handles backward-compatible column additions
@@ -291,7 +295,7 @@ func (s *Store) columnExists(table, column string) (bool, error) {
 
 // initSchema creates the base schema and seeds the version if this is a fresh database.
 func (s *Store) initSchema() error {
-	_, err := s.writeDB.Exec(schemaDDL)
+	_, err := s.writeDB.Exec(schemaDDL + schemaDDLAppRecords + schemaDDLAppAutonomy + schemaDDLOutboundWrites + schemaDDLServiceRequestEvents + schemaDDLMailMessages + schemaDDLSkillCLIGrants)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "schema init failed", err)
 	}

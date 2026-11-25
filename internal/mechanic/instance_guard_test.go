@@ -28,8 +28,8 @@ func TestDiskDomain_RefusesAnInstanceTheConfigDidNotName(t *testing.T) {
 	decoyHome := t.TempDir()
 	// Point the process-wide fallback at a temp dir so this test can prove the
 	// refusal without going anywhere near a real instance.
-	core.SetHomeDirOverride(decoyHome)
-	t.Cleanup(func() { core.SetHomeDirOverride("") })
+	previous := core.SetHomeDirOverride(decoyHome)
+	t.Cleanup(func() { core.SetHomeDirOverride(previous) })
 
 	emb := filepath.Join(decoyHome, ".kopos", "embedder")
 	if err := os.MkdirAll(emb, 0o755); err != nil {
@@ -61,8 +61,8 @@ func TestDiskDomain_RefusesAnInstanceTheConfigDidNotName(t *testing.T) {
 // The same refusal at the enumeration chokepoint, which models gc also uses.
 func TestOrphanEnumeration_RefusesAnInstanceTheConfigDidNotName(t *testing.T) {
 	decoyHome := t.TempDir()
-	core.SetHomeDirOverride(decoyHome)
-	t.Cleanup(func() { core.SetHomeDirOverride("") })
+	previous := core.SetHomeDirOverride(decoyHome)
+	t.Cleanup(func() { core.SetHomeDirOverride(previous) })
 
 	emb := filepath.Join(decoyHome, ".kopos", "embedder")
 	if err := os.MkdirAll(emb, 0o755); err != nil {

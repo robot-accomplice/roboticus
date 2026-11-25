@@ -125,14 +125,15 @@ type Context struct {
 	// wired (tests, non-loop callers) — request_tools degrades gracefully.
 	RequestTools func(names []string) (loaded []string, unknown []string)
 
-	// ListTools returns the discoverable tool catalog (name + one-line description),
-	// optionally filtered by a search query. Set by the ReAct loop (closes over the
-	// registry). Nil when not wired (tests, non-loop callers) — get_tool_list degrades
+	// ListTools returns the discoverable tool catalog (name + one-line description).
+	// With a query, the embedder ranks the catalog by meaning and ranked is true;
+	// when the embedder abstains (or the query is empty) it returns the full catalog
+	// and ranked is false. Set by the ReAct loop (closes over the registry). Nil when not wired (tests, non-loop callers) — get_tool_list degrades
 	// gracefully. This is the ACTIVE counterpart to the passively-injected catalog:
 	// the injected catalog is token-capped and compacts out the long tail on a large
 	// tool set, so this lets the model see a tool that was dropped from the passive
 	// view before it request_tools it by name.
-	ListTools func(query string) []ToolCatalogEntry
+	ListTools func(query string) (entries []ToolCatalogEntry, ranked bool)
 
 	// FetchAsset downloads a remote binary asset (image/media) to bytes via the
 	// SSRF-protected, size-capped channel MediaService, so the agent can actually

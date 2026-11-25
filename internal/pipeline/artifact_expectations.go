@@ -48,16 +48,6 @@ func (c ArtifactClaimConformance) HasUnsupported() bool {
 	return len(c.UnsupportedClaim) > 0
 }
 
-type SourceArtifactConformance struct {
-	ExpectedSources []string
-	Unread          []string
-	ReadPaths       []string
-}
-
-func (c SourceArtifactConformance) HasUnread() bool {
-	return len(c.Unread) > 0
-}
-
 type artifactTargetMatch struct {
 	Path  string
 	Start int

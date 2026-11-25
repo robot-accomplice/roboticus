@@ -14,7 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
-	"kopos/internal/netguard"
+	"kopos/internal/httpx"
 	"kopos/internal/oauth"
 	"kopos/internal/textutil"
 )
@@ -48,7 +48,7 @@ const oauthDiscoveryTimeout = 20 * time.Second
 // not be able to point the daemon at a private/reserved/cloud-metadata address. The
 // guarded client validates the dial IP and every redirect hop (netguard) — the same
 // egress control http_fetch/web_search enforce.
-var oauthHTTPClient = netguard.GuardedHTTPClient(oauthDiscoveryTimeout)
+var oauthHTTPClient = httpx.GuardedHTTPClient(oauthDiscoveryTimeout)
 
 // protectedResourceMetadata is the RFC 9728 document served at
 // <resource>/.well-known/oauth-protected-resource. AuthorizationServers lists the

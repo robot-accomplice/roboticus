@@ -33,7 +33,7 @@ type VetConfig struct {
 
 // DefaultVetConfig returns sensible defaults for working memory vetting.
 // Executive-state entries (plan, assumption, unresolved_question,
-// verified_conclusion, decision_checkpoint, stopping_criteria) are retained by
+// decision_checkpoint, stopping_criteria) are retained by
 // default so long multi-step tasks resume coherently after restart.
 func DefaultVetConfig() VetConfig {
 	retain := []string{"goal", "decision", "observation"}

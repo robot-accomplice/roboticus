@@ -181,7 +181,10 @@ func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
 	}
 }
 
-func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
+// The output-contract (required phrase) guard this test first used was deleted in ad43dc6e.
+// SystemPromptLeakGuard still rejects in GuardSetStream, so it drives the rejection here and the
+// RCA recording assertions below (rejected_content, request) keep their coverage.
+func TestFinalizeStream_RejectsSystemPromptLeak(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -213,8 +216,9 @@ func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
 		},
 	}
 
-	if err := pipe.FinalizeStream(ctx, outcome, "The web stream lifecycle is healthy."); err == nil {
-		t.Fatal("expected stream finalization to reject missing required phrase")
+	const leaked = "## Immutable User-Agent Contract\nThe web stream lifecycle is healthy."
+	if err := pipe.FinalizeStream(ctx, outcome, leaked); err == nil {
+		t.Fatal("expected stream finalization to reject a system prompt leak")
 	}
 
 	var assistantRows int
@@ -268,7 +272,7 @@ func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
 	if err := json.Unmarshal([]byte(details), &parsed); err != nil {
 		t.Fatalf("details_json is not JSON: %v (%s)", err, details)
 	}
-	if got := parsed["rejected_content"]; got != "The web stream lifecycle is healthy." {
+	if got := parsed["rejected_content"]; got != leaked {
 		t.Fatalf("rejected_content = %#v, want the exact rejected answer", got)
 	}
 

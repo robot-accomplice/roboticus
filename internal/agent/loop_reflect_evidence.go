@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
@@ -26,92 +25,20 @@ func applyRequestControlsFromContext(ctx context.Context, req *llm.Request) {
 	}
 }
 
-func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Session) (bool, string) {
-	for _, issue := range openIssues {
-		trimmed := strings.TrimSpace(issue)
-		lower := strings.ToLower(trimmed)
-		if strings.Contains(lower, "without code-side comparison evidence") ||
-			strings.Contains(lower, "lacks code-side evidence") ||
-			strings.Contains(lower, "missing code-side evidence") {
-			if !sessionHasCodeSideEvidence(session) {
-				return true, trimmed
-			}
-		}
+// requiredActionProofPresent reports whether the session already holds proof for one required
+// operation class. It is the single definition of "obligation met": reflection uses it to decide
+// whether a draft may finalize, and requiredToolChoice uses it to stop forcing tool_choice=required
+// once the obligation is met. Two definitions would let the request shaper force a tool call that
+// reflection already counts as done, which leaves the model no legal final answer.
+func requiredActionProofPresent(session *Session, operation string) bool {
+	switch operation {
+	case string(agenttools.OperationArtifactWrite):
+		return sessionHasArtifactWriteEvidence(session)
+	case string(agenttools.OperationWebRead):
+		return sessionHasWebReadEvidence(session)
+	default:
+		return sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
 	}
-	return false, ""
-}
-
-func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string, map[string]any) {
-	if session == nil {
-		return false, "", nil
-	}
-	for _, required := range session.RequiredActionEvidence() {
-		operation := strings.TrimSpace(required)
-		switch operation {
-		case string(agenttools.OperationArtifactWrite):
-			proofPresent := sessionHasArtifactWriteEvidence(session)
-			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
-			if proofPresent || blockerPresent {
-				continue
-			}
-			reason := "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
-			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
-		case string(agenttools.OperationWebRead):
-			proofPresent := sessionHasWebReadEvidence(session)
-			blockerPresent := reflectionReportsConcreteWebReadBlock(content, session)
-			if proofPresent || blockerPresent {
-				continue
-			}
-			reason := "live external-information turn still lacks web-read proof; call a selected web-read tool or report the concrete tool, policy, network, provider, or source blocker"
-			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
-		case "":
-			continue
-		default:
-			// EVERY other obligation the pipeline can set -- memory_read, delegation, scheduling --
-			// is shaped the same way, by operation class. Previously this switch stopped after the
-			// two cases above, so those obligations were enforced by the task_deferral guard but
-			// never shaped for: the turn finalized on a fluent, evidence-free draft and the guard
-			// rejected it with nothing left to recover. Handling the default here means a new
-			// obligation added to requiredActionEvidenceForTurnPolicy is shaped by construction
-			// rather than silently unenforceable until someone notices a guard firing.
-			proofPresent := sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
-			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
-			if proofPresent || blockerPresent {
-				continue
-			}
-			reason := fmt.Sprintf("this turn requires %s proof and still lacks it; call a selected %s tool "+
-				"or report the concrete tool, policy, provider, or capability blocker", operation, operation)
-			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
-		}
-	}
-	return false, "", nil
-}
-
-func requiredActionEvidenceDetails(session *Session, operation string, proofPresent, blockerPresent, continueExecution bool, reason string) map[string]any {
-	return map[string]any{
-		"source":                "required_action_evidence",
-		"required_operation":    operation,
-		"selected_tool_names":   selectedToolNamesForOperation(session, operation),
-		"proof_present":         proofPresent,
-		"blocker_present":       blockerPresent,
-		"continuation_decision": continueExecution,
-		"reason":                reason,
-	}
-}
-
-func selectedToolNamesForOperation(session *Session, operation string) []string {
-	names := selectedToolNamesForTurnSurface(session)
-	selected := make([]string, 0, len(names))
-	for _, name := range names {
-		if strings.TrimSpace(operation) == string(agenttools.OperationArtifactWrite) && agenttools.WritesPersistentArtifact(name) {
-			selected = append(selected, name)
-			continue
-		}
-		if agenttools.OperationClassForName(name) == agenttools.OperationClass(operation) {
-			selected = append(selected, name)
-		}
-	}
-	return selected
 }
 
 func sessionHasArtifactWriteEvidence(session *Session) bool {
@@ -126,28 +53,6 @@ func sessionHasArtifactWriteEvidence(session *Session) bool {
 			continue
 		}
 		if _, ok := agenttools.ParseArtifactProof(msg.Metadata); ok {
-			return true
-		}
-	}
-	return false
-}
-
-func reflectionReportsConcreteActionBlock(content string, session *Session) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if !containsAnyLower(lower, []string{
-		"error", "failed", "denied", "blocked", "not allowed", "policy", "sandbox",
-		"unavailable", "couldn't", "could not", "cannot", "can't",
-	}) {
-		return false
-	}
-	if session == nil {
-		return false
-	}
-	for _, msg := range session.Messages() {
-		if msg.Role != "tool" || !agenttools.WritesPersistentArtifact(msg.Name) {
-			continue
-		}
-		if strings.HasPrefix(strings.TrimSpace(msg.Content), "Error:") {
 			return true
 		}
 	}
@@ -207,74 +112,4 @@ func sessionHasOperationEvidence(session *Session, class agenttools.OperationCla
 		return true
 	}
 	return false
-}
-
-func reflectionReportsConcreteWebReadBlock(content string, session *Session) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if !containsAnyLower(lower, []string{
-		"error", "failed", "denied", "blocked", "not allowed", "policy", "network",
-		"dns", "lookup", "timeout", "timed out", "unauthorized", "captcha",
-		"unavailable", "couldn't", "could not", "cannot", "can't",
-	}) {
-		return false
-	}
-	if session == nil {
-		return false
-	}
-	for _, msg := range session.Messages() {
-		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
-			continue
-		}
-		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
-			return true
-		}
-	}
-	return false
-}
-
-func containsAnyLower(content string, markers []string) bool {
-	for _, marker := range markers {
-		if strings.Contains(content, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-func sessionHasCodeSideEvidence(session *Session) bool {
-	if session == nil {
-		return false
-	}
-	for _, msg := range session.Messages() {
-		if msg.Role != "tool" {
-			continue
-		}
-		if proof, ok := agenttools.ParseArtifactReadProof(msg.Metadata); ok && reflectionCodeEvidencePath(proof.Path) {
-			return true
-		}
-		if proof, ok := agenttools.ParseInspectionProof(msg.Metadata); ok && reflectionCodeEvidencePath(proof.Path) {
-			return true
-		}
-	}
-	return false
-}
-
-func reflectionCodeEvidencePath(path string) bool {
-	lower := strings.ToLower(strings.TrimSpace(path))
-	if lower == "" {
-		return false
-	}
-	if strings.HasSuffix(lower, ".go") ||
-		strings.HasSuffix(lower, ".ts") ||
-		strings.HasSuffix(lower, ".tsx") ||
-		strings.HasSuffix(lower, ".js") ||
-		strings.HasSuffix(lower, ".jsx") ||
-		strings.HasSuffix(lower, ".py") ||
-		strings.HasSuffix(lower, ".sh") {
-		return true
-	}
-	return strings.Contains(lower, "/internal/") ||
-		strings.Contains(lower, "/cmd/") ||
-		strings.Contains(lower, "/testutil/") ||
-		strings.Contains(lower, "/scripts/")
 }

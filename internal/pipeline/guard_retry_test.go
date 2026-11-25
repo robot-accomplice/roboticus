@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"kopos/internal/core"
@@ -27,7 +26,9 @@ func (e *countingExecutor) RunLoop(_ context.Context, _ *Session) (string, int, 
 	return "default response", 1, nil
 }
 
-// retryOnEmptyGuard rejects empty content with Retry: true (unlike EmptyResponseGuard which uses Retry: false).
+// retryOnEmptyGuard is a local stub that rejects empty content with Retry: true. No
+// production guard owns the empty-response condition any more; this one exists only to
+// drive the retry loop under test.
 type retryOnEmptyGuard struct{}
 
 func (g *retryOnEmptyGuard) Name() string { return "retry_on_empty" }
@@ -67,115 +68,6 @@ func TestGuardRetry_PassFirstTime(t *testing.T) {
 	}
 	if executor.calls != 1 {
 		t.Errorf("executor called %d times, want 1", executor.calls)
-	}
-}
-
-func TestRetryInstruction_ExecutionTruthArtifactFailurePreservesExpectedPath(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
-		SelectedToolNames: []string{"write_file", "get_runtime_context"},
-	}
-	instruction := retryInstructionForGuardResult(
-		[]string{"execution_truth"},
-		"claimed persistent artifact creation without artifact-writing tool evidence",
-		ctx,
-	)
-	for _, want := range []string{
-		"artifact-writing turn",
-		"write_file",
-		"tmp/acme-interview-prep-soak.md",
-		"do not add, remove, absolutize, or rewrite path segments",
-	} {
-		if !strings.Contains(instruction, want) {
-			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
-		}
-	}
-}
-
-func TestRetryInstruction_ExecutionTruthArtifactContentAnchor(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
-		SelectedToolNames: []string{"write_file", "http_fetch"},
-	}
-	instruction := retryInstructionForGuardResult(
-		[]string{"execution_truth"},
-		"artifact-write proof omitted required content anchor",
-		ctx,
-	)
-	for _, want := range []string{
-		"artifact-writing turn",
-		"write_file",
-		"tmp/web-source-artifact-soak.md",
-		"agent workflows",
-		"Acme Interview Prep",
-	} {
-		if !strings.Contains(instruction, want) {
-			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
-		}
-	}
-}
-
-func TestRetryInstruction_ExecutionTruthMemoryPersistenceClaim(t *testing.T) {
-	instruction := retryInstructionForGuardResult(
-		[]string{"execution_truth"},
-		"claimed memory or policy persistence without persistence tool evidence",
-		&GuardContext{},
-	)
-	for _, want := range []string{
-		"without claiming durable memory",
-		"unless a selected persistence tool succeeded",
-		"do not say feedback was recorded",
-	} {
-		if !strings.Contains(instruction, want) {
-			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
-		}
-	}
-}
-
-func TestRetryInstruction_ExecutionTruthWebSourcedArtifactSourceRead(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
-		SelectedToolNames: []string{"write_file", "http_fetch"},
-	}
-	instruction := retryInstructionForGuardResult(
-		[]string{"execution_truth"},
-		"web-sourced artifact turn finalized without successful source-read evidence",
-		ctx,
-	)
-	for _, want := range []string{
-		"Before writing",
-		"http_fetch",
-		"https://example.com",
-		"successful source-read output",
-	} {
-		if !strings.Contains(instruction, want) {
-			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
-		}
-	}
-}
-
-func TestRetryInstruction_ExecutionTruthMemoryBackedAction(t *testing.T) {
-	instruction := retryInstructionForGuardResult(
-		[]string{"execution_truth"},
-		"memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
-		&GuardContext{SelectedToolNames: []string{"http_fetch", "recall_memory", "get_runtime_context", "write_file"}},
-	)
-	for _, want := range []string{
-		"memory-backed proactive-action",
-		"recall_memory",
-		"get_runtime_context",
-		"JSON fallback tool_call block",
-		"Do not say you searched",
-		"possible-action lists",
-	} {
-		if !strings.Contains(instruction, want) {
-			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
-		}
-	}
-	for _, reject := range []string{"http_fetch", "write_file"} {
-		if strings.Contains(instruction, reject) {
-			t.Fatalf("retry instruction included unrelated tool %q:\n%s", reject, instruction)
-		}
 	}
 }
 

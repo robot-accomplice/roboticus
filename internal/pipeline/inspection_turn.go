@@ -26,51 +26,17 @@ type SourceCodeTargetResolution struct {
 }
 
 // looksLikeFocusedInspectionTurn detects bounded workspace/filesystem
-// inspection regardless of whether the operator phrased it imperatively
-// ("count the files") or interrogatively ("what's in the vault").
-func looksLikeFocusedInspectionTurn(content string) bool {
+// inspection. The embedder's inspection head decides (leansInspection, from
+// TurnClassification.LeansInspection); a
+// literal path parsed from the prompt is the one lexical fact that also counts.
+// On abstain (no classification) the turn is not forced onto the inspection
+// path. KOP-402 replaced the verb/target word lists that sat here.
+func looksLikeFocusedInspectionTurn(content string, leansInspection bool) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" {
+	if lower == "" || isContextSettingOnlyTurn(lower) || isPriorEvidenceSynthesisTurn(lower) {
 		return false
 	}
-	if isContextSettingOnlyTurn(lower) {
-		return false
-	}
-	if isPriorEvidenceSynthesisTurn(lower) {
-		return false
-	}
-	explicitInspectionPath := len(extractInspectionPathCandidates(content)) > 0
-
-	inspectionVerbs := []string{
-		"count", "list", "find", "scan", "inspect", "look in", "look at", "show", "show me",
-		"summary", "summarize", "identify", "check", "verify",
-	}
-	inspectionQuestions := []string{
-		"what are the",
-		"what s in", "what is in", "whats in",
-		"what s inside", "what is inside", "whats inside",
-		"what s under", "what is under", "whats under",
-		"what about",
-	}
-	inspectionTargets := []string{
-		"file", "files", "directory", "directories", "folder", "folders",
-		"workspace", "vault", "note", "notes", "doc", "docs", "document", "documents",
-		"tree", "contents", "content",
-		"path", "paths", "inside", "project", "projects", "repo", "repos", "repository", "repositories",
-	}
-	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", `:\`, "home folder", "home directory", "my home"}
-
-	if !containsAnyMarker(lower, inspectionTargets) && !explicitInspectionPath {
-		if !containsAnyMarker(lower, pathMarkers) {
-			return false
-		}
-	}
-
-	if explicitInspectionPath && containsAnyMarker(lower, inspectionTargets) {
-		return true
-	}
-
-	return containsAnyMarker(lower, inspectionVerbs) || containsAnyMarker(lower, inspectionQuestions)
+	return leansInspection || len(extractInspectionPathCandidates(content)) > 0
 }
 
 func isPriorEvidenceSynthesisTurn(lower string) bool {
@@ -105,20 +71,6 @@ func recallsPriorObservationTurn(prompt string) bool {
 	})
 }
 
-// recallsPriorInspectionObservation is the shared guard predicate for "this turn
-// asks the agent to recall a prior in-session inspection observation, grounded
-// on real prior assistant context." Both the execution-truth inspection-evidence
-// obligation and the task-deferral action-evidence obligation consult it so an
-// honest recall is treated consistently across guards (one place to fix, not
-// per-guard whack-a-mole). The prior-assistant-context gate keeps a first-turn
-// fabrication ("a file I observed" with no inspection ever) still obligated to
-// prove itself.
-func recallsPriorInspectionObservation(ctx *GuardContext) bool {
-	return ctx != nil &&
-		recallsPriorObservationTurn(ctx.UserPrompt) &&
-		len(ctx.PriorAssistantMessages) > 0
-}
-
 func referencesPriorInspectionRoot(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {
@@ -128,8 +80,8 @@ func referencesPriorInspectionRoot(content string) bool {
 		containsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
 }
 
-func ResolveInspectionTarget(content, workspace string, allowedPaths []string) InspectionTargetResolution {
-	if !looksLikeFocusedInspectionTurn(content) {
+func ResolveInspectionTarget(content, workspace string, allowedPaths []string, cl TurnClassification) InspectionTargetResolution {
+	if !looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return InspectionTargetResolution{}
 	}
 

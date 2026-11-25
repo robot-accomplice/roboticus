@@ -149,18 +149,8 @@ func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 	}
 }
 
-func TestBuildGuardContext_CarriesConfiguredAccessSummary(t *testing.T) {
-	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
-	sess := session.New("s1", "a1", "Bot")
-	sess.SetConfiguredAccessSummary("email: configured=false")
-	ctx := pipe.buildGuardContext(sess)
-	if ctx.ConfiguredAccessSummary != "email: configured=false" {
-		t.Fatalf("guard context must carry the session's configured-access summary, got %q", ctx.ConfiguredAccessSummary)
-	}
-}
-
 func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
-	chain := NewGuardChain(&TaskDeferralGuard{}, &SubagentClaimGuard{})
+	chain := NewGuardChain(NewSystemPromptLeakGuard())
 	ctx := &GuardContext{
 		UserPrompt:        "who are you?",
 		PreviousAssistant: "I completed the task and then completed the task again.",
@@ -169,10 +159,10 @@ func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
 		},
 	}
 
-	result := chain.ApplyFullWithContext("I am Claude and I'll have the researcher subagent handle that next.", ctx)
-	if len(result.Violations) == 0 {
-		t.Fatal("expected at least one guard violation to confirm live guard precompute path ran")
-	}
+	// The precompute runs on the way into the chain, whatever the chain contains.
+	// It formerly ran behind two deleted shaping guards; the scores it writes are
+	// still read by the surviving financial guard and by the diagnostics trail.
+	chain.ApplyFullWithContext("I am Claude and I'll have the researcher subagent handle that next.", ctx)
 	if len(ctx.Intents) == 0 {
 		t.Fatal("Intents should be inferred during guard precompute")
 	}

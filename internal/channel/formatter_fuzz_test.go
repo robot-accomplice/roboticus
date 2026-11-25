@@ -53,3 +53,25 @@ func FuzzWhatsAppFormatter(f *testing.F) {
 		_ = formatter.Format(input)
 	})
 }
+
+// FuzzSlackFormatter checks the Slack escaping invariant on any input: no < or > may survive.
+// Slack reads <...> as mentions, broadcasts and labelled links, and model output can echo
+// untrusted text, so a single live < is a way to notify a channel or hide a link target.
+func FuzzSlackFormatter(f *testing.F) {
+	formatter := &SlackFormatter{}
+
+	f.Add("Hello world")
+	f.Add("<!channel> <!here> <@U123> <#C123>")
+	f.Add("<https://evil.example|your bank>")
+	f.Add("```\n<code>\n```")
+	f.Add("**bold** ~~strike~~ [link](https://example.com)")
+	f.Add("| a | b |\n|---|---|\n| <x> | & |")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, input string) {
+		out := formatter.Format(input)
+		if strings.ContainsAny(out, "<>") {
+			t.Fatalf("live control character in output: %q -> %q", input, out)
+		}
+	})
+}
