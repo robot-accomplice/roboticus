@@ -185,19 +185,3 @@ func (s *Session) TurnCount() int {
 
 // MessageCount returns total messages in history.
 func (s *Session) MessageCount() int { return len(s.messages) }
-
-// AddSystemMessageBeforeLatestUser places a system message directly in front of the latest user
-// message, or appends it when there is none. It is for per-turn CONTEXT (retrieved memory), not for
-// instructions: the user's instruction must stay the last thing the model reads. On 2026-10-01 the
-// bundled 3B answered "answer with only READY" 16 of 16 times with the instruction last and 1 of 16
-// times with context after it (v1.7.0 RCA continuity_topic_anchor_ready).
-func (s *Session) AddSystemMessageBeforeLatestUser(content string) {
-	msg := llm.Message{Role: "system", Content: content}
-	for i := len(s.messages) - 1; i >= 0; i-- {
-		if s.messages[i].Role == "user" {
-			s.messages = append(s.messages[:i], append([]llm.Message{msg}, s.messages[i:]...)...)
-			return
-		}
-	}
-	s.messages = append(s.messages, msg)
-}

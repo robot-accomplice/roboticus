@@ -72,13 +72,13 @@ func TestPrepareForInference_SetsAndClearsTheOutputContractNote(t *testing.T) {
 	p := New(PipelineDeps{})
 	s := session.New("s-contract", "agent-1", "TestBot")
 	s.AddUserMessage("Reply in one short sentence that includes the phrase web stream lifecycle ok.")
-	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
 	if !strings.Contains(s.OutputContractNote(), "web stream lifecycle ok") {
 		t.Fatalf("note not set: %q", s.OutputContractNote())
 	}
 	s.AddAssistantMessage("web stream lifecycle ok", nil)
 	s.AddUserMessage("What would a regression look like?")
-	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
 	if got := s.OutputContractNote(); got != "" {
 		t.Fatalf("a turn with no contract kept the note: %q", got)
 	}

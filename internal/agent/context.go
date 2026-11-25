@@ -66,7 +66,7 @@ type ContextConfig struct {
 	SoulMaxContextPct   float64 // Personality cap as fraction of budget (default 0.4)
 	SoftTrimRatio       float64 // Start trimming at this fraction (default 0.8)
 	HardClearRatio      float64 // Emergency clear at this fraction (default 0.95)
-	CharsPerToken       int     // Rough estimation factor (default 4)
+	CharsPerToken       int     // Rough estimation factor (default defaultCharsPerToken)
 	AntiFadeAfter       int     // Inject reminder after this many non-system turns
 
 	// PromptCompression controls the Rust-parity ratio-based prompt
@@ -94,6 +94,13 @@ type ContextConfig struct {
 	CompressionTargetRatio float64
 }
 
+// defaultCharsPerToken is the estimator ratio when the config sets none. 4 chars per token
+// undercounted the served models: gemma-4-12b-it-q4 tokenized recorded EA requests at 3.43 and
+// 3.07 chars per token (loyd turn 9881d39b, 2026-11-25: 46549 chars = 13556 tokens, 56880 chars =
+// 18516 tokens), so a request the builder priced inside its 12288-token budget overflowed the
+// 16384-token window. 3 prices both recorded requests at or above their real cost.
+const defaultCharsPerToken = 3
+
 // DefaultContextConfig returns sensible defaults.
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
@@ -101,7 +108,7 @@ func DefaultContextConfig() ContextConfig {
 		SoulMaxContextPct: 0.4,
 		SoftTrimRatio:     0.8,
 		HardClearRatio:    0.95,
-		CharsPerToken:     4,
+		CharsPerToken:     defaultCharsPerToken,
 		AntiFadeAfter:     10,
 	}
 }

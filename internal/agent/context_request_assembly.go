@@ -272,6 +272,7 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 
 	elidedEvidenceChunks := 0
 	stubbedEvidenceChunks := 0
+	truncatedNewest, newestOriginalTokens := false, 0
 	for i, chunk := range slices.Backward(chunks) {
 		chunkMessages, chunkTokens := cb.renderChunk(chunk, i, latestUserChunkIdx, stage)
 		if len(chunkMessages) == 0 {
@@ -303,7 +304,11 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		// 12288 the whole time). Elided chunks are announced below rather than dropped
 		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
 		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
-			if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+			if !keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+				// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
+				truncatedNewest, newestOriginalTokens = true, chunkTokens
+				chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, latestUserChunkIdx, i, stage, evidenceBudget-usedTokens)
+			} else if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
 				// Degrade before evicting. A cron turn must keep what it is meant to do,
 				// what it reasoned, what it invoked, and how each step came out; the only
 				// term that actually GROWS is the raw result payload. So drop that first
@@ -337,17 +342,19 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		}}
 		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
 	}
-	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 {
+	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 || truncatedNewest {
 		log.Warn().
 			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
 			Int("elided_evidence_chunks", elidedEvidenceChunks).
+			Bool("truncated_newest_evidence", truncatedNewest).
+			Int("newest_evidence_original_tokens", newestOriginalTokens).
 			Int("budget", st.remaining).
 			Int("evidence_budget", evidenceBudget).
 			Int("used", usedTokens).
 			Int("system_prompt_tokens", st.sysTokCount).
 			Int("memory_tokens", st.memTokCount).
 			Int("tool_def_tokens", st.toolTokCount).
-			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message and the newest evidence are never touched.")
+			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message is never touched; the newest evidence is never dropped, only cut to its head when it alone would overflow (truncated_newest_evidence).")
 	}
 
 	// Reverse chunk order to chronological order while preserving message order
