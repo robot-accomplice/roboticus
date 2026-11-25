@@ -285,18 +285,21 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			NoEscalate:    true,
 		})
 		latencyMs := time.Since(start).Milliseconds()
-		// The pipeline may report its own turn id even when it fails. Adopt it
-		// before any read, so the error path does not query a turn id the
-		// pipeline never wrote.
-		if outcome.TurnID != "" {
-			turnID = outcome.TurnID
-		}
+		// Adopt the turn id the pipeline wrote before any read, so phase timings
+		// query the real turn. On failure the outcome is nil and the id travels
+		// in the error (pipeline.TurnError), so err is checked first.
 		if err != nil {
+			if _, failedTurnID, ok := pipeline.TurnIdentity(err); ok && failedTurnID != "" {
+				turnID = failedTurnID
+			}
 			return llm.PromptDispatch{
 				LatencyMs:    latencyMs,
 				TurnID:       turnID,
 				PhaseTimings: ExercisePhaseTimingsFromStore(ctx, store, turnID),
 			}, err
+		}
+		if outcome.TurnID != "" {
+			turnID = outcome.TurnID
 		}
 		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
 		return llm.PromptDispatch{
