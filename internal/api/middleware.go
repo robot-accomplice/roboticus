@@ -22,7 +22,13 @@ func browserOriginLoopback(origin string) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
-	switch u.Hostname() {
+	return loopbackHostname(u.Hostname())
+}
+
+// loopbackHostname reports whether a hostname, without port or brackets, is one of the
+// daemon's own loopback names. The Origin check and the dashboard Host check share it.
+func loopbackHostname(name string) bool {
+	switch name {
 	case "localhost", "127.0.0.1", "::1":
 		return true
 	}

@@ -186,3 +186,59 @@ func TestDashboardHandler_NoKeyInjectsNullTicket(t *testing.T) {
 		t.Fatal("dashboard without a key must inject WS_TICKET = null")
 	}
 }
+
+// With a key set, the dashboard page hands out a ticket that opens /ws. A reverse proxy on this
+// host makes every remote caller look like loopback by RemoteAddr, so a loopback peer alone must
+// not get the page: the request must also name a loopback Host and carry no forwarding header.
+// A remote caller behind such a proxy would otherwise take the ticket and get Operator control
+// without the key.
+func TestKeyedServer_DashboardRefusesProxiedRequests(t *testing.T) {
+	h := newKeyedAccessServer(t)
+	cases := []struct {
+		name   string
+		url    string
+		header http.Header
+		want   int
+	}{
+		{"loopback IPv4 host", "http://127.0.0.1:18789/", nil, http.StatusOK},
+		{"localhost host", "http://localhost:18789/", nil, http.StatusOK},
+		{"loopback IPv6 host", "http://[::1]:18789/", nil, http.StatusOK},
+		// DNS rebinding or a proxy that keeps the public Host.
+		{"public host", "http://kopos.example:8080/", nil, http.StatusForbidden},
+		{"X-Forwarded-For", "http://127.0.0.1:18789/", http.Header{"X-Forwarded-For": []string{"198.51.100.7"}}, http.StatusForbidden},
+		{"Forwarded", "http://127.0.0.1:18789/", http.Header{"Forwarded": []string{"for=198.51.100.7"}}, http.StatusForbidden},
+		{"X-Real-IP", "http://127.0.0.1:18789/", http.Header{"X-Real-Ip": []string{"198.51.100.7"}}, http.StatusForbidden},
+		{"True-Client-IP", "http://127.0.0.1:18789/", http.Header{"True-Client-Ip": []string{"198.51.100.7"}}, http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.url, nil)
+			req.RemoteAddr = accessLoopbackAddr
+			for k, v := range tc.header {
+				req.Header[k] = v
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d, want %d; body=%s", rec.Code, tc.want, rec.Body.String())
+			}
+			if tc.want != http.StatusOK && injectedTicketRE.MatchString(rec.Body.String()) {
+				t.Fatal("a refused dashboard response carried a WS ticket")
+			}
+		})
+	}
+}
+
+// Without a key the dashboard hands out no ticket, so the Host and forwarding checks do not
+// apply: an existing no-key install behind a local proxy keeps working.
+func TestDecideAccess_DashboardNoKeyIgnoresHostAndForwarding(t *testing.T) {
+	d := DecideAccess(AccessRequest{
+		Surface:    AccessSurfaceDashboard,
+		RemoteAddr: accessLoopbackAddr,
+		Host:       "kopos.example:8080",
+		Forwarded:  true,
+	})
+	if !d.Allowed {
+		t.Fatalf("no-key dashboard from loopback refused: %+v", d)
+	}
+}
