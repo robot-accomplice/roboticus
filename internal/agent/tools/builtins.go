@@ -126,7 +126,7 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	// The destination alias list lives in pathargs so the policy rule that inspects this call
 	// reads the SAME list. When they disagreed, edit_file with target_path=.env was written with
 	// no inspection (KOP-203).
-	args.Path = pathArgument(params)
+	args.Path = writeDestination(params)
 	args.Content = firstNonEmpty(args.Content, args.Text, args.Markdown, args.NewText)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
@@ -303,7 +303,7 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	args.Path = pathArgument(params)
+	args.Path = writeDestination(params)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
 	}
@@ -347,10 +347,36 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	}, nil
 }
 
-// pathArgument resolves the file a tool call acts on. It is the ONLY place a builtin tool decides
-// which argument holds its destination, and it reads pathargs.FileAliases, the same list the
-// path_protection policy rule and the artifact normalizer read.
-func pathArgument(params string) string {
+// FileWriteSink is a tool that writes the file WriteDestination names. The declaration is
+// structural: policy asks the registered tool whether it is a sink, never the tool's name.
+// path_protection and config_protection read it (KOP-203).
+type FileWriteSink interface {
+	Tool
+	// WriteDestination returns the file this call writes, or "" when the arguments name none.
+	// It must be the same resolution Execute uses, so policy inspects the file that is written.
+	WriteDestination(params string) string
+}
+
+// FileWriteSinkFor returns the registered tool as a FileWriteSink, or nil when reg is nil, the
+// tool is not registered, or the tool does not declare itself a sink.
+func FileWriteSinkFor(reg *Registry, name string) FileWriteSink {
+	if reg == nil {
+		return nil
+	}
+	sink, _ := reg.Get(name).(FileWriteSink)
+	return sink
+}
+
+// WriteDestination implements FileWriteSink.
+func (t *WriteFileTool) WriteDestination(params string) string { return writeDestination(params) }
+
+// WriteDestination implements FileWriteSink.
+func (t *EditFileTool) WriteDestination(params string) string { return writeDestination(params) }
+
+// writeDestination resolves the file a write_file or edit_file call acts on. It is the ONLY place
+// a builtin tool decides which argument holds its destination. Execute and the policy rules call
+// it, so the file policy inspects is the file the tool writes.
+func writeDestination(params string) string {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(params), &fields); err != nil {
 		return ""

@@ -119,8 +119,18 @@ var protectedPatterns = []string{
 	"config-overrides.toml",
 }
 
-func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
+func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
 	candidates := pathProtectionCandidates(req)
+	// A declared write sink: its destination is inspected whatever its shape, and a call with no
+	// destination is denied. The shape filter in pathargs.Candidates drops a value with a line
+	// break or past MaxValueLen, but the sink still writes it, and "a\n/../.env" cleans to .env.
+	if sink := tools.FileWriteSinkFor(reg, req.ToolName); sink != nil {
+		dest := sink.WriteDestination(req.Arguments)
+		if strings.TrimSpace(dest) == "" {
+			return Deny("path_protection", "write destination cannot be determined from the arguments")
+		}
+		candidates = append(candidates, dest)
+	}
 	scanned := candidates
 	// A shell payload is exempt from the shape test: it is not a path, it CONTAINS paths, and a
 	// heredoc or a long pipeline fails the length and line-break bounds while still naming a

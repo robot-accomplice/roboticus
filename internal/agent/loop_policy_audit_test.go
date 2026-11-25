@@ -4,9 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/agent/policy"
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pathargs"
 	"kopos/testutil"
 )
 
@@ -80,5 +83,43 @@ func TestEnforceToolPolicy_DoesNotAuditAnAllowedCall(t *testing.T) {
 	}
 	if len(decisions) != 0 {
 		t.Errorf("an allowed call wrote %d audit rows; the trail is for refusals", len(decisions))
+	}
+}
+
+// KOP-203: a path_protection denial must leave a policy_decisions row through EVERY destination
+// alias. Before the fix, a sink call with no destination was allowed, so the trail showed nothing.
+// This runs through enforceToolPolicy, the enforcement point, because a rule-level test cannot
+// prove the row is written.
+func TestEnforceToolPolicy_WriteSinkAliasDenialIsAudited(t *testing.T) {
+	store := testutil.TempStore(t)
+	reg := NewToolRegistry()
+	reg.Register(&agenttools.WriteFileTool{})
+	reg.Register(&agenttools.EditFileTool{})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Tools: reg, Store: store, Policy: policy.NewEngine(policy.DefaultConfig())})
+	session := NewSession("sess-audit-alias", "agent-1", "TestBot")
+	session.Authority = core.AuthorityOperator
+
+	cases := map[string]string{"missing destination": `{"content":"x"}`}
+	for _, alias := range pathargs.FileAliases {
+		cases[alias] = `{"` + alias + `":".env","content":"x","old_text":"a","new_text":"b"}`
+	}
+	for _, toolName := range []string{"write_file", "edit_file"} {
+		for name, args := range cases {
+			t.Run(toolName+"/"+name, func(t *testing.T) {
+				turnID := "turn-" + toolName + "-" + name
+				ctx := core.WithTurnID(context.Background(), turnID)
+				call := llm.ToolCall{ID: "c1", Type: "function", Function: llm.ToolCallFunc{Name: toolName, Arguments: args}}
+				if !loop.enforceToolPolicy(ctx, session, call, toolName, args) {
+					t.Fatalf("%s %s was not denied", toolName, args)
+				}
+				decisions, err := db.NewPolicyRepository(store).ListByTurn(ctx, turnID)
+				if err != nil {
+					t.Fatalf("read policy decisions: %v", err)
+				}
+				if len(decisions) != 1 || decisions[0].RuleName != "path_protection" || decisions[0].Decision != "deny" {
+					t.Fatalf("policy_decisions = %+v, want one path_protection deny row", decisions)
+				}
+			})
+		}
 	}
 }

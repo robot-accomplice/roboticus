@@ -270,7 +270,7 @@ func TestConfigProtectionRule_Direct(t *testing.T) {
 				Arguments: tc.args,
 				Authority: core.AuthorityOperator,
 			}
-			result := rule.Evaluate(req, nil)
+			result := rule.Evaluate(req, writeSinkRegistry())
 			if tc.denied && !result.Denied() {
 				t.Error("expected denial")
 			}

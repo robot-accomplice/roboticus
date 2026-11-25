@@ -27,15 +27,16 @@ type configProtectionRule struct{}
 func (r *configProtectionRule) Name() string  { return "config_protection" }
 func (r *configProtectionRule) Priority() int { return 7 }
 
-// configWriteTools are tools that can modify files.
-var configWriteTools = map[string]bool{
-	"write_file": true,
+// configCommandTools are the command-payload tools that can modify files. File-writing tools are
+// not listed here: they declare tools.FileWriteSink, so edit_file is covered with write_file
+// (KOP-203) and a new sink is covered without an edit to this rule.
+var configCommandTools = map[string]bool{
 	"bash":       true,
 	"run_script": true,
 }
 
-func (r *configProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
-	if !configWriteTools[req.ToolName] {
+func (r *configProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
+	if !configCommandTools[req.ToolName] && tools.FileWriteSinkFor(reg, req.ToolName) == nil {
 		return Allow()
 	}
 
