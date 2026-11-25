@@ -223,7 +223,6 @@ test-only internal/api/routes/diagnostics.go Diagnostics
 test-only internal/api/routes/helpers.go SanitizeHTML
 test-only internal/api/routes/helpers.go parsePeriodHours
 test-only internal/api/server_lifecycle.go ListenAndServe
-test-only internal/approvalstate/autonomy.go Decide
 test-only internal/audiocapture/provider.go NewService
 test-only internal/audiocapture/provider.go Service.Stream
 test-only internal/audiocapture/provider.go defaultConfig
@@ -328,14 +327,6 @@ test-only internal/db/checkpoint_repo.go CheckpointRepository.LoadCheckpoint
 test-only internal/db/checkpoint_repo.go CheckpointRepository.SaveCheckpoint
 test-only internal/db/cron_repo.go CronRepository.ReleaseLease
 test-only internal/db/cron_repo.go CronRepository.TryAcquireLease
-test-only internal/db/delivery_repo.go DeliveryRepository.CountByStatus
-test-only internal/db/delivery_repo.go DeliveryRepository.Enqueue
-test-only internal/db/delivery_repo.go DeliveryRepository.GetByID
-test-only internal/db/delivery_repo.go DeliveryRepository.ListPending
-test-only internal/db/delivery_repo.go DeliveryRepository.MarkDelivered
-test-only internal/db/delivery_repo.go DeliveryRepository.MarkFailed
-test-only internal/db/delivery_repo.go DeliveryRepository.MarkInFlight
-test-only internal/db/delivery_repo.go scanDeliveryRows
 test-only internal/db/efficiency_repo.go EfficiencyRepository.ComputeEfficiency
 test-only internal/db/efficiency_repo.go EfficiencyRepository.buildModelEfficiency
 test-only internal/db/efficiency_repo.go EfficiencyRepository.computeQualityForModel
