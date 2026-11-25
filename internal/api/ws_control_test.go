@@ -13,10 +13,10 @@ import (
 )
 
 func TestWebSocketControlAccessRequiresLoopbackWhenAPIKeyEmpty(t *testing.T) {
-	if !websocketControlAccessAllowed("", "127.0.0.1:12345") {
+	if !DecideAccess(AccessRequest{Surface: AccessSurfaceWebSocket, RemoteAddr: "127.0.0.1:12345"}).Allowed {
 		t.Fatal("empty API key should allow loopback websocket control")
 	}
-	if websocketControlAccessAllowed("", "203.0.113.10:12345") {
+	if DecideAccess(AccessRequest{Surface: AccessSurfaceWebSocket, RemoteAddr: "203.0.113.10:12345"}).Allowed {
 		t.Fatal("empty API key must reject non-loopback websocket control")
 	}
 }

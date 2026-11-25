@@ -46,10 +46,15 @@ var resetCmd = &cobra.Command{
 		// process (the cross-process writer-contention/corruption vector). Mirrors
 		// daemon-routed `mechanic --repair`.
 		endpoint := mechanicDaemonEndpoint(cfg)
-		client := daemoncontrol.Client{Endpoint: endpoint, Timeout: resetRequestTimeout}
+		client := daemoncontrol.Client{Endpoint: endpoint, Timeout: resetRequestTimeout, APIKey: cmdutil.DaemonAPIKey()}
 		pingCtx, cancelPing := context.WithTimeout(cmd.Context(), 2*time.Second)
-		daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
+		daemonUp, refused := client.Running(pingCtx)
 		cancelPing()
+		if refused != nil {
+			// The daemon is running and refused us. A local truncate now would write the live
+			// database from a second process, so abort.
+			return fmt.Errorf("reset aborted, no data deleted: %w", refused)
+		}
 		if daemonUp {
 			if _, err := client.RunReset(cmd.Context()); err != nil {
 				return fmt.Errorf("reset via daemon failed: %w", err)

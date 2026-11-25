@@ -97,7 +97,8 @@
         "wallet-data"
       ],
       "security": [
-        "Authority-bearing changes require explicit confirmation and central policy enforcement."
+        "Authority-bearing changes require explicit confirmation and central policy enforcement.",
+        "The CLI presents server.api_key to a running daemon from --api-key or KOPOS_API_KEY (cmdutil.DaemonAPIKey). A 401/403 from the daemon is ErrRefused: the daemon is up, so reset, mechanic --repair and sessions abort and never write the local database."
       ],
       "observability": [
         "CLI output, release gates, benchmark and soak scorecards."
@@ -217,7 +218,8 @@
         "media-capture"
       ],
       "security": [
-        "Authority-bearing controls require explicit operator confirmation through the central config/policy service."
+        "Authority-bearing controls require explicit operator confirmation through the central config/policy service.",
+        "With server.api_key set, the page opens /ws with the injected single-use ticket. After that connection closes, the page shows Disconnected: reload the page, because the ticket is spent."
       ],
       "observability": [
         "Connection status, toast notifications, topic refresh states, dead-letter visibility."
@@ -544,7 +546,9 @@
       "security": [
         "External API routes are not internal UI buses; dashboard state uses webchannels.",
         "The global rate limiter keys on the TCP peer. It honours X-Forwarded-For / X-Real-IP only when the peer is inside server.trusted_proxy_cidrs, and then takes the right-most untrusted hop. An invalid CIDR list is rejected at config load; if parsing still fails at runtime the limiter trusts no proxy (fail closed).",
-        "Only the configured API key (compared in constant time) earns a per-actor bucket. The per-IP bucket table is capped at 10,000 keys; a new key on a full table gets 429."
+        "Only the configured API key (compared in constant time) earns a per-actor bucket. The per-IP bucket table is capped at 10,000 keys; a new key on a full table gets 429.",
+        "Access to /api, /ws and the dashboard is decided by one fail-closed function, DecideAccess (internal/api/access.go). With server.api_key set, /api needs the key in x-api-key or Authorization: Bearer. With no key, /api and /ws are loopback only. Each refusal logs event=access_denied with surface, reason and peer.",
+        "The dashboard page (/, /dashboard) is served to loopback callers only, key or no key. With a key set, it injects a single-use /ws ticket (60 s TTL). Any local process can GET / and take a ticket, so the key protects against non-loopback callers only."
       ],
       "observability": [
         "Request duration logs, route errors, websocket control responses.",
@@ -3544,7 +3548,9 @@
       ],
       "dependencies": [],
       "dataHandled": [],
-      "security": [],
+      "security": [
+        "With server.api_key set, /ws accepts a matching key or a valid single-use ticket. The key is checked first, so a key holder never spends a ticket. A nil ticket store denies (KOP-202: it used to fail open)."
+      ],
       "observability": [],
       "relatedFlows": [],
       "relatedDecisions": [],

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/subtle"
 	"fmt"
 	"kopos/internal/api/routes"
 	"net"
@@ -136,41 +135,32 @@ func RemoteAddrIsLoopback(remoteAddr string) bool {
 
 // APIKeyAuth is middleware that validates the API key from x-api-key header
 // or Authorization: Bearer token. Empty apiKey means loopback-only access.
+// DecideAccess owns the decision; this only applies it.
 func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// If no API key configured, allow loopback only.
-			if apiKey == "" {
-				if RemoteAddrIsLoopback(r.RemoteAddr) {
-					r = r.WithContext(routes.WithUnauthenticatedLoopback(r.Context()))
-					next.ServeHTTP(w, r)
-					return
-				}
-				http.Error(w, `{"error":"no API key configured, loopback only"}`, http.StatusForbidden)
+			d := DecideAccess(AccessRequest{
+				Surface:       AccessSurfaceAPI,
+				ConfiguredKey: apiKey,
+				RemoteAddr:    r.RemoteAddr,
+				PresentedKey:  presentedAPIKey(r),
+			})
+			if !d.Allowed {
+				writeAccessDenied(w, r, AccessSurfaceAPI, d)
 				return
 			}
-
-			key := presentedAPIKey(r)
-			if key == "" {
-				http.Error(w, `{"error":"missing API key"}`, http.StatusUnauthorized)
-				return
+			if d.Unauthenticated {
+				r = r.WithContext(routes.WithUnauthenticatedLoopback(r.Context()))
 			}
-
-			// Constant-time comparison to prevent timing attacks.
-			if subtle.ConstantTimeCompare([]byte(key), []byte(apiKey)) != 1 {
-				http.Error(w, `{"error":"invalid API key"}`, http.StatusUnauthorized)
-				return
-			}
-
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
 // presentedAPIKey returns the key a request presents in x-api-key or Authorization: Bearer.
-// APIKeyAuth and the rate limiter share it, so both read the same credential the same way.
+// APIKeyAuth, HandleWebSocket and the rate limiter share it, so all read the same credential the same way.
 func presentedAPIKey(r *http.Request) string {
-	if key := r.Header.Get("x-api-key"); key != "" {
+	if key := r.Header.Get(apiKeyHeader); key != "" {
 		return key
 	}
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {

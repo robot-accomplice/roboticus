@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/viper"
-
 	"kopos/internal/mechanic"
 )
 
@@ -15,9 +13,7 @@ import (
 // appears — instead of one failure aborting the whole report. This is the CLI
 // projection of the v1.5.1 fix (one SQLITE_BUSY must not hide the other 43).
 func TestRenderMechanicApplyResult_SurfacesPerItemFailures(t *testing.T) {
-	oldColor := viper.GetString("color")
-	viper.Set("color", "never")
-	t.Cleanup(func() { viper.Set("color", oldColor) })
+	setViper(t, "color", "never")
 
 	result := mechanic.ApplyResult{
 		Domains: []mechanic.ApplyDomainResult{{

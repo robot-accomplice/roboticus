@@ -6,15 +6,11 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 func TestPrintMechanicBannerRepairMode(t *testing.T) {
 	restore := captureStdout(t)
-	savedColor := viper.GetString("color")
-	t.Cleanup(func() { viper.Set("color", savedColor) })
-	viper.Set("color", "never")
+	setViper(t, "color", "never")
 
 	printMechanicBanner(true)
 	out := restore()
@@ -29,9 +25,7 @@ func TestPrintMechanicBannerRepairMode(t *testing.T) {
 
 func TestPrintMechanicBannerCheckOnly(t *testing.T) {
 	restore := captureStdout(t)
-	savedColor := viper.GetString("color")
-	t.Cleanup(func() { viper.Set("color", savedColor) })
-	viper.Set("color", "never")
+	setViper(t, "color", "never")
 
 	printMechanicBanner(false)
 	out := restore()

@@ -12,7 +12,7 @@ import (
 
 // rbacDashboardActor is the audit actor recorded for RBAC writes issued from the
 // dashboard. The WS control surface is already operator-gated at the connection level
-// (localhost, or a valid APIKey ticket — see websocketControlAccessAllowed), so a
+// (localhost, or the API key or a valid ticket — see DecideAccess), so a
 // control that reaches a handler is an operator action; this names it in the audit.
 const rbacDashboardActor = "dashboard"
 

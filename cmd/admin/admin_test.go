@@ -257,23 +257,11 @@ VALUES ('tx1', 'credit', 10.5, 'USDC', 'operator', '0xabc')`); err != nil {
 
 func withAdminModelsConfig(t *testing.T) {
 	t.Helper()
-	oldPrimary := viper.GetString("models.primary")
-	oldFallbacks := viper.GetStringSlice("models.fallbacks")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldDB := viper.GetString("database.path")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("models.fallbacks", []string{"ollama/gemma4"})
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("database.path", filepath.Join(t.TempDir(), "state.db"))
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("models.fallbacks", oldFallbacks)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("database.path", oldDB)
-		viper.Set("server.port", oldPort)
-	})
+	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	setViper(t, "models.fallbacks", []string{"ollama/gemma4"})
+	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	setViper(t, "database.path", filepath.Join(t.TempDir(), "state.db"))
+	setViper(t, "server.port", 18789)
 }
 
 func withMetricsStore(t *testing.T, seed func(*db.Store)) {
@@ -288,20 +276,10 @@ func withMetricsStore(t *testing.T, seed func(*db.Store)) {
 		t.Fatalf("close stats db: %v", err)
 	}
 
-	oldDB := viper.GetString("database.path")
-	oldPrimary := viper.GetString("models.primary")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("models.primary", oldPrimary)
-		viper.Set("providers_file", oldProvidersFile)
-		viper.Set("server.port", oldPort)
-	})
+	setViper(t, "database.path", dbPath)
+	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	setViper(t, "server.port", 18789)
 }
 
 func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
@@ -318,37 +296,28 @@ func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
 		t.Fatalf("close admin agents db: %v", err)
 	}
 
-	oldDB := viper.GetString("database.path")
-	oldProvidersFile := viper.GetString("providers_file")
-	oldAgentIDSet := viper.IsSet("agent.id")
-	oldAgentID := viper.GetString("agent.id")
-	oldAgentNameSet := viper.IsSet("agent.name")
-	oldAgentName := viper.GetString("agent.name")
-	oldPrimarySet := viper.IsSet("models.primary")
-	oldPrimary := viper.GetString("models.primary")
-	oldPort := viper.GetInt("server.port")
-	viper.Set("database.path", dbPath)
-	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
-	viper.Set("agent.id", "default")
-	viper.Set("agent.name", "Duncan")
-	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
-	viper.Set("server.port", 18789)
-	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
-		viper.Set("providers_file", oldProvidersFile)
-		restoreViperString("agent.id", oldAgentID, oldAgentIDSet)
-		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
-		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
-		viper.Set("server.port", oldPort)
-	})
+	setViper(t, "database.path", dbPath)
+	setViper(t, "providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	setViper(t, "agent.id", "default")
+	setViper(t, "agent.name", "Duncan")
+	setViper(t, "models.primary", "deepseek/deepseek-v4-flash")
+	setViper(t, "server.port", 18789)
 }
 
-func restoreViperString(key string, value string, wasSet bool) {
-	if wasSet {
-		viper.Set(key, value)
-		return
-	}
-	viper.Set(key, nil)
+// setViper sets a global viper override for one test and restores the exact prior state on
+// cleanup. A key that was not set before is cleared with Set(key, nil): restoring "" or 0 instead
+// leaves a set-but-empty override that hides the config defaults from every later test.
+func setViper(t *testing.T, key string, value any) {
+	t.Helper()
+	wasSet, old := viper.IsSet(key), viper.Get(key)
+	viper.Set(key, value)
+	t.Cleanup(func() {
+		if wasSet {
+			viper.Set(key, old)
+			return
+		}
+		viper.Set(key, nil)
+	})
 }
 
 func seedAdminAgentRows(t *testing.T, store *db.Store) {

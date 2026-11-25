@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -13,15 +14,23 @@ import (
 //go:embed dashboard_spa.html
 var dashboardHTML string
 
+// dashboardBootstrapAnchor is the SPA line the handler extends with the injected globals.
+const dashboardBootstrapAnchor = "var BASE = '';"
+
 // DashboardHandler serves the embedded SPA with CSP nonce injection.
 // Each request gets a unique nonce injected into all <script> tags
 // for Content-Security-Policy compliance.
-func DashboardHandler() http.HandlerFunc {
+//
+// mintWSTicket is non-nil only when server.api_key is set. Then each page load gets a
+// fresh single-use /ws ticket in WS_TICKET, so the browser can open /ws without the key.
+// The route is loopback-only (DashboardLoopbackOnly), so only a local caller gets a ticket.
+func DashboardHandler(mintWSTicket func() string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		nonce := generateNonce()
 
-		// Inject nonce into script tags and API_KEY = null.
-		html := strings.Replace(dashboardHTML, "var BASE = '';", "var BASE = ''; var API_KEY = null;", 1)
+		// Inject nonce into script tags, API_KEY = null, and the WS ticket.
+		html := strings.Replace(dashboardHTML, dashboardBootstrapAnchor,
+			dashboardBootstrapAnchor+" var API_KEY = null; var WS_TICKET = "+dashboardTicketLiteral(mintWSTicket)+";", 1)
 		html = strings.ReplaceAll(html, "<script>", `<script nonce="`+nonce+`">`)
 
 		// Truncate at </html> to strip any trailing garbage.
@@ -56,4 +65,14 @@ func generateNonce() string {
 		return "fallback-nonce"
 	}
 	return hex.EncodeToString(b)
+}
+
+// dashboardTicketLiteral returns the JS literal for WS_TICKET: a quoted fresh ticket, or null
+// when no key is set (loopback /ws needs no ticket then).
+func dashboardTicketLiteral(mintWSTicket func() string) string {
+	if mintWSTicket == nil {
+		return "null"
+	}
+	// A ticket is "wst_" plus hex, so a Go-quoted string is a valid JS string literal.
+	return strconv.Quote(mintWSTicket())
 }

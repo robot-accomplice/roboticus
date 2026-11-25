@@ -177,12 +177,12 @@ type ServerConfig struct {
 	LogDir string `json:"log_dir" toml:"log_dir" mapstructure:"log_dir"`
 	// CronMaxConcurrency is max concurrent cron jobs.
 	CronMaxConcurrency int `json:"cron_max_concurrency" toml:"cron_max_concurrency" mapstructure:"cron_max_concurrency"`
-	// APIKey is the dashboard/API bearer key. NOT ENFORCED YET: the daemon accepts the setting
-	// and warns at startup, but the HTTP API still admits any loopback caller without it, so do
-	// not treat the API as authenticated because this is set. Non-loopback callers are refused
-	// outright either way. Enforcing it requires client-side work no first-party client has yet
-	// (the dashboard cannot send a header or fetch a ticket, the CLI has no key flag); until
-	// that ships, turning enforcement on locks the operator out of their own dashboard.
+	// APIKey is the HTTP API bearer key. When set, every /api request must present it in
+	// x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is
+	// served to loopback only and carries a single-use /ws ticket, so the operator keeps the
+	// dashboard without the key. CLI clients send it from --api-key or KOPOS_API_KEY. A local
+	// process can still load the dashboard and take its ticket: the key protects against
+	// non-loopback callers. Unset, the API admits loopback callers only.
 	APIKey string `json:"api_key" toml:"api_key" mapstructure:"api_key"`
 	// LogMaxDays is log-file retention.
 	LogMaxDays int `json:"log_max_days" toml:"log_max_days" mapstructure:"log_max_days"`

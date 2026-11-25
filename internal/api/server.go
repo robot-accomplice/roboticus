@@ -11,8 +11,12 @@ import (
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/api/routes"
 	"kopos/internal/core"
 )
+
+// wsTicketTTL bounds how long a /ws ticket stays valid after it is issued.
+const wsTicketTTL = 60 * time.Second
 
 // ServerConfig controls the HTTP server.
 type ServerConfig struct {
@@ -152,6 +156,13 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	// Public routes (no auth).
 	registerPublicRoutes(r, state)
 
+	// One ticket store: the dashboard mints, POST /api/ws-ticket issues, /ws consumes.
+	wsTickets := NewTicketStore(ctx, wsTicketTTL)
+
+	// Loopback-only dashboard, and /ws, which decides its own access (key or ticket).
+	registerDashboardRoutes(r, cfg, wsTickets)
+	registerWebSocketRoute(r, ctx, cfg, state, mcpToolSurface, wsTickets)
+
 	// Concurrency semaphore for heavy analysis routes.
 	analysisLimit := newAnalysisLimiter()
 
@@ -177,7 +188,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		registerMCPBrowserRoutes(r, state, mcpToolSurface)
 		registerAgentAdminRoutes(r, state)
 		registerInterviewApprovalRoutes(r, state)
-		registerWebSocketRoutes(r, ctx, cfg, state, mcpToolSurface)
+		r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))
 	})
 
 	return &http.Server{
