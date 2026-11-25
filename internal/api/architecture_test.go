@@ -58,38 +58,6 @@ func countCodeLines(src string) int {
 	return count
 }
 
-// TestArchitecture_RoutesDontImportAgent verifies the connector-factory pattern:
-// route handlers (connectors) must NOT import internal/agent directly.
-// All business logic goes through internal/pipeline (the factory).
-func TestArchitecture_RoutesDontImportAgent(t *testing.T) {
-	routesDir := filepath.Join("routes")
-	entries, err := os.ReadDir(routesDir)
-	if err != nil {
-		t.Skipf("routes directory not found: %v", err)
-	}
-
-	fset := token.NewFileSet()
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		path := filepath.Join(routesDir, entry.Name())
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Errorf("parse %s: %v", path, err)
-			continue
-		}
-		for _, imp := range f.Imports {
-			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "kopos/internal/agent" ||
-				strings.HasPrefix(importPath, "kopos/internal/agent/") {
-				t.Errorf("%s imports %s — route handlers must use pipeline, not agent directly",
-					entry.Name(), importPath)
-			}
-		}
-	}
-}
-
 // TestArchitecture_RoutesDontUseConcretePipeline verifies route handlers accept pipeline.Runner,
 // not *pipeline.Pipeline. This enforces the connector-factory pattern: connectors (routes) must
 // depend on the Runner interface so the pipeline can be decorated, mocked, or swapped.
@@ -135,19 +103,6 @@ func TestArchitecture_RoutesDontUseConcretePipeline(t *testing.T) {
 						entry.Name(), fn.Name.Name)
 				}
 			}
-		}
-	}
-}
-
-// TestArchitecture_RoutesUseRunPipeline verifies connectors use the package-level
-// wrapper, not direct runner method calls. This preserves a single canonical
-// pipeline entry point for instrumentation and future decoration.
-func TestArchitecture_RoutesUseRunPipeline(t *testing.T) {
-	routesDir := filepath.Join("routes")
-	for _, path := range walkGoFiles(t, routesDir) {
-		src := readRepoFile(t, path)
-		if strings.Contains(src, "p.Run(") {
-			t.Errorf("%s calls p.Run(...) directly — use pipeline.RunPipeline(...) instead", path)
 		}
 	}
 }
@@ -245,40 +200,6 @@ func TestArchitecture_ConnectorsDoNotContainPolicyDecisions(t *testing.T) {
 		for pattern, reason := range forbiddenPatterns {
 			if strings.Contains(src, pattern) {
 				t.Errorf("%s contains %q — %s", path, pattern, reason)
-			}
-		}
-	}
-}
-
-// TestArchitecture_ChannelsDontImportPipeline verifies adapters don't depend on pipeline.
-func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
-	channelDir := filepath.Join("..", "channel")
-	entries, err := os.ReadDir(channelDir)
-	if err != nil {
-		t.Skipf("channel directory not found: %v", err)
-	}
-
-	fset := token.NewFileSet()
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		path := filepath.Join(channelDir, entry.Name())
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Errorf("parse %s: %v", path, err)
-			continue
-		}
-		for _, imp := range f.Imports {
-			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "kopos/internal/pipeline" {
-				t.Errorf("%s imports pipeline — channel adapters must not depend on pipeline",
-					entry.Name())
-			}
-			if importPath == "kopos/internal/agent" ||
-				strings.HasPrefix(importPath, "kopos/internal/agent/") {
-				t.Errorf("%s imports agent — channel adapters must not depend on agent",
-					entry.Name())
 			}
 		}
 	}

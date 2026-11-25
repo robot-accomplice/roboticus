@@ -19,7 +19,7 @@ import (
 //     primitives (errors/logging/ctx). Relocating sub-structs into domain packages -- the obvious
 //     "fix" -- therefore addresses 2 of 60, while making core's dependency CONE bigger. It was
 //     tried and reverted (security, wallet); the wallet attempt pulled net/http into core and
-//     tripped TestArchitecture_CoreDoesNotDependOnNetHTTP.
+//     tripped the core net/http rule (now ForbidTransitive in internal/archfitness).
 //   - It is also anti-idiomatic: it pushes TOML tags INTO domains. The Go answer, which this
 //     codebase already demonstrates in internal/mail + internal/mailruntime, is the reverse: the
 //     DOMAIN owns a tag-free config describing what it needs, an adapter translates, and the

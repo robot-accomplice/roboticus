@@ -30,111 +30,15 @@ func importsOf(t *testing.T, path string) []string {
 	return imports
 }
 
-// assertNoForbiddenImports walks every non-test .go file under dir and fails
-// if any of them import a path matching one of the forbidden prefixes.
-func assertNoForbiddenImports(t *testing.T, dir string, forbidden []string, reason string) {
-	t.Helper()
-	files := walkGoFiles(t, dir)
-	if len(files) == 0 {
-		t.Skipf("no Go files in %s", dir)
-	}
-	for _, path := range files {
-		for _, imp := range importsOf(t, path) {
-			for _, prefix := range forbidden {
-				if imp == prefix || strings.HasPrefix(imp, prefix+"/") {
-					t.Errorf("%s imports %s -- %s", path, imp, reason)
-				}
-			}
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // 1. Layered dependency enforcement
+// Package-level layer rules live in internal/archfitness (import graph).
 // ---------------------------------------------------------------------------
-
-func TestFitness_DB_IsLowLevel(t *testing.T) {
-	assertNoForbiddenImports(t,
-		repoRootPath("internal", "db"),
-		[]string{
-			"kopos/internal/api",
-			"kopos/internal/pipeline",
-			"kopos/internal/agent",
-			"kopos/internal/agency",
-			"kopos/internal/llm",
-		},
-		"internal/db is a low-level layer and must not depend on higher layers",
-	)
-}
-
-func TestFitness_Core_IsLowestLayer(t *testing.T) {
-	assertNoForbiddenImports(t,
-		repoRootPath("internal", "core"),
-		[]string{
-			"kopos/internal/api",
-			"kopos/internal/pipeline",
-			"kopos/internal/agent",
-			"kopos/internal/llm",
-		},
-		"internal/core is the lowest layer and must not depend on higher layers",
-	)
-}
-
-func TestFitness_LLM_DoesNotImportPipelineOrAPI(t *testing.T) {
-	assertNoForbiddenImports(t,
-		repoRootPath("internal", "llm"),
-		[]string{
-			"kopos/internal/pipeline",
-			"kopos/internal/api",
-		},
-		"internal/llm must not depend on pipeline or API",
-	)
-}
-
-func TestFitness_Schedule_DoesNotImportAPI(t *testing.T) {
-	assertNoForbiddenImports(t,
-		repoRootPath("internal", "schedule"),
-		[]string{
-			"kopos/internal/api",
-		},
-		"internal/schedule must not depend on API",
-	)
-}
 
 func TestFitness_PipelineSessionFactoryDoesNotImportDatabaseSQL(t *testing.T) {
 	for _, imp := range importsOf(t, repoRootPath("internal", "pipeline", "pipeline_stages.go")) {
 		if imp == "database/sql" {
 			t.Fatalf("pipeline_stages.go imports database/sql; session factory must receive typed core errors from persistence boundaries instead of matching SQL sentinels")
-		}
-	}
-}
-
-// TestFitness_NoCyclicDependencies verifies that key dependency edges are
-// one-directional. In each pair, the "lower" package must NOT import the
-// "higher" package. (The reverse direction -- higher importing lower -- is
-// the intended dependency flow and is fine.)
-func TestFitness_NoCyclicDependencies(t *testing.T) {
-	// Each entry: the lower-level package must not import the higher-level one.
-	// Format: {lowerPkg, higherPkg (forbidden import), description}
-	pairs := [][3]string{
-		{"internal/pipeline", "internal/api", "pipeline must not import api"},
-		{"internal/db", "internal/api", "db must not import api"},
-		{"internal/db", "internal/pipeline", "db must not import pipeline"},
-		{"internal/core", "internal/api", "core must not import api"},
-		{"internal/core", "internal/agent", "core must not import agent"},
-		{"internal/llm", "internal/api", "llm must not import api"},
-		{"internal/llm", "internal/pipeline", "llm must not import pipeline"},
-	}
-	for _, pair := range pairs {
-		dirLower := repoRootPath(pair[0])
-		forbidden := "kopos/" + pair[1]
-
-		for _, path := range walkGoFiles(t, dirLower) {
-			for _, imp := range importsOf(t, path) {
-				if imp == forbidden || strings.HasPrefix(imp, forbidden+"/") {
-					t.Errorf("cycle risk (%s): %s imports %s", pair[2], path, imp)
-				}
-			}
 		}
 	}
 }
@@ -242,41 +146,6 @@ func TestFitness_RouteHandlers_MaxLOC(t *testing.T) {
 	}
 }
 
-func TestFitness_Agent_DoesNotImportRoutes(t *testing.T) {
-	assertNoForbiddenImports(t,
-		repoRootPath("internal", "agent"),
-		[]string{
-			"kopos/internal/api/routes",
-		},
-		"internal/agent must not import route handlers",
-	)
-}
-
-func TestFitness_TestUtil_LimitedInternalImports(t *testing.T) {
-	testutilDir := repoRootPath("testutil")
-	if _, err := os.Stat(testutilDir); os.IsNotExist(err) {
-		t.Skip("testutil directory not found")
-	}
-
-	allowed := map[string]bool{
-		"kopos/internal/db":   true,
-		"kopos/internal/core": true,
-		"kopos/internal/llm":  true, // test mocks for llm.Completer
-	}
-
-	for _, path := range walkGoFiles(t, testutilDir) {
-		for _, imp := range importsOf(t, path) {
-			if !strings.HasPrefix(imp, "kopos/internal/") {
-				continue
-			}
-			if !allowed[imp] {
-				t.Errorf("%s imports %s -- testutil may only import internal/db and internal/core",
-					path, imp)
-			}
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // 4. Pipeline invocation discipline
 // ---------------------------------------------------------------------------
@@ -332,35 +201,6 @@ func TestFitness_Channels_DontCallRunPipelineDirectly(t *testing.T) {
 // ---------------------------------------------------------------------------
 // 5. Security boundary
 // ---------------------------------------------------------------------------
-
-func TestFitness_Security_DoesNotImportAPIOrAgent(t *testing.T) {
-	secDir := repoRootPath("internal", "security")
-	if _, err := os.Stat(secDir); os.IsNotExist(err) {
-		t.Skip("internal/security not found")
-	}
-	assertNoForbiddenImports(t,
-		secDir,
-		[]string{
-			"kopos/internal/api",
-			"kopos/internal/agent",
-		},
-		"internal/security must not depend on API or agent layers",
-	)
-}
-
-func TestFitness_Wallet_DoesNotImportAPI(t *testing.T) {
-	walletDir := repoRootPath("internal", "wallet")
-	if _, err := os.Stat(walletDir); os.IsNotExist(err) {
-		t.Skip("internal/wallet not found")
-	}
-	assertNoForbiddenImports(t,
-		walletDir,
-		[]string{
-			"kopos/internal/api",
-		},
-		"internal/wallet must not depend on API layer",
-	)
-}
 
 // ---------------------------------------------------------------------------
 // Guard registry completeness (cross-check with DefaultGuardChain)

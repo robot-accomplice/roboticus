@@ -2,33 +2,11 @@
 package api
 
 import (
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// TestArchitecture_PipelineDoesNotDependOnAPI preserves the dependency DAG:
-// API may depend on pipeline, but pipeline must never depend on API.
-func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
-	pipelineDir := repoRootPath("internal", "pipeline")
-	fset := token.NewFileSet()
-	for _, path := range walkGoFiles(t, pipelineDir) {
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		for _, imp := range f.Imports {
-			importPath := strings.Trim(imp.Path.Value, `"`)
-			if importPath == "kopos/internal/api" ||
-				strings.HasPrefix(importPath, "kopos/internal/api/") {
-				t.Errorf("%s imports %s — pipeline must not depend on API", path, importPath)
-			}
-		}
-	}
-}
 
 // TestArchitecture_DocsStaySynchronizedOnOffPipelineExemptions verifies the
 // approved exemption list is identical across both architecture documents.
@@ -159,76 +137,5 @@ func TestArchitecture_MDDocumentsOffPipelineExemption(t *testing.T) {
 	arch := readRepoFile(t, repoRootPath("ARCHITECTURE.md"))
 	if !strings.Contains(arch, "Off-pipeline") || !strings.Contains(arch, "/api/interview") {
 		t.Fatal("ARCHITECTURE.md must document the off-pipeline interview exemption")
-	}
-}
-
-// offPipelineMarker is the greppable source-side counterpart to the
-// ARCHITECTURE.md off-pipeline LLM caller registry. Every file that reaches
-// llm.Service.Complete directly (outside the guarded inference path) must carry
-// it, so a new un-reviewed direct LLM caller fails the build instead of silently
-// bypassing the pipeline's guard chain.
-const offPipelineMarker = "APPROVED OFF-PIPELINE LLM CALLER"
-
-// TestArchitecture_DirectLLMCallersAreMarked enforces the off-pipeline LLM caller
-// registry: any non-test file under internal/ that constructs an llm.Request and
-// calls .Complete must either be the guarded agent executor (agent/loop.go) or
-// carry offPipelineMarker. This is the fitness test that prevents the code↔doc
-// drift the v1.2.0 audit found (an unmarked turn-analysis caller; a stale
-// interview "must not use LLM" clause).
-func TestArchitecture_DirectLLMCallersAreMarked(t *testing.T) {
-	// The guarded inference path the pipeline drives — NOT an exemption.
-	guardedExecutors := map[string]bool{
-		filepath.Clean(repoRootPath("internal", "agent", "loop.go")): true,
-	}
-	for _, path := range walkGoFiles(t, repoRootPath("internal")) {
-		clean := filepath.Clean(path)
-		slash := filepath.ToSlash(clean)
-		// internal/llm owns Complete; internal/pipeline IS the guarded path.
-		if strings.Contains(slash, "/internal/llm/") || strings.Contains(slash, "/internal/pipeline/") {
-			continue
-		}
-		if guardedExecutors[clean] {
-			continue
-		}
-		src := readRepoFile(t, path)
-		if !strings.Contains(src, "llm.Request{") || !strings.Contains(src, ".Complete(") {
-			continue
-		}
-		if !strings.Contains(src, offPipelineMarker) {
-			rel, _ := filepath.Rel(repoRootPath(), clean)
-			t.Errorf("%s calls llm.Complete directly but is missing the %q marker — "+
-				"document it in the ARCHITECTURE.md off-pipeline LLM caller registry or move it behind pipeline.RunPipeline()",
-				filepath.ToSlash(rel), offPipelineMarker)
-		}
-	}
-}
-
-// TestArchitecture_PipelineLLMCallersAreMarked is the internal/pipeline half of the
-// off-pipeline registry. TestArchitecture_DirectLLMCallersAreMarked skips that package
-// wholesale, because it IS the guarded path, so anything inside it that calls
-// llm.Complete on its own escapes the registry — which is how the v1.2.0 audit found
-// finding A1. The original subject was the grounding judge, a forgive-only, default-on
-// caller that cost one model round trip per turn; it is now deleted. The contract
-// outlived it and matters more without it: every surviving direct caller in this package
-// is off the response path by design, so a NEW unmarked one is a new per-turn round trip
-// and must fail here.
-func TestArchitecture_PipelineLLMCallersAreMarked(t *testing.T) {
-	found := 0
-	for _, path := range walkGoFiles(t, repoRootPath("internal", "pipeline")) {
-		src := readRepoFile(t, path)
-		if !strings.Contains(src, "llm.Request{") || !strings.Contains(src, ".Complete(") {
-			continue
-		}
-		found++
-		if !strings.Contains(src, offPipelineMarker) {
-			rel, _ := filepath.Rel(repoRootPath(), filepath.Clean(path))
-			t.Errorf("%s calls llm.Complete directly inside internal/pipeline but is missing the %q marker — "+
-				"a new per-turn model round trip is a defect; document it in the ARCHITECTURE.md off-pipeline "+
-				"LLM caller registry or route it through the agent executor",
-				filepath.ToSlash(rel), offPipelineMarker)
-		}
-	}
-	if found == 0 {
-		t.Fatal("no direct llm.Complete callers found under internal/pipeline — the sweep is matching nothing; update it to match the code")
 	}
 }

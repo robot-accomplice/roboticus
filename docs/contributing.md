@@ -80,7 +80,7 @@ See [ARCHITECTURE.md](../ARCHITECTURE.md) §0 and [architecture_rules.md](../arc
 
 ### Connector-Factory architecture enforcement
 
-The architecture test `TestArchitecture_RoutesDontImportAgent` catches direct imports of `internal/agent` in route handlers. When adding new routes that need agent types (like approvals), use interfaces in the `routes` package instead of importing agent directly.
+The `internal/api/routes` rule in `internal/archfitness/importgraph_test.go` (`layerRules`) catches direct imports of `internal/agent` in route handlers. When adding new routes that need agent types (like approvals), use interfaces in the `routes` package instead of importing agent directly.
 
 ### SQLite schema: inline vs separate tables
 

@@ -86,6 +86,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"workspacestate": {coverageOwnedElsewhere, "", "typed accessor over workspace rows; the workspace domain owns file drift"},
 
 	// ── stateless: nothing persists, so nothing can drift ────────────────────────────────────
+	"archfitness":      {coverageStateless, "", "test-only package: architecture fitness gates over the source tree; no runtime code, no state"},
 	"bundledsidecar":   {coverageStateless, "", "a static registry of source facts about the bundled sidecars, enforced by a contract test; the sidecars themselves are covered under the packages that run them (llm, daemon, voice)"},
 	"vecmath":          {coverageStateless, "", "pure vector arithmetic; no state, no I/O, no dependencies but math"},
 	"textutil":         {coverageStateless, "", "pure string operations; no state, no I/O, no dependencies but unicode/utf8"},
