@@ -106,6 +106,9 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 		return providerVerificationResult{}, err
 	}
 	temp := llm.DeterministicTemperature
+	// APPROVED OFF-PIPELINE LLM CALLER: an operator CLI probe that checks one keystore
+	// entry can reach its provider. It sends a fixed 4-token prompt, has no tools or
+	// memory, and its only output is pass or fail.
 	_, err = client.Complete(ctx, &llm.Request{
 		Model:     providerModel,
 		MaxTokens: 4,

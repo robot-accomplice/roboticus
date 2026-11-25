@@ -140,3 +140,74 @@ func TestDeliveryRepository_CountByStatus(t *testing.T) {
 		t.Errorf("delivered count = %d, want 1", counts["delivered"])
 	}
 }
+
+// The channel queue dedupes on this lookup. A missing key must read as "not
+// found" with no error, or every first send would log a spurious failure.
+func TestDeliveryRepository_FindIDByIdempotencyKey(t *testing.T) {
+	repo := NewDeliveryRepository(testTempStore(t))
+	ctx := context.Background()
+
+	if _, found, err := repo.FindIDByIdempotencyKey(ctx, "k1"); err != nil || found {
+		t.Fatalf("missing key: found=%v err=%v, want false, nil", found, err)
+	}
+	row := DeliveryRow{ID: "dq-1", Channel: "c", RecipientID: "r", Content: "x",
+		IdempotencyKey: "k1", Status: "delivered", MaxAttempts: 3,
+		NextRetryAt: "2026-01-01T00:00:00Z", CreatedAt: "2026-01-01T00:00:00Z"}
+	if err := repo.Upsert(ctx, row); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	id, found, err := repo.FindIDByIdempotencyKey(ctx, "k1")
+	if err != nil || !found || id != "dq-1" {
+		t.Fatalf("delivered key: id=%q found=%v err=%v, want dq-1 true nil", id, found, err)
+	}
+}
+
+// Recovery must reload every unfinished row, even one whose retry time is in
+// the future, or a backed-off message is lost on restart. Upsert and
+// UpdateState must round-trip the full state recovery depends on.
+func TestDeliveryRepository_ListUnfinishedAndDeadLetters(t *testing.T) {
+	repo := NewDeliveryRepository(testTempStore(t))
+	ctx := context.Background()
+
+	base := DeliveryRow{Channel: "c", RecipientID: "r", Content: "x", MaxAttempts: 3,
+		CreatedAt: "2026-01-01T00:00:00Z"}
+	for _, r := range []struct{ id, status, retry, created string }{
+		{"future", "pending", "2999-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
+		{"flight", "in_flight", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
+		{"done", "delivered", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
+		{"dead-old", "dead_letter", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
+		{"dead-new", "dead_letter", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"},
+	} {
+		row := base
+		row.ID, row.Status, row.NextRetryAt, row.CreatedAt = r.id, r.status, r.retry, r.created
+		if err := repo.Upsert(ctx, row); err != nil {
+			t.Fatalf("Upsert %s: %v", r.id, err)
+		}
+	}
+	if err := repo.UpdateState(ctx, "flight", "in_flight", 2, "2026-01-02T00:00:00Z", "timeout"); err != nil {
+		t.Fatalf("UpdateState: %v", err)
+	}
+
+	unfinished, err := repo.ListUnfinished(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListUnfinished: %v", err)
+	}
+	got := map[string]DeliveryRow{}
+	for _, r := range unfinished {
+		got[r.ID] = r
+	}
+	if len(got) != 2 || got["future"].ID == "" || got["flight"].ID == "" {
+		t.Fatalf("ListUnfinished ids = %v, want future and flight", got)
+	}
+	if f := got["flight"]; f.Attempts != 2 || f.LastError != "timeout" || f.NextRetryAt != "2026-01-02T00:00:00Z" {
+		t.Errorf("UpdateState not persisted: %+v", f)
+	}
+
+	dead, err := repo.ListDeadLetters(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListDeadLetters: %v", err)
+	}
+	if len(dead) != 2 || dead[0].ID != "dead-new" || dead[1].ID != "dead-old" {
+		t.Fatalf("ListDeadLetters = %+v, want dead-new then dead-old", dead)
+	}
+}

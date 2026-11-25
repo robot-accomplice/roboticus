@@ -40,7 +40,7 @@ func loadTyped(t *testing.T) []*packages.Package {
 				packages.NeedTypes | packages.NeedTypesInfo | packages.NeedDeps | packages.NeedImports,
 			Dir: repoRoot(),
 		}
-		typedPkgs, typedErr = packages.Load(cfg, module+"/internal/...")
+		typedPkgs, typedErr = packages.Load(cfg, module+"/internal/...", module+"/cmd/...")
 		if typedErr == nil {
 			var errs []string
 			for _, p := range typedPkgs {

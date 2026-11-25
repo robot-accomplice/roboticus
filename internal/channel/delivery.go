@@ -3,8 +3,6 @@ package channel
 import (
 	"container/heap"
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -143,14 +141,22 @@ type DeliveryQueue struct {
 	mu          sync.Mutex
 	pending     deliveryHeap
 	deadLetters []*DeliveryItem
-	store       *db.Store
+	store       *db.DeliveryRepository
 }
+
+const (
+	// recoverLimit bounds how many unfinished rows startup recovery loads.
+	recoverLimit = 2000
+	// deadLetterListLimit bounds how many dead letters DeadLettersFromStore returns.
+	deadLetterListLimit = 100
+)
 
 // NewDeliveryQueue creates a queue, optionally backed by SQLite.
 func NewDeliveryQueue(store *db.Store) *DeliveryQueue {
-	dq := &DeliveryQueue{store: store}
+	dq := &DeliveryQueue{}
 	heap.Init(&dq.pending)
 	if store != nil {
+		dq.store = db.NewDeliveryRepository(store)
 		dq.recoverFromStore()
 	}
 	return dq
@@ -214,20 +220,16 @@ func (dq *DeliveryQueue) findDeliveredOrQueuedByKey(idempotencyKey string) (stri
 	if dq.store == nil {
 		return "", false
 	}
-	var id string
-	err := dq.store.QueryRowContext(context.Background(),
-		`SELECT id FROM delivery_queue WHERE idempotency_key = ? LIMIT 1`, idempotencyKey).Scan(&id)
+	id, found, err := dq.store.FindIDByIdempotencyKey(context.Background(), idempotencyKey)
 	if err != nil {
 		// A lookup failure must not silently become "not a duplicate" -- but it must not block a
 		// legitimate send either. Enqueue and say so, so a duplicate that slips through here is
 		// explicable from the log rather than mysterious.
-		if !errors.Is(err, sql.ErrNoRows) {
-			log.Warn().Err(err).Str("key", idempotencyKey).
-				Msg("delivery: idempotency lookup failed; enqueueing anyway, so a duplicate is possible for this message")
-		}
+		log.Warn().Err(err).Str("key", idempotencyKey).
+			Msg("delivery: idempotency lookup failed; enqueueing anyway, so a duplicate is possible for this message")
 		return "", false
 	}
-	return id, true
+	return id, found
 }
 
 // DrainReady returns all items whose NextRetryAt has passed.
@@ -322,21 +324,23 @@ func (dq *DeliveryQueue) ReplayDeadLetter(id string) bool {
 
 // replayDeadLetterFromStore replays a dead-lettered item from the persistent store.
 func (dq *DeliveryQueue) replayDeadLetterFromStore(id string) bool {
-	row := dq.store.QueryRowContext(context.Background(),
-		`SELECT id, channel, recipient_id, content, max_attempts FROM delivery_queue
-		 WHERE id = ? AND status = ?`, id, DeliveryDeadLetter.dbValue())
-
-	var item DeliveryItem
-	if err := row.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content, &item.MaxAttempts); err != nil {
+	r, err := dq.store.GetByID(context.Background(), id)
+	if err != nil {
+		log.Warn().Err(err).Str("id", id).Msg("delivery: dead letter lookup failed; not replayed")
+		return false
+	}
+	if r == nil || r.Status != DeliveryDeadLetter.dbValue() {
 		return false
 	}
 
+	item := itemFromRow(*r)
 	item.Status = DeliveryPending
 	item.Attempts = 0
 	item.NextRetryAt = time.Now()
 	item.CreatedAt = time.Now()
-	heap.Push(&dq.pending, &item)
-	dq.updateItemStatus(&item)
+	item.LastError = ""
+	heap.Push(&dq.pending, item)
+	dq.updateItemStatus(item)
 	log.Info().Str("id", id).Msg("dead letter replayed from store")
 	return true
 }
@@ -347,30 +351,14 @@ func (dq *DeliveryQueue) DeadLettersFromStore() []*DeliveryItem {
 	if dq.store == nil {
 		return dq.DeadLetters()
 	}
-	rows, err := dq.store.QueryContext(context.Background(),
-		`SELECT id, channel, recipient_id, content, attempts, max_attempts, last_error, created_at
-		 FROM delivery_queue WHERE status = ? ORDER BY created_at DESC LIMIT 100`,
-		DeliveryDeadLetter.dbValue())
+	rows, err := dq.store.ListDeadLetters(context.Background(), deadLetterListLimit)
 	if err != nil {
+		log.Warn().Err(err).Msg("delivery: dead letter list failed; returning in-memory dead letters only")
 		return dq.DeadLetters()
 	}
-	defer func() { _ = rows.Close() }()
-
-	var items []*DeliveryItem
-	for rows.Next() {
-		var item DeliveryItem
-		var created string
-		var lastErr *string
-		if err := rows.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content,
-			&item.Attempts, &item.MaxAttempts, &lastErr, &created); err != nil {
-			continue
-		}
-		item.Status = DeliveryDeadLetter
-		item.CreatedAt, _ = time.Parse(time.RFC3339, created)
-		if lastErr != nil {
-			item.LastError = *lastErr
-		}
-		items = append(items, &item)
+	items := make([]*DeliveryItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, itemFromRow(r))
 	}
 	return items
 }
@@ -387,15 +375,7 @@ func (dq *DeliveryQueue) persistItem(item *DeliveryItem) {
 	if dq.store == nil {
 		return
 	}
-	if _, err := dq.store.ExecContext(context.Background(),
-		`INSERT OR REPLACE INTO delivery_queue (id, channel, recipient_id, content, idempotency_key, status, attempts, max_attempts, next_retry_at, created_at, last_error)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		item.ID, item.Channel, item.RecipientID, item.Content, item.IdempotencyKey,
-		item.Status.dbValue(), item.Attempts, item.MaxAttempts,
-		item.NextRetryAt.UTC().Format(time.RFC3339),
-		item.CreatedAt.UTC().Format(time.RFC3339),
-		item.LastError,
-	); err != nil {
+	if err := dq.store.Upsert(context.Background(), item.row()); err != nil {
 		log.Warn().Err(err).Str("id", item.ID).Msg("delivery: persist item failed")
 	}
 }
@@ -405,57 +385,34 @@ func (dq *DeliveryQueue) updateItemStatus(item *DeliveryItem) {
 	if dq.store == nil {
 		return
 	}
-	if _, err := dq.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = ?, attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?`,
-		item.Status.dbValue(), item.Attempts,
-		item.NextRetryAt.UTC().Format(time.RFC3339),
-		item.LastError, item.ID,
-	); err != nil {
+	r := item.row()
+	if err := dq.store.UpdateState(context.Background(), r.ID, r.Status, r.Attempts, r.NextRetryAt, r.LastError); err != nil {
 		log.Warn().Err(err).Str("id", item.ID).Msg("delivery: update status failed")
 	}
 }
 
 // recoverFromStore reloads pending/in-flight items on startup.
 func (dq *DeliveryQueue) recoverFromStore() {
-	rows, err := dq.store.QueryContext(context.Background(),
-		`SELECT id, channel, recipient_id, content, idempotency_key, status, attempts, max_attempts, next_retry_at, created_at, last_error
-		 FROM delivery_queue WHERE status IN (?, ?) LIMIT 2000`,
-		DeliveryPending.dbValue(), DeliveryInFlight.dbValue(),
-	)
+	rows, err := dq.store.ListUnfinished(context.Background(), recoverLimit)
 	if err != nil {
 		log.Warn().Err(err).Msg("delivery queue recovery failed")
 		return
 	}
-	defer func() { _ = rows.Close() }()
 
-	count := 0
-	for rows.Next() {
-		var item DeliveryItem
-		var nextRetry, created, statusStr string
-		var lastError *string
-		if err := rows.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content, &item.IdempotencyKey,
-			&statusStr, &item.Attempts, &item.MaxAttempts,
-			&nextRetry, &created, &lastError); err != nil {
-			continue
-		}
-		item.NextRetryAt, _ = time.Parse(time.RFC3339, nextRetry)
-		item.CreatedAt, _ = time.Parse(time.RFC3339, created)
-		if lastError != nil {
-			item.LastError = *lastError
-		}
+	for _, r := range rows {
+		item := itemFromRow(r)
 		// An item recovered as in-flight was sent but its completion wasn't
 		// confirmed before the crash. Count that as a consumed attempt so a
 		// repeatedly-crashing send dead-letters instead of resending forever,
 		// then re-queue it for one more at-least-once attempt.
-		if parseDeliveryStatus(statusStr) == DeliveryInFlight {
+		if item.Status == DeliveryInFlight {
 			item.Attempts++
 		}
 		item.Status = DeliveryPending
-		heap.Push(&dq.pending, &item)
-		count++
+		heap.Push(&dq.pending, item)
 	}
-	if count > 0 {
-		log.Info().Int("count", count).Msg("recovered delivery queue items")
+	if len(rows) > 0 {
+		log.Info().Int("count", len(rows)).Msg("recovered delivery queue items")
 	}
 }
 
