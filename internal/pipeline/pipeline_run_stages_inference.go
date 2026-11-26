@@ -71,7 +71,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	}
 	p.groundProductKnowledge(ctx, pc)
 
-	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
+	p.PrepareForInference(ctx, pc.session, pc.cfg.BudgetTier, pc.policy)
 
 	// Latency-aware context budget (#29): mark whether this turn resolved to a slow local
 	// route, so the context builder caps history budget for it (uncached prefill dominates

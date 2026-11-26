@@ -369,7 +369,10 @@ func slopGoFiles(t *testing.T, tests bool) []string {
 			}
 			// Never scan a worktree copy: a review worktree holds a second full checkout, and every
 			// finding in it would be a duplicate of one already reported from the real tree.
-			if strings.Contains(path, "/.claude/worktrees/") || strings.Contains(path, "/vendor/") {
+			// Match against the path below the root, so a run from inside a worktree still scans
+			// its own tree instead of skipping every file.
+			rel, _ := filepath.Rel(root, path)
+			if rel = "/" + filepath.ToSlash(rel); strings.Contains(rel, "/.claude/worktrees/") || strings.Contains(rel, "/vendor/") {
 				return nil
 			}
 			if strings.HasSuffix(path, "_test.go") == tests {

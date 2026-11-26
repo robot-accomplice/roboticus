@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -143,11 +144,11 @@ func (l *Loop) recordSameRouteStreakRecovered(ctx context.Context, route string,
 		})
 }
 
-func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, toolName string) bool {
+func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolCall) bool {
 	if !isDirectExecutionTurn(session) {
 		return false
 	}
-	if !agenttools.IsReadOnlyExploration(toolName) {
+	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
 		return false
 	}
 	threshold := l.config.MaxReadOnlyExploration
@@ -159,10 +160,13 @@ func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, toolName str
 	return l.readOnlyExplorationStreak >= threshold
 }
 
-func (l *Loop) noteToolOutcome(session *Session, toolName string, result *agenttools.Result) {
+func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
+	case recallsGatheredEvidence(session, tc):
+		// Reading back evidence the turn already gathered is neither exploration nor execution
+		// progress, so the streak stays where it was.
 	case agenttools.MakesExecutionProgress(toolName):
 		l.readOnlyExplorationStreak = 0
 	case inspectionEvidenceCountsAsProgress(session, toolName, result):
@@ -172,6 +176,37 @@ func (l *Loop) noteToolOutcome(session *Session, toolName string, result *agentt
 	default:
 		l.readOnlyExplorationStreak = 0
 	}
+}
+
+// recallsGatheredEvidence reports whether tc is a recall_memory call that names, by tool_call_id, a
+// tool result this session already holds. The request builder withholds large or older results to fit
+// the window and tells the model to fetch them this way (context_newest_evidence.go,
+// context_request_assembly.go). That fetch reads back evidence the turn gathered; counting it as
+// exploration made the churn guard end the turn on the step the framework asked for (loyd turn
+// 52cb55a5). A recall by query or memory_id still explores and still counts.
+// recallMemoryToolName is the tool the request builder names when it withholds a result.
+const recallMemoryToolName = "recall_memory"
+
+func recallsGatheredEvidence(session *Session, tc llm.ToolCall) bool {
+	if session == nil || tc.Function.Name != recallMemoryToolName {
+		return false
+	}
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
+		return false
+	}
+	id := strings.TrimSpace(args.ToolCallID)
+	if id == "" || id == tc.ID {
+		return false
+	}
+	for _, m := range session.Messages() {
+		if m.Role == "tool" && m.ToolCallID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func inspectionEvidenceCountsAsProgress(session *Session, toolName string, result *agenttools.Result) bool {

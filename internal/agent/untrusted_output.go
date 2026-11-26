@@ -24,6 +24,7 @@ import (
 	"encoding/base32"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -138,6 +139,19 @@ func isUntrustedToolResult(m llm.Message) bool {
 		return false
 	}
 	return agenttools.ReturnsThirdPartyText(m.Name)
+}
+
+// splitUntrustedClose splits a tool result wrapped by wrapUntrusted into its body and its close
+// marker line, so a caller that cuts the body keeps the envelope closed. An unwrapped content is
+// all body.
+func splitUntrustedClose(content string) (body, closeLine string) {
+	if !strings.HasPrefix(content, untrustedOpenMarker) {
+		return content, ""
+	}
+	if k := strings.LastIndex(content, "\n"+untrustedCloseMarker); k >= 0 {
+		return content[:k], content[k:]
+	}
+	return content, ""
 }
 
 func wrapUntrusted(toolName, callID, content string) string {

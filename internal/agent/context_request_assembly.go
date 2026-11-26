@@ -185,7 +185,7 @@ func toolResultStub(name, callID, status string, failed bool) string {
 	// the tool again, and repeating a side-effecting call is a worse outcome than a long request.
 	recall := ""
 	if strings.TrimSpace(callID) != "" {
-		recall = " Call recall_memory with tool_call_id \"" + callID + "\" to retrieve the output."
+		recall = " Call " + recallMemoryToolName + " with tool_call_id \"" + callID + "\" to retrieve the output."
 	}
 	return "[" + name + " ran earlier in this turn and " + outcome +
 		". Its output was removed to stay within the context window; it is still stored." + recall +
@@ -272,6 +272,7 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 
 	elidedEvidenceChunks := 0
 	stubbedEvidenceChunks := 0
+	truncatedNewest, newestOriginalTokens := false, 0
 	for i, chunk := range slices.Backward(chunks) {
 		chunkMessages, chunkTokens := cb.renderChunk(chunk, i, latestUserChunkIdx, stage)
 		if len(chunkMessages) == 0 {
@@ -303,7 +304,11 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		// 12288 the whole time). Elided chunks are announced below rather than dropped
 		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
 		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
-			if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+			if !keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+				// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
+				truncatedNewest, newestOriginalTokens = true, chunkTokens
+				chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, latestUserChunkIdx, i, stage, evidenceBudget-usedTokens)
+			} else if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
 				// Degrade before evicting. A cron turn must keep what it is meant to do,
 				// what it reasoned, what it invoked, and how each step came out; the only
 				// term that actually GROWS is the raw result payload. So drop that first
@@ -337,17 +342,19 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, stage Co
 		}}
 		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
 	}
-	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 {
+	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 || truncatedNewest {
 		log.Warn().
 			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
 			Int("elided_evidence_chunks", elidedEvidenceChunks).
+			Bool("truncated_newest_evidence", truncatedNewest).
+			Int("newest_evidence_original_tokens", newestOriginalTokens).
 			Int("budget", st.remaining).
 			Int("evidence_budget", evidenceBudget).
 			Int("used", usedTokens).
 			Int("system_prompt_tokens", st.sysTokCount).
 			Int("memory_tokens", st.memTokCount).
 			Int("tool_def_tokens", st.toolTokCount).
-			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message and the newest evidence are never touched.")
+			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message is never touched; the newest evidence is never dropped, only cut to its head when it alone would overflow (truncated_newest_evidence).")
 	}
 
 	// Reverse chunk order to chronological order while preserving message order
@@ -409,30 +416,27 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 
 	// Trailing system overlay injection (reflect/continuation brief).
 	//
-	// Each resolved overlay note is appended AFTER the conversation
-	// history so it lands as the LAST message(s) in the request. This is
-	// the canonical seam for layering reflect/continuation briefs (TOTOF,
-	// ContinuationArtifact) on top of conversation memory: the full chat
-	// history remains visible verbatim above the brief, and the brief
-	// stays prominent as the model's most recent contextual instruction
-	// (the "given everything above, here is the canonical reflection
-	// brief" verdict).
-	//
-	// Token accounting was already performed above; oversized notes were
-	// compacted there so this loop only emits notes that fit.
+	// The resolved overlay notes go right after the first exchange of the current turn, or after
+	// the user message when the turn has no exchange yet. The full history stays visible verbatim.
+	// The fixed anchor keeps each call of a ReAct turn a byte prefix of the next call, so the
+	// local KV cache survives (overlayAnchor says why). The output-contract note is the exception:
+	// it stays the LAST message, the position the replay measured (pipeline outputContractNote).
+	// It is small, so re-reading it on each call costs little. Token accounting was already
+	// performed above; oversized notes were compacted there so this loop only emits notes that fit.
+	notes := make([]llm.Message, 0, len(st.resolvedOverlay))
 	for _, note := range st.resolvedOverlay {
 		kind := llm.ContextKindReflection
 		if strings.Contains(strings.ToLower(note), "pending action") || strings.Contains(strings.ToLower(note), "user follow-up") {
 			kind = llm.ContextKindExecutionOverlay
 		}
-		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
+		notes = append(notes, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
+	result = placeOverlayNotes(result, notes, st.contractLast)
 
-	// Dynamic grounding goes as LATE as the answer quality allows, because its bytes change on
-	// every inference and llama.cpp re-prefills everything after the first changed byte. On a new
-	// user turn that is in front of the user message; inside a ReAct turn it is last of all, after
-	// the tool results. Why, with the measurements: placeDynamicGrounding. Token cost was
-	// accounted in injectPreamble.
+	// Dynamic grounding goes in front of the turn's user message on every call, because the
+	// model must read the tool list before the task and a fixed position keeps the KV prefix.
+	// Why, with the measurements: placeDynamicGrounding. Token cost was accounted in
+	// injectPreamble.
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		grounding := llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding}
 		result = placeDynamicGrounding(result, grounding)

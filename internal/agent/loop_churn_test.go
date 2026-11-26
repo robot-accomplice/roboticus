@@ -117,7 +117,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 					Type: "function",
 					Function: llm.ToolCallFunc{
 						Name:      "recall_memory",
-						Arguments: `{"query":"deploy canary"}`,
+						Arguments: `{"query":"deploy canary token=abcdefghijklmnop1234"}`,
 					},
 				}},
 			},
@@ -176,6 +176,17 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 			}
 			if got := ev.details["tool_name"]; got != "recall_memory" {
 				t.Fatalf("tool_name = %v, want recall_memory", got)
+			}
+			// The blocked call never runs, so the tool_calls ledger never sees it. This event is the
+			// only record of what the model asked for; without it the 52cb55a5 RCA could not tell which
+			// recall was blocked.
+			if got := ev.details["tool_call_id"]; got != "call-3" {
+				t.Fatalf("tool_call_id = %v, want call-3 (the blocked call)", got)
+			}
+			// The arguments are recorded with secrets scrubbed: the event lands in the observability
+			// store, so a credential the model put in a blocked call must not be persisted in clear.
+			if got := ev.details["tool_arguments"]; got != `{"query":"deploy canary token=[REDACTED:secret_kv]"}` {
+				t.Fatalf("tool_arguments = %v, want the blocked call's arguments with the secret redacted", got)
 			}
 		}
 	}

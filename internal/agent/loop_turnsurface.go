@@ -33,6 +33,8 @@ func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Sessio
 			map[string]any{
 				"reason_code":         "exploratory_tool_churn",
 				"tool_name":           tc.Function.Name,
+				"tool_call_id":        tc.ID,
+				"tool_arguments":      llBoundedSnippet(agenttools.RedactToolInput(tc.Function.Arguments), 800),
 				"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
 				"exploration_streak":  streak,
 				"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),

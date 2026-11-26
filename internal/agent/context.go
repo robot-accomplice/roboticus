@@ -66,7 +66,7 @@ type ContextConfig struct {
 	SoulMaxContextPct   float64 // Personality cap as fraction of budget (default 0.4)
 	SoftTrimRatio       float64 // Start trimming at this fraction (default 0.8)
 	HardClearRatio      float64 // Emergency clear at this fraction (default 0.95)
-	CharsPerToken       int     // Rough estimation factor (default 4)
+	CharsPerToken       int     // Rough estimation factor (default defaultCharsPerToken)
 	AntiFadeAfter       int     // Inject reminder after this many non-system turns
 
 	// PromptCompression controls the Rust-parity ratio-based prompt
@@ -94,6 +94,13 @@ type ContextConfig struct {
 	CompressionTargetRatio float64
 }
 
+// defaultCharsPerToken is the estimator ratio when the config sets none. 4 chars per token
+// undercounted the served models: gemma-4-12b-it-q4 tokenized recorded EA requests at 3.43 and
+// 3.07 chars per token (loyd turn 9881d39b, 2026-11-25: 46549 chars = 13556 tokens, 56880 chars =
+// 18516 tokens), so a request the builder priced inside its 12288-token budget overflowed the
+// 16384-token window. 3 prices both recorded requests at or above their real cost.
+const defaultCharsPerToken = 3
+
 // DefaultContextConfig returns sensible defaults.
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
@@ -101,7 +108,7 @@ func DefaultContextConfig() ContextConfig {
 		SoulMaxContextPct: 0.4,
 		SoftTrimRatio:     0.8,
 		HardClearRatio:    0.95,
-		CharsPerToken:     4,
+		CharsPerToken:     defaultCharsPerToken,
 		AntiFadeAfter:     10,
 	}
 }
@@ -209,10 +216,11 @@ type ContextBuilder struct {
 	// (KOP-419), carried from the session. boundToolPreamble widens its eviction floor
 	// by this set, so the budget evictor can never cut a tool out of the frozen prefix:
 	// the freeze exists to keep those bytes identical turn to turn, and evicting one
-	// clears the llama.cpp prefix cache the freeze was added to preserve. Memory and the
-	// trailing overlay are squeezed instead, and the assembled prompt may then exceed the
-	// model's real n_ctx -- the accepted cost of the decision, and the same trade
-	// boundToolDefsToBudget already makes for the mandatory floor.
+	// clears the llama.cpp prefix cache the freeze was added to preserve. The memory bands
+	// yield instead (yieldMemoryToConversationFloor) and the trailing overlay is capped
+	// (resolveTrailingOverlay). What they cannot cover is recorded as a residual, and the
+	// assembled prompt may then exceed the model's real n_ctx -- the accepted cost of the
+	// decision, and the same trade boundToolDefsToBudget already makes for the mandatory floor.
 	//
 	// Empty on a ranked turn, which keeps the evictor's normal mandatory floor. It holds
 	// NAMES, not a bool: a bool would mean "protect everything in cb.toolDefs", and
@@ -230,6 +238,9 @@ type ContextBuilder struct {
 	// into an incoherent mix of two builds.
 	toolEvictionMu sync.Mutex
 	toolEviction   *toolEvictionFacts
+	// memoryYield parks the facts of yieldMemoryToConversationFloor the same way, under the
+	// same mutex.
+	memoryYield *memoryYieldFacts
 
 	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
 	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a

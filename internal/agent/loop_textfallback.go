@@ -4,6 +4,7 @@ package agent
 import (
 	"context"
 	"kopos/internal/agent/littlelamb"
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/textutil"
 	"maps"
@@ -165,7 +166,7 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 				"The model emitted no tool call, so the framework grammar-forced a valid, on-surface tool call through the bundled chat sidecar so the turn could make grounded progress instead of failing.",
 				routeDetails(map[string]any{
 					"tool_name":       tc.Function.Name,
-					"tool_arguments":  llBoundedSnippet(tc.Function.Arguments, 800),
+					"tool_arguments":  llBoundedSnippet(agenttools.RedactToolInput(tc.Function.Arguments), 800),
 					"draft_preserved": strings.TrimSpace(draft) != "",
 				}),
 			)

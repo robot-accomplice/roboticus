@@ -94,6 +94,23 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 				"over_budget":      f.ProtectedCost > f.ToolBudget,
 			})
 	}
+	// The memory yield is the other half of the same decision: when the kept tool surface
+	// leaves the conversation less than its floor, the memory bands give way. A non-zero
+	// residual means they could not cover it, and the newest tool result may still be stubbed.
+	if f, ok := l.context.consumeMemoryYield(); ok {
+		status, summary := "warn", "memory bands yielded to keep the conversation floor"
+		if f.Residual > 0 {
+			status, summary = "error", "memory bands could not cover the conversation floor"
+		}
+		obs.RecordEvent("context_memory_yielded", status, summary,
+			"Recorded that the fixed preamble (system prompt, kept tool schemas, catalog, memory, overlay) left the conversation less than its floor, so the memory index and then active memory were compacted. Index entries stay reachable through recall_memory. A non-zero residual means the preamble still breaches the floor after memory is gone.",
+			map[string]any{
+				"deficit":        f.Deficit,
+				"index_yielded":  f.IndexYielded,
+				"memory_yielded": f.MemoryYielded,
+				"residual":       f.Residual,
+			})
+	}
 
 	// Stable prefix: byte-stable within a session, so record its inventory once.
 	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {

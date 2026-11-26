@@ -27,7 +27,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			l.terminate("loop detected: repeated tool calls")
 			return ActionFinish, nil
 		}
-		if l.shouldTerminateReadOnlyExploration(session, tc.Function.Name) {
+		if l.shouldTerminateReadOnlyExploration(session, tc) {
 			l.terminateReadOnlyExploration(ctx, session, tc)
 			return ActionFinish, nil
 		}

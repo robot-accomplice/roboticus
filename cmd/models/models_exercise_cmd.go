@@ -405,6 +405,12 @@ scored latency averages. Cloud models skip warm-up.`,
 			}
 		}
 
+		if err := verifyExerciseServedModels(runCtx, cmd.OutOrStdout(), exerciseCfg, localPlans); err != nil {
+			runStatus = "failed"
+			runNotes = err.Error()
+			return err
+		}
+
 		var wg sync.WaitGroup
 		// Local lane: strictly one at a time.
 		wg.Add(1)

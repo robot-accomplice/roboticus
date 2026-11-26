@@ -20,6 +20,7 @@ type buildState struct {
 	budget          int
 	remaining       int
 	resolvedOverlay []string
+	contractLast    bool // the last resolvedOverlay entry is the output-contract note
 	sysTokCount     int
 	memTokCount     int
 	toolTokCount    int
@@ -306,10 +307,21 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// moved whenever the window, the history or the memory band moved, and every token
 	// after it re-prefilled. A window correction DOUBLED the catalog instead of ending the
 	// truncation. Rows were also cut mid-sentence, hiding what a tool does from the model.
-	if strings.TrimSpace(cb.toolCatalog) != "" {
+	//
+	// Omitted when the surface cannot widen (a frozen surface without request_tools, see
+	// surfaceWidenAllowed). Then no reader exists for the band: the model has no request_tools and
+	// auto-hydrate is refused, so the band only names a tool the model lacks. On the 16k EA route
+	// it cost about 2,700 tokens of the conversation floor. The omission is a property of the
+	// frozen surface, which is constant for the session, so the KV prefix stays stable.
+	if strings.TrimSpace(cb.toolCatalog) != "" && (session == nil || surfaceWidenAllowed(session)) {
 		st.toolTokCount += cb.estimateTokens(cb.toolCatalog)
 		st.result = append(st.result, llm.Message{Role: "system", Content: cb.toolCatalog, ContextKind: llm.ContextKindToolCatalog})
 	}
+
+	// The frozen tool surface and the catalog are now charged, so this is the first point at which
+	// the whole fixed preamble is known. If it leaves less than the conversation floor, the
+	// retrieval bands give way here (see yieldMemoryToConversationFloor).
+	volatileBands = cb.yieldMemoryToConversationFloor(st, volatileBands)
 
 	// The volatile retrieval bands go here, AFTER the two near-stable blocks, so a change in
 	// what retrieval returned this turn no longer moves the catalog's bytes.
@@ -383,7 +395,9 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
 	// The turn's output contracts, LAST: the position the replay measured (pipeline
 	// outputContractNote says why).
+	contractIdx := -1
 	if note := session.OutputContractNote(); strings.TrimSpace(note) != "" {
+		contractIdx = len(overlayInputs)
 		overlayInputs = append(overlayInputs, note)
 	}
 
@@ -396,7 +410,7 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 	// have been honoured, which is the most an overlay can take without starving the turn of
 	// its own evidence.
 	overlayCap := st.budget - st.sysTokCount - st.memTokCount - conversationFloor(st.budget)
-	for _, note := range overlayInputs {
+	for i, note := range overlayInputs {
 		if strings.TrimSpace(note) == "" {
 			continue
 		}
@@ -418,6 +432,7 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 			noteTokens = cb.estimateTokens(note)
 		}
 		st.resolvedOverlay = append(st.resolvedOverlay, note)
+		st.contractLast = i == contractIdx
 		overlayTokCount += noteTokens
 	}
 	return overlayTokCount

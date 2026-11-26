@@ -210,6 +210,9 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	// asserted a stability the code did not provide (measured on loyd 2026-11-21: two
 	// consecutive turns differed by five tools).
 	cfg.CatalogToolNames = sess.CatalogToolNames()
+	// A frozen surface without request_tools cannot widen, so ## Tool Use drops its discovery
+	// orders. The frozen surface is constant for the session (KOP-419), so the prefix stays stable.
+	cfg.ToolSurfaceCannotWiden = !agent.SurfaceWidenAllowed(sess)
 	cfg.CapabilitySummary = buildCapabilitySummary(
 		ctx,
 		store,

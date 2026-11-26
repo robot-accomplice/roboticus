@@ -49,6 +49,7 @@ type PromptConfig struct {
 	ProofObligations          string               // compact pipeline-owned finalization criteria for the active turn
 	BudgetTier                int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
 	Obsidian                  *core.ObsidianConfig // optional Obsidian config for vault directive
+	ToolSurfaceCannotWiden    bool                 // frozen surface without request_tools (SurfaceWidenAllowed is false): ## Tool Use omits the discovery orders; constant for the session, so the stable prefix stays byte-stable
 	IdentityFields            []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
 	CredentialFields          []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
 }
@@ -360,9 +361,15 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	sb.WriteString("Tool syntax is not a final answer; final answers must summarize observed tool results or a concrete blocker.\n")
 	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
 	sb.WriteString("best matches the task.\n")
-	sb.WriteString("The selected surface is a small STARTING set, not the limit of your capabilities: many more tools live in the catalog and load on demand, so a tool you need not being shown does NOT mean it is unavailable. ")
-	sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `get_tool_list` to search the full catalog by keyword, then `request_tools` with the exact catalog name(s) to load any match: a loaded tool becomes directly callable on your next step. ")
-	sb.WriteString("Only after discovery returns nothing relevant may you report a capability is genuinely unavailable. Memory recall (`recall_memory`) is always available directly.\n\n")
+	// A surface that cannot widen (frozen, without request_tools) has no discovery tools, so the
+	// discovery orders would name tools the model lacks. They cost about 170 tokens of the 16k EA
+	// conversation floor. The recall_memory line stays: the shaper tells the model to call it.
+	if !cfg.ToolSurfaceCannotWiden {
+		sb.WriteString("The selected surface is a small STARTING set, not the limit of your capabilities: many more tools live in the catalog and load on demand, so a tool you need not being shown does NOT mean it is unavailable. ")
+		sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `get_tool_list` to search the full catalog by keyword, then `request_tools` with the exact catalog name(s) to load any match: a loaded tool becomes directly callable on your next step. ")
+		sb.WriteString("Only after discovery returns nothing relevant may you report a capability is genuinely unavailable. ")
+	}
+	sb.WriteString("Memory recall (`recall_memory`) is always available directly.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")
 	sb.WriteString("When a user asks you to do something that can be accomplished with your tools, ")
 	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\"; if a tool ")
@@ -374,7 +381,11 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	}
 	sb.WriteString(" and real integrations. Act on requests; do not merely describe what the user could do themselves.\n\n")
 	sb.WriteString("Tool names and schemas are attached to this request as structured tool definitions. ")
-	sb.WriteString("Prefer those definitions and on-demand discovery over guessing or relying on stale memory.\n")
+	if cfg.ToolSurfaceCannotWiden {
+		sb.WriteString("Prefer those definitions over guessing or relying on stale memory.\n")
+	} else {
+		sb.WriteString("Prefer those definitions and on-demand discovery over guessing or relying on stale memory.\n")
+	}
 
 	sb.WriteString("---\n")
 	return sb.String()

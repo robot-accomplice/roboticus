@@ -4,12 +4,11 @@ import "testing"
 
 import "kopos/internal/llm"
 
-// The grounding block's bytes change on every inference, so its position decides how much of
-// the prompt llama.cpp has to re-prefill. These tests pin the two cases apart, because the
-// measured defect was that ONE rule served both: inside a ReAct turn the "latest user message"
-// is the original question at the FRONT, so inserting in front of it put a per-inference block
-// ahead of every tool result. Measured on loyd (run 263c5da5, the 703s row): cache_n stuck at
-// 5287 for nine attempts while prompt_n reached 8990, 43,838 tokens re-prefilled in one turn.
+// The grounding block is built once per turn and carries "## Selected Tools", so it sits in front
+// of the turn's user message on EVERY call: the model reads the tools before the task, and a fixed
+// position keeps each call of a ReAct turn a KV-cache prefix of the next. The old rule appended it
+// last once tool results existed; that moved it between call 1 and call 2 and made every call
+// re-read its tail (21-call EA turn, 2026-11-25).
 func TestPlaceDynamicGrounding(t *testing.T) {
 	grounding := llm.Message{Role: "system", Content: "GROUNDING"}
 
@@ -34,16 +33,16 @@ func TestPlaceDynamicGrounding(t *testing.T) {
 			want: []string{"PREAMBLE", "Q1", "A1", "GROUNDING", "Q2"},
 		},
 		{
-			// Mid-ReAct: tool results follow the question. Grounding goes LAST, so the tool
-			// history stays inside the cached prefix.
-			name: "react continuation puts grounding after the tool results",
+			// Mid-ReAct: tool results follow the question. Grounding stays where call 1 put it,
+			// in front of the question, so the tool history extends the cached prefix.
+			name: "react continuation keeps grounding in front of the question",
 			messages: []llm.Message{
 				{Role: "system", Content: "PREAMBLE"},
 				{Role: "user", Content: "Q1"},
 				{Role: "assistant", Content: "CALL"},
 				{Role: "tool", Content: "RESULT"},
 			},
-			want: []string{"PREAMBLE", "Q1", "CALL", "RESULT", "GROUNDING"},
+			want: []string{"PREAMBLE", "GROUNDING", "Q1", "CALL", "RESULT"},
 		},
 		{
 			// The trailing overlay is a system message deliberately kept after the user turn.

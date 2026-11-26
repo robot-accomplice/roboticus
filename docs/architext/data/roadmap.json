@@ -2599,6 +2599,111 @@
         "internal/daemon/daemon_adapters_skill_chain_audit_test.go TestSkillChainAudit_*",
         "internal/db/migrations/190_tool_calls_skill_chain.sql"
       ]
+    },
+    {
+      "id": "remediation-a0-import-graph-ratchet",
+      "title": "Remediation A0: enforce the layer order with an import-graph test (KOP-442)",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A0, score 10 (urgent). The architecture tests check source text, not the import graph, so layer breaches are not caught. Write one Go test that loads the import graph with go/packages and encodes the future service seams (edge, turn orchestrator, policy, model gateway, inference runtime, memory, scheduler, secrets, persistence, read models, config). Record today's violations in an allowlist. The test fails on a new violation and on a stale allowlist entry. Remove the text-based tests that it replaces. Why first: each later phase removes allowlist entries, so this test measures progress and stops new debt. Done when the test runs in local-ci.sh and the allowlist holds the db -> domain and llm -> db edges.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "critical",
+      "section": "Architecture debt",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-442 (priority Urgent)",
+        "Import graph at b438adb0: 99 internal packages, 405 edges",
+        "Rules: systemic-problems-first, evidence-chain-required (rules.json)"
+      ]
+    },
+    {
+      "id": "remediation-a1-one-owner-per-stored-fact",
+      "title": "Remediation A1: one owning repository per table, transactions, INTEGER epoch-ms timestamps, db imports no domain package",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A1, scores 5-11 (KOP-435, KOP-4, KOP-434 and the db upward imports are urgent). 17 packages outside db run raw SQL. Related writes do not share a transaction. Timestamps are text in two formats. db imports approvalstate, mail and modelstate in 7 files. Steps: (1) give each table one owning repository and move raw SQL behind it, largest first: agent/memory (26 files), pipeline (21), api/routes (16); (2) wrap each multi-write operation in one transaction inside its repository; (3) replace the domain types that db imports with db-owned row types, or invert the dependency; (4) convert timestamps to INTEGER epoch milliseconds, one migration per table; (5) make migrations fail loud, make history-load failure visible, drain goroutines before the store closes. Seam value: the persistence seam is the precondition for any stateful service split, and for a later change of store. Done when SQL appears only in db or an allowlisted repository package, and the A0 allowlist holds no db -> domain edge.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "critical",
+      "section": "Architecture debt",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-435, KOP-4, KOP-434, KOP-452 (Urgent); KOP-436, KOP-438, KOP-440",
+        "Timestamp unit decided 2026-11-25: epoch milliseconds",
+        "internal/db imports approvalstate: approvals_creator.go, approvals_pending.go",
+        "internal/db imports mail: mail_messages.go, mail_outbox.go, hygiene_retention_age_rules.go",
+        "internal/db imports modelstate: exercise_repo.go, exercise_results_write.go",
+        "Rules: one-fact-one-owner, centralized-pipeline-authority, consistency, failing-loudly-requires-operator-visibility"
+      ]
+    },
+    {
+      "id": "remediation-a2-one-config-decoder",
+      "title": "Remediation A2: one config decoder, one owner per key, reject unknown keys (KOP-437)",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A2, score 9 (urgent). Config has more than one decoder. Keep one decoder and delete the others. Give each key one owner. Reject unknown keys at load. Why before A3: A3 moves config out of core, and one decoder makes that move mechanical. Related planned item: config-audit-redundancy-distribution-intuitiveness covers struct redundancy and layout; this phase covers the decoder count and key ownership.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture debt",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-437 (Urgent), KOP-212, KOP-213",
+        "Rules: one-fact-one-owner, authority-config-central-policy"
+      ]
+    },
+    {
+      "id": "remediation-a3-cut-the-seams",
+      "title": "Remediation A3: split core and pipeline, llm persists through its own interface, typed read models (KOP-20, KOP-441, KOP-445)",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A3, scores 7-9 (all urgent). core has 355 importers and holds 48 config files. pipeline imports 15 packages. llm imports db in 11 files and imports update. Read models are untyped maps. Architecture docs drift from code. Steps: (1) split core: keystore first, then config, then errors and authority constants; (2) make llm persist through a repository interface that llm defines, so llm imports neither db nor update; (3) split pipeline along the turn-orchestrator contract, with one entry point for edge packages; (4) replace untyped read models with typed structs; (5) update the Architext data in the same change as each split. Related planned item: ca5-daemon-api-godpackage-containment. Done when the A0 allowlist holds no seam-crossing edge and architext validate passes.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture debt",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-20, KOP-441, KOP-445, KOP-443, KOP-453 (Urgent)",
+        "internal/llm imports db: service.go, latency.go, service_selection.go, exercise_models_classify.go, service_lifecycle.go, exercise_framework_fault.go, service_funding.go, exercise_baselines.go, model_policy_sources.go, quality.go, quality_intent.go",
+        "internal/llm/gpu_binary_provision.go imports update",
+        "Rules: one-fact-one-owner, connectors-parse-call-format-only, size-caps-measure-logic, architecture-docs-before-code"
+      ]
+    },
+    {
+      "id": "remediation-a4-remove-keyword-fallback",
+      "title": "Remediation A4: remove the keyword fallback classifier (KOP-428)",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A4, score 9 (urgent). A keyword fallback classifier decides on word matches. Remove it. Do not extend it. Replace it with a structural or model signal. Sequenced after A3 because the fallback is inside pipeline and A3 moves that code; a fix before A3 is done twice.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture debt",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-428 (Urgent)",
+        "Rules: no-word-matching-without-proven-need, model-is-judgment"
+      ]
+    },
+    {
+      "id": "remediation-a5-hygiene-sonarqube",
+      "title": "Remediation A5: hygiene and SonarQube findings after the seam work",
+      "summary": "Remediation plan 2026-11-25, Track A, phase A5, scores 1-6 (KOP-168 is urgent). Scope: KOP-88, KOP-169, KOP-444, KOP-446, KOP-447, KOP-448, KOP-451, KOP-167, KOP-168, KOP-164, KOP-165, KOP-449, KOP-450. Fix each item when A1-A4 touch its file, or in one batch per issue after A4. Rescan at each phase end and record the counts. Sequenced last because these items cross no seam, and many complex functions move or disappear in A1 and A3. Out of scope: the 9 SonarQube Go rules that conflict with Go idiom (S103, S1451, S131, S1151, S126, S122, S1821, S117, S1186; 9,294 findings). Related planned item: god-function-cluster-decomposition.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Code quality",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "SonarQube 26.11 scan of develop at ce9e51dd: Go 10,190 findings, 0 bugs, 0 vulnerabilities",
+        "Linear KOP-88, 169, 444, 446, 447, 448, 451, 167, 168 (Urgent), 164, 165, 449, 450"
+      ]
+    },
+    {
+      "id": "remediation-b-trust-boundaries",
+      "title": "Remediation B: close the trust-boundary defects before any host serves outside traffic (KOP-202, 423-433, 439)",
+      "summary": "Remediation plan 2026-11-25, Track B. Runs in parallel with Track A, in score order, because each fix is local to one package and needs no seam work. Order: (1) KOP-202 API key enforcement (9); (2) KOP-423 macOS script sandbox, KOP-425 policy before approval, KOP-424 keystore passphrase in the Keychain (7); (3) KOP-433 one authority rule, KOP-439 complete dedup key, KOP-426 vetted constant-time secp256k1, KOP-429 ReadHeaderTimeout and loopback bind (6); (4) KOP-427 signed updates, KOP-432 durable keystore audit (5); (5) KOP-430 constant-time compare, KOP-431 request context (4, 2). No host serves outside traffic today, so none blocks now. Every item must close before any host serves anyone but the operator.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Security",
+      "dateAdded": "2026-11-25T00:00:00.000Z",
+      "evidence": [
+        "Linear KOP-202, 423, 424, 425, 426, 429, 433, 439 (Urgent); KOP-427, 430, 431, 432",
+        "Rules: access-decisions-one-owner-fail-closed, api-is-external-only, untrusted-ingress-auth-dedup, money-moving-single-transaction-seam, evidence-chain-required"
+      ]
     }
   ]
 }
