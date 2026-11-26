@@ -66,7 +66,8 @@ func GetDeadLetters(store *db.Store) http.HandlerFunc {
 		rq := db.NewRouteQueries(store)
 		var entries []map[string]any
 		for rows.Next() {
-			var id, channel, recipient, content, nextRetryAt, createdAt string
+			var id, channel, recipient, content string
+			var nextRetryAt, createdAt int64
 			var errMsg *string
 			var attempts, maxAttempts int64
 			if err := rows.Scan(&id, &channel, &recipient, &content, &errMsg, &attempts, &maxAttempts, &nextRetryAt, &createdAt); err != nil {
@@ -76,7 +77,7 @@ func GetDeadLetters(store *db.Store) http.HandlerFunc {
 			e := map[string]any{
 				"id": id, "channel": channel, "recipient": recipient,
 				"content": content, "attempts": attempts, "max_attempts": maxAttempts,
-				"next_retry_at": nextRetryAt, "created_at": createdAt,
+				"next_retry_at": db.EpochMsText(&nextRetryAt), "created_at": db.EpochMsText(&createdAt),
 				"repair_actions": []string{"replay", "discard", "quarantine"},
 			}
 			if errMsg != nil {

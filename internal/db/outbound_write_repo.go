@@ -28,9 +28,6 @@ const DefaultOutboundMaxAttempts = 5
 // claimed twice: a double write to an external system is worse than a late one.
 const OutboundLease = 5 * time.Minute
 
-// outboundTimeLayout is the format SQLite's datetime('now') writes, so values compare as text.
-const outboundTimeLayout = "2006-01-02 15:04:05"
-
 // OutboundWrite is a row of outbound_write_queue.
 type OutboundWrite struct {
 	ID             string
@@ -40,9 +37,9 @@ type OutboundWrite struct {
 	Status         string
 	Attempts       int
 	MaxAttempts    int
-	NextRetryAt    string
+	NextRetryAt    int64 // epoch ms
 	LastError      string
-	CreatedAt      string
+	CreatedAt      int64 // epoch ms
 }
 
 // OutboundAttempt is one row of the per-attempt trail.
@@ -51,7 +48,7 @@ type OutboundAttempt struct {
 	AttemptNo int
 	Outcome   string
 	Error     string
-	CreatedAt string
+	CreatedAt int64 // epoch ms
 }
 
 // OutboundWriteRepository holds writes to external systems until the target accepts them.
@@ -68,10 +65,6 @@ type OutboundWriteRepository struct {
 // NewOutboundWriteRepository creates an outbound write repository.
 func NewOutboundWriteRepository(q Querier) *OutboundWriteRepository {
 	return &OutboundWriteRepository{q: q}
-}
-
-func formatOutboundTime(t time.Time) string {
-	return t.UTC().Format(outboundTimeLayout)
 }
 
 const outboundWriteColumns = `id, target, payload, idempotency_key, status, attempts, max_attempts,
@@ -122,11 +115,10 @@ func (r *OutboundWriteRepository) GetByID(ctx context.Context, id string) (*Outb
 // attempt. Each claim is one conditional UPDATE, so two workers racing for a row cannot both win it.
 // An in_flight row is due again only once its lease has run out.
 func (r *OutboundWriteRepository) ClaimDue(ctx context.Context, now time.Time, limit int) ([]OutboundWrite, error) {
-	nowText := formatOutboundTime(now)
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT `+outboundWriteColumns+` FROM outbound_write_queue
 		 WHERE status IN ('pending','in_flight') AND next_retry_at <= ?
-		 ORDER BY next_retry_at ASC LIMIT ?`, nowText, limit)
+		 ORDER BY next_retry_at ASC LIMIT ?`, EpochMs(now), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +138,7 @@ func (r *OutboundWriteRepository) ClaimDue(ctx context.Context, now time.Time, l
 	_ = rows.Close()
 
 	var claimed []OutboundWrite
-	leaseEnd := formatOutboundTime(now.Add(OutboundLease))
+	leaseEnd := EpochMs(now.Add(OutboundLease))
 	for _, w := range due {
 		res, err := r.q.ExecContext(ctx,
 			`UPDATE outbound_write_queue
@@ -259,7 +251,7 @@ func (r *OutboundWriteRepository) RecordFailure(ctx context.Context, id, errMsg 
 			     next_retry_at = ?,
 			     status = CASE WHEN attempts >= max_attempts THEN 'dead_letter' ELSE 'pending' END
 			 WHERE id = ?`,
-			errMsg, formatOutboundTime(now.Add(OutboundBackoff(attemptNo))), id)
+			errMsg, EpochMs(now.Add(OutboundBackoff(attemptNo))), id)
 		return err
 	})
 }
@@ -290,7 +282,7 @@ func (r *OutboundWriteRepository) Attempts(ctx context.Context, id string) ([]Ou
 func (r *OutboundWriteRepository) ReplayDeadLetter(ctx context.Context, id string, now time.Time) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE outbound_write_queue SET status = 'pending', last_error = NULL, next_retry_at = ?
-		 WHERE id = ? AND status = 'dead_letter'`, formatOutboundTime(now), id)
+		 WHERE id = ? AND status = 'dead_letter'`, EpochMs(now), id)
 	if err != nil {
 		return 0, err
 	}
@@ -301,7 +293,7 @@ func (r *OutboundWriteRepository) ReplayDeadLetter(ctx context.Context, id strin
 func (r *OutboundWriteRepository) ReplayAllDeadLetters(ctx context.Context, now time.Time) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE outbound_write_queue SET status = 'pending', last_error = NULL, next_retry_at = ?
-		 WHERE status = 'dead_letter'`, formatOutboundTime(now))
+		 WHERE status = 'dead_letter'`, EpochMs(now))
 	if err != nil {
 		return 0, err
 	}

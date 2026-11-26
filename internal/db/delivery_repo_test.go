@@ -3,7 +3,18 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 )
+
+// rfcMs reads an RFC3339 test time as the epoch ms the queue columns store.
+func rfcMs(t *testing.T, s string) int64 {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatalf("parse %q: %v", s, err)
+	}
+	return EpochMs(v)
+}
 
 func TestDeliveryRepository_EnqueueAndList(t *testing.T) {
 	store := testTempStore(t)
@@ -68,7 +79,7 @@ func TestDeliveryRepository_MarkFailed_DeadLetter(t *testing.T) {
 	_ = repo.MarkInFlight(ctx, "dq-1") // attempts becomes 1
 
 	// Fail — attempts(1) >= max_attempts(1), should become dead_letter.
-	if err := repo.MarkFailed(ctx, "dq-1", "connection refused", "2099-01-01 00:00:00"); err != nil {
+	if err := repo.MarkFailed(ctx, "dq-1", "connection refused", rfcMs(t, "2099-01-01T00:00:00Z")); err != nil {
 		t.Fatalf("MarkFailed: %v", err)
 	}
 
@@ -93,7 +104,7 @@ func TestDeliveryRepository_ReplayAllDeadLetters(t *testing.T) {
 	for _, id := range []string{"dq-1", "dq-2"} {
 		_ = repo.Enqueue(ctx, DeliveryRow{ID: id, Channel: "email", RecipientID: "u", Content: "x", MaxAttempts: 1})
 		_ = repo.MarkInFlight(ctx, id)
-		_ = repo.MarkFailed(ctx, id, "boom", "2099-01-01 00:00:00")
+		_ = repo.MarkFailed(ctx, id, "boom", rfcMs(t, "2099-01-01T00:00:00Z"))
 	}
 	// One healthy pending delivery that must NOT be touched.
 	_ = repo.Enqueue(ctx, DeliveryRow{ID: "dq-live", Channel: "slack", RecipientID: "u", Content: "y", MaxAttempts: 3})
@@ -152,7 +163,7 @@ func TestDeliveryRepository_FindIDByIdempotencyKey(t *testing.T) {
 	}
 	row := DeliveryRow{ID: "dq-1", Channel: "c", RecipientID: "r", Content: "x",
 		IdempotencyKey: "k1", Status: "delivered", MaxAttempts: 3,
-		NextRetryAt: "2026-01-01T00:00:00Z", CreatedAt: "2026-01-01T00:00:00Z"}
+		NextRetryAt: rfcMs(t, "2026-01-01T00:00:00Z"), CreatedAt: rfcMs(t, "2026-01-01T00:00:00Z")}
 	if err := repo.Upsert(ctx, row); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
@@ -170,7 +181,7 @@ func TestDeliveryRepository_ListUnfinishedAndDeadLetters(t *testing.T) {
 	ctx := context.Background()
 
 	base := DeliveryRow{Channel: "c", RecipientID: "r", Content: "x", MaxAttempts: 3,
-		CreatedAt: "2026-01-01T00:00:00Z"}
+		CreatedAt: rfcMs(t, "2026-01-01T00:00:00Z")}
 	for _, r := range []struct{ id, status, retry, created string }{
 		{"future", "pending", "2999-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
 		{"flight", "in_flight", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
@@ -179,12 +190,12 @@ func TestDeliveryRepository_ListUnfinishedAndDeadLetters(t *testing.T) {
 		{"dead-new", "dead_letter", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"},
 	} {
 		row := base
-		row.ID, row.Status, row.NextRetryAt, row.CreatedAt = r.id, r.status, r.retry, r.created
+		row.ID, row.Status, row.NextRetryAt, row.CreatedAt = r.id, r.status, rfcMs(t, r.retry), rfcMs(t, r.created)
 		if err := repo.Upsert(ctx, row); err != nil {
 			t.Fatalf("Upsert %s: %v", r.id, err)
 		}
 	}
-	if err := repo.UpdateState(ctx, "flight", "in_flight", 2, "2026-01-02T00:00:00Z", "timeout"); err != nil {
+	if err := repo.UpdateState(ctx, "flight", "in_flight", 2, rfcMs(t, "2026-01-02T00:00:00Z"), "timeout"); err != nil {
 		t.Fatalf("UpdateState: %v", err)
 	}
 
@@ -199,7 +210,7 @@ func TestDeliveryRepository_ListUnfinishedAndDeadLetters(t *testing.T) {
 	if len(got) != 2 || got["future"].ID == "" || got["flight"].ID == "" {
 		t.Fatalf("ListUnfinished ids = %v, want future and flight", got)
 	}
-	if f := got["flight"]; f.Attempts != 2 || f.LastError != "timeout" || f.NextRetryAt != "2026-01-02T00:00:00Z" {
+	if f := got["flight"]; f.Attempts != 2 || f.LastError != "timeout" || f.NextRetryAt != rfcMs(t, "2026-01-02T00:00:00Z") {
 		t.Errorf("UpdateState not persisted: %+v", f)
 	}
 

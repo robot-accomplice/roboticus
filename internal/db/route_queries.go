@@ -186,13 +186,13 @@ func (rq *RouteQueries) ListDeadLetters(ctx context.Context, limit int) (*sql.Ro
 }
 
 func (rq *RouteQueries) DeadLetterSummary(ctx context.Context) (count int64, oldestCreatedAt string, err error) {
-	var oldest sql.NullString
+	var oldest sql.NullInt64
 	err = rq.q.QueryRowContext(ctx,
 		`SELECT COUNT(*), MIN(created_at)
 		   FROM delivery_queue
 		  WHERE status = 'dead_letter'`).Scan(&count, &oldest)
 	if oldest.Valid {
-		oldestCreatedAt = oldest.String
+		oldestCreatedAt = EpochMsText(&oldest.Int64)
 	}
 	return
 }

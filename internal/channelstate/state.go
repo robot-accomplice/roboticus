@@ -141,7 +141,8 @@ func ReadDeadLetters(ctx context.Context, store *db.Store, limit int) (DeadLette
 	var summary DeadLetterSummary
 	for rows.Next() {
 		var entry DeadLetter
-		var recipient, content, nextRetryAt, createdAt string
+		var recipient, content string
+		var nextRetryAt, createdAt int64
 		var errMsg sql.NullString
 		if err := rows.Scan(
 			&entry.ID,
@@ -158,8 +159,8 @@ func ReadDeadLetters(ctx context.Context, store *db.Store, limit int) (DeadLette
 		}
 		entry.Recipient = recipient
 		entry.Content = content
-		entry.NextRetryAt = nextRetryAt
-		entry.CreatedAt = createdAt
+		entry.NextRetryAt = db.EpochMsText(&nextRetryAt)
+		entry.CreatedAt = db.EpochMsText(&createdAt)
 		entry.RepairActions = []string{"replay", "discard", "quarantine"}
 		if errMsg.Valid {
 			entry.Error = errMsg.String

@@ -1,12 +1,8 @@
 package channel
 
-import (
-	"time"
+import "kopos/internal/db"
 
-	"kopos/internal/db"
-)
-
-// row maps an item to its delivery_queue row. Times are RFC3339 UTC text.
+// row maps an item to its delivery_queue row. Times are epoch ms.
 func (item *DeliveryItem) row() db.DeliveryRow {
 	return db.DeliveryRow{
 		ID:             item.ID,
@@ -17,9 +13,9 @@ func (item *DeliveryItem) row() db.DeliveryRow {
 		Status:         item.Status.dbValue(),
 		Attempts:       item.Attempts,
 		MaxAttempts:    item.MaxAttempts,
-		NextRetryAt:    item.NextRetryAt.UTC().Format(time.RFC3339),
+		NextRetryAt:    db.EpochMs(item.NextRetryAt),
 		LastError:      item.LastError,
-		CreatedAt:      item.CreatedAt.UTC().Format(time.RFC3339),
+		CreatedAt:      db.EpochMs(item.CreatedAt),
 	}
 }
 
@@ -35,8 +31,8 @@ func itemFromRow(r db.DeliveryRow) *DeliveryItem {
 		Attempts:       r.Attempts,
 		MaxAttempts:    r.MaxAttempts,
 		LastError:      r.LastError,
+		NextRetryAt:    db.TimeFromEpochMs(r.NextRetryAt),
+		CreatedAt:      db.TimeFromEpochMs(r.CreatedAt),
 	}
-	item.NextRetryAt, _ = time.Parse(time.RFC3339, r.NextRetryAt)
-	item.CreatedAt, _ = time.Parse(time.RFC3339, r.CreatedAt)
 	return item
 }

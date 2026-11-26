@@ -57,7 +57,7 @@ func toWrite(w db.OutboundWrite) Write {
 	return Write{
 		ID: w.ID, Target: w.Target, Payload: w.Payload, IdempotencyKey: w.IdempotencyKey,
 		Status: w.Status, Attempts: w.Attempts, MaxAttempts: w.MaxAttempts,
-		NextRetryAt: w.NextRetryAt, LastError: w.LastError, CreatedAt: w.CreatedAt,
+		NextRetryAt: db.EpochMsText(&w.NextRetryAt), LastError: w.LastError, CreatedAt: db.EpochMsText(&w.CreatedAt),
 	}
 }
 
@@ -115,7 +115,7 @@ func ReadAttempts(ctx context.Context, store *db.Store, id string) ([]Attempt, e
 	for _, a := range rows {
 		attempts = append(attempts, Attempt{
 			WriteID: a.WriteID, AttemptNo: a.AttemptNo, Outcome: a.Outcome,
-			Error: a.Error, CreatedAt: a.CreatedAt,
+			Error: a.Error, CreatedAt: db.EpochMsText(&a.CreatedAt),
 		})
 	}
 	return attempts, nil

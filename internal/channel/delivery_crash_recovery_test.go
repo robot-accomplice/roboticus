@@ -13,7 +13,7 @@ import (
 // tests pin the CONTRACT between that statement and recoverFromStore, and the whole
 // defect was that the two drifted apart while each looked correct alone.
 const strandedRecoverySQL = `UPDATE delivery_queue SET status = 'pending', ` +
-	`next_retry_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+30 seconds') WHERE status = 'in_flight'`
+	`next_retry_at = CAST((unixepoch('subsec') + 30) * 1000 AS INTEGER) WHERE status = 'in_flight'`
 
 // A send that crashed mid-flight must cost an attempt. It is the only bound on the
 // loop: nothing else increments Attempts on the crash path (RequeueFailed fires only
@@ -73,10 +73,10 @@ func TestDeliveryQueue_RecoveryStatementErasesTheEvidenceItMustRunAfter(t *testi
 	}
 }
 
-// The cool-off only exists if the reader can parse what the writer wrote. recoverFromStore
-// uses time.Parse(time.RFC3339, ...) and discards the error, so a stamp in SQLite's default
-// format silently becomes the zero time, and DrainReady treats the zero time as already due.
-// A 30 second delay written in the wrong format is not a shorter delay, it is no delay.
+// The cool-off only exists if the reader can read what the writer wrote. The column holds
+// epoch ms (migration 198). A stamp in any other form fails the scan or reads as the zero
+// time, and DrainReady treats the zero time as already due. A 30 second delay written in
+// the wrong form is not a shorter delay, it is no delay.
 func TestDeliveryQueue_RecoveryCoolOffSurvivesTheRoundTrip(t *testing.T) {
 	store := testutil.TempStore(t)
 

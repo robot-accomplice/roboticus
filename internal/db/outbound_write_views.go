@@ -80,12 +80,12 @@ func (r *OutboundWriteRepository) Counts(ctx context.Context) (map[string]int64,
 
 // DeadLetterSummary counts dead-lettered writes and reports the oldest.
 func (r *OutboundWriteRepository) DeadLetterSummary(ctx context.Context) (count int64, oldestCreatedAt string, err error) {
-	var oldest sql.NullString
+	var oldest sql.NullInt64
 	err = r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*), MIN(created_at) FROM outbound_write_queue WHERE status = ?`,
 		OutboundDeadLetter).Scan(&count, &oldest)
 	if oldest.Valid {
-		oldestCreatedAt = oldest.String
+		oldestCreatedAt = EpochMsText(&oldest.Int64)
 	}
 	return count, oldestCreatedAt, err
 }
@@ -97,7 +97,7 @@ func (r *OutboundWriteRepository) DeadLetterSummary(ctx context.Context) (count 
 func (r *OutboundWriteRepository) PruneSucceeded(ctx context.Context, before time.Time) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
 		`DELETE FROM outbound_write_queue WHERE status = 'succeeded' AND created_at < ?`,
-		formatOutboundTime(before))
+		EpochMs(before))
 	if err != nil {
 		return 0, err
 	}

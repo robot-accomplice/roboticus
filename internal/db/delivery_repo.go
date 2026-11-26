@@ -16,9 +16,9 @@ type DeliveryRow struct {
 	Status         string // "pending", "in_flight", "delivered", "dead_letter"
 	Attempts       int
 	MaxAttempts    int
-	NextRetryAt    string
+	NextRetryAt    int64 // epoch ms
 	LastError      string
-	CreatedAt      string
+	CreatedAt      int64 // epoch ms
 }
 
 // DeliveryRepository handles outbound message delivery queue persistence.
@@ -48,7 +48,7 @@ func (r *DeliveryRepository) ListPending(ctx context.Context, limit int) ([]Deli
 		`SELECT id, channel, recipient_id, content, idempotency_key, status,
 		        attempts, max_attempts, next_retry_at, COALESCE(last_error,''), created_at
 		 FROM delivery_queue
-		 WHERE status IN ('pending', 'in_flight') AND next_retry_at <= datetime('now')
+		 WHERE status IN ('pending', 'in_flight') AND next_retry_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER)
 		 ORDER BY next_retry_at ASC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (r *DeliveryRepository) MarkDelivered(ctx context.Context, id string) error
 }
 
 // MarkFailed records a delivery failure and reschedules or dead-letters.
-func (r *DeliveryRepository) MarkFailed(ctx context.Context, id, errMsg, nextRetryAt string) error {
+func (r *DeliveryRepository) MarkFailed(ctx context.Context, id, errMsg string, nextRetryAt int64) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE delivery_queue
 		 SET last_error = ?,
@@ -170,7 +170,7 @@ func (r *DeliveryRepository) Upsert(ctx context.Context, row DeliveryRow) error 
 }
 
 // UpdateState sets the mutable delivery state of one row.
-func (r *DeliveryRepository) UpdateState(ctx context.Context, id, status string, attempts int, nextRetryAt, lastError string) error {
+func (r *DeliveryRepository) UpdateState(ctx context.Context, id, status string, attempts int, nextRetryAt int64, lastError string) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE delivery_queue SET status = ?, attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?`,
 		status, attempts, nextRetryAt, lastError, id)

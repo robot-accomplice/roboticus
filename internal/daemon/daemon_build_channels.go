@@ -404,13 +404,11 @@ func (b *daemonBuilder) warnTelegramTokenWithoutFlag() {
 // while extracting this statement into the method you are reading. Pinned by
 // TestPhaseChannels_ConstructsTheQueueBeforeRecoveringStrandedRows.
 func (b *daemonBuilder) recoverStrandedDeliveries() {
-	// strftime, not datetime: the reader parses next_retry_at with time.Parse(time.RFC3339)
-	// and DISCARDS the error, so a SQLite-format stamp ('2026-09-14 12:00:30') silently
-	// becomes the zero time, which DrainReady treats as already due. The 30 second cool-off
-	// this statement exists to impose was being dropped on the floor. Every other writer of
-	// this column uses RFC3339; this one did not.
+	// next_retry_at is INTEGER epoch ms (migration 198). The stranded row becomes due 30 seconds
+	// from now: that cool-off is why this statement sets the time at all. Before 198 the column
+	// was TEXT, and a datetime() stamp here read back as the zero time, which dropped the cool-off.
 	recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+30 seconds') WHERE status = 'in_flight'`)
+		`UPDATE delivery_queue SET status = 'pending', next_retry_at = CAST((unixepoch('subsec') + 30) * 1000 AS INTEGER) WHERE status = 'in_flight'`)
 	if err != nil {
 		bootAdvisory("delivery queue: failed to recover stranded in-flight messages", func() {
 			log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
