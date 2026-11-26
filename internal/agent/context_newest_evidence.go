@@ -65,7 +65,7 @@ func truncatedEvidenceNotice(name, callID string, keptTokens, originalTokens int
 	}
 	recall := ""
 	if strings.TrimSpace(callID) != "" {
-		recall = " Call recall_memory with tool_call_id \"" + callID + "\" to retrieve the full output."
+		recall = " Call " + recallMemoryToolName + " with tool_call_id \"" + callID + "\" to retrieve the full output."
 	}
 	return fmt.Sprintf("\n\n[%s output truncated to fit the context window: the first ~%d of ~%d tokens are shown.%s]",
 		name, keptTokens, originalTokens, recall)

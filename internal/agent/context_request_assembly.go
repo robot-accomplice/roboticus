@@ -185,7 +185,7 @@ func toolResultStub(name, callID, status string, failed bool) string {
 	// the tool again, and repeating a side-effecting call is a worse outcome than a long request.
 	recall := ""
 	if strings.TrimSpace(callID) != "" {
-		recall = " Call recall_memory with tool_call_id \"" + callID + "\" to retrieve the output."
+		recall = " Call " + recallMemoryToolName + " with tool_call_id \"" + callID + "\" to retrieve the output."
 	}
 	return "[" + name + " ran earlier in this turn and " + outcome +
 		". Its output was removed to stay within the context window; it is still stored." + recall +
