@@ -325,8 +325,6 @@ test-only internal/db/calendar_refs.go scanCalendarRef
 test-only internal/db/calendar_refs.go sqliteTime
 test-only internal/db/checkpoint_repo.go CheckpointRepository.LoadCheckpoint
 test-only internal/db/checkpoint_repo.go CheckpointRepository.SaveCheckpoint
-test-only internal/db/cron_repo.go CronRepository.ReleaseLease
-test-only internal/db/cron_repo.go CronRepository.TryAcquireLease
 test-only internal/db/efficiency_repo.go EfficiencyRepository.ComputeEfficiency
 test-only internal/db/efficiency_repo.go EfficiencyRepository.buildModelEfficiency
 test-only internal/db/efficiency_repo.go EfficiencyRepository.computeQualityForModel

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 const migration196 = "196_approval_times_epoch_ms.sql"
@@ -150,12 +152,14 @@ func TestMigration196_ApprovalTimesBecomeEpochMs(t *testing.T) {
 		t.Errorf("idx_approvals_status missing after rebuild (count %d, err %v)", idx, err)
 	}
 
-	// The sweep must expire the unreadable timeout and keep the live one. The sleep moves the clock
-	// past the migration millisecond, because the sweep compares with a strict "<".
-	time.Sleep(2 * time.Millisecond)
-	if _, err := NewApprovalsRepository(store).ExpireOverduePending(ctx); err != nil {
-		t.Fatal(err)
-	}
+	// The sweep must expire the unreadable timeout and keep the live one. The migration stamped the
+	// unreadable timeout with the current millisecond and the sweep compares with a strict "<" on the
+	// wall clock, so poll until the clock passes that millisecond.
+	approvals := NewApprovalsRepository(store)
+	require.Eventually(t, func() bool {
+		n, err := approvals.ExpireOverduePending(ctx)
+		return err == nil && n > 0
+	}, 10*time.Second, time.Millisecond)
 	for id, wantStatus := range map[string]string{"pending-bad-timeout": "timed_out", "pending-live": "pending"} {
 		var got string
 		if err := store.QueryRowContext(ctx, `SELECT status FROM approval_requests WHERE id = ?`, id).Scan(&got); err != nil {

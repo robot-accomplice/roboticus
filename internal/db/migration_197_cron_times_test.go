@@ -173,14 +173,14 @@ func TestMigration197_CronTimesBecomeEpochMs(t *testing.T) {
 		}
 	}
 
-	// The sweep must free the unreadable lease and keep the future-dated one. The
-	// sleep moves the clock past the migration millisecond, because the sweep compares with "<".
-	time.Sleep(2 * time.Millisecond)
+	// The sweep must free the unreadable lease and keep the future-dated one. The sweep
+	// runs one millisecond after now, because it compares with "<" and the migration
+	// stamped the unreadable lease with the current millisecond.
 	if _, err := store.ExecContext(ctx,
 		`UPDATE cron_jobs SET lease_expires_at = ? WHERE id = 'rfc3339-text'`, EpochMs(time.Now().Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ClearExpiredCronLeases(ctx, store, time.Now()); err != nil {
+	if _, err := ClearExpiredCronLeases(ctx, store, time.Now().Add(time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	for id, wantHeld := range map[string]bool{"unparseable": false, "rfc3339-text": true} {
