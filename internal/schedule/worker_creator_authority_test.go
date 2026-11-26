@@ -27,7 +27,7 @@ func TestCronWorker_LoadsCreatorAuthority(t *testing.T) {
 	for _, r := range rows {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, payload_json, enabled, next_run_at, creator_authority)
-			 VALUES (?, ?, 'a1', 'cron', '*/15 * * * *', '{}', 1, '2026-01-01T00:00:00Z', ?)`, r.id, r.id, r.stored); err != nil {
+			 VALUES (?, ?, 'a1', 'cron', '*/15 * * * *', '{}', 1, unixepoch('2026-01-01T00:00:00Z') * 1000, ?)`, r.id, r.id, r.stored); err != nil {
 			t.Fatalf("insert %s: %v", r.id, err)
 		}
 	}

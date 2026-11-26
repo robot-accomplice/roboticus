@@ -15,9 +15,9 @@ func TestSchedulerProvider_CandidatesFromFailedAndDueCronJobs(t *testing.T) {
 	if _, err := store.ExecContext(ctx, `
 INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, next_run_at, last_error)
 VALUES
-  ('cron-failed', 'daily security briefing', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, datetime('now', '+1 hour'), 'provider failed'),
-  ('cron-due', 'news threat monitor', 1, 'cron', '0 6 * * *', 'agent-1', '{}', '', 0, datetime('now', '-1 hour'), ''),
-  ('cron-disabled', 'disabled job', 0, 'cron', '* * * * *', 'agent-1', '{}', 'failed', 3, datetime('now', '-1 hour'), '')`); err != nil {
+  ('cron-failed', 'daily security briefing', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, unixepoch('now', '+1 hour') * 1000, 'provider failed'),
+  ('cron-due', 'news threat monitor', 1, 'cron', '0 6 * * *', 'agent-1', '{}', '', 0, unixepoch('now', '-1 hour') * 1000, ''),
+  ('cron-disabled', 'disabled job', 0, 'cron', '* * * * *', 'agent-1', '{}', 'failed', 3, unixepoch('now', '-1 hour') * 1000, '')`); err != nil {
 		t.Fatalf("seed cron jobs: %v", err)
 	}
 
@@ -89,10 +89,10 @@ func TestSchedulerProvider_SystemicFailureYieldsSingleTriageNotPerJobFanout(t *t
 	if _, err := store.ExecContext(ctx, `
 INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, next_run_at, last_error)
 VALUES
-  ('c1', 'job one',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, datetime('now', '+1 hour'), 'scheduler unavailable'),
-  ('c2', 'job two',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 3, datetime('now', '+1 hour'), 'scheduler unavailable'),
-  ('c3', 'job three', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'error',  1, datetime('now', '+1 hour'), 'scheduler unavailable'),
-  ('c4', 'job four',  1, 'cron', '0 6 * * *', 'agent-1', '{}', '',       0, datetime('now', '-1 hour'), '')`); err != nil {
+  ('c1', 'job one',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, unixepoch('now', '+1 hour') * 1000, 'scheduler unavailable'),
+  ('c2', 'job two',   1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 3, unixepoch('now', '+1 hour') * 1000, 'scheduler unavailable'),
+  ('c3', 'job three', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'error',  1, unixepoch('now', '+1 hour') * 1000, 'scheduler unavailable'),
+  ('c4', 'job four',  1, 'cron', '0 6 * * *', 'agent-1', '{}', '',       0, unixepoch('now', '-1 hour') * 1000, '')`); err != nil {
 		t.Fatalf("seed cron jobs: %v", err)
 	}
 

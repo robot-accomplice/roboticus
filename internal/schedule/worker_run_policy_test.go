@@ -22,7 +22,7 @@ func insertPolicyJob(t *testing.T, w *CronWorker, id, kind, expr string, everyMs
 	t.Helper()
 	var next any
 	if nextRun != nil {
-		next = nextRun.UTC().Format(time.RFC3339)
+		next = nextRun.UnixMilli()
 	}
 	if _, err := w.store.ExecContext(context.Background(),
 		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms, payload_json, enabled, next_run_at, late_window_ms, active_hours)
@@ -55,9 +55,14 @@ func runRows(t *testing.T, w *CronWorker, id string) []runRow {
 
 func jobState(t *testing.T, w *CronWorker, id string) (enabled bool, nextRun sql.NullString, lastStatus sql.NullString) {
 	t.Helper()
+	var nextMs sql.NullInt64
 	if err := w.store.QueryRowContext(context.Background(),
-		`SELECT enabled, next_run_at, last_status FROM cron_jobs WHERE id = ?`, id).Scan(&enabled, &nextRun, &lastStatus); err != nil {
+		`SELECT enabled, next_run_at, last_status FROM cron_jobs WHERE id = ?`, id).Scan(&enabled, &nextMs, &lastStatus); err != nil {
 		t.Fatal(err)
+	}
+	// Render epoch ms as RFC3339 UTC so assertions read as wall-clock times.
+	if nextMs.Valid {
+		nextRun = sql.NullString{String: time.UnixMilli(nextMs.Int64).UTC().Format(time.RFC3339), Valid: true}
 	}
 	return
 }

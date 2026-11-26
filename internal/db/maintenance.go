@@ -103,15 +103,13 @@ func (s *Store) RunMaintenance(ctx context.Context, opts MaintenanceOptions) (Ma
 
 	// 3. Optional pruning of stale operational rows.
 	if opts.Prune {
-		res, err := s.ExecContext(ctx,
-			`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
-			 WHERE lease_expires_at IS NOT NULL AND lease_expires_at < datetime('now')`)
+		leases, err := ClearExpiredCronLeases(ctx, s, time.Now())
 		if err != nil {
 			return rep, fmt.Errorf("prune expired leases: %w", err)
 		}
-		rep.LeasesCleared, _ = res.RowsAffected()
+		rep.LeasesCleared = leases
 
-		res, err = s.ExecContext(ctx,
+		res, err := s.ExecContext(ctx,
 			`DELETE FROM abuse_events WHERE created_at < datetime('now', '-30 days')`)
 		if err != nil {
 			return rep, fmt.Errorf("prune abuse events: %w", err)

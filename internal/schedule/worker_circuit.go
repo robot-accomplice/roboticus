@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
 )
 
 const (
@@ -59,7 +61,7 @@ func (w *CronWorker) applyCircuitBackoff(ctx context.Context, job *CronJob, now 
 	if cooldown > cronBackoffMaxCooldown {
 		cooldown = cronBackoffMaxCooldown
 	}
-	nextRun := now.Add(cooldown).UTC().Format(time.RFC3339)
+	nextRun := db.EpochMs(now.Add(cooldown))
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET last_status = 'backoff', last_error = ?, next_run_at = ?,
 		        lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,

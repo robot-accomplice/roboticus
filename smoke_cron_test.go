@@ -85,8 +85,8 @@ func TestSmoke_SchedulerLease(t *testing.T) {
 	// Acquire lease — should succeed on the inline columns.
 	res, err := store.ExecContext(context.Background(),
 		`UPDATE cron_jobs
-		 SET lease_holder = 'test-instance', lease_expires_at = datetime('now', '+60 seconds')
-		 WHERE id = 'lease-test' AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`)
+		 SET lease_holder = 'test-instance', lease_expires_at = (unixepoch('now', '+60 seconds') * 1000)
+		 WHERE id = 'lease-test' AND (lease_holder IS NULL OR lease_expires_at < unixepoch('now') * 1000)`)
 	if err != nil {
 		t.Fatalf("acquire lease: %v", err)
 	}
@@ -98,8 +98,8 @@ func TestSmoke_SchedulerLease(t *testing.T) {
 	// Second acquire should fail (already held).
 	res, err = store.ExecContext(context.Background(),
 		`UPDATE cron_jobs
-		 SET lease_holder = 'other-instance', lease_expires_at = datetime('now', '+60 seconds')
-		 WHERE id = 'lease-test' AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`)
+		 SET lease_holder = 'other-instance', lease_expires_at = (unixepoch('now', '+60 seconds') * 1000)
+		 WHERE id = 'lease-test' AND (lease_holder IS NULL OR lease_expires_at < unixepoch('now') * 1000)`)
 	if err != nil {
 		t.Fatalf("second acquire: %v", err)
 	}

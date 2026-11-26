@@ -13,3 +13,30 @@ func EpochMs(t time.Time) int64 {
 func TimeFromEpochMs(ms int64) time.Time {
 	return time.UnixMilli(ms).UTC()
 }
+
+// EpochMsPtr is EpochMs for a nullable column: nil stays NULL.
+func EpochMsPtr(t *time.Time) *int64 {
+	if t == nil {
+		return nil
+	}
+	ms := EpochMs(*t)
+	return &ms
+}
+
+// TimePtrFromEpochMs reads a nullable stored timestamp back: NULL stays nil.
+func TimePtrFromEpochMs(ms *int64) *time.Time {
+	if ms == nil {
+		return nil
+	}
+	t := TimeFromEpochMs(*ms)
+	return &t
+}
+
+// EpochMsText formats a nullable stored timestamp as RFC3339 UTC for display and
+// JSON. NULL becomes "".
+func EpochMsText(ms *int64) string {
+	if ms == nil {
+		return ""
+	}
+	return TimeFromEpochMs(*ms).Format(time.RFC3339)
+}

@@ -99,40 +99,10 @@ func GetCronJob(store *db.Store) http.HandlerFunc {
 		id := chi.URLParam(r, "id")
 		row := db.NewRouteQueries(store).GetCronJob(r.Context(), id)
 
-		var name, scheduleKind, agentID, payloadJSON string
-		var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
-		var scheduleEveryMs *int64
-		var enabled bool
-		var deliveryMode, deliveryChannel, deliveryRecipient string
-		if err := row.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
-			&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
-			&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
+		j, err := cronstate.ScanJob(row)
+		if err != nil {
 			writeError(w, http.StatusNotFound, "cron job not found")
 			return
-		}
-		j := map[string]any{
-			"id": id, "name": name, "enabled": enabled,
-			"schedule_kind": scheduleKind, "agent_id": agentID, "payload": payloadJSON,
-			"payload_json":  payloadJSON,
-			"delivery_mode": deliveryMode, "delivery_channel": deliveryChannel, "delivery_recipient": deliveryRecipient,
-		}
-		if description != nil {
-			j["description"] = *description
-		}
-		if scheduleExpr != nil {
-			j["schedule_expr"] = *scheduleExpr
-		}
-		if scheduleEveryMs != nil {
-			j["schedule_every_ms"] = *scheduleEveryMs
-		}
-		if lastRunAt != nil {
-			j["last_run_at"] = *lastRunAt
-		}
-		if lastStatus != nil {
-			j["last_status"] = *lastStatus
-		}
-		if nextRunAt != nil {
-			j["next_run_at"] = *nextRunAt
 		}
 		writeJSON(w, http.StatusOK, j)
 	}

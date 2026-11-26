@@ -124,7 +124,7 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 	}
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO cron_runs (job_id, status, duration_ms, error_msg, timestamp)
-		 VALUES ('job1', 'failed', 10, 'boom', datetime('now'))`); err != nil {
+		 VALUES ('job1', 'failed', 10, 'boom', unixepoch('now') * 1000)`); err != nil {
 		t.Fatalf("seed cron run: %v", err)
 	}
 

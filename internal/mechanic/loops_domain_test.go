@@ -105,13 +105,13 @@ func loopsFixture(t *testing.T) (*core.Config, *db.Store) {
 // matureAnalysis is what every "never happened" check needs before absence means anything.
 func matureAnalysis() *LoopsAnalysis { return &LoopsAnalysis{Mature: true} }
 
-func insertCronJob(t *testing.T, store *db.Store, name, mode, channel, nextRun string, consecutiveErrors int) {
+func insertCronJob(t *testing.T, store *db.Store, name, mode, channel string, nextRun time.Time, consecutiveErrors int) {
 	t.Helper()
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, agent_id, payload_json,
 		     delivery_mode, delivery_channel, next_run_at, consecutive_errors, last_error)
 		 VALUES (?, ?, 1, 'every', 'agent', '{}', ?, ?, ?, ?, ?)`,
-		name+"-id", name, mode, channel, nextRun, consecutiveErrors, "boom"); err != nil {
+		name+"-id", name, mode, channel, db.EpochMs(nextRun), consecutiveErrors, "boom"); err != nil {
 		t.Fatalf("insert cron job: %v", err)
 	}
 }
@@ -122,7 +122,7 @@ func insertCronJob(t *testing.T, store *db.Store, name, mode, channel, nextRun s
 func TestCheckCronJobs_ReportsDeliveryToAChannelThatIsGone(t *testing.T) {
 	cfg, store := loopsFixture(t)
 	cfg.Channels.Telegram = nil // telegram is not configured
-	future := time.Now().UTC().Add(time.Hour).Format("2006-01-02 15:04:05")
+	future := time.Now().UTC().Add(time.Hour)
 	insertCronJob(t, store, "daily-digest", "channel", "telegram", future, 0)
 
 	d := loopsDomain{cfg: cfg, store: store}
@@ -146,7 +146,7 @@ func TestCheckCronJobs_ReportsDeliveryToAChannelThatIsGone(t *testing.T) {
 func TestCheckCronJobs_NoDeliveryModeIsNotAnOrphanedDelivery(t *testing.T) {
 	cfg, store := loopsFixture(t)
 	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
-	future := time.Now().UTC().Add(time.Hour).Format("2006-01-02 15:04:05")
+	future := time.Now().UTC().Add(time.Hour)
 	insertCronJob(t, store, "local-job", "none", "", future, 0)
 
 	d := loopsDomain{cfg: cfg, store: store}
@@ -162,7 +162,7 @@ func TestCheckCronJobs_NoDeliveryModeIsNotAnOrphanedDelivery(t *testing.T) {
 // until someone goes looking for output that never arrived.
 func TestCheckCronJobs_ReportsAnOverdueJobNothingIsRunning(t *testing.T) {
 	cfg, store := loopsFixture(t)
-	past := time.Now().UTC().Add(-6 * time.Hour).Format("2006-01-02 15:04:05")
+	past := time.Now().UTC().Add(-6 * time.Hour)
 	insertCronJob(t, store, "hourly-sync", "none", "", past, 0)
 
 	d := loopsDomain{cfg: cfg, store: store}
@@ -179,7 +179,7 @@ func TestCheckCronJobs_ReportsAnOverdueJobNothingIsRunning(t *testing.T) {
 // late would fire constantly on a healthy instance, which is how a detector gets ignored.
 func TestCheckCronJobs_ToleratesAJobThatIsMerelyLate(t *testing.T) {
 	cfg, store := loopsFixture(t)
-	justLate := time.Now().UTC().Add(-2 * time.Minute).Format("2006-01-02 15:04:05")
+	justLate := time.Now().UTC().Add(-2 * time.Minute)
 	insertCronJob(t, store, "frequent", "none", "", justLate, 0)
 
 	d := loopsDomain{cfg: cfg, store: store}
@@ -194,7 +194,7 @@ func TestCheckCronJobs_ToleratesAJobThatIsMerelyLate(t *testing.T) {
 // accomplishes nothing on each run, and the schedule looks healthy from every angle but its results.
 func TestCheckCronJobs_ReportsAJobThatFailsEveryTime(t *testing.T) {
 	cfg, store := loopsFixture(t)
-	future := time.Now().UTC().Add(time.Hour).Format("2006-01-02 15:04:05")
+	future := time.Now().UTC().Add(time.Hour)
 	insertCronJob(t, store, "broken", "none", "", future, cronConsecutiveErrorLimit)
 
 	d := loopsDomain{cfg: cfg, store: store}
@@ -356,7 +356,7 @@ func TestCheckCronJobs_AConfiguredDeliveryChannelIsNotAFinding(t *testing.T) {
 	// keystore-token presence alone, so the two disagree about what "configured" means for
 	// telegram. Until that is settled this check follows the flag, as every status surface does.
 	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
-	future := time.Now().UTC().Add(time.Hour).Format("2006-01-02 15:04:05")
+	future := time.Now().UTC().Add(time.Hour)
 	insertCronJob(t, store, "working-digest", "channel", "telegram", future, 0)
 
 	d := loopsDomain{cfg: cfg, store: store}

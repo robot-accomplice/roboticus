@@ -140,7 +140,7 @@ func (d loopsDomain) run(ctx context.Context, apply bool, sel Selection) (Domain
 // checkCronJobs reports schedules that cannot do what they were set up to do.
 func (d loopsDomain) checkCronJobs(ctx context.Context, report *DomainReport, a *LoopsAnalysis) {
 	rows, err := d.store.QueryContext(ctx,
-		`SELECT id, name, delivery_mode, COALESCE(delivery_channel, ''), COALESCE(next_run_at, ''),
+		`SELECT id, name, delivery_mode, COALESCE(delivery_channel, ''), next_run_at,
 		        consecutive_errors, COALESCE(last_error, '')
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
@@ -151,7 +151,8 @@ func (d loopsDomain) checkCronJobs(ctx context.Context, report *DomainReport, a 
 	configured := configuredChannelNames(d.cfg)
 	now := time.Now().UTC()
 	for rows.Next() {
-		var id, name, mode, channel, nextRun, lastErr string
+		var id, name, mode, channel, lastErr string
+		var nextRun *int64
 		var consecutiveErrors int
 		if err := rows.Scan(&id, &name, &mode, &channel, &nextRun, &consecutiveErrors, &lastErr); err != nil {
 			continue
@@ -184,8 +185,8 @@ func (d loopsDomain) checkCronJobs(ctx context.Context, report *DomainReport, a 
 
 		// An ENABLED job whose next run is long past is one nothing is executing -- a dead
 		// scheduler loop, or a lease no live holder will ever release.
-		if ts, err := parseSQLiteTimestamp(nextRun); err == nil {
-			if overdue := now.Sub(ts); overdue > cronOverdueGrace {
+		if nextRun != nil {
+			if overdue := now.Sub(db.TimeFromEpochMs(*nextRun)); overdue > cronOverdueGrace {
 				a.OverdueJobs++
 				report.Proposed = append(report.Proposed, Action{
 					Summary: fmt.Sprintf("scheduled job %q was due %s ago and has not run: nothing is executing it", name, overdue.Round(time.Minute)),

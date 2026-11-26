@@ -107,7 +107,7 @@ func TestCronRepository_TryAcquireLease_ExpiredLease(t *testing.T) {
 	}
 	// Set lease_expires_at to the past.
 	_, err = store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_expires_at = datetime('now', '-10 seconds') WHERE id = ?`, "job-3")
+		`UPDATE cron_jobs SET lease_expires_at = unixepoch('now', '-10 seconds') * 1000 WHERE id = ?`, "job-3")
 	if err != nil {
 		t.Fatalf("manual expire: %v", err)
 	}

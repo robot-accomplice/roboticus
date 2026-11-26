@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"kopos/internal/cronstate"
+	"kopos/internal/db"
 	scheduler "kopos/internal/schedule"
 )
 
@@ -140,7 +141,7 @@ func normalizeCronAction(action, subcommand string) string {
 func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 	rows, err := tctx.Store.QueryContext(ctx,
 		`SELECT id, name, schedule_expr, enabled, COALESCE(payload_json, ''),
-		        COALESCE(last_run_at, ''), COALESCE(last_status, ''), COALESCE(next_run_at, '')
+		        last_run_at, COALESCE(last_status, ''), next_run_at
 		   FROM cron_jobs ORDER BY id DESC LIMIT 20`)
 	if err != nil {
 		return nil, fmt.Errorf("query cron_jobs: %w", err)
@@ -168,9 +169,11 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		var schedExpr *string
 		var enabled int
 		var payload string
-		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled, &payload, &j.LastRun, &j.LastStatus, &j.NextRun); err != nil {
+		var lastRun, nextRun *int64
+		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled, &payload, &lastRun, &j.LastStatus, &nextRun); err != nil {
 			return nil, fmt.Errorf("scan cron_jobs row: %w", err)
 		}
+		j.LastRun, j.NextRun = db.EpochMsText(lastRun), db.EpochMsText(nextRun)
 		if schedExpr != nil {
 			j.Schedule = *schedExpr
 		}

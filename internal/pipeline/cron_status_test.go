@@ -24,9 +24,9 @@ func TestCronStatusCounts_ReportsRunsNotJustFailures(t *testing.T) {
 	          VALUES ('j1','news',1,'cron','duncan','main','{}'), ('j2','briefing',1,'cron','duncan','main','{}')`)
 	// 2 runs in the last 24h (1 failed) + 1 old run that must be excluded.
 	mustExec(`INSERT INTO cron_runs (id,job_id,status,timestamp) VALUES
-	          ('r1','j1','success',datetime('now')),
-	          ('r2','j1','failed',datetime('now','-1 hours')),
-	          ('r3','j2','success',datetime('now','-2 days'))`)
+	          ('r1','j1','success',unixepoch('now') * 1000),
+	          ('r2','j1','failed',unixepoch('now', '-1 hours') * 1000),
+	          ('r3','j2','success',unixepoch('now', '-2 days') * 1000)`)
 
 	cs, err := cronStatusCounts(ctx, store)
 	if err != nil {

@@ -30,7 +30,7 @@ type CronWorker struct {
 	//     ticker flooding the single serialized writer).
 	//   onLeaseRenewed, if set, is invoked after each renewal that actually
 	//     extended the held lease, so a test can synchronize on the event instead
-	//     of polling the whole-second-rounded lease_expires_at.
+	//     of polling lease_expires_at.
 	newRenewTicker func(time.Duration) (<-chan time.Time, func())
 	onLeaseRenewed func()
 	//   now overrides the clock the worker reads in tick and RunJobNow, so a test can place a run
@@ -57,7 +57,7 @@ func NewCronWorker(store *db.Store, instanceID string, interval time.Duration, e
 		interval:        interval,
 		executor:        executor,
 		errBus:          errBus,
-		leaseDuration:   60 * time.Second,
+		leaseDuration:   db.DefaultCronLeaseDuration,
 		leaseRenewEvery: 20 * time.Second,
 	}
 }
@@ -159,8 +159,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 	var jobs []*CronJob
 	for rows.Next() {
 		var job CronJob
-		var lastRun, nextRun, creatorAuthority *string
-		var intervalMs *int64
+		var creatorAuthority *string
+		var intervalMs, lastRun, nextRun *int64
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
@@ -174,14 +174,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		if intervalMs != nil {
 			job.IntervalMs = *intervalMs
 		}
-		if lastRun != nil {
-			t, _ := time.Parse(time.RFC3339, *lastRun)
-			job.LastRunAt = &t
-		}
-		if nextRun != nil {
-			t, _ := time.Parse(time.RFC3339, *nextRun)
-			job.NextRunAt = &t
-		}
+		job.LastRunAt = db.TimePtrFromEpochMs(lastRun)
+		job.NextRunAt = db.TimePtrFromEpochMs(nextRun)
 		jobs = append(jobs, &job)
 	}
 	return jobs, nil
@@ -274,8 +268,8 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 	)
 
 	var job CronJob
-	var lastRun, nextRun, creatorAuthority *string
-	var intervalMs *int64
+	var creatorAuthority *string
+	var intervalMs, lastRun, nextRun *int64
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
@@ -287,14 +281,8 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 	if intervalMs != nil {
 		job.IntervalMs = *intervalMs
 	}
-	if lastRun != nil {
-		t, _ := time.Parse(time.RFC3339, *lastRun)
-		job.LastRunAt = &t
-	}
-	if nextRun != nil {
-		t, _ := time.Parse(time.RFC3339, *nextRun)
-		job.NextRunAt = &t
-	}
+	job.LastRunAt = db.TimePtrFromEpochMs(lastRun)
+	job.NextRunAt = db.TimePtrFromEpochMs(nextRun)
 	return &job, nil
 }
 
@@ -305,7 +293,7 @@ func (w *CronWorker) completeOneShot(ctx context.Context, job *CronJob, now time
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET enabled = 0, last_status = 'completed', next_run_at = NULL,
 		        last_run_at = ?, lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,
-		now.UTC().Format(time.RFC3339), job.ID); err != nil {
+		db.EpochMs(now), job.ID); err != nil {
 		w.reportSchedulerErr(err, "complete_one_shot")
 		return
 	}
@@ -317,7 +305,7 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 		`INSERT INTO cron_runs (job_id, status, duration_ms, error_msg, timestamp, reason)
 		 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		run.JobID, run.Status, run.DurationMs, run.ErrorMsg,
-		run.Timestamp.UTC().Format(time.RFC3339), run.Reason)
+		db.EpochMs(run.Timestamp), run.Reason)
 	if err != nil {
 		w.errBus.ReportIfErr(err, "scheduler", "record_run", core.SevWarning)
 	}
@@ -325,14 +313,9 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 
 func (w *CronWorker) updateLastRun(ctx context.Context, job *CronJob, now time.Time) {
 	nextRun := w.scheduler.CalculateNextRun(job, now)
-	var nextRunStr *string
-	if nextRun != nil {
-		s := nextRun.UTC().Format(time.RFC3339)
-		nextRunStr = &s
-	}
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET last_run_at = ?, next_run_at = ? WHERE id = ?`,
-		now.UTC().Format(time.RFC3339), nextRunStr, job.ID); err != nil {
+		db.EpochMs(now), db.EpochMsPtr(nextRun), job.ID); err != nil {
 		w.reportSchedulerErr(err, "update_last_run")
 	}
 }
@@ -370,11 +353,10 @@ func (w *CronWorker) handleRetry(ctx context.Context, job *CronJob, now time.Tim
 		backoff *= 2
 	}
 	retryAt := now.Add(time.Duration(backoff) * time.Millisecond)
-	retryStr := retryAt.UTC().Format(time.RFC3339)
 
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET retry_count = ?, next_run_at = ?, last_run_at = ? WHERE id = ?`,
-		newCount, retryStr, now.UTC().Format(time.RFC3339), job.ID); err != nil {
+		newCount, db.EpochMs(retryAt), db.EpochMs(now), job.ID); err != nil {
 		w.reportSchedulerErr(err, "handle_retry")
 	}
 

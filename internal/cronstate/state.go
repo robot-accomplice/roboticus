@@ -95,45 +95,9 @@ func readJobs(ctx context.Context, store *db.Store, tolerateMissingSchema bool) 
 
 	jobs := make([]any, 0)
 	for rows.Next() {
-		var id, name, scheduleKind, agentID, payloadJSON string
-		var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
-		var scheduleEveryMs *int64
-		var enabled bool
-		var deliveryMode, deliveryChannel, deliveryRecipient string
-		if err := rows.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
-			&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
-			&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
+		job, err := ScanJob(rows)
+		if err != nil {
 			return nil, err
-		}
-		job := map[string]any{
-			"id":                 id,
-			"name":               name,
-			"enabled":            enabled,
-			"schedule_kind":      scheduleKind,
-			"agent_id":           agentID,
-			"payload":            payloadJSON,
-			"payload_json":       payloadJSON,
-			"delivery_mode":      deliveryMode,
-			"delivery_channel":   deliveryChannel,
-			"delivery_recipient": deliveryRecipient,
-		}
-		if description != nil {
-			job["description"] = *description
-		}
-		if scheduleExpr != nil {
-			job["schedule_expr"] = *scheduleExpr
-		}
-		if scheduleEveryMs != nil {
-			job["schedule_every_ms"] = *scheduleEveryMs
-		}
-		if lastRunAt != nil {
-			job["last_run_at"] = *lastRunAt
-		}
-		if lastStatus != nil {
-			job["last_status"] = *lastStatus
-		}
-		if nextRunAt != nil {
-			job["next_run_at"] = *nextRunAt
 		}
 		jobs = append(jobs, job)
 	}
@@ -141,6 +105,53 @@ func readJobs(ctx context.Context, store *db.Store, tolerateMissingSchema bool) 
 		return nil, err
 	}
 	return map[string]any{"jobs": jobs}, nil
+}
+
+// ScanJob reads one cron_jobs row in the column order of the route queries ListCronJobs and
+// GetCronJob, and returns the API shape. last_run_at and next_run_at are stored as epoch ms and
+// go out as RFC3339 text, so the API shape does not change with the storage type.
+func ScanJob(row interface{ Scan(dest ...any) error }) (map[string]any, error) {
+	var id, name, scheduleKind, agentID, payloadJSON string
+	var description, scheduleExpr, lastStatus *string
+	var scheduleEveryMs, lastRunAt, nextRunAt *int64
+	var enabled bool
+	var deliveryMode, deliveryChannel, deliveryRecipient string
+	if err := row.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
+		&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
+		&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
+		return nil, err
+	}
+	job := map[string]any{
+		"id":                 id,
+		"name":               name,
+		"enabled":            enabled,
+		"schedule_kind":      scheduleKind,
+		"agent_id":           agentID,
+		"payload":            payloadJSON,
+		"payload_json":       payloadJSON,
+		"delivery_mode":      deliveryMode,
+		"delivery_channel":   deliveryChannel,
+		"delivery_recipient": deliveryRecipient,
+	}
+	if description != nil {
+		job["description"] = *description
+	}
+	if scheduleExpr != nil {
+		job["schedule_expr"] = *scheduleExpr
+	}
+	if scheduleEveryMs != nil {
+		job["schedule_every_ms"] = *scheduleEveryMs
+	}
+	if lastRunAt != nil {
+		job["last_run_at"] = db.EpochMsText(lastRunAt)
+	}
+	if lastStatus != nil {
+		job["last_status"] = *lastStatus
+	}
+	if nextRunAt != nil {
+		job["next_run_at"] = db.EpochMsText(nextRunAt)
+	}
+	return job, nil
 }
 
 func ReadRuns(ctx context.Context, store db.Querier, limit int) (map[string]any, error) {
@@ -172,8 +183,8 @@ func readRuns(ctx context.Context, store db.Querier, limit int, tolerateMissingS
 
 	runs := make([]any, 0)
 	for rows.Next() {
-		var id, jobID, status, createdAt string
-		var durationMs *int64
+		var id, jobID, status string
+		var durationMs, createdAt *int64
 		var errMsg, outputText, reason *string
 		if err := rows.Scan(&id, &jobID, &status, &durationMs, &errMsg, &outputText, &createdAt, &reason); err != nil {
 			return nil, err
@@ -182,7 +193,7 @@ func readRuns(ctx context.Context, store db.Querier, limit int, tolerateMissingS
 			"id":         id,
 			"job_id":     jobID,
 			"status":     status,
-			"created_at": createdAt,
+			"created_at": db.EpochMsText(createdAt),
 		}
 		if durationMs != nil {
 			run["duration_ms"] = *durationMs
@@ -223,10 +234,10 @@ func QueueJobNow(ctx context.Context, store db.Querier, idOrName string) (map[st
 		return nil, ErrNotFound
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now()
 	res, err := store.ExecContext(ctx,
 		`UPDATE cron_jobs SET next_run_at = ?, retry_count = 0 WHERE id = ? AND enabled = 1`,
-		now, id)
+		db.EpochMs(now), id)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +249,7 @@ func QueueJobNow(ctx context.Context, store db.Querier, idOrName string) (map[st
 		"id":          id,
 		"name":        name,
 		"queued":      true,
-		"next_run_at": now,
+		"next_run_at": now.UTC().Format(time.RFC3339),
 		"note":        "job queued for immediate scheduler pickup; verify completion with cron history",
 	}, nil
 }
@@ -250,7 +261,7 @@ func RecoverJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now()
 	res, err := store.ExecContext(ctx,
 		`UPDATE cron_jobs
 		    SET enabled = 1,
@@ -264,14 +275,14 @@ func RecoverJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 		     OR last_status = 'error'
 		     OR last_error IS NOT NULL
 		     OR lease_holder IS NOT NULL`,
-		now)
+		db.EpochMs(now))
 	if err != nil {
 		return nil, err
 	}
 	affected, _ := res.RowsAffected()
 	return map[string]any{
 		"recovered":   affected,
-		"next_run_at": now,
+		"next_run_at": now.UTC().Format(time.RFC3339),
 		"note":        "matching paused or failed jobs were reset for scheduler pickup; verify completion with cron history",
 	}, nil
 }

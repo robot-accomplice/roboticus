@@ -8,6 +8,7 @@ import (
 	"kopos/testutil"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -261,7 +262,7 @@ func TestCronTool_HistoryReturnsRunEvidence(t *testing.T) {
 	}
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO cron_runs (id, job_id, status, duration_ms, error_msg, timestamp)
-		 VALUES ('run-history-1', 'cron-history-1', 'success', 42, '', '2026-05-08T06:00:00Z')`); err != nil {
+		 VALUES ('run-history-1', 'cron-history-1', 'success', 42, '', unixepoch('2026-05-08T06:00:00Z') * 1000)`); err != nil {
 		t.Fatalf("insert cron run: %v", err)
 	}
 
@@ -281,7 +282,7 @@ func TestCronTool_RunQueuesImmediateSchedulerPickup(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, next_run_at, retry_count)
-		 VALUES ('cron-run-1', 'missed-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}', '2099-01-01T00:00:00Z', 2)`); err != nil {
+		 VALUES ('cron-run-1', 'missed-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}', unixepoch('2099-01-01T00:00:00Z') * 1000, 2)`); err != nil {
 		t.Fatalf("insert cron job: %v", err)
 	}
 
@@ -294,7 +295,7 @@ func TestCronTool_RunQueuesImmediateSchedulerPickup(t *testing.T) {
 		t.Fatalf("run output should be explicit queue evidence, got: %s", result.Output)
 	}
 
-	var nextRun string
+	var nextRun int64
 	var retryCount int
 	if err := store.QueryRowContext(context.Background(),
 		`SELECT next_run_at, retry_count FROM cron_jobs WHERE id = 'cron-run-1'`).Scan(&nextRun, &retryCount); err != nil {
@@ -303,8 +304,8 @@ func TestCronTool_RunQueuesImmediateSchedulerPickup(t *testing.T) {
 	if retryCount != 0 {
 		t.Fatalf("retry_count = %d, want 0", retryCount)
 	}
-	if nextRun == "" || strings.HasPrefix(nextRun, "2099-") {
-		t.Fatalf("next_run_at = %q, want immediate timestamp", nextRun)
+	if nextRun == 0 || time.UnixMilli(nextRun).After(time.Now().Add(time.Minute)) {
+		t.Fatalf("next_run_at = %d, want immediate timestamp", nextRun)
 	}
 }
 

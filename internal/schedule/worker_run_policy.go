@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
 )
 
 // quietRunReason is the cron_runs.reason of a silent run that had nothing to report.
@@ -37,7 +39,7 @@ func (w *CronWorker) applyPolicyDecision(ctx context.Context, job *CronJob, now 
 		}
 		_, err = w.store.ExecContext(ctx,
 			`UPDATE cron_jobs SET last_status = ?, last_error = ?, next_run_at = ? WHERE id = ?`,
-			string(d.status), d.reason, next.UTC().Format(time.RFC3339), job.ID)
+			string(d.status), d.reason, db.EpochMs(next), job.ID)
 	default:
 		_, err = w.store.ExecContext(ctx,
 			`UPDATE cron_jobs SET last_status = ?, last_error = ? WHERE id = ?`,

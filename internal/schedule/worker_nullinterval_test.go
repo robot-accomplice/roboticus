@@ -18,7 +18,7 @@ func TestCronWorkerTick_CronJobWithNullIntervalMs_Executes(t *testing.T) {
 
 	_, err := store.ExecContext(bgCtx,
 		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, payload_json, enabled, next_run_at)
-		 VALUES ('null-ms', 'briefing', 'a1', 'cron', '*/15 * * * *', '{}', 1, '2026-01-01T00:00:00Z')`)
+		 VALUES ('null-ms', 'briefing', 'a1', 'cron', '*/15 * * * *', '{}', 1, unixepoch('2026-01-01T00:00:00Z') * 1000)`)
 	if err != nil {
 		t.Fatalf("insert job: %v", err)
 	}

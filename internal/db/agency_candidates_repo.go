@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"kopos/internal/core"
 )
@@ -241,18 +242,18 @@ func (r *AgencyCandidateRepository) DormantContacts(ctx context.Context) ([]core
 // AttentionScheduler returns enabled cron jobs that appear due or in error.
 func (r *AgencyCandidateRepository) AttentionScheduler(ctx context.Context) ([]core.AgencySchedulerRow, error) {
 	rows, err := r.q.QueryContext(ctx, `
-SELECT id, name, COALESCE(last_status, ''), COALESCE(next_run_at, ''), consecutive_errors, COALESCE(last_error, '')
+SELECT id, name, COALESCE(last_status, ''), next_run_at, consecutive_errors, COALESCE(last_error, '')
 FROM cron_jobs
 WHERE enabled = 1
   AND (
-    next_run_at <= datetime('now')
+    next_run_at <= ?
     OR consecutive_errors > 0
     OR COALESCE(last_status, '') IN ('failed', 'error')
   )
 ORDER BY
   CASE WHEN consecutive_errors > 0 OR COALESCE(last_status, '') IN ('failed', 'error') THEN 0 ELSE 1 END,
-  COALESCE(next_run_at, '') ASC
-LIMIT 20`)
+  COALESCE(next_run_at, 0) ASC
+LIMIT 20`, EpochMs(time.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -261,9 +262,11 @@ LIMIT 20`)
 	var out []core.AgencySchedulerRow
 	for rows.Next() {
 		var s core.AgencySchedulerRow
-		if err := rows.Scan(&s.ID, &s.Name, &s.LastStatus, &s.NextRunAt, &s.ConsecutiveErrors, &s.LastError); err != nil {
+		var nextRunAt *int64
+		if err := rows.Scan(&s.ID, &s.Name, &s.LastStatus, &nextRunAt, &s.ConsecutiveErrors, &s.LastError); err != nil {
 			return nil, err
 		}
+		s.NextRunAt = EpochMsText(nextRunAt)
 		out = append(out, s)
 	}
 	return out, rows.Err()

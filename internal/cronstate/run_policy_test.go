@@ -59,7 +59,7 @@ func TestReadRuns_ShowsRunPolicyReason(t *testing.T) {
 	const why = "late_window: scheduled 2026-11-16T08:00:00Z, 7h0m0s late, window 30m0s"
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO cron_runs (job_id, status, duration_ms, reason, timestamp)
-		 VALUES ('j1', 'skipped_missed', 0, ?, '2026-11-16T15:00:00Z')`, why); err != nil {
+		 VALUES ('j1', 'skipped_missed', 0, ?, unixepoch('2026-11-16T15:00:00Z') * 1000)`, why); err != nil {
 		t.Fatal(err)
 	}
 	out, err := ReadRunsStrict(ctx, store, 10)

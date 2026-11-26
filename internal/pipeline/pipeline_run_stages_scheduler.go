@@ -234,7 +234,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 	}
 	rows, err := p.store.QueryContext(ctx,
 		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, ''),
-		        COALESCE(last_run_at, ''), COALESCE(last_status, ''), COALESCE(next_run_at, '')
+		        last_run_at, COALESCE(last_status, ''), next_run_at
 		   FROM cron_jobs
 		  ORDER BY name ASC
 		  LIMIT 20`)
@@ -248,9 +248,10 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 	b.WriteString("Cron jobs:\n")
 	count := 0
 	for rows.Next() {
-		var name, schedule, payload, lastRun, lastStatus, nextRun string
+		var name, schedule, payload, lastStatus string
+		var lastRunMs, nextRunMs *int64
 		var enabled bool
-		if err := rows.Scan(&name, &schedule, &enabled, &payload, &lastRun, &lastStatus, &nextRun); err != nil {
+		if err := rows.Scan(&name, &schedule, &enabled, &payload, &lastRunMs, &lastStatus, &nextRunMs); err != nil {
 			pc.tr.EndSpan("error")
 			return nil, err
 		}
@@ -261,7 +262,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 		}
 		// Surface real EXECUTION status so the agent reports actual run history
 		// instead of inferring "functioning as designed" from configuration.
-		lastRunDisp := lastRun
+		lastRunDisp := db.EpochMsText(lastRunMs)
 		if lastRunDisp == "" {
 			lastRunDisp = "never"
 		}
@@ -269,7 +270,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 		if lastStatusDisp == "" {
 			lastStatusDisp = "unknown"
 		}
-		nextRunDisp := nextRun
+		nextRunDisp := db.EpochMsText(nextRunMs)
 		if nextRunDisp == "" {
 			nextRunDisp = "unscheduled"
 		}

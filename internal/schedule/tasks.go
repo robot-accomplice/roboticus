@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 // ---------------------------------------------------------------------------
@@ -250,12 +251,9 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 	start := t.clock()
 
 	// Clean up expired leases.
-	res2, err2 := t.Store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
-		 WHERE lease_expires_at IS NOT NULL AND lease_expires_at < datetime('now')`)
-	leases := int64(0)
-	if err2 == nil {
-		leases, _ = res2.RowsAffected()
+	leases, err := db.ClearExpiredCronLeases(ctx, t.Store, time.Now())
+	if err != nil {
+		log.Warn().Err(err).Msg("maintenance loop: clear expired cron leases failed")
 	}
 
 	log.Debug().

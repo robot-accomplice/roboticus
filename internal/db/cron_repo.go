@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -85,6 +86,10 @@ func CronPayloadGeneratesOutput(payloadJSON string) bool {
 }
 
 // CronRepository handles cron job persistence.
+// DefaultCronLeaseDuration is how long a cron execution lease holds when the
+// caller does not set its own duration.
+const DefaultCronLeaseDuration = 60 * time.Second
+
 type CronRepository struct {
 	q Querier
 }
@@ -176,10 +181,11 @@ func (r *CronRepository) UpdateJob(ctx context.Context, id string, setClauses []
 // Returns true if the lease was acquired (rows affected > 0).
 // The lease is granted only when no other holder owns it or the existing lease has expired.
 func (r *CronRepository) TryAcquireLease(ctx context.Context, jobID, holderID string) (bool, error) {
+	now := time.Now()
 	res, err := r.q.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_holder = ?, lease_expires_at = datetime('now', '+60 seconds')
-		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		holderID, jobID)
+		`UPDATE cron_jobs SET lease_holder = ?, lease_expires_at = ?
+		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < ?)`,
+		holderID, EpochMs(now.Add(DefaultCronLeaseDuration)), jobID, EpochMs(now))
 	if err != nil {
 		return false, err
 	}
@@ -188,6 +194,23 @@ func (r *CronRepository) TryAcquireLease(ctx context.Context, jobID, holderID st
 		return false, err
 	}
 	return n > 0, nil
+}
+
+// ClearExpiredCronLeases frees every cron lease that expired before now. It is the
+// one expired-lease sweep: the maintenance loop and the database maintenance prune
+// both call it. It takes only an ExecContext, so callers with a narrow store
+// interface can use it.
+func ClearExpiredCronLeases(ctx context.Context, ex interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, now time.Time) (int64, error) {
+	res, err := ex.ExecContext(ctx,
+		`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
+		 WHERE lease_expires_at IS NOT NULL AND lease_expires_at < ?`,
+		EpochMs(now))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // ReleaseLease releases the execution lease for a cron job, but only if the

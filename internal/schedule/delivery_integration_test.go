@@ -63,7 +63,7 @@ func TestCronDeliveryE2E(t *testing.T) {
 	worker := NewCronWorker(store, "test-instance", 1*time.Second, executor, errBus)
 
 	// Manually set last_run_at to the past so the job is due.
-	past := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	past := time.Now().Add(-2 * time.Hour).UnixMilli()
 	_, _ = store.ExecContext(ctx,
 		`UPDATE cron_jobs SET last_run_at = ? WHERE id = ?`, past, jobID)
 
@@ -138,7 +138,7 @@ func TestCronDeliveryE2E_ExecutorFailure(t *testing.T) {
 	errBus := core.NewErrorBus(ctx, 16)
 	worker := NewCronWorker(store, "test-instance", 1*time.Second, executor, errBus)
 
-	past := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	past := time.Now().Add(-2 * time.Hour).UnixMilli()
 	_, _ = store.ExecContext(ctx,
 		`UPDATE cron_jobs SET last_run_at = ? WHERE id = ?`, past, jobID)
 

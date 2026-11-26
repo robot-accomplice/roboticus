@@ -148,7 +148,7 @@ func TestLease_ExpiryAllowsReacquisition(t *testing.T) {
 
 	// Force-expire the lease.
 	_, _ = store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_expires_at = datetime('now', '-10 seconds') WHERE id = 'lease-2'`)
+		`UPDATE cron_jobs SET lease_expires_at = unixepoch('now', '-10 seconds') * 1000 WHERE id = 'lease-2'`)
 
 	w2 := NewCronWorker(store, "B", time.Second, nopExecutor(), nil)
 	if !w2.acquireLease(ctx, "lease-2") {
@@ -169,18 +169,15 @@ func TestClaimJobExecutionAdvancesNextRunAtBeforeExecutor(t *testing.T) {
 		t.Fatal("claimJobExecution should acquire due job")
 	}
 
-	var nextRun string
-	row := store.QueryRowContext(ctx, `SELECT COALESCE(next_run_at, '') FROM cron_jobs WHERE id = 'claim-advance-1'`)
+	var nextRun int64
+	row := store.QueryRowContext(ctx, `SELECT COALESCE(next_run_at, 0) FROM cron_jobs WHERE id = 'claim-advance-1'`)
 	if err := row.Scan(&nextRun); err != nil {
 		t.Fatalf("scan next_run_at: %v", err)
 	}
-	if nextRun == "" {
+	if nextRun == 0 {
 		t.Fatal("next_run_at should be advanced at claim time")
 	}
-	parsed, err := time.Parse(time.RFC3339, nextRun)
-	if err != nil {
-		t.Fatalf("parse next_run_at %q: %v", nextRun, err)
-	}
+	parsed := time.UnixMilli(nextRun)
 	if !parsed.After(now) {
 		t.Fatalf("next_run_at = %s, want after claim time %s", parsed, now)
 	}
@@ -343,7 +340,8 @@ func TestRunRecording_SuccessAndFailure(t *testing.T) {
 		t.Errorf("success=%d fail=%d, want 1 each", successCount, failCount)
 	}
 
-	var errorMsg, timestamp string
+	var errorMsg string
+	var timestamp int64
 	row = store.QueryRowContext(ctx,
 		`SELECT error_msg, timestamp FROM cron_runs
 		 WHERE job_id = 'run-1' AND status = 'failed'
@@ -354,8 +352,8 @@ func TestRunRecording_SuccessAndFailure(t *testing.T) {
 	if errorMsg != "boom" {
 		t.Fatalf("cron_runs.error_msg = %q, want boom", errorMsg)
 	}
-	if timestamp == "" {
-		t.Fatal("cron_runs.timestamp should not be empty")
+	if timestamp <= 0 {
+		t.Fatal("cron_runs.timestamp should be set")
 	}
 }
 
@@ -423,7 +421,7 @@ func TestCronWorker_CircuitBackoffNotPermanentDisable(t *testing.T) {
 
 	var enabled int
 	var status string
-	var nextRun *string
+	var nextRun *int64
 	if err := store.QueryRowContext(ctx,
 		`SELECT enabled, COALESCE(last_status,''), next_run_at FROM cron_jobs WHERE id='jb'`).
 		Scan(&enabled, &status, &nextRun); err != nil {
@@ -438,7 +436,7 @@ func TestCronWorker_CircuitBackoffNotPermanentDisable(t *testing.T) {
 	if nextRun == nil {
 		t.Fatal("backoff must set next_run_at to pause the job")
 	}
-	if nr, _ := time.Parse(time.RFC3339, *nextRun); !nr.After(now) {
+	if !time.UnixMilli(*nextRun).After(now) {
 		t.Errorf("next_run_at must be in the future (paused)")
 	}
 

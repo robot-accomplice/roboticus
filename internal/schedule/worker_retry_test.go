@@ -213,7 +213,7 @@ func TestCronWorker_RunOccurrenceIDIsStableAcrossRetries(t *testing.T) {
 
 	worker.tick(ctx) // first attempt: mints
 	// Make the retry due immediately rather than waiting out the backoff.
-	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = datetime('now','-1 hour') WHERE id = 'occ1'`)
+	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = unixepoch('now', '-1 hour') * 1000 WHERE id = 'occ1'`)
 	worker.tick(ctx) // retry of the SAME firing
 
 	if len(seen) != 2 {
@@ -246,7 +246,7 @@ func TestCronWorker_RunOccurrenceIDChangesAfterTheOccurrenceEnds(t *testing.T) {
 		}), nil)
 
 	worker.tick(ctx)
-	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = datetime('now','-1 hour') WHERE id = 'occ2'`)
+	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = unixepoch('now', '-1 hour') * 1000 WHERE id = 'occ2'`)
 	worker.tick(ctx) // the NEXT firing
 
 	if len(seen) != 2 {

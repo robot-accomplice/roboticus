@@ -130,7 +130,7 @@ func seedAgencyEvaluationRows(t *testing.T, store *db.Store) {
 	t.Helper()
 	if _, err := store.ExecContext(t.Context(), `
 INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, next_run_at, last_error)
-VALUES ('cron-failed', 'daily security briefing', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, datetime('now', '+1 hour'), 'provider failed')`); err != nil {
+VALUES ('cron-failed', 'daily security briefing', 1, 'cron', '0 8 * * *', 'agent-1', '{}', 'failed', 2, unixepoch('now', '+1 hour') * 1000, 'provider failed')`); err != nil {
 		t.Fatalf("seed agency cron row: %v", err)
 	}
 }

@@ -151,7 +151,7 @@ var knownRawSQL = map[string]int{
 	"internal/pipeline/post_turn_reflection.go":               5,
 	"internal/pipeline/turn_diagnostics_db.go":                8,
 	"internal/pipeline/turn_finalize.go":                      1,
-	"internal/schedule/tasks.go":                              5,
+	"internal/schedule/tasks.go":                              4,
 	"internal/schedule/worker.go":                             8,
 	"internal/schedule/worker_circuit.go":                     4,
 	"internal/schedule/worker_lease.go":                       4,

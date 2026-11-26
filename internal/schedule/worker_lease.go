@@ -2,20 +2,24 @@ package schedule
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
 )
 
 func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
 	// Use inline lease columns on cron_jobs (matches kopos approach).
 	// Atomically claim the job if unleased or if the previous lease has expired.
+	// Leases compare against the wall clock, not the worker's test clock, because
+	// another instance reads the same lease.
+	wall := time.Now()
 	res, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs
-		 SET lease_holder = ?, lease_expires_at = datetime('now', ?)
-		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID)
+		 SET lease_holder = ?, lease_expires_at = ?
+		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < ?)`,
+		w.instanceID, db.EpochMs(wall.Add(w.effectiveLeaseDuration())), jobID, db.EpochMs(wall))
 	if err != nil {
 		return false
 	}
@@ -25,16 +29,12 @@ func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
 
 func (w *CronWorker) claimJobExecution(ctx context.Context, job *CronJob, now time.Time) bool {
 	nextRun := w.scheduler.CalculateNextRun(job, now)
-	var nextRunStr *string
-	if nextRun != nil {
-		s := nextRun.UTC().Format(time.RFC3339)
-		nextRunStr = &s
-	}
+	wall := time.Now()
 	res, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs
-		 SET lease_holder = ?, lease_expires_at = datetime('now', ?), next_run_at = ?
-		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), nextRunStr, job.ID)
+		 SET lease_holder = ?, lease_expires_at = ?, next_run_at = ?
+		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < ?)`,
+		w.instanceID, db.EpochMs(wall.Add(w.effectiveLeaseDuration())), db.EpochMsPtr(nextRun), job.ID, db.EpochMs(wall))
 	if err != nil {
 		w.reportSchedulerErr(err, "claim_job")
 		return false
@@ -45,9 +45,9 @@ func (w *CronWorker) claimJobExecution(ctx context.Context, job *CronJob, now ti
 
 func (w *CronWorker) renewLease(ctx context.Context, jobID string) {
 	res, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_expires_at = datetime('now', ?)
+		`UPDATE cron_jobs SET lease_expires_at = ?
 		 WHERE id = ? AND lease_holder = ?`,
-		sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID, w.instanceID)
+		db.EpochMs(time.Now().Add(w.effectiveLeaseDuration())), jobID, w.instanceID)
 	if err != nil {
 		w.reportSchedulerErr(err, "renew_lease")
 		return
@@ -106,7 +106,7 @@ func (w *CronWorker) renewTicker(interval time.Duration) (<-chan time.Time, func
 
 func (w *CronWorker) effectiveLeaseDuration() time.Duration {
 	if w.leaseDuration <= 0 {
-		return 60 * time.Second
+		return db.DefaultCronLeaseDuration
 	}
 	return w.leaseDuration
 }
@@ -120,15 +120,4 @@ func (w *CronWorker) effectiveLeaseRenewEvery() time.Duration {
 		return time.Second
 	}
 	return duration / 3
-}
-
-func sqliteLeaseModifier(duration time.Duration) string {
-	seconds := int64(duration / time.Second)
-	if duration%time.Second != 0 {
-		seconds++
-	}
-	if seconds < 1 {
-		seconds = 1
-	}
-	return fmt.Sprintf("+%d seconds", seconds)
 }
