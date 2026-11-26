@@ -216,10 +216,11 @@ type ContextBuilder struct {
 	// (KOP-419), carried from the session. boundToolPreamble widens its eviction floor
 	// by this set, so the budget evictor can never cut a tool out of the frozen prefix:
 	// the freeze exists to keep those bytes identical turn to turn, and evicting one
-	// clears the llama.cpp prefix cache the freeze was added to preserve. Memory and the
-	// trailing overlay are squeezed instead, and the assembled prompt may then exceed the
-	// model's real n_ctx -- the accepted cost of the decision, and the same trade
-	// boundToolDefsToBudget already makes for the mandatory floor.
+	// clears the llama.cpp prefix cache the freeze was added to preserve. The memory bands
+	// yield instead (yieldMemoryToConversationFloor) and the trailing overlay is capped
+	// (resolveTrailingOverlay). What they cannot cover is recorded as a residual, and the
+	// assembled prompt may then exceed the model's real n_ctx -- the accepted cost of the
+	// decision, and the same trade boundToolDefsToBudget already makes for the mandatory floor.
 	//
 	// Empty on a ranked turn, which keeps the evictor's normal mandatory floor. It holds
 	// NAMES, not a bool: a bool would mean "protect everything in cb.toolDefs", and
@@ -237,6 +238,9 @@ type ContextBuilder struct {
 	// into an incoherent mix of two builds.
 	toolEvictionMu sync.Mutex
 	toolEviction   *toolEvictionFacts
+	// memoryYield parks the facts of yieldMemoryToConversationFloor the same way, under the
+	// same mutex.
+	memoryYield *memoryYieldFacts
 
 	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
 	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a

@@ -312,6 +312,11 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		st.result = append(st.result, llm.Message{Role: "system", Content: cb.toolCatalog, ContextKind: llm.ContextKindToolCatalog})
 	}
 
+	// The frozen tool surface and the catalog are now charged, so this is the first point at which
+	// the whole fixed preamble is known. If it leaves less than the conversation floor, the
+	// retrieval bands give way here (see yieldMemoryToConversationFloor).
+	volatileBands = cb.yieldMemoryToConversationFloor(st, volatileBands)
+
 	// The volatile retrieval bands go here, AFTER the two near-stable blocks, so a change in
 	// what retrieval returned this turn no longer moves the catalog's bytes.
 	st.result = append(st.result, volatileBands...)

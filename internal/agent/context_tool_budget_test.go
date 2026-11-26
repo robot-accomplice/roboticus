@@ -176,7 +176,8 @@ func personaSurface() (defs []llm.ToolDef, frozen []string) {
 // 44 seconds for 5.8k tokens on the test host). So the test asserts the whole frozen
 // set survives, not merely that the surface is non-empty or that the floor survived.
 //
-// The squeeze is paid elsewhere by design: memory and the trailing overlay give way,
+// The squeeze is paid elsewhere by design: the memory bands yield (see
+// context_memory_yield_test.go, which holds that they do) and the trailing overlay is capped,
 // and the assembled prompt may exceed the model's real n_ctx. That is the accepted
 // cost of the decision, and the same trade boundToolDefsToBudget already makes for
 // the mandatory floor.

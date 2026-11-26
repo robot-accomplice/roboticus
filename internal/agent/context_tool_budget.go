@@ -142,8 +142,9 @@ func (cb *ContextBuilder) boundToolPreamble(st *buildState) {
 	// cache; an evictor that cuts one of those schemas changes the prefix and clears
 	// the very cache the freeze was added to preserve, which costs a full re-prefill
 	// (measured at about 44s for 5.8k tokens on the test host). So the frozen set is
-	// protected exactly as the mandatory floor is, and the squeeze lands on memory and
-	// the trailing overlay instead. The accepted consequence, that the assembled prompt
+	// protected exactly as the mandatory floor is, and the squeeze lands on the memory
+	// bands (yieldMemoryToConversationFloor) and the capped trailing overlay instead. The
+	// accepted consequence, that the assembled prompt
 	// may then exceed the model's real n_ctx, is the same trade boundToolDefsToBudget
 	// already documents for the mandatory floor.
 	//
