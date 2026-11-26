@@ -75,24 +75,10 @@ func (t *CronTool) ParameterSchema() json.RawMessage {
 			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
 			"schedule": {"type": "string", "description": "Required for create. A cron expression for a RECURRING task (e.g. */5 * * * *), OR 'now' / an ISO-8601 timestamp for a ONE-TIME task that runs exactly once (never a recurring expression for a one-time task)."},
 			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
-			"id":       {"type": "string", "description": "Job ID or name (for run/delete)"},
+			"id":       {"type": "string", "description": "Required for run/delete. Job ID or name."},
 			"limit":    {"type": "integer", "description": "Maximum rows for history; defaults to 20."}
 		},
-		"required": ["action"],
-		"allOf": [
-			{
-				"if": {"properties": {"action": {"const": "create"}}},
-				"then": {"required": ["schedule", "task"]}
-			},
-			{
-				"if": {"properties": {"action": {"const": "delete"}}},
-				"then": {"required": ["id"]}
-			},
-			{
-				"if": {"properties": {"action": {"const": "run"}}},
-				"then": {"required": ["id"]}
-			}
-		]
+		"required": ["action"]
 	}`)
 }
 

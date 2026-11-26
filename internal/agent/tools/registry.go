@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -261,7 +263,7 @@ func (r *Registry) DefFor(name string) llm.ToolDef {
 		Function: llm.ToolFuncDef{
 			Name:        t.Name(),
 			Description: t.Description(),
-			Parameters:  t.ParameterSchema(),
+			Parameters:  wireSchema(t.ParameterSchema()),
 		},
 	}
 }
@@ -291,10 +293,24 @@ func (r *Registry) ToolDefs() []llm.ToolDef {
 				Function: llm.ToolFuncDef{
 					Name:        t.Name(),
 					Description: t.Description(),
-					Parameters:  t.ParameterSchema(),
+					Parameters:  wireSchema(t.ParameterSchema()),
 				},
 			})
 		}
 	}
 	return defs
+}
+
+// wireSchema returns a tool's parameter schema in the form the provider request carries.
+// Tools declare schemas as indented JSON literals, and json.Marshal compacts a
+// json.RawMessage, so the indentation never reaches the model. Every reader of
+// ToolDef.Parameters (the context budget, the footprint report, the surface digest) must
+// see the wire bytes, or it charges for whitespace the model never receives. A schema
+// that is not valid JSON is returned unchanged: the request marshal rejects it, loudly.
+func wireSchema(raw json.RawMessage) json.RawMessage {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return raw
+	}
+	return buf.Bytes()
 }

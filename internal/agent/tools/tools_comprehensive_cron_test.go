@@ -220,15 +220,24 @@ func TestCronTool_CreateRejectsInvalidSchedule(t *testing.T) {
 	}
 }
 
+// The per-action requirements live in the property descriptions, and Execute enforces
+// them. A top-level allOf never reached OpenAI-compatible models: the provider
+// normalizer strips it. The context budget still charged its bytes (about 86 tokens on
+// the loyd 16k EA route), and memory yielded to cover them.
 func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	tool := &CronTool{}
 	schema := string(tool.ParameterSchema())
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(tool.ParameterSchema(), &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := top["allOf"]; ok {
+		t.Fatal("cron schema has a top-level allOf: the wire drops it, but the budget charges for it")
+	}
 	for _, want := range []string{
-		`"const": "create"`,
-		`"required": ["schedule", "task"]`,
-		`"const": "run"`,
-		`"const": "delete"`,
-		`"required": ["id"]`,
+		`"schedule": {"type": "string", "description": "Required for create.`,
+		`"task":     {"type": "string", "description": "Required for create.`,
+		`"id":       {"type": "string", "description": "Required for run/delete.`,
 		"History returns recent run evidence",
 		"immediate scheduler pickup",
 		"ask for missing create inputs before calling",

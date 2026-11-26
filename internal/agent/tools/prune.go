@@ -93,5 +93,5 @@ func lookupSchema(registry *Registry, name string) json.RawMessage {
 	if tool == nil {
 		return nil
 	}
-	return tool.ParameterSchema()
+	return wireSchema(tool.ParameterSchema())
 }
