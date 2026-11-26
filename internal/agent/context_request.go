@@ -307,7 +307,13 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// moved whenever the window, the history or the memory band moved, and every token
 	// after it re-prefilled. A window correction DOUBLED the catalog instead of ending the
 	// truncation. Rows were also cut mid-sentence, hiding what a tool does from the model.
-	if strings.TrimSpace(cb.toolCatalog) != "" {
+	//
+	// Omitted when the surface cannot widen (a frozen surface without request_tools, see
+	// surfaceWidenAllowed). Then no reader exists for the band: the model has no request_tools and
+	// auto-hydrate is refused, so the band only names a tool the model lacks. On the 16k EA route
+	// it cost about 2,700 tokens of the conversation floor. The omission is a property of the
+	// frozen surface, which is constant for the session, so the KV prefix stays stable.
+	if strings.TrimSpace(cb.toolCatalog) != "" && (session == nil || surfaceWidenAllowed(session)) {
 		st.toolTokCount += cb.estimateTokens(cb.toolCatalog)
 		st.result = append(st.result, llm.Message{Role: "system", Content: cb.toolCatalog, ContextKind: llm.ContextKindToolCatalog})
 	}
