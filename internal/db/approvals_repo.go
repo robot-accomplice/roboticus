@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"kopos/internal/core"
 )
@@ -28,9 +29,9 @@ type ApprovalRow struct {
 	MatchedRule string
 	Status      string // "pending", "approved", "denied", "timed_out"
 	DecidedBy   string
-	DecidedAt   string
-	TimeoutAt   string
-	CreatedAt   string
+	DecidedAt   time.Time // zero until a decision
+	TimeoutAt   time.Time
+	CreatedAt   time.Time
 	// ResumeError is non-empty when a claimed resume failed to complete (the dead-letter marker);
 	// populated only by ListStrandedResumes.
 	ResumeError string
@@ -52,7 +53,7 @@ func (r *ApprovalsRepository) Create(ctx context.Context, row ApprovalRow) error
 		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at,
 		                               requester_sender_id, requester_platform, matched_rule)
 		 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
-		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt,
+		row.ID, row.ToolName, row.ToolInput, row.SessionID, EpochMs(row.TimeoutAt),
 		row.RequesterSenderID, row.RequesterPlatform, row.MatchedRule)
 	return err
 }
@@ -67,19 +68,21 @@ func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow,
 	row := r.q.QueryRowContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at,
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at,
 		        COALESCE(matched_rule, '')
 		 FROM approval_requests WHERE id = ?`, id)
 	var a ApprovalRow
+	var ts approvalTimes
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 		&a.RequesterSenderID, &a.RequesterPlatform,
-		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.MatchedRule)
+		&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.MatchedRule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	ts.into(&a)
 	return &a, nil
 }
 
@@ -87,9 +90,9 @@ func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow,
 func (r *ApprovalsRepository) Approve(ctx context.Context, id, decidedBy string) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = 'approved', decided_by = ?, decided_at = datetime('now')
+		 SET status = 'approved', decided_by = ?, decided_at = ?
 		 WHERE id = ?`,
-		decidedBy, id)
+		decidedBy, EpochMs(time.Now()), id)
 	return err
 }
 
@@ -97,9 +100,9 @@ func (r *ApprovalsRepository) Approve(ctx context.Context, id, decidedBy string)
 func (r *ApprovalsRepository) Deny(ctx context.Context, id, decidedBy string) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = 'denied', decided_by = ?, decided_at = datetime('now')
+		 SET status = 'denied', decided_by = ?, decided_at = ?
 		 WHERE id = ?`,
-		decidedBy, id)
+		decidedBy, EpochMs(time.Now()), id)
 	return err
 }
 
@@ -109,9 +112,9 @@ func (r *ApprovalsRepository) Deny(ctx context.Context, id, decidedBy string) er
 func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy string) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = ?, decided_by = ?, decided_at = datetime('now')
+		 SET status = ?, decided_by = ?, decided_at = ?
 		 WHERE id = ?`,
-		status, decidedBy, id)
+		status, decidedBy, EpochMs(time.Now()), id)
 	return err
 }
 
@@ -127,16 +130,14 @@ func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy 
 // restart. The manager expires its own warm entries; this covers the cold ones, so an approval the
 // operator never answers cannot strand its turn forever.
 //
-// datetime(timeout_at), not a string compare: timeout_at is written RFC3339 ("2026-11-21T14:03:00Z"),
-// which sorts differently from datetime('now') ("2026-11-21 14:03:00") because of the T separator
-// and the zone suffix. datetime() parses ISO8601 and normalises to UTC.
+// timeout_at is INTEGER epoch ms (migration 196), so one integer compare against now is exact.
+// Before 196 it was RFC3339 text, which does not sort against datetime('now') text.
 func (r *ApprovalsRepository) ExpireOverduePending(ctx context.Context) (int64, error) {
+	now := EpochMs(time.Now())
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests
-		 SET status = 'timed_out', decided_by = 'system', decided_at = datetime('now')
-		 WHERE status = 'pending'
-		   AND timeout_at IS NOT NULL AND timeout_at <> ''
-		   AND datetime(timeout_at) < datetime('now')`)
+		 SET status = 'timed_out', decided_by = 'system', decided_at = ?
+		 WHERE status = 'pending' AND timeout_at < ?`, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -151,8 +152,8 @@ func (r *ApprovalsRepository) ExpireOverduePending(ctx context.Context) (int64, 
 // "result-message present" because the reloaded session projection drops tool messages.
 func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id string) (bool, error) {
 	res, err := r.q.ExecContext(ctx,
-		`UPDATE approval_requests SET resumed_at = datetime('now')
-		 WHERE id = ? AND status = 'approved' AND resumed_at IS NULL`, id)
+		`UPDATE approval_requests SET resumed_at = ?
+		 WHERE id = ? AND status = 'approved' AND resumed_at IS NULL`, EpochMs(time.Now()), id)
 	if err != nil {
 		return false, err
 	}
@@ -185,7 +186,7 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status = 'approved' AND resumed_at IS NULL AND tool_name NOT IN (`+inProcessPlaceholders()+`)
 		 ORDER BY created_at ASC`, inProcessArgs()...)
@@ -196,11 +197,13 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 	var result []ApprovalRow
 	for rows.Next() {
 		var a ApprovalRow
+		var ts approvalTimes
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created); err != nil {
 			return nil, err
 		}
+		ts.into(&a)
 		result = append(result, a)
 	}
 	return result, rows.Err()
@@ -215,7 +218,7 @@ func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]Approv
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL AND tool_name NOT IN (`+inProcessPlaceholders()+`)
 		 ORDER BY created_at ASC`, inProcessArgs()...)
@@ -226,11 +229,13 @@ func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]Approv
 	var result []ApprovalRow
 	for rows.Next() {
 		var a ApprovalRow
+		var ts approvalTimes
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created); err != nil {
 			return nil, err
 		}
+		ts.into(&a)
 		result = append(result, a)
 	}
 	return result, rows.Err()
@@ -240,8 +245,8 @@ func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]Approv
 // mirroring ClaimApprovedForResume so concurrent/overlapping sweeps deliver the denial reply exactly once.
 func (r *ApprovalsRepository) ClaimDeniedForResume(ctx context.Context, id string) (bool, error) {
 	res, err := r.q.ExecContext(ctx,
-		`UPDATE approval_requests SET resumed_at = datetime('now')
-		 WHERE id = ? AND status IN ('denied', 'timed_out') AND resumed_at IS NULL`, id)
+		`UPDATE approval_requests SET resumed_at = ?
+		 WHERE id = ? AND status IN ('denied', 'timed_out') AND resumed_at IS NULL`, EpochMs(time.Now()), id)
 	if err != nil {
 		return false, err
 	}
@@ -264,7 +269,7 @@ func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]Approv
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at, COALESCE(resume_error, '')
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at, COALESCE(resume_error, '')
 		 FROM approval_requests
 		 WHERE resume_error IS NOT NULL
 		 ORDER BY created_at ASC`)
@@ -275,11 +280,13 @@ func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]Approv
 	var result []ApprovalRow
 	for rows.Next() {
 		var a ApprovalRow
+		var ts approvalTimes
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.ResumeError); err != nil {
+			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.ResumeError); err != nil {
 			return nil, err
 		}
+		ts.into(&a)
 		result = append(result, a)
 	}
 	return result, rows.Err()
@@ -306,7 +313,7 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at,
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at,
 		        COALESCE(matched_rule, '')
 		 FROM approval_requests
 		 WHERE status = ?
@@ -318,12 +325,28 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 	var result []ApprovalRow
 	for rows.Next() {
 		var a ApprovalRow
+		var ts approvalTimes
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.MatchedRule); err != nil {
+			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.MatchedRule); err != nil {
 			return nil, err
 		}
+		ts.into(&a)
 		result = append(result, a)
 	}
 	return result, rows.Err()
+}
+
+// approvalTimes receives the stored epoch-ms times of one row. decided_at is NULL until a decision.
+type approvalTimes struct {
+	decided          sql.NullInt64
+	timeout, created int64
+}
+
+func (t approvalTimes) into(a *ApprovalRow) {
+	if t.decided.Valid {
+		a.DecidedAt = TimeFromEpochMs(t.decided.Int64)
+	}
+	a.TimeoutAt = TimeFromEpochMs(t.timeout)
+	a.CreatedAt = TimeFromEpochMs(t.created)
 }

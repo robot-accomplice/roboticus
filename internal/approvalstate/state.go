@@ -2,6 +2,7 @@ package approvalstate
 
 import (
 	"context"
+	"time"
 
 	"github.com/rs/zerolog/log"
 )
@@ -20,7 +21,7 @@ type Service interface {
 type PendingApproval struct {
 	ID, ToolName, ToolInput, SessionID   string
 	RequesterSenderID, RequesterPlatform string
-	TimeoutAt                            string
+	TimeoutAt                            time.Time
 }
 
 // PendingSource reads the durable pending queue. The database is the source of truth; the

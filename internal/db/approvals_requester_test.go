@@ -40,7 +40,7 @@ func TestApprovals_RecordsTheRequesterNotOnlyTheApprover(t *testing.T) {
 		RequesterSenderID: "sender-42",
 		RequesterPlatform: "telegram",
 
-		TimeoutAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		TimeoutAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -69,7 +69,7 @@ func TestApprovals_RowsPredatingTheRequesterColumnStillRead(t *testing.T) {
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at)
 		 VALUES ('old1','t','{}','s1','pending',?)`,
-		time.Now().Add(time.Hour).UTC().Format(time.RFC3339)); err != nil {
+		EpochMs(time.Now().Add(time.Hour))); err != nil {
 		t.Fatalf("seed legacy row: %v", err)
 	}
 

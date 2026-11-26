@@ -3,6 +3,7 @@ package approvaldb
 import (
 	"context"
 	"testing"
+	"time"
 
 	"kopos/internal/approvalstate"
 	"kopos/internal/db"
@@ -15,7 +16,7 @@ func TestListPendingApprovalsCarriesEveryField(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 	row := db.ApprovalRow{ID: "apr-1", ToolName: "pm.close_risk", ToolInput: `{}`, SessionID: "s",
-		TimeoutAt: "2099-01-01 00:00:00", RequesterSenderID: "u1", RequesterPlatform: "email"}
+		TimeoutAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), RequesterSenderID: "u1", RequesterPlatform: "email"}
 	if err := db.NewApprovalsRepository(store).Create(ctx, row); err != nil {
 		t.Fatal(err)
 	}

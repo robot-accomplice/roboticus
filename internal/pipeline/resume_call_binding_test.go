@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"testing"
+	"time"
 
 	"kopos/internal/agent"
 	"kopos/internal/db"
@@ -30,7 +31,7 @@ func TestSeedResumeCall_CarriesTheApprovedInputByteForByte(t *testing.T) {
 		` "amount":12345678901234567890, "note":"é" }`
 	if err := db.NewApprovalsRepository(store).Create(ctx, db.ApprovalRow{
 		ID: approvalID, ToolName: "send_email", ToolInput: approvedInput, SessionID: "sess-1",
-		TimeoutAt: "2099-01-01T00:00:00Z",
+		TimeoutAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
 	}); err != nil {
 		t.Fatalf("create approval row: %v", err)
 	}

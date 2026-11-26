@@ -3,9 +3,13 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"kopos/internal/core"
 )
+
+// farFuture is a timeout no test run reaches.
+var farFuture = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func TestApprovalsRepository_CreateAndList(t *testing.T) {
 	store := testTempStore(t)
@@ -17,7 +21,7 @@ func TestApprovalsRepository_CreateAndList(t *testing.T) {
 		ToolName:  "bash",
 		ToolInput: `{"cmd":"rm -rf /"}`,
 		SessionID: "sess-1",
-		TimeoutAt: "2099-01-01 00:00:00",
+		TimeoutAt: farFuture,
 	}
 	if err := repo.Create(ctx, row); err != nil {
 		t.Fatalf("Create: %v", err)
@@ -45,7 +49,7 @@ func TestApprovalsRepository_DeniedResumeQueue(t *testing.T) {
 	for _, tc := range []struct{ id, status string }{
 		{"d1", "denied"}, {"t1", "timed_out"}, {"a1", "approved"},
 	} {
-		if err := repo.Create(ctx, ApprovalRow{ID: tc.id, ToolName: "browser_type", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		if err := repo.Create(ctx, ApprovalRow{ID: tc.id, ToolName: "browser_type", ToolInput: "{}", SessionID: "s", TimeoutAt: farFuture}); err != nil {
 			t.Fatalf("Create %s: %v", tc.id, err)
 		}
 		if err := repo.Decide(ctx, tc.id, tc.status, "op"); err != nil {
@@ -86,7 +90,7 @@ func TestApprovalsRepository_StrandedResumeDeadLetter(t *testing.T) {
 	repo := NewApprovalsRepository(store)
 	ctx := context.Background()
 
-	if err := repo.Create(ctx, ApprovalRow{ID: "x1", ToolName: "browser_click", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+	if err := repo.Create(ctx, ApprovalRow{ID: "x1", ToolName: "browser_click", ToolInput: "{}", SessionID: "s", TimeoutAt: farFuture}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Decide(ctx, "x1", "approved", "op"); err != nil {
@@ -138,13 +142,13 @@ func TestApprovalsRepository_ApproveAndDeny(t *testing.T) {
 
 	if err := repo.Create(ctx, ApprovalRow{
 		ID: "apr-1", ToolName: "web_search", ToolInput: `{}`,
-		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00",
+		SessionID: "sess-1", TimeoutAt: farFuture,
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if err := repo.Create(ctx, ApprovalRow{
 		ID: "apr-2", ToolName: "file_write", ToolInput: `{}`,
-		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00",
+		SessionID: "sess-1", TimeoutAt: farFuture,
 	}); err != nil {
 		t.Fatalf("Create second: %v", err)
 	}
@@ -196,7 +200,7 @@ func TestApprovalsRepository_Decide(t *testing.T) {
 	ctx := context.Background()
 
 	if err := repo.Create(ctx, ApprovalRow{
-		ID: "apr-1", ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00",
+		ID: "apr-1", ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: farFuture,
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -215,23 +219,22 @@ func TestApprovalsRepository_Decide(t *testing.T) {
 // TestApprovalsRepository_ExpireOverduePending proves the sweep expires an OVERDUE pending row and
 // nothing else. The timeout_at predicate is the load-bearing part: under yield-resume a pending row
 // is a suspended turn still waiting for its operator, so expiring one that is not yet overdue would
-// kill live work. The RFC3339 timeout_at is also the format the manager writes, so this pins the
-// datetime() parse too: a string compare against datetime('now') would not match.
+// kill live work.
 func TestApprovalsRepository_ExpireOverduePending(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewApprovalsRepository(store)
 	ctx := context.Background()
 
-	create := func(id, timeoutAt string) {
+	create := func(id string, timeoutAt time.Time) {
 		if err := repo.Create(ctx, ApprovalRow{
 			ID: id, ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: timeoutAt,
 		}); err != nil {
 			t.Fatalf("Create %s: %v", id, err)
 		}
 	}
-	create("decided", "2000-01-01T00:00:00Z") // overdue, but already decided below
-	create("overdue", "2000-01-01T00:00:00Z")
-	create("waiting", "2099-01-01T00:00:00Z") // a live suspended turn
+	create("decided", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) // overdue, but already decided below
+	create("overdue", time.Now().Add(-time.Second))
+	create("waiting", time.Now().Add(time.Minute)) // a live suspended turn
 	if err := repo.Approve(ctx, "decided", "op"); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
@@ -257,7 +260,7 @@ func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
 	ctx := context.Background()
 
 	// A pending (undecided) request must NOT be claimable.
-	if err := repo.Create(ctx, ApprovalRow{ID: "pend", ToolName: "bash", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+	if err := repo.Create(ctx, ApprovalRow{ID: "pend", ToolName: "bash", ToolInput: "{}", SessionID: "s", TimeoutAt: farFuture}); err != nil {
 		t.Fatalf("Create pending: %v", err)
 	}
 	if won, err := repo.ClaimApprovedForResume(ctx, "pend"); err != nil || won {
@@ -265,7 +268,7 @@ func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
 	}
 
 	// An approved request is claimable exactly once (the single-resume idempotency guard).
-	if err := repo.Create(ctx, ApprovalRow{ID: "appr", ToolName: "browser_evaluate", ToolInput: `{"script":"x"}`, SessionID: "s2", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+	if err := repo.Create(ctx, ApprovalRow{ID: "appr", ToolName: "browser_evaluate", ToolInput: `{"script":"x"}`, SessionID: "s2", TimeoutAt: farFuture}); err != nil {
 		t.Fatalf("Create approved: %v", err)
 	}
 	if err := repo.Approve(ctx, "appr", "operator"); err != nil {
@@ -305,10 +308,10 @@ func TestApprovalsRepository_ContinuationRowsNeverEnterTheResumeQueues(t *testin
 	ctx := context.Background()
 
 	rows := []ApprovalRow{
-		{ID: "cont-ok", ToolName: core.TurnContinuationApprovalTool, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00"},
-		{ID: "cont-no", ToolName: core.TurnContinuationApprovalTool, SessionID: "s2", TimeoutAt: "2099-01-01 00:00:00"},
-		{ID: "gated-ok", ToolName: "bash", SessionID: "s3", TimeoutAt: "2099-01-01 00:00:00"},
-		{ID: "gated-no", ToolName: "bash", SessionID: "s4", TimeoutAt: "2099-01-01 00:00:00"},
+		{ID: "cont-ok", ToolName: core.TurnContinuationApprovalTool, SessionID: "s1", TimeoutAt: farFuture},
+		{ID: "cont-no", ToolName: core.TurnContinuationApprovalTool, SessionID: "s2", TimeoutAt: farFuture},
+		{ID: "gated-ok", ToolName: "bash", SessionID: "s3", TimeoutAt: farFuture},
+		{ID: "gated-no", ToolName: "bash", SessionID: "s4", TimeoutAt: farFuture},
 	}
 	for _, r := range rows {
 		if err := repo.Create(ctx, r); err != nil {
@@ -357,11 +360,11 @@ func TestApprovalsRepository_MatchedRuleRoundTrips(t *testing.T) {
 
 	byRule := ApprovalRow{
 		ID: "apr-rule", ToolName: "send_email", ToolInput: `{"to":"zack@example.com"}`,
-		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00", MatchedRule: "external recipient",
+		SessionID: "sess-1", TimeoutAt: farFuture, MatchedRule: "external recipient",
 	}
 	byList := ApprovalRow{
 		ID: "apr-list", ToolName: "bash", ToolInput: `{"command":"ls"}`,
-		SessionID: "sess-1", TimeoutAt: "2099-01-01 00:00:00",
+		SessionID: "sess-1", TimeoutAt: farFuture,
 	}
 	for _, row := range []ApprovalRow{byRule, byList} {
 		if err := repo.Create(ctx, row); err != nil {

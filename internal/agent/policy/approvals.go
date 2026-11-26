@@ -94,7 +94,7 @@ type ApprovalPersister interface {
 	// gated_tools name list did. It is written to the row because the row IS the operator-facing
 	// approval queue: without it an operator with several rules cannot tell which one stopped the
 	// call, and so cannot tell a rule that works from one that is too wide.
-	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform, matchedRule string)
+	Create(id, toolName, toolInput, sessionID string, timeoutAt time.Time, requesterSenderID, requesterPlatform, matchedRule string)
 	Decide(id, status, decidedBy string)
 	// ClaimConsumed marks an approval that was decided AND acted on INSIDE the turn that asked,
 	// so the resume reconciler never picks it up. Yield-resume is the normal path: the turn
@@ -323,7 +323,7 @@ func (m *ApprovalManager) createLocked(id, toolName, toolInput, sessionID, turnI
 	}
 	m.requests[id] = req
 	if m.persister != nil {
-		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339),
+		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt,
 			requester.SenderID, requester.Platform, matched)
 	}
 	return req

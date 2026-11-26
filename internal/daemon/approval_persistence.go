@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -23,7 +24,7 @@ type approvalPersister struct {
 	repo *db.ApprovalsRepository
 }
 
-func (p approvalPersister) Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform, matchedRule string) {
+func (p approvalPersister) Create(id, toolName, toolInput, sessionID string, timeoutAt time.Time, requesterSenderID, requesterPlatform, matchedRule string) {
 	if err := p.repo.Create(context.Background(), db.ApprovalRow{
 		ID:        id,
 		ToolName:  toolName,

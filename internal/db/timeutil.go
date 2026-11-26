@@ -8,3 +8,8 @@ import "time"
 func EpochMs(t time.Time) int64 {
 	return t.UnixMilli()
 }
+
+// TimeFromEpochMs reads a stored timestamp back. It is the inverse of EpochMs.
+func TimeFromEpochMs(ms int64) time.Time {
+	return time.UnixMilli(ms).UTC()
+}

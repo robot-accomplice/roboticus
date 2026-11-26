@@ -14,7 +14,7 @@ type fakePersister struct {
 	claimed map[string]bool   // id -> claimed as consumed in-process
 }
 
-func (f *fakePersister) Create(id, _, _, _, _, _, _, matchedRule string) {
+func (f *fakePersister) Create(id, _, _, _ string, _ time.Time, _, _, matchedRule string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, id)

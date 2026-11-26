@@ -59,7 +59,7 @@ func TestDeleteSession_RemovesAllSessionScopedDependents(t *testing.T) {
 			 VALUES (?, ?, ?, 'a', 'api', 'm', 's', 'm', 'x', '[]')`,
 			[]any{NewID(), turnID, id}},
 		{"approval_requests",
-			`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, turn_id, timeout_at) VALUES (?, 'noop', '{}', ?, ?, datetime('now'))`,
+			`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, turn_id, timeout_at) VALUES (?, 'noop', '{}', ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`,
 			[]any{NewID(), id, turnID}},
 		// turn_id-keyed event trail — orphaned when its turn is deleted.
 		{"turn_diagnostic_events",
@@ -153,7 +153,7 @@ func TestRunHygiene_RepairOrphanedSessionRows(t *testing.T) {
 	}{
 		{"turn_diagnostics", `INSERT INTO turn_diagnostics (id, turn_id, session_id) VALUES (?, 'ghost-turn', ?)`},
 		{"model_selection_events", `INSERT INTO model_selection_events (id, turn_id, session_id, agent_id, channel, selected_model, strategy, primary_model, user_excerpt, candidates_json) VALUES (?, 'ghost-turn', ?, 'a', 'api', 'm', 's', 'm', 'x', '[]')`},
-		{"approval_requests", `INSERT INTO approval_requests (id, tool_name, tool_input, session_id, turn_id, timeout_at) VALUES (?, 'noop', '{}', ?, 'ghost-turn', datetime('now'))`},
+		{"approval_requests", `INSERT INTO approval_requests (id, tool_name, tool_input, session_id, turn_id, timeout_at) VALUES (?, 'noop', '{}', ?, 'ghost-turn', CAST(unixepoch('subsec') * 1000 AS INTEGER))`},
 	}
 	for _, o := range orphanInserts {
 		if _, err := store.ExecContext(ctx, o.sql, NewID(), ghost); err != nil {
