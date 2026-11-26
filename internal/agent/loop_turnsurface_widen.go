@@ -51,3 +51,7 @@ func surfaceWidenAllowed(session *Session) bool {
 	}
 	return false
 }
+
+// SurfaceWidenAllowed is surfaceWidenAllowed for callers outside package agent. The daemon prompt
+// build uses it to drop the discovery orders from ## Tool Use on a surface that cannot widen.
+func SurfaceWidenAllowed(session *Session) bool { return surfaceWidenAllowed(session) }

@@ -187,7 +187,7 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	if execToolName == browserReadPageToolName {
 		l.resetBrowserReplayTracking()
 	}
-	l.noteToolOutcome(session, execToolName, result)
+	l.noteToolOutcome(session, tc, execToolName, result)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),
 		ToolCallID: tc.ID,

@@ -131,13 +131,13 @@ func TestPrepareForInference_SetsAndClearsTheFindingsNote(t *testing.T) {
 	s := NewSession("s-findings", "a1", "TestBot")
 	s.SetPriorFindings(ledgerFindings(recordedEnumerations))
 	s.AddUserMessage("Return to the original topic. What docs facts interrupted us?")
-	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
 	if !strings.Contains(s.SessionFindingsNote(), "v1.0.7-roadmap.md") {
 		t.Fatalf("refer-back turn lacks the findings note: %q", s.SessionFindingsNote())
 	}
 	s.AddAssistantMessage("ok", nil)
 	s.AddUserMessage("What would a regression look like?")
-	p.PrepareForInference(t.Context(), s, "", 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
 	if s.SessionFindingsNote() != "" {
 		t.Fatalf("a turn that does not refer back kept the note: %q", s.SessionFindingsNote())
 	}

@@ -74,16 +74,16 @@ func TestContextBuilder_Compact(t *testing.T) {
 
 func TestEstimateTokens(t *testing.T) {
 	cb := NewContextBuilder(DefaultContextConfig())
-	tokens := cb.estimateTokens("hello world!") // 12 chars / 4 = 3
-	if tokens != 3 {
-		t.Errorf("estimateTokens = %d, want 3", tokens)
+	tokens := cb.estimateTokens("hello world!") // 12 chars / 3 = 4
+	if tokens != 4 {
+		t.Errorf("estimateTokens = %d, want 4", tokens)
 	}
 
-	// Zero CharsPerToken should fall back to 4.
+	// Zero CharsPerToken should fall back to the same default ratio.
 	cb2 := NewContextBuilder(ContextConfig{CharsPerToken: 0})
-	tokens = cb2.estimateTokens("hello world!") // 12/4 = 3
-	if tokens != 3 {
-		t.Errorf("estimateTokens with 0 CharsPerToken = %d, want 3", tokens)
+	tokens = cb2.estimateTokens("hello world!") // 12/3 = 4
+	if tokens != 4 {
+		t.Errorf("estimateTokens with 0 CharsPerToken = %d, want 4", tokens)
 	}
 }
 

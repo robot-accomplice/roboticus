@@ -48,11 +48,16 @@ func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
 
 // estimateTokens gives a rough token count based on character length.
 func (cb *ContextBuilder) estimateTokens(text string) int {
-	cpt := cb.config.CharsPerToken
-	if cpt <= 0 {
-		cpt = 4
-	}
+	cpt := cb.charsPerToken()
 	return (len(text) + cpt - 1) / cpt
+}
+
+// charsPerToken is the estimator ratio, with the default applied when the config sets none.
+func (cb *ContextBuilder) charsPerToken() int {
+	if cb.config.CharsPerToken <= 0 {
+		return defaultCharsPerToken
+	}
+	return cb.config.CharsPerToken
 }
 
 // isSocialFiller returns true for short, non-substantive messages.

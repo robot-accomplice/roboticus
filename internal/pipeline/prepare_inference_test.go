@@ -25,7 +25,7 @@ func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {
 		t.Fatalf("test setup invalid: before=%d", before)
 	}
 
-	pipe.PrepareForInference(t.Context(), sess, "", 0, TurnEnvelopePolicy{})
+	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{})
 
 	after := len(sess.Messages())
 	if after != before {
@@ -106,7 +106,7 @@ func TestPrepareForInference_SuppressesConversationModeWhenContinuationApplied(t
 	sess.SetTaskVerificationHints("conversational", "simple", "execute_directly", nil)
 	sess.SetTurnExecutionNote("Current-turn continuation context\nExecution instruction: execute the resolved pending action now")
 
-	pipe.PrepareForInference(t.Context(), sess, "", 0, TurnEnvelopePolicy{
+	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{
 		Weight:                 TurnWeightLight,
 		LightweightToolSurface: true,
 	})
@@ -124,7 +124,7 @@ func TestPrepareForInference_AddsSocialTurnConversationModeInstruction(t *testin
 	sess.AddUserMessage("What's going on?")
 	sess.SetTaskVerificationHints("conversational", "simple", "execute_directly", nil)
 
-	pipe.PrepareForInference(t.Context(), sess, "", 0, TurnEnvelopePolicy{
+	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{
 		Weight:                 TurnWeightLight,
 		LightweightToolSurface: true,
 	})

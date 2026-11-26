@@ -20,6 +20,10 @@ import (
 	"kopos/internal/modelstate"
 )
 
+// servedModelSampleTimeout bounds the /v1/models read on a local server. It matches the other
+// loopback probes here: the sample runs before and after every row, so it must stay cheap.
+const servedModelSampleTimeout = 450 * time.Millisecond
+
 var (
 	samplerMu sync.RWMutex
 	samplerFn = sampleLive
@@ -96,9 +100,31 @@ func sampleLive(ctx context.Context, cfg *core.Config, model string) modelstate.
 		s.StateClass = "provider_managed"
 		return s
 	}
-	s.StateClass = "unsupported_local_provider"
-	s.Errors = append(s.Errors, "local provider runtime-state probe not implemented for format "+prov.Format)
-	return s
+	return sampleServedModel(ctx, cfg, s)
+}
+
+// sampleServedModel asks a local llama-server/MLX provider which file it has loaded, and records
+// it. The label is only what was asked for; the served file is what answered. A label that is not
+// bound to the served file (llm.ServedModelMatchesLabel) is "served_model_mismatch", so a
+// mislabelled row is visible in its own data.
+func sampleServedModel(ctx context.Context, cfg *core.Config, snapshot modelstate.Snapshot) modelstate.Snapshot {
+	served, ok := llm.ProbeLocalServedModel(ctx, cfg, snapshot.Model, servedModelSampleTimeout)
+	if !ok {
+		snapshot.StateClass = "served_model_unknown"
+		snapshot.Errors = append(snapshot.Errors, "local provider did not report its loaded model on /v1/models")
+		return snapshot
+	}
+	snapshot.ProviderReachable = true
+	snapshot.ModelAvailable = true
+	snapshot.ServedModel = served
+	if !llm.ServedModelMatchesLabel(cfg, snapshot.Model, served) {
+		snapshot.StateClass = "served_model_mismatch"
+		snapshot.Errors = append(snapshot.Errors, "server is serving "+served+", not "+snapshot.Model)
+		return snapshot
+	}
+	snapshot.ModelLoaded = true
+	snapshot.StateClass = "ready"
+	return snapshot
 }
 
 func sampleOllama(ctx context.Context, baseURL, model string, snapshot modelstate.Snapshot) modelstate.Snapshot {
@@ -206,6 +232,17 @@ func sampleBundledChat(ctx context.Context, cfg *core.Config, snapshot modelstat
 	snapshot.ProviderReachable = true
 	snapshot.ProviderHTTPStatus = resp.status
 	snapshot.StateClass = "ready"
+	// Health says the sidecar is up, not what it serves. Record the served file when the sidecar
+	// reports it, and flag a label it does not serve. The exercise preflight
+	// (llm.VerifyLocalServedModels) refuses that case before rows are written; this marks any row
+	// that got past it.
+	if served, ok := llm.ProbeLocalServedModel(sampleCtx, cfg, snapshot.Model, servedModelSampleTimeout); ok {
+		snapshot.ServedModel = served
+		if !llm.ServedModelMatchesLabel(cfg, snapshot.Model, served) {
+			snapshot.StateClass = "served_model_mismatch"
+			snapshot.Errors = append(snapshot.Errors, "sidecar is serving "+served+", not "+snapshot.Model)
+		}
+	}
 	return snapshot
 }
 

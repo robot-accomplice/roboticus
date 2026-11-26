@@ -348,7 +348,7 @@ func promptAsksOperationalStatus(lowerPrompt string) bool {
 // injects retrieval context as system notes and leaves final prompt compaction
 // to request assembly.
 // Matches Rust's prepare_for_inference().
-func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, memoryBlock string, budgetTier int, policy TurnEnvelopePolicy) {
+func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy TurnEnvelopePolicy) {
 	// A short affirmation/continuation of a pending action is contextualized into
 	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
 	// chitchat — framing it as a lightweight greeting makes the model answer with
@@ -378,26 +378,11 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		session.SetSessionFindingsNote(findingsNote(session.PriorFindings(), latestUserMessageContentForPipeline(session)))
 	}
 
-	// 1. Inject memory retrieval context as a system note.
-	// This was already done in the memory retrieval stage (session.SetMemoryContext),
-	// but we ensure it's present in the messages.
-	if memoryBlock != "" {
-		// Memory context is already set; verify it appears in messages.
-		found := false
-		for _, m := range session.Messages() {
-			if m.Role == "system" && strings.Contains(m.Content, "[Memory Context]") {
-				found = true
-				break
-			}
-		}
-		if !found {
-			// In front of the turn's user message, not after it: the user's instruction must be the
-			// last thing the model reads (AddSystemMessageBeforeLatestUser).
-			session.AddSystemMessageBeforeLatestUser("[Memory Context]\n" + memoryBlock)
-		}
-	}
+	// Retrieved memory is NOT copied into the history here: the memory stage stores it with
+	// session.SetMemoryContext and the context builder renders it once, as the memory band in
+	// front of the turn. A history copy sent the same block twice on every turn.
 
-	// 2. Context snapshot for checkpoint persistence (handled by post-turn).
+	// Context snapshot for checkpoint persistence (handled by post-turn).
 	// The snapshot is persisted asynchronously in PostTurnIngest → maybeCheckpoint.
 }
 
