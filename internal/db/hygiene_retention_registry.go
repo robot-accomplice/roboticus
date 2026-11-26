@@ -39,12 +39,16 @@ func effectiveRetentionDays(rule retentionRule, configurableRetentionDays int) i
 // table is a single set-based DELETE, so the serialized writer is held only per statement --
 // matching the per-statement contention discipline of the hand-rolled funcs it backs.
 func (s *Store) pruneByRetentionRule(ctx context.Context, rule retentionRule, configurableRetentionDays int, now time.Time) (int64, error) {
-	cutoff := now.AddDate(0, 0, -effectiveRetentionDays(rule, configurableRetentionDays)).UTC().Format("2006-01-02 15:04:05")
-	pred := rule.CutoffColumn + " < ?"
+	cutoff := now.AddDate(0, 0, -effectiveRetentionDays(rule, configurableRetentionDays)).UTC()
+	// KOP-434: SQLite orders every INTEGER before every TEXT, so one text cutoff would match
+	// every epoch-ms row. While columns move to INTEGER, a table can hold both forms; compare
+	// each row with the cutoff of its own storage type.
+	col := rule.CutoffColumn
+	pred := "((typeof(" + col + ") = 'integer' AND " + col + " < ?) OR (typeof(" + col + ") = 'text' AND " + col + " < ?))"
 	if rule.ExtraWhere != "" {
 		pred = rule.ExtraWhere + " AND " + pred
 	}
-	args := append(append([]any{}, rule.ExtraWhereArgs...), cutoff)
+	args := append(append([]any{}, rule.ExtraWhereArgs...), EpochMs(cutoff), cutoff.Format("2006-01-02 15:04:05"))
 	var total int64
 	for _, table := range rule.Tables {
 		res, err := s.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+pred, args...)
