@@ -1953,7 +1953,8 @@
         "Preserve trust boundaries.",
         "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
         "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn.",
-        "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end."
+        "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end.",
+        "Sign the stable system prompt's HMAC trust boundary with one key per daemon process (made at boot, held in memory only, never written to disk), so message 0 is byte-identical across sessions and llama-server reuses its KV prefix on the first call of every session (KOP-396; replaces the v1.3.8 per-session key)."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
