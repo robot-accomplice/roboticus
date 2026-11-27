@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // cfgWithInstanceDir returns a config whose InstanceDir resolves to dir (via an
@@ -119,4 +120,55 @@ func portOf(t *testing.T, srv *httptest.Server) int {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// KOP-404: the supervisor reports the sidecar unavailable when its context is
+// cancelled. At daemon shutdown that is not an outage. A rebind there probes
+// with a dead context, logs a false "unavailable" warning, swaps the shared
+// client to the n-gram floor and re-embeds every tool descriptor during drain.
+// The handler must leave the binding alone when the daemon itself is stopping.
+func TestEmbedderSidecarUnavailable_DaemonShutdownKeepsBinding(t *testing.T) {
+	ec := llm.NewEmbeddingClient(nil)
+	ec.BindProvider(llm.SidecarProvider(llm.DefaultSidecarPort), "sidecar-test")
+	before := ec.CurrentEmbeddingVersion()
+	var changes int
+	ec.OnProviderChange(func() { changes++ })
+	d := &Daemon{cfg: cfgWithInstanceDir(t.TempDir(), "bundled"), embedClient: ec}
+
+	daemonCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	d.onEmbedderSidecarUnavailable(daemonCtx)
+
+	if changes != 0 {
+		t.Fatalf("daemon shutdown must not rebind the shared embedder; provider changes=%d", changes)
+	}
+	if got := ec.CurrentEmbeddingVersion(); got != before {
+		t.Fatalf("embedding version changed at shutdown: %q -> %q", before, got)
+	}
+}
+
+// The other side of the same handler: when the daemon is still running (the
+// sidecar crashed, or an upgrade quiesced it), the binding to the dead sidecar
+// must go. Otherwise each Embed silently falls back to n-gram vectors that
+// carry the sidecar's version label.
+func TestEmbedderSidecarUnavailable_LiveDaemonRebinds(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	u, _ := url.Parse(dead.URL)
+	dead.Close()
+	t.Setenv(llm.EnvEmbedderPort, u.Port())
+
+	ec := llm.NewEmbeddingClient(nil)
+	ec.BindProvider(llm.SidecarProvider(llm.DefaultSidecarPort), "sidecar-test")
+	var changes int
+	ec.OnProviderChange(func() { changes++ })
+	d := &Daemon{cfg: cfgWithInstanceDir(t.TempDir(), "bundled"), embedClient: ec}
+
+	d.onEmbedderSidecarUnavailable(context.Background())
+
+	if changes != 1 {
+		t.Fatalf("a live daemon must rebind away from the dead sidecar; provider changes=%d", changes)
+	}
+	if ec.ProviderModel() != "" {
+		t.Fatal("expected the n-gram floor after the sidecar went away")
+	}
 }
