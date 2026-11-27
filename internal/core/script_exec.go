@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"kopos/internal/osutil"
+	"kopos/internal/security"
 	"kopos/internal/textutil"
 	"os"
 	"os/exec"
@@ -30,11 +31,21 @@ type ScriptExecConfig struct {
 	SandboxEnv          bool
 	BaseEnv             map[string]string
 	Runner              ProcessRunner
-	// Sandbox confines the script child at the OS level, from Config.ScriptSandboxApplier.
-	// It applies only to the default runner: an injected Runner is a test fake that spawns
-	// no process, so there is nothing to confine.
+	// Sandbox applies Config.ScriptSandboxApplier (resource limits, and Landlock on Linux) to
+	// the default runner. It is a no-op on macOS. An injected Runner is a test fake that spawns
+	// no process, so there is nothing to apply. Confine, not Sandbox, is the filesystem boundary.
 	Sandbox func(*exec.Cmd)
+	// Confine runs the script under security.ConfineCommand: it may write only RootDir, a
+	// private TMPDIR and WritableRoots. When confinement is unavailable the script does not
+	// run. A plugin script is third-party code, so without this it could write anywhere the
+	// daemon user can (KOP-423). Set from sandbox.confine_scripts.
+	Confine bool
+	// WritableRoots are extra writable roots for a confined script (Config.ScriptWritableRoots).
+	WritableRoots []string
 }
+
+// confineScriptCommand is the confinement seam; tests replace it to force the refusal path.
+var confineScriptCommand = security.ConfineCommand
 
 // ScriptExecResult captures the outcome of shared script execution.
 type ScriptExecResult struct {
@@ -63,14 +74,30 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		cfg.Runner = OSProcessRunner{Sandbox: cfg.Sandbox}
 	}
 
+	name := interpreter
 	execArgs := append([]string{resolved}, args...)
 	env := buildScriptEnvironment(cfg.SandboxEnv, cfg.BaseEnv)
+
+	if cfg.Confine {
+		tmp, err := os.MkdirTemp("", "kopos-script-")
+		if err != nil {
+			return nil, fmt.Errorf("script confinement: create private TMPDIR: %w", err)
+		}
+		defer os.RemoveAll(tmp)
+		// Last value wins in exec, so this overrides any inherited TMPDIR.
+		env = append(env, "TMPDIR="+tmp)
+		roots := append([]string{cfg.RootDir, tmp}, cfg.WritableRoots...)
+		name, execArgs, env, err = confineScriptCommand(name, execArgs, env, roots)
+		if err != nil {
+			return nil, fmt.Errorf("script refused: confinement unavailable (set sandbox.confine_scripts = false to run scripts unconfined): %w", err)
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	start := time.Now()
-	stdout, stderr, runErr := cfg.Runner.Run(ctx, interpreter, execArgs, filepath.Dir(resolved), env)
+	stdout, stderr, runErr := cfg.Runner.Run(ctx, name, execArgs, filepath.Dir(resolved), env)
 	duration := time.Since(start)
 
 	outStr := truncateScriptOutput(string(stdout), cfg.MaxOutputBytes)

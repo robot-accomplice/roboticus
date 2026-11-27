@@ -1015,6 +1015,24 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "plugin-script-os-confinement",
+      "status": "accepted",
+      "title": "Run plugin scripts under OS confinement, fail closed",
+      "context": "A plugin script is third-party code started with os/exec. It ran with the daemon user's full filesystem rights. sandbox.enabled is false by default and did nothing on macOS, so a script could overwrite kopos.toml, state.db or the keystore (KOP-423).",
+      "decision": "Every plugin script runs through security.ConfineCommand: macOS Seatbelt, Linux Landlock re-exec. Writable roots are the plugin directory, a private TMPDIR, skills.workspace_dir and sandbox.allowed_paths. The instance directory is never writable. The switch is sandbox.confine_scripts, default true, independent of sandbox.enabled. It is a positive flag so that a zero-value PermissionPolicy in test fakes stays unconfined, while DefaultConfig gives production true. If confinement is unavailable (for example on Windows), the script is refused with an error that names sandbox.confine_scripts.",
+      "consequences": [
+        "A script that writes outside its roots fails with Operation not permitted. The operator adds the path to sandbox.allowed_paths or sets skills.workspace_dir.",
+        "sandbox.confine_scripts = false restores the old unconfined behaviour. It is an explicit operator choice.",
+        "Confinement limits writes. It does not limit reads or network access."
+      ],
+      "relatedNodes": [
+        "skill-plugin-system"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }

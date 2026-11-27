@@ -70,3 +70,14 @@ func (c *Config) ScriptSandboxConfig() security.SandboxConfig {
 	}
 	return sbCfg
 }
+
+// ScriptWritableRoots are the writable roots a confined plugin script gets beyond its own
+// plugin directory and private TMPDIR: skills.workspace_dir and sandbox.allowed_paths. The
+// instance dir is deliberately absent: it holds state.db, kopos.toml and the keystore.
+func (c *Config) ScriptWritableRoots() []string {
+	var roots []string
+	if dir := strings.TrimSpace(c.Skills.WorkspaceDir); dir != "" {
+		roots = append(roots, dir)
+	}
+	return append(roots, c.Sandbox.AllowedPaths...)
+}

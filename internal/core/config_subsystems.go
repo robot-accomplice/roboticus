@@ -624,6 +624,11 @@ type SandboxCfg struct {
 	// Independent of `enabled`: bash text is model-written, so it is confined unless the operator
 	// opts out. (default true)
 	ConfineBash bool `json:"confine_bash" toml:"confine_bash" mapstructure:"confine_bash"`
+	// ConfineScripts confines every plugin script: it may write only its plugin directory, a
+	// private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when
+	// confinement is unavailable. Independent of `enabled`: a plugin script is third-party code.
+	// (default true)
+	ConfineScripts bool `json:"confine_scripts" toml:"confine_scripts" mapstructure:"confine_scripts"`
 }
 
 // ClassifierConfig holds intent classification settings.
