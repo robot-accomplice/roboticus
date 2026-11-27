@@ -11,66 +11,107 @@ import (
 	"kopos/internal/llm"
 )
 
-func readContext(ctx context.Context, store *db.Store, rq *db.RouteQueries, turnID, fallbackModel string) map[string]any {
+// ContextFootprint is how a turn's context window was spent, by category.
+type ContextFootprint struct {
+	TokenBudget     int64                        `json:"token_budget"`
+	UsedTokens      int64                        `json:"used_tokens"`
+	UnusedTokens    int64                        `json:"unused_tokens"`
+	OverheadTokens  int64                        `json:"overhead_tokens"`
+	OverheadPct     float64                      `json:"overhead_pct"`
+	Categories      map[string]int64             `json:"categories"`
+	CategoryDetails map[string][]FootprintDetail `json:"category_details"`
+	Segments        []FootprintSegment           `json:"segments"`
+	Source          string                       `json:"source"`
+}
+
+// FootprintDetail is one attributed item inside a category. Role is nil for
+// tools recovered from the routing selection, which carry no role.
+type FootprintDetail struct {
+	Kind    string  `json:"kind"`
+	Role    *string `json:"role,omitempty"`
+	Name    string  `json:"name"`
+	Tokens  int64   `json:"tokens"`
+	Preview string  `json:"preview"`
+}
+
+// FootprintSegment is one category in display order.
+type FootprintSegment struct {
+	Key     string            `json:"key"`
+	Label   string            `json:"label"`
+	Tokens  int64             `json:"tokens"`
+	Percent float64           `json:"percent"`
+	Details []FootprintDetail `json:"details"`
+}
+
+func readContext(ctx context.Context, store *db.Store, rq *db.RouteQueries, turnID, fallbackModel string) TurnContext {
 	row := rq.GetTurnContext(ctx, turnID)
 	var complexity, model string
 	var budget int64
 	var sysTokens, memTokens, histTokens, histDepth *int64
 	if err := row.Scan(&complexity, &budget, &sysTokens, &memTokens, &histTokens, &histDepth, &model); err != nil {
 		if fp, ok := contextFootprintForTurn(ctx, store, turnID); ok {
-			return map[string]any{
-				"turn_id":              turnID,
-				"system_tokens":        int64(0),
-				"system_prompt_tokens": int64(0),
-				"memory_tokens":        int64(0),
-				"history_tokens":       int64(0),
-				"total_tokens":         fp["used_tokens"],
-				"max_tokens":           fp["token_budget"],
-				"token_budget":         fp["token_budget"],
-				"complexity_level":     "unknown",
-				"history_depth":        int64(0),
-				"model":                fallbackModel,
-				"snapshot":             false,
-				"source":               "pipeline_trace",
-				"footprint":            fp,
-			}
+			return tracedContext(turnID, fallbackModel, fp)
 		}
-		return map[string]any{
-			"turn_id":          turnID,
-			"snapshot":         false,
-			"complexity_level": "unknown",
-			"token_budget":     int64(0),
-			"history_depth":    int64(0),
-			"model":            fallbackModel,
+		return TurnContext{
+			TurnID:          turnID,
+			Snapshot:        false,
+			ComplexityLevel: "unknown",
+			TokenBudget:     0,
+			HistoryDepth:    0,
+			Model:           fallbackModel,
 		}
 	}
 	st := derefInt64(sysTokens)
 	mt := derefInt64(memTokens)
 	ht := derefInt64(histTokens)
 	out := contextSnapshot(turnID, complexity, model, budget, st, mt, ht, derefInt64(histDepth))
-	if fp, ok := contextFootprintForTurn(ctx, store, turnID); ok {
-		out["footprint"] = fp
-	} else {
-		out["footprint"] = legacyContextFootprint(budget, st, mt, ht)
+	fp, ok := contextFootprintForTurn(ctx, store, turnID)
+	if !ok {
+		fp = legacyContextFootprint(budget, st, mt, ht)
 	}
+	out.Footprint = &fp
 	return out
 }
 
-func contextSnapshot(turnID, complexity, model string, budget, systemTokens, memoryTokens, historyTokens, historyDepth int64) map[string]any {
-	return map[string]any{
-		"turn_id":              turnID,
-		"system_tokens":        systemTokens,
-		"system_prompt_tokens": systemTokens,
-		"memory_tokens":        memoryTokens,
-		"history_tokens":       historyTokens,
-		"total_tokens":         systemTokens + memoryTokens + historyTokens,
-		"max_tokens":           budget,
-		"token_budget":         budget,
-		"complexity_level":     complexity,
-		"history_depth":        historyDepth,
-		"model":                model,
-		"snapshot":             true,
-		"source":               "context_snapshot",
+// tracedContext is the context view of a turn that has no context snapshot
+// but whose pipeline trace recorded a footprint.
+func tracedContext(turnID, model string, fp ContextFootprint) TurnContext {
+	zero := int64(0)
+	used, budget := fp.UsedTokens, fp.TokenBudget
+	return TurnContext{
+		TurnID:             turnID,
+		SystemTokens:       &zero,
+		SystemPromptTokens: &zero,
+		MemoryTokens:       &zero,
+		HistoryTokens:      &zero,
+		TotalTokens:        &used,
+		MaxTokens:          &budget,
+		TokenBudget:        budget,
+		ComplexityLevel:    "unknown",
+		HistoryDepth:       0,
+		Model:              model,
+		Snapshot:           false,
+		Source:             "pipeline_trace",
+		Footprint:          &fp,
+	}
+}
+
+func contextSnapshot(turnID, complexity, model string, budget, systemTokens, memoryTokens, historyTokens, historyDepth int64) TurnContext {
+	total := systemTokens + memoryTokens + historyTokens
+	return TurnContext{
+		TurnID:             turnID,
+		SystemTokens:       &systemTokens,
+		SystemPromptTokens: &systemTokens,
+		MemoryTokens:       &memoryTokens,
+		HistoryTokens:      &historyTokens,
+		TotalTokens:        &total,
+		MaxTokens:          &budget,
+		TokenBudget:        budget,
+		ComplexityLevel:    complexity,
+		HistoryDepth:       historyDepth,
+		Model:              model,
+		Snapshot:           true,
+		Source:             "context_snapshot",
 	}
 }
 
@@ -87,18 +128,18 @@ type tracedStage struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
-func contextFootprintForTurn(ctx context.Context, store *db.Store, turnID string) (map[string]any, bool) {
+func contextFootprintForTurn(ctx context.Context, store *db.Store, turnID string) (ContextFootprint, bool) {
 	var stagesJSON string
 	err := store.QueryRowContext(ctx,
 		`SELECT stages_json FROM pipeline_traces WHERE turn_id = ? ORDER BY created_at DESC LIMIT 1`,
 		turnID,
 	).Scan(&stagesJSON)
 	if err != nil || stagesJSON == "" {
-		return nil, false
+		return ContextFootprint{}, false
 	}
 	var stages []tracedStage
 	if err := json.Unmarshal([]byte(stagesJSON), &stages); err != nil {
-		return nil, false
+		return ContextFootprint{}, false
 	}
 	for i := len(stages) - 1; i >= 0; i-- {
 		meta := stages[i].Metadata
@@ -110,10 +151,10 @@ func contextFootprintForTurn(ctx context.Context, store *db.Store, turnID string
 		}
 		return normalizeContextFootprint(meta), true
 	}
-	return nil, false
+	return ContextFootprint{}, false
 }
 
-func normalizeContextFootprint(meta map[string]any) map[string]any {
+func normalizeContextFootprint(meta map[string]any) ContextFootprint {
 	categories := normalizeTokenMap(meta["inference.context_footprint.categories"])
 	budget := numberToInt64(meta["inference.context_footprint.token_budget"])
 	used := numberToInt64(meta["inference.context_footprint.used_tokens"])
@@ -142,11 +183,10 @@ func normalizeContextFootprint(meta map[string]any) map[string]any {
 	if len(details[llm.ContextKindTools]) == 0 {
 		if selected := normalizeStringList(meta["inference.routing.selected_tools"]); len(selected) > 0 {
 			for _, name := range selected {
-				details[llm.ContextKindTools] = append(details[llm.ContextKindTools], map[string]any{
-					"kind":    "tool",
-					"name":    name,
-					"tokens":  int64(0),
-					"preview": "Selected for this turn; definition token attribution was not captured on this trace span.",
+				details[llm.ContextKindTools] = append(details[llm.ContextKindTools], FootprintDetail{
+					Kind:    "tool",
+					Name:    name,
+					Preview: "Selected for this turn; definition token attribution was not captured on this trace span.",
 				})
 			}
 			if _, ok := categories[llm.ContextKindTools]; !ok {
@@ -154,20 +194,20 @@ func normalizeContextFootprint(meta map[string]any) map[string]any {
 			}
 		}
 	}
-	return map[string]any{
-		"token_budget":     budget,
-		"used_tokens":      used,
-		"unused_tokens":    unused,
-		"overhead_tokens":  overhead,
-		"overhead_pct":     percentOf(overhead, budget),
-		"categories":       categories,
-		"category_details": details,
-		"segments":         footprintSegments(categories, details, budget),
-		"source":           "pipeline_trace",
+	return ContextFootprint{
+		TokenBudget:     budget,
+		UsedTokens:      used,
+		UnusedTokens:    unused,
+		OverheadTokens:  overhead,
+		OverheadPct:     percentOf(overhead, budget),
+		Categories:      categories,
+		CategoryDetails: details,
+		Segments:        footprintSegments(categories, details, budget),
+		Source:          "pipeline_trace",
 	}
 }
 
-func legacyContextFootprint(budget, system, memoryTokens, history int64) map[string]any {
+func legacyContextFootprint(budget, system, memoryTokens, history int64) ContextFootprint {
 	categories := map[string]int64{
 		llm.ContextKindSystem:  system,
 		llm.ContextKindMemory:  memoryTokens,
@@ -179,17 +219,17 @@ func legacyContextFootprint(budget, system, memoryTokens, history int64) map[str
 		unused = 0
 	}
 	categories[llm.ContextKindUnused] = unused
-	details := map[string][]map[string]any{}
-	return map[string]any{
-		"token_budget":     budget,
-		"used_tokens":      used,
-		"unused_tokens":    unused,
-		"overhead_tokens":  used,
-		"overhead_pct":     percentOf(used, budget),
-		"categories":       categories,
-		"category_details": details,
-		"segments":         footprintSegments(categories, details, budget),
-		"source":           "context_snapshot_legacy",
+	details := map[string][]FootprintDetail{}
+	return ContextFootprint{
+		TokenBudget:     budget,
+		UsedTokens:      used,
+		UnusedTokens:    unused,
+		OverheadTokens:  used,
+		OverheadPct:     percentOf(used, budget),
+		Categories:      categories,
+		CategoryDetails: details,
+		Segments:        footprintSegments(categories, details, budget),
+		Source:          "context_snapshot_legacy",
 	}
 }
 
@@ -203,8 +243,8 @@ func normalizeTokenMap(v any) map[string]int64 {
 	return out
 }
 
-func normalizeFootprintDetails(v any) map[string][]map[string]any {
-	out := make(map[string][]map[string]any)
+func normalizeFootprintDetails(v any) map[string][]FootprintDetail {
+	out := make(map[string][]FootprintDetail)
 	raw, ok := v.(map[string]any)
 	if !ok {
 		return out
@@ -219,12 +259,13 @@ func normalizeFootprintDetails(v any) map[string][]map[string]any {
 			if !ok {
 				continue
 			}
-			detail := map[string]any{
-				"kind":    stringValue(itemMap["kind"]),
-				"role":    stringValue(itemMap["role"]),
-				"name":    stringValue(itemMap["name"]),
-				"tokens":  numberToInt64(itemMap["tokens"]),
-				"preview": stringValue(itemMap["preview"]),
+			role := stringValue(itemMap["role"])
+			detail := FootprintDetail{
+				Kind:    stringValue(itemMap["kind"]),
+				Role:    &role,
+				Name:    stringValue(itemMap["name"]),
+				Tokens:  numberToInt64(itemMap["tokens"]),
+				Preview: stringValue(itemMap["preview"]),
 			}
 			out[key] = append(out[key], detail)
 		}
@@ -251,7 +292,7 @@ func normalizeStringList(v any) []string {
 	return out
 }
 
-func footprintSegments(categories map[string]int64, details map[string][]map[string]any, budget int64) []map[string]any {
+func footprintSegments(categories map[string]int64, details map[string][]FootprintDetail, budget int64) []FootprintSegment {
 	order := []string{
 		llm.ContextKindSystem,
 		llm.ContextKindTools,
@@ -266,7 +307,7 @@ func footprintSegments(categories map[string]int64, details map[string][]map[str
 		llm.ContextKindUnused,
 	}
 	seen := make(map[string]bool)
-	segments := make([]map[string]any, 0, len(categories))
+	segments := make([]FootprintSegment, 0, len(categories))
 	for _, key := range order {
 		if val, ok := categories[key]; ok {
 			segments = append(segments, footprintSegment(key, val, budget, details[key]))
@@ -286,16 +327,16 @@ func footprintSegments(categories map[string]int64, details map[string][]map[str
 	return segments
 }
 
-func footprintSegment(key string, tokens, budget int64, details []map[string]any) map[string]any {
+func footprintSegment(key string, tokens, budget int64, details []FootprintDetail) FootprintSegment {
 	if details == nil {
-		details = []map[string]any{}
+		details = []FootprintDetail{}
 	}
-	return map[string]any{
-		"key":     key,
-		"label":   footprintLabel(key),
-		"tokens":  tokens,
-		"percent": percentOf(tokens, budget),
-		"details": details,
+	return FootprintSegment{
+		Key:     key,
+		Label:   footprintLabel(key),
+		Tokens:  tokens,
+		Percent: percentOf(tokens, budget),
+		Details: details,
 	}
 }
 

@@ -1,0 +1,11 @@
+$.tool_calls:array
+$.tool_calls[].created_at:string
+$.tool_calls[].duration_ms:number
+$.tool_calls[].id:string
+$.tool_calls[].input:string
+$.tool_calls[].output:string
+$.tool_calls[].skill_name:string
+$.tool_calls[].status:string
+$.tool_calls[].tool_name:string
+$.tool_calls[]:object
+$:object

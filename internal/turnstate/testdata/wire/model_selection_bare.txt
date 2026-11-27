@@ -1,0 +1,6 @@
+$.created_at:string
+$.id:string
+$.primary_model:string
+$.selected_model:string
+$.strategy:string
+$:object

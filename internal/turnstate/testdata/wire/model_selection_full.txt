@@ -1,0 +1,13 @@
+$.attribution:string
+$.candidates:array
+$.candidates[].model:string
+$.candidates[].score:number
+$.candidates[]:object
+$.complexity:string
+$.created_at:string
+$.id:string
+$.override_model:string
+$.primary_model:string
+$.selected_model:string
+$.strategy:string
+$:object
