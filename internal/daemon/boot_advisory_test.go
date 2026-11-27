@@ -129,7 +129,7 @@ func TestReportPersonaToolFreeze_SurvivesTheSuppressedBootWindow(t *testing.T) {
 	func() {
 		restore := core.SuppressLogging()
 		defer restore()
-		reportPersonaToolFreeze([]string{"send_email", "web_search"}, []string{"communications", "lookups"})
+		reportPersonaToolFreeze(personaSurface{names: []string{"send_email", "web_search"}, source: personaSurfaceFromGroups, groups: []string{"communications", "lookups"}})
 	}()
 
 	out := captureLogs(t, func() { flushBootAdvisories() })
@@ -149,7 +149,7 @@ func TestReportPersonaToolFreeze_StatesTheAbsenceOfAFreeze(t *testing.T) {
 	func() {
 		restore := core.SuppressLogging()
 		defer restore()
-		reportPersonaToolFreeze(nil, nil)
+		reportPersonaToolFreeze(personaSurface{})
 	}()
 
 	out := captureLogs(t, func() { flushBootAdvisories() })

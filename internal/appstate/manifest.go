@@ -43,6 +43,10 @@ type Profile struct {
 	AgentName    string `toml:"agent_name"`
 	AgentID      string `toml:"agent_id"`
 	DefaultTheme string `toml:"default_theme"`
+	// ToolScope is the persona's tool scope (KOP-419). Absent = nil = every tool, as
+	// before. When set, the persona's catalog band and pinned surface hold only these
+	// tools, ordered by the static Tier. It narrows the model surface, not the registry.
+	ToolScope []ScopedTool `toml:"tool_scope"`
 }
 
 // Requirements holds the model/feature requirements declared by the app.
@@ -92,6 +96,9 @@ func ReadManifest(path string) (*Manifest, error) {
 		return nil, err
 	}
 	if err := configstate.ValidateAppSettingDecls(m.Settings); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	if err := validateToolScope(m.Profile.ToolScope); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
 	return &m, nil

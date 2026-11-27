@@ -529,6 +529,26 @@
       "relatedFlows": []
     },
     {
+      "id": "persona-tool-scope",
+      "status": "accepted",
+      "title": "A persona manifest declares its tool scope with a static tier; the scope narrows the model surface, not the registry",
+      "context": "A persona could freeze its tool surface only through the OS.toml [toolset] groups, a fixed vocabulary in semantics_persona.go. The app manifest carried no tool scope, so the catalog band held the whole registry and a persona could not say which tools it works with or in what order (KOP-419).",
+      "decision": "The app manifest [profile] takes an optional [[profile.tool_scope]] list of {name, tier}. appstate.ReadManifest refuses an empty list, a blank name, a tier below 1 and a duplicate name. appstate.InstallFromDir checks every name with db.ValidateAllowedTools, the same rule as a subagent allow-list, and fails closed without a validator. At boot, daemon.resolvePersonaSurface reads the kept manifest (appstate.LoadInstalledToolScope). A declared scope wins over the OS.toml groups: its tools, ordered (tier, Source, Name), are pinned on the native surface, and ToolSearchConfig.CatalogScope narrows the catalog band (tools.StableToolCatalog) to the same tools in the same order. With no scope declared, the surface is the same as before.",
+      "consequences": [
+        "The tier is static manifest data. Nothing orders the band by call frequency or any other request-time signal, so the band bytes stay identical turn to turn and llama.cpp keeps its KV prefix.",
+        "The registry keeps every tool. The scope narrows what the model sees; dispatch still resolves any registered name.",
+        "A scoped name the registry does not provide at boot (for example an MCP tool whose server is not yet connected) is named in a boot advisory, not dropped in silence. Boot does not fail on it, because MCP registration can come after boot.",
+        "When a scope is declared, the OS.toml [toolset] groups are ignored and a boot advisory says so. Two sources for one surface is a candidate for cleanup.",
+        "RCA: the tool_search trace carries catalog_scoped and catalog_size, and the boot log carries the surface source (manifest_tool_scope or os_toml_groups) and catalog_scoped."
+      ],
+      "relatedNodes": [
+        "daemon-runtime",
+        "unified-pipeline",
+        "context-builder"
+      ],
+      "relatedFlows": []
+    },
+    {
       "id": "central-grounding-judge",
       "status": "accepted",
       "title": "Central LLM grounding judge forgives behavioral-guard false positives (forgive-only, fail-to-guard)",

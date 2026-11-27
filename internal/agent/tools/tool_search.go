@@ -123,6 +123,11 @@ type ToolSearchConfig struct {
 	// and how it relates to Rust's runtime
 	// `always_include_operational_tools`.
 	AlwaysInclude []string
+
+	// CatalogScope is the persona's declared tool scope (KOP-419). Nil keeps the whole
+	// registry in the catalog band; a scope narrows the band to its tools in
+	// (tier, Source, Name) order. It never changes the Registry.
+	CatalogScope PersonaToolScope
 }
 
 // defaultNativeTopK is the default native tool cap: the lean 3-tool base (the
@@ -221,6 +226,11 @@ type ToolSearchStats struct {
 	// Ranked is the head of the full ranked set, pruned tools included, so a
 	// trace shows what lost and by how much, not only what won.
 	Ranked []ScoredTool
+
+	// CatalogScoped is true when a persona tool scope narrowed the catalog band
+	// (KOP-419), and CatalogSize is the number of rows the band then held.
+	CatalogScoped bool
+	CatalogSize   int
 }
 
 // ScoredTool is a (name, score) tuple for TopScores reporting.

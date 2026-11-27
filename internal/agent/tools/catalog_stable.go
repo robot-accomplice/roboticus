@@ -10,7 +10,6 @@
 package tools
 
 import (
-	"sort"
 	"strings"
 
 	"kopos/internal/textutil"
@@ -28,7 +27,8 @@ const ToolCatalogDescriptionChars = 140
 
 // StableToolCatalog renders the registry as the catalog band: EVERY registered tool,
 // sorted by (Source, Name), each description bounded by ToolCatalogDescriptionChars and
-// flattened to one line.
+// flattened to one line. When the persona declares a tool scope, the band holds only the
+// scoped tools, ordered by (tier, Source, Name); see PersonaToolScope.
 //
 // WHY (Source, Name) AND NOT NAME ALONE. A name-only sort is deterministic, but it puts
 // every provenance in one namespace, so a tool that arrives at runtime lands wherever its
@@ -52,23 +52,13 @@ const ToolCatalogDescriptionChars = 140
 // A tool that is also on the native surface now appears in both bands; it is already
 // callable, so the duplicate row costs tokens and nothing else, and that is the price of
 // a block the KV cache can keep.
-func StableToolCatalog(descriptors []*ToolDescriptor) []ToolCatalogEntry {
-	ordered := make([]*ToolDescriptor, 0, len(descriptors))
-	for _, d := range descriptors {
-		if d == nil || strings.TrimSpace(d.Name) == "" {
-			continue
-		}
-		ordered = append(ordered, d)
-	}
+func StableToolCatalog(descriptors []*ToolDescriptor, scope PersonaToolScope) []ToolCatalogEntry {
 	// Sort the DESCRIPTORS, not the rendered entries: the entry carries no Source, and
 	// adding one to it would put a cache-ordering concern into the type the renderer and
-	// the session both hold.
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].Source != ordered[j].Source {
-			return ordered[i].Source < ordered[j].Source
-		}
-		return ordered[i].Name < ordered[j].Name
-	})
+	// the session both hold. A persona scope (KOP-419) narrows the rows to the scoped
+	// tools and puts its static tier ahead of (Source, Name); a nil scope is the whole
+	// registry in (Source, Name) order.
+	ordered := scope.order(descriptors)
 
 	entries := make([]ToolCatalogEntry, 0, len(ordered))
 	for _, d := range ordered {
