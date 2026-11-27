@@ -30,18 +30,7 @@ type guardedInference struct {
 // untouched so the turn parks rather than being "recovered" into an answer.
 func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session *Session, policy TurnEnvelopePolicy, activeGuards *GuardChain, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (out guardedInference, done bool, err error) {
 	guardStart := time.Now()
-	liveRetryPolicy := DefaultRetryPolicy()
-	liveRetryPolicy.MaxRetries = 2
-	// On a slow local route, NO guard re-runs: each retry re-runs the model on a
-	// single-slot CPU-bound host, serializing behind one slot and compounding into
-	// a multi-minute wedge that saturates the model and trips the breaker (F28).
-	// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
-	// delivers the model's content rather than a canned substitution, so capping
-	// re-runs to zero costs no answer, only the doomed slow re-runs.
-	if p.inferenceRouteIsLocal(ctx, session.SelectedToolDefs()) {
-		liveRetryPolicy.MaxRetries = 0
-	}
-	liveRetryPolicy.ErrorOnExhaust = false
+	liveRetryPolicy := liveGuardRetryPolicy(p.inferenceRouteIsLocal(ctx, session.SelectedToolDefs()))
 
 	guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 		return p.buildGuardContext(session)
@@ -81,4 +70,21 @@ func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session 
 	}
 	p.recordGuardOutcomeDiagnostics(ctx, session, cfg, tr, dr, guardRun, guardResult, out.guardRetried, activeGuards, guardStart)
 	return out, false, nil
+}
+
+// liveGuardRetryPolicy is the guard retry policy for a live turn.
+//
+// On a slow local route, NO guard re-runs: each retry re-runs the model on a
+// single-slot CPU-bound host, serializing behind one slot and compounding into
+// a multi-minute wedge that saturates the model and trips the breaker (F28,
+// KOP-57). All-in-on-shaping makes this safe: exhaustion (here, the first
+// attempt) delivers the model's content rather than a canned substitution, so
+// capping re-runs to zero costs no answer, only the doomed slow re-runs.
+func liveGuardRetryPolicy(routeIsLocal bool) RetryPolicy {
+	policy := DefaultRetryPolicy()
+	if routeIsLocal {
+		policy.MaxRetries = 0
+	}
+	policy.ErrorOnExhaust = false
+	return policy
 }
