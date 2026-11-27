@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kopos/internal/netguard"
+	"kopos/internal/textutil"
 )
 
 // WebSearchTool performs web searches using a configurable search API.
@@ -186,14 +187,9 @@ func NewHTTPFetchTool() *HTTPFetchTool {
 
 func (t *HTTPFetchTool) Name() string { return "http_fetch" }
 
-// singleToolResultWindowShare caps ONE tool result at a fraction of the model's window, so a turn
-// can hold several results plus system, catalog, grounding and an answer. charsPerToken mirrors
-// llm.EstimateTokens' ratio, which is what the budget is counted in.
-const (
-	singleToolResultWindowShare   = 1 // numerator
-	singleToolResultWindowDivisor = 4 // -> 25% of the window
-	charsPerToken                 = 4
-)
+// maxFetchDownloadBytes bounds what http_fetch downloads (bandwidth and memory). It is not the
+// context budget: the model-facing token budget is applied centrally, per result, by the agent loop.
+const maxFetchDownloadBytes = 256 * 1024
 
 func (t *HTTPFetchTool) Description() string { return "Fetch content from a URL via HTTP GET." }
 func (t *HTTPFetchTool) Risk() RiskLevel     { return RiskCaution }
@@ -251,17 +247,16 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// EXPERIMENT (KOP-174 (#422)): bound this result in the currency it SPENDS. 256KB is 65,536 tokens --
-	// measured at 5.6x an entire 11,785-token budget on the shipping 3B, from one call. Cap a single
-	// tool result at a fraction of the window so several can coexist; fall back to the old literal
-	// when the window is unknown.
-	maxFetchBytes := int64(256 * 1024)
-	if tctx != nil && tctx.ContextWindowTokens > 0 {
-		maxFetchBytes = int64(tctx.ContextWindowTokens) * singleToolResultWindowShare * charsPerToken / singleToolResultWindowDivisor
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchDownloadBytes))
 	if err != nil {
 		return nil, fmt.Errorf("reading response: %w", err)
+	}
+
+	// Hand the model text, not markup (KOP-177). HTMLToText reports false for non-HTML, which
+	// passes through unchanged.
+	bodyText := string(body)
+	if text, isHTML := textutil.HTMLToText(bodyText); isHTML {
+		bodyText = text
 	}
 
 	// Emit only grounding (URL + HTTP status) and the body — never raw transport
@@ -271,7 +266,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	output := fmt.Sprintf("Source URL: %s\nHTTP %d %s\n\n%s",
 		resp.Request.URL.String(),
 		resp.StatusCode, resp.Status,
-		string(body),
+		bodyText,
 	)
 	return &Result{Output: SanitizeWebReadOutput(output)}, nil
 }

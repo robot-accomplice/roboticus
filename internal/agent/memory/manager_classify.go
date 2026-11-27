@@ -12,6 +12,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // classifyTurnPrototypes are prototype texts for each turn type.
@@ -299,6 +300,9 @@ func summarizeToolOutput(toolName, content string) string {
 		if s, ok := summarizeJSON(toolName, trimmed); ok {
 			return s
 		}
+	}
+	if text, isHTML := textutil.HTMLToText(content); isHTML {
+		content = text
 	}
 	return toolName + ": " + safeUTF8Truncate(content, 150)
 }

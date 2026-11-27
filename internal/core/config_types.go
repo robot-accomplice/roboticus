@@ -109,11 +109,12 @@ type AgentConfig struct {
 	// workflow mid-flow.
 	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
 
-	// ToolResultContextBytes bounds what ONE tool result may inject into the model's context.
+	// ToolResultContextTokens bounds what ONE tool result may inject into the model's context.
 	// Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent
 	// that does not know content was withheld cannot ask for it and re-runs the tool instead.
-	// 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely.
-	ToolResultContextBytes int `json:"tool_result_context_bytes" toml:"tool_result_context_bytes" mapstructure:"tool_result_context_bytes"`
+	// 0 = auto (1/8 of the model's window, else DefaultToolResultContextTokens); negative disables
+	// bounding entirely.
+	ToolResultContextTokens int `json:"tool_result_context_tokens" toml:"tool_result_context_tokens" mapstructure:"tool_result_context_tokens"`
 	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
 	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
 	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).

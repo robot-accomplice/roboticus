@@ -11,15 +11,13 @@ import (
 	"testing"
 )
 
-// Deterministic fixture for the context-admission bound on http_fetch (KOP-174 (#422)).
+// Deterministic fixtures for http_fetch's admission (KOP-174, KOP-177).
 //
-// WHY A FIXTURE AND NOT A LIVE RUN. The first A/B on this compared two live soak runs against the
-// real web and was worthless: the scenario picks its own URLs, so arm A fetched two large news pages
-// (65,559 tokens from ONE result, three turns at ~70,500 against an 11,785-token budget, unused=0)
-// while arm B's fetch happened to return HTTP 400 and 464 tokens. The scenario passed, but it passed
-// a turn where the bound had nothing to bound. Two runs, two different inputs, no controlled variable.
-//
-// Here both arms face byte-identical payloads and the ONLY variable is the bound.
+// The context budget is enforced centrally, per result, in tokens (agent.BoundToolResultToTokens).
+// http_fetch's own job is narrower: do not hand the model markup. A news page is mostly tags and
+// attributes, so the model's first bytes were boilerplate and the article sat past any cut
+// (KOP-177: 131k tokens retained as a DOCTYPE). The tool extracts text structurally and keeps a
+// download ceiling only to bound bandwidth and memory.
 
 // fixtureTransport serves a fixed body without touching the network. httpClientForFetch returns the
 // client unmodified when its Transport is not an *http.Transport, so this is the supported seam.
@@ -58,91 +56,42 @@ func bigHTMLPage(minBytes int) []byte {
 	return b.Bytes()
 }
 
-func fetchWithWindow(t *testing.T, page []byte, windowTokens int) string {
+func fetchPage(t *testing.T, page []byte) string {
 	t.Helper()
 	tool := &HTTPFetchTool{
 		httpClient: &http.Client{Transport: fixtureTransport{body: page}},
 		resolver:   publicFixtureResolver{},
 	}
 	res, err := tool.Execute(context.Background(),
-		`{"url":"https://fixture.example/news/world"}`,
-		&Context{ContextWindowTokens: windowTokens})
+		`{"url":"https://fixture.example/news/world"}`, &Context{})
 	if err != nil {
-		t.Fatalf("fetch (window=%d): %v", windowTokens, err)
+		t.Fatalf("fetch: %v", err)
 	}
 	return res.Output
 }
 
-// approxTokens mirrors llm.EstimateTokens' chars/4, which is the currency the context budget is
-// counted in. Imported arithmetic rather than the package, to keep tools free of an llm dependency.
-func approxTokens(s string) int { return len(s) / 4 }
-
-// TestHTTPFetch_BoundIsDenominatedInTokensNotBytes is the controlled A/B.
-//
-// The measured defect: the cap was `io.LimitReader(resp.Body, 256*1024)`. 262,144 chars / 4 =
-// 65,536 tokens. On the 3B that ships, one such result cost 65,559 tokens against an 11,785-token
-// budget -- 5.6x the entire budget from a single call, with everything else in the turn (system
-// 1,429, tool catalog 1,207, grounding 1,098) comfortably small.
-func TestHTTPFetch_BoundIsDenominatedInTokensNotBytes(t *testing.T) {
-	page := bigHTMLPage(400 * 1024) // larger than either cap, so both arms are actually bounded
-
-	// ARM A: window unknown (zero) -- the pre-existing behaviour must be preserved exactly, so this
-	// change cannot regress a caller that does not supply a window.
-	armA := fetchWithWindow(t, page, 0)
-	tokensA := approxTokens(armA)
-	if tokensA < 60_000 {
-		t.Fatalf("arm A produced %d tokens; expected the ~65,536-token 256KB cap. The fixture or the "+
-			"fallback path changed, and this test is no longer measuring the defect", tokensA)
+// TestHTTPFetch_ReturnsTextNotMarkup: the model must receive the article text, not the tags around it.
+func TestHTTPFetch_ReturnsTextNotMarkup(t *testing.T) {
+	out := fetchPage(t, bigHTMLPage(8*1024))
+	for _, markup := range []string{"<div", "<h3", "class=", "<!DOCTYPE", "<meta"} {
+		if strings.Contains(out, markup) {
+			t.Errorf("output still holds markup %q", markup)
+		}
 	}
-
-	// ARM B: the real floor -- the 16,384-token window the bundled sidecar actually launches with.
-	const window = 16384
-	armB := fetchWithWindow(t, page, window)
-	tokensB := approxTokens(armB)
-
-	if tokensB >= tokensA {
-		t.Fatalf("the bound did nothing: arm B (%d tokens) is not smaller than arm A (%d)", tokensB, tokensA)
-	}
-	// The load-bearing assertion. A single tool result must not exceed the whole window, and in fact
-	// must leave room for system, catalog, grounding, history and an answer.
-	if tokensB >= window {
-		t.Errorf("one fetch still consumes the entire %d-token window (%d tokens): the bound is not "+
-			"denominated in the currency it spends", window, tokensB)
-	}
-	if share := float64(tokensB) / float64(window); share > 0.30 {
-		t.Errorf("one fetch takes %.0f%% of the window (%d of %d); a turn must hold several results "+
-			"plus system, catalog, grounding and an answer", share*100, tokensB, window)
-	}
-	t.Logf("arm A (byte cap): %d tokens = %.1fx a %d window", tokensA, float64(tokensA)/float64(window), window)
-	t.Logf("arm B (token bound): %d tokens = %.0f%% of the window", tokensB, float64(tokensB)/float64(window)*100)
-}
-
-// TestHTTPFetch_BoundScalesWithTheWindow pins that the bound is DERIVED, not a second magic number.
-// A fixed replacement constant would pass the test above while reproducing the original defect on
-// any host whose window differs from the one it was tuned against.
-func TestHTTPFetch_BoundScalesWithTheWindow(t *testing.T) {
-	page := bigHTMLPage(400 * 1024)
-	small := approxTokens(fetchWithWindow(t, page, 8192))
-	large := approxTokens(fetchWithWindow(t, page, 32768))
-	if small >= large {
-		t.Fatalf("the bound does not scale with the window: 8k window gave %d tokens, 32k gave %d — "+
-			"it is a constant wearing a variable's clothes", small, large)
-	}
-	if ratio := float64(large) / float64(small); ratio < 3.5 || ratio > 4.5 {
-		t.Errorf("a 4x window change moved the bound %.2fx; expected ~4x (proportional)", ratio)
-	}
-}
-
-// TestHTTPFetch_StillReturnsUsableContentWhenBounded guards the OTHER half of the objective. A bound
-// that fits the window by returning nothing has traded an overflow for an empty answer, which is the
-// failure the persistence path already commits (KOP-177 (#425): 131k tokens retained as a DOCTYPE).
-func TestHTTPFetch_StillReturnsUsableContentWhenBounded(t *testing.T) {
-	out := fetchWithWindow(t, bigHTMLPage(400*1024), 16384)
 	if !strings.Contains(out, "fixture.example") {
-		t.Error("the bounded result lost its source URL: provenance must survive a bound")
+		t.Error("the result lost its source URL: provenance must survive")
 	}
 	if !strings.Contains(out, "Headline") || !strings.Contains(out, "Paragraph") {
-		t.Error("the bounded result contains no article text — it kept only boilerplate, which is " +
-			"the truncation failure this bound exists to avoid, not a fix for it")
+		t.Error("the result holds no article text")
+	}
+}
+
+// TestHTTPFetch_DownloadCeilingIsFixedNotWindowDerived: the ceiling bounds bandwidth only. The token
+// budget is applied centrally, so the tool must not guess a window share of its own.
+func TestHTTPFetch_DownloadCeilingIsFixedNotWindowDerived(t *testing.T) {
+	page := bigHTMLPage(2 * maxFetchDownloadBytes)
+	out := fetchPage(t, page)
+	if got, all := strings.Count(out, "Headline"), strings.Count(string(page), "Headline"); got >= all || got == 0 {
+		t.Errorf("download was not capped: output has %d of %d headlines", got, all)
 	}
 }

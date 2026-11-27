@@ -1103,6 +1103,23 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "tool-result-central-token-budget",
+      "status": "accepted",
+      "title": "Bound every tool result centrally, in tokens, and extract HTML text structurally",
+      "context": "http_fetch capped its body at a byte limit and derived a window share on its own, so only that tool was bounded and the byte count did not match the token cost. Successful results of other tools reached the model unbounded. A news page also spent its first bytes on DOCTYPE, meta tags and class attributes (KOP-174, KOP-177).",
+      "decision": "The agent loop admits each successful tool result through one budget in tokens. The budget is agent.tool_result_context_tokens when set. Otherwise it is one eighth of the model window. When the window is unknown it is DefaultToolResultContextTokens (4096). A negative value disables it. Overflow is parked on the task scratchpad and referenced, and a tool_result_bounded event records budget_tokens. The execution record keeps the raw output. http_fetch keeps only a fixed download ceiling and turns HTML into text with textutil.HTMLToText, which uses the golang.org/x/net/html tokenizer. Memory summaries use the same function. The old key agent.tool_result_context_bytes is read once, logged as deprecated, and converted at 4 bytes per token.",
+      "consequences": [
+        "One place owns the budget. A new tool needs no cap of its own.",
+        "The pipeline web-evidence helpers (htmlMarkupRE, stripHTML) stay. HTMLToText decodes entities, so escaped markup such as &lt;script&gt; would reach the user as literal text. Those helpers neutralise it. Replacing them needs a post-decode guard and is a separate change.",
+        "Token counts are estimates (llm.EstimateTokens). The byte cut is proportional, so a result can exceed the budget by the estimator error."
+      ],
+      "relatedFlows": [],
+      "relatedNodes": [
+        "context-builder",
+        "tool-evidence-engine"
+      ]
     }
   ]
 }

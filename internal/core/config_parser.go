@@ -192,6 +192,8 @@ func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
 		return result
 	}
 
+	applyDeprecatedToolResultBytes(data, unmarshal, &cfg, source)
+
 	// Resolve aliases and self-heal. ONE call: see HealAliases.
 	cfg.HealAliases()
 
