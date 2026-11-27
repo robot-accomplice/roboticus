@@ -7,8 +7,8 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
@@ -186,7 +186,7 @@ func (p *Pipeline) dispatchToObservers(ctx context.Context, sessionID, turnID, u
 			 VALUES (?, 'observation', ?, 4, ?)`,
 			db.NewID(), summary, observerID,
 		); err != nil {
-			p.errBus.ReportIfErr(err, "pipeline", "store_observer_memory", core.SevWarning)
+			p.errBus.ReportIfErr(err, "pipeline", "store_observer_memory", errbus.SevWarning)
 		}
 
 		// Touch last_used_at timestamp.
@@ -194,7 +194,7 @@ func (p *Pipeline) dispatchToObservers(ctx context.Context, sessionID, turnID, u
 			`UPDATE sub_agents SET last_used_at = datetime('now') WHERE id = ?`,
 			observerID,
 		); err != nil {
-			p.errBus.ReportIfErr(err, "pipeline", "touch_observer_timestamp", core.SevDebug)
+			p.errBus.ReportIfErr(err, "pipeline", "touch_observer_timestamp", errbus.SevDebug)
 		}
 
 		log.Trace().Str("observer", observerName).Str("session", sessionID).Msg("observer subagent received turn summary")

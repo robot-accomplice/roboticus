@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/session"
 	"kopos/internal/textutil"
@@ -62,7 +62,7 @@ const (
 type Manager struct {
 	config      Config
 	store       *db.Store
-	errBus      *core.ErrorBus
+	errBus      *errbus.ErrorBus
 	embedClient *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
 	vectorIndex db.VectorIndex
 }
@@ -73,7 +73,7 @@ func NewManager(cfg Config, store *db.Store) *Manager {
 }
 
 // SetErrBus wires the centralized error bus (called after construction in daemon).
-func (mm *Manager) SetErrBus(eb *core.ErrorBus) { mm.errBus = eb }
+func (mm *Manager) SetErrBus(eb *errbus.ErrorBus) { mm.errBus = eb }
 
 // SetEmbeddingClient attaches the shared embedding client for ingestion-time
 // embedding. Called once during boot wiring. When set, newly stored episodic and

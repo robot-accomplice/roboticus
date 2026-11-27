@@ -12,6 +12,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 )
 
 // Service is the top-level LLM orchestrator. It composes caching, routing,
@@ -39,7 +40,7 @@ type Service struct {
 	quality           *QualityTracker
 	intentQuality     *IntentQualityTracker
 	latency           *LatencyTracker
-	errBus            *core.ErrorBus
+	errBus            *errbus.ErrorBus
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
@@ -71,7 +72,7 @@ type ServiceConfig struct {
 	Router          RouterConfig
 	ConfidenceFloor float64                // minimum confidence to accept local response (0 = use default)
 	BGWorker        *core.BackgroundWorker // shared worker pool for async tasks
-	ErrBus          *core.ErrorBus         // centralized error reporting
+	ErrBus          *errbus.ErrorBus       // centralized error reporting
 	ToolBlocklist   []string               // models that don't support tools (config override)
 	ToolAllowlist   []string               // force tool support (config override)
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings

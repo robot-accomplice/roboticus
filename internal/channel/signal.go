@@ -11,8 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
 	"kopos/internal/httpx"
+	"kopos/internal/ratelimit"
 )
 
 // SignalConfig holds Signal adapter configuration.
@@ -31,7 +31,7 @@ type SignalAdapter struct {
 	cfg     SignalConfig
 	client  httpx.HTTPDoer
 	inbound chan InboundMessage // bounded buffer
-	limiter *core.RateLimiter
+	limiter *ratelimit.RateLimiter
 	// isChatAdmitted, when set, is the live admission checker (F18): a sender onboarded
 	// in-chat via /admit passes the gate even when it is not in the static config allowlist.
 	// nil outside the daemon (tests / pure config gating), where only the config allowlist applies.
@@ -62,7 +62,7 @@ func NewSignalAdapterWithHTTP(cfg SignalConfig, httpClient httpx.HTTPDoer) *Sign
 		cfg:     cfg,
 		client:  httpClient,
 		inbound: make(chan InboundMessage, cfg.BufferSize),
-		limiter: core.NewRateLimiter(30, time.Minute),
+		limiter: ratelimit.NewRateLimiter(30, time.Minute),
 	}
 }
 

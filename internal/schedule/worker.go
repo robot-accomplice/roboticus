@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 )
 
 // CronWorker polls for due cron jobs and executes them with lease-based locking.
@@ -18,7 +18,7 @@ type CronWorker struct {
 	instanceID string
 	interval   time.Duration
 	executor   CronExecutor
-	errBus     *core.ErrorBus
+	errBus     *errbus.ErrorBus
 	gate       FeatureGate
 
 	leaseDuration   time.Duration
@@ -49,7 +49,7 @@ type CronExecutorFunc func(ctx context.Context, job *CronJob) error
 func (f CronExecutorFunc) Execute(ctx context.Context, job *CronJob) error { return f(ctx, job) }
 
 // NewCronWorker creates a cron worker.
-func NewCronWorker(store *db.Store, instanceID string, interval time.Duration, executor CronExecutor, errBus *core.ErrorBus) *CronWorker {
+func NewCronWorker(store *db.Store, instanceID string, interval time.Duration, executor CronExecutor, errBus *errbus.ErrorBus) *CronWorker {
 	return &CronWorker{
 		store:           store,
 		scheduler:       NewDurableScheduler(),
@@ -250,7 +250,7 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 
 func (w *CronWorker) reportSchedulerErr(err error, op string) {
 	if w.errBus != nil {
-		w.errBus.ReportIfErr(err, "scheduler", op, core.SevWarning)
+		w.errBus.ReportIfErr(err, "scheduler", op, errbus.SevWarning)
 	}
 }
 
@@ -307,7 +307,7 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 		run.JobID, run.Status, run.DurationMs, run.ErrorMsg,
 		db.EpochMs(run.Timestamp), run.Reason)
 	if err != nil {
-		w.errBus.ReportIfErr(err, "scheduler", "record_run", core.SevWarning)
+		w.errBus.ReportIfErr(err, "scheduler", "record_run", errbus.SevWarning)
 	}
 }
 

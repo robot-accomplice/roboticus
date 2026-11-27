@@ -18,6 +18,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
@@ -69,7 +70,7 @@ type daemonBuilder struct {
 	runtimeCtx    context.Context
 	runtimeCancel context.CancelFunc
 	bgWorker      *core.BackgroundWorker
-	errBus        *core.ErrorBus
+	errBus        *errbus.ErrorBus
 	errBusCancel  context.CancelFunc
 	ks            *core.Keystore
 	llmSvc        *llm.Service
@@ -249,10 +250,10 @@ func (b *daemonBuilder) phaseInfra() {
 	// Centralized error bus — all subsystems report errors here instead of
 	// silently discarding them. Subscribers log, count, and surface errors.
 	errBusCtx, errBusCancel := context.WithCancel(context.Background())
-	logSub := &core.LogSubscriber{}
-	metricSub := core.NewMetricSubscriber()
-	ringBufSub := core.NewRingBufferSubscriber(1000)
-	b.errBus = core.NewErrorBus(errBusCtx, 256, logSub, metricSub, ringBufSub)
+	logSub := &errbus.LogSubscriber{}
+	metricSub := errbus.NewMetricSubscriber()
+	ringBufSub := errbus.NewRingBufferSubscriber(1000)
+	b.errBus = errbus.NewErrorBus(errBusCtx, 256, logSub, metricSub, ringBufSub)
 	// errBusCancel stored in Daemon struct for shutdown ordering.
 	b.errBusCancel = errBusCancel
 
