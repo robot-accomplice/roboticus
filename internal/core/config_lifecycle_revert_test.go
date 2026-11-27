@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,54 @@ func TestConfigLifecycle_FirstApplyRejectionLeavesTheFileAlone(t *testing.T) {
 	if after.Agent.LogLevel != "debug" {
 		t.Fatalf("on-disk log level is %q; with no last-good config the operator's file must be "+
 			"left exactly as it was, not overwritten with defaults", after.Agent.LogLevel)
+	}
+}
+
+// A rejected change must never copy an env-only secret into the config file.
+//
+// THE DEFECT THIS PINS. The revert serialized the IN-MEMORY last-good config. That config is
+// the effective one: it carries process overrides (KOPOS_API_KEY and flags), which exist only in
+// the environment. Marshalling it wrote the env-only API key to disk in clear text, in a file
+// the operator never asked to hold that key. Restoring the previous FILE bytes cannot leak,
+// because those bytes never held the secret.
+func TestConfigLifecycle_RejectedChangeNeverWritesAnEnvOnlySecretToTheFile(t *testing.T) {
+	t.Cleanup(func() { SetProcessConfigOverrides(nil) })
+	const envSecret = "env-only-secret-must-not-reach-disk"
+	SetProcessConfigOverrides(map[string]string{"server.api_key": envSecret})
+
+	path := filepath.Join(t.TempDir(), "kopos.toml")
+	writeOverrideTestConfig(t, path, "[agent]\nlog_level = \"info\"\n")
+
+	lc := NewConfigLifecycle(nil, nil)
+	lc.SetConfigPath(path)
+	// First apply succeeds and becomes the last-good config, with the env key merged in.
+	if err := lc.ApplyFromFile(context.Background(), path); err != nil {
+		t.Fatalf("seed apply: %v", err)
+	}
+	if lc.Current().Server.APIKey != envSecret {
+		t.Fatalf("precondition: the running config must carry the env key, got %q", lc.Current().Server.APIKey)
+	}
+	lc.Register("rejecter", &mockLifecycleReloader{
+		fn: func(context.Context, *Config, *Config) error { return errors.New("refused") },
+	})
+
+	writeOverrideTestConfig(t, path, "[agent]\nlog_level = \"debug\"\n")
+	if err := lc.NotifyFileChanged(context.Background(), path, SourceHTTPPatch); err == nil {
+		t.Fatal("the reloader rejected the change, so the lifecycle must report failure")
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config file: %v", err)
+	}
+	if strings.Contains(string(raw), envSecret) {
+		t.Fatalf("the env-only API key was written into the config file:\n%s", raw)
+	}
+	onDisk, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("the reverted file must still parse: %v", err)
+	}
+	if onDisk.Agent.LogLevel != "info" {
+		t.Fatalf("on-disk log level is %q, want the last-good %q", onDisk.Agent.LogLevel, "info")
 	}
 }

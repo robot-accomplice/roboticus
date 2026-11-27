@@ -71,6 +71,10 @@ type ConfigLifecycle struct {
 	changeStore *ConfigChangeStore
 	parser      *ConfigParser
 	configPath  string // on-disk config file path, for pre-apply backup and file-level revert
+	// lastGoodFile holds the config file bytes as they stood when the running config was applied.
+	// A rejected change restores THESE bytes. It never re-serializes the effective config, which
+	// carries env and flag overrides (an env-only secret) that must not reach the file.
+	lastGoodFile []byte
 }
 
 // NewConfigLifecycle creates a lifecycle seeded with an initial config. Pass nil for
@@ -108,6 +112,10 @@ func (l *ConfigLifecycle) SetConfigPath(path string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.configPath = path
+	// At boot the file on disk is the file the running config came from.
+	if l.current != nil {
+		l.lastGoodFile = readFileSnapshot(path)
+	}
 }
 
 // SetParser replaces the parser used for the parse->validate->normalize spine.
@@ -259,26 +267,16 @@ func (l *ConfigLifecycle) NotifyFileChanged(ctx context.Context, path string, so
 // ApplyConfig with swapped args) always runs on reloader failure regardless of
 // file-path availability.
 func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Config, source ConfigChangeSource, path string) error {
-	// 2. Resolve the file to revert and the parser that will write it.
+	// 2. Resolve the file to revert and the last-good bytes to restore.
 	//
-	// There is deliberately NO file snapshot here. Taking one was wrong on exactly the paths
-	// that matter: both disk-triggered entries (the service patch, which writes the file then
-	// notifies, and the watcher, which only notices AFTER the file changed) reach this point
-	// with the NEW config already on disk, so a snapshot captured the change rather than the
-	// state before it, and reverting from it restored the rejected config over itself. The
-	// feature read as present and did nothing.
-	//
-	// The lifecycle already holds the last successfully applied config. Writing THAT back is
-	// correct on every path by construction, and is stronger than any file copy: it guarantees
-	// the file matches the config the process is actually running once a rejection settles,
-	// rather than matching whatever happened to be on disk at an arbitrary moment.
+	// The snapshot is taken when a config is COMMITTED (and at SetConfigPath for the boot
+	// config), never here: both disk-triggered entries reach this point with the NEW file already
+	// on disk, so a snapshot taken now would capture the rejected change. The effective config
+	// is never marshalled back, because it carries env and flag overrides that must not reach
+	// the file.
 	l.mu.RLock()
 	configPath := l.configPath
-	// Captured with configPath rather than read at the revert site: SetParser writes this
-	// field under the same lock, so an unsynchronized read on the failure path is a data race
-	// that only manifests when a reloader rejects a change, which is exactly when the code
-	// must be trustworthy.
-	parser := l.parser
+	lastGood := l.lastGoodFile
 	l.mu.RUnlock()
 	if configPath == "" && path != "" {
 		configPath = path
@@ -316,8 +314,8 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 			// disk and the running process agree again. Skipped when there is no last-good
 			// config (first apply): there is nothing known-good to restore, and writing
 			// defaults over an operator's file would be worse than leaving it alone.
-			if configPath != "" && oldCfg != nil {
-				if rerr := revertConfigFileTo(parser, configPath, oldCfg); rerr != nil {
+			if configPath != "" && lastGood != nil {
+				if rerr := revertConfigFileTo(configPath, lastGood); rerr != nil {
 					l.emitError(events.StageFileRevertFailure,
 						fmt.Sprintf("file revert failed: %v", rerr))
 				}
@@ -343,6 +341,7 @@ func (l *ConfigLifecycle) applyParsed(ctx context.Context, oldCfg, newCfg *Confi
 	// 8. Commit.
 	l.mu.Lock()
 	l.current = newCfg
+	l.lastGoodFile = readFileSnapshot(configPath)
 	l.mu.Unlock()
 
 	// 9. Report what actually happened, not merely what changed: partition
@@ -446,20 +445,29 @@ func changedFields(old, new *Config) []string {
 	return sections
 }
 
-// revertConfigFileTo writes cfg over the config file, restoring the last successfully applied
-// state after reloaders rejected a change.
+// revertConfigFileTo writes the last-good file bytes back over the config file, restoring the
+// last successfully applied state after reloaders rejected a change.
 //
-// It serializes the IN-MEMORY config rather than copying a file snapshot, because the snapshot
-// approach was unfixable on the paths that need it: a change reaches the lifecycle only after it
-// has already landed on disk, so any snapshot taken here captures the rejected config. The
-// in-memory config is the one the process is running, which is exactly what the file should say.
-func revertConfigFileTo(parser *ConfigParser, path string, cfg *Config) error {
-	data, err := parser.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal last-good config: %w", err)
-	}
-	if err := atomicWriteFile(path, data, ConfigFilePerm); err != nil {
+// It restores BYTES, never a serialization of the in-memory config. That config is the effective
+// one and carries process overrides (an env-only API key, flags); marshalling it wrote those
+// secrets into a file that never held them. The bytes are the file as it stood when the running
+// config was applied, so they cannot leak and cannot be stale.
+func revertConfigFileTo(path string, lastGood []byte) error {
+	if err := atomicWriteFile(path, lastGood, ConfigFilePerm); err != nil {
 		return fmt.Errorf("write last-good config to %s: %w", path, err)
 	}
 	return nil
+}
+
+// readFileSnapshot returns the bytes of path, or nil when it cannot be read. A nil snapshot
+// disables the file-level revert: leaving a rejected file in place is safer than guessing.
+func readFileSnapshot(path string) []byte {
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return data
 }
