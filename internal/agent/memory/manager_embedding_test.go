@@ -132,22 +132,6 @@ func TestEmbedAndStore_BlobRoundTrip(t *testing.T) {
 	}
 }
 
-func TestEmbedAndStore_IncrementalVectorIndex(t *testing.T) {
-	store := testutil.TempStore(t)
-	mgr := NewManager(DefaultConfig(), store)
-	mgr.SetEmbeddingClient(ngramEmbedClient())
-
-	idx := db.NewBruteForceIndex(db.VectorIndexConfig{MinEntries: 1})
-	mgr.SetVectorIndex(idx)
-	ctx := context.Background()
-
-	mgr.embedAndStore(ctx, "episodic_memory", "test-vec-1", "test content for vector indexing")
-
-	if idx.EntryCount() != 1 {
-		t.Errorf("expected 1 vector index entry, got %d", idx.EntryCount())
-	}
-}
-
 func TestRetrieveEpisodic_UsesPrecomputedEmbeddings(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()

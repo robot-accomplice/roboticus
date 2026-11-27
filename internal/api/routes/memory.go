@@ -145,19 +145,3 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		})
 	}
 }
-
-// TriggerReindex rebuilds the ANN memory index from persisted embeddings.
-func TriggerReindex(store *db.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		report, err := pipeline.RebuildMemoryIndex(r.Context(), store)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to rebuild memory index")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":          true,
-			"built":       report.IndexBuilt,
-			"entry_count": report.EntryCount,
-		})
-	}
-}

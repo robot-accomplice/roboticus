@@ -61,7 +61,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 20, hybridWeight, mr.vectorIndex, ScopeFiltersFrom(ctx))
+		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, 20, hybridWeight, ScopeFiltersFrom(ctx))
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).

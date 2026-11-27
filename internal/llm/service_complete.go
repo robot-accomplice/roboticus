@@ -22,8 +22,14 @@ func (s *Service) Complete(ctx context.Context, req *Request) (*Response, error)
 	// in operator logs.
 	req.Messages = dropEmptyMessages(req.Messages, "Service.Complete")
 
-	// Dedup: collapse concurrent identical requests.
-	resp, shared, err := s.dedup.Do(ctx, hashRequest(req), func() (*Response, error) {
+	// Dedup: collapse concurrent identical requests. A request with no key is never
+	// shared: an empty key would merge it with every other keyless request.
+	key, keyErr := hashRequest(req)
+	if keyErr != nil {
+		log.Warn().Err(keyErr).Msg("Service.Complete: no dedup key; calling without dedup")
+		return s.completeWithFallback(ctx, req)
+	}
+	resp, shared, err := s.dedup.Do(ctx, key, func() (*Response, error) {
 		return s.completeWithFallback(ctx, req)
 	})
 	if shared {

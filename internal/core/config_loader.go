@@ -75,31 +75,32 @@ func LoadConfigFromFile(path string) (Config, error) {
 	return *result.Config, result.Err
 }
 
-// LoadEffectiveConfigFromFile loads a config file and applies the same
-// provider-merge sequence as the boot path (cmdutil.LoadConfig): provider-pack
-// overlay, then bundled provider defaults. The ConfigWatcher hot-reload path
-// MUST use this rather than LoadConfigFromFile: bundled defaults carry
-// behavior-critical flags (e.g. reject_required_tool_choice for local
-// OpenAI-compat providers), and a reload that skips the merges would silently
-// strip them, regressing behavior the boot config had.
+// LoadEffectiveConfigFromFile returns the config the daemon runs on: the file, the
+// provider merges, and the process env/flag overrides (SetProcessConfigOverrides),
+// validated. It is the boot decoder (cmdutil.LoadConfig) and it shares
+// ParseFileForLifecycle with every hot reload, so boot and reload cannot produce
+// different configs from the same file (KOP-437). Bundled defaults carry
+// behavior-critical flags (e.g. reject_required_tool_choice for local OpenAI-compat
+// providers), so no daemon path may load through plain LoadConfigFromFile.
 //
-// Boot-time viper env/flag overlays (KOPOS_*) are intentionally not
-// reproduced here: they are process-start inputs, and the file is the
-// canonical live source once the daemon is running.
-//
-// Deprecated: prefer the ConfigParser approach, which separates parsing from
-// provider-merge concerns. For new code, use packageParser.ParseFile() then
-// call cfg.MergeProviderPackFromFile + cfg.MergeBundledProviders manually.
+// An empty path means the CLI found no config file: the result starts from the
+// built-in defaults and still gets the merges and the overrides.
 func LoadEffectiveConfigFromFile(path string) (Config, error) {
-	cfg, err := LoadConfigFromFile(path)
+	if path == "" {
+		// Same order as ParseBytes: heal aliases, then normalize paths.
+		cfg := DefaultConfig()
+		cfg.HealAliases()
+		cfg.NormalizePaths()
+		if err := cfg.completeEffective("built-in defaults"); err != nil {
+			return cfg, err
+		}
+		return cfg, nil
+	}
+	cfg, err := packageParser.ParseFileForLifecycle(path)
 	if err != nil {
-		return cfg, err
+		return Config{}, err
 	}
-	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
-		return cfg, err
-	}
-	cfg.MergeBundledProviders()
-	return cfg, nil
+	return *cfg, nil
 }
 
 // MarshalTOML serialises a Config as TOML bytes. Delegates to the package-level

@@ -59,7 +59,7 @@ boundary ledger.
 ## Remaining Dashboard REST Debt
 
 `TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` scans
-`internal/api/dashboard_spa.html` for `api('/api...')` and
+`internal/api/dashboard/` for `api('/api...')` and
 `fetchWithFallback('/api...')`. Every remaining callsite must match that test's
 explicit allowlist. This does not make those calls acceptable architecture; it
 prevents unclassified drift while each family is moved to webchannels or shared
@@ -97,7 +97,7 @@ product fetches.
 
 ## Line-By-Line Review Protocol
 
-Dashboard migration work is not complete until `internal/api/dashboard_spa.html`
+Dashboard migration work is not complete until `internal/api/dashboard/`
 has been reviewed by static inventory, not by visible panels alone.
 
 For every occurrence of `/api`, `api(`, `fetch(`, `XMLHttpRequest`,

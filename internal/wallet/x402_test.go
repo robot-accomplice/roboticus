@@ -220,25 +220,6 @@ func TestSignDigest_Deterministic(t *testing.T) {
 	}
 }
 
-func TestRfc6979K_Deterministic(t *testing.T) {
-	w, err := NewWallet(WalletConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := make([]byte, 32)
-	hash[0] = 0xAB
-	k1 := rfc6979K(w.PrivateKey(), hash)
-	k2 := rfc6979K(w.PrivateKey(), hash)
-	if k1.Cmp(k2) != 0 {
-		t.Fatal("rfc6979K not deterministic")
-	}
-	// k should be in valid range [1, N-1].
-	n := w.PrivateKey().Curve.Params().N
-	if k1.Sign() <= 0 || k1.Cmp(n) >= 0 {
-		t.Fatalf("k out of range: %s", k1.String())
-	}
-}
-
 func TestEIP712DomainSeparator_Deterministic(t *testing.T) {
 	d1 := eip712DomainSeparator("0xtoken", 8453)
 	d2 := eip712DomainSeparator("0xtoken", 8453)

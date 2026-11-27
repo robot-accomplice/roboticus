@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-func (mr *Retriever) retrieveRelationshipMemory(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, budgetTokens int) string {
+func (mr *Retriever) retrieveRelationshipMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {
 	var b strings.Builder
-	for _, ev := range mr.retrieveRelationshipEvidence(ctx, query, queryEmbed, mode, budgetTokens) {
+	for _, ev := range mr.retrieveRelationshipEvidence(ctx, query, mode, budgetTokens) {
 		b.WriteString("- ")
 		b.WriteString(ev.Content)
 		b.WriteString("\n")
@@ -36,7 +36,7 @@ func (mr *Retriever) retrieveRelationshipMemory(ctx context.Context, query strin
 // The graph leg (retrieveKnowledgeFactEvidence) is annotated separately
 // inside its own function — knowledge_facts is structurally different from
 // the FTS-backed tiers and gets its own path classification later if needed.
-func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, budgetTokens int) []Evidence {
+func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) []Evidence {
 	maxChars := budgetTokens * mr.charsPerToken
 	used := 0
 	appendEvidence := func(dst []Evidence, ev Evidence) []Evidence {
@@ -60,7 +60,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 	seenRel := make(map[string]struct{})
 
 	if isHybridMode && isSearch {
-		if hybrid, done := mr.relationshipHybridLeg(ctx, query, queryEmbed, mode, seenRel, evidence, appendEvidence); done {
+		if hybrid, done := mr.relationshipHybridLeg(ctx, query, mode, seenRel, evidence, appendEvidence); done {
 			return hybrid
 		}
 	}
@@ -133,14 +133,14 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 // leg produced rows (the caller should return immediately); done=false signals
 // the caller to fall through to the LIKE safety net. It records seen ids and
 // annotates the retrieval path when it produces evidence.
-func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, seenRel map[string]struct{}, evidence []Evidence, appendEvidence func([]Evidence, Evidence) []Evidence) ([]Evidence, bool) {
+func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, mode RetrievalMode, seenRel map[string]struct{}, evidence []Evidence, appendEvidence func([]Evidence, Evidence) []Evidence) ([]Evidence, bool) {
 	weight := mr.config.HybridWeight
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 30, weight, mr.vectorIndex, ScopeFiltersFrom(ctx))
+	results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
 	hybridEmitted := 0
-	var hybridFTS, hybridVec int
+	var hybridFTS int
 	for _, hr := range results {
 		if hr.SourceTable != "relationship_memory" {
 			continue
@@ -170,9 +170,6 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, qu
 		if hr.FTSScore > 0 {
 			hybridFTS++
 		}
-		if hr.VectorScore > 0 {
-			hybridVec++
-		}
 		line := relationshipLine(entityName, trustScore, interactionCount, interactionSummary.String, interactionSummary.Valid, lastInteraction.String, lastInteraction.Valid)
 		before := len(evidence)
 		evidence = appendEvidence(evidence, Evidence{
@@ -184,7 +181,6 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, qu
 			SourceCategory: "relationship",
 			Score:          trustScore,
 			FTSScore:       hr.FTSScore,
-			VecScore:       hr.VectorScore,
 			AgeDays:        ageDays,
 			AuthorityScore: trustScore,
 			RetrievalMode:  mode.String(),
@@ -194,7 +190,7 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, qu
 		}
 	}
 	if hybridEmitted > 0 {
-		annotateRetrievalPath(ctx, RetrievalTierRelationship, classifyHybridPath(hybridFTS, hybridVec))
+		annotateRetrievalPath(ctx, RetrievalTierRelationship, classifyFTSPath(hybridFTS))
 		return evidence, true
 	}
 	// Hybrid produced zero relationship rows — fall through to LIKE

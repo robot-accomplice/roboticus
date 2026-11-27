@@ -135,8 +135,11 @@ const slackPageSchema = `"limit":{"type":"integer","description":"Page size (def
 // SlackListChannelsTool lists the conversations the EA can see.
 type SlackListChannelsTool struct{ c SlackReader }
 
-func (t *SlackListChannelsTool) Name() string    { return ToolSlackListChannels }
-func (t *SlackListChannelsTool) Risk() RiskLevel { return RiskCaution }
+func (t *SlackListChannelsTool) Name() string { return ToolSlackListChannels }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *SlackListChannelsTool) ParallelSafe() bool { return true }
+func (t *SlackListChannelsTool) Risk() RiskLevel    { return RiskCaution }
 func (t *SlackListChannelsTool) Description() string {
 	return "List Slack channels, group DMs and DMs that the EA's Slack account can see, with their ids. is_member tells whether the EA can read the conversation." + slackUntrustedNote
 }
@@ -185,8 +188,11 @@ func slackConversationKind(c slackapi.Conversation) string {
 // SlackListUsersTool lists the members of the Slack workspace.
 type SlackListUsersTool struct{ c SlackReader }
 
-func (t *SlackListUsersTool) Name() string    { return ToolSlackListUsers }
-func (t *SlackListUsersTool) Risk() RiskLevel { return RiskCaution }
+func (t *SlackListUsersTool) Name() string { return ToolSlackListUsers }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *SlackListUsersTool) ParallelSafe() bool { return true }
+func (t *SlackListUsersTool) Risk() RiskLevel    { return RiskCaution }
 func (t *SlackListUsersTool) Description() string {
 	return "List the members of the Slack workspace with their user ids. Deactivated members are left out." + slackUntrustedNote
 }
@@ -221,8 +227,11 @@ func (t *SlackListUsersTool) Execute(ctx context.Context, params string, _ *Cont
 // SlackReadChannelTool reads the newest messages of one conversation.
 type SlackReadChannelTool struct{ c SlackReader }
 
-func (t *SlackReadChannelTool) Name() string    { return ToolSlackReadChannel }
-func (t *SlackReadChannelTool) Risk() RiskLevel { return RiskCaution }
+func (t *SlackReadChannelTool) Name() string { return ToolSlackReadChannel }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *SlackReadChannelTool) ParallelSafe() bool { return true }
+func (t *SlackReadChannelTool) Risk() RiskLevel    { return RiskCaution }
 func (t *SlackReadChannelTool) Description() string {
 	return "Read the newest messages of one Slack conversation, newest first. channel is an id from slack_list_channels. A message with reply_count has a thread: read it with slack_read_thread." + slackUntrustedNote
 }
@@ -251,8 +260,11 @@ func (t *SlackReadChannelTool) Execute(ctx context.Context, params string, _ *Co
 // SlackReadThreadTool reads one thread: the parent message and its replies.
 type SlackReadThreadTool struct{ c SlackReader }
 
-func (t *SlackReadThreadTool) Name() string    { return ToolSlackReadThread }
-func (t *SlackReadThreadTool) Risk() RiskLevel { return RiskCaution }
+func (t *SlackReadThreadTool) Name() string { return ToolSlackReadThread }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *SlackReadThreadTool) ParallelSafe() bool { return true }
+func (t *SlackReadThreadTool) Risk() RiskLevel    { return RiskCaution }
 func (t *SlackReadThreadTool) Description() string {
 	return "Read one Slack thread: the parent message and its replies, oldest first. thread_ts is the ts of the parent message." + slackUntrustedNote
 }
@@ -282,8 +294,11 @@ func (t *SlackReadThreadTool) Execute(ctx context.Context, params string, _ *Con
 // SlackSearchMessagesTool searches the messages the EA's Slack account can see. User mode only.
 type SlackSearchMessagesTool struct{ c SlackReader }
 
-func (t *SlackSearchMessagesTool) Name() string    { return ToolSlackSearchMessage }
-func (t *SlackSearchMessagesTool) Risk() RiskLevel { return RiskCaution }
+func (t *SlackSearchMessagesTool) Name() string { return ToolSlackSearchMessage }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *SlackSearchMessagesTool) ParallelSafe() bool { return true }
+func (t *SlackSearchMessagesTool) Risk() RiskLevel    { return RiskCaution }
 func (t *SlackSearchMessagesTool) Description() string {
 	return "Search the Slack messages that the EA's Slack account can see, newest first. query uses Slack search syntax, for example \"budget in:#finance from:@ana\"." + slackUntrustedNote
 }

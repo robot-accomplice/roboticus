@@ -5,71 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
 	"kopos/testutil"
 )
 
 // --- ANN Retrieval (#53) ---
-
-func TestRetrieveWithANN_NoIndex(t *testing.T) {
-	store := testutil.TempStore(t)
-	r := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-
-	// No vector index attached — should return nil.
-	results := r.RetrieveWithANN(context.Background(), []float32{1, 0, 0}, 5)
-	if results != nil {
-		t.Errorf("expected nil results without vector index, got %d", len(results))
-	}
-}
-
-func TestRetrieveWithANN_WithIndex(t *testing.T) {
-	store := testutil.TempStore(t)
-	r := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-
-	idx := db.NewBruteForceIndex(db.VectorIndexConfig{MinEntries: 1})
-	idx.AddEntry(db.VectorEntry{
-		SourceTable:    "episodic",
-		SourceID:       "ep1",
-		ContentPreview: "the sky is blue",
-		Embedding:      []float32{1, 0, 0},
-	})
-	idx.AddEntry(db.VectorEntry{
-		SourceTable:    "semantic",
-		SourceID:       "sem1",
-		ContentPreview: "grass is green",
-		Embedding:      []float32{0, 1, 0},
-	})
-
-	r.SetVectorIndex(idx)
-
-	results := r.RetrieveWithANN(context.Background(), []float32{1, 0, 0}, 2)
-	if len(results) != 2 {
-		t.Fatalf("expected 2 results, got %d", len(results))
-	}
-	// First result should be most similar (same vector).
-	if results[0].SourceID != "ep1" {
-		t.Errorf("expected first result to be ep1, got %s", results[0].SourceID)
-	}
-	if results[0].Similarity < 0.99 {
-		t.Errorf("expected high similarity for exact match, got %f", results[0].Similarity)
-	}
-}
-
-func TestRetrieveWithANN_ZeroK(t *testing.T) {
-	store := testutil.TempStore(t)
-	r := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	idx := db.NewBruteForceIndex(db.VectorIndexConfig{MinEntries: 1})
-	idx.AddEntry(db.VectorEntry{
-		SourceTable: "episodic", SourceID: "ep1",
-		ContentPreview: "test", Embedding: []float32{1, 0},
-	})
-	r.SetVectorIndex(idx)
-
-	results := r.RetrieveWithANN(context.Background(), []float32{1, 0}, 0)
-	if results != nil {
-		t.Errorf("expected nil for k=0, got %d results", len(results))
-	}
-}
 
 // --- Memory Index (#54) ---
 

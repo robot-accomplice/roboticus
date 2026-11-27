@@ -8,11 +8,7 @@ import (
 )
 
 func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		"Macro View",
@@ -45,17 +41,13 @@ func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing observability narrative contract string %q", needle)
+			t.Errorf("dashboard missing observability narrative contract string %q", needle)
 		}
 	}
 }
 
 func TestDashboard_TableLegibilityContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		".table-wrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--border-ghost); background: var(--surface-2); }",
@@ -70,7 +62,7 @@ func TestDashboard_TableLegibilityContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing table legibility contract string %q", needle)
+			t.Errorf("dashboard missing table legibility contract string %q", needle)
 		}
 	}
 }
@@ -82,11 +74,7 @@ func TestDashboard_TableLegibilityContract(t *testing.T) {
 // was deleted as a retired-feature contract.
 
 func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		"grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))",
@@ -104,11 +92,7 @@ func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
 }
 
 func TestDashboard_SubagentModalSurvivesTopicRefresh(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"_subagentModalOpen: false",
@@ -135,11 +119,7 @@ func TestDashboard_SubagentModalSurvivesTopicRefresh(t *testing.T) {
 // 'efficiency' page was dropped from the stats re-subscribe set, but the
 // invalidation behavior itself is unchanged and still applies to overview/wallet.)
 func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"event.type === 'model_selection' || event.type === 'model_shift'",
@@ -164,11 +144,7 @@ func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
 }
 
 func TestDashboard_WorkspaceOrchestratorShelterContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if strings.Count(content, `!== 'orchestrator'`) < 3 {
 		t.Fatal("workspace shelter logic must exclude orchestrators from idle-agent hiding and badge counts")
@@ -187,7 +163,7 @@ func TestDashboard_WorkspaceOrchestratorShelterContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing sleeping orchestrator contract string %q", needle)
+			t.Errorf("dashboard missing sleeping orchestrator contract string %q", needle)
 		}
 	}
 	if strings.Contains(content, `renderWorkspace: function() {
@@ -200,11 +176,7 @@ func TestDashboard_WorkspaceOrchestratorShelterContract(t *testing.T) {
 }
 
 func TestDashboard_SessionsOwnContextTab(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`data-sessions-tab="list">List</button>`,
@@ -216,7 +188,7 @@ func TestDashboard_SessionsOwnContextTab(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing sessions/context contract string %q", needle)
+			t.Errorf("dashboard missing sessions/context contract string %q", needle)
 		}
 	}
 	if strings.Contains(content, `href="#context" data-page="context"`) {
@@ -225,11 +197,7 @@ func TestDashboard_SessionsOwnContextTab(t *testing.T) {
 }
 
 func TestDashboard_SessionTerminalFailuresRenderAsFinalFrameworkErrors(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`data-session-empty-prompt="1"`,
@@ -239,7 +207,7 @@ func TestDashboard_SessionTerminalFailuresRenderAsFinalFrameworkErrors(t *testin
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing terminal-failure rendering contract string %q", needle)
+			t.Errorf("dashboard missing terminal-failure rendering contract string %q", needle)
 		}
 	}
 	if strings.Contains(content, `if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(errMsg2) + '</em>');`) {
@@ -248,11 +216,7 @@ func TestDashboard_SessionTerminalFailuresRenderAsFinalFrameworkErrors(t *testin
 }
 
 func TestDashboard_ContextFootprintGraphContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`function renderContextFootprint(ctx, compact)`,
@@ -286,17 +250,13 @@ func TestDashboard_ContextFootprintGraphContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing context footprint graph contract string %q", needle)
+			t.Errorf("dashboard missing context footprint graph contract string %q", needle)
 		}
 	}
 }
 
 func TestDashboard_ContextSessionInventoryContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`var turnCount = s.turn_count || 0;`,
@@ -311,17 +271,13 @@ func TestDashboard_ContextSessionInventoryContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing context session inventory contract string %q", needle)
+			t.Errorf("dashboard missing context session inventory contract string %q", needle)
 		}
 	}
 }
 
 func TestDashboard_TurnAnalyzeUsesContextTurnIDContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`data-analyze-turn="' + esc(self._ctxActiveTurn.id) + '"`,
@@ -330,17 +286,13 @@ func TestDashboard_TurnAnalyzeUsesContextTurnIDContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing turn analyze ID contract string %q", needle)
+			t.Errorf("dashboard missing turn analyze ID contract string %q", needle)
 		}
 	}
 }
 
 func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`var analyzeBtn = e.target.closest('[data-analyze-turn]');`,
@@ -350,7 +302,7 @@ func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testi
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing turn analysis disabled-control contract string %q", needle)
+			t.Errorf("dashboard missing turn analysis disabled-control contract string %q", needle)
 		}
 	}
 	if strings.Contains(content, `/api/turns/`) || strings.Contains(content, `'/analyze'`) {
@@ -359,11 +311,7 @@ func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testi
 }
 
 func TestDashboard_TurnFeedbackUsesWebSocketControl(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, blocked := range []string{
 		`firstPartyControlUnavailable('Turn feedback')`,
@@ -386,11 +334,7 @@ func TestDashboard_TurnFeedbackUsesWebSocketControl(t *testing.T) {
 // advisory/recommendation generation uses the first-party websocket control and
 // is never gated behind a blocked placeholder.
 func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if strings.Contains(content, `firstPartyControlUnavailable('Deep recommendations analysis')`) {
 		t.Fatal("dashboard retained blocked deep recommendations placeholder")
@@ -406,11 +350,7 @@ func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
 }
 
 func TestDashboard_RevenueServiceTasksUseWebSocketControl(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if strings.Contains(content, `firstPartyControlUnavailable('Revenue service task')`) {
 		t.Fatal("dashboard retained blocked revenue service task placeholder")
@@ -427,11 +367,7 @@ func TestDashboard_RevenueServiceTasksUseWebSocketControl(t *testing.T) {
 }
 
 func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`function hasModelSelectionCandidateEvidence(c)`,
@@ -443,17 +379,13 @@ func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) 
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing routing-forensics empty-state contract string %q", needle)
+			t.Errorf("dashboard missing routing-forensics empty-state contract string %q", needle)
 		}
 	}
 }
 
 func TestDashboard_RuntimeVersionVisibleInHeaderAndFooter(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`<div class="sidebar-footer">v<span id="version">&mdash;</span></div>`,
@@ -463,7 +395,7 @@ func TestDashboard_RuntimeVersionVisibleInHeaderAndFooter(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing runtime version chrome contract string %q", needle)
+			t.Errorf("dashboard missing runtime version chrome contract string %q", needle)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	stdlog "log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -97,19 +98,14 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 	return ks, nil
 }
 
-// OpenKeystoreMachine opens the keystore using the machine-derived passphrase,
-// matching the Rust kopos unlock_machine behavior. This reads or creates
-// a stable machine-id at ~/.kopos/machine-id and derives the passphrase
-// as "kopos-machine-key:{id}".
-//
-// If KOPOS_MASTER_KEY is set, it takes precedence over machine-id.
+// OpenKeystoreMachine opens the keystore under its master key: KOPOS_MASTER_KEY when set,
+// else the random key in the OS vault (macOS login Keychain). A keystore still under the
+// machine-id key moves once to the new key (KOP-424). Without a vault (non-macOS) the
+// machine-id key at ~/.kopos/machine-id stays in use.
 func OpenKeystoreMachine() (*Keystore, error) {
 	path := filepath.Join(ConfigDir(), "keystore.enc")
-	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
-	if passphrase == "" {
-		passphrase, explicit = MachinePassphrase(), false
-	}
-	return openMachineKeystore(path, passphrase, explicit)
+	ks, _, err := openInstanceKeystore(path, machineIDPath(), processMasterKeyVault())
+	return ks, err
 }
 
 // OpenKeystoreMachineForConfig opens the keystore owned by the runtime
@@ -127,34 +123,13 @@ func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
 func OpenKeystoreMachineForConfigWithReport(cfg *Config) (*Keystore, KeystoreMigrationReport, error) {
 	instanceDir := InstanceDir(cfg)
 	path := filepath.Join(instanceDir, "keystore.enc")
-	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
-	if passphrase == "" {
-		passphrase, explicit = MachinePassphraseForDir(instanceDir), false
-	}
-	return openMachineKeystoreReport(path, passphrase, explicit)
+	return openInstanceKeystore(path, filepath.Join(instanceDir, "machine-id"), processMasterKeyVault())
 }
 
 // MachinePassphrase reads or creates the machine-id and returns the derived
 // passphrase in the format "kopos-machine-key:{hex-id}".
 func MachinePassphrase() string {
 	idPath := machineIDPath()
-	id, err := os.ReadFile(idPath)
-	if err == nil {
-		trimmed := strings.TrimSpace(string(id))
-		if trimmed != "" {
-			return machineKeyPrefix + trimmed
-		}
-	}
-	return machineKeyPrefix + createMachineID(idPath)
-}
-
-// MachinePassphraseForDir derives the machine passphrase from a specific
-// Kopos instance root.
-func MachinePassphraseForDir(instanceDir string) string {
-	if strings.TrimSpace(instanceDir) == "" {
-		return MachinePassphrase()
-	}
-	idPath := filepath.Join(instanceDir, "machine-id")
 	id, err := os.ReadFile(idPath)
 	if err == nil {
 		trimmed := strings.TrimSpace(string(id))
@@ -451,4 +426,49 @@ func ResolveSecret(ks *Keystore, name string) string {
 		}
 	}
 	return os.Getenv(name)
+}
+
+// --- Save with rollback, and the in-memory snapshot it restores ---
+// snapshotSecrets returns a shallow copy of the current secrets map.
+// Must be called while holding the read or write lock.
+func (ks *Keystore) snapshotSecrets() map[string]string {
+	snap := make(map[string]string, len(ks.secrets))
+	for k, v := range ks.secrets {
+		snap[k] = v
+	}
+	return snap
+}
+
+// rollbackSecrets restores the secrets map from a snapshot.
+// Used when Save() fails to prevent in-memory state from diverging from disk.
+// Must be called while holding the write lock.
+func (ks *Keystore) rollbackSecrets(snapshot map[string]string) {
+	ks.secrets = snapshot
+}
+
+// SaveWithRollback takes a snapshot before saving and restores it on failure.
+// This prevents the case where Set() + Save() fails, leaving the in-memory
+// keystore in a state that doesn't match the persisted file.
+func (ks *Keystore) SaveWithRollback() error {
+	ks.mu.Lock()
+	snapshot := ks.snapshotSecrets()
+	ks.mu.Unlock()
+
+	err := ks.Save()
+	if err != nil {
+		ks.mu.Lock()
+		ks.rollbackSecrets(snapshot)
+		ks.mu.Unlock()
+		stdlog.Printf("[keystore] save failed, rolled back in-memory state: %v", err)
+	}
+	return err
+}
+
+// zeroize overwrites a byte slice with zeros to prevent secrets from
+// lingering in memory after use. This provides defense-in-depth for
+// passphrase material — Go's GC may not immediately reclaim memory.
+func zeroize(data []byte) {
+	for i := range data {
+		data[i] = 0
+	}
 }

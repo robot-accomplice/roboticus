@@ -62,6 +62,9 @@ type MCPServerEntry struct {
 	// ToolAllowlist restricts which of the server's tools are exposed to the agent. Empty
 	// exposes all of them.
 	ToolAllowlist []string `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// ParallelToolCalls lets the agent run this server's tools concurrently within one model response.
+	// Off by default; set it only for a server that tolerates concurrent calls.
+	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" toml:"parallel_tool_calls" mapstructure:"parallel_tool_calls"`
 	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
 	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
 	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
@@ -109,11 +112,16 @@ type AgentConfig struct {
 	// workflow mid-flow.
 	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
 
-	// ToolResultContextBytes bounds what ONE tool result may inject into the model's context.
+	// ToolResultContextTokens bounds what ONE tool result may inject into the model's context.
 	// Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent
 	// that does not know content was withheld cannot ask for it and re-runs the tool instead.
-	// 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely.
-	ToolResultContextBytes int `json:"tool_result_context_bytes" toml:"tool_result_context_bytes" mapstructure:"tool_result_context_bytes"`
+	// 0 = auto (1/8 of the model's window, else DefaultToolResultContextTokens); negative disables
+	// bounding entirely.
+	ToolResultContextTokens int `json:"tool_result_context_tokens" toml:"tool_result_context_tokens" mapstructure:"tool_result_context_tokens"`
+	// ParallelToolWorkers bounds how many parallel-safe tool calls from ONE model response run at
+	// once. 0 = auto (DefaultParallelToolWorkers); negative turns the feature off, so every call
+	// runs serially as before.
+	ParallelToolWorkers int `json:"parallel_tool_workers" toml:"parallel_tool_workers" mapstructure:"parallel_tool_workers"`
 	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
 	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
 	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).
@@ -259,7 +267,6 @@ type MemoryConfig struct {
 	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 	// SimilarityThreshold is similarity cutoff.
 	SimilarityThreshold    float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
-	VectorIndexThreshold   int     `json:"vector_index_threshold" toml:"vector_index_threshold" mapstructure:"vector_index_threshold"`       // corpus size for HNSW promotion (default 1000)
 	RerankerMinScore       float64 `json:"reranker_min_score" toml:"reranker_min_score" mapstructure:"reranker_min_score"`                   // discard evidence below this (default 0.1)
 	RerankerAuthorityBoost float64 `json:"reranker_authority_boost" toml:"reranker_authority_boost" mapstructure:"reranker_authority_boost"` // canonical source multiplier (default 1.5)
 	RerankerRecencyPenalty float64 `json:"reranker_recency_penalty" toml:"reranker_recency_penalty" mapstructure:"reranker_recency_penalty"` // old entry multiplier (default 0.8)

@@ -6,8 +6,8 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/channel"
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 )
 
 // recordSenderAuth stores the sender-authentication result of one inbound message (the Rule 13
@@ -24,6 +24,6 @@ func (d *Daemon) recordSenderAuth(ctx context.Context, msg channel.InboundMessag
 	}
 	log.Warn().Err(err).Str("platform", msg.Platform).Str("message_id", msg.ID).Msg("sender auth record failed; message still processed")
 	if d.errBus != nil {
-		d.errBus.ReportIfErr(err, "daemon", "inbound_sender_auth_record", core.SevWarning)
+		d.errBus.ReportIfErr(err, "daemon", "inbound_sender_auth_record", errbus.SevWarning)
 	}
 }

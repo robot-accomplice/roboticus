@@ -175,7 +175,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 			chatDownloads.cancelActive()
 			return ServerMessage{
 				Type:      "models.catalog.install.response",
-				Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "downloading": true, "replacing": true, "restart_required": false},
+				Data:      withReplacing(catalogInstallStartedData(requestID, resolved)),
 				Timestamp: time.Now().UTC().Format(time.RFC3339),
 			}
 		default:
@@ -202,18 +202,34 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	}
 
 	return ServerMessage{
-		Type: "models.catalog.install.response",
-		Data: map[string]any{
-			"request_id":       requestID,
-			"repo":             resolved.Repo,
-			"file":             resolved.File,
-			"quant":            resolved.Quant,
-			"size":             resolved.Size,
-			"downloading":      true,
-			"restart_required": false,
-		},
+		Type:      "models.catalog.install.response",
+		Data:      catalogInstallStartedData(requestID, resolved),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// catalogInstallRestartRequired is true until the router gains a runtime add-target seam.
+// Installing a model re-pins the chat host, but the router and the Service provider map are
+// built once at boot, so the new model is not routable until the daemon restarts (KOP-411).
+const catalogInstallRestartRequired = true
+
+// catalogInstallStartedData is the one response body for an install that began downloading.
+func catalogInstallStartedData(requestID string, resolved catalog.GGUF) map[string]any {
+	return map[string]any{
+		"request_id":       requestID,
+		"repo":             resolved.Repo,
+		"file":             resolved.File,
+		"quant":            resolved.Quant,
+		"size":             resolved.Size,
+		"downloading":      true,
+		"restart_required": catalogInstallRestartRequired,
+	}
+}
+
+// withReplacing marks a started-install body as replacing an active download.
+func withReplacing(data map[string]any) map[string]any {
+	data["replacing"] = true
+	return data
 }
 
 // handleCatalogInstallCancelControl cancels the in-flight chat-model download on operator

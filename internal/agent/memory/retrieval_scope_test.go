@@ -107,13 +107,13 @@ func TestScopeFilter_SemanticTier_NeverCrossesPrincipal(t *testing.T) {
 	}
 	for _, mode := range []RetrievalMode{RetrievalHybrid, RetrievalRecency} {
 		for _, q := range scopeQueries {
-			got := evidenceText(mr.retrieveSemanticEvidence(filterCtx(principalA), q, nil, mode, 2000))
+			got := evidenceText(mr.retrieveSemanticEvidence(filterCtx(principalA), q, mode, 2000))
 			if strings.Contains(got, markB) || strings.Contains(got, markNone) {
 				t.Errorf("semantic mode=%v query=%q leaked: %q", mode, q, got)
 			}
 		}
 	}
-	assertOnlyA(t, "semantic/search", evidenceText(mr.retrieveSemanticEvidence(filterCtx(principalA), scopeQuery, nil, RetrievalHybrid, 2000)))
+	assertOnlyA(t, "semantic/search", evidenceText(mr.retrieveSemanticEvidence(filterCtx(principalA), scopeQuery, RetrievalHybrid, 2000)))
 }
 
 func TestScopeFilter_EpisodicTier_NeverCrossesPrincipal(t *testing.T) {
@@ -168,7 +168,7 @@ func TestScopeFilter_RelationshipAndGraph_NeverCrossPrincipal(t *testing.T) {
 	}
 	for _, mode := range []RetrievalMode{RetrievalHybrid, RetrievalRecency} {
 		for _, q := range scopeQueries {
-			got := evidenceText(mr.retrieveRelationshipEvidence(filterCtx(principalA), q, nil, mode, 4000))
+			got := evidenceText(mr.retrieveRelationshipEvidence(filterCtx(principalA), q, mode, 4000))
 			for _, leak := range []string{markB, markNone} {
 				if strings.Contains(got, leak) {
 					t.Errorf("relationship/graph mode=%v query=%q leaked %s: %q", mode, q, leak, got)
@@ -176,7 +176,7 @@ func TestScopeFilter_RelationshipAndGraph_NeverCrossPrincipal(t *testing.T) {
 			}
 		}
 	}
-	got := evidenceText(mr.retrieveRelationshipEvidence(filterCtx(principalA), scopeQuery, nil, RetrievalHybrid, 4000))
+	got := evidenceText(mr.retrieveRelationshipEvidence(filterCtx(principalA), scopeQuery, RetrievalHybrid, 4000))
 	if !strings.Contains(got, markA) {
 		t.Errorf("relationship/graph: principal:a rows missing: %q", got)
 	}
@@ -200,7 +200,7 @@ func TestScopeFilter_ProceduralTier_NeverCrossesPrincipal(t *testing.T) {
 	        VALUES ('ls1', ?, 'd', '[]', 5, 1, 'active')`, scopeQuery+"_skill_"+markNone)
 	for _, q := range scopeQueries {
 		for _, mode := range []RetrievalMode{RetrievalHybrid, RetrievalRecency} {
-			got := mr.retrieveProceduralMemory(filterCtx(principalA), q, nil, mode, 4000)
+			got := mr.retrieveProceduralMemory(filterCtx(principalA), q, mode, 4000)
 			for _, leak := range []string{markB, markNone} {
 				if strings.Contains(got, leak) {
 					t.Errorf("procedural mode=%v query=%q leaked %s: %q", mode, q, leak, got)
@@ -208,7 +208,7 @@ func TestScopeFilter_ProceduralTier_NeverCrossesPrincipal(t *testing.T) {
 			}
 		}
 	}
-	assertOnlyA(t, "procedural/search", mr.retrieveProceduralMemory(filterCtx(principalA), scopeQuery, nil, RetrievalHybrid, 4000))
+	assertOnlyA(t, "procedural/search", mr.retrieveProceduralMemory(filterCtx(principalA), scopeQuery, RetrievalHybrid, 4000))
 }
 
 func TestScopeFilter_Workflows_NeverCrossPrincipal(t *testing.T) {
@@ -221,7 +221,7 @@ func TestScopeFilter_Workflows_NeverCrossPrincipal(t *testing.T) {
 	}
 	mm := &Manager{store: mr.store}
 	for _, q := range scopeQueries {
-		wfs, err := mm.findWorkflowsHybrid(filterCtx(principalA), q, nil, nil, 0.5, 5)
+		wfs, err := mm.findWorkflowsHybrid(filterCtx(principalA), q, 0.5, 5)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,33 +260,6 @@ func TestScopeFilter_WorkingMemory_NeverCrossesPrincipal(t *testing.T) {
 	}
 }
 
-// fakeIndex returns a fixed result list regardless of the query, to exercise the ANN post-filter.
-type fakeIndex struct{ results []db.VectorSearchResult }
-
-func (f fakeIndex) Search([]float32, int) []db.VectorSearchResult { return f.results }
-func (fakeIndex) AddEntry(db.VectorEntry)                         {}
-func (fakeIndex) IsBuilt() bool                                   { return true }
-func (f fakeIndex) EntryCount() int                               { return len(f.results) }
-
-func TestScopeFilter_ANNPath_NeverCrossesPrincipal(t *testing.T) {
-	mr, s := newScopeRetriever(t)
-	var results []db.VectorSearchResult
-	for _, c := range classes() {
-		id := "ann-" + c[0] + c[1]
-		s.exec(`INSERT INTO episodic_memory (id, classification, content) VALUES (?, 'test', ?)`, id, c[1])
-		s.tag("episodic_memory", id, c[0])
-		results = append(results, db.VectorSearchResult{SourceTable: "episodic_memory", SourceID: id, ContentPreview: c[1], Similarity: 0.9})
-	}
-	mr.SetVectorIndex(fakeIndex{results: results})
-	got := mr.RetrieveWithANN(filterCtx(principalA), []float32{1}, 10)
-	if len(got) != 1 || got[0].ContentPreview != markA {
-		t.Errorf("ANN under filter = %+v, want only the principal:a entry", got)
-	}
-	if all := mr.RetrieveWithANN(context.Background(), []float32{1}, 10); len(all) != 3 {
-		t.Errorf("ANN with no constraints must be unchanged, got %d entries", len(all))
-	}
-}
-
 func TestScopeFilter_EndToEndRetrieve_NeverCrossesPrincipal(t *testing.T) {
 	mr, s := newScopeRetriever(t)
 	sess := testutil.SeedSession(t, s.store, "agent1", "api")
@@ -317,8 +290,8 @@ func TestScopeFilter_NoConstraintsLeavesRetrievalUnchanged(t *testing.T) {
 		sort.Strings(lines)
 		return strings.Join(lines, "\n")
 	}
-	plain := sortedLines(mr.retrieveSemanticEvidence(context.Background(), scopeQuery, nil, RetrievalHybrid, 2000))
-	empty := sortedLines(mr.retrieveSemanticEvidence(WithScopes(context.Background()), scopeQuery, nil, RetrievalHybrid, 2000))
+	plain := sortedLines(mr.retrieveSemanticEvidence(context.Background(), scopeQuery, RetrievalHybrid, 2000))
+	empty := sortedLines(mr.retrieveSemanticEvidence(WithScopes(context.Background()), scopeQuery, RetrievalHybrid, 2000))
 	if plain != empty {
 		t.Errorf("WithScopes() with no constraints changed retrieval:\n%q\n%q", plain, empty)
 	}
@@ -338,7 +311,7 @@ func TestScopeBoost_DoesNotFilter(t *testing.T) {
 		s.tag("semantic_memory", id, c[0])
 	}
 	ctx := WithScopes(context.Background(), ScopeConstraint{Scope: principalA, Mode: ScopeBoost})
-	got := evidenceText(mr.retrieveSemanticEvidence(ctx, scopeQuery, nil, RetrievalHybrid, 2000))
+	got := evidenceText(mr.retrieveSemanticEvidence(ctx, scopeQuery, RetrievalHybrid, 2000))
 	for _, m := range []string{markA, markB, markNone} {
 		if !strings.Contains(got, m) {
 			t.Errorf("a boost must not drop rows, missing %s: %q", m, got)

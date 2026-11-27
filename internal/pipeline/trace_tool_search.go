@@ -28,6 +28,9 @@ package pipeline
 //   - ranked                — head of the full ranked set, pruned tools
 //                             included (omitted when empty)
 //   - query_embed_error     — embedder error when the query embed failed
+//   - catalog_scoped        — true when a persona tool scope narrowed the
+//                             catalog band (KOP-419)
+//   - catalog_size          — rows in the catalog band
 //
 // Safe to call with a nil recorder — no-ops. Safe to call outside a span —
 // the underlying Annotate is a no-op when no span is open.
@@ -69,4 +72,6 @@ func AnnotateToolSearchTrace(tr *TraceRecorder, stats agenttools.ToolSearchStats
 	if stats.QueryEmbedError != "" {
 		tr.Annotate(TraceNSToolSearch+".query_embed_error", stats.QueryEmbedError)
 	}
+	tr.Annotate(TraceNSToolSearch+".catalog_scoped", stats.CatalogScoped)
+	tr.Annotate(TraceNSToolSearch+".catalog_size", stats.CatalogSize)
 }

@@ -611,21 +611,6 @@ func (c ContextBudgetConfig) BudgetForTier(tier int) int {
 	}
 }
 
-// SandboxCfg holds OS-level process confinement settings.
-type SandboxCfg struct {
-	// Enabled is OS-level process confinement. (gates applier)
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// MaxMemoryBytes is memory ceiling for confined children. (with `enabled`)
-	MaxMemoryBytes int64 `json:"max_memory_bytes" toml:"max_memory_bytes" mapstructure:"max_memory_bytes"`
-	// AllowedPaths is extra writable roots under confinement. (with `enabled`)
-	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
-	// ConfineBash confines every agent bash command to its workspace, allowed paths and
-	// allowed_paths above, with a private TMPDIR; bash refuses when confinement is unavailable.
-	// Independent of `enabled`: bash text is model-written, so it is confined unless the operator
-	// opts out. (default true)
-	ConfineBash bool `json:"confine_bash" toml:"confine_bash" mapstructure:"confine_bash"`
-}
-
 // ClassifierConfig holds intent classification settings.
 type ClassifierConfig struct {
 	// Enabled turns on the intent classifier that routes a turn before the model runs.

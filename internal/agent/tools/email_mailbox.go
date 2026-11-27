@@ -282,8 +282,11 @@ type ListMailFoldersTool struct {
 	Accounts map[string]Mailbox // other accounts by name
 }
 
-func (t *ListMailFoldersTool) Name() string    { return "list_mail_folders" }
-func (t *ListMailFoldersTool) Risk() RiskLevel { return RiskCaution }
+func (t *ListMailFoldersTool) Name() string { return "list_mail_folders" }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *ListMailFoldersTool) ParallelSafe() bool { return true }
+func (t *ListMailFoldersTool) Risk() RiskLevel    { return RiskCaution }
 func (t *ListMailFoldersTool) Description() string {
 	return `List the mail folders. A special-use mark such as \Archive or \Sent follows the name.`
 }

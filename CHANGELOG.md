@@ -50,6 +50,27 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **The keystore master key is no longer derived from a file beside the keystore (KOP-424).** On
+  macOS the key is 32 random bytes in the login Keychain. `KOPOS_MASTER_KEY` still replaces it and
+  is the way to run a daemon with no GUI login (set it in the LaunchAgent environment). On the
+  first start after the upgrade, the keystore is re-encrypted under the new key, checked, and only
+  then is `machine-id` deleted. **An older binary cannot open a migrated keystore.** Back up
+  `keystore.enc` and `machine-id` before you upgrade if you may need to go back. A locked Keychain
+  stops the keystore from opening; there is no fallback to `machine-id`. Limit: the key is on the
+  `security` command line for one call when it is created. Non-macOS builds keep `machine-id`.
+- **Plugin scripts run in an OS sandbox (KOP-423).** Before this change, a plugin script ran
+  with no filesystem limits on macOS. `sandbox.enabled` is `false` by default, and on macOS
+  that hook did nothing even when it was on. A plugin script is third-party code, so it could
+  write anywhere the daemon user can write, including `kopos.toml`, `state.db` and the
+  keystore. Now every plugin script runs under the same confinement as `bash`: macOS
+  `sandbox-exec`, Linux Landlock. A script can write only beneath its plugin directory, a
+  private `TMPDIR`, `skills.workspace_dir` and `sandbox.allowed_paths`. If the confinement
+  cannot be applied (for example, on Windows), the script does not run.
+
+  **What you can see after the upgrade:** a plugin script that writes outside those roots
+  fails with `Operation not permitted`. Add the directory to `sandbox.allowed_paths`, or set
+  `skills.workspace_dir`. To run plugin scripts unconfined, set
+  `sandbox.confine_scripts = false`. This key is independent of `sandbox.enabled`.
 - **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
   1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
   reaches. `govulncheck` in CI fails on 1.27.2.

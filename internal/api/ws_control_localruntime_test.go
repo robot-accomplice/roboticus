@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/catalog"
 	"kopos/internal/llm"
 )
 
@@ -84,5 +85,18 @@ func TestComparisonRunExercise_NeedsRunner(t *testing.T) {
 	msg := handleComparisonRunExerciseControl(WSHandlerDeps{}, cmd)
 	if msg.Type != "models.comparison.run_exercise.error" {
 		t.Fatalf("nil runner should fail closed, got type %q", msg.Type)
+	}
+}
+
+// A catalog install changes the pinned chat model, but the router is built once at boot and
+// has no add-target seam. The response must say a restart is required, or the dashboard
+// claims a model is live that routing cannot reach (KOP-411).
+func TestCatalogInstallStarted_ReportsRestartRequired(t *testing.T) {
+	data := catalogInstallStartedData("r1", catalog.GGUF{Repo: "o/r", File: "m.gguf"})
+	if got, _ := data["restart_required"].(bool); !got {
+		t.Fatalf("restart_required = %v, want true: the router has no runtime add-target seam", data["restart_required"])
+	}
+	if data["downloading"] != true {
+		t.Fatalf("downloading = %v, want true", data["downloading"])
 	}
 }

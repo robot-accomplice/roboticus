@@ -155,7 +155,9 @@ func (l *Loop) resetBrowserReplayTracking() {
 func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, result *agenttools.Result, replayFingerprint agenttools.ReplayFingerprint, toolDuration int64) {
 	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 	// The model sees the notice; the tool execution record below keeps the raw output.
-	modelOutput := l.noticeUnchangedResult(ctx, execToolName, result.Output)
+	// Bound first: a successful result is the one that is large, and the error path alone bounded it.
+	modelOutput := l.noticeUnchangedResult(ctx, execToolName,
+		l.boundToolResultForContext(ctx, session, execToolName, result.Output, false))
 
 	if len(result.ContentParts) > 0 {
 		// A tool that produced perceivable media (e.g. camera_capture) carries it into

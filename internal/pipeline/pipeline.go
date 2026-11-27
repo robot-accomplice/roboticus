@@ -10,6 +10,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/productknowledge"
 )
@@ -233,7 +234,7 @@ type Pipeline struct {
 	guardSemantic    *GuardSemanticClassifier
 	intentSemantic   *SemanticIntentClassifier
 	turnClassifier   *TurnClassifier
-	errBus           *core.ErrorBus
+	errBus           *errbus.ErrorBus
 	dashboard        DashboardNotifier
 	slowPathNotifier SlowPathNotifier
 	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
@@ -288,7 +289,7 @@ type PipelineDeps struct {
 	Guards     *GuardChain
 	BGWorker   *core.BackgroundWorker
 	Embeddings *llm.EmbeddingClient
-	ErrBus     *core.ErrorBus
+	ErrBus     *errbus.ErrorBus
 	Dashboard  DashboardNotifier
 	// SlowPathNotifier delivers proactive in-flight "still working" notices to the
 	// user's channel mid-turn (feedback_failure_ux_inform_not_giveup). Nil (the

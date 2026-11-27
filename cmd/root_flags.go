@@ -1,10 +1,40 @@
 package cmd
 
 import (
+	"os"
+	"strings"
+
 	"kopos/internal/core"
 
 	"github.com/spf13/viper"
 )
+
+// flagBinding ties a flag or an env variable to its viper key.
+type flagBinding struct {
+	source string // flag name or env variable
+	key    string
+}
+
+// persistentFlagBindings is the one table of flag-to-key bindings. registerPersistentFlags
+// binds them in viper, and processConfigOverrides reads the same table, so a new bound flag
+// also survives every config hot reload (KOP-437).
+var persistentFlagBindings = []flagBinding{
+	{"port", "server.port"},
+	{"bind", "server.bind"},
+	{"url", "gateway.url"},
+	{"config", "config"},
+	{"api-key", "server.api_key"},
+	{"profile", "profile"},
+	{"color", "color"},
+	{"quiet", "quiet"},
+	{"json", "json"},
+}
+
+// envBindings maps viper keys to env variables that do not follow the KOPOS_<KEY> pattern.
+var envBindings = []flagBinding{
+	{"KOPOS_CONFIG", "config"},
+	{"KOPOS_API_KEY", "server.api_key"},
+}
 
 // registerPersistentFlags declares the flags every command inherits and binds them to
 // their viper keys and environment variables.
@@ -22,15 +52,34 @@ func registerPersistentFlags() {
 	rootCmd.PersistentFlags().Bool("quiet", false, "suppress informational output")
 	rootCmd.PersistentFlags().Bool("json", false, "output structured JSON")
 
-	_ = viper.BindPFlag("server.port", rootCmd.PersistentFlags().Lookup("port"))
-	_ = viper.BindPFlag("server.bind", rootCmd.PersistentFlags().Lookup("bind"))
-	_ = viper.BindPFlag("gateway.url", rootCmd.PersistentFlags().Lookup("url"))
-	_ = viper.BindPFlag("config", rootCmd.PersistentFlags().Lookup("config"))
-	_ = viper.BindPFlag("server.api_key", rootCmd.PersistentFlags().Lookup("api-key"))
-	_ = viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
-	_ = viper.BindPFlag("color", rootCmd.PersistentFlags().Lookup("color"))
-	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
-	_ = viper.BindPFlag("json", rootCmd.PersistentFlags().Lookup("json"))
-	_ = viper.BindEnv("config", "KOPOS_CONFIG")
-	_ = viper.BindEnv("server.api_key", "KOPOS_API_KEY")
+	for _, b := range persistentFlagBindings {
+		_ = viper.BindPFlag(b.key, rootCmd.PersistentFlags().Lookup(b.source))
+	}
+	for _, b := range envBindings {
+		_ = viper.BindEnv(b.key, b.source)
+	}
+}
+
+// processConfigOverrides returns the config keys this process sets from its environment
+// and its command line, with the precedence viper uses: a changed flag beats an env
+// variable, and an env variable beats the file. Env lookup matches viper.AutomaticEnv
+// with the KOPOS prefix and no key replacer: key "a.b" reads KOPOS_A.B.
+func processConfigOverrides() map[string]string {
+	overrides := map[string]string{}
+	for _, key := range viper.AllKeys() {
+		if v, ok := os.LookupEnv("KOPOS_" + strings.ToUpper(key)); ok {
+			overrides[key] = v
+		}
+	}
+	for _, b := range envBindings {
+		if v, ok := os.LookupEnv(b.source); ok {
+			overrides[b.key] = v
+		}
+	}
+	for _, b := range persistentFlagBindings {
+		if f := rootCmd.PersistentFlags().Lookup(b.source); f != nil && f.Changed {
+			overrides[b.key] = f.Value.String()
+		}
+	}
+	return overrides
 }

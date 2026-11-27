@@ -13,6 +13,7 @@ import (
 
 	"kopos/internal/audiocapture"
 	"kopos/internal/core"
+	"kopos/internal/errbus"
 	"kopos/internal/pipeline"
 	"kopos/internal/voice"
 )
@@ -194,19 +195,19 @@ func TestDispatchListenTurn_PropagatesErrorUnderAmbientAuthority(t *testing.T) {
 // refusal actually reached the error bus.
 type captureErrSub struct {
 	mu     sync.Mutex
-	events []core.ErrorEvent
+	events []errbus.ErrorEvent
 }
 
-func (c *captureErrSub) HandleError(ev core.ErrorEvent) {
+func (c *captureErrSub) HandleError(ev errbus.ErrorEvent) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.events = append(c.events, ev)
 }
 
-func (c *captureErrSub) snapshot() []core.ErrorEvent {
+func (c *captureErrSub) snapshot() []errbus.ErrorEvent {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]core.ErrorEvent(nil), c.events...)
+	return append([]errbus.ErrorEvent(nil), c.events...)
 }
 
 // TestListenBargeInDeps_WiresRealPipelineCancellerAndRefusalToErrorBus exercises the listenBargeInDeps
@@ -220,7 +221,7 @@ func TestListenBargeInDeps_WiresRealPipelineCancellerAndRefusalToErrorBus(t *tes
 	sub := &captureErrSub{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	bus := core.NewErrorBus(ctx, 16, sub)
+	bus := errbus.NewErrorBus(ctx, 16, sub)
 	d := &Daemon{pipe: p, errBus: bus}
 
 	deps := d.listenBargeInDeps()
@@ -242,7 +243,7 @@ func TestListenBargeInDeps_WiresRealPipelineCancellerAndRefusalToErrorBus(t *tes
 		t.Fatalf("the refusal must reach the error bus exactly once, got %d events", len(events))
 	}
 	ev := events[0]
-	if ev.Subsystem != "listen" || ev.Op != "barge_in_quiesce" || ev.Severity != core.SevWarning {
+	if ev.Subsystem != "listen" || ev.Op != "barge_in_quiesce" || ev.Severity != errbus.SevWarning {
 		t.Fatalf("refusal must surface as a listen/barge_in_quiesce warning, got %s/%s sev %v", ev.Subsystem, ev.Op, ev.Severity)
 	}
 	if ev.Err == nil || !strings.Contains(ev.Err.Error(), "turn-xyz") {

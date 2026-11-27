@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"kopos/internal/errbus"
 	"kopos/testutil"
 )
 
@@ -59,7 +59,7 @@ func TestCronDeliveryE2E(t *testing.T) {
 	})
 
 	// -- Step 3: create and run the worker for one tick --
-	errBus := core.NewErrorBus(ctx, 16)
+	errBus := errbus.NewErrorBus(ctx, 16)
 	worker := NewCronWorker(store, "test-instance", 1*time.Second, executor, errBus)
 
 	// Manually set last_run_at to the past so the job is due.
@@ -135,7 +135,7 @@ func TestCronDeliveryE2E_ExecutorFailure(t *testing.T) {
 		return context.DeadlineExceeded // simulate timeout
 	})
 
-	errBus := core.NewErrorBus(ctx, 16)
+	errBus := errbus.NewErrorBus(ctx, 16)
 	worker := NewCronWorker(store, "test-instance", 1*time.Second, executor, errBus)
 
 	past := time.Now().Add(-2 * time.Hour).UnixMilli()

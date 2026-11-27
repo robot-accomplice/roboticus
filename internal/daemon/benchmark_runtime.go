@@ -13,8 +13,10 @@ import (
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/appstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
@@ -32,7 +34,7 @@ type BenchmarkRuntime struct {
 	Store    *db.Store
 
 	bgWorker *core.BackgroundWorker
-	errBus   *core.ErrorBus
+	errBus   *errbus.ErrorBus
 	cancel   context.CancelFunc
 	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
 	// serving, so a runtime never stops a sidecar it does not own.
@@ -125,7 +127,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 
 	bgWorker := core.NewBackgroundWorker(32)
 	errBusCtx, cancel := context.WithCancel(ctx)
-	errBus := core.NewErrorBus(errBusCtx, 256, &core.LogSubscriber{}, core.NewMetricSubscriber(), core.NewRingBufferSubscriber(1000))
+	errBus := errbus.NewErrorBus(errBusCtx, 256, &errbus.LogSubscriber{}, errbus.NewMetricSubscriber(), errbus.NewRingBufferSubscriber(1000))
 
 	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, errBus)
 	if err != nil {
@@ -264,7 +266,7 @@ func (r *BenchmarkRuntime) Close() {
 
 // newBenchmarkLLMService constructs the LLM service for the benchmark runtime
 // from the resolved provider list and routing config.
-func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
 		// The service resolves keys through the keystore it was HANDED, rather than whatever was
 		// last installed process-wide (KOP-120 (#354)).
@@ -327,7 +329,7 @@ type benchmarkPipelineParams struct {
 	skillInv       *skillInventory
 	basePromptCfg  agent.PromptConfig
 	bgWorker       *core.BackgroundWorker
-	errBus         *core.ErrorBus
+	errBus         *errbus.ErrorBus
 }
 
 // newBenchmarkPipeline assembles the benchmark pipeline from already-constructed
@@ -343,7 +345,16 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	if err != nil {
 		osCfg = core.DefaultOsConfig()
 	}
-	personaToolNames, _ := resolvePersonaToolSurface(osCfg, p.tools)
+	// The kept manifest scope mirrors boot. Boot fails on an unreadable manifest; the
+	// benchmark warns and measures the unscoped surface instead.
+	toolScope, err := appstate.LoadInstalledToolScope(cfg)
+	if err != nil {
+		log.Warn().Err(err).Msg("benchmark: persona tool scope unreadable; measuring the unscoped surface")
+		toolScope = nil
+	}
+	persona := resolvePersonaSurface(toolScope, osCfg, p.tools)
+	toolSearchCfg.CatalogScope = persona.scope
+	personaToolNames := persona.names
 	return pipeline.New(pipeline.PipelineDeps{
 		Store:     p.store,
 		LLM:       p.llmSvc,
@@ -367,7 +378,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			useDigest:                false,
 			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
-			toolResultContextBytes:   cfg.Agent.ToolResultContextBytes,
+			toolResultContextTokens:  cfg.Agent.ToolResultContextTokens,
+			parallelToolWorkers:      cfg.Agent.ParallelToolWorkers,
 			overflowParker:           newScratchpadOverflowParker(p.store),
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: cfg.Browser.ReceiptRetentionMaxCount,

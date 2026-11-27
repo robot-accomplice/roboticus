@@ -5,10 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
 	"strings"
+
+	"kopos/internal/db"
+	"kopos/internal/errbus"
+	"kopos/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )
@@ -147,7 +148,7 @@ func (p *Pipeline) recordShortcutCost(ctx context.Context, turnID, sessionID, ch
 		 VALUES (?, 'shortcut', 'shortcut', 0, 0, 0.0, 'shortcut', ?, datetime('now'))`,
 		db.NewID(), turnID,
 	); err != nil {
-		p.errBus.ReportIfErr(err, "pipeline", "record_shortcut_cost", core.SevWarning)
+		p.errBus.ReportIfErr(err, "pipeline", "record_shortcut_cost", errbus.SevWarning)
 	}
 }
 

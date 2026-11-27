@@ -24,15 +24,17 @@ type Connection struct {
 	Tools         []ToolDescriptor
 	ServerName    string
 	ServerVersion string
-	transport     Transport
-	recvCtx       context.Context
-	recvCancel    context.CancelFunc
-	receiverOnce  sync.Once
-	closeOnce     sync.Once
-	pendingMu     sync.Mutex
-	pending       map[int64]chan callResult
-	recvErrMu     sync.RWMutex
-	recvErr       error
+	// ParallelToolCalls mirrors the server config; bridges read it to opt in to concurrent calls.
+	ParallelToolCalls bool
+	transport         Transport
+	recvCtx           context.Context
+	recvCancel        context.CancelFunc
+	receiverOnce      sync.Once
+	closeOnce         sync.Once
+	pendingMu         sync.Mutex
+	pending           map[int64]chan callResult
+	recvErrMu         sync.RWMutex
+	recvErr           error
 }
 
 type callResult struct {

@@ -241,6 +241,9 @@ type ContextBuilder struct {
 	// memoryYield parks the facts of yieldMemoryToConversationFloor the same way, under the
 	// same mutex.
 	memoryYield *memoryYieldFacts
+	// yieldFrozen is the memory cut this turn's first build made, reused by later builds with
+	// the same band inputs so the prompt prefix stays append-only (KOP-398). Same mutex.
+	yieldFrozen *frozenYield
 
 	// operativeBudget is the budget the most recent injectPreamble actually assembled against,
 	// after the slow-route ceiling and the soul-cap raise. Atomic because it is written during a

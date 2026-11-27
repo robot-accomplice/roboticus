@@ -43,7 +43,11 @@ func SelectToolDefsWithCatalog(ctx context.Context, registry *Registry, ec *llm.
 	// whole registry in (Source, Name) order so the block is byte-identical across turns and
 	// llama.cpp can keep its KV prefix. Ranking it per query was the defect.
 	native, stats := SearchAndPrune(descriptors, queryEmbedding, config)
-	catalog := StableToolCatalog(descriptors)
+	catalog := StableToolCatalog(descriptors, config.CatalogScope)
+	// KOP-419 RCA: record whether a persona scope narrowed the band and to how many rows,
+	// so a trace shows why a tool was absent from the catalog.
+	stats.CatalogScoped = config.CatalogScope != nil
+	stats.CatalogSize = len(catalog)
 	stats.Query = query
 	if embedErr != nil {
 		stats.QueryEmbedError = embedErr.Error()

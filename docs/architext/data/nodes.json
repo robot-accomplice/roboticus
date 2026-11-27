@@ -191,9 +191,11 @@
         "Mutate state through confirmed websocket controls.",
         "Avoid same-origin Kopos REST as an internal bus."
       ],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
+        "internal/api/dashboard/dashboard.css",
+        "internal/api/dashboard.go",
         "internal/api/dashboard_modularity_test.go",
         "ARCHITECTURE.md"
       ],
@@ -732,7 +734,8 @@
         "Own the provisioning byte-facts of a shipped model (reconcileChatSpecWithCatalog / CatalogGGUFByRepoFile): a config-pinned model matching a catalog entry sources authoritative Size/SHA256/Revision from the catalog, so a drift-prone config copy cannot brick a model the framework ships. Parse GGUF metadata (ReadGGUFModelShape) for VRAM-fit offload sizing.",
         "On LOCAL routes only (provider.IsLocal), send chat-template turn/EOS control tokens (<|im_start|>, <|im_end|>, </s>, ...) as stop sequences so llama.cpp/Ollama halts generation at the turn boundary instead of relying solely on post-hoc StripProviderControlTokens output cleanup; cloud providers and an explicit caller Stop are unaffected.",
         "Measure EFFECTIVE generation throughput (EffectiveTokensPerSecond: estimated output tokens / model-attributable wall-time) per prompt in the model exercise, surfaced as tok/s so selection has a measured-speed signal beyond static footprint fit.",
-        "Before a model exercise writes any row, verify that each local non-Ollama server serves the file its label names (VerifyLocalServedModels: GET /v1/models; the label must be the served file, a catalog ID pinning it, or the configured route whose host file it is) and refuse the run on a mismatch or a silent server. The sampler records the served file on every model-state snapshot (served_model, state classes served_model_mismatch / served_model_unknown)."
+        "Before a model exercise writes any row, verify that each local non-Ollama server serves the file its label names (VerifyLocalServedModels: GET /v1/models; the label must be the served file, a catalog ID pinning it, or the configured route whose host file it is) and refuse the run on a mismatch or a silent server. The sampler records the served file on every model-state snapshot (served_model, state classes served_model_mismatch / served_model_unknown).",
+        "Own the operator routing profile (six weights) in ONE place, the database row runtime_settings.routing_profile (SaveRoutingProfile / LoadRoutingProfile / NormalizeRoutingProfile in routing_profile.go): the dashboard writes it through the routing.profile.set WS control, the PUT route and boot read it, and routingview displays it. The TOML models.routing.profile key was inert (read only for display) and is removed; it is now reported as an unsupported key."
       ],
       "owner": "internal/llm",
       "sourcePaths": [
@@ -746,7 +749,8 @@
         "internal/llm/throughput.go",
         "internal/llm/chat_sidecar.go",
         "internal/llm/gguf_metadata.go",
-        "internal/llm/served_model.go"
+        "internal/llm/served_model.go",
+        "internal/llm/routing_profile.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
@@ -1000,7 +1004,7 @@
       "id": "memory-system",
       "type": "service",
       "name": "Memory system",
-      "summary": "Working, episodic, semantic, relationship, retrieval, FTS/vector, curation, and post-turn ingest capabilities.",
+      "summary": "Working, episodic, semantic, relationship, retrieval, FTS, curation, and post-turn ingest capabilities.",
       "responsibilities": [
         "Retrieve relevant context.",
         "Persist post-turn memory.",
@@ -3339,7 +3343,7 @@
         "Maintains browser-local presentation state derived from websocket topic snapshots and events."
       ],
       "sourcePaths": [
-        "internal/api/dashboard_spa.html"
+        "internal/api/dashboard/index.html"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3350,7 +3354,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {
@@ -3362,7 +3366,7 @@
         "Subscribes to runtime topics and sends approved control commands over the websocket seam."
       ],
       "sourcePaths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
         "internal/api/ws.go"
       ],
       "dependencies": [],
@@ -3374,7 +3378,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {

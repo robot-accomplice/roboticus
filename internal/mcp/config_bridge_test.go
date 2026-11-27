@@ -71,3 +71,15 @@ func TestConfigFromCoreEntry_EmptyAuthTokenDoesNotInventHeaders(t *testing.T) {
 		t.Fatalf("headers = %v, want nil", cfg.Headers)
 	}
 }
+
+// The operator's per-server parallel_tool_calls setting must survive the core-entry -> mcp-config
+// conversion; dropping it here would silently keep every MCP server sequential.
+func TestConfigFromCoreEntry_CarriesParallelToolCalls(t *testing.T) {
+	got := ConfigFromCoreEntry(core.MCPServerEntry{Name: "s", ParallelToolCalls: true})
+	if !got.ParallelToolCalls {
+		t.Error("ParallelToolCalls was dropped by ConfigFromCoreEntry")
+	}
+	if ConfigFromCoreEntry(core.MCPServerEntry{Name: "s"}).ParallelToolCalls {
+		t.Error("default must stay sequential")
+	}
+}

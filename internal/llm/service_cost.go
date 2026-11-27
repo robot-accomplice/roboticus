@@ -5,8 +5,9 @@ package llm
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
 	"strings"
+
+	"kopos/internal/errbus"
 )
 
 type CostMetadata struct {
@@ -74,11 +75,11 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached,
 	)
 	if err != nil {
-		s.errBus.ReportEvent(core.ErrorEvent{
+		s.errBus.ReportEvent(errbus.ErrorEvent{
 			Subsystem: "llm",
 			Op:        "record_cost",
 			Err:       err,
-			Severity:  core.SevWarning,
+			Severity:  errbus.SevWarning,
 			Model:     resp.Model,
 			Metadata:  map[string]string{"provider": providerName, "turn_id": meta.TurnID},
 		})
