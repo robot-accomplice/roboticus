@@ -124,6 +124,8 @@ var subsystemCoverage = map[string]coverageEntry{
 	"productknowledge": {coverageStateless, "", "embedded/fetched read-only pack; staleness is a build gate, not runtime drift"},
 	"mechanic":         {coverageStateless, "", "the maintenance plane itself; its quarantine artifacts are disk-domain territory"},
 	"osutil":           {coverageStateless, "", "path-identity helpers over the filesystem; reads but never persists, so nothing can drift"},
+	"archive":          {coverageStateless, "", "pure tar/zip extraction with a caller-supplied mode policy; it owns nothing it writes, and the artifacts it unpacks are reclaimed by the disk domain under update, packupdate and pkgfetch"},
+	"ledgervocab":      {coverageStateless, "", "a standard-library-only leaf holding the tool_calls.status and exercise result_class vocabulary plus pure predicates over it; the rows that carry those values are reaped by the database domain"},
 
 	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────
 	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet
