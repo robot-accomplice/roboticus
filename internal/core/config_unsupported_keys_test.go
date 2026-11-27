@@ -103,3 +103,16 @@ func TestUnsupportedConfigKeys_ReportsRemovedSandboxRequired(t *testing.T) {
 		t.Errorf("reported the SUPPORTED key security.api_authority; got %v", got)
 	}
 }
+
+// KOP-437: models.routing.profile was a second, inert home for the routing profile. The
+// router reads only the DB profile, so a TOML copy looked configured and did nothing. With
+// the field removed, an operator's old copy is reported as a key the runtime cannot read.
+func TestUnsupportedConfigKeys_RoutingProfileIsNotAConfigKey(t *testing.T) {
+	keys, err := UnsupportedConfigKeys([]byte("[models.routing.profile]\nefficacy = 0.5\n"))
+	if err != nil {
+		t.Fatalf("UnsupportedConfigKeys: %v", err)
+	}
+	if len(keys) != 1 || keys[0] != "models.routing.profile" {
+		t.Fatalf("unsupported keys = %v, want [models.routing.profile]", keys)
+	}
+}

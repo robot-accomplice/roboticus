@@ -31,6 +31,12 @@ func ReadDiagnostics(ctx context.Context, store *db.Store, cfg *core.Config, _ *
 			Reason:       eligibility.Reason,
 		}
 	}
+	// The DB row is the routing profile's only home (KOP-437); nil means the defaults apply.
+	var profile *llm.RoutingProfile
+	if w, ok := llm.LoadRoutingProfile(ctx, store); ok {
+		p := llm.RoutingProfileOf(w)
+		profile = &p
+	}
 	return map[string]any{
 		"config": map[string]any{
 			"routing_mode":      cfg.Models.Routing.Mode,
@@ -40,7 +46,7 @@ func ReadDiagnostics(ctx context.Context, store *db.Store, cfg *core.Config, _ *
 			"persisted_policy":  persistedPolicy,
 			"cost_aware":        cfg.Models.Routing.CostAware,
 			"cost_weight":       cfg.Models.Routing.CostWeight,
-			"profile":           cfg.Models.Routing.Profile,
+			"profile":           profile,
 			"role_eligibility":  cfg.Models.RoleEligibility,
 			"effective_policy":  llm.EffectiveModelPolicy(specs, policies),
 			"effective_targets": llm.EffectiveRoleEligibility(specs, overrides),

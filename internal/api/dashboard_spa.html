@@ -10413,14 +10413,7 @@
             // --- Revenue Swap ---
             'treasury.revenue_swap.enabled': 'Enable automatic revenue token swaps.',
             'treasury.revenue_swap.target_symbol': 'Target token symbol for swaps (e.g. USDC).',
-            'treasury.revenue_swap.default_chain': 'Default blockchain for swap execution.',
-            // --- Models routing profile ---
-            'models.routing.profile.efficacy': 'Weight for model efficacy in routing score (0.0-1.0).',
-            'models.routing.profile.cost': 'Weight for cost efficiency in routing score.',
-            'models.routing.profile.availability': 'Weight for uptime/availability in routing score.',
-            'models.routing.profile.locality': 'Weight for local-vs-cloud preference in routing score.',
-            'models.routing.profile.confidence': 'Weight for response confidence in routing score.',
-            'models.routing.profile.speed': 'Weight for inference speed in routing score.'
+            'treasury.revenue_swap.default_chain': 'Default blockchain for swap execution.'
         };
 
         // --- Tooltip popover system ---
@@ -11852,10 +11845,12 @@
       if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = 'Applying...'; }
       var draft = App._routingProfileDraft || App._routingProfileDefaults || {};
       var configPatch = projectRoutingPatchFromProfile(draft);
-      // Also persist the raw 6-axis profile so reload is lossless.
-      configPatch.models.routing.profile = {};
-      ROUTING_KEYS.forEach(function(k) { configPatch.models.routing.profile[k] = round2(draft[k] || 0); });
-      App._wsControlRequest('config.patch', configPatch, 30000).then(function(resp) {
+      // The 6-axis profile has one home, the database. routing.profile.set writes it and updates the live router.
+      var profileWeights = {};
+      ROUTING_KEYS.forEach(function(k) { profileWeights[k] = round2(draft[k] || 0); });
+      App._wsControlRequest('routing.profile.set', profileWeights, 30000).then(function() {
+        return App._wsControlRequest('config.patch', configPatch, 30000);
+      }).then(function(resp) {
         App._routingProfileDefaults = normalizeRoutingProfile(App._routingProfileDraft || App._routingProfileDefaults || {});
         App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults);
         App._routingProfilePersistedAt = new Date().toISOString();

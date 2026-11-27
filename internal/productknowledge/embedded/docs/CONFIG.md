@@ -82,20 +82,14 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `routing.per_provider_timeout_seconds` | int | `30` | n/a | Bounds a single provider attempt before the router falls through. Must be >= 5. | `config_models.go:272` |
 | `routing.max_fallback_attempts` | int | `6` | n/a | Caps how many fallback providers are tried in one turn. Must be >= 1 when set. | `config_models.go:275` |
 | `routing.local_first` | bool | `true` | n/a | Prefers a local route over a cloud one when both are eligible. | `config_models.go:277` |
-| `routing.profile.efficacy` | float64 | `0` | n/a | Learned weight for answer quality on the routing profile. | `config_models.go:287` |
-| `routing.profile.cost` | float64 | `0` | n/a | Learned weight for per-token spend on the routing profile. | `config_models.go:289` |
-| `routing.profile.availability` | float64 | `0` | n/a | Learned weight for provider reachability on the routing profile. | `config_models.go:291` |
-| `routing.profile.locality` | float64 | `0` | n/a | Learned weight preferring local routes on the routing profile. | `config_models.go:293` |
-| `routing.profile.confidence` | float64 | `0` | n/a | Learned weight for router self-confidence on the routing profile. | `config_models.go:295` |
-| `routing.profile.speed` | float64 | `0` | n/a | Learned weight for latency on the routing profile. | `config_models.go:297` |
 | `role_eligibility.<name>.orchestrator` | bool | `false` | n/a | Marks this model eligible to run the operator-facing orchestrator turn. | `config_models.go:191` |
 | `role_eligibility.<name>.subagent` | bool | `false` | n/a | Marks this model eligible to run bounded subagent work. | `config_models.go:193` |
 | `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:195` |
-| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:415` |
-| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:417` |
-| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:419` |
-| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:421` |
-| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:423` |
+| `model_overrides.<name>.max_tokens` | int | `0` | n/a | Overrides the completion-token ceiling for this model. Zero keeps the default. | `config_models.go:395` |
+| `model_overrides.<name>.temperature` | float64 | `0` | n/a | Overrides the sampling temperature for this model. Zero keeps the default. | `config_models.go:397` |
+| `model_overrides.<name>.top_p` | float64 | `0` | n/a | Overrides nucleus-sampling top-p for this model. Zero keeps the default. | `config_models.go:399` |
+| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:401` |
+| `model_overrides.<name>.timeout_seconds` | int | `0` | n/a | Overrides the per-request timeout for this model. Zero keeps the default. | `config_models.go:403` |
 | `stream_by_default` | bool | `false` | n/a | Stream responses by default. | `config_models.go:14` |
 | `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:320` |
 | `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:322` |
@@ -121,36 +115,36 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `local_chat_host.enable_constrained_caller` | *bool | `unset` | n/a | Controls the LittleLamb constrained-call router: when a turn's native tool-calling emits no tool call (native + text-fallback both empty), the framework grammar-forces a single on-surface tool call via this sidecar's /completion endpoint, deterministically, instead of leaving tool-calling to each model's whim. It is the DEFAULT-ON deterministic tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out. It only activates when Enable=true (it routes through THIS bundled sidecar's grammar endpoint) and is fail-open — it never replaces a valid tool call and never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches the FlashAttn convention above. | `config_models.go:159` |
 | `benchmark_workspace_retention_runs` | int | `0` | n/a | Bounds how many `models exercise` scratch workspaces are kept for triage before the oldest are pruned. A benchmark turn writes into a temporary workspace (never the operator's live one), so a model that invents a destination cannot litter production and a run's score cannot couple to whether that write happened to land. Retention is COUNT-based, not day-based: the requirement is a hard bound regardless of how often the benchmark runs, which an age window does not give. 0 = auto (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many most-recent runs. | `config_models.go:32` |
 
-## `[providers.<name>]`: ProviderConfig (`config_models.go:301`)
+## `[providers.<name>]`: ProviderConfig (`config_models.go:281`)
 
 Defaults below are zero values: each entry is populated per-entry (operator config or the bundled pack), not from a single default instance.
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:303` |
-| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:305` |
-| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:307` |
-| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:311` |
-| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:316` |
-| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:318` |
-| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:320` |
-| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:322` |
-| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:324` |
-| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:330` |
-| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:346` |
-| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:348` |
-| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:350` |
-| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:352` |
-| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:354` |
-| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:356` |
-| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:358` |
-| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:360` |
-| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:362` |
-| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:364` |
-| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:373` |
-| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:375` |
-| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:377` |
-| `behavior.fixed_temperature_models` | map[string]float64 | `[]` | n/a | Maps an exact model id served by this provider to the only temperature that model accepts; any other value is rejected at the wire. Keyed per MODEL, not per provider, because the constraint is not provider-wide: measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it ("invalid temperature: only 1 is allowed for this model", HTTP 400). A provider-wide flag would strip determinism from the moonshot-v1 line. Exact ids only, never globs: a pattern like "kimi-*" would silently assert compatibility with unvetted future models we have no control over, and a false compatibility claim is worse than an honest gap. An undeclared model keeps its requested temperature and fails loudly at the provider rather than being guessed at. | `config_models.go:391` |
+| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:283` |
+| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:285` |
+| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:287` |
+| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:291` |
+| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:296` |
+| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:298` |
+| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:300` |
+| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:302` |
+| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:304` |
+| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:310` |
+| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:326` |
+| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:328` |
+| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:330` |
+| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:332` |
+| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:334` |
+| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:336` |
+| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:338` |
+| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:340` |
+| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:342` |
+| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:344` |
+| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:353` |
+| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:355` |
+| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:357` |
+| `behavior.fixed_temperature_models` | map[string]float64 | `[]` | n/a | Maps an exact model id served by this provider to the only temperature that model accepts; any other value is rejected at the wire. Keyed per MODEL, not per provider, because the constraint is not provider-wide: measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it ("invalid temperature: only 1 is allowed for this model", HTTP 400). A provider-wide flag would strip determinism from the moonshot-v1 line. Exact ids only, never globs: a pattern like "kimi-*" would silently assert compatibility with unvetted future models we have no control over, and a false compatibility claim is worse than an honest gap. An undeclared model keeps its requested temperature and fails loudly at the provider rather than being guessed at. | `config_models.go:371` |
 
 ## `providers_file` (`config.go:41`)
 

@@ -1,5 +1,8 @@
 test-only cmd/internal/testhelp/testhelp.go SetViper
 test-only cmd/internal/testhelp/testhelp.go SetupForbiddenLoopbackTrap
+test-only cmd/internal/testhelp/testhelp.go UseConfigFile
+test-only cmd/internal/testhelp/testhelp.go overrideString
+test-only cmd/internal/testhelp/testhelp.go setProcessOverride
 test-only cmd/models/models_exercise_plan.go resolveExerciseModelList
 test-only cmd/models/models_exercise_run.go appendExerciseRunResult
 test-only cmd/models/models_scorecard.go decodeExerciseConfig
