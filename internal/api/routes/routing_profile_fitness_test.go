@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"kopos/internal/llm"
 	"kopos/testutil"
 )
 
@@ -18,22 +19,22 @@ import (
 func TestWeightNormalization_SumsToOne(t *testing.T) {
 	tests := []struct {
 		name string
-		body routingProfile
+		body llm.RoutingProfile
 	}{
-		{name: "equal weights", body: routingProfile{Efficacy: 1, Cost: 1, Speed: 1}},
-		{name: "dominant correctness", body: routingProfile{Efficacy: 10, Cost: 1, Speed: 1}},
-		{name: "dominant cost", body: routingProfile{Efficacy: 1, Cost: 10, Speed: 1}},
-		{name: "dominant speed", body: routingProfile{Efficacy: 1, Cost: 1, Speed: 10}},
-		{name: "single correctness", body: routingProfile{Efficacy: 1, Cost: 0, Speed: 0}},
-		{name: "single cost", body: routingProfile{Efficacy: 0, Cost: 1, Speed: 0}},
-		{name: "single speed", body: routingProfile{Efficacy: 0, Cost: 0, Speed: 1}},
-		{name: "tiny equal", body: routingProfile{Efficacy: 0.001, Cost: 0.001, Speed: 0.001}},
-		{name: "large equal", body: routingProfile{Efficacy: 100, Cost: 200, Speed: 300}},
-		{name: "fractional", body: routingProfile{Efficacy: 0.7, Cost: 0.2, Speed: 0.1}},
-		{name: "already normalized", body: routingProfile{Efficacy: 0.5, Cost: 0.3, Speed: 0.2}},
-		{name: "unbalanced", body: routingProfile{Efficacy: 99.9, Cost: 0.05, Speed: 0.05}},
-		{name: "large numbers", body: routingProfile{Efficacy: 1000, Cost: 2000, Speed: 3000}},
-		{name: "decimal precision", body: routingProfile{Efficacy: 0.333, Cost: 0.333, Speed: 0.334}},
+		{name: "equal weights", body: llm.RoutingProfile{Efficacy: 1, Cost: 1, Speed: 1}},
+		{name: "dominant correctness", body: llm.RoutingProfile{Efficacy: 10, Cost: 1, Speed: 1}},
+		{name: "dominant cost", body: llm.RoutingProfile{Efficacy: 1, Cost: 10, Speed: 1}},
+		{name: "dominant speed", body: llm.RoutingProfile{Efficacy: 1, Cost: 1, Speed: 10}},
+		{name: "single correctness", body: llm.RoutingProfile{Efficacy: 1, Cost: 0, Speed: 0}},
+		{name: "single cost", body: llm.RoutingProfile{Efficacy: 0, Cost: 1, Speed: 0}},
+		{name: "single speed", body: llm.RoutingProfile{Efficacy: 0, Cost: 0, Speed: 1}},
+		{name: "tiny equal", body: llm.RoutingProfile{Efficacy: 0.001, Cost: 0.001, Speed: 0.001}},
+		{name: "large equal", body: llm.RoutingProfile{Efficacy: 100, Cost: 200, Speed: 300}},
+		{name: "fractional", body: llm.RoutingProfile{Efficacy: 0.7, Cost: 0.2, Speed: 0.1}},
+		{name: "already normalized", body: llm.RoutingProfile{Efficacy: 0.5, Cost: 0.3, Speed: 0.2}},
+		{name: "unbalanced", body: llm.RoutingProfile{Efficacy: 99.9, Cost: 0.05, Speed: 0.05}},
+		{name: "large numbers", body: llm.RoutingProfile{Efficacy: 1000, Cost: 2000, Speed: 3000}},
+		{name: "decimal precision", body: llm.RoutingProfile{Efficacy: 0.333, Cost: 0.333, Speed: 0.334}},
 	}
 
 	for _, tc := range tests {
@@ -51,7 +52,7 @@ func TestWeightNormalization_SumsToOne(t *testing.T) {
 				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 			}
 
-			var profile routingProfile
+			var profile llm.RoutingProfile
 			if err := json.Unmarshal(rec.Body.Bytes(), &profile); err != nil {
 				t.Fatalf("unmarshal: %v", err)
 			}
@@ -80,7 +81,7 @@ func TestWeightNormalization_ResidualGoesToLargest(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	if err := json.Unmarshal(rec.Body.Bytes(), &profile); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -112,7 +113,7 @@ func TestWeightNormalization_ResidualDistribution_EqualWeights(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	_ = json.Unmarshal(rec.Body.Bytes(), &profile)
 
 	// All equal → each ~0.167, residual absorbed by the largest (first tie-breaker).
@@ -133,7 +134,7 @@ func TestWeightNormalization_CostDominant_ResidualToCost(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	_ = json.Unmarshal(rec.Body.Bytes(), &profile)
 
 	if profile.Cost < profile.Efficacy || profile.Cost < profile.Speed {
@@ -175,7 +176,7 @@ func TestProfilePersistence_RoundTrip(t *testing.T) {
 				t.Fatalf("PUT status = %d, body = %s", putRec.Code, putRec.Body.String())
 			}
 
-			var putProfile routingProfile
+			var putProfile llm.RoutingProfile
 			_ = json.Unmarshal(putRec.Body.Bytes(), &putProfile)
 
 			// GET
@@ -187,7 +188,7 @@ func TestProfilePersistence_RoundTrip(t *testing.T) {
 				t.Fatalf("GET status = %d", getRec.Code)
 			}
 
-			var getProfile routingProfile
+			var getProfile llm.RoutingProfile
 			_ = json.Unmarshal(getRec.Body.Bytes(), &getProfile)
 
 			// Values must match exactly.
@@ -234,7 +235,7 @@ func TestProfilePersistence_OverwritesPrevious(t *testing.T) {
 	getRec := httptest.NewRecorder()
 	getHandler.ServeHTTP(getRec, getReq)
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	_ = json.Unmarshal(getRec.Body.Bytes(), &profile)
 
 	if profile.Speed <= profile.Efficacy {
@@ -326,10 +327,10 @@ func TestValidation_NegativeDoesNotPersist(t *testing.T) {
 	getRec := httptest.NewRecorder()
 	getHandler.ServeHTTP(getRec, getReq)
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	_ = json.Unmarshal(getRec.Body.Bytes(), &profile)
 
-	if profile != defaultProfile {
-		t.Errorf("rejected PUT should not change profile: got %+v, want %+v", profile, defaultProfile)
+	if profile != llm.RoutingProfileOf(llm.DefaultRoutingWeights()) {
+		t.Errorf("rejected PUT should not change profile: got %+v, want %+v", profile, llm.RoutingProfileOf(llm.DefaultRoutingWeights()))
 	}
 }

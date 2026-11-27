@@ -275,6 +275,7 @@ const (
 	controlMCPToolsRefresh       = "mcp.tools.refresh"
 	controlBreakerReset          = "routing.breaker.reset"
 	controlBreakerOpen           = "routing.breaker.open"
+	controlRoutingProfileSet     = "routing.profile.set"
 	controlRosterModelPatch      = "roster.model.patch"
 	controlProvisionEmbedder     = "models.provision-embedder"
 	controlRuntimeQuiesce        = "runtime.sidecars.quiesce"

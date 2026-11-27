@@ -2,7 +2,6 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"math"
 	"strings"
 	"sync"
@@ -308,13 +307,7 @@ func addTraceEnvelope(details map[string]any, prefix string, raw []byte) {
 // the runtime_settings table and applies it to the router. If no profile is
 // saved (or the read fails), the router keeps its default weights.
 func (s *Service) loadPersistedRoutingWeights(store *db.Store) {
-	row := db.NewRouteQueries(store).GetRuntimeSetting(context.Background(), "routing_profile")
-	var raw string
-	if err := row.Scan(&raw); err != nil {
-		return // no saved profile — defaults are fine
-	}
-	var w RoutingWeights
-	if json.Unmarshal([]byte(raw), &w) == nil {
+	if w, ok := LoadRoutingProfile(context.Background(), store); ok {
 		s.router.SetRoutingWeights(&w)
 		log.Info().
 			Float64("efficacy", w.Efficacy).

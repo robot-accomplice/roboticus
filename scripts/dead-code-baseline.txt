@@ -1,5 +1,8 @@
 test-only cmd/internal/testhelp/testhelp.go SetViper
 test-only cmd/internal/testhelp/testhelp.go SetupForbiddenLoopbackTrap
+test-only cmd/internal/testhelp/testhelp.go UseConfigFile
+test-only cmd/internal/testhelp/testhelp.go overrideString
+test-only cmd/internal/testhelp/testhelp.go setProcessOverride
 test-only cmd/models/models_exercise_plan.go resolveExerciseModelList
 test-only cmd/models/models_exercise_run.go appendExerciseRunResult
 test-only cmd/models/models_scorecard.go decodeExerciseConfig
@@ -253,7 +256,6 @@ test-only internal/channel/web.go WebAdapter.Unsubscribe
 test-only internal/configstate/config_enum_accessors.go EnumeratedFieldPaths
 test-only internal/core/config.go SetHomeDirOverride
 test-only internal/core/config_change_events.go NewConfigChangeStore
-test-only internal/core/config_loader.go LoadEffectiveConfigFromFile
 test-only internal/core/config_service.go ApplyConfigSection
 test-only internal/core/config_service.go ApplyConfigSectionAtPath
 test-only internal/core/config_service.go WriteConfigRaw

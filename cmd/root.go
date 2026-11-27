@@ -263,6 +263,9 @@ func initConfig() {
 
 	viper.SetEnvPrefix("KOPOS")
 	viper.AutomaticEnv()
+	// Record the env and flag overrides before the file is read, so both the file branch and
+	// the no-file branch below boot with them and every hot reload re-applies them (KOP-437).
+	core.SetProcessConfigOverrides(processConfigOverrides())
 
 	if err := viper.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
