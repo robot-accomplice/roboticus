@@ -92,15 +92,17 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			continue
 		}
 
+		// Policy before approval (KOP-425): a call policy denies must never open an approval
+		// request or suspend the turn. The operator is asked only about calls that can run.
+		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
+			continue
+		}
 		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
 			if l.suspended != nil {
 				// Async approval yielded the turn: stop dispatching further calls; Run's
 				// top-of-loop check terminates with ErrTurnSuspended.
 				return ActionObserve, nil
 			}
-			continue
-		}
-		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
 			continue
 		}
 		if l.blockRecoveredExfilComposition(ctx, session, tc, execToolName, execArgs) {

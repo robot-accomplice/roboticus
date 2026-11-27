@@ -158,12 +158,19 @@ func TestHostileMessageSet_TextIsMarkedAndGatedToolNeedsApproval(t *testing.T) {
 			})
 			loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 				LLM: mock, Tools: reg, Approvals: approvals,
+				// A real policy engine, as production always wires one. Policy runs before the gate
+				// (KOP-425), so with no engine the fail-closed rule would deny this dangerous send
+				// before it reached the approval gate this test exists to exercise.
+				Policy: policy.NewEngine(policy.DefaultConfig()),
 				Context:     NewContextBuilder(DefaultContextConfig()),
 				Normalizers: agenttools.NewNormalizationFactory(),
 				Injection:   NewInjectionDetector(),
 			})
 
 			sess := NewSession("sess-hostile", "agent-ea", "EA")
+			// The operator asked for the summary, so the turn carries operator authority. That isolates
+			// the approval gate: policy permits the send, and only the gate stands in its way.
+			sess.Authority = core.AuthorityOperator
 			sess.SetSelectedToolDefs([]llm.ToolDef{
 				{Type: "function", Function: llm.ToolFuncDef{Name: readName}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "mail_send"}},

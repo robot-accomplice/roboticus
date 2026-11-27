@@ -1273,6 +1273,45 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "tool-policy-runs-before-approval-gate",
+      "title": "Tool policy runs before the approval gate",
+      "summary": "In the agent loop (internal/agent/loop_act.go act), each tool call passes the policy engine (enforceToolPolicy) before the approval gate (enforceApprovalGate). A call that policy denies never opens an approval request and never suspends the turn. The operator is asked to approve only calls that policy allows. Inside the policy engine, rules run in ascending priority and the first denial wins: operator_only and authority (1), financial (3), path_protection (4), rate_limit, validation, config_protection, then the optional role tool policy.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 374,
+      "source": "maintainer",
+      "rationale": "KOP-425. The approval gate ran first, so the operator could be asked to approve a call that policy would then deny. That wastes the operator's attention, and an approval prompt for a denied call teaches the operator that approvals do not matter. Pinned by TestLoop_PolicyDenialRunsBeforeTheApprovalGate.",
+      "appliesTo": [
+        "agent loop",
+        "tool dispatch",
+        "policy engine",
+        "approval gate"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "operator-is-never-denied-by-risk-class",
+      "title": "The operator is never denied a tool by its risk class",
+      "summary": "RiskForbidden means operator authority only. It does not mean never. The authority rule (internal/agent/policy/engine_rules.go authorityRule) is the only policy rule that decides on RiskForbidden: it denies every caller below AuthorityOperator and allows the operator. No other rule may deny a tool for being RiskForbidden. The pipeline direct-stage table (internal/pipeline/direct_stage_authority.go) mirrors the same thresholds and must stay a mirror.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 375,
+      "source": "maintainer",
+      "rationale": "KOP-433. A second rule, command_safety, denied every RiskForbidden tool, the operator included, so the authority rule's operator allowance was dead. The operator, 2026-11-27: 'We do not deny the operator anything. If they want to perform footgun activities that is their prerogative.' command_safety was removed. TestForbiddenRisk_OneRuleOwnsItAndTheOperatorIsNeverDenied asks every rule in the default chain on its own, so a new second owner fails the test whatever its priority.",
+      "appliesTo": [
+        "policy engine",
+        "tool risk levels",
+        "operator authority"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }

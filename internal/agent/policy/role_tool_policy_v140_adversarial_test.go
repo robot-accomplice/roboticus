@@ -120,8 +120,8 @@ func TestAdversarial_RolePolicy_CannotGrantBeyondAuthority(t *testing.T) {
 	if !res.Denied() {
 		t.Fatalf("BLOCKER: role policy passthrough ALLOWED a forbidden tool for External authority (escalation); rule=%s", res.Rule)
 	}
-	if res.Rule != "authority" && res.Rule != "command_safety" {
-		t.Logf("note: denied by %s rather than authority/command_safety", res.Rule)
+	if res.Rule != "authority" {
+		t.Logf("note: denied by %s rather than authority", res.Rule)
 	}
 }
 
