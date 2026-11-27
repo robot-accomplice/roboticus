@@ -137,11 +137,11 @@ func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspec
 
 func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, actionLeaningTurn)
 
-	if synthesis.Intent != "code" {
-		t.Fatalf("intent = %q, want code", synthesis.Intent)
+	if synthesis.Intent != "task" {
+		t.Fatalf("intent = %q, want task", synthesis.Intent)
 	}
 	if policy.ToolProfile != ToolProfileFocusedSourceCode {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedSourceCode)
@@ -156,8 +156,8 @@ func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(
 
 func TestDeriveTurnEnvelopePolicy_DerivableQuestionUsesMinimalEnvelope(t *testing.T) {
 	prompt := "What is 2 + 2?"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, questionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, questionLeaningTurn)
 
 	if synthesis.Intent != "question" {
 		t.Fatalf("intent = %q, want question", synthesis.Intent)

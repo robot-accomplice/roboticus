@@ -22,9 +22,9 @@ func TestSynthesizeTaskState_InspectionBackedReportAuthoringIsTaskNotCreative(t 
 
 func TestSynthesizeTaskState_SourceBackedCodeTaskUsesNeutralRetrieval(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	result := SynthesizeTaskState(prompt, 1, nil)
-	if result.Intent != "code" {
-		t.Fatalf("intent = %q, want code", result.Intent)
+	result := SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
+	if result.Intent != "task" {
+		t.Fatalf("intent = %q, want task", result.Intent)
 	}
 	if result.Complexity != "moderate" {
 		t.Fatalf("complexity = %q, want moderate", result.Complexity)
@@ -35,7 +35,7 @@ func TestSynthesizeTaskState_SourceBackedCodeTaskUsesNeutralRetrieval(t *testing
 }
 
 func TestSynthesizeTaskState_DerivableDirectFactQuestionUsesNeutralRetrieval(t *testing.T) {
-	result := SynthesizeTaskState("What is 2 + 2?", 1, nil)
+	result := SynthesizeTaskStateClassified("What is 2 + 2?", 1, nil, questionLeaningTurn)
 	if result.Intent != "question" {
 		t.Fatalf("intent = %q, want question", result.Intent)
 	}

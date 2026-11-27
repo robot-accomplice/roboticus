@@ -343,7 +343,7 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 	requiresAnalysisAuthoring := sig.requiresAnalysisAuthoring
 	requiresScheduling := sig.requiresScheduling
 	switch {
-	case synthesis.Intent == "code" &&
+	case synthesis.Intent == "task" &&
 		synthesis.PlannedAction == "execute_directly" &&
 		looksLikeSourceBackedCodeTask(content):
 		return policyTrue(TurnEnvelopePolicy{

@@ -94,6 +94,7 @@ func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {
 	})
 
 	cfg := PresetAPI()
+	pipe.turnClassifier = &TurnClassifier{fixed: &questionLeaningTurn}
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"

@@ -28,6 +28,9 @@ import (
 type TurnClassifier struct {
 	ec    *llm.EmbeddingClient
 	cache centroidCache[turnCentroids]
+	// fixed, when set, replaces embedding: Classify returns it verbatim. A test seam
+	// for pipeline-level tests that need a head to decide without a live embedder.
+	fixed *TurnClassification
 }
 
 // turnCentroids is one embedding version's set of turn-head centroids.
@@ -467,6 +470,9 @@ func (tc TurnClassification) LeansInspection() bool {
 // the text is blank, or a centroid could not be computed — callers then fall back to
 // the existing deterministic heuristics rather than acting on an uncalibrated score.
 func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClassification {
+	if c != nil && c.fixed != nil {
+		return *c.fixed
+	}
 	var out TurnClassification
 	if c == nil || c.ec == nil || strings.TrimSpace(userText) == "" {
 		return out

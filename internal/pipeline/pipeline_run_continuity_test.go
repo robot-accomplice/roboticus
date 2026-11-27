@@ -149,6 +149,7 @@ func TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory(t *testing.T) 
 		Retriever: &stubRetriever{active: "[Active Memory]\n\n[Working State]\n- Current topic: arithmetic validation"},
 	})
 	cfg := PresetAPI()
+	pipe.turnClassifier = &TurnClassifier{fixed: &questionLeaningTurn}
 
 	_, err := pipe.Run(context.Background(), cfg, Input{
 		Content: "What is 2+2?",
