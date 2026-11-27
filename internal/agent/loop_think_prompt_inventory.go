@@ -22,6 +22,11 @@ import (
 // assembled prompt; the strip guarantees no nonce reaches diagnostics.
 const promptFullTextEnvVar = "KOPOS_DIAG_PROMPT_FULLTEXT"
 
+// EventContextBudgetResolved is the per-turn diagnostic event that records the model context
+// window the turn was budgeted against. Exported because the model benchmark reads it back to
+// stamp the applied window on each exercise row (KOP-408).
+const EventContextBudgetResolved = "context_budget_resolved"
+
 // recordPromptInventory captures the assembled, model-facing system prompt as a
 // bounded RCA artifact (ordered section inventory with per-section occurrence
 // counts + char lengths, total length, SHA-256 content hash) into the per-turn
@@ -39,14 +44,15 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 		return
 	}
 
-	// The resolved window and the budget derived from it, recorded ONCE per turn.
+	// The resolved window and the budget derived from it, recorded ONCE per turn. The benchmark
+	// reads this event back to stamp the applied window on each exercise row (KOP-408).
 	//
 	// Nothing recorded these, and their absence cost two wrong diagnoses in one session: the only
 	// trace of the budget was the "context budget exhausted" warning, which fires ONLY when the
 	// budget is blown. So a correct budget looked identical to no budget at all, and the window had
 	// to be back-solved from the warning's other fields. A number the system routinely gets wrong
 	// must be observable when it is RIGHT, not merely when it fails.
-	obs.RecordEvent("context_budget_resolved", "info",
+	obs.RecordEvent(EventContextBudgetResolved, "info",
 		"context window resolved and input budget derived",
 		"Recorded the model context window this turn was budgeted against, where that window came from, and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
 		map[string]any{

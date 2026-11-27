@@ -113,6 +113,15 @@ type ExercisePhaseTimings struct {
 	// attempt. Reported, never derived: see Response.DecodeTokensPerSec.
 	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
 
+	// ContextWindowTokens, ContextWindowSource and InputBudgetTokens are the window the turn was
+	// ACTUALLY budgeted against, its provenance ("sidecar", "table", "unknown") and the input
+	// budget derived from it, read from the turn's own context_budget_resolved event (KOP-408).
+	// A benchmark that does not record the budget it applied cannot be shown to be comparable:
+	// a model run on the 8k unknown-window fallback otherwise looks like a model that failed.
+	ContextWindowTokens int    `json:"context_window_tokens,omitempty"`
+	ContextWindowSource string `json:"context_window_source,omitempty"`
+	InputBudgetTokens   int    `json:"input_budget_tokens,omitempty"`
+
 	InferenceAttempts      int              `json:"inference_attempts,omitempty"`
 	ToolCallCount          int              `json:"tool_call_count,omitempty"`
 	GuardRetryCount        int              `json:"guard_retry_count,omitempty"`
