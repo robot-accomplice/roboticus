@@ -57,11 +57,6 @@ type ShortcutHandler interface {
 
 type DirectedAcknowledgementShortcut struct{}
 
-var acknowledgements = []string{
-	"ok", "okay", "thanks", "thank you", "got it", "understood", "k", "ty",
-	"cool", "alright", "sure", "yep", "yes", "no problem", "np",
-}
-
 func (a *DirectedAcknowledgementShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
 	if ctx != nil && (ctx.CorrectionTurn || ctx.DelegationProvenance) {
 		return nil
@@ -226,16 +221,6 @@ func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
 func shortcutContainsAny(text string, needles []string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {
-			return true
-		}
-	}
-	return false
-}
-
-func isAcknowledgementLike(content string) bool {
-	lower := strings.TrimSpace(strings.ToLower(content))
-	for _, ack := range acknowledgements {
-		if lower == ack {
 			return true
 		}
 	}

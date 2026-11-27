@@ -241,9 +241,6 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	if strings.HasPrefix(trimmed, "/") {
 		return IntentCommand, 0.9
 	}
-	if isAcknowledgementLike(trimmed) {
-		return IntentAcknowledgement, 0.9
-	}
 	if c == nil || c.ec == nil {
 		return IntentChat, 0
 	}
