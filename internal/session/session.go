@@ -52,6 +52,7 @@ type Session struct {
 	turnRequiresTool    float64
 	turnTopicShift      float64
 	turnLeansInspection bool
+	turnLeansLiveWeb    bool
 	sourceArtifacts     []string
 	expectedArtifacts   []string
 	expectedSourceURLs  []string

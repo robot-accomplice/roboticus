@@ -93,6 +93,10 @@ type GuardContext struct {
 	// way the router did. False when no classifier ran.
 	TurnLeansInspection bool
 
+	// TurnLeansLiveWeb is the embedder live-web head decision for this turn, recorded at
+	// decomposition. False when no classifier ran.
+	TurnLeansLiveWeb bool
+
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under
 	// this root when it is present.

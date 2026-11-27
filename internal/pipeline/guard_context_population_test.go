@@ -100,6 +100,7 @@ func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *t
 	sess.AddUserMessage("Please check the weather in Mayrin and whether Geneva to Dubai flights are disrupted today.")
 	sess.AddAssistantMessage("I could not complete the live lookup.", nil)
 	sess.AddUserMessage("No, the place is spelled M-E-Y-R-I-N.")
+	sess.SetTurnLeansLiveWeb(true)
 
 	ctx := pipe.buildGuardContext(sess)
 	if ctx == nil {

@@ -60,6 +60,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
+	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
 	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
@@ -73,7 +74,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		}
 	}
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
-	perception := BuildPerception(policyContent, pc.synthesis)
+	perception := BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
 	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	AnnotateTaskStateTrace(pc.tr, pc.synthesis)

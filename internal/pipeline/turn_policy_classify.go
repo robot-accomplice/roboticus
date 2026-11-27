@@ -16,8 +16,8 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 	})
 }
 
-func looksLikePublicWebReadTurn(content string) bool {
-	return IsFreshExternalInfoRequest(content)
+func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
+	return leansLiveWeb || hasExplicitWebURL(content)
 }
 
 // looksLikeSubagentDelegationTask detects a turn whose explicit intent is to

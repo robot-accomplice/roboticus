@@ -144,7 +144,7 @@ func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *test
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
-			result := SynthesizeTaskState(prompt, 1, nil)
+			result := SynthesizeTaskStateClassified(prompt, 1, nil, liveWebLeaningTurn)
 			if result.Intent != "question" {
 				t.Fatalf("intent = %q, want question", result.Intent)
 			}

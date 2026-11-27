@@ -238,7 +238,7 @@ func requestedActionClasses(ctx *GuardContext) []agenttools.OperationClass {
 	switch {
 	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
-	case looksLikePublicWebReadTurn(ctx.UserPrompt):
+	case looksLikePublicWebReadTurn(ctx.UserPrompt, ctx.TurnLeansLiveWeb):
 		return []agenttools.OperationClass{agenttools.OperationWebRead}
 	case looksLikeFocusedInspectionTurn(ctx.UserPrompt, ctx.TurnLeansInspection) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationWorkspaceInspect}

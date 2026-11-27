@@ -331,6 +331,10 @@ type TurnClassification struct {
 	// cos(turn, fileConceptTurn) and cos(turn, selfContained). Positive leans "look at local
 	// files and report".
 	InspectionMargin float64
+	// LiveWebMargin is cos(turn, liveWebTurn) minus the best of cos(turn, schedulingTurn),
+	// cos(turn, connectorTurn) and cos(turn, selfContained). Positive leans "needs public live
+	// web data".
+	LiveWebMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -465,6 +469,26 @@ func (tc TurnClassification) LeansInspection() bool {
 	return tc.Classified && tc.InspectionMargin >= TurnInspectionThreshold
 }
 
+// TurnLiveWebThreshold is the minimum LiveWebMargin for a turn to count as a public live-web
+// request. TestTurnLiveWebCalibrationSoak measured the held-out classes as live-web
+// [-0.0167, +0.0648], scheduling [-0.1540, -0.0254], connector [-0.1137, -0.0103],
+// self-contained [-0.1041, -0.0252] and discussion [-0.1005, +0.0183]. The classes overlap,
+// so no cut satisfies both directions. This one sits between the highest non-web turn
+// (+0.0183) and the second-lowest live-web turn (+0.0316).
+//
+// Biased for precision, not recall. It rejects every held-out non-web turn and misses one
+// live-web turn, which TestTurnLiveWebCalibrationSoak records. A false lean puts a web-evidence
+// obligation on a turn that no answer can discharge; a missed lean still reaches the web
+// through hasExplicitWebURL, containsExplicitURL and request_tools. Re-derive on embedder
+// change.
+const TurnLiveWebThreshold = 0.025
+
+// LeansLiveWeb reports whether the turn semantically reads as needing public live web data.
+// Requires a real classification: an abstaining head never leans.
+func (tc TurnClassification) LeansLiveWeb() bool {
+	return tc.Classified && tc.LiveWebMargin >= TurnLiveWebThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -506,6 +530,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if cs.inspectionTurn != nil && cs.connectorTurn != nil && cs.fileConceptTurn != nil {
 		out.InspectionMargin = llm.CosineSimilarity(vec, cs.inspectionTurn) -
 			max(llm.CosineSimilarity(vec, cs.connectorTurn), llm.CosineSimilarity(vec, cs.fileConceptTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.liveWebTurn != nil && cs.schedulingTurn != nil && cs.connectorTurn != nil {
+		out.LiveWebMargin = llm.CosineSimilarity(vec, cs.liveWebTurn) -
+			max(llm.CosineSimilarity(vec, cs.schedulingTurn), llm.CosineSimilarity(vec, cs.connectorTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out

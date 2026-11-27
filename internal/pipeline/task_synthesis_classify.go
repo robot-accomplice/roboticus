@@ -16,7 +16,7 @@ import (
 func classifyIntent(content string, cl TurnClassification) string {
 	artifactContract := ParseArtifactPromptContract(content)
 
-	if looksLikePublicWebReadTurn(content) {
+	if looksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return "question"
 	}
 

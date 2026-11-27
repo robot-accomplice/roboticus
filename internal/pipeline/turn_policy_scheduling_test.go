@@ -334,7 +334,7 @@ func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.
 		1,
 		[]string{"browser playwright mcp page browse surf navigate"},
 	)
-	got := DeriveTurnEnvelopePolicy("Can you use the Playwright MCP to surf the page?", synthesis, 5)
+	got := DeriveTurnEnvelopePolicyClassified("Can you use the Playwright MCP to surf the page?", synthesis, BuildPerceptionClassified("Can you use the Playwright MCP to surf the page?", synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -354,7 +354,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
 			synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
-			got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+			got := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn), 1, liveWebLeaningTurn)
 			if got.ToolProfile != ToolProfileFocusedWebRead {
 				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 			}
@@ -404,7 +404,7 @@ func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t 
 		t.Fatal("correction did not inherit prior live-info context")
 	}
 	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
-	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -427,7 +427,7 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
 	}
 	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
-	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}

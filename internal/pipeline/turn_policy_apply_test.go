@@ -24,7 +24,7 @@ func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *test
 
 	synthesis := SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
 	policyContent := EffectiveTurnPolicyContent(expanded, sess)
-	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 5)
+	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
@@ -51,7 +51,7 @@ func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *
 		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
 	}
 	synthesis := SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
-	policy := DeriveTurnEnvelopePolicyWithPerception(got, synthesis, BuildPerception(got, synthesis), 5)
+	policy := DeriveTurnEnvelopePolicyClassified(got, synthesis, BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 	if policy.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, ToolProfileFocusedWebRead)
 	}

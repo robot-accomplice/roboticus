@@ -100,7 +100,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling())
 
-	if looksLikePublicWebReadTurn(content) {
+	if looksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return false, "none", false
 	}
 

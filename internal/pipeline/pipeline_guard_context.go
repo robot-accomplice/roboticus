@@ -70,6 +70,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		MemoryIndex:            session.MemoryIndex(),
 		RequiredActionEvidence: session.RequiredActionEvidence(),
 		TurnLeansInspection:    session.TurnLeansInspection(),
+		TurnLeansLiveWeb:       session.TurnLeansLiveWeb(),
 	}
 	ctx.semanticScorer = p.guardSemantic
 	ctx.intentClassifier = p.intentSemantic

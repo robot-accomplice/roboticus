@@ -142,6 +142,13 @@ func (s *Session) SetTurnLeansInspection(lean bool) { s.turnLeansInspection = le
 // TurnLeansInspection returns the value recorded by SetTurnLeansInspection.
 func (s *Session) TurnLeansInspection() bool { return s.turnLeansInspection }
 
+// SetTurnLeansLiveWeb records the live-web head decision for the turn so the guards judge the
+// same turn the router judged. False when no classifier ran: abstain never forces a web read.
+func (s *Session) SetTurnLeansLiveWeb(lean bool) { s.turnLeansLiveWeb = lean }
+
+// TurnLeansLiveWeb returns the value recorded by SetTurnLeansLiveWeb.
+func (s *Session) TurnLeansLiveWeb() bool { return s.turnLeansLiveWeb }
+
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
 
