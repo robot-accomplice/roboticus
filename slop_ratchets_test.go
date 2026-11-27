@@ -188,12 +188,15 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 // Lint-suppression budgets, per linter. A //nolint directive is a decision to accept a finding, and
 // accepting one silently is how a green lint stops meaning anything.
 //
-// staticcheck's 45 are almost entirely internal/wallet's secp256k1 key handling on deprecated
-// crypto/elliptic APIs. That is a RECORDED decision (Architext decision
-// secp256k1-deprecated-stdlib-apis): Go's replacements target NIST curves, secp256k1 is not one, so
-// the standard-library migration path does not apply. The suppressions are per line with stated
-// reasons, which is the right shape -- but nothing stopped the count growing, and a reader taking a
-// green `just lint` as evidence of no deprecated crypto would have been wrong (KOP-141 (#377)).
+// LOWERED 51 -> 13 on 2026-11-27 (KOP-426). Until then most staticcheck suppressions were
+// internal/wallet's hand-rolled secp256k1 on deprecated crypto/elliptic APIs, under the Architext
+// decision secp256k1-deprecated-stdlib-apis. That decision is now SUPERSEDED by
+// secp256k1-decred-library: the wallet signs with decred dcrec/secp256k1/v4, the custom curve is
+// deleted, and internal/wallet has no suppressions left. The 13 that remain are the daemon and voice
+// SA4023 platform-stub sites described below and test-only store fakes. The history below is kept
+// because the lessons in it do not depend on the wallet code.
+//
+// History: staticcheck's 45 were almost entirely the wallet secp256k1 suppressions (KOP-141 (#377)).
 //
 // RAISED 43 -> 45 on 2026-08-24, and the reason matters more than the number. The 43 was measured
 // while `just lint` could not run at all: a stale golangci-lint 2.12.2 at ~/go/bin shadowed the
@@ -231,7 +234,7 @@ func TestSlopRatchet_OversizedFilesDoNotGrow(t *testing.T) {
 // enabled, any //nolint for one of them is decoration. If gosec or another linter is enabled later,
 // this gate fires on the first suppression, which is the point -- raise it then, with the reason.
 const (
-	maxNolintStaticcheck = 51
+	maxNolintStaticcheck = 13
 	maxNolintOther       = 0
 )
 
@@ -267,8 +270,7 @@ func TestSlopRatchet_LintSuppressionsDoNotGrow(t *testing.T) {
 	}
 	if counts["staticcheck"] > maxNolintStaticcheck {
 		t.Errorf("//nolint:staticcheck directives: %d, ratchet allows %d.\n\n"+
-			"Each one accepts a finding. The secp256k1 deprecations are a recorded decision; a NEW\n"+
-			"suppression is not covered by it and needs its own reason -- or the finding fixed.",
+			"Each one accepts a finding. A NEW suppression needs its own reason -- or the finding fixed.",
 			counts["staticcheck"], maxNolintStaticcheck)
 	}
 	if counts["other"] > maxNolintOther {
