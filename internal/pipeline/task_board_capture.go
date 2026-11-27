@@ -7,8 +7,8 @@ import (
 	"time"
 
 	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
@@ -265,7 +265,7 @@ func (p *Pipeline) maybeCaptureWorkOutputTask(session *Session, result string, s
 		summary := p.summarizeWorkOutputTask(bgCtx, request, result, delivery)
 		repo := db.NewTaskBoardRepository(p.store)
 		if _, err := repo.RecordWorkOutputTask(bgCtx, sessionID, title, description, status, agent, summary, durSec); err != nil {
-			p.errBus.ReportIfErr(err, "pipeline", "capture_work_output_task", core.SevWarning)
+			p.errBus.ReportIfErr(err, "pipeline", "capture_work_output_task", errbus.SevWarning)
 			return
 		}
 		if p.dashboard != nil {

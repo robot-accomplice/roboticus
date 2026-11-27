@@ -17,6 +17,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/proc"
@@ -44,7 +45,7 @@ type Daemon struct {
 	approvalMgr    *policy.ApprovalManager
 	eventBus       *api.EventBus
 	bgWorker       *core.BackgroundWorker
-	errBus         *core.ErrorBus
+	errBus         *errbus.ErrorBus
 	inboundDeduper inboundMessageClaimer
 	embedClient    *llm.EmbeddingClient
 	// vaultScan memoizes the scanned Obsidian vault across agency-service rebuilds so an

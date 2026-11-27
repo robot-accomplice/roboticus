@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/mediaegress"
 	"kopos/internal/mediaingress"
@@ -213,7 +214,7 @@ func (d *Daemon) claimInboundForProcessing(ctx context.Context, msg channel.Inbo
 		// double-process is acceptable; a silently lost message is not.
 		log.Warn().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("inbound dedup claim failed; processing anyway (fail-open)")
 		if d.errBus != nil {
-			d.errBus.ReportIfErr(err, "daemon", "inbound_dedup_claim", core.SevWarning)
+			d.errBus.ReportIfErr(err, "daemon", "inbound_dedup_claim", errbus.SevWarning)
 		}
 		return true
 	}

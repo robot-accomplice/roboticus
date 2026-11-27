@@ -15,13 +15,14 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
-func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
 	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
 	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
 	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used

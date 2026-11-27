@@ -15,6 +15,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
@@ -32,7 +33,7 @@ type BenchmarkRuntime struct {
 	Store    *db.Store
 
 	bgWorker *core.BackgroundWorker
-	errBus   *core.ErrorBus
+	errBus   *errbus.ErrorBus
 	cancel   context.CancelFunc
 	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
 	// serving, so a runtime never stops a sidecar it does not own.
@@ -125,7 +126,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 
 	bgWorker := core.NewBackgroundWorker(32)
 	errBusCtx, cancel := context.WithCancel(ctx)
-	errBus := core.NewErrorBus(errBusCtx, 256, &core.LogSubscriber{}, core.NewMetricSubscriber(), core.NewRingBufferSubscriber(1000))
+	errBus := errbus.NewErrorBus(errBusCtx, 256, &errbus.LogSubscriber{}, errbus.NewMetricSubscriber(), errbus.NewRingBufferSubscriber(1000))
 
 	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, errBus)
 	if err != nil {
@@ -259,7 +260,7 @@ func (r *BenchmarkRuntime) Close() {
 
 // newBenchmarkLLMService constructs the LLM service for the benchmark runtime
 // from the resolved provider list and routing config.
-func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
 		// The service resolves keys through the keystore it was HANDED, rather than whatever was
 		// last installed process-wide (KOP-120 (#354)).
@@ -322,7 +323,7 @@ type benchmarkPipelineParams struct {
 	skillInv       *skillInventory
 	basePromptCfg  agent.PromptConfig
 	bgWorker       *core.BackgroundWorker
-	errBus         *core.ErrorBus
+	errBus         *errbus.ErrorBus
 }
 
 // newBenchmarkPipeline assembles the benchmark pipeline from already-constructed

@@ -12,6 +12,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/mcp"
 	"kopos/internal/schedule"
 )
@@ -255,7 +256,7 @@ func (d *Daemon) startAPIServer(ctx context.Context) bool {
 			Str("addr", httpSrv.Addr).
 			Msg("FATAL: cannot bind API address, another process owns it; stopping the daemon instead of running half-alive")
 		if d.errBus != nil {
-			d.errBus.ReportIfErr(err, "daemon", "api_bind", core.SevCritical)
+			d.errBus.ReportIfErr(err, "daemon", "api_bind", errbus.SevCritical)
 		}
 		if d.cancel != nil {
 			d.cancel()
@@ -271,7 +272,7 @@ func (d *Daemon) startAPIServer(ctx context.Context) bool {
 			// contract: stop the daemon rather than continue without an API.
 			log.Error().Err(err).Msg("FATAL: API server terminated; stopping the daemon")
 			if d.errBus != nil {
-				d.errBus.ReportIfErr(err, "daemon", "api_serve", core.SevCritical)
+				d.errBus.ReportIfErr(err, "daemon", "api_serve", errbus.SevCritical)
 			}
 			if d.cancel != nil {
 				d.cancel()
@@ -296,7 +297,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		mcpServers, authErrs := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
 		for _, authErr := range authErrs {
 			if d.errBus != nil {
-				d.errBus.ReportIfErr(authErr, "mcp", "oauth_bearer_resolve", core.SevWarning)
+				d.errBus.ReportIfErr(authErr, "mcp", "oauth_bearer_resolve", errbus.SevWarning)
 			}
 		}
 		connected := d.appState.MCP.ConnectAll(mcpCtx, mcpServers)

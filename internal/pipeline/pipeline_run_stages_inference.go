@@ -3,10 +3,12 @@ package pipeline
 
 import (
 	"context"
+	"strings"
+
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -198,7 +200,7 @@ func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContex
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		pc.turnID, levels[tier], budget, sysToks, memToks, histToks, histDepth, model,
 	); err != nil {
-		p.errBus.ReportIfErr(err, "pipeline", "record_context_snapshot", core.SevWarning)
+		p.errBus.ReportIfErr(err, "pipeline", "record_context_snapshot", errbus.SevWarning)
 	}
 }
 

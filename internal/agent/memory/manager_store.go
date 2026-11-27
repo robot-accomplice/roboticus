@@ -6,11 +6,12 @@ import (
 	"database/sql"
 	"fmt"
 	"hash/fnv"
-	"kopos/internal/core"
+	"strings"
+
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/redact"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -157,7 +158,7 @@ func (mm *Manager) recordToolStat(ctx context.Context, toolName string, success 
 			 ON CONFLICT(name) DO UPDATE SET success_count = success_count + 1, updated_at = datetime('now')`,
 			db.NewID(), toolName,
 		); err != nil {
-			mm.errBus.ReportIfErr(err, "memory", "record_tool_success", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "record_tool_success", errbus.SevWarning)
 		}
 	} else {
 		if _, err := mm.store.ExecContext(ctx,
@@ -166,7 +167,7 @@ func (mm *Manager) recordToolStat(ctx context.Context, toolName string, success 
 			 ON CONFLICT(name) DO UPDATE SET failure_count = failure_count + 1, updated_at = datetime('now')`,
 			db.NewID(), toolName,
 		); err != nil {
-			mm.errBus.ReportIfErr(err, "memory", "record_tool_failure", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "record_tool_failure", errbus.SevWarning)
 		}
 	}
 }
@@ -191,7 +192,7 @@ func (mm *Manager) ingestRelationshipsWithTrust(ctx context.Context, messages []
 				   updated_at = datetime('now')`,
 				db.NewID(), entity, entity, trustScore, trustScore,
 			); err != nil {
-				mm.errBus.ReportIfErr(err, "memory", "ingest_relationship", core.SevWarning)
+				mm.errBus.ReportIfErr(err, "memory", "ingest_relationship", errbus.SevWarning)
 			}
 		}
 	}
