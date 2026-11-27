@@ -21,8 +21,9 @@
 //     happened (loaded, warnings, source).
 //   - Every mutation path goes through the parser. Safe for concurrent reads;
 //     writes are still serialized through config_writer.go.
-//   - LoadConfigFromFile and LoadEffectiveConfigFromFile remain exported for
-//     backward compatibility but delegate to a package-level parser instance.
+//   - LoadConfigFromFile (the raw file, for read-modify-write callers) and
+//     LoadEffectiveConfigFromFile (the boot config) delegate to a package-level
+//     parser instance.
 //   - New subsystems that only need to read the config (not participate in the
 //     reload lifecycle) can inject a ConfigParser and get the same pipeline
 //     without coupling to ConfigLifecycle.
@@ -295,9 +296,8 @@ func (p *ConfigParser) RevertFile(backupPath, targetPath string) (string, error)
 }
 
 // ParseFileForLifecycle loads a config file with boot-path parity (provider-pack +
-// bundled provider merges), validates, and normalizes, exactly what
-// LoadEffectiveConfigFromFile + NormalizePaths + Validate does, but routed through
-// the parser's pipeline so test-injected custom marshalers are respected.
+// bundled provider merges, process env/flag overrides), validates, and normalizes,
+// through the parser's pipeline so test-injected custom marshalers are respected.
 //
 // This is the method the lifecycle and config-service paths call to load a config
 // from disk for hot-reload, guaranteeing the reloaded config has the same merged
@@ -308,23 +308,36 @@ func (p *ConfigParser) ParseFileForLifecycle(path string) (*Config, error) {
 	if result.Failed() {
 		return nil, result.Err
 	}
-	cfg := result.Config
+	if err := result.Config.completeEffective(path); err != nil {
+		return nil, err
+	}
+	return result.Config, nil
+}
 
+// completeEffective turns a parsed file config into the config the daemon runs on:
+// provider-pack + bundled merges, then the process env/flag overrides, then Validate.
+// Boot (LoadEffectiveConfigFromFile) and every reload (ParseFileForLifecycle) end here,
+// so they cannot diverge (KOP-437).
+func (cfg *Config) completeEffective(source string) error {
 	// Apply provider-pack + bundled merges (boot-path parity so a reload cannot
 	// strip merge-supplied behavior flags the running daemon was booted with).
-	// This mirrors the sequence in LoadEffectiveConfigFromFile.
 	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
-		return nil, fmt.Errorf("apply provider pack %s: %w", cfg.ProvidersFile, err)
+		return fmt.Errorf("apply provider pack %s: %w", cfg.ProvidersFile, err)
 	}
 	cfg.MergeBundledProviders()
+
+	// Env and flag overrides of this process win over the file, on boot and on every
+	// reload. Applied here only, never in ParseFile: see config_process_overrides.go.
+	if err := applyProcessOverrides(cfg); err != nil {
+		return err
+	}
 
 	// Validate again after provider merges (merged values may introduce their own
 	// constraints, e.g. IsLocal flags that affect the rejection behavior).
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("validate config with provider merges %s: %w", path, err)
+		return fmt.Errorf("validate config with provider merges %s: %w", source, err)
 	}
-
-	return cfg, nil
+	return nil
 }
 
 // ParseAndApply composes ParseFileForLifecycle with Lifecycle.ApplyParsed in one

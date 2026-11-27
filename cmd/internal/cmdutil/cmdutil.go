@@ -5,8 +5,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,28 +156,35 @@ func PlainCLITheme() *core.Theme {
 	return core.PlainTheme()
 }
 
-// LoadConfig unmarshals viper config into a core.Config struct.
+// LoadConfig returns the config the daemon runs on: the resolved config file (or the
+// built-in defaults when there is none), the provider merges, and the env and flag
+// overrides the CLI root recorded. It uses the same core pipeline as every hot reload,
+// so boot and reload cannot produce different configs (KOP-437). That pipeline also runs
+// HealAliases: `kopos config init` writes only the treasury cap aliases, and without the
+// heal the daemon enforced $500/$2000 where the operator configured $1/$5.
 func LoadConfig() (core.Config, error) {
-	cfg := core.DefaultConfig()
-	if err := viper.Unmarshal(&cfg); err != nil {
+	cfg, err := core.LoadEffectiveConfigFromFile(loadedConfigPath())
+	if err != nil {
 		return cfg, fmt.Errorf("failed to parse config: %w", err)
-	}
-	cfg.NormalizePaths()
-	// The daemon loads config HERE, not through core's parser, so it needs the same
-	// post-parse heal. Without it `kopos serve` ran with the treasury cap aliases
-	// unresolved: `kopos config init` writes only the aliases, so an operator who
-	// accepted the generated config believed $1/$5 applied while $500/$2000 was
-	// enforced on irreversible on-chain authorizations.
-	cfg.HealAliases()
-	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
-		return cfg, err
-	}
-	cfg.MergeBundledProviders()
-	if err := cfg.Validate(); err != nil {
-		return cfg, err
 	}
 	core.WarnEmptyFilesystemAllowlistFailureOpen(&cfg)
 	return cfg, nil
+}
+
+// loadedConfigPath returns the config file viper resolved, or "" when that file does not
+// exist. viper.ConfigFileUsed reports an explicit --profile/--config path even when
+// ReadInConfig failed on it; initConfig has already warned that the run uses the built-in
+// defaults, so the load must use them too. A file that exists but does not parse is NOT
+// mapped to "": that error must reach the caller.
+func loadedConfigPath() string {
+	path := viper.ConfigFileUsed()
+	if path == "" {
+		return ""
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return path
 }
 
 // EnsureParentDir creates the parent directory for a file path.

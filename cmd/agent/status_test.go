@@ -130,13 +130,11 @@ func configureStatusTestConfig(t *testing.T, dbPath string) {
 	testhelp.SetViper(t, "server.port", 18789)
 	testhelp.SetViper(t, "agent.name", "Duncan")
 	testhelp.SetViper(t, "models.primary", "deepseek/deepseek-v4-flash")
-	testhelp.SetViper(t, "providers", map[string]any{
-		"deepseek": map[string]any{
-			"url":    "https://api.deepseek.com",
-			"format": "openai",
-			"tier":   "cloud",
-		},
-	})
+	testhelp.UseConfigFile(t, `[providers.deepseek]
+url = "https://api.deepseek.com"
+format = "openai"
+tier = "cloud"
+`)
 	testhelp.SetViper(t, "channels.telegram.enabled", true)
 	testhelp.SetViper(t, "channels.telegram.token_ref", "telegram_bot_token")
 
