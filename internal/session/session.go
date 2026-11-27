@@ -23,7 +23,6 @@ type Session struct {
 
 	messages                []llm.Message
 	pendingCalls            []llm.ToolCall
-	boundaryKey             []byte // per-session HMAC trust-boundary signing key; see SetBoundaryKey.
 	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
 	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
@@ -348,20 +347,6 @@ func (s *Session) SetMemoryContext(block string) {
 
 // MemoryContext returns the pre-retrieved memory block, if any.
 func (s *Session) MemoryContext() string { return s.memoryContext }
-
-// BoundaryKey returns the session's HMAC trust-boundary signing secret, or nil until the
-// first turn installs it via SetBoundaryKey.
-func (s *Session) BoundaryKey() []byte { return s.boundaryKey }
-
-// SetBoundaryKey installs the per-session trust-boundary signing secret. The daemon
-// generates it once on the session's first turn and reuses it for every later turn of the
-// session. Per-SESSION rotation is the defense-in-depth second layer behind the
-// deterministic forged-boundary I/O strip: a [BOUNDARY] sig leaked in one session cannot
-// be replayed in another (each session holds a distinct key), shrinking the reuse window
-// from the whole process lifetime to a single session, while the key stays byte-stable
-// WITHIN the session, so the signed system-prompt prefix's KV-cache is preserved (no
-// per-turn prompt recompute, which per-turn rotation would force on the local host).
-func (s *Session) SetBoundaryKey(key []byte) { s.boundaryKey = key }
 
 // SetConfiguredAccessSummary stores the authoritative configured-access facts
 // for the turn. This is model-facing grounding injected into the prompt so the

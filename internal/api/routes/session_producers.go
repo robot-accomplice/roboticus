@@ -252,8 +252,7 @@ func ArchiveSessionRecord(ctx context.Context, store *db.Store, sessionID string
 		return nil, fmt.Errorf("session_id is required")
 	}
 	// Route through Store.ArchiveSession (not the bare SessionRepository) so post-archival
-	// hooks fire — notably the per-session HMAC boundary-key eviction, so a session's key
-	// dies at the session boundary instead of lingering for the process lifetime.
+	// hooks fire — notably the promotion of the session summary to semantic memory.
 	if err := store.ArchiveSession(ctx, sessionID); err != nil {
 		return nil, err
 	}
