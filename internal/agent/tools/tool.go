@@ -252,3 +252,17 @@ func (o Outcome) String() string {
 		return "unknown"
 	}
 }
+
+// ParallelSafeDeclarer marks a tool whose calls may run at the same time as other calls from the
+// same model response. It is an explicit opt-in: a read-only risk level is not proof of
+// independence (a tool may share a cursor, a browser page or a rate limit). Tools that do not
+// implement it always run alone, in the order the model wrote.
+type ParallelSafeDeclarer interface {
+	ParallelSafe() bool
+}
+
+// IsParallelSafe reports whether tool opted in to parallel execution.
+func IsParallelSafe(tool Tool) bool {
+	d, ok := tool.(ParallelSafeDeclarer)
+	return ok && d.ParallelSafe()
+}

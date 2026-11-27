@@ -22,6 +22,7 @@ If no file is found, sensible defaults are used.
 | `workspace` | string | `~/.kopos/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `0` | Maximum ReAct loop iterations before forcing a response. `0` = auto (100). A ceiling below ~30 cuts a complex web workflow off mid-flow. |
 | `tool_result_context_bytes` | int | `0` | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never dropped. `0` = auto (16 KiB); negative disables. |
+| `parallel_tool_workers` | int | `0` | Bounds how many parallel-safe tool calls from one model response run at once. 0 = auto (4); negative turns the feature off and every call runs serially. |
 | `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
 
 ```toml
@@ -936,6 +937,7 @@ agent can use. Connect and authorize servers with `kopos mcp auth <NAME>` /
 | `enabled` | bool | `false` | Whether the daemon connects this server on startup. |
 | `auth_token_env` | string | `""` | Env var holding a static bearer token (the pre-OAuth path). |
 | `tool_allowlist` | []string | `[]` | If set, only these tool names from the server are exposed. |
+| `parallel_tool_calls` | bool | `false` | If true, the agent may run this server's tool calls concurrently when one model response contains several. Leave it off unless the server tolerates concurrent calls. |
 | `oauth` | bool | `false` | Set by `mcp auth`: the server is authorized via the turnkey OAuth flow; the daemon applies + auto-refreshes the keystore token on connect. |
 | `oauth_client_id` | string | `""` | Non-secret dynamically-registered client id (RFC 7591), recorded by `mcp auth` for token refresh. |
 | `oauth_token_url` | string | `""` | Non-secret token endpoint (RFC 8414), recorded by `mcp auth` for token refresh. |

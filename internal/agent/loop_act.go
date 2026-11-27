@@ -3,10 +3,7 @@ package agent
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
-	"time"
 
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
@@ -20,6 +17,20 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 	if len(pending) == 0 {
 		return ActionNoOp, nil
 	}
+
+	// Deferred parallel-safe calls run on every exit path (early finish, suspension, end of loop).
+	// Results of guard-blocked calls were recorded at once, so put them back in call order.
+	batch := &parallelBatch{loop: l}
+	defer func() {
+		batch.flush(ctx, session)
+		if batch.used {
+			ids := make([]string, len(pending))
+			for i, tc := range pending {
+				ids[i] = tc.ID
+			}
+			session.OrderToolResults(ids)
+		}
+	}()
 
 	for _, tc := range pending {
 		// Check loop detection.
@@ -112,44 +123,16 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// granted consent only when a human granted it, never a hardcoded grant.
 		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
 
-		toolStart := time.Now()
-		result, err := tool.Execute(ctx, execArgs, tctx)
-		toolDuration := time.Since(toolStart).Milliseconds()
-
-		if err != nil {
-			l.resetReadOnlyExploration()
-			// Record failure for error dedup.
-			l.recordFailedToolTrace(callKey, execToolName, toolDuration, err)
-			output := fmt.Sprintf("error: %v", err)
-			// Preserve the tool's own Output alongside the error. Dropping it is half of why the
-			// (Result, error) contract was unusable for actuation: a tool that returned rich
-			// recovery context AND an error lost the context, so tools that needed the context (the
-			// browser handing back a freshly re-read page) had to return nil error instead -- and
-			// were then recorded as "success" while failing.
-			if result != nil && strings.TrimSpace(result.Output) != "" {
-				// The tool's own Output on the error path (e.g. browser_read_page handing back a freshly
-				// re-read page alongside a stale-ref error) is untrusted web content and must get the SAME
-				// L4 injection defense as the success path -- otherwise a hostile page recorded here is the
-				// exact cross-turn residual the success-path scan closes, on a path that skipped it.
-				defended := l.scanAndDefendToolOutput(ctx, session, execToolName, result.Output)
-				output = defended + "\n" + output
-			}
-			// Classify before recording. A confinement refusal is the FRAMEWORK declining, not
-			// the tool breaking, and collapsing both into "error" is what left a refused
-			// write_file indistinguishable from a genuine tool failure -- so a benchmark scored
-			// the refusal as the model's quality. agenttools.ErrSandboxDenied carries the
-			// distinction as a typed fact; recovering it from the message text is the
-			// anti-pattern this replaces.
-			status := db.ToolCallStatusError
-			if errors.Is(err, agenttools.ErrSandboxDenied) {
-				status = db.ToolCallStatusDeniedSandbox
-			}
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, status, true, toolDuration)
+		call := &parallelCall{tc: tc, toolName: execToolName, args: execArgs, tool: tool, tctx: tctx, callKey: callKey, fingerprint: replayFingerprint, norm: normFactory}
+		if batch.canJoin(tool) {
+			batch.add(ctx, session, call)
 			continue
 		}
-
-		result = l.normalizeAndScanToolResult(ctx, session, tc, execToolName, result, normFactory)
-		l.recordToolSuccess(ctx, session, tc, execToolName, execArgs, result, replayFingerprint, toolDuration)
+		// A call that cannot join runs alone, after every earlier deferred call has finished and
+		// recorded, so a stateful tool sees the calls before it in the order the model wrote them.
+		batch.flush(ctx, session)
+		runParallelCall(ctx, call)
+		l.finishToolCall(ctx, session, call)
 	}
 
 	return ActionObserve, nil

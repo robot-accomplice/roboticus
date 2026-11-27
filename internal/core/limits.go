@@ -63,6 +63,11 @@ const (
 	// that motivated this was 256 KiB -- ~64k tokens, twice the entire window, from a single call.
 	DefaultToolResultContextBytes = 16 * 1024
 
+	// DefaultParallelToolWorkers bounds concurrent parallel-safe tool calls in one model response
+	// when agent.parallel_tool_workers is 0 (auto). Four covers the usual batch of independent
+	// reads without opening more simultaneous connections than a small host should carry.
+	DefaultParallelToolWorkers = 4
+
 	// MaxParkedOverflowPerTask bounds how many oversized tool results one task may park. Content
 	// addressing already collapses the dominant case -- the SAME payload returned repeatedly, which
 	// was 77% of all large tool output in the measured sessions -- so this bounds the remaining one:
@@ -83,3 +88,16 @@ const (
 	// DefaultServerBind is the default HTTP server bind address.
 	DefaultServerBind = "localhost"
 )
+
+// ResolveParallelToolWorkers maps agent.parallel_tool_workers to a worker count: 0 selects
+// DefaultParallelToolWorkers, a negative value returns 0 (feature off), a positive value is kept.
+func ResolveParallelToolWorkers(configured int) int {
+	switch {
+	case configured < 0:
+		return 0
+	case configured == 0:
+		return DefaultParallelToolWorkers
+	default:
+		return configured
+	}
+}

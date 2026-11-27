@@ -296,6 +296,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
 			toolResultContextBytes:   b.cfg.Agent.ToolResultContextBytes,
+			parallelToolWorkers:      b.cfg.Agent.ParallelToolWorkers,
 			overflowParker:           newScratchpadOverflowParker(b.store),
 			router:                   b.router,
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,

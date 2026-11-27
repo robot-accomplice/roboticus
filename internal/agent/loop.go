@@ -78,6 +78,9 @@ type LoopConfig struct {
 	// ToolResultContextBytes bounds what one tool result may inject into context (0 = auto,
 	// negative disables). agent.tool_result_context_bytes.
 	ToolResultContextBytes int
+	// ParallelToolWorkers bounds concurrent parallel-safe tool calls per response (0 = auto,
+	// negative disables). agent.parallel_tool_workers.
+	ParallelToolWorkers    int
 	IdleThreshold          int           // Consecutive NoOps before entering Idle state
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
