@@ -223,6 +223,8 @@ func BuildRegistry(cfg *core.Config, initPlugins bool) (*plugin.Registry, error)
 		MaxOutputBytes:      cfg.Skills.ScriptMaxOutputBytes,
 		SandboxEnv:          cfg.Skills.SandboxEnv,
 		Sandbox:             cfg.ScriptSandboxApplier(),
+		ConfineScripts:      cfg.Sandbox.ConfineScripts,
+		ScriptWritableRoots: cfg.ScriptWritableRoots(),
 		MaxTimeoutSeconds:   cfg.Skills.ScriptTimeoutSeconds,
 	})
 

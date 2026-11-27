@@ -29,10 +29,15 @@ type PermissionPolicy struct {
 	// honored, and the operator's config could not bound it. A plugin may still ask for LESS.
 	// 0 = no operator ceiling (the plugin's own value stands).
 	MaxTimeoutSeconds int `json:"max_timeout_seconds,omitempty"`
-	// Sandbox confines the script child at the OS level (Config.ScriptSandboxApplier).
-	// nil = unconfined, the posture when sandboxing is disabled. Not serialized: it is a
-	// live hook, and the operator's sandbox settings are already reported from config.
+	// Sandbox applies Config.ScriptSandboxApplier to the script child (no-op on macOS).
+	// nil when sandbox.enabled is off. Not serialized: it is a live hook, and the operator's
+	// sandbox settings are already reported from config.
 	Sandbox func(*exec.Cmd) `json:"-"`
+	// ConfineScripts limits script writes to the plugin dir, a private TMPDIR and
+	// ScriptWritableRoots, and refuses to run a script when that is unavailable
+	// (sandbox.confine_scripts). See core.ScriptExecConfig.Confine.
+	ConfineScripts      bool     `json:"confine_scripts"`
+	ScriptWritableRoots []string `json:"-"`
 }
 
 type pluginEntry struct {

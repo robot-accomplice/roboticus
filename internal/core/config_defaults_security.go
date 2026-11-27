@@ -25,8 +25,9 @@ func defaultSecurityConfig() SecurityConfig {
 }
 
 // defaultSandboxConfig returns the default SandboxCfg. The child sandbox is opt-in (Enabled false),
-// but bash is confined unless the operator opts out: its command text is model-written, and on
-// 2026-09-30 an unconfined cron-turn command deleted the agent's own instance home.
+// but bash and plugin scripts are confined unless the operator opts out. Bash command text is
+// model-written, and on 2026-09-30 an unconfined cron-turn command deleted the agent's own
+// instance home. A plugin script is third-party code (KOP-423).
 func defaultSandboxConfig() SandboxCfg {
-	return SandboxCfg{ConfineBash: true}
+	return SandboxCfg{ConfineBash: true, ConfineScripts: true}
 }

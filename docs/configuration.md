@@ -524,6 +524,7 @@ safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
 | `allowed_paths` | list | `[]` | Filesystem write allowlist for the confined process. |
 | `max_memory_bytes` | int | `0` | Memory cap for the confined process (`0` = unlimited). |
 | `confine_bash` | bool | `true` | Confine every agent `bash` command. It is independent of `enabled`. A confined command can write only beneath the workspace, the file-tool allowed paths, and `allowed_paths` above. `TMPDIR` is `<workspace>/.tmp`, and the shared `/tmp` is not writable. macOS uses `sandbox-exec`, and Linux uses Landlock. If the command cannot be confined, `bash` refuses it (for example, on Windows or on a Linux kernel without Landlock). Set `false` to run `bash` unconfined. |
+| `confine_scripts` | bool | `true` | Confine every plugin script. It is independent of `enabled`. A confined script can write only beneath its plugin directory, a private `TMPDIR` that is removed after the run, `skills.workspace_dir`, and `allowed_paths` above. It cannot write the instance directory. macOS uses `sandbox-exec`, and Linux uses Landlock. If the script cannot be confined, the script does not run (for example, on Windows or on a Linux kernel without Landlock). Set `false` to run plugin scripts unconfined. |
 
 ---
 
