@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/archive"
 	"kopos/internal/core"
-	"kopos/internal/update"
 )
 
 // NewGPUProvisionClient is the HTTP client for fetching GPU binaries: a bounded timeout and
@@ -272,7 +272,7 @@ func provisionGPUBinaryInto(ctx context.Context, binDir string, backend GPUBacke
 	defer func() { _ = os.RemoveAll(work) }()
 
 	stage := filepath.Join(work, "stage")
-	ext := update.Extractor{Kind: "GPU chat-host binary", Mode: gpuBinaryFileMode}
+	ext := archive.Extractor{Kind: "GPU chat-host binary", Mode: gpuBinaryFileMode}
 	for _, asset := range assets {
 		emitStatus(onStatus, "downloading GPU binary "+asset.name)
 		archivePath := filepath.Join(work, asset.name)

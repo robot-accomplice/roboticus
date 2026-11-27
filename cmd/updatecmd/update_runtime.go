@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/archive"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/update"
@@ -274,7 +275,7 @@ func voiceRuntimeAssetName(version string) string {
 // the shared internal/update extractor, applying the executable-aware mode
 // policy (so the piper binary keeps its 0o755 bit).
 func extractVoiceRuntimeArchive(archivePath, assetName, destRoot string) error {
-	e := update.Extractor{Kind: "voice runtime", Mode: bundledRuntimeFileMode}
+	e := archive.Extractor{Kind: "voice runtime", Mode: bundledRuntimeFileMode}
 	if strings.HasSuffix(assetName, ".zip") {
 		return e.Zip(archivePath, destRoot)
 	}

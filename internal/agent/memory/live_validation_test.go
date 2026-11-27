@@ -188,7 +188,7 @@ func liveValidationVerifyRetrieval(t *testing.T, ctx context.Context, store *db.
 	// Verify episodic reranking uses precomputed embeddings (not per-candidate API calls).
 	// The loadStoredEmbeddings function returns entries from the embeddings table.
 	queryVec, _ := ec.EmbedSingle(ctx, "deployment", llm.TaskClustering)
-	storedEmbeds := retriever.loadStoredEmbeddings(ctx, "episodic_memory", getAllEpisodicIDs(ctx, store))
+	storedEmbeds := retriever.loadStoredEmbeddings(ctx, "episodic_memory", ec.CurrentEmbeddingVersion(), getAllEpisodicIDs(ctx, store))
 	if len(storedEmbeds) == 0 {
 		t.Error("HIGH-5 REGRESSION: no precomputed embeddings available for reranking")
 	} else {

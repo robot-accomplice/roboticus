@@ -15,6 +15,7 @@ type modelWindowRule struct {
 // the derived budget cannot overflow the model. Unlisted models return 0 (see
 // ContextWindowForModel) so callers fall back to their configured tier.
 var modelWindowRules = []modelWindowRule{
+	{"gpt-5", 272000}, // input share of the 400k total window
 	{"gpt-4o", 128000},
 	{"gpt-4.1", 128000},
 	{"gpt-4-turbo", 128000},
@@ -27,7 +28,28 @@ var modelWindowRules = []modelWindowRule{
 	{"llama", 131072},
 	{"mixtral", 32768},
 	{"mistral", 32768},
+	{"ministral", 131072}, // Ministral 8B; "ministral" does not contain "mistral"
+	// Falcon3 carries 32k. Falcon-H1 and H1R advertise more, so 32k is their floor per the
+	// under-estimate rule; a locally served route takes the sidecar's real --ctx-size anyway.
+	{"falcon", 32768},
+	// Qwen3 carries 256k and Qwen2.5 32k, so one "qwen" rule cannot hold both (KOP-408). The
+	// separator is required: "qwen32b" is a 32B Qwen2.5 build, not Qwen3.
+	{"qwen3:", 262144},
+	{"qwen3-", 262144},
+	{"qwen3.", 262144},
 	{"qwen", 32768},
+	// Kimi K2 and K3 carry 256k. There is no bare "k2" rule: that substring also names
+	// unrelated small local models (local-chat/k2-horizon-1b).
+	{"kimi", 262144},
+	{"moonshot-v1-128k", 131072},
+	{"moonshot-v1-32k", 32768},
+	{"moonshot", 8192}, // moonshot-v1-8k; the smallest variant, per the under-estimate rule
+	{"glm", 131072},
+	{"minimax", 196608},
+	{"gemini", 1048576},
+	{"grok", 131072},
+	{"command-r", 128000},
+	{"yi-", 4096}, // base Yi; the 16k/32k/200k variants exceed this, never the reverse
 	{"gemma", 8192},
 	{"phi", 16384},
 }

@@ -262,14 +262,6 @@ func (b *daemonBuilder) phasePipeline() error {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
 
-	// Per-session HMAC trust-boundary key registry, SHARED by the executor + stream
-	// adapters so a session signs its prompt with ONE key across turns (the pipeline
-	// builds a fresh *session.Session each turn, so without this the key regenerated
-	// per turn and the signed prompt prefix's byte-0 digest varied → the KV cache never
-	// reused). Evicted when a session is archived so the key dies at the session boundary.
-	boundaryKeyReg := newBoundaryKeyRegistry()
-	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
-
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
@@ -306,7 +298,6 @@ func (b *daemonBuilder) phasePipeline() error {
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),
-			boundaryKeys:             boundaryKeyReg,
 			browser:                  b.browser,
 			identity:                 identityResolverForConfig(b.cfg, b.ks),
 		},
@@ -324,7 +315,6 @@ func (b *daemonBuilder) phasePipeline() error {
 			cacheCfg:           &b.cfg.Cache,
 			useDigest:          b.cfg.Compaction.UseDigest,
 			skillNames:         b.skillInv.Names,
-			boundaryKeys:       boundaryKeyReg,
 		},
 		Pruner: &prunerAdapter{
 			tools:            b.tools,

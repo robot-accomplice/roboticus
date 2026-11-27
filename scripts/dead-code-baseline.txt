@@ -645,6 +645,9 @@ test-only testutil/harness.go copyFileIfExists
 test-only testutil/harness.go copyTempStoreTemplate
 test-only testutil/harness.go removeTempStoreDir
 test-only testutil/harness.go tempStoreTemplatePath
+test-only testutil/jsonshape/jsonshape.go Golden
+test-only testutil/jsonshape/jsonshape.go Paths
+test-only testutil/jsonshape/jsonshape.go walk
 test-only testutil/mocks.go MockLLMServer
 test-only testutil/mocks.go SeedCanonicalSemanticMemory
 test-only testutil/mocks.go SeedEpisodicMemory

@@ -3,8 +3,8 @@ package session
 
 import (
 	"encoding/json"
-	"kopos/internal/db"
 
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 	"kopos/internal/redact"
 )
@@ -50,7 +50,7 @@ func (s *Session) AddToolResult(callID, toolName, output string, isError bool) {
 }
 
 // AddToolResultWithStatus appends a tool result carrying the executor's TYPED outcome, from
-// callers that have one (db.ToolCallStatus*).
+// callers that have one (ledgervocab.ToolCallStatus*).
 //
 // The status is not a more detailed isError. isError decides whether the model sees an "Error: "
 // prefix; the status is what the framework recorded, and the two genuinely differ -- a suppressed
@@ -80,9 +80,9 @@ func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, met
 func (s *Session) AddToolResultWithContentParts(callID, toolName, output string, metadata json.RawMessage, parts []llm.ContentPart, isError bool) {
 	// Callers on this path have no typed status of their own; derive the obvious one so the
 	// message still carries a status rather than an empty string that reads as "unknown".
-	status := db.ToolCallStatusSuccess
+	status := ledgervocab.ToolCallStatusSuccess
 	if isError {
-		status = db.ToolCallStatusError
+		status = ledgervocab.ToolCallStatusError
 	}
 	s.addToolResult(callID, toolName, output, status, metadata, parts, isError)
 }

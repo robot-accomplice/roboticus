@@ -10,6 +10,7 @@ import (
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
 
@@ -22,7 +23,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 		if l.tools != nil {
 			if t := l.tools.Get(execToolName); t != nil && t.Risk() >= agenttools.RiskDangerous {
 				result := "Tool denied: no policy engine is configured, so a dangerous tool cannot be authorized."
-				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
 				// Audited like any other denial. This one is arguably the MORE important of the
 				// two to record: it fires only when the policy engine is missing, which is a
 				// misconfiguration, and the audit row is the evidence that the fail-closed gate
@@ -49,7 +50,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 	}
 	l.resetReadOnlyExploration()
 	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
 	l.recordPolicyDecision(ctx, execToolName, decision)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true
@@ -254,7 +255,7 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 				},
 			)
 		}
-		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusInvalidArguments, true, 0)
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusInvalidArguments, true, 0)
 		return "", false
 	}
 

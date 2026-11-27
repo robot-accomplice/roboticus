@@ -1,9 +1,8 @@
 package pipeline
 
 import (
+	"kopos/internal/ledgervocab"
 	"testing"
-
-	"kopos/internal/db"
 )
 
 func TestFinancialActionTruthGuard_BlocksFabricatedTransfer(t *testing.T) {
@@ -65,7 +64,7 @@ func TestFinancialActionTruthGuard_BlocksClaimAfterDeniedFinancialTool(t *testin
 	g := &FinancialActionTruthGuard{}
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{
-			{ToolName: "wallet_transfer", Output: "Policy denied: amount 50000 cents exceeds limit of 10000 cents", Status: db.ToolCallStatusDenied, CallFailed: true},
+			{ToolName: "wallet_transfer", Output: "Policy denied: amount 50000 cents exceeds limit of 10000 cents", Status: ledgervocab.ToolCallStatusDenied, CallFailed: true},
 		},
 	}
 

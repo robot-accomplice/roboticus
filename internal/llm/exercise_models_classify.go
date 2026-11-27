@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"kopos/internal/core"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/modelstate"
 	"strings"
 	"time"
@@ -192,14 +192,14 @@ func ExerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 	return exerciseOutcomeCountsAsEfficacyEvidence(class)
 }
 
-// infraFailureClassSet is db.ExerciseInfraFailureClasses as a lookup set. DERIVED, never a
+// infraFailureClassSet is ledgervocab.ExerciseInfraFailureClasses as a lookup set. DERIVED, never a
 // second list: this predicate and the SQL scorecard exclusion must agree exactly, and when they
 // were maintained separately they drifted by four classes -- excluded in memory while the SQL
 // scorecard averaged them in as quality 0, which silently deprioritised good models in the
 // router. Deriving makes drift impossible rather than merely discouraged.
 var infraFailureClassSet = func() map[string]struct{} {
-	s := make(map[string]struct{}, len(db.ExerciseInfraFailureClasses))
-	for _, c := range db.ExerciseInfraFailureClasses {
+	s := make(map[string]struct{}, len(ledgervocab.ExerciseInfraFailureClasses))
+	for _, c := range ledgervocab.ExerciseInfraFailureClasses {
 		s[c] = struct{}{}
 	}
 	return s

@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/agent/policy"
 	"kopos/internal/core"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
 
@@ -48,7 +48,7 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 				},
 			)
 		}
-		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusBlocked, true, 0)
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, ledgervocab.ToolCallStatusBlocked, true, 0)
 		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
 		return true
 	case policy.ToolGated:

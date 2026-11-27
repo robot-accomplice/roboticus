@@ -37,9 +37,7 @@ const shutdownDrainTimeout = listen.DefaultQuiesceTimeout + shutdownDrainMargin
 func (d *Daemon) Start(s service.Service) error {
 	// Final boot step: HTTP server starting (
 	bootStep(12, 12, "HTTP server starting")
-	bindAddr := fmt.Sprintf("localhost:%d", d.cfg.Server.Port)
-	bootDetail("bind", bindAddr)
-	bootDetail("dashboard", fmt.Sprintf("http://localhost:%d", d.cfg.Server.Port))
+	announceAPIBind(apiServerConfigFrom(d.cfg))
 
 	// v1.0.6: surface any system warnings (config-defaults-used,
 	// ambient DB creation, etc.) right before "Ready" so the

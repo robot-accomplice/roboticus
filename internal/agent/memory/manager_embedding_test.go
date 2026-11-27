@@ -251,13 +251,13 @@ func TestLoadStoredEmbeddings_BulkLoad(t *testing.T) {
 		vec, _ := ec.EmbedSingle(ctx, content, llm.TaskClustering)
 		blob := db.EmbeddingToBlob(vec)
 		_, _ = store.ExecContext(ctx,
-			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-			 VALUES (?, 'episodic_memory', ?, ?, ?, ?)`,
-			db.NewID(), ids[i], content, blob, len(vec))
+			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+			 VALUES (?, 'episodic_memory', ?, ?, ?, ?, ?)`,
+			db.NewID(), ids[i], content, blob, len(vec), ec.CurrentEmbeddingVersion())
 	}
 
 	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	result := retriever.loadStoredEmbeddings(ctx, "episodic_memory", ids)
+	result := retriever.loadStoredEmbeddings(ctx, "episodic_memory", ec.CurrentEmbeddingVersion(), ids)
 
 	if len(result) != 3 {
 		t.Errorf("expected 3 loaded embeddings, got %d", len(result))
@@ -279,12 +279,12 @@ func TestLoadStoredEmbeddings_MissingSomeIDs(t *testing.T) {
 	vec, _ := ec.EmbedSingle(ctx, "real content", llm.TaskClustering)
 	blob := db.EmbeddingToBlob(vec)
 	_, _ = store.ExecContext(ctx,
-		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-		 VALUES (?, 'episodic_memory', ?, 'real', ?, ?)`,
-		db.NewID(), realID, blob, len(vec))
+		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+		 VALUES (?, 'episodic_memory', ?, 'real', ?, ?, ?)`,
+		db.NewID(), realID, blob, len(vec), ec.CurrentEmbeddingVersion())
 
 	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	result := retriever.loadStoredEmbeddings(ctx, "episodic_memory", []string{realID, "fake-1", "fake-2"})
+	result := retriever.loadStoredEmbeddings(ctx, "episodic_memory", ec.CurrentEmbeddingVersion(), []string{realID, "fake-1", "fake-2"})
 
 	if len(result) != 1 {
 		t.Errorf("expected 1 loaded embedding (2 missing), got %d", len(result))

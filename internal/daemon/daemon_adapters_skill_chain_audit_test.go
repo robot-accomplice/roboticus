@@ -12,6 +12,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -90,7 +91,7 @@ func TestSkillChainAudit_EveryStepRecordedUnderOneChainRun(t *testing.T) {
 		if row.SkillName != "double-echo" || row.SkillHash != "hash-double-echo" {
 			t.Errorf("row %d: skill identity = (%q, %q), want the chain's skill", i, row.SkillName, row.SkillHash)
 		}
-		if row.ToolName != "echo" || row.Status != db.ToolCallStatusSuccess {
+		if row.ToolName != "echo" || row.Status != ledgervocab.ToolCallStatusSuccess {
 			t.Errorf("row %d: (tool, status) = (%q, %q), want (echo, success)", i, row.ToolName, row.Status)
 		}
 		if !strings.Contains(row.Input, "hello") || !strings.Contains(row.Output, "hello") {
@@ -124,7 +125,7 @@ func TestSkillChainAudit_FailedStepRecordedAsError(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("the chain stops at the failing step: want 2 rows (success, error), got %+v", rows)
 	}
-	if rows[1].ChainStep != 2 || rows[1].Status != db.ToolCallStatusError || !strings.Contains(rows[1].Output, "intentional failure") {
+	if rows[1].ChainStep != 2 || rows[1].Status != ledgervocab.ToolCallStatusError || !strings.Contains(rows[1].Output, "intentional failure") {
 		t.Fatalf("failed step must be recorded as step 2, status error, with the error text; got %+v", rows[1])
 	}
 }
@@ -136,7 +137,7 @@ func TestSkillChainAudit_UnknownToolRecorded(t *testing.T) {
 	a.executeToolChain(ctx, operatorSession(), chainSkill("ghost", skills.ToolChainStep{ToolName: "nonexistent"}), "go")
 
 	rows := chainRows(t, ctx, store)
-	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusUnknownTool || rows[0].ChainStep != 1 {
+	if len(rows) != 1 || rows[0].Status != ledgervocab.ToolCallStatusUnknownTool || rows[0].ChainStep != 1 {
 		t.Fatalf("a step naming an unregistered tool must be recorded as unknown_tool; got %+v", rows)
 	}
 }
@@ -153,7 +154,7 @@ func TestSkillChainAudit_RiskRefusalRecordedAsDenial(t *testing.T) {
 	a.executeToolChain(ctx, operatorSession(), chainSkill("shell", skills.ToolChainStep{ToolName: "bash"}), "ls")
 
 	rows := chainRows(t, ctx, store)
-	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusDenied || rows[0].ToolName != "bash" {
+	if len(rows) != 1 || rows[0].Status != ledgervocab.ToolCallStatusDenied || rows[0].ToolName != "bash" {
 		t.Fatalf("refused step must be recorded as denied; got %+v", rows)
 	}
 	denials := chainDenials(t, ctx, store)
@@ -177,7 +178,7 @@ func TestSkillChainAudit_PolicyEngineDenialStopsAndRecords(t *testing.T) {
 		t.Fatalf("a denied step must stop the chain with a refusal outcome; got %+v", out)
 	}
 	rows := chainRows(t, ctx, store)
-	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusDenied {
+	if len(rows) != 1 || rows[0].Status != ledgervocab.ToolCallStatusDenied {
 		t.Fatalf("policy-denied step must be recorded as denied; got %+v", rows)
 	}
 	// What this pins is PROVENANCE: the rule must come from the engine, not from the chain's
@@ -205,7 +206,7 @@ func TestSkillChainAudit_ApprovalBlockedStepRecorded(t *testing.T) {
 	a.executeToolChain(ctx, operatorSession(), chainSkill("blocked", skills.ToolChainStep{ToolName: "echo", Params: map[string]string{"message": "x"}}), "go")
 
 	rows := chainRows(t, ctx, store)
-	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusBlocked {
+	if len(rows) != 1 || rows[0].Status != ledgervocab.ToolCallStatusBlocked {
 		t.Fatalf("an operator-blocked tool must be recorded as blocked; got %+v", rows)
 	}
 	if denials := chainDenials(t, ctx, store); len(denials) != 1 || denials[0].RuleName != skillChainApprovalRule {
@@ -225,7 +226,7 @@ func TestSkillChainAudit_GatedStepRefusedWhenApprovalsEnabled(t *testing.T) {
 	a.executeToolChain(ctx, operatorSession(), chainSkill("gated", skills.ToolChainStep{ToolName: "echo", Params: map[string]string{"message": "x"}}), "go")
 
 	rows := chainRows(t, ctx, store)
-	if len(rows) != 1 || rows[0].Status != db.ToolCallStatusBlocked {
+	if len(rows) != 1 || rows[0].Status != ledgervocab.ToolCallStatusBlocked {
 		t.Fatalf("a gated tool must not run on the chain path while approvals are enabled; got %+v", rows)
 	}
 }

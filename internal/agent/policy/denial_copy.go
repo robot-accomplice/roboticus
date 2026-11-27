@@ -58,8 +58,6 @@ func toolPolicyRulePriority(rule string) int {
 	switch rule {
 	case "authority":
 		return 1
-	case "command_safety":
-		return 2
 	case "financial":
 		return 3
 	case "path_protection":
@@ -79,8 +77,6 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	switch decision.Rule {
 	case "authority":
 		return authorityDenialRemediation(toolName, decision.Reason, auth, claim)
-	case "command_safety":
-		return "This tool is classified as forbidden for callers below operator authority. If that is intentional, use an operator or API-key session with operator-level trust, or remove the tool from the exposed roster for this channel."
 	case "path_protection":
 		return "Arguments touched a protected path pattern, traversal, or an absolute path outside the configured allowlist (when workspace-only mode is on). Operators can adjust `security.allowed_paths` / `security.filesystem` in kopos.toml, or change the tool arguments to stay within allowed paths."
 	case "rate_limit":

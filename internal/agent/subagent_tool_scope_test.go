@@ -10,6 +10,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 	"kopos/testutil"
 )
@@ -72,10 +73,10 @@ func TestSubagentToolScope_DisallowedToolRefusedAndRecorded(t *testing.T) {
 		t.Fatalf("recorded %d tool executions, want 1 refusal", len(rec.records))
 	}
 	r := rec.records[0]
-	if r.Status != db.ToolCallStatusBlockedSubagentToolScope || r.ToolName != "mail_send" || r.Input != scopeTestMailArgs {
-		t.Errorf("refusal record = %+v, want status %q tool mail_send input %q", r, db.ToolCallStatusBlockedSubagentToolScope, scopeTestMailArgs)
+	if r.Status != ledgervocab.ToolCallStatusBlockedSubagentToolScope || r.ToolName != "mail_send" || r.Input != scopeTestMailArgs {
+		t.Errorf("refusal record = %+v, want status %q tool mail_send input %q", r, ledgervocab.ToolCallStatusBlockedSubagentToolScope, scopeTestMailArgs)
 	}
-	if !db.ToolCallStatusIsDenial(r.Status) {
+	if !ledgervocab.ToolCallStatusIsDenial(r.Status) {
 		t.Error("the refusal status must count as a framework denial, not a model fault")
 	}
 	if !strings.Contains(r.Output, ErrToolNotAllowedForSubagent.Error()) {
@@ -109,7 +110,7 @@ func TestSubagentToolScope_UnsetListBehavesAsBefore(t *testing.T) {
 		t.Fatalf("mail_send ran %d time(s), want 1: an unset list must not restrict anything", mail.sends)
 	}
 	for _, r := range rec.records {
-		if r.Status == db.ToolCallStatusBlockedSubagentToolScope {
+		if r.Status == ledgervocab.ToolCallStatusBlockedSubagentToolScope {
 			t.Fatalf("unscoped subagent was refused: %+v", r)
 		}
 	}
@@ -126,7 +127,7 @@ func TestSubagentToolScope_ResumedApprovedCallStillRefused(t *testing.T) {
 	if mail.sends != 0 {
 		t.Fatalf("a resumed call bypassed the allow-list and ran mail_send %d time(s)", mail.sends)
 	}
-	if len(rec.records) != 1 || rec.records[0].Status != db.ToolCallStatusBlockedSubagentToolScope {
+	if len(rec.records) != 1 || rec.records[0].Status != ledgervocab.ToolCallStatusBlockedSubagentToolScope {
 		t.Fatalf("records = %+v, want one scope refusal", rec.records)
 	}
 }
@@ -166,7 +167,7 @@ func TestSubagentToolScope_UnresolvableScopeFailsClosed(t *testing.T) {
 	if mail.sends != 0 {
 		t.Fatal("an unreadable scope must not default to unscoped; the tool ran")
 	}
-	if len(rec.records) != 1 || rec.records[0].Status != db.ToolCallStatusBlockedSubagentToolScope {
+	if len(rec.records) != 1 || rec.records[0].Status != ledgervocab.ToolCallStatusBlockedSubagentToolScope {
 		t.Fatalf("records = %+v, want one scope refusal", rec.records)
 	}
 	var found bool

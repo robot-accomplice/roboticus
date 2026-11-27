@@ -222,9 +222,11 @@ func TestCapability_NonLoopbackBindIsReportedAsPostureNotDefect(t *testing.T) {
 	}
 }
 
-// Loopback binds must be silent, in every form an operator writes them.
+// Loopback binds must be silent, in every form an operator writes them. A bare "::1" is the case
+// that matters most (KOP-429): splitting at the last colon read it as host "::" with port "1",
+// which reported the IPv6 loopback as exposed.
 func TestCapability_LoopbackBindsAreSilent(t *testing.T) {
-	for _, bind := range []string{"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "127.0.0.1", ""} {
+	for _, bind := range []string{"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "127.0.0.1", "::1", "127.0.0.2", ""} {
 		store, cfg, ctx := capabilityFixture(t, 0)
 		cfg.Server.Bind = bind
 		report, _ := (capabilityDomain{store: store, cfg: cfg}).Repair(ctx, false)

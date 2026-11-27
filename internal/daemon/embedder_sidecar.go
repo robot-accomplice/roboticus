@@ -63,15 +63,16 @@ func (d *Daemon) launchEmbedderSidecar(parentCtx context.Context, binPath string
 	go func() {
 		defer d.wg.Done()
 		defer close(done)
-		d.runEmbedderSidecar(sidecarCtx, binPath)
+		d.runEmbedderSidecar(parentCtx, sidecarCtx, binPath)
 	}()
 }
 
 // runEmbedderSidecar provisions the pinned GGUF, then supervises llama-server,
 // binding the shared EmbeddingClient to the sidecar while it is healthy and
 // honestly degrading back to the config-resolved embedder when it is not. Blocks
-// until ctx is cancelled.
-func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
+// until ctx is cancelled. daemonCtx is the daemon's own context: it tells a
+// daemon shutdown apart from a sidecar-only stop (crash, upgrade quiesce).
+func (d *Daemon) runEmbedderSidecar(daemonCtx, ctx context.Context, binPath string) {
 	spec := llm.BundledNomicGGUF
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
@@ -125,16 +126,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				}
 				log.Info().Int("port", port).Msg("bundled embedder sidecar validated; bound semantic tier")
 			},
-			OnUnavailable: func() {
-				// Re-resolve from config: a configured Ollama embedder, else the
-				// n-gram floor. Honest degrade, never a stale binding to the dead
-				// sidecar.
-				tier := d.embedClient.Rebind(ctx, d.cfg, 30*time.Second)
-				if d.appState != nil {
-					d.appState.SetEmbeddingTier(tier)
-				}
-				log.Warn().Str("fell_back_to", tier.Mode).Msg("bundled embedder sidecar unavailable; rebound embedder")
-			},
+			OnUnavailable: func() { d.onEmbedderSidecarUnavailable(daemonCtx) },
 			OnStartError: func(diagnostic string) {
 				// Surface llama-server output when the embedder never reaches healthy, so a
 				// crash-on-load is diagnosable rather than a silent fall-back-to-n-gram.
@@ -247,4 +239,23 @@ type healthStatusError struct{ status int }
 
 func (e *healthStatusError) Error() string {
 	return "embedder health returned status " + strconv.Itoa(e.status)
+}
+
+// onEmbedderSidecarUnavailable handles the supervisor's "sidecar is down"
+// signal. While the daemon runs, it re-resolves from config (a configured
+// Ollama embedder, else the n-gram floor): an honest degrade, never a stale
+// binding to the dead sidecar. At daemon shutdown (daemonCtx done) the signal is
+// only the supervisor stopping, so it keeps the binding (KOP-404). A rebind there
+// would probe with a dead context, log a false warning and re-embed every tool
+// descriptor on the n-gram floor during drain.
+func (d *Daemon) onEmbedderSidecarUnavailable(daemonCtx context.Context) {
+	if daemonCtx.Err() != nil {
+		log.Info().Msg("bundled embedder sidecar stopped for daemon shutdown; embedder binding unchanged")
+		return
+	}
+	tier := d.embedClient.Rebind(daemonCtx, d.cfg, 30*time.Second)
+	if d.appState != nil {
+		d.appState.SetEmbeddingTier(tier)
+	}
+	log.Warn().Str("fell_back_to", tier.Mode).Msg("bundled embedder sidecar unavailable; rebound embedder")
 }

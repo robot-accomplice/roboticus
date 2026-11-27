@@ -63,6 +63,7 @@ const (
 	WarningCodeDatabaseCreatedAtPath  = "database_created_at_path"
 	WarningCodeDatabaseRootOwned      = "database_root_owned"
 	WarningCodeSkillsDirectoryMissing = "skills_directory_missing"
+	WarningCodeAPIBindNotLoopback     = "api_bind_not_loopback"
 )
 
 // systemWarnings holds the process-singleton list. Guarded by mu

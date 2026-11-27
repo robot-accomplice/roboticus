@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/agent"
 	"kopos/internal/db"
 )
 
@@ -62,5 +63,61 @@ func TestExercisePhaseTimingsFromStore_ReadsTheRealSchema(t *testing.T) {
 	}
 	if timings.ToolCallCount != 2 {
 		t.Fatalf("tool_call_count = %d, want 2", timings.ToolCallCount)
+	}
+}
+
+// The exercise row must carry the context window the turn was ACTUALLY budgeted against (KOP-408).
+//
+// Without it, two models scored on input budgets 32x apart were indistinguishable in the stored
+// rows: a model starved by an unknown-window 8k fallback looked like a model that could not do
+// the task. The applied window is the one the turn recorded in its context_budget_resolved event
+// (the sidecar's real --ctx-size beats the name table), so that event is the source, not a fresh
+// table lookup here, which would silently disagree with what the turn used.
+func TestExercisePhaseTimingsFromStore_CarriesTheAppliedContextWindow(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/window.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+
+	const sid, tid = "sess-window", "turn-window"
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES (?, 'a', 'benchmark', 'active', datetime('now'), datetime('now'))`, sid); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, tid, sid); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO turn_diagnostics (id, turn_id, session_id, channel, status, total_ms)
+		 VALUES ('td-w', ?, ?, 'benchmark', 'ok', 900)`, tid, sid); err != nil {
+		t.Fatalf("seed turn diagnostics: %v", err)
+	}
+	// The sidecar window differs from the name table's 262144 for qwen3, so a table lookup in
+	// place of the recorded event fails this test.
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO turn_diagnostic_events
+		   (id, turn_id, seq, event_type, parent_event_id, status, operator_summary, user_summary, details_json)
+		 VALUES ('ev-w', ?, 1, ?, '', 'info', '', '',
+		         '{"model_context_window":16384,"model_context_window_source":"sidecar","input_budget":12000}')`,
+		tid, agent.EventContextBudgetResolved); err != nil {
+		t.Fatalf("seed event: %v", err)
+	}
+
+	timings := ExercisePhaseTimingsFromStore(ctx, store, tid)
+	if timings == nil {
+		t.Fatal("phase timings are nil")
+	}
+	if timings.ContextWindowTokens != 16384 {
+		t.Fatalf("context_window_tokens = %d, want 16384 (the window the turn recorded)", timings.ContextWindowTokens)
+	}
+	if timings.ContextWindowSource != "sidecar" {
+		t.Fatalf("context_window_source = %q, want sidecar", timings.ContextWindowSource)
+	}
+	if timings.InputBudgetTokens != 12000 {
+		t.Fatalf("input_budget_tokens = %d, want 12000", timings.InputBudgetTokens)
 	}
 }

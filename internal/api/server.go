@@ -2,8 +2,9 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,11 @@ import (
 // wsTicketTTL bounds how long a /ws ticket stays valid after it is issued.
 const wsTicketTTL = 60 * time.Second
 
+// readHeaderTimeout bounds how long a client may take to send its request headers. It is the
+// Slowloris guard (KOP-429). It stands apart from ReadTimeout, so a whole-request deadline set
+// to 0 for long requests cannot also remove the header deadline.
+const readHeaderTimeout = 10 * time.Second
+
 // ServerConfig controls the HTTP server.
 type ServerConfig struct {
 	Port         int
@@ -25,6 +31,12 @@ type ServerConfig struct {
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 	APIKey       string // empty = loopback-only
+}
+
+// Addr is the listen address. It is the one owner of the host:port form, so the listener and
+// the boot banner print the same value, and an IPv6 bind such as "::" becomes "[::]:port".
+func (c ServerConfig) Addr() string {
+	return net.JoinHostPort(c.Bind, strconv.Itoa(c.Port))
 }
 
 // DefaultServerConfig returns sensible defaults.
@@ -192,9 +204,10 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	})
 
 	return &http.Server{
-		Addr:         fmt.Sprintf("%s:%d", cfg.Bind, cfg.Port),
-		Handler:      r,
-		ReadTimeout:  cfg.ReadTimeout,
-		WriteTimeout: cfg.WriteTimeout,
+		Addr:              cfg.Addr(),
+		Handler:           r,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
 	}
 }
