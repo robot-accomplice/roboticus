@@ -33,9 +33,10 @@ const (
 	// dispositionReplacedByHonestLimitation: the tool evidence could not be synthesized, so the
 	// framework's honest limitation notice shipped instead.
 	dispositionReplacedByHonestLimitation draftDisposition = "replaced_by_honest_limitation"
-	// dispositionReplacedByApprovalRefusal: a gated tool call in this turn was denied or timed out
-	// awaiting operator approval, so the reply states that refusal instead of the draft.
-	dispositionReplacedByApprovalRefusal draftDisposition = "replaced_by_approval_refusal"
+	// dispositionReplacedByToolRefusal: the framework refused a tool call in this turn (the approval
+	// gate denied it or timed out, or a policy denial ended the tool path), so the reply states that
+	// refusal instead of the draft.
+	dispositionReplacedByToolRefusal draftDisposition = "replaced_by_tool_refusal"
 	// dispositionRetriedReplayTranscript: the think-phase draft was the engine's tool-history replay
 	// grammar with no real tool call, so it was not persisted and the turn thought again.
 	dispositionRetriedReplayTranscript draftDisposition = "retried_replay_transcript"
@@ -67,10 +68,11 @@ var draftRejectionNarratives = map[draftDisposition]draftRejectionNarrative{
 		detail: "The draft held no readable content, and this turn's tool evidence could not be synthesized into " +
 			"a usable answer, so the framework reported the limitation instead of shipping the draft.",
 	},
-	dispositionReplacedByApprovalRefusal: {
-		summary: "draft was replaced by a statement that a gated tool call was not approved",
-		detail: "A gated tool call in this turn was denied or timed out awaiting operator approval, so it did not run. " +
-			"The reply states that fact, built from the recorded gate decision, instead of shipping the draft or a " +
+	dispositionReplacedByToolRefusal: {
+		summary: "draft was replaced by a statement that a tool call was refused",
+		detail: "A tool call in this turn did not run: the approval gate denied it or timed out, or a policy denial " +
+			"that no retry can pass ended the tool path. The reply states that fact, built from the recorded decision, " +
+			"instead of shipping the draft or a " +
 			"generic limitation notice.",
 	},
 	dispositionRetriedReplayTranscript: {

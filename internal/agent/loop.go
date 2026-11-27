@@ -186,9 +186,9 @@ type Loop struct {
 	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
-	promptInventoryRecorded   bool              // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
-	dynamicTailHash           string            // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
-	approvalRefusals          []approvalRefusal // this turn's gated calls the approval gate denied or timed out (see loop_approval_refusal.go)
+	promptInventoryRecorded   bool          // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
+	dynamicTailHash           string        // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
+	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache
