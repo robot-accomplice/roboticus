@@ -12,16 +12,90 @@ import (
 
 var ErrNotFound = errors.New("turn not found")
 
-func Detail(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+// TurnDetail is the full turn inspector payload.
+type TurnDetail struct {
+	TurnID         string              `json:"turn_id"`
+	Context        TurnContext         `json:"context"`
+	Tools          TurnTools           `json:"tools"`
+	Tips           TurnTips            `json:"tips"`
+	ModelSelection *TurnModelSelection `json:"model_selection"`
+}
+
+// TurnContext is the context-window view of a turn. A turn with neither a
+// context snapshot nor a traced footprint carries only the always-present
+// fields, so the token counts, source and footprint are omitted there.
+type TurnContext struct {
+	TurnID             string            `json:"turn_id"`
+	SystemTokens       *int64            `json:"system_tokens,omitempty"`
+	SystemPromptTokens *int64            `json:"system_prompt_tokens,omitempty"`
+	MemoryTokens       *int64            `json:"memory_tokens,omitempty"`
+	HistoryTokens      *int64            `json:"history_tokens,omitempty"`
+	TotalTokens        *int64            `json:"total_tokens,omitempty"`
+	MaxTokens          *int64            `json:"max_tokens,omitempty"`
+	TokenBudget        int64             `json:"token_budget"`
+	ComplexityLevel    string            `json:"complexity_level"`
+	HistoryDepth       int64             `json:"history_depth"`
+	Model              string            `json:"model"`
+	Snapshot           bool              `json:"snapshot"`
+	Source             string            `json:"source,omitempty"`
+	Footprint          *ContextFootprint `json:"footprint,omitempty"`
+}
+
+// TurnTools lists the tool calls of a turn.
+type TurnTools struct {
+	ToolCalls []ToolCall `json:"tool_calls"`
+}
+
+// ToolCall is one tool_calls row. Nullable columns are omitted when NULL.
+type ToolCall struct {
+	ID         string  `json:"id"`
+	ToolName   string  `json:"tool_name"`
+	Input      string  `json:"input"`
+	Status     string  `json:"status"`
+	CreatedAt  string  `json:"created_at"`
+	Output     *string `json:"output,omitempty"`
+	DurationMs *int64  `json:"duration_ms,omitempty"`
+	SkillName  *string `json:"skill_name,omitempty"`
+}
+
+// TurnTips lists token-usage tips for a turn.
+type TurnTips struct {
+	Tips []Tip `json:"tips"`
+}
+
+// Tip is one optimization tip.
+type Tip struct {
+	Type       string `json:"type"`
+	Message    string `json:"message"`
+	Severity   string `json:"severity"`
+	Suggestion string `json:"suggestion"`
+}
+
+// TurnModelSelection is one model_selection_events row. Nullable columns are
+// omitted when NULL; candidates is the stored JSON, omitted when it is not
+// valid JSON.
+type TurnModelSelection struct {
+	ID            string          `json:"id"`
+	SelectedModel string          `json:"selected_model"`
+	Strategy      string          `json:"strategy"`
+	PrimaryModel  string          `json:"primary_model"`
+	CreatedAt     string          `json:"created_at"`
+	OverrideModel *string         `json:"override_model,omitempty"`
+	Complexity    *string         `json:"complexity,omitempty"`
+	Attribution   *string         `json:"attribution,omitempty"`
+	Candidates    json.RawMessage `json:"candidates,omitempty"`
+}
+
+func Detail(ctx context.Context, store *db.Store, turnID string) (TurnDetail, error) {
 	if store == nil {
-		return nil, errors.New("turn database unavailable")
+		return TurnDetail{}, errors.New("turn database unavailable")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" {
-		return nil, ErrNotFound
+		return TurnDetail{}, ErrNotFound
 	}
 
 	rq := db.NewRouteQueries(store)
@@ -30,30 +104,30 @@ func Detail(ctx context.Context, store *db.Store, turnID string) (map[string]any
 	var cost float64
 	if err := rq.GetTurnForAnalysis(ctx, turnID).Scan(&model, &tokIn, &tokOut, &cost); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+			return TurnDetail{}, ErrNotFound
 		}
-		return nil, err
+		return TurnDetail{}, err
 	}
 
-	return map[string]any{
-		"turn_id":         turnID,
-		"context":         readContext(ctx, store, rq, turnID, model),
-		"tools":           map[string]any{"tool_calls": readTools(ctx, rq, turnID)},
-		"tips":            map[string]any{"tips": buildTokenTips(tokIn, tokOut)},
-		"model_selection": readModelSelection(ctx, rq, turnID),
+	return TurnDetail{
+		TurnID:         turnID,
+		Context:        readContext(ctx, store, rq, turnID, model),
+		Tools:          TurnTools{ToolCalls: readTools(ctx, rq, turnID)},
+		Tips:           TurnTips{Tips: buildTokenTips(tokIn, tokOut)},
+		ModelSelection: readModelSelection(ctx, rq, turnID),
 	}, nil
 }
 
-func Context(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+func Context(ctx context.Context, store *db.Store, turnID string) (TurnContext, error) {
 	if store == nil {
-		return nil, errors.New("turn database unavailable")
+		return TurnContext{}, errors.New("turn database unavailable")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	turnID = strings.TrimSpace(turnID)
 	if turnID == "" {
-		return nil, ErrNotFound
+		return TurnContext{}, ErrNotFound
 	}
 	rq := db.NewRouteQueries(store)
 	row := rq.GetTurnContext(ctx, turnID)
@@ -67,26 +141,11 @@ func Context(ctx context.Context, store *db.Store, turnID string) (map[string]an
 			var cost float64
 			_ = rq.GetTurnForAnalysis(ctx, turnID).Scan(&fallbackModel, &tokIn, &tokOut, &cost)
 			if fp, ok := contextFootprintForTurn(ctx, store, turnID); ok {
-				return map[string]any{
-					"turn_id":              turnID,
-					"system_tokens":        int64(0),
-					"system_prompt_tokens": int64(0),
-					"memory_tokens":        int64(0),
-					"history_tokens":       int64(0),
-					"total_tokens":         fp["used_tokens"],
-					"max_tokens":           fp["token_budget"],
-					"token_budget":         fp["token_budget"],
-					"complexity_level":     "unknown",
-					"history_depth":        int64(0),
-					"model":                fallbackModel,
-					"snapshot":             false,
-					"source":               "pipeline_trace",
-					"footprint":            fp,
-				}, nil
+				return tracedContext(turnID, fallbackModel, fp), nil
 			}
-			return nil, ErrNotFound
+			return TurnContext{}, ErrNotFound
 		}
-		return nil, err
+		return TurnContext{}, err
 	}
 	st := derefInt64(sysTokens)
 	mt := derefInt64(memTokens)
@@ -96,23 +155,23 @@ func Context(ctx context.Context, store *db.Store, turnID string) (map[string]an
 	if !ok {
 		fp = legacyContextFootprint(budget, st, mt, ht)
 	}
-	out["footprint"] = fp
+	out.Footprint = &fp
 	return out, nil
 }
 
-func Tools(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+func Tools(ctx context.Context, store *db.Store, turnID string) (TurnTools, error) {
 	if store == nil {
-		return nil, errors.New("turn database unavailable")
+		return TurnTools{}, errors.New("turn database unavailable")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return map[string]any{"tool_calls": readTools(ctx, db.NewRouteQueries(store), strings.TrimSpace(turnID))}, nil
+	return TurnTools{ToolCalls: readTools(ctx, db.NewRouteQueries(store), strings.TrimSpace(turnID))}, nil
 }
 
-func Tips(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+func Tips(ctx context.Context, store *db.Store, turnID string) (TurnTips, error) {
 	if store == nil {
-		return nil, errors.New("turn database unavailable")
+		return TurnTips{}, errors.New("turn database unavailable")
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -120,72 +179,54 @@ func Tips(ctx context.Context, store *db.Store, turnID string) (map[string]any, 
 	var tokIn, tokOut int64
 	var cost float64
 	_ = db.NewRouteQueries(store).GetTurnTokens(ctx, strings.TrimSpace(turnID)).Scan(&tokIn, &tokOut, &cost)
-	return map[string]any{"tips": buildTokenTips(tokIn, tokOut)}, nil
+	return TurnTips{Tips: buildTokenTips(tokIn, tokOut)}, nil
 }
 
-func ModelSelection(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+func ModelSelection(ctx context.Context, store *db.Store, turnID string) (TurnModelSelection, error) {
 	if store == nil {
-		return nil, errors.New("turn database unavailable")
+		return TurnModelSelection{}, errors.New("turn database unavailable")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	out := readModelSelection(ctx, db.NewRouteQueries(store), strings.TrimSpace(turnID))
 	if out == nil {
-		return nil, ErrNotFound
+		return TurnModelSelection{}, ErrNotFound
 	}
-	return out, nil
+	return *out, nil
 }
 
-func readTools(ctx context.Context, rq *db.RouteQueries, turnID string) []map[string]any {
+func readTools(ctx context.Context, rq *db.RouteQueries, turnID string) []ToolCall {
 	rows, err := rq.GetTurnToolsDetailed(ctx, turnID)
 	if err != nil {
-		return []map[string]any{}
+		return []ToolCall{}
 	}
 	defer func() { _ = rows.Close() }()
-	calls := make([]map[string]any, 0)
+	calls := make([]ToolCall, 0)
 	for rows.Next() {
-		var id, toolName, input, status, createdAt string
-		var output, skillName *string
-		var durationMs *int64
-		if err := rows.Scan(&id, &toolName, &input, &output, &status, &durationMs, &skillName, &createdAt); err != nil {
+		var c ToolCall
+		if err := rows.Scan(&c.ID, &c.ToolName, &c.Input, &c.Output, &c.Status, &c.DurationMs, &c.SkillName, &c.CreatedAt); err != nil {
 			return calls
 		}
-		call := map[string]any{
-			"id":         id,
-			"tool_name":  toolName,
-			"input":      input,
-			"status":     status,
-			"created_at": createdAt,
-		}
-		if output != nil {
-			call["output"] = *output
-		}
-		if durationMs != nil {
-			call["duration_ms"] = *durationMs
-		}
-		if skillName != nil {
-			call["skill_name"] = *skillName
-		}
-		calls = append(calls, call)
+		calls = append(calls, c)
 	}
 	return calls
 }
 
-func buildTokenTips(tokIn, tokOut int64) []map[string]string {
-	tips := make([]map[string]string, 0)
+func buildTokenTips(tokIn, tokOut int64) []Tip {
+	tips := make([]Tip, 0)
 	if tokIn > 4000 {
 		msg := "High input tokens: consider trimming context window"
-		tips = append(tips, map[string]string{
-			"type": "optimization", "message": msg,
-			"severity": tipSeverity("optimization"), "suggestion": msg,
+		tips = append(tips, Tip{
+			Type: "optimization", Message: msg,
+			Severity: tipSeverity("optimization"), Suggestion: msg,
 		})
 	}
 	if tokOut > 2000 {
 		msg := "High output tokens: consider setting max_tokens"
-		tips = append(tips, map[string]string{
-			"type": "optimization", "message": msg,
-			"severity": tipSeverity("optimization"), "suggestion": msg,
+		tips = append(tips, Tip{
+			Type: "optimization", Message: msg,
+			Severity: tipSeverity("optimization"), Suggestion: msg,
 		})
 	}
 	return tips
@@ -202,36 +243,18 @@ func tipSeverity(tipType string) string {
 	}
 }
 
-func readModelSelection(ctx context.Context, rq *db.RouteQueries, turnID string) map[string]any {
+func readModelSelection(ctx context.Context, rq *db.RouteQueries, turnID string) *TurnModelSelection {
 	row := rq.GetTurnModelSelection(ctx, turnID)
-	var id, model, strategy, primary, createdAt string
-	var override, complexity, candidatesJSON, attribution *string
-	if err := row.Scan(&id, &model, &strategy, &primary, &override, &complexity, &candidatesJSON, &attribution, &createdAt); err != nil {
+	var out TurnModelSelection
+	var candidatesJSON *string
+	if err := row.Scan(&out.ID, &out.SelectedModel, &out.Strategy, &out.PrimaryModel, &out.OverrideModel,
+		&out.Complexity, &candidatesJSON, &out.Attribution, &out.CreatedAt); err != nil {
 		return nil
 	}
-	result := map[string]any{
-		"id":             id,
-		"selected_model": model,
-		"strategy":       strategy,
-		"primary_model":  primary,
-		"created_at":     createdAt,
+	if candidatesJSON != nil && json.Valid([]byte(*candidatesJSON)) {
+		out.Candidates = json.RawMessage(*candidatesJSON)
 	}
-	if override != nil {
-		result["override_model"] = *override
-	}
-	if complexity != nil {
-		result["complexity"] = *complexity
-	}
-	if attribution != nil {
-		result["attribution"] = *attribution
-	}
-	if candidatesJSON != nil {
-		var candidates any
-		if json.Unmarshal([]byte(*candidatesJSON), &candidates) == nil {
-			result["candidates"] = candidates
-		}
-	}
-	return result
+	return &out
 }
 
 func derefInt64(v *int64) int64 {

@@ -1,0 +1,7 @@
+$.tips:array
+$.tips[].message:string
+$.tips[].severity:string
+$.tips[].suggestion:string
+$.tips[].type:string
+$.tips[]:object
+$:object
