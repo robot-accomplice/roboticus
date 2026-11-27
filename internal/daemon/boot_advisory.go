@@ -95,18 +95,24 @@ func queueBootStructured(structured func()) {
 // one the loader ignored all produced the SAME boot output: nothing. A deployment could not be
 // confirmed, so a latency measurement could not be attributed. Both outcomes are reported here.
 // Silence must never mean "fine".
-func reportPersonaToolFreeze(frozen, groups []string) {
+func reportPersonaToolFreeze(s personaSurface) {
+	frozen, groups := s.names, s.groups
 	if len(frozen) > 0 {
-		bootDetail("tool freeze", fmt.Sprintf("%d tools from %s", len(frozen), strings.Join(groups, ", ")))
+		from := strings.Join(groups, ", ")
+		if s.source == personaSurfaceFromManifest {
+			from = "the app manifest tool scope"
+		}
+		bootDetail("tool freeze", fmt.Sprintf("%d tools from %s", len(frozen), from))
 		queueBootStructured(func() {
-			log.Info().Int("frozen_tools", len(frozen)).Strs("groups", groups).
+			log.Info().Int("frozen_tools", len(frozen)).Str("source", s.source).Strs("groups", groups).
+				Bool("catalog_scoped", s.scope != nil).
 				Msg("persona tool surface frozen; the tool schemas are identical every turn")
 		})
 		return
 	}
 	bootDetail("tool freeze", "none; tools are ranked per turn")
 	queueBootStructured(func() {
-		log.Info().Strs("groups", groups).
+		log.Info().Strs("groups", groups).Bool("catalog_scoped", s.scope != nil).
 			Msg("no persona tool surface frozen; tools are ranked per turn")
 	})
 }

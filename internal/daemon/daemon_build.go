@@ -213,6 +213,8 @@ func (b *daemonBuilder) phasePipeline() error {
 	// all see the same bindings. Zero-valued fields in core.ToolSearch
 	// fall back to the Rust-parity defaults.
 	b.toolSearchCfg = resolveToolSearchConfig(b.cfg.ToolSearch)
+	// KOP-419: a manifest tool scope narrows the catalog band to the persona's tools.
+	b.toolSearchCfg.CatalogScope = b.personaSurface.scope
 
 	// The approval manager must be constructed before the pipeline so
 	// the executor adapter can pass it into agent.LoopDeps. Previously
@@ -320,7 +322,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			tools:            b.tools,
 			embedClient:      b.embedClient,
 			toolSearchCfg:    b.toolSearchCfg,
-			personaToolNames: b.personaToolNames,
+			personaToolNames: b.personaSurface.names,
 		},
 		Capabilities: &capabilitySummaryAdapter{
 			store:      b.store,

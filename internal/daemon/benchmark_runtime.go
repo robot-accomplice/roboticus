@@ -13,6 +13,7 @@ import (
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/appstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
@@ -344,7 +345,16 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	if err != nil {
 		osCfg = core.DefaultOsConfig()
 	}
-	personaToolNames, _ := resolvePersonaToolSurface(osCfg, p.tools)
+	// The kept manifest scope mirrors boot. Boot fails on an unreadable manifest; the
+	// benchmark warns and measures the unscoped surface instead.
+	toolScope, err := appstate.LoadInstalledToolScope(cfg)
+	if err != nil {
+		log.Warn().Err(err).Msg("benchmark: persona tool scope unreadable; measuring the unscoped surface")
+		toolScope = nil
+	}
+	persona := resolvePersonaSurface(toolScope, osCfg, p.tools)
+	toolSearchCfg.CatalogScope = persona.scope
+	personaToolNames := persona.names
 	return pipeline.New(pipeline.PipelineDeps{
 		Store:     p.store,
 		LLM:       p.llmSvc,

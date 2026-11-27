@@ -28,7 +28,7 @@ type prunerAdapter struct {
 	embedClient   *llm.EmbeddingClient
 	toolSearchCfg agenttools.ToolSearchConfig
 	// personaToolNames is the persona's frozen tool surface, resolved once at boot
-	// from OS.toml [toolset] and already intersected with the registry (KOP-419).
+	// (resolvePersonaSurface) and already intersected with the registry (KOP-419).
 	// Empty means no freeze is configured, and the pipeline keeps the per-turn rank.
 	personaToolNames []string
 }

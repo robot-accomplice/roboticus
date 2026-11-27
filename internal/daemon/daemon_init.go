@@ -93,16 +93,16 @@ type daemonBuilder struct {
 	embedTier   llm.EmbeddingTier
 
 	toolSearchCfg agenttools.ToolSearchConfig
-	// personaToolNames is the persona's frozen tool surface, resolved once at boot
-	// from OS.toml [toolset] and intersected with the registry (KOP-419). Empty
+	// personaSurface is the persona's tool surface, resolved once at boot from the
+	// kept app manifest tool scope, or else OS.toml [toolset] (KOP-419). No names
 	// means no freeze is configured, and the pipeline keeps the per-turn rank.
-	personaToolNames []string
-	approvalMgr      *policy.ApprovalManager
-	eventBus         *api.EventBus
-	pipe             *pipeline.Pipeline
-	mcpMgr           *mcp.ConnectionManager
-	pluginRegistry   *plugin.Registry
-	inboundDeduper   *db.InboundReceiptRepository
+	personaSurface personaSurface
+	approvalMgr    *policy.ApprovalManager
+	eventBus       *api.EventBus
+	pipe           *pipeline.Pipeline
+	mcpMgr         *mcp.ConnectionManager
+	pluginRegistry *plugin.Registry
+	inboundDeduper *db.InboundReceiptRepository
 	// browser is the shared managed browser runtime, constructed in phasePipeline
 	// when cfg.Browser.Enabled. Consumed by the executor adapter (native browser_*
 	// tools) and api.AppState (/api/browser/* routes); Stopped on shutdown. nil when
@@ -300,12 +300,12 @@ func (b *daemonBuilder) phasePolicyMemory() {
 
 // ── Phase 7: Skills ─────────────────────────────────────────────────────────
 func (b *daemonBuilder) phaseSkills() error {
-	skillInv, skillMatcher, basePromptCfg, personaTools, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
+	skillInv, skillMatcher, basePromptCfg, persona, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
 	if err != nil {
 		return err
 	}
 	b.skillInv, b.skillMatcher, b.basePromptCfg = skillInv, skillMatcher, basePromptCfg
-	b.personaToolNames = personaTools
+	b.personaSurface = persona
 	return nil
 }
 
