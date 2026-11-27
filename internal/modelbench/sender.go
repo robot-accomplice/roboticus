@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -244,6 +245,17 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 				}
 			case "tool_call_finished":
 				timings.ToolExecutionMs += durationMs
+			case agent.EventContextBudgetResolved:
+				var d struct {
+					Window      int    `json:"model_context_window"`
+					Source      string `json:"model_context_window_source"`
+					InputBudget int    `json:"input_budget"`
+				}
+				if json.Unmarshal([]byte(detailsJSON), &d) == nil {
+					timings.ContextWindowTokens = d.Window
+					timings.ContextWindowSource = d.Source
+					timings.InputBudgetTokens = d.InputBudget
+				}
 			}
 		}
 	}
