@@ -2,8 +2,10 @@ package api
 
 import (
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/hex"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,8 +13,38 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-//go:embed dashboard_spa.html
-var dashboardHTML string
+//go:embed dashboard
+var dashboardFS embed.FS
+
+// dashboardParts lists each marker line in dashboard/index.html and the file that replaces it.
+// The browser still gets one page, so the CSP nonce scheme and the routes do not change.
+var dashboardParts = []struct{ marker, file string }{
+	{"/*@css*/\n", "dashboard/dashboard.css"},
+}
+
+// dashboardHTML is the assembled page. It is built once, at package init.
+var dashboardHTML = assembleDashboard(dashboardFS)
+
+// assembleDashboard puts each part into its marker line in dashboard/index.html. A missing or
+// repeated marker is a build defect, so it panics at init instead of serving a broken page.
+func assembleDashboard(fsys fs.FS) string {
+	page := mustReadDashboardFile(fsys, "dashboard/index.html")
+	for _, p := range dashboardParts {
+		if n := strings.Count(page, p.marker); n != 1 {
+			panic(fmt.Sprintf("dashboard: marker %q occurs %d times in index.html, want 1", p.marker, n))
+		}
+		page = strings.Replace(page, p.marker, mustReadDashboardFile(fsys, p.file), 1)
+	}
+	return page
+}
+
+func mustReadDashboardFile(fsys fs.FS, name string) string {
+	b, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		panic(fmt.Sprintf("dashboard: read %s: %v", name, err))
+	}
+	return string(b)
+}
 
 // dashboardBootstrapAnchor is the SPA line the handler extends with the injected globals.
 const dashboardBootstrapAnchor = "var BASE = '';"

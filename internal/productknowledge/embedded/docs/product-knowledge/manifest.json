@@ -410,7 +410,7 @@
       "id": "web-ui-surface-inventory",
       "kind": "source_scan",
       "paths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard",
         "docs/testing/first-party-ui-functionality-audit.md"
       ],
       "categories": [

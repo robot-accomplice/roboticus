@@ -6,6 +6,12 @@ import (
 	"testing"
 )
 
+// dashboardSource returns the assembled dashboard page, the bytes the handler serves.
+func dashboardSource(t *testing.T) string {
+	t.Helper()
+	return dashboardHTML
+}
+
 func extractQuotedStrings(s string) []string {
 	var result []string
 	for {
