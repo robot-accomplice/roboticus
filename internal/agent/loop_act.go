@@ -152,6 +152,13 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		l.recordToolSuccess(ctx, session, tc, execToolName, execArgs, result, replayFingerprint, toolDuration)
 	}
 
+	// A denial that judged the sender or the tool cannot pass on retry, so the model is not asked
+	// again (KOP-394). The whole batch ran first, so every tool call has its result; finalizeContent
+	// then states the denial from the recorded decision.
+	if l.policyStoppedThisTurn() {
+		l.terminate("policy denial ended the tool path")
+		return ActionFinish, nil
+	}
 	return ActionObserve, nil
 }
 

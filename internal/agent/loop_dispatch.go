@@ -27,10 +27,12 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 				// two to record: it fires only when the policy engine is missing, which is a
 				// misconfiguration, and the audit row is the evidence that the fail-closed gate
 				// held rather than the tool having quietly run.
-				l.recordPolicyDecision(ctx, execToolName, policy.DecisionResult{
-					Rule:   "fail_closed_no_policy_engine",
+				decision := policy.DecisionResult{
+					Rule:   policy.RuleFailClosedNoPolicyEngine,
 					Reason: "no policy engine is configured, so a dangerous tool cannot be authorized",
-				})
+				}
+				l.recordPolicyDecision(ctx, execToolName, decision)
+				l.stopToolPathIfFinal(ctx, execToolName, decision)
 				log.Error().Str("tool", execToolName).Str("session", session.ID).
 					Msg("policy engine missing; denying dangerous tool (fail-closed)")
 				return true
@@ -51,9 +53,28 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, db.ToolCallStatusDenied, true, 0)
 	l.recordPolicyDecision(ctx, execToolName, decision)
+	l.stopToolPathIfFinal(ctx, execToolName, decision)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true
 }
+
+// stopToolPathIfFinal records a denial that no retry can pass (KOP-394) so act ends the turn after
+// this batch and the reply states it. The trail event names the rule and that the loop stopped.
+func (l *Loop) stopToolPathIfFinal(ctx context.Context, toolName string, decision policy.DecisionResult) {
+	if !decision.EndsToolPath() {
+		return
+	}
+	l.rememberPolicyStop(toolName, decision)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent(policyStopEvent, "warn",
+			"policy denial ended the tool path; the model is not asked again",
+			"The denial judged the sender or the tool, not the arguments, so no retry in this turn can pass it.",
+			map[string]any{"tool": toolName, "rule": decision.Rule, "reason": decision.Reason, "loop_stopped": true})
+	}
+}
+
+// policyStopEvent is the turn-trail event for a denial that ended the tool path.
+const policyStopEvent = "policy_denial_ended_tool_path"
 
 func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {
 	execToolName := tc.Function.Name
