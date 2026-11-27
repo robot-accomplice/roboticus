@@ -149,6 +149,7 @@ func approvalRequester(session *Session) policy.Requester {
 	return policy.Requester{
 		SenderID: session.SecurityClaim.SenderID,
 		Platform: session.SecurityClaim.Channel,
+		ChatID:   session.ReplyRecipient,
 	}
 }
 

@@ -43,15 +43,20 @@ type ApprovalRequest struct {
 	// RequesterSenderID and RequesterPlatform name WHERE the gated turn came from. Both were
 	// already written to the persisted row and dropped from this struct, so the notifier that
 	// receives a copy could not tell a Telegram turn from any other and assumed Telegram
-	// (KOP-416). They do NOT decide where the notice goes: the notice goes to the configured
-	// operator, never back to a requester who may be any external sender.
-	RequesterSenderID string     `json:"requester_sender_id,omitempty"`
-	RequesterPlatform string     `json:"requester_platform,omitempty"`
-	Operator          string     `json:"operator,omitempty"`
-	Reason            string     `json:"reason,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
-	DecidedAt         *time.Time `json:"decided_at,omitempty"`
-	TimeoutAt         time.Time  `json:"timeout_at"`
+	// (KOP-416). The notice goes back to the requester only when the requester is a configured
+	// operator, never to a requester who may be any external sender.
+	RequesterSenderID string `json:"requester_sender_id,omitempty"`
+	RequesterPlatform string `json:"requester_platform,omitempty"`
+	// RequesterChatID is the conversation the gated turn came from. When the requester is an
+	// operator, the notice goes back to this conversation (KOP-416). A sender id is not a
+	// conversation: a Slack channel or a Telegram group has its own id. It is held in memory
+	// only, because the notice is sent once, when the request is made.
+	RequesterChatID string     `json:"requester_chat_id,omitempty"`
+	Operator        string     `json:"operator,omitempty"`
+	Reason          string     `json:"reason,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	DecidedAt       *time.Time `json:"decided_at,omitempty"`
+	TimeoutAt       time.Time  `json:"timeout_at"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -82,6 +87,9 @@ type ApprovalsConfig struct {
 type Requester struct {
 	SenderID string
 	Platform string
+	// ChatID is the conversation the turn came from. Only the notice uses it; see
+	// ApprovalRequest.RequesterChatID.
+	ChatID string
 }
 
 type ApprovalPersister interface {
@@ -316,6 +324,7 @@ func (m *ApprovalManager) createLocked(id, toolName, toolInput, sessionID, turnI
 
 		RequesterSenderID: requester.SenderID,
 		RequesterPlatform: requester.Platform,
+		RequesterChatID:   requester.ChatID,
 
 		CreatedAt: now,
 		TimeoutAt: now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),

@@ -143,3 +143,17 @@ func TestLoop_ConsentConfirmedReflectsThePerCallDecision(t *testing.T) {
 		t.Error("an ask rule gated the call, so an operator approved it and consent is confirmed")
 	}
 }
+
+// KOP-416: the requester recorded with an approval carries the conversation the turn came from, so
+// the notice can go back to that conversation and not to the sender's user id.
+func TestApprovalRequester_CarriesTheTurnsConversation(t *testing.T) {
+	sess := &Session{
+		SecurityClaim:  &core.SecurityClaim{SenderID: "U0BCXTE17F1", Channel: "slack"},
+		ReplyRecipient: "C0AQ7M2PL4N",
+	}
+	got := approvalRequester(sess)
+	want := policy.Requester{SenderID: "U0BCXTE17F1", Platform: "slack", ChatID: "C0AQ7M2PL4N"}
+	if got != want {
+		t.Fatalf("approvalRequester = %+v, want %+v", got, want)
+	}
+}

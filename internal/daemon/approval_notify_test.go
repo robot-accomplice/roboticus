@@ -483,3 +483,25 @@ func TestApprovalQuestionText_NamesANonPrimaryMailAccount(t *testing.T) {
 		t.Errorf("the question names an account for the primary mailbox: %q", got)
 	}
 }
+
+// KOP-416: the operator asked in a Slack channel, so the question goes back to that channel. The
+// Slack user id is not the conversation. Sending to it puts the question in a different chat, or in
+// no chat the operator reads, and a Telegram group has the same split. The answer is matched by
+// sender, so the operator can answer from the chat they asked in.
+func TestApprovalNotifier_AsksInTheConversationTheOperatorUsed(t *testing.T) {
+	r := newFakeRouter("telegram", "slack")
+	n := approvalNotifier{router: r, operatorIDs: []string{"telegram:8086033392", "slack:U0BCXTE17F1"}}
+
+	n.notify(policy.ApprovalRequest{
+		ID: "ap-8", ToolName: "slack_post_message", ToolInput: `{"channel":"C0AQ7M2PL4N"}`,
+		RequesterPlatform: "slack", RequesterSenderID: "U0BCXTE17F1", RequesterChatID: "C0AQ7M2PL4N",
+	})
+
+	if len(r.sent) != 1 {
+		t.Fatalf("sends = %d, want 1: one question, in the chat the operator used", len(r.sent))
+	}
+	if got := r.sent[0]; got.Platform != "slack" || got.RecipientID != "C0AQ7M2PL4N" {
+		t.Fatalf("sent to %s:%s, want slack:C0AQ7M2PL4N, the conversation the operator asked in",
+			got.Platform, got.RecipientID)
+	}
+}
