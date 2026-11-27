@@ -108,11 +108,11 @@ sources.
 Connectors MUST do exactly three things:
 
 1. Parse request input into pipeline-friendly structures
-2. Call the unified pipeline with a `PipelineConfig` preset
-3. Format the resulting `PipelineOutcome`
+2. Call the unified pipeline with a `pipeline.Config` preset
+3. Format the resulting `pipeline.Outcome`
 
 For non-turn command/query surfaces, the same rule applies with the
-appropriate connector-agnostic use case seam in place of `PipelineOutcome`:
+appropriate connector-agnostic use case seam in place of `pipeline.Outcome`:
 the connector MAY decode transport input, delegate once to a shared
 application/state/core service, map typed service errors to transport status,
 and serialize the returned projection.
@@ -356,7 +356,7 @@ assume it is expected to exist for all entry points unless a documented preset
 rationale says otherwise.
 
 Differences between API, streaming, channel, and cron behavior MUST be
-expressed through `PipelineConfig` or an equivalent pipeline-owned policy
+expressed through `pipeline.Config` or an equivalent pipeline-owned policy
 surface. They MUST NOT be encoded by duplicating or omitting business logic in
 connectors.
 
@@ -718,7 +718,7 @@ via `pipeline.ContextAnalyzer` and MUST NOT evolve into agent-turn paths:
 - `AnalyzeSession` (`routes/sessions.go`)
 - `AnalyzeTurn` (`routes/turn_detail.go`)
 - `pipeline.AnalyzeRecordedTurn` (`pipeline/turn_analysis.go`) — the shared
-  turn-analysis core both reach via `turnstate.Analyze`, which reads the recorded
+  turn-analysis core both reach via `turnanalysis.Analyze`, which reads the recorded
   turn and delegates (the persistence layer performs no inference)
 
 If any additional route, connector, or workflow bypasses `pipeline.RunPipeline()`
