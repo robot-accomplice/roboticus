@@ -6,6 +6,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"kopos/internal/ledgervocab"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -20,39 +21,13 @@ type ExerciseScorecardEntry struct {
 	Count        int     `json:"count"`
 }
 
-// ExerciseInfraFailureClasses are result_class values marking a row as an infrastructure/
-// transport/guard failure (or a withheld, non-evaluable response) rather than scorable model
-// output. Rows in this set are excluded from the scorecard so provider outages and rejected
-// responses never count as model quality evidence.
-//
-// THIS IS THE SINGLE SOURCE OF TRUTH for that set, and it lives here because internal/llm
-// imports internal/db (so db cannot import llm): llm's efficacy predicate derives from this
-// list rather than keeping its own copy. It previously WAS a separate hand-maintained copy,
-// and it silently fell four classes behind -- model_not_found, forced_tool_choice_unsupported,
-// parse_empty_choices and max_turns_exceeded were excluded in memory but AVERAGED IN by the SQL
-// scorecard, so a provider-contract bug scored a good model 0.00 on a whole intent, hard-failed
-// it in `models recommend`, and got baked into the router priors by reseed-baselines -- while
-// the display surface showed nothing wrong. Add new excluded classes HERE and nowhere else.
-var ExerciseInfraFailureClasses = []string{
-	"transport_error", "provider_timeout", "provider_unreachable",
-	"model_unavailable", "invalid_request", "provider_server_error",
-	"provider_selection_failure", "runner_failure", "validity_ambiguous",
-	"provider_authentication_failure", "provider_credit_exhausted",
-	"provider_circuit_open", "response_rejected",
-	"model_not_found", "forced_tool_choice_unsupported",
-	"parse_empty_choices", "max_turns_exceeded",
-	// The grading host lacked the coding toolchain. Excluded for exactly the reason named above:
-	// otherwise a missing `go` binary scores every CODING row 0.00 and is baked into the priors.
-	"coding_toolchain_unavailable",
-}
-
 // scorecardExclusionPredicate returns the SQL `NOT (...)` clause that drops
 // infrastructure failures, error-only rows, and empty unscored rows for the
 // given column alias (e.g. "e" or "er"). Built once from
-// ExerciseInfraFailureClasses so the two scorecard scan sites can never drift.
+// ledgervocab.ExerciseInfraFailureClasses so the two scorecard scan sites can never drift.
 func scorecardExclusionPredicate(alias string) string {
-	quoted := make([]string, len(ExerciseInfraFailureClasses))
-	for i, class := range ExerciseInfraFailureClasses {
+	quoted := make([]string, len(ledgervocab.ExerciseInfraFailureClasses))
+	for i, class := range ledgervocab.ExerciseInfraFailureClasses {
 		quoted[i] = "'" + class + "'"
 	}
 	return fmt.Sprintf(`NOT (

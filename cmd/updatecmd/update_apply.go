@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/archive"
 	"kopos/internal/productknowledge"
-	"kopos/internal/update"
 	"os"
 	"path/filepath"
 	"strings"
@@ -273,7 +273,7 @@ func applyProductKnowledgeUpdate(ctx context.Context, registryURL string, refres
 // extractTarGz unpacks a product-knowledge pack (data files, mode 0o644) into
 // destRoot via the shared internal/update extractor.
 func extractTarGz(archivePath, destRoot string) error {
-	e := update.Extractor{Kind: "product knowledge", Mode: func(string) fs.FileMode { return 0o644 }}
+	e := archive.Extractor{Kind: "product knowledge", Mode: func(string) fs.FileMode { return 0o644 }}
 	return e.TarGz(archivePath, destRoot)
 }
 

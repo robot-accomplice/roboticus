@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/textutil"
 )
 
@@ -67,7 +67,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		tool := l.tools.Get(execToolName)
 		if tool == nil {
 			l.resetReadOnlyExploration()
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", db.ToolCallStatusUnknownTool, true, 0)
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", ledgervocab.ToolCallStatusUnknownTool, true, 0)
 			continue
 		}
 
@@ -142,9 +142,9 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			// the refusal as the model's quality. agenttools.ErrSandboxDenied carries the
 			// distinction as a typed fact; recovering it from the message text is the
 			// anti-pattern this replaces.
-			status := db.ToolCallStatusError
+			status := ledgervocab.ToolCallStatusError
 			if errors.Is(err, agenttools.ErrSandboxDenied) {
-				status = db.ToolCallStatusDeniedSandbox
+				status = ledgervocab.ToolCallStatusDeniedSandbox
 			}
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, status, true, toolDuration)
 			continue

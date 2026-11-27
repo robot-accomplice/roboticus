@@ -15,6 +15,7 @@ import (
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/session"
@@ -112,7 +113,7 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 		if tool == nil {
 			log.Warn().Str("tool", step.ToolName).Int("step", stepNo).Str("skill", skill.Name()).Msg("tool not found in registry; aborting skill chain")
 			msg := fmt.Sprintf("Skill %q failed: tool %q not found (step %d)", skill.Name(), step.ToolName, stepNo)
-			run.recordStep(ctx, stepNo, step.ToolName, "", msg, db.ToolCallStatusUnknownTool, 0)
+			run.recordStep(ctx, stepNo, step.ToolName, "", msg, ledgervocab.ToolCallStatusUnknownTool, 0)
 			return &pipeline.Outcome{SessionID: sess.ID, Content: msg}
 		}
 
@@ -140,7 +141,7 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 		elapsed := time.Since(started).Milliseconds()
 		if err != nil {
 			log.Warn().Err(err).Str("tool", step.ToolName).Int("step", stepNo).Str("skill", skill.Name()).Msg("tool chain step failed")
-			run.recordStep(ctx, stepNo, step.ToolName, params, err.Error(), db.ToolCallStatusError, elapsed)
+			run.recordStep(ctx, stepNo, step.ToolName, params, err.Error(), ledgervocab.ToolCallStatusError, elapsed)
 			return &pipeline.Outcome{
 				SessionID: sess.ID,
 				Content:   fmt.Sprintf("Skill %q failed at step %d (%s): %v", skill.Name(), stepNo, step.ToolName, err),
@@ -152,7 +153,7 @@ func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Sessi
 			output = result.Output
 			lastOutput = result.Output
 		}
-		run.recordStep(ctx, stepNo, step.ToolName, params, output, db.ToolCallStatusSuccess, elapsed)
+		run.recordStep(ctx, stepNo, step.ToolName, params, output, ledgervocab.ToolCallStatusSuccess, elapsed)
 	}
 
 	if lastOutput == "" {

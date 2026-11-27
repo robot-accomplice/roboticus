@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"kopos/internal/archive"
 	"kopos/internal/update"
 )
 
@@ -39,7 +40,7 @@ func InstallFromTarball(tarballPath, expectedSHA256, destDir string) (string, er
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 
-	ex := update.Extractor{Kind: "product knowledge pack", Mode: func(string) fs.FileMode { return 0o644 }}
+	ex := archive.Extractor{Kind: "product knowledge pack", Mode: func(string) fs.FileMode { return 0o644 }}
 	if err := ex.TarGz(tarballPath, staging); err != nil {
 		return "", fmt.Errorf("extract pack: %w", err)
 	}

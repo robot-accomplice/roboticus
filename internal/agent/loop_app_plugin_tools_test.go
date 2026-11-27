@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 	"kopos/internal/plugin"
 )
@@ -113,7 +113,7 @@ func TestAppPluginTools_CallThroughLoopWritesToolCallsRecord(t *testing.T) {
 	if len(rec.records) != 1 {
 		t.Fatalf("records = %d, want 1", len(rec.records))
 	}
-	if got := rec.records[0]; got.ToolName != "app_note" || got.Status != db.ToolCallStatusSuccess {
+	if got := rec.records[0]; got.ToolName != "app_note" || got.Status != ledgervocab.ToolCallStatusSuccess {
 		t.Fatalf("record = %+v, want app_note/success", got)
 	}
 }
@@ -126,7 +126,7 @@ func TestAppPluginTools_HighRiskToolRefusedByLoopGuardAndAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := runPluginToolCall(t, reg, "app_wipe")
-	if len(rec.records) != 1 || rec.records[0].Status != db.ToolCallStatusDenied {
+	if len(rec.records) != 1 || rec.records[0].Status != ledgervocab.ToolCallStatusDenied {
 		t.Fatalf("records = %+v, want one denied record", rec.records)
 	}
 }

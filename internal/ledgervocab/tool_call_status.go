@@ -1,14 +1,20 @@
-package db
+// Package ledgervocab holds the recorded-outcome vocabulary that writers and readers of the
+// ledger share: the tool_calls.status values and the exercise result classes that are not model
+// quality evidence.
+//
+// It is a leaf package. It imports only the standard library, so internal/db, internal/llm,
+// internal/agent and the benchmark readers can all depend on it without an edge between them
+// (KOP-453: internal/llm must not import internal/db).
+package ledgervocab
 
 import "strings"
 
 // The tool_calls.status vocabulary, and the one question a benchmark has to ask of it.
 //
-// THIS IS THE SINGLE SOURCE OF TRUTH for these values, and it lives here for the same reason
-// ExerciseInfraFailureClasses does: internal/db is below everything that writes or reads the
-// ledger, so the writers in internal/agent and the readers in internal/modelbench can share one
-// definition instead of each keeping literals that drift apart. Every one of these was previously
-// a bare string at its call site.
+// THIS IS THE SINGLE SOURCE OF TRUTH for these values. This leaf package is below everything that
+// writes or reads the ledger, so the writers in internal/agent and the readers in internal/llm and
+// internal/modelbench share one definition instead of each keeping literals that drift apart. Every one of these was previously a bare string at
+// its call site.
 const (
 	// Recorded when the call ran and returned cleanly.
 	ToolCallStatusSuccess = "success"

@@ -112,8 +112,7 @@ var layerRules = []layerRule{
 // issue that removes the edge. Remove an entry in the same change that
 // removes the import. Never add one: fix the import instead.
 var knownViolations = map[string]string{
-	"internal/llm -> internal/db":     "KOP-453",
-	"internal/llm -> internal/update": "KOP-453",
+	"internal/llm -> internal/db": "KOP-453",
 }
 
 type importGraph struct {

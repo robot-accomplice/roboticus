@@ -9,7 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
 
@@ -118,7 +118,7 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusOutOfSurface, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusOutOfSurface, true, 0)
 	return true
 }
 
@@ -166,7 +166,7 @@ func (l *Loop) blockToolNotAllowedForSubagent(ctx context.Context, session *Sess
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedSubagentToolScope, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusBlockedSubagentToolScope, true, 0)
 	return true
 }
 
@@ -199,7 +199,7 @@ func (l *Loop) blockMutatingToolUnderReadOnly(ctx context.Context, session *Sess
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedReadonly, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusBlockedReadonly, true, 0)
 	return true
 }
 
@@ -225,7 +225,7 @@ func (l *Loop) blockArtifactWriteBeforeSourceRead(ctx context.Context, session *
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedSourceReadRequired, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusBlockedSourceReadRequired, true, 0)
 	return true
 }
 
@@ -252,7 +252,7 @@ func (l *Loop) blockRedundantSourceReadForArtifactWrite(ctx context.Context, ses
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, db.ToolCallStatusBlockedDuplicateSourceRead, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, ledgervocab.ToolCallStatusBlockedDuplicateSourceRead, true, 0)
 	return true
 }
 
@@ -276,7 +276,7 @@ func (l *Loop) blockMutationContract(ctx context.Context, session *Session, tc l
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusInvalidArguments, true, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, ledgervocab.ToolCallStatusInvalidArguments, true, 0)
 	return true
 }
 
@@ -315,7 +315,7 @@ func (l *Loop) suppressDuplicateReplay(ctx context.Context, session *Session, tc
 			},
 		)
 	}
-	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, db.ToolCallStatusSuppressedReplay, false, 0)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, ledgervocab.ToolCallStatusSuppressedReplay, false, 0)
 	log.Warn().
 		Str("tool", execToolName).
 		Str("protected_resource", replayFingerprint.Resource).
