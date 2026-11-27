@@ -1,6 +1,20 @@
 {
   "decisions": [
     {
+      "id": "memory-retrieval-fts-only",
+      "status": "accepted",
+      "title": "Memory hybrid search is FTS-only; the vector leg is removed",
+      "context": "The vector leg of hybrid search (ANN and brute-force index, scope post-filter, reindex route) kept a second ranking space, vector-only score fields and a config threshold next to FTS. Operator decision 9b (2026-11-27) removes it. Embeddings still serve classifiers and guards.",
+      "decision": "Hybrid search uses FTS5 with a LIKE fallback only. Remove VectorScore, AvgVectorScore, ScopeFilterDropped, ScopedVectorSearch, ScopeDropCounter, POST /api/memory/reindex and the vector_index_threshold key. The retired key raises the unsupported-key advisory once at load and never fails startup.",
+      "consequences": [
+        "Retrieval path values are fts, like_fallback and empty.",
+        "A config file that still sets vector_index_threshold loads and logs one warning.",
+        "Test TestHybridSearch_FTSScoreScaledByHybridWeight pins the FTS-only score."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
+    },
+    {
       "id": "adversarial-regression-harness",
       "status": "accepted",
       "title": "Exposed issues become declarative adversarial cases in one registry",
@@ -235,7 +249,7 @@
       "decision": "The local SQLite store remains the durable state authority, with maintenance, backups, migrations, and repair paths treated as release-critical operational concerns.",
       "consequences": [
         "Database quick_check and repair output matter.",
-        "FTS/vector corruption needs explicit remediation.",
+        "FTS corruption needs explicit remediation.",
         "Concurrent tests require isolated databases."
       ],
       "relatedNodes": [

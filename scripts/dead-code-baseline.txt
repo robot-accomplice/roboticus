@@ -438,13 +438,6 @@ test-only internal/db/traces_repo.go TraceRepository.GetByTurnID
 test-only internal/db/traces_repo.go TraceRepository.ListTraces
 test-only internal/db/traces_repo.go TraceRepository.SavePipelineTrace
 test-only internal/db/traces_repo.go TraceRepository.SaveReactTrace
-test-only internal/db/vector_brute.go BruteForceIndex.AddEntry
-test-only internal/db/vector_brute.go BruteForceIndex.BuildFromStore
-test-only internal/db/vector_brute.go BruteForceIndex.EntryCount
-test-only internal/db/vector_brute.go BruteForceIndex.IsBuilt
-test-only internal/db/vector_brute.go BruteForceIndex.Search
-test-only internal/db/vector_brute.go NewBruteForceIndex
-test-only internal/db/vector_index.go CosineSimilarityF64
 test-only internal/hostresources/sampler.go SetSamplerForTests
 test-only internal/llm/capacity.go NewCapacityTracker
 test-only internal/llm/cascade.go CascadeOptimizer.Record

@@ -17,7 +17,7 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 	isSearch := query != ""
 
 	// Part 0: Reusable workflows (rich records with steps + preconditions).
-	// Use the hybrid-first variant so workflow retrieval rides FTS+vector
+	// Use the hybrid-first variant so workflow retrieval rides FTS
 	// instead of a single LIKE prefilter.
 	weight := mr.config.HybridWeight
 	if weight <= 0 {

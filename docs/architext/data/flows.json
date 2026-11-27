@@ -962,7 +962,7 @@
           "from": "memory-system",
           "to": "sqlite-store",
           "action": "query memory repositories",
-          "summary": "Memory repositories search working, episodic, semantic, FTS/vector, and relationship records.",
+          "summary": "Memory repositories search working, episodic, semantic, FTS, and relationship records.",
           "data": [
             "memory-records",
             "telemetry"
