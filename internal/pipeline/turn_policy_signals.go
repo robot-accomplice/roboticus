@@ -50,8 +50,12 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 	// lean routed "Return to the original topic..." onto the scheduling envelope
 	// (looksLikeSchedulingTask=false), arming task_deferral with
 	// scheduling-evidence obligations a discussion answer cannot satisfy.
+	// KOP-217: the margin-only lean also yields to a social lean. "Greet me
+	// briefly." crossed the scheduling margin; the social head scores it +0.0825
+	// against a 0.0 cut, while every held-out scheduler turn scores <= -0.0565
+	// (TestTurnSocialCalibrationSoak), so the yield cannot strip a real scheduler.
 	requiresScheduling := looksLikeSchedulingTask(lower) ||
-		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower) &&
+		(cl.LeansScheduling() && !cl.LeansSocial() && !isContextSettingOnlyTurn(lower) &&
 			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
 			!returnToPriorTopicPrompt(lower) && !recallsPriorObservationTurn(lower))
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)

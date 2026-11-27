@@ -307,6 +307,10 @@ type TurnClassification struct {
 	// IntentQuestionMargin is cos(turn, intentQuestion) minus the best competing
 	// intent centroid (action or social). Positive leans information-seeking.
 	IntentQuestionMargin float64
+	// IntentSocialMargin is cos(turn, intentSocial) minus the best competing
+	// intent centroid (action or question). Positive leans phatic/social: no
+	// information or action obligation.
+	IntentSocialMargin float64
 	// SchedulingMargin is cos(turn, schedulingTurn) minus the better of cos(turn, liveWebTurn) and
 	// cos(turn, selfContained). Positive leans "this is about the agent's own scheduler". It used to
 	// be scheduling minus live web only, which has no "neither" answer: a discussion of agent
@@ -398,6 +402,23 @@ func (tc TurnClassification) LeansQuestion() bool {
 	return tc.Classified && tc.IntentQuestionMargin >= TurnIntentQuestionThreshold
 }
 
+// TurnIntentSocialThreshold is the IntentSocialMargin a turn must exceed to read
+// as phatic. Calibrated on the bundled nomic embedder via
+// TestTurnSocialCalibrationSoak (2026-11-27): social held-out min +0.0324 (with
+// request-shaped greetings such as "Greet me briefly.", the KOP-217 turn, at
+// +0.0825); action, question and scheduler held-out max -0.0565. The gap midpoint
+// is -0.012; the cut sits at 0.0, nearer the social side, because a false social
+// lean takes tools off a turn that needs them. Re-derive on embedder change.
+const TurnIntentSocialThreshold = 0.0
+
+// LeansSocial reports whether the turn semantically reads as phatic/social (a
+// greeting, thanks, banter). Requires a real classification. The comparison is
+// strict: a margin left at its zero value (a partly filled classification) must
+// not read as social, because a social lean takes tools off the turn.
+func (tc TurnClassification) LeansSocial() bool {
+	return tc.Classified && tc.IntentSocialMargin > TurnIntentSocialThreshold
+}
+
 // TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to (a) count as a scheduling
 // turn when the looksLikeSchedulingTask markers miss it, and (b) win the scheduling-vs-web tie that
 // web-read otherwise takes by case order. Measured 2026-10-02 on the bundled nomic sidecar (the
@@ -465,6 +486,7 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		social := llm.CosineSimilarity(vec, cs.intentSocial)
 		out.IntentActionMargin = action - max(question, social)
 		out.IntentQuestionMargin = question - max(action, social)
+		out.IntentSocialMargin = social - max(action, question)
 	}
 	if cs.schedulingTurn != nil && cs.liveWebTurn != nil {
 		out.SchedulingMargin = llm.CosineSimilarity(vec, cs.schedulingTurn) -
