@@ -43,7 +43,7 @@ const (
 	RiskSafe      RiskLevel = iota // No side effects
 	RiskCaution                    // Reads data, may expose information
 	RiskDangerous                  // Writes data, executes code
-	RiskForbidden                  // Never allowed without explicit creator override
+	RiskForbidden                  // Operator authority only; never denied to the operator (KOP-433)
 )
 
 func (r RiskLevel) String() string {
