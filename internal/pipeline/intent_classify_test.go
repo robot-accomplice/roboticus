@@ -5,25 +5,27 @@ import (
 	"testing"
 )
 
-// TestClassifyIntentSemanticFirst_KeywordIsOnlyTheAbstainFallback pins H6.
+// TestClassifyIntentSemanticFirst_AbstainIsChatNotAKeywordGuess pins KOP-428 B1.
 //
-// The repo treats phrase-matching-for-classification as an anti-pattern, and the semantic
-// classifier was already made authoritative -- but at only ONE of three call sites. verifier.go
-// (which set the GUARD-FACING ctx.Intent; since deleted with the verifier pass) and the memory
-// retriever adapter still let substring matching be the sole classifier. A comment claimed "substring brittleness can no longer DECIDE
-// a gating intent"; it was true in one place and false in two, which is worse than a known gap
-// because the comment made it look handled.
-//
-// Contract: semantic wins whenever it answers; the keyword registry is reachable ONLY when
-// semantic abstains (no embedder / no confident margin).
-func TestClassifyIntentSemanticFirst_KeywordIsOnlyTheAbstainFallback(t *testing.T) {
+// The keyword registry used to answer whenever the semantic classifier abstained. That made
+// substring matching the classifier on every embedder-less turn and on every low-margin turn:
+// "transfer 10 SOL to Bob" became financial_action because it contained "transfer", and that
+// intent feeds the guards. The project rule is that word matching never decides a gating
+// intent. So an abstain must stay an abstain: chat, zero confidence. The downstream stages
+// treat zero confidence as "no intent signal" and leave the decision to the model.
+func TestClassifyIntentSemanticFirst_AbstainIsChatNotAKeywordGuess(t *testing.T) {
 	ctx := context.Background()
 
-	// A nil semantic classifier = no embedder configured. The keyword fallback is deliberate
-	// here: a brittle guess beats losing intent routing entirely on an embedder-less install.
-	intent, _ := ClassifyIntentSemanticFirst(ctx, nil, "/status")
-	if intent != IntentCommand {
-		t.Errorf("with no embedder the keyword fallback must still route: got %q", intent)
+	// A nil semantic classifier = no embedder configured. A keyword guess here would
+	// route a financial-sounding turn as financial_action with no semantic evidence.
+	if intent, conf := ClassifyIntentSemanticFirst(ctx, nil, "transfer 10 SOL to Bob"); intent != IntentChat || conf != 0 {
+		t.Errorf("an abstain must return chat with zero confidence, got %q/%v", intent, conf)
+	}
+
+	// The slash-command check is structural (a leading "/"), not word matching, so it
+	// still routes with no embedder.
+	if intent, _ := ClassifyIntentSemanticFirst(ctx, nil, "/status"); intent != IntentCommand {
+		t.Errorf("a slash command must route as a command with no embedder: got %q", intent)
 	}
 
 	// An empty prompt must not reach any classifier.
@@ -33,16 +35,9 @@ func TestClassifyIntentSemanticFirst_KeywordIsOnlyTheAbstainFallback(t *testing.
 }
 
 // TestPrecomputeGuardScores_UsesSemanticForTheGuardFacingIntent pins the site that mattered
-// most: ctx.Intent here feeds the GUARDS. Deriving it from substrings meant "what model of
-// laptop should I buy" could land as model_identity and any sentence containing "balance" as
-// financial_action -- a gating decision made by keyword.
-//
-// With no semantic classifier the fallback still applies (documented degradation), so this
-// asserts the WIRING: the guard-facing intent now flows through the single entry point rather
-// than calling the keyword registry directly.
-// The verifier that formerly held this intent is deleted. The guard-facing intent now
-// comes from precomputeGuardScores, which is the single remaining writer of ctx.Intents,
-// so the wiring contract is pinned there instead.
+// most: ctx.Intent here feeds the GUARDS, so it must come from the single entry point
+// (ClassifyIntentSemanticFirst), never from a direct substring check. precomputeGuardScores
+// is the only writer of ctx.Intents.
 func TestPrecomputeGuardScores_UsesSemanticForTheGuardFacingIntent(t *testing.T) {
 	gctx := &GuardContext{UserPrompt: "/status"}
 	precomputeGuardScores(gctx, "some answer")

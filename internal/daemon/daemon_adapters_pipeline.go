@@ -40,8 +40,7 @@ func (a *injectionAdapter) StripInboundControlMarkers(text string) string {
 //
 // intent is the semantic classifier: this adapter used to classify by SUBSTRING MATCHING alone
 // (pipeline.NewIntentRegistry), so a query mentioning "balance" was routed as a financial action
-// regardless of meaning. nil degrades to the keyword fallback inside ClassifyIntentSemanticFirst
-// rather than losing intent routing entirely.
+// regardless of meaning. nil makes ClassifyIntentSemanticFirst abstain (chat, zero confidence).
 type retrieverAdapter struct {
 	r      *memory.Retriever
 	intent *pipeline.SemanticIntentClassifier

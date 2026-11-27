@@ -232,7 +232,7 @@ const IntentSemanticMargin = 0.02
 // lexical pre-filters handle the two exact intents (slash command,
 // acknowledgement). Returns (IntentChat, 0) when the classifier/embedder is nil,
 // the prompt is blank, centroids are unavailable, or no category clears the
-// margin — callers then fall back to the keyword classifier.
+// margin. That abstain is final: there is no keyword fallback (KOP-428).
 func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) (Intent, float64) {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
@@ -273,10 +273,9 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	return topIntent, topSim
 }
 
-// Classify wires the SemanticIntentClassifier into the IntentClassifier
-// interface used by IntentRegistry. The registry calls classifiers without a
-// context, so the package background context is used (centroids are cached
-// per embedding version).
+// ClassifyIntent is the context-free form of Classify for callers that have no
+// context (classifySubgoals). It uses the background context; centroids are
+// cached per embedding version.
 func (c *SemanticIntentClassifier) ClassifyIntent(content string) (Intent, float64) {
 	return c.Classify(context.Background(), content)
 }
