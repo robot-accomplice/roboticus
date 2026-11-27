@@ -135,7 +135,6 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	}
 	llmSvc.SeedStartup(ctx, store)
 
-	tools := benchmarkToolRegistry(cfg, store)
 	injection := agent.NewInjectionDetector()
 	policyEngine := policy.NewEngine(benchmarkPolicyConfig(cfg, modelWorkspace))
 	// THE BENCHMARK HAS NO OPERATOR, SO IT MUST NEVER GATE. A gated call waits for a human
@@ -185,6 +184,12 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	}, store)
 
 	embedClient := benchmarkEmbeddingClient(cfg)
+	tools, err := benchmarkToolRegistry(ctx, cfg, store, embedClient)
+	if err != nil {
+		cancel()
+		stopSidecar()
+		return nil, err
+	}
 	memMgr.SetEmbeddingClient(embedClient)
 	retriever.SetEmbeddingClient(embedClient)
 	retriever.SetCompleter(llmSvc)
@@ -416,7 +421,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	})
 }
 
-func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistry {
+func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Store, ec *llm.EmbeddingClient) (*agent.ToolRegistry, error) {
 	tools := agent.NewToolRegistry()
 	tools.Register(&agenttools.EchoTool{})
 	tools.Register(&agenttools.BashTool{})
@@ -466,5 +471,11 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	} else if err != nil {
 		log.Warn().Err(err).Msg("benchmark runtime: plugin registry unavailable")
 	}
-	return tools
+	// get_tool_list ranks by descriptor embeddings. Without them every bench turn abstains with
+	// no_descriptor_embeddings and the run measures a catalog the daemon never serves. The run
+	// fails instead, as it does for an embedder that is not proven (ensureBenchmarkEmbedderSidecar).
+	if err := tools.EmbedDescriptors(ctx, ec); err != nil {
+		return nil, fmt.Errorf("benchmark runtime: embed tool descriptors: %w", err)
+	}
+	return tools, nil
 }
