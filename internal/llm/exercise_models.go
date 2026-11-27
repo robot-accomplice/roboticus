@@ -52,7 +52,7 @@ const (
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
 	// ExerciseOutcomeCodingToolchainUnavailable means the GRADER lacked the toolchain, so the coding
 	// axes could not be evaluated. It is an environment fact, never a model verdict, and it is listed
-	// in db.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
+	// in ledgervocab.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
 	// router priors. Previously this situation was indistinguishable from a compile failure and was
 	// recorded as quality_gate_failure at 0.00 with a rationale asserting the artifact did not
 	// compile -- an accusation the model had not earned.

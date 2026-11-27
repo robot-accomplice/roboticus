@@ -29,7 +29,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
 
@@ -134,7 +134,7 @@ func isUntrustedToolResult(m llm.Message) bool {
 		return false
 	}
 	switch m.ToolStatus {
-	case "", db.ToolCallStatusSuccess, db.ToolCallStatusError:
+	case "", ledgervocab.ToolCallStatusSuccess, ledgervocab.ToolCallStatusError:
 	default:
 		return false
 	}

@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"testing"
 )
 
@@ -124,7 +124,7 @@ func TestToolResultSignalsFailure_TrustsTheExecutorNotTheProse(t *testing.T) {
 		},
 		{
 			name:       "successful call returning a policy denial",
-			entry:      ToolResultEntry{ToolName: "bash", Output: "Policy denied: requires operator authority", Status: db.ToolCallStatusDenied},
+			entry:      ToolResultEntry{ToolName: "bash", Output: "Policy denied: requires operator authority", Status: ledgervocab.ToolCallStatusDenied},
 			want:       true,
 			wantReason: "a denial is a typed refusal, not free-text prose matching",
 		},

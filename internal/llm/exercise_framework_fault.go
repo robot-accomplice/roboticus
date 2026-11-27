@@ -4,10 +4,9 @@ package llm
 
 import (
 	"fmt"
+	"kopos/internal/ledgervocab"
 	"sort"
 	"strings"
-
-	"kopos/internal/db"
 )
 
 // FrameworkFaultReason names the framework's own refusals among a row's tool faults, or "" when
@@ -20,8 +19,8 @@ import (
 // doing and is exactly the quality signal the benchmark exists to capture. Excusing the second
 // would stop it measuring anything.
 //
-// It reads the recorded status and nothing else. The predicate lives in internal/db beside the
-// ledger it describes, so writers and readers share one vocabulary; recovering this distinction
+// It reads the recorded status and nothing else. The predicate lives in the leaf package
+// internal/ledgervocab, so writers and readers of the ledger share one vocabulary; recovering this distinction
 // by matching words in the tool's output is the anti-pattern that produced the miscount it
 // replaces.
 //
@@ -31,7 +30,7 @@ import (
 func FrameworkFaultReason(faults []ToolFault) string {
 	seen := map[string][]string{}
 	for _, f := range faults {
-		if !db.ToolCallStatusIsFrameworkFault(f.Status) {
+		if !ledgervocab.ToolCallStatusIsFrameworkFault(f.Status) {
 			continue
 		}
 		status := strings.ToLower(strings.TrimSpace(f.Status))

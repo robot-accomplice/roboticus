@@ -1,10 +1,9 @@
 package llm
 
 import (
+	"kopos/internal/ledgervocab"
 	"strings"
 	"testing"
-
-	"kopos/internal/db"
 )
 
 // TestFrameworkFaultReason_SeparatesTheFrameworkFromTheModel is the predicate the whole
@@ -22,19 +21,19 @@ import (
 func TestFrameworkFaultReason_SeparatesTheFrameworkFromTheModel(t *testing.T) {
 	t.Run("framework refusals are named", func(t *testing.T) {
 		got := FrameworkFaultReason([]ToolFault{
-			{ToolName: "write_file", Status: db.ToolCallStatusDeniedSandbox,
+			{ToolName: "write_file", Status: ledgervocab.ToolCallStatusDeniedSandbox,
 				Output: "absolute paths must be in allowed_paths list"},
 		})
 		if got == "" {
 			t.Fatal("a sandbox refusal produced no reason; the row would read as the model's failure")
 		}
-		if !strings.Contains(got, "write_file") || !strings.Contains(got, db.ToolCallStatusDeniedSandbox) {
+		if !strings.Contains(got, "write_file") || !strings.Contains(got, ledgervocab.ToolCallStatusDeniedSandbox) {
 			t.Errorf("reason %q must name the tool and the recorded status so the row is actionable", got)
 		}
 	})
 
 	t.Run("the model's own mistakes are NOT excused", func(t *testing.T) {
-		for _, status := range []string{db.ToolCallStatusInvalidArguments, db.ToolCallStatusUnknownTool} {
+		for _, status := range []string{ledgervocab.ToolCallStatusInvalidArguments, ledgervocab.ToolCallStatusUnknownTool} {
 			if got := FrameworkFaultReason([]ToolFault{{ToolName: "write_file", Status: status}}); got != "" {
 				t.Errorf("status %q was attributed to the framework (%q); calling a tool badly is "+
 					"the model's doing and is exactly the quality signal being measured", status, got)
@@ -44,7 +43,7 @@ func TestFrameworkFaultReason_SeparatesTheFrameworkFromTheModel(t *testing.T) {
 
 	t.Run("a tool failing on its own terms is not a refusal", func(t *testing.T) {
 		if got := FrameworkFaultReason([]ToolFault{
-			{ToolName: "http_fetch", Status: db.ToolCallStatusError, Output: "connection refused"},
+			{ToolName: "http_fetch", Status: ledgervocab.ToolCallStatusError, Output: "connection refused"},
 		}); got != "" {
 			t.Errorf("a generic tool error was attributed to the framework: %q", got)
 		}
@@ -58,8 +57,8 @@ func TestFrameworkFaultReason_SeparatesTheFrameworkFromTheModel(t *testing.T) {
 
 	t.Run("stable across orderings", func(t *testing.T) {
 		a := []ToolFault{
-			{ToolName: "write_file", Status: db.ToolCallStatusDeniedSandbox},
-			{ToolName: "bash", Status: db.ToolCallStatusDenied},
+			{ToolName: "write_file", Status: ledgervocab.ToolCallStatusDeniedSandbox},
+			{ToolName: "bash", Status: ledgervocab.ToolCallStatusDenied},
 		}
 		b := []ToolFault{a[1], a[0]}
 		if FrameworkFaultReason(a) != FrameworkFaultReason(b) {

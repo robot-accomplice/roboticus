@@ -3,10 +3,9 @@ package llm
 import (
 	"context"
 	"errors"
+	"kopos/internal/ledgervocab"
 	"testing"
 	"time"
-
-	"kopos/internal/db"
 )
 
 // recordingAuthorizer counts how often it is asked and answers a fixed way.
@@ -38,7 +37,7 @@ func faultingRequest(models []string) ExerciseRequest {
 				LatencyMs:    1,
 				ToolFaults: []ToolFault{{
 					ToolName: "write_file",
-					Status:   db.ToolCallStatusDeniedSandbox,
+					Status:   ledgervocab.ToolCallStatusDeniedSandbox,
 					Output:   "absolute paths must be in allowed_paths list",
 				}},
 			}, nil
