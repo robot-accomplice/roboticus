@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"sort"
 	"strings"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mcp"
+	"kopos/internal/netguard"
 	"kopos/internal/oauth"
 )
 
@@ -330,18 +332,15 @@ func configuredChannelNames(cfg *core.Config) map[string]bool {
 	return out
 }
 
-// isLoopbackBind reports whether a bind address keeps the API off the network.
+// isLoopbackBind reports whether a bind address keeps the API off the network. It strips a port
+// only when net.SplitHostPort parses one, so a bare IPv6 literal such as "::1" stays whole, and
+// it leaves the loopback decision to netguard.IsLoopbackHost, the one owner of that check.
 func isLoopbackBind(bind string) bool {
-	host := bind
-	if i := strings.LastIndex(bind, ":"); i >= 0 && !strings.Contains(bind[i+1:], ":") {
-		host = bind[:i]
+	host := strings.TrimSpace(bind)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
-	host = strings.Trim(strings.TrimSpace(host), "[]")
-	switch host {
-	case "", "127.0.0.1", "::1", "localhost":
-		return true
-	}
-	return strings.HasPrefix(host, "127.")
+	return netguard.IsLoopbackHost(host)
 }
 
 // escapeLikePrefix escapes the LIKE metacharacters in a literal prefix.
