@@ -367,7 +367,7 @@ cmd/ ──> daemon/ ──> api/ ──> pipeline/ ──> agent/ ──> llm/ 
 daemon/ ──> agent/ , channel/ , schedule/ , session/ , mcp/   (composition root wires subsystems)
 ```
 
-_Note: `pipeline/` imports `agent/`, `session/`, `db/`, `llm/` and `core/`; it does not import `schedule/`, `mcp/`, `plugin/` or `channel/`. `llm/ ──> db/` and `llm/ ──> update/` exist today and are listed as known violations in `internal/archfitness/importgraph_test.go` (KOP-453)._
+_Note: `pipeline/` imports `agent/`, `session/`, `db/`, `llm/` and `core/`; it does not import `schedule/`, `mcp/`, `plugin/` or `channel/`. `llm/ ──> db/` exists today and is listed as a known violation in `internal/archfitness/importgraph_test.go` (KOP-453)._
 
 _Note: `internal/wallet/` holds the on-chain helpers. The daemon (`daemon/wallet_poller.go`, `daemon/x402_activation.go`) and the api websocket config control (`api/ws_control_config.go`) import it. HTTP `/api/wallet/*` routes read wallet-related fields via `db/`._
 
