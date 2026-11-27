@@ -97,19 +97,14 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 	return ks, nil
 }
 
-// OpenKeystoreMachine opens the keystore using the machine-derived passphrase,
-// matching the Rust kopos unlock_machine behavior. This reads or creates
-// a stable machine-id at ~/.kopos/machine-id and derives the passphrase
-// as "kopos-machine-key:{id}".
-//
-// If KOPOS_MASTER_KEY is set, it takes precedence over machine-id.
+// OpenKeystoreMachine opens the keystore under its master key: KOPOS_MASTER_KEY when set,
+// else the random key in the OS vault (macOS login Keychain). A keystore still under the
+// machine-id key moves once to the new key (KOP-424). Without a vault (non-macOS) the
+// machine-id key at ~/.kopos/machine-id stays in use.
 func OpenKeystoreMachine() (*Keystore, error) {
 	path := filepath.Join(ConfigDir(), "keystore.enc")
-	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
-	if passphrase == "" {
-		passphrase, explicit = MachinePassphrase(), false
-	}
-	return openMachineKeystore(path, passphrase, explicit)
+	ks, _, err := openInstanceKeystore(path, machineIDPath(), processMasterKeyVault())
+	return ks, err
 }
 
 // OpenKeystoreMachineForConfig opens the keystore owned by the runtime
@@ -127,34 +122,13 @@ func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
 func OpenKeystoreMachineForConfigWithReport(cfg *Config) (*Keystore, KeystoreMigrationReport, error) {
 	instanceDir := InstanceDir(cfg)
 	path := filepath.Join(instanceDir, "keystore.enc")
-	passphrase, explicit := os.Getenv("KOPOS_MASTER_KEY"), true
-	if passphrase == "" {
-		passphrase, explicit = MachinePassphraseForDir(instanceDir), false
-	}
-	return openMachineKeystoreReport(path, passphrase, explicit)
+	return openInstanceKeystore(path, filepath.Join(instanceDir, "machine-id"), processMasterKeyVault())
 }
 
 // MachinePassphrase reads or creates the machine-id and returns the derived
 // passphrase in the format "kopos-machine-key:{hex-id}".
 func MachinePassphrase() string {
 	idPath := machineIDPath()
-	id, err := os.ReadFile(idPath)
-	if err == nil {
-		trimmed := strings.TrimSpace(string(id))
-		if trimmed != "" {
-			return machineKeyPrefix + trimmed
-		}
-	}
-	return machineKeyPrefix + createMachineID(idPath)
-}
-
-// MachinePassphraseForDir derives the machine passphrase from a specific
-// Kopos instance root.
-func MachinePassphraseForDir(instanceDir string) string {
-	if strings.TrimSpace(instanceDir) == "" {
-		return MachinePassphrase()
-	}
-	idPath := filepath.Join(instanceDir, "machine-id")
 	id, err := os.ReadFile(idPath)
 	if err == nil {
 		trimmed := strings.TrimSpace(string(id))
