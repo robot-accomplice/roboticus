@@ -41,28 +41,6 @@ func TestScopeFilterClause_UnknownLayerFailsClosed(t *testing.T) {
 	}
 }
 
-func TestFilterIDsByScopes_BatchedAndExcludesUnscoped(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	repo := NewMemoryScopeRepository(store)
-	for _, id := range []string{"a1", "b1", "none"} {
-		if _, err := store.writeDB.Exec(`INSERT INTO episodic_memory (id, classification, content) VALUES (?, 'x', 'c')`, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_ = repo.TagMemoryScope(ctx, "episodic_memory", "a1", Scope{Kind: "principal", ID: "a"})
-	_ = repo.TagMemoryScope(ctx, "episodic_memory", "b1", Scope{Kind: "principal", ID: "b"})
-
-	refs := []MemoryRef{{Layer: "episodic_memory", ID: "a1"}, {Layer: "episodic_memory", ID: "b1"}, {Layer: "episodic_memory", ID: "none"}}
-	got, err := repo.FilterRefsByScopes(ctx, refs, []Scope{{Kind: "principal", ID: "a"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].ID != "a1" {
-		t.Fatalf("filter principal:a kept %v; want only a1 (never b1, never the unscoped row)", got)
-	}
-}
-
 func TestScopesForRefs_OneBatchedLookup(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

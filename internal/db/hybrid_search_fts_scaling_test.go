@@ -27,7 +27,7 @@ func TestHybridSearch_FTSScoreScaledByHybridWeight(t *testing.T) {
 	wantFTS := 1.0 / (1.0 - bm25)
 
 	for _, weight := range []float64{0, 0.3, 0.5} {
-		results := HybridSearch(ctx, store, query, []float32{1, 0, 0}, 10, weight, nil)
+		results := HybridSearch(ctx, store, query, 10, weight)
 		if len(results) != 1 || results[0].SourceID != "e1" {
 			t.Fatalf("weight %.1f: want only e1, got %+v", weight, results)
 		}

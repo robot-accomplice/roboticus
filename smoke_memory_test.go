@@ -28,10 +28,6 @@ func TestSmoke_Memory(t *testing.T) {
 	assertStatus(t, resp, 200)
 	t.Log("PASS: memory consolidate")
 
-	resp = post(t, client, base+"/api/memory/reindex", nil)
-	assertStatus(t, resp, 200)
-	t.Log("PASS: memory reindex")
-
 	resp = get(t, client, base+"/api/stats/memory-analytics")
 	assertStatus(t, resp, 200)
 	body := readJSON(t, resp)

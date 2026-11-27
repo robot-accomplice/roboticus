@@ -259,11 +259,11 @@ func (mr *Retriever) retrieveTier(ctx context.Context, tier MemoryTier, mode Ret
 		raw, ids := mr.retrieveEpisodicRefs(ctx, query, queryEmbed, budgetTokens, corpusSize)
 		return wrapTierEntriesWithRefs(tier, mode, raw, "episodic_memory", ids)
 	case TierSemantic:
-		return mr.retrieveSemanticEvidence(ctx, query, queryEmbed, mode, budgetTokens)
+		return mr.retrieveSemanticEvidence(ctx, query, mode, budgetTokens)
 	case TierProcedural:
-		return wrapTierEntries(tier, mode, mr.retrieveProceduralMemory(ctx, query, queryEmbed, mode, budgetTokens))
+		return wrapTierEntries(tier, mode, mr.retrieveProceduralMemory(ctx, query, mode, budgetTokens))
 	case TierRelationship:
-		return mr.retrieveRelationshipEvidence(ctx, query, queryEmbed, mode, budgetTokens)
+		return mr.retrieveRelationshipEvidence(ctx, query, mode, budgetTokens)
 	default:
 		return nil
 	}

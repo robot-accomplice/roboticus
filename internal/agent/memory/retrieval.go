@@ -52,7 +52,6 @@ type Retriever struct {
 	budgets       TierBudget
 	embedClient   *llm.EmbeddingClient // shared client, set once at boot; self-rebinds on reprovision (see Manager.embedClient)
 	completer     llm.Completer
-	vectorIndex   db.VectorIndex
 	charsPerToken int
 }
 
@@ -79,47 +78,11 @@ func (mr *Retriever) SetCompleter(c llm.Completer) {
 	mr.completer = c
 }
 
-// SetVectorIndex attaches a vector index for ANN-based retrieval.
-func (mr *Retriever) SetVectorIndex(idx db.VectorIndex) {
-	mr.vectorIndex = idx
-}
-
 // (v1.0.6) SetIntents was removed — intents now travel via
 // memory.WithIntents(ctx, ...) and are read by intentsFromContext(ctx)
 // inside Retrieve. See intents_context.go for the rationale. Old callers
 // that still used SetIntents will fail at compile time, which is the
 // intended behavior: the shared-state pattern is gone, not renamed.
-
-// MemoryEntry represents a memory result from ANN retrieval.
-type MemoryEntry struct {
-	SourceTable    string  `json:"source_table"`
-	SourceID       string  `json:"source_id"`
-	ContentPreview string  `json:"content_preview"`
-	Similarity     float64 `json:"similarity"`
-}
-
-// RetrieveWithANN uses the vector index for approximate nearest-neighbor
-// search over memory embeddings. Falls back to empty results if the index is
-// not built or has insufficient entries.
-func (mr *Retriever) RetrieveWithANN(ctx context.Context, embedding []float32, k int) []MemoryEntry {
-	if mr.vectorIndex == nil || !mr.vectorIndex.IsBuilt() || k <= 0 {
-		return nil
-	}
-
-	// Under a scope filter the index results are post-filtered (the index cannot filter itself);
-	// a failed scope lookup returns nothing.
-	results := db.ScopedVectorSearch(ctx, mr.store, mr.vectorIndex, embedding, k, ScopeFiltersFrom(ctx))
-	entries := make([]MemoryEntry, len(results))
-	for i, r := range results {
-		entries[i] = MemoryEntry{
-			SourceTable:    r.SourceTable,
-			SourceID:       r.SourceID,
-			ContentPreview: r.ContentPreview,
-			Similarity:     r.Similarity,
-		}
-	}
-	return entries
-}
 
 // Entry represents a retrieved memory.
 type Entry struct {
@@ -147,19 +110,15 @@ type RetrievalMetrics struct {
 
 	// Collapse detection signals — these track the health of retrieval precision.
 	// ScoreSpread approaching 0 indicates semantic collapse (all results score alike).
-	ScoreSpread    float64 `json:"score_spread"`     // top-1 minus top-k score delta
-	AvgFTSScore    float64 `json:"avg_fts_score"`    // mean FTS leg score across results
-	AvgVectorScore float64 `json:"avg_vector_score"` // mean vector leg score across results
-	CorpusSize     int     `json:"corpus_size"`      // memory_index entries at query time
-	HybridWeight   float64 `json:"hybrid_weight"`    // effective weight used (adaptive)
+	ScoreSpread  float64 `json:"score_spread"`  // top-1 minus top-k score delta
+	AvgFTSScore  float64 `json:"avg_fts_score"` // mean FTS leg score across results
+	CorpusSize   int     `json:"corpus_size"`   // memory_index entries at query time
+	HybridWeight float64 `json:"hybrid_weight"` // effective weight used (adaptive)
 
-	// Scope constraints (E9). Filters and boosts are "kind:id" strings. ScopeFilterDropped counts
-	// only candidates removed in Go (the vector post-filter); SQL-side removals are not countable
-	// without a second query. ScopeBoostTouched counts rows whose score the boost multiplied.
-	ScopeFilters       []string `json:"scope_filters,omitempty"`
-	ScopeBoosts        []string `json:"scope_boosts,omitempty"`
-	ScopeFilterDropped int      `json:"scope_filter_dropped,omitempty"`
-	ScopeBoostTouched  int      `json:"scope_boost_touched,omitempty"`
+	// Scope constraints (E9). Filters and boosts are "kind:id" strings. ScopeBoostTouched counts rows whose score the boost multiplied.
+	ScopeFilters      []string `json:"scope_filters,omitempty"`
+	ScopeBoosts       []string `json:"scope_boosts,omitempty"`
+	ScopeBoostTouched int      `json:"scope_boost_touched,omitempty"`
 }
 
 // historyKeywords trigger inclusion of inactive/stale memories when present in query.
@@ -248,14 +207,10 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 		return "", metrics
 	}
 
-	// Record the scope constraints on the call, and count candidates the filter removes in Go.
+	// Record the scope constraints on the call.
 	metrics.ScopeFilters = scopeLabels(ScopeFiltersFrom(ctx))
 	metrics.ScopeBoosts = scopeLabels(scopeBoostsFrom(ctx))
 	annotateScopeConstraints(ctx, metrics.ScopeFilters, metrics.ScopeBoosts)
-	var drops *db.ScopeDropCounter
-	if len(metrics.ScopeFilters) > 0 {
-		ctx, drops = db.WithScopeDropCounter(ctx)
-	}
 
 	// Check if query requests historical/inactive memories.
 	includeInactive := false
@@ -340,13 +295,6 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	metrics.HybridWeight = AdaptiveHybridWeight(corpusSize)
 	if len(filtered) >= 2 {
 		metrics.ScoreSpread = filtered[0].Score - filtered[len(filtered)-1].Score
-	}
-
-	if drops != nil {
-		metrics.ScopeFilterDropped = drops.Dropped()
-		if tracer := retrievalTracerFromContext(ctx); tracer != nil {
-			tracer.Annotate("retrieval.scope.filter_dropped", metrics.ScopeFilterDropped)
-		}
 	}
 	return result, metrics
 }

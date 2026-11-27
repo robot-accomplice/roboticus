@@ -136,7 +136,6 @@ func TestNewServer_MemoryEndpoints(t *testing.T) {
 
 	postEndpoints := []string{
 		"/api/memory/consolidate",
-		"/api/memory/reindex",
 	}
 
 	for _, ep := range postEndpoints {

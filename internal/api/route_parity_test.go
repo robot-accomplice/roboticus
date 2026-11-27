@@ -83,7 +83,6 @@ func TestParity_APIRouteSet(t *testing.T) {
 		"GET /api/memory/semantic/categories",
 		"GET /api/memory/search",
 		"POST /api/memory/consolidate",
-		"POST /api/memory/reindex",
 
 		// Skills
 		"GET /api/skills",
@@ -227,5 +226,14 @@ func TestParity_APIRouteSet(t *testing.T) {
 	if len(missing) > 0 {
 		sort.Strings(missing)
 		t.Errorf("missing %d critical API routes:\n  %s", len(missing), strings.Join(missing, "\n  "))
+	}
+
+	// Retired routes must stay gone. POST /api/memory/reindex built an ANN index
+	// that retrieval no longer reads (KOP-404/KOP-417 follow-up); serving it would
+	// report a rebuild that changes nothing.
+	for _, gone := range []string{"POST /api/memory/reindex"} {
+		if registeredSet[gone] {
+			t.Errorf("retired route %s is still registered", gone)
+		}
 	}
 }

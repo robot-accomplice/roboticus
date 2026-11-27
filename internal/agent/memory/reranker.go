@@ -25,7 +25,6 @@ type Evidence struct {
 	SourceCategory string
 	Score          float64 // blended retrieval score from HybridSearch
 	FTSScore       float64 // per-leg FTS score (0 if not found by FTS)
-	VecScore       float64 // per-leg vector score (0 if not found by vector)
 	AgeDays        float64 // how old the entry is
 	IsCanonical    bool    // true for authoritative/policy documents
 	AuthorityScore float64 // 0-1 source authority signal
