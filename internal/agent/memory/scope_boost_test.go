@@ -221,7 +221,7 @@ func TestRetrieveWithMetrics_RecordsScopeConstraintsAndBoost(t *testing.T) {
 func TestRetrieveWithMetrics_NoConstraintsRecordsNoScopeFields(t *testing.T) {
 	mr, _ := newScopeRetriever(t)
 	_, m := mr.RetrieveWithMetrics(context.Background(), "sess", scopeQuery, 2000)
-	if m.ScopeFilters != nil || m.ScopeBoosts != nil || m.ScopeBoostTouched != 0 || m.ScopeFilterDropped != 0 {
+	if m.ScopeFilters != nil || m.ScopeBoosts != nil || m.ScopeBoostTouched != 0 {
 		t.Errorf("scope metrics must be empty without constraints: %+v", m)
 	}
 }

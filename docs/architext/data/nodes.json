@@ -1002,7 +1002,7 @@
       "id": "memory-system",
       "type": "service",
       "name": "Memory system",
-      "summary": "Working, episodic, semantic, relationship, retrieval, FTS/vector, curation, and post-turn ingest capabilities.",
+      "summary": "Working, episodic, semantic, relationship, retrieval, FTS, curation, and post-turn ingest capabilities.",
       "responsibilities": [
         "Retrieve relevant context.",
         "Persist post-turn memory.",

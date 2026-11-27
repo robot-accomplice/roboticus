@@ -313,7 +313,7 @@ CREATE TABLE embeddings (
 CREATE INDEX idx_embeddings_source ON embeddings(source_table, source_id);
 ```
 - Stores f32 vectors as little-endian BLOBs.
-- Paired with in-memory HNSW index (AnnIndex) for ANN search.
+- Not read by memory retrieval. Hybrid search is FTS-only.
 
 #### memory_scope (scope tags)
 ```sql
@@ -659,9 +659,8 @@ constraint it carries. The list is then re-sorted. A candidate that has no row i
 nothing is boosted and the failure is traced.
 
 **Instrumentation.** `RetrievalMetrics` records `ScopeFilters`, `ScopeBoosts`,
-`ScopeFilterDropped` and `ScopeBoostTouched`. The retrieval trace carries the matching
-`retrieval.scope.*` keys. `ScopeFilterDropped` counts only candidates that the Go-side vector
-post-filter removed. SQL-side removals are not counted.
+`ScopeBoostTouched`. The retrieval trace carries the matching
+`retrieval.scope.*` keys.
 
 **Consolidation.** Curation keeps the boundary (see 4.1). It never merges rows with different
 scope sets. It promotes episodes into a semantic row only when all sources share one scope set,
@@ -716,7 +715,6 @@ back to the originating tool call.
 | GET | `/api/memory/search?q=<text>` | FTS5 + LIKE fallback search |
 | GET | `/api/memory/health` | Retrieval analytics |
 | POST | `/api/memory/consolidate` | Trigger memory curation through the legacy consolidate path |
-| POST | `/api/memory/reindex` | Backfill memory_index |
 
 ### 6.3 CLI Commands
 

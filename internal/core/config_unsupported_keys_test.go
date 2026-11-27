@@ -1,6 +1,8 @@
 package core
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -101,5 +103,31 @@ func TestUnsupportedConfigKeys_ReportsRemovedSandboxRequired(t *testing.T) {
 	}
 	if slices.Contains(got, "security.api_authority") {
 		t.Errorf("reported the SUPPORTED key security.api_authority; got %v", got)
+	}
+}
+
+// memory.vector_index_threshold sized the ANN index that retrieval no longer reads: the vector leg is
+// gone, so the key controls nothing. Configs that still set it must be REPORTED at boot (the once-at-
+// load WARN in warnUnsupportedConfigKeys), and loading them must still succeed: a retired knob is an
+// advisory, never a reason to refuse startup.
+func TestUnsupportedConfigKeys_ReportsRetiredVectorIndexThreshold(t *testing.T) {
+	raw := "[memory]\nvector_index_threshold = 1000\nhybrid_weight_override = 0.0\n"
+	got, err := UnsupportedConfigKeys([]byte(raw))
+	if err != nil {
+		t.Fatalf("UnsupportedConfigKeys: %v", err)
+	}
+	if !slices.Contains(got, "memory.vector_index_threshold") {
+		t.Errorf("memory.vector_index_threshold is not reported as unsupported; got %v", got)
+	}
+	if slices.Contains(got, "memory.hybrid_weight_override") {
+		t.Errorf("reported the SUPPORTED key memory.hybrid_weight_override; got %v", got)
+	}
+
+	path := filepath.Join(t.TempDir(), "kopos.toml")
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if _, err := LoadConfigFromFile(path); err != nil {
+		t.Fatalf("a config that still sets the retired key must load; got %v", err)
 	}
 }

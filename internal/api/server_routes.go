@@ -73,7 +73,6 @@ func registerMemoryRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/memory/semantic/{category}", routes.GetSemanticMemoryByCategory(state.Store))
 	r.Get("/api/memory/search", routes.SearchMemory(state.Store))
 	r.Post("/api/memory/consolidate", routes.TriggerConsolidation(state.Store, state.Config))
-	r.Post("/api/memory/reindex", routes.TriggerReindex(state.Store))
 	r.Post("/api/knowledge/ingest", routes.IngestKnowledge(state.Store))
 	r.Get("/api/stats/memory-analytics", routes.GetMemoryAnalytics(state.Store))
 	r.Get("/api/memory/health", routes.MemoryHealth(state.Store))

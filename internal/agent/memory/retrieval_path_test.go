@@ -74,7 +74,7 @@ func TestRetrievalPath_SemanticHybridFirstAndFTSFallback(t *testing.T) {
 		ctx := WithRetrievalTracer(ctx, tracer)
 
 		mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-		results := mr.retrieveSemanticEvidence(ctx, "canary release", nil, RetrievalHybrid, 200)
+		results := mr.retrieveSemanticEvidence(ctx, "canary release", RetrievalHybrid, 200)
 		if len(results) == 0 {
 			t.Fatalf("expected at least one semantic evidence row for 'canary release'")
 		}
@@ -94,7 +94,7 @@ func TestRetrievalPath_SemanticHybridFirstAndFTSFallback(t *testing.T) {
 		ctx := WithRetrievalTracer(ctx, tracer)
 
 		mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-		results := mr.retrieveSemanticEvidence(ctx, "deployment-window", nil, RetrievalHybrid, 200)
+		results := mr.retrieveSemanticEvidence(ctx, "deployment-window", RetrievalHybrid, 200)
 		if len(results) == 0 {
 			t.Fatalf("expected semantic evidence row for key lookup 'deployment-window'")
 		}
@@ -114,7 +114,7 @@ func TestRetrievalPath_SemanticHybridFirstAndFTSFallback(t *testing.T) {
 
 		mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 		// "zzznonexistent" can't match anything via FTS, vector, or LIKE.
-		_ = mr.retrieveSemanticEvidence(ctx, "zzznonexistent", nil, RetrievalHybrid, 200)
+		_ = mr.retrieveSemanticEvidence(ctx, "zzznonexistent", RetrievalHybrid, 200)
 
 		got, ok := tracer.get(retrievalPathKey(RetrievalTierSemantic))
 		if !ok {
@@ -131,7 +131,7 @@ func TestRetrievalPath_SemanticHybridFirstAndFTSFallback(t *testing.T) {
 
 		mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 		// RetrievalRecency is a browse mode, not a search.
-		_ = mr.retrieveSemanticEvidence(ctx, "anything", nil, RetrievalRecency, 200)
+		_ = mr.retrieveSemanticEvidence(ctx, "anything", RetrievalRecency, 200)
 
 		if _, ok := tracer.get(retrievalPathKey(RetrievalTierSemantic)); ok {
 			t.Fatalf("expected no semantic path annotation in browse mode; got %+v", tracer.entries)
@@ -152,7 +152,7 @@ func TestRetrievalPath_ProceduralHybridFirstAndAnnotation(t *testing.T) {
 	ctx = WithRetrievalTracer(ctx, tracer)
 
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	block := mr.retrieveProceduralMemory(ctx, "deploy", nil, RetrievalHybrid, 200)
+	block := mr.retrieveProceduralMemory(ctx, "deploy", RetrievalHybrid, 200)
 	if !strings.Contains(block, "deploy_cli") {
 		t.Fatalf("expected procedural block to surface deploy_cli; got %q", block)
 	}
@@ -178,7 +178,7 @@ func TestRetrievalPath_ProceduralIncludesDistilledOutcomePatterns(t *testing.T) 
 	}
 
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	block := mr.retrieveProceduralMemory(ctx, "permission denied", nil, RetrievalHybrid, 300)
+	block := mr.retrieveProceduralMemory(ctx, "permission denied", RetrievalHybrid, 300)
 	if !strings.Contains(block, "failure/error_mode: permission denied writing outside workspace") {
 		t.Fatalf("expected distilled procedural outcome in block, got %q", block)
 	}
@@ -202,7 +202,7 @@ func TestRetrievalPath_RelationshipHybridFirstAndAnnotation(t *testing.T) {
 	ctx = WithRetrievalTracer(ctx, tracer)
 
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	results := mr.retrieveRelationshipEvidence(ctx, "ledger", nil, RetrievalHybrid, 400)
+	results := mr.retrieveRelationshipEvidence(ctx, "ledger", RetrievalHybrid, 400)
 	if len(results) == 0 {
 		t.Fatalf("expected relationship evidence for 'ledger'")
 	}
@@ -237,7 +237,7 @@ func TestRetrievalPath_WorkflowHybridFirstAndAnnotation(t *testing.T) {
 	// Part 0 (which calls it directly). A query that lexically matches the
 	// workflow's name/tags must light up the workflow tier annotation.
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	block := mr.retrieveProceduralMemory(ctx, "canary", nil, RetrievalHybrid, 400)
+	block := mr.retrieveProceduralMemory(ctx, "canary", RetrievalHybrid, 400)
 	if !strings.Contains(block, "canary-release") {
 		t.Fatalf("expected workflow block to surface canary-release; got %q", block)
 	}
@@ -275,7 +275,7 @@ func TestRetrievalPath_LikeFallbackFiresWhenFTSMisses_Workflow(t *testing.T) {
 	// "rollback-staging" with the hyphen is a single FTS token that doesn't
 	// match the stored hyphenated name in BM25 directly, but the LIKE leg
 	// (which matches '%rollback-staging%' substring) does.
-	_ = mr.retrieveProceduralMemory(ctx, "rollback-staging", nil, RetrievalHybrid, 400)
+	_ = mr.retrieveProceduralMemory(ctx, "rollback-staging", RetrievalHybrid, 400)
 
 	got, ok := tracer.get(retrievalPathKey(RetrievalTierWorkflow))
 	if !ok {
@@ -285,35 +285,8 @@ func TestRetrievalPath_LikeFallbackFiresWhenFTSMisses_Workflow(t *testing.T) {
 	// split the hyphen depending on FTS5 tokenizer config) OR the LIKE leg
 	// rescued the search. What we MUST NOT see is "empty" — the workflow
 	// is in the corpus and either leg should find it.
-	if got != RetrievalPathFTS && got != RetrievalPathHybrid && got != RetrievalPathLikeFallback {
-		t.Fatalf("expected fts/hybrid/like_fallback for present workflow; got %q", got)
-	}
-}
-
-// TestRetrievalPath_ClassifyHybrid covers the path-classification helper
-// for every (ftsHits, vectorHits) combination so the classification stays
-// stable as new tier methods adopt it.
-func TestRetrievalPath_ClassifyHybrid(t *testing.T) {
-	cases := []struct {
-		name   string
-		fts    int
-		vector int
-		want   string
-	}{
-		{"both legs hit", 1, 1, RetrievalPathHybrid},
-		{"fts only", 3, 0, RetrievalPathFTS},
-		{"vector only", 0, 2, RetrievalPathVector},
-		{"neither hit", 0, 0, ""},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			got := classifyHybridPath(tc.fts, tc.vector)
-			if got != tc.want {
-				t.Fatalf("classifyHybridPath(%d, %d) = %q; want %q",
-					tc.fts, tc.vector, got, tc.want)
-			}
-		})
+	if got != RetrievalPathFTS && got != RetrievalPathLikeFallback {
+		t.Fatalf("expected fts/like_fallback for present workflow; got %q", got)
 	}
 }
 
@@ -329,8 +302,29 @@ func TestRetrievalPath_NoTracerInContextIsSafe(t *testing.T) {
 
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 	// No WithRetrievalTracer wrapping — nil tracer in context.
-	results := mr.retrieveSemanticEvidence(ctx, "token", nil, RetrievalHybrid, 200)
+	results := mr.retrieveSemanticEvidence(ctx, "token", RetrievalHybrid, 200)
 	if len(results) == 0 {
 		t.Fatalf("expected results even without tracer; got 0")
+	}
+}
+
+// TestRetrievalPath_ClassifyFTS pins the FTS-only classification: any FTS row
+// labels the tier "fts"; none returns "" so the caller runs the LIKE safety net.
+// A vector label must never come back, because no vector leg exists.
+func TestRetrievalPath_ClassifyFTS(t *testing.T) {
+	cases := []struct {
+		name string
+		fts  int
+		want string
+	}{
+		{"fts hit", 3, RetrievalPathFTS},
+		{"no fts hit", 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyFTSPath(tc.fts); got != tc.want {
+				t.Fatalf("classifyFTSPath(%d) = %q; want %q", tc.fts, got, tc.want)
+			}
+		})
 	}
 }

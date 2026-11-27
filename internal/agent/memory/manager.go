@@ -64,7 +64,6 @@ type Manager struct {
 	store       *db.Store
 	errBus      *errbus.ErrorBus
 	embedClient *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
-	vectorIndex db.VectorIndex
 }
 
 // NewManager creates a memory manager with the given config.
@@ -82,12 +81,8 @@ func (mm *Manager) SetErrBus(eb *errbus.ErrorBus) { mm.errBus = eb }
 // so the semantic tier activates here without re-calling this setter.
 func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient = ec }
 
-// SetVectorIndex attaches a vector index for incremental updates during ingestion.
-func (mm *Manager) SetVectorIndex(idx db.VectorIndex) { mm.vectorIndex = idx }
-
 // embedAndStore generates an embedding for content and persists it to the
-// embeddings table. If a vector index is attached, the entry is also added
-// incrementally for immediate retrieval availability.
+// embeddings table.
 //
 // This is a best-effort operation: embedding failures are logged and swallowed
 // so they never block memory ingestion. The consolidation pipeline backfills
@@ -120,16 +115,6 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: insert failed")
 		return
-	}
-
-	// Incremental vector index update for immediate retrieval availability.
-	if mm.vectorIndex != nil {
-		mm.vectorIndex.AddEntry(db.VectorEntry{
-			SourceTable:    sourceTable,
-			SourceID:       sourceID,
-			ContentPreview: preview,
-			Embedding:      vec,
-		})
 	}
 }
 

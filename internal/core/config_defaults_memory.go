@@ -10,7 +10,6 @@ func defaultMemoryConfig() MemoryConfig {
 		RelationshipBudget:   10,
 		HybridWeightOverride: 0, // 0 = adaptive (corpus-size based)
 		DecayHalfLifeDays:    7.0,
-		VectorIndexThreshold: 1000,
 		// DECOMMISSIONED in v1.2.0 (WS6): the bundled embedder sidecar owns
 		// its runtime and is pinned by GGUF content hash, which supersedes
 		// the legacy Ollama runtime-version drift guard. Empty by default

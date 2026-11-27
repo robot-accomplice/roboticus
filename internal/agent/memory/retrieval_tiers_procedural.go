@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, budgetTokens int) string {
+func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {
 	var b strings.Builder
 
 	filtered := query != "" && mode != RetrievalRecency
@@ -17,21 +17,21 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 	isSearch := query != ""
 
 	// Part 0: Reusable workflows (rich records with steps + preconditions).
-	// Use the hybrid-first variant so workflow retrieval rides FTS+vector
+	// Use the hybrid-first variant so workflow retrieval rides FTS
 	// instead of a single LIKE prefilter.
 	weight := mr.config.HybridWeight
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
 	workflows, wfErr := (&Manager{store: mr.store}).findWorkflowsHybrid(
-		ctx, workflowQueryHint(query, filtered), queryEmbed, mr.vectorIndex, weight, 5)
+		ctx, workflowQueryHint(query, filtered), weight, 5)
 	if wfErr == nil {
 		for _, wf := range workflows {
 			writeWorkflowSummary(&b, wf)
 		}
 	}
 
-	mr.writeProceduralToolStats(ctx, &b, query, queryEmbed, mode, weight, filtered, isHybridMode, isSearch, len(workflows))
+	mr.writeProceduralToolStats(ctx, &b, query, mode, weight, filtered, isHybridMode, isSearch, len(workflows))
 	mr.writeProceduralLearnedSkills(ctx, &b, query, filtered)
 	mr.writeProceduralOutcomePatterns(ctx, &b, query, filtered)
 
@@ -43,12 +43,12 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 // when the workflow tier was also empty. It annotates the procedural retrieval
 // path. workflowCount is len(workflows) from Part 0, used to gate the browse
 // fallback.
-func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Builder, query string, queryEmbed []float32, mode RetrievalMode, weight float64, filtered, isHybridMode, isSearch bool, workflowCount int) {
+func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Builder, query string, mode RetrievalMode, weight float64, filtered, isHybridMode, isSearch bool, workflowCount int) {
 	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
 	hybridEmitted := 0
-	var hybridFTS, hybridVec int
+	var hybridFTS int
 	if isHybridMode && isSearch {
-		results := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 30, weight, mr.vectorIndex, ScopeFiltersFrom(ctx))
+		results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
 		for _, hr := range results {
 			if hr.SourceTable != "procedural_memory" {
 				continue
@@ -77,9 +77,6 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 			hybridEmitted++
 			if hr.FTSScore > 0 {
 				hybridFTS++
-			}
-			if hr.VectorScore > 0 {
-				hybridVec++
 			}
 		}
 	}
@@ -153,7 +150,7 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	if isHybridMode && isSearch {
 		switch {
 		case hybridEmitted > 0:
-			annotateRetrievalPath(ctx, RetrievalTierProcedural, classifyHybridPath(hybridFTS, hybridVec))
+			annotateRetrievalPath(ctx, RetrievalTierProcedural, classifyFTSPath(hybridFTS))
 		case likeAttempted && likeEmitted > 0:
 			annotateRetrievalPath(ctx, RetrievalTierProcedural, RetrievalPathLikeFallback)
 		default:
