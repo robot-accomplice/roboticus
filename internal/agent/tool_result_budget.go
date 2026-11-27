@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // OverflowParker persists tool output too large for context and returns a reference the agent can
@@ -60,6 +61,32 @@ func BoundToolResult(output string, maxBytes int) (bounded, overflow string) {
 		cut--
 	}
 	return output[:cut], output[cut:]
+}
+
+// ToolResultTokenBudget is the one place a per-result budget in tokens is decided. An explicit
+// configured value wins; otherwise a fixed share of the model's real window; otherwise, when the
+// window is unknown, the named fallback sized for the smallest supported window.
+func ToolResultTokenBudget(configured, window int) int {
+	switch {
+	case configured > 0:
+		return configured
+	case window > 0:
+		return max(1, window/core.ToolResultWindowShareDivisor)
+	default:
+		return core.DefaultToolResultContextTokens
+	}
+}
+
+// BoundToolResultToTokens is BoundToolResult with the budget stated in tokens. The byte cut is the
+// output's own bytes-per-token ratio times the budget, so dense text (CJK, code) is cut earlier than
+// prose, as the model's tokenizer would count it. The cut stays rune-safe.
+func BoundToolResultToTokens(output string, budgetTokens int) (bounded, overflow string) {
+	tokens := llm.EstimateTokens(output)
+	if budgetTokens <= 0 || tokens <= budgetTokens {
+		return output, ""
+	}
+	keep := int(int64(len(output)) * int64(budgetTokens) / int64(tokens))
+	return BoundToolResult(output, max(keep, 1))
 }
 
 // ToolOverflowNotice is the model-facing statement of what was withheld and how to get it. It is

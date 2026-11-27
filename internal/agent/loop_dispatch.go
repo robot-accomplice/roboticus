@@ -185,7 +185,6 @@ func buildListToolsHook(ctx context.Context, reg *ToolRegistry, ec *llm.Embeddin
 
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
-		ContextWindowTokens:      l.modelContextWindow(),
 		SessionID:                session.ID,
 		AgentID:                  session.AgentID,
 		AgentName:                session.AgentName,

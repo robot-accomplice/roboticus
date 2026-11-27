@@ -327,3 +327,17 @@ func TestExtractFirstSentence(t *testing.T) {
 		}
 	}
 }
+
+// KOP-177: a stored summary is the first 150 characters. For an HTML tool result those were the
+// DOCTYPE and head tags, so memory kept boilerplate and lost the headline.
+func TestSummarizeToolOutput_HTMLKeepsReadableTextNotMarkup(t *testing.T) {
+	page := `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.x{color:red}</style></head>` +
+		`<body><div class="a"><h1>Headline about the event</h1><p>Body paragraph.</p></div></body></html>`
+	got := summarizeToolOutput("http_fetch", page)
+	if strings.Contains(got, "<") || strings.Contains(got, "DOCTYPE") {
+		t.Errorf("summary kept markup: %q", got)
+	}
+	if !strings.Contains(got, "Headline about the event") {
+		t.Errorf("summary lost the headline: %q", got)
+	}
+}

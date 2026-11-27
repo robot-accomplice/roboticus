@@ -54,7 +54,7 @@ const (
 	DefaultMemoryStaleDays = 45
 
 	// DefaultToolResultContextBytes bounds what ONE tool result may inject into the model's context
-	// when agent.tool_result_context_bytes is 0 (auto).
+	// when agent.tool_result_context_bytes is 0 (auto) -- now only the byte-based legacy helpers; the loop uses DefaultToolResultContextTokens.
 	//
 	// Sized against the SMALLEST window the framework supports serving (a 32k local model), not the
 	// largest: a budget that only holds on a big cloud window is not a budget. At ~4 bytes/token
@@ -62,6 +62,19 @@ const (
 	// calls still coexist with the prompt and the conversation. For contrast, the http_fetch result
 	// that motivated this was 256 KiB -- ~64k tokens, twice the entire window, from a single call.
 	DefaultToolResultContextBytes = 16 * 1024
+
+	// ToolResultWindowShareDivisor is the share of the model's window ONE tool result may take: 1/8.
+	// A window-derived budget scales with the model, where the fixed byte cap above sized every model
+	// to the smallest one. Eight results then fit beside the prompt and the conversation.
+	ToolResultWindowShareDivisor = 8
+
+	// DefaultToolResultContextTokens is the per-result budget when the window is unknown and
+	// agent.tool_result_context_tokens is 0 (auto): 1/8 of the smallest supported window (32k).
+	DefaultToolResultContextTokens = 4096
+
+	// ToolResultBytesPerToken converts the deprecated agent.tool_result_context_bytes to tokens. It is
+	// the ratio the old default was sized with (16 KiB ~ 4k tokens).
+	ToolResultBytesPerToken = 4
 
 	// MaxParkedOverflowPerTask bounds how many oversized tool results one task may park. Content
 	// addressing already collapses the dominant case -- the SAME payload returned repeatedly, which
