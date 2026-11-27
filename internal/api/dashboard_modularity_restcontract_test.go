@@ -8,11 +8,7 @@ import (
 )
 
 func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	forbidden := []string{
 		"/api/roster/' + encodeURIComponent(agentKey) + '/model",
@@ -228,11 +224,7 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 }
 
 func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	validationDoc, err := os.ReadFile("../../docs/testing/dashboard-api-boundary-validation.md")
 	if err != nil {
@@ -300,11 +292,7 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 }
 
 func TestDashboard_MCPCatalogUsesWebSocketControl(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 	if strings.Contains(content, "mcp-servers.json") {
 		t.Fatal("dashboard MCP catalog must not fetch registry JSON directly")
 	}
@@ -314,11 +302,7 @@ func TestDashboard_MCPCatalogUsesWebSocketControl(t *testing.T) {
 }
 
 func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		"INTERNAL_API_BLOCKED_MESSAGE",
@@ -339,11 +323,7 @@ func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
 }
 
 func TestDashboard_InternalAPIBlockerHasNoBypassTransport(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if !strings.Contains(content, "window.fetch = function(input, init)") {
 		t.Fatal("dashboard must install the internal API fetch blocker")

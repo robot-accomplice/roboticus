@@ -191,9 +191,11 @@
         "Mutate state through confirmed websocket controls.",
         "Avoid same-origin Kopos REST as an internal bus."
       ],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
+        "internal/api/dashboard/dashboard.css",
+        "internal/api/dashboard.go",
         "internal/api/dashboard_modularity_test.go",
         "ARCHITECTURE.md"
       ],
