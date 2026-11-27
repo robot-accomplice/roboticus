@@ -1066,6 +1066,25 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "keystore-master-key-in-os-vault",
+      "status": "accepted",
+      "title": "Hold the keystore master key in the macOS login Keychain, not in a machine-id file",
+      "context": "The keystore key was derived from a machine-id file in the same directory as keystore.enc. Anyone who could read the keystore could read the key, so the encryption protected nothing against a copied instance directory (KOP-424).",
+      "decision": "On macOS the key is 32 random bytes (hex) stored as a generic password in the login Keychain through /usr/bin/security, service kopos-keystore-master-key, account = keystore path. No cgo. KOPOS_MASTER_KEY, when set, replaces the vault: it is the supported headless mode (set it in the LaunchAgent or LaunchDaemon environment). A keystore still under the machine-id key moves once: the new key is stored first, the file is re-encrypted and verified (every secret opens), and only then is machine-id deleted; an interrupted run resumes. A locked or unreadable Keychain fails closed with ErrMasterKeyUnavailable; there is no fallback to machine-id. A keystore that has secrets but no key in the vault is an error; the engine never mints a key over it. Non-macOS builds have no vault and keep the machine-id key. Test binaries get no vault, so no test touches the real Keychain.",
+      "consequences": [
+        "An old binary cannot open a migrated keystore: it derives the machine-id key, and that file is deleted. Downgrade needs a restore from a backup made before the upgrade.",
+        "The key is on the argv of one `security add-generic-password` call at creation, so a local process running ps can see it for that moment. The CLI has no stdin path that works without a terminal.",
+        "A daemon with no GUI login and no KOPOS_MASTER_KEY refuses to start the keystore. This is the intended fail-closed result.",
+        "Any process of the same user can still read the Keychain item after the user approves access; the change protects a copied instance directory, not a compromised user session."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }

@@ -39,7 +39,7 @@ func TestOpenMachineKeystore_OpensAKeystoreWrittenBeforeTheRename(t *testing.T) 
 	const id = "0123456789abcdef"
 	path := writeLegacyKeystore(t, dir, id, map[string]string{"deepseek_api_key": "sk-test-value"})
 
-	ks, err := openMachineKeystore(path, machineKeyPrefix+id, false)
+	ks, _, err := openMachineKeystoreReport(path, machineKeyPrefix+id, false)
 	if err != nil {
 		t.Fatalf("a pre-rename keystore must still open: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestOpenMachineKeystore_MigratesOnDiskSoTheFallbackIsNotNeededAgain(t *test
 	const id = "fedcba9876543210"
 	path := writeLegacyKeystore(t, dir, id, map[string]string{"openai_api_key": "sk-one"})
 
-	if _, err := openMachineKeystore(path, machineKeyPrefix+id, false); err != nil {
+	if _, _, err := openMachineKeystoreReport(path, machineKeyPrefix+id, false); err != nil {
 		t.Fatalf("first open: %v", err)
 	}
 
@@ -83,7 +83,7 @@ func TestOpenMachineKeystore_NeverFallsBackForAnOperatorSuppliedKey(t *testing.T
 	const id = "aaaabbbbccccdddd"
 	path := writeLegacyKeystore(t, dir, id, map[string]string{"groq_api_key": "sk-two"})
 
-	if _, err := openMachineKeystore(path, machineKeyPrefix+id, true); err == nil {
+	if _, _, err := openMachineKeystoreReport(path, machineKeyPrefix+id, true); err == nil {
 		t.Fatal("an explicit KOPOS_MASTER_KEY must fail loudly, not silently try another passphrase")
 	}
 }
@@ -96,7 +96,7 @@ func TestOpenMachineKeystore_ReportsTheCurrentFailureWhenNeitherKeyWorks(t *test
 	const id = "1111222233334444"
 	path := writeLegacyKeystore(t, dir, id, map[string]string{"xai_api_key": "sk-three"})
 
-	_, err := openMachineKeystore(path, machineKeyPrefix+"a-different-machine", false)
+	_, _, err := openMachineKeystoreReport(path, machineKeyPrefix+"a-different-machine", false)
 	if err == nil {
 		t.Fatal("a keystore that matches neither derivation must not open")
 	}

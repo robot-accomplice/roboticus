@@ -50,6 +50,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **The keystore master key is no longer derived from a file beside the keystore (KOP-424).** On
+  macOS the key is 32 random bytes in the login Keychain. `KOPOS_MASTER_KEY` still replaces it and
+  is the way to run a daemon with no GUI login (set it in the LaunchAgent environment). On the
+  first start after the upgrade, the keystore is re-encrypted under the new key, checked, and only
+  then is `machine-id` deleted. **An older binary cannot open a migrated keystore.** Back up
+  `keystore.enc` and `machine-id` before you upgrade if you may need to go back. A locked Keychain
+  stops the keystore from opening; there is no fallback to `machine-id`. Limit: the key is on the
+  `security` command line for one call when it is created. Non-macOS builds keep `machine-id`.
 - **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
   1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
   reaches. `govulncheck` in CI fails on 1.27.2.
