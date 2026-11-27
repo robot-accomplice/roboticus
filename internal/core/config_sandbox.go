@@ -7,6 +7,26 @@ import (
 	"kopos/internal/security"
 )
 
+// SandboxCfg holds OS-level process confinement settings.
+type SandboxCfg struct {
+	// Enabled is OS-level process confinement. (gates applier)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MaxMemoryBytes is memory ceiling for confined children. (with `enabled`)
+	MaxMemoryBytes int64 `json:"max_memory_bytes" toml:"max_memory_bytes" mapstructure:"max_memory_bytes"`
+	// AllowedPaths is extra writable roots under confinement. (with `enabled`)
+	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
+	// ConfineBash confines every agent bash command to its workspace, allowed paths and
+	// allowed_paths above, with a private TMPDIR; bash refuses when confinement is unavailable.
+	// Independent of `enabled`: bash text is model-written, so it is confined unless the operator
+	// opts out. (default true)
+	ConfineBash bool `json:"confine_bash" toml:"confine_bash" mapstructure:"confine_bash"`
+	// ConfineScripts confines every plugin script: it may write only its plugin directory, a
+	// private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when
+	// confinement is unavailable. Independent of `enabled`: a plugin script is third-party code.
+	// (default true)
+	ConfineScripts bool `json:"confine_scripts" toml:"confine_scripts" mapstructure:"confine_scripts"`
+}
+
 // SandboxConfig maps the operator's sandbox configuration onto the security
 // package's SandboxConfig. The kopos data dir (InstanceDir) is the writable
 // workspace root so confined children can still reach state.db, the agent
