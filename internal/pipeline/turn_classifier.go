@@ -183,8 +183,8 @@ var intentSocialExemplars = []string{
 }
 
 // schedulingTurnExemplars: turns about the agent's OWN scheduler — job status,
-// cadence, mutations — phrased without the looksLikeSchedulingTask markers
-// ("cron", "schedule ", "ticker"). The live bug class: such turns either missed
+// cadence, mutations. The first group has no scheduler vocabulary ("cron", "schedule ",
+// "ticker"); the KOP-428 group has it. The live bug class: such turns either missed
 // the scheduling profile or, when they also smelled like live info, lost the
 // scheduling-vs-web tie (web-read wins by case order) and routed to web tools.
 var schedulingTurnExemplars = []string{
@@ -198,6 +198,13 @@ var schedulingTurnExemplars = []string{
 	"why did this morning's briefing come twice?",
 	"make the digest daily instead of weekly",
 	"which of your recurring jobs failed recently?",
+	// KOP-428: the keyword list that caught turns naming the scheduler ("cron", "schedule ",
+	// "reminder", "ticker") is gone, so the head must cover that vocabulary too.
+	"what cron jobs are configured right now?",
+	"set a reminder for friday at noon",
+	"cancel the cron job that sends the digest",
+	"delete the nightly ticker job",
+	"pause the evening ticker",
 }
 
 // liveWebTurnExemplars: turns needing genuinely external/public live data —
@@ -419,16 +426,14 @@ func (tc TurnClassification) LeansSocial() bool {
 	return tc.Classified && tc.IntentSocialMargin > TurnIntentSocialThreshold
 }
 
-// TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to (a) count as a scheduling
-// turn when the looksLikeSchedulingTask markers miss it, and (b) win the scheduling-vs-web tie that
-// web-read otherwise takes by case order. Measured 2026-10-02 on the bundled nomic sidecar (the
-// embedder the product ships) via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less
-// scheduler turns min +0.029, held-out live-web turns max +0.021, held-out discussion turns max
-// +0.005. The cut sits in the scheduler/web gap, which is narrow (about 0.004 each side); the
-// discussion side clears by 0.02. The previous 0.02 was measured on Ollama and, on the bundled
-// embedder, let a live-web turn ("are the trains out of Springfield running on time?") through.
-// Re-derive on embedder change.
-const TurnSchedulingThreshold = 0.025
+// TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to count as a scheduling
+// turn (the head alone decides since KOP-428 removed the scheduling keyword list) and to win the
+// scheduling-vs-web tie that web-read otherwise takes by case order. Measured 2026-11-27 on the
+// bundled nomic sidecar (the embedder the product ships) via TestTurnSchedulingVsWebCalibrationSoak:
+// held-out scheduler turns (marker-less and explicit) min +0.0254, held-out live-web turns max
+// +0.0167, held-out discussion turns max +0.0144. The cut sits mid-gap (about 0.004 each side);
+// the gap is narrow, as it was at the 2026-10-02 measurement. Re-derive on embedder change.
+const TurnSchedulingThreshold = 0.021
 
 // LeansScheduling reports whether the turn semantically reads as being about
 // the agent's own scheduler rather than live public web data.

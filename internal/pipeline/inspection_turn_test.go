@@ -21,6 +21,10 @@ func platformTestPath(parts ...string) string {
 // TurnClassification{} instead prove the literal path parse alone suffices.
 var inspectionLeaningTurn = TurnClassification{Classified: true, InspectionMargin: 0.1}
 
+// schedulingLeaningTurn stands in for the embedder scheduling head deciding
+// a turn is scheduling work (KOP-428 B2). No word list decides it.
+var schedulingLeaningTurn = TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold + 0.1}
+
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
 	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")

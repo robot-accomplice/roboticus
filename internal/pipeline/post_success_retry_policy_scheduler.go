@@ -4,8 +4,11 @@ package pipeline
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+
+	agenttools "kopos/internal/agent/tools"
 )
 
 func projectSchedulerInventoryResultFromEvidence(content string, ctx *GuardContext) (string, bool) {
@@ -58,7 +61,7 @@ func schedulerInventoryProjectionContext(ctx *GuardContext) bool {
 		return true
 	}
 	lowerPrompt := strings.ToLower(ctx.UserPrompt)
-	if looksLikeSchedulingTask(lowerPrompt) {
+	if slices.Contains(requestedActionClasses(ctx), agenttools.OperationScheduling) {
 		return true
 	}
 	if !containsAnyMarker(lowerPrompt, []string{

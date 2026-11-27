@@ -12,12 +12,12 @@ import (
 )
 
 func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicyClassified("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, 2)
+	}, PerceptionArtifact{}, 2, schedulingLeaningTurn)
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -34,8 +34,8 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 
 func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
 	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
-	synthesis := SynthesizeTaskState(prompt, 2, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+	synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, schedulingLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 2, schedulingLeaningTurn)
 	if policy.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedScheduling)
 	}
@@ -46,8 +46,8 @@ func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreat
 
 func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingEnvelope(t *testing.T) {
 	prompt := "Create the quiet ticker now and tell me exactly what was scheduled."
-	synthesis := SynthesizeTaskState(prompt, 5, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 5)
+	synthesis := SynthesizeTaskStateClassified(prompt, 5, nil, schedulingLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 5, schedulingLeaningTurn)
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
 	}

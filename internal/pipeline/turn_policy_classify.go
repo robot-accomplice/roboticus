@@ -54,28 +54,6 @@ func containsExplicitURL(lower string) bool {
 		strings.Contains(lower, "www.")
 }
 
-func looksLikeSchedulingTask(lower string) bool {
-	if isContextSettingOnlyTurn(lower) {
-		return false
-	}
-	if isSchedulerInventoryRequest(lower) {
-		return true
-	}
-	directMarkers := []string{
-		"schedule ", "reminder",
-		"quiet ticker", "ticker", "runs every",
-	}
-	if containsAnyMarker(lower, directMarkers) {
-		return true
-	}
-	if strings.Contains(lower, "cron job") {
-		return true
-	}
-	return strings.Contains(lower, "cron") && containsAnyMarker(lower, []string{
-		"create", "set up", "setup", "add", "delete", "remove", "list", "run ",
-	})
-}
-
 func isContextSettingOnlyTurn(lower string) bool {
 	lower = strings.ToLower(strings.TrimSpace(lower))
 	if lower == "" {

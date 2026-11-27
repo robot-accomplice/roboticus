@@ -98,7 +98,7 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 
 func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, cl TurnClassification) (bool, string, bool) {
 	lower := strings.ToLower(content)
-	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity)
+	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling())
 
 	if looksLikePublicWebReadTurn(content) {
 		return false, "none", false
@@ -134,7 +134,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	}
 
 	if intent == "task" || intent == "code" {
-		if schedulingAliasNeedsContinuity(lower, sessionTurns) {
+		if schedulingAliasNeedsContinuity(lower, sessionTurns, cl.LeansScheduling()) {
 			return true, "scheduling_alias_continuity", false
 		}
 		if taskNeedsPriorContext(lower) || taskNeedsEvidence(lower) {
@@ -152,11 +152,11 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	return false, "none", proceduralUncertainty
 }
 
-func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string) bool {
+func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, leansScheduling bool) bool {
 	if intent != "task" && intent != "code" {
 		return false
 	}
-	if looksLikeSchedulingTask(lower) {
+	if leansScheduling {
 		return false
 	}
 	if len(ParseExpectedArtifactSpecs(content)) > 0 {
@@ -180,8 +180,8 @@ func appliedLearningHelpful(intent, content, lower string, capabilityFit float64
 	return len(unmatchedTokens) >= 2
 }
 
-func schedulingAliasNeedsContinuity(lower string, sessionTurns int) bool {
-	if sessionTurns <= 1 || !looksLikeSchedulingTask(lower) {
+func schedulingAliasNeedsContinuity(lower string, sessionTurns int, leansScheduling bool) bool {
+	if sessionTurns <= 1 || !leansScheduling {
 		return false
 	}
 	explicitScheduleMarkers := []string{

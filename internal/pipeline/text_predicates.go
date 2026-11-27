@@ -235,10 +235,7 @@ func requestedActionClasses(ctx *GuardContext) []agenttools.OperationClass {
 	if len(classes) > 0 {
 		return classes
 	}
-	lower := strings.ToLower(ctx.UserPrompt)
 	switch {
-	case looksLikeSchedulingTask(lower):
-		return []agenttools.OperationClass{agenttools.OperationScheduling}
 	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
 	case looksLikePublicWebReadTurn(ctx.UserPrompt):

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 )
 
@@ -46,11 +47,11 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 		t.Fatalf("scheduling-leaning inspection turn must not route to scheduling: profile=%q", pol2.ToolProfile)
 	}
 
-	// An EXPLICIT scheduling keyword still routes to scheduling even with a write-ish path mention.
+	// A scheduling-leaning head still routes to scheduling even with a write-ish path mention.
 	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
 	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
 	if pol3.ToolProfile != ToolProfileFocusedScheduling {
-		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+		t.Fatalf("scheduling-leaning turn must still route to scheduling; got %q", pol3.ToolProfile)
 	}
 }
 
@@ -58,7 +59,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t
 	// Live run-6 (continuity_after_blocked_execution): the embedding classifier
 	// leaned scheduling on "Return to the original topic..." (recorded
 	// turn_policy_reason "direct scheduling..." in two separate failing runs while
-	// looksLikeSchedulingTask is false). The scheduling envelope then armed
+	// no keyword list is consulted). The scheduling envelope then armed
 	// task_deferral with scheduling-class obligations a discussion answer can
 	// never satisfy. A return-to-prior-topic or recall continuation is by
 	// definition not a new scheduling task; the fuzzy lean must yield.
@@ -77,11 +78,11 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t
 		t.Fatalf("scheduling-leaning recall continuation must not route to scheduling: profile=%q reason=%q", pol2.ToolProfile, pol2.Reason)
 	}
 
-	// An EXPLICIT scheduling keyword still routes to scheduling.
+	// A scheduling-leaning head still routes to scheduling.
 	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
 	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
 	if pol3.ToolProfile != ToolProfileFocusedScheduling {
-		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+		t.Fatalf("scheduling-leaning turn must still route to scheduling; got %q", pol3.ToolProfile)
 	}
 }
 
@@ -477,5 +478,45 @@ func TestWidenedSurfaceExcludesAuthorityMutation(t *testing.T) {
 	}
 	if got["ingest_policy"] {
 		t.Error("widen must NOT admit an authority-mutating tool (ingest_policy)")
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_SchedulingRoutesByHeadNotKeywords(t *testing.T) {
+	// KOP-428: the scheduling keyword list ("cron", "schedule ", "reminder", "ticker")
+	// is gone. The LeansScheduling head alone decides. A turn that names the scheduler
+	// but that the head does not read as scheduling must not get the scheduling envelope,
+	// because a keyword hit is not intent ("what does the word cron mean?"). A turn with
+	// no scheduler vocabulary that the head reads as scheduling must get it.
+	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+	below := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold - 0.01}
+	above := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold + 0.01}
+
+	keywordOnly := "set up a cron job every morning to summarize overnight alerts"
+	pol := DeriveTurnEnvelopePolicyClassified(keywordOnly, syn, BuildPerception(keywordOnly, syn), 1, below)
+	if pol.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("a scheduler keyword without the head lean must not route to scheduling; reason=%q", pol.Reason)
+	}
+
+	headOnly := "pause the hourly summary while I'm traveling"
+	pol2 := DeriveTurnEnvelopePolicyClassified(headOnly, syn, BuildPerception(headOnly, syn), 1, above)
+	if pol2.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("a head-leaning scheduler turn without keywords must route to scheduling; got %q", pol2.ToolProfile)
+	}
+}
+
+func TestRequestedActionClasses_SchedulingComesFromPolicyEvidence(t *testing.T) {
+	// KOP-428: the fallback no longer reads scheduler keywords from the prompt. The turn
+	// policy records OperationScheduling in RequiredActionEvidence when it routes a
+	// scheduling turn; with no evidence, a cron-worded prompt names no scheduling class.
+	ctx := &GuardContext{UserPrompt: "list the cron jobs and remove the quiet ticker"}
+	for _, c := range requestedActionClasses(ctx) {
+		if c == agenttools.OperationScheduling {
+			t.Fatalf("scheduling class must come from policy evidence, not prompt keywords")
+		}
+	}
+	ctx.RequiredActionEvidence = []string{string(agenttools.OperationScheduling)}
+	got := requestedActionClasses(ctx)
+	if len(got) != 1 || got[0] != agenttools.OperationScheduling {
+		t.Fatalf("policy evidence must carry the scheduling class; got %v", got)
 	}
 }

@@ -241,7 +241,7 @@ func TestTurnIntentCalibrationSoak(t *testing.T) {
 }
 
 // Held-out scheduling turns: about the agent's own scheduler, phrased without
-// the looksLikeSchedulingTask markers ("cron", "schedule ", "reminder",
+// scheduler vocabulary ("cron", "schedule ", "reminder",
 // "ticker"). Held-out web turns: genuinely external live data.
 var turnSchedulingHeldOut = []string{
 	"did the overnight digest actually go out?",
@@ -252,6 +252,20 @@ var turnSchedulingHeldOut = []string{
 	"the backup keeps firing twice a night",
 	"when is the next maintenance run due?",
 	"retire the old report job, it's obsolete",
+}
+
+// turnExplicitSchedulingHeldOut: scheduler turns that carry the words the deleted
+// looksLikeSchedulingTask keyword list matched ("cron", "schedule ", "reminder", "ticker",
+// "runs every"). KOP-428 removed that list, so the head alone must route these turns too.
+var turnExplicitSchedulingHeldOut = []string{
+	"set up a cron job that runs every hour and checks disk usage",
+	"remind me tomorrow at 9 to call the bank",
+	"list my cron jobs",
+	"delete the quiet ticker",
+	"schedule a daily summary of my inbox at 8am",
+	"what runs every night on your scheduler?",
+	"pause the reminder for the weekly report",
+	"create a cron that posts the status digest every monday",
 }
 
 var turnLiveWebHeldOut = []string{
@@ -303,8 +317,8 @@ func sidecarEmbeddingClient(t *testing.T, ctx context.Context) *llm.EmbeddingCli
 // an Ollama the product does not depend on: this soak used to probe Ollama, so it skipped on every
 // run and its threshold was never re-measured. On the bundled embedder the old two-way margin
 // (scheduling minus live web, cut 0.02) let two discussion turns and one live-web turn through.
-// SchedulingMargin is scheduling minus the better of live web and self-contained; 2026-10-02
-// measurement: scheduler held-out min +0.029, live-web held-out max +0.021, discussion max +0.005.
+// SchedulingMargin is scheduling minus the better of live web and self-contained; the
+// latest measurement is recorded on TurnSchedulingThreshold.
 func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -313,12 +327,14 @@ func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
 	margin := func(turns []string) []float64 {
 		out := make([]float64, 0, len(turns))
 		for _, s := range turns {
-			out = append(out, tc.Classify(ctx, s).SchedulingMargin)
+			m := tc.Classify(ctx, s).SchedulingMargin
+			t.Logf("  %+.4f  %q", m, s)
+			out = append(out, m)
 		}
 		sort.Float64s(out)
 		return out
 	}
-	sched := margin(turnSchedulingHeldOut)
+	sched := margin(append(append([]string{}, turnSchedulingHeldOut...), turnExplicitSchedulingHeldOut...))
 	web := margin(turnLiveWebHeldOut)
 	discuss := margin(turnDiscussionHeldOut)
 	t.Logf("SCHEDULING n=%d min=%+.4f max=%+.4f", len(sched), sched[0], sched[len(sched)-1])
