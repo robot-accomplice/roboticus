@@ -1,9 +1,9 @@
 package wallet
 
 import (
-	"crypto/ecdsa"
-	"math/big"
 	"testing"
+
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 )
 
 // A REPLACED key must be cleared, not merely dropped. ZeroizePrivateKey existed for exactly this
@@ -20,8 +20,7 @@ func TestWallet_ReplacingAKeyZeroizesTheOutgoingScalar(t *testing.T) {
 		t.Fatalf("first load: %v", err)
 	}
 	outgoing := w.privateKey
-	//nolint:staticcheck // proving a scalar was CLEARED requires reading the raw scalar; that is the assertion
-	if outgoing.D.Sign() == 0 {
+	if outgoing.Key.IsZero() {
 		t.Fatal("setup: the first key must have a non-zero scalar")
 	}
 
@@ -32,13 +31,10 @@ func TestWallet_ReplacingAKeyZeroizesTheOutgoingScalar(t *testing.T) {
 	if err := w.fromBytes(second); err != nil {
 		t.Fatalf("second load: %v", err)
 	}
-	//nolint:staticcheck // as above: the raw field IS the thing under test
-	if outgoing.D.Sign() != 0 {
-		t.Errorf("the replaced key's scalar is still in memory (D=%s); a dropped reference is not "+
-			"a cleared secret", outgoing.D.String()) //nolint:staticcheck // reporting the leaked value
+	if !outgoing.Key.IsZero() {
+		t.Error("the replaced key's scalar is still in memory; a dropped reference is not a cleared secret")
 	}
-	//nolint:staticcheck // the incoming key's scalar is likewise the thing under test
-	if w.privateKey.D.Sign() == 0 {
+	if w.privateKey.Key.IsZero() {
 		t.Error("the INCOMING key must be usable; zeroization must not reach past the outgoing one")
 	}
 }
@@ -61,11 +57,11 @@ func TestWallet_ZeroizeBytesClearsInPlace(t *testing.T) {
 // provide none.
 func TestZeroizePrivateKey_ToleratesNilWithoutPretendingToWork(t *testing.T) {
 	ZeroizePrivateKey(nil)
-	ZeroizePrivateKey(&ecdsa.PrivateKey{})
-	k := &ecdsa.PrivateKey{D: big.NewInt(12345)} //nolint:staticcheck // constructing a raw key is the fixture
+	var d secp256k1.ModNScalar
+	d.SetInt(12345)
+	k := secp256k1.NewPrivateKey(&d)
 	ZeroizePrivateKey(k)
-	//nolint:staticcheck // the raw scalar is the assertion
-	if k.D.Sign() != 0 {
-		t.Errorf("D = %s, want 0", k.D.String())
+	if !k.Key.IsZero() {
+		t.Error("the key's scalar is not zero after ZeroizePrivateKey")
 	}
 }

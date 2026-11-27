@@ -92,12 +92,8 @@ func TestWallet_EncryptDecrypt(t *testing.T) {
 	}
 
 	// Encrypt the private key.
-	// Test-only: production persistence uses PKCS8 via crypto/x509; this test
-	// exercises the AEAD envelope directly on raw key material to validate
-	// round-trip. The Go 1.26 deprecation on privateKey.D applies to production
-	// key manipulation where invariants can be broken — not to a read-only copy
-	// for testing the encryption layer.
-	keyBytes := w.privateKey.D.Bytes() //nolint:staticcheck // SA1019: test-only raw-byte access
+	scalar := w.privateKey.Key.Bytes()
+	keyBytes := scalar[:]
 
 	ciphertext, err := w.encrypt(keyBytes)
 	if err != nil {

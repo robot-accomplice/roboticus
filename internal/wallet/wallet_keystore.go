@@ -4,14 +4,13 @@ package wallet
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"math/big"
 	"os"
 
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/hkdf"
@@ -47,9 +46,10 @@ func (w *Wallet) generateAndSave() error {
 		return err
 	}
 
-	// Left-padded to the full scalar width: Bytes() is minimal, so a key with a zero leading
-	// byte would otherwise be stored short and read back as a different-width payload.
-	keyBytes := w.privateKey.D.FillBytes(make([]byte, secp256k1ScalarBytes)) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
+	// Always the full 32-byte scalar width (ModNScalar.Bytes is fixed-width, left-padded).
+	scalar := w.privateKey.Key.Bytes()
+	keyBytes := scalar[:]
+	defer ZeroizeBytes(keyBytes)
 	var data []byte
 
 	if w.cfg.Passphrase != "" {
@@ -76,7 +76,7 @@ func (w *Wallet) generate() error {
 	if _, err := rand.Read(keyBytes); err != nil {
 		return err
 	}
-	// fromBytes copies the scalar into a big.Int, so this buffer is dead the moment it returns.
+	// fromBytes copies the scalar into the key, so this buffer is dead the moment it returns.
 	defer ZeroizeBytes(keyBytes)
 	return w.fromBytes(keyBytes)
 }
@@ -104,8 +104,8 @@ func (w *Wallet) fromBytes(keyBytes []byte) error {
 	if len(keyBytes) == 0 || len(keyBytes) > secp256k1ScalarBytes {
 		return fmt.Errorf("wallet: private key must be 1..%d bytes, got %d (a non-key payload must never become a valid-looking wallet)", secp256k1ScalarBytes, len(keyBytes))
 	}
-	d := new(big.Int).SetBytes(keyBytes)
-	if d.Sign() == 0 || d.Cmp(secp256k1Curve().Params().N) >= 0 {
+	var d secp256k1.ModNScalar
+	if overflow := d.SetByteSlice(keyBytes); overflow || d.IsZero() {
 		return fmt.Errorf("wallet: private key is not a valid secp256k1 scalar (must be in [1, N-1])")
 	}
 	// A reload or an import replaces an existing key. Clear the outgoing one rather than dropping
@@ -114,14 +114,10 @@ func (w *Wallet) fromBytes(keyBytes []byte) error {
 	if w.privateKey != nil {
 		ZeroizePrivateKey(w.privateKey)
 	}
-	// Construct ECDSA private key on secp256k1 curve.
-	privKey := new(ecdsa.PrivateKey)
-	privKey.D = d                                                                               //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
-	privKey.PublicKey.Curve = secp256k1Curve()                                                  //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
-	privKey.PublicKey.X, privKey.PublicKey.Y = privKey.PublicKey.Curve.ScalarBaseMult(keyBytes) //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
-
+	privKey := secp256k1.NewPrivateKey(&d)
+	d.Zero()
 	w.privateKey = privKey
-	w.address = pubKeyToAddress(&privKey.PublicKey)
+	w.address = pubKeyToAddress(privKey.PubKey())
 	return nil
 }
 

@@ -1,9 +1,10 @@
 package wallet
 
 import (
-	"crypto/ecdsa"
 	"sync"
 	"sync/atomic"
+
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 )
 
 var rpcRequestID atomic.Int64
@@ -24,7 +25,7 @@ type WalletConfig struct {
 // Wallet manages an Ethereum-compatible HD wallet.
 type Wallet struct {
 	cfg               WalletConfig
-	privateKey        *ecdsa.PrivateKey
+	privateKey        *secp256k1.PrivateKey
 	address           string
 	txMu              sync.Mutex
 	nextPendingNonce  uint64
@@ -59,4 +60,4 @@ func (w *Wallet) Address() string { return w.address }
 func (w *Wallet) ChainID() int64 { return w.cfg.ChainID }
 
 // PrivateKey returns the private key (for signing operations).
-func (w *Wallet) PrivateKey() *ecdsa.PrivateKey { return w.privateKey }
+func (w *Wallet) PrivateKey() *secp256k1.PrivateKey { return w.privateKey }
