@@ -255,6 +255,9 @@ func TestDefaultToolSearchConfig_LeanBase(t *testing.T) {
 		"request_tools": true, // escape hatch: pull any catalog tool on demand
 		"recall_memory": true, // memory access
 		"get_tool_list": true, // discovery: search the full catalog, then pull
+		// KOP-407: search tools and skills by meaning before declining. Pins bypass
+		// TopK, so the base is 4 schemas while TopK stays 3 (no ranked head).
+		SearchCapabilitiesName: true,
 	}
 	if len(cfg.AlwaysInclude) != len(wantIncludes) {
 		t.Fatalf("AlwaysInclude = %v; want %d entries: %v", cfg.AlwaysInclude, len(wantIncludes), wantIncludes)

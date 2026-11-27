@@ -2019,7 +2019,8 @@
         "Attach artifact, read, inspection, and media proofs.",
         "Classify tool operation semantics (OperationClassForName): native browser_read_page/browser_screenshot are OperationWebRead (closing an OperationUnknown gap that had excluded the primary observation tool from web-cohesion), and BrowserCohesionSet names the native browser working set the surface must deliver whole.",
         "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright).",
-        "Run bash only confined by default: confineBash rewrites every command through security.ConfineCommand, and the tool returns an error without running the command when confinement fails. sandbox.confine_bash = false is the only opt-out (tools.Context.BashUnconfined, zero value confined). Before 2026-09-30 only the cwd argument was checked and the command text ran unconfined."
+        "Run bash only confined by default: confineBash rewrites every command through security.ConfineCommand, and the tool returns an error without running the command when confinement fails. sandbox.confine_bash = false is the only opt-out (tools.Context.BashUnconfined, zero value confined). Before 2026-09-30 only the cwd argument was checked and the command text ran unconfined.",
+        "Expose search_capabilities (KOP-407, RiskSafe, read-only, mandatory floor): rank every registered tool and every skill row, enabled or disabled, by embedding similarity (RankTools/embedQuery, match floor 0.62), and return each match with its state and next step (request_tools for a catalog tool, an operator-only enable instruction for a disabled skill) or the plain statement that no catalog capability covers the query. It fails loud without a semantic embedder (no n-gram or keyword fallback) and records each call as a capability_search event. personaFloor drops it on a frozen surface; the tool_discovery persona group carries it."
       ],
       "owner": "internal/pipeline and internal/agent/tools",
       "sourcePaths": [
@@ -2028,7 +2029,9 @@
         "internal/agent/tools/mcp_status.go",
         "internal/agent/tools/config_set.go",
         "internal/agent/tools/builtins_search.go",
-        "internal/agent/tools/bash_confine.go"
+        "internal/agent/tools/bash_confine.go",
+        "internal/agent/tools/search_capabilities.go",
+        "internal/agent/tools/search_capabilities_rank.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -2037,6 +2040,7 @@
         "ArtifactReadProof",
         "InspectionProof",
         "mcp_status agent tool (RiskSafe, read-only)",
+        "search_capabilities agent tool (RiskSafe, read-only, always on the surface)",
         "set_config agent tool (RiskDangerous, gated + section/toggle refusals)"
       ],
       "dependencies": [

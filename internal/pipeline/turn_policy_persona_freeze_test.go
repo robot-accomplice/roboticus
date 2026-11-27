@@ -28,7 +28,7 @@ func (p personaFreezePruner) PruneTools(_ context.Context, _ *session.Session) (
 }
 
 func (personaFreezePruner) MandatoryFloorDefs() []llm.ToolDef {
-	return []llm.ToolDef{def("request_tools"), def("recall_memory")}
+	return []llm.ToolDef{def("request_tools"), def("recall_memory"), def(agenttools.SearchCapabilitiesName)}
 }
 
 func (p personaFreezePruner) PersonaSurfaceDefs() []llm.ToolDef { return p.persona }
@@ -131,6 +131,12 @@ func TestApplyToolPolicy_FrozenSurfaceKeepsRecallMemoryButNotRequestTools(t *tes
 	if strings.Contains(names, agenttools.RequestToolsName) {
 		t.Errorf("the frozen surface forced %q on although the persona did not name it: %v",
 			agenttools.RequestToolsName, names)
+	}
+	// KOP-407: search_capabilities points the model at tools to load, and a frozen
+	// surface cannot load them. It leaves the floor with request_tools.
+	if strings.Contains(names, agenttools.SearchCapabilitiesName) {
+		t.Errorf("the frozen surface forced %q on although the persona did not name it: %v",
+			agenttools.SearchCapabilitiesName, names)
 	}
 }
 

@@ -102,6 +102,7 @@ var personaGroups = []personaGroup{
 		rank: 5,
 		tools: []string{
 			RequestToolsName,
+			SearchCapabilitiesName,
 		},
 	},
 }

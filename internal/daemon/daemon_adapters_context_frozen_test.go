@@ -33,9 +33,9 @@ func TestBuildContextSystemPrompt_DiscoveryFollowsWidenability(t *testing.T) {
 			if cfg.ToolSurfaceCannotWiden == tc.wantDiscovery {
 				t.Errorf("ToolSurfaceCannotWiden = %v, want %v", cfg.ToolSurfaceCannotWiden, !tc.wantDiscovery)
 			}
-			// The behavioral contract also names get_tool_list (as plumbing never to narrate), so
+			// The behavioral contract also names request_tools (as plumbing never to narrate), so
 			// match the ## Tool Use discovery order itself.
-			const discoveryOrder = "you MUST first call `get_tool_list`"
+			const discoveryOrder = "you MUST first call `search_capabilities`"
 			if got := strings.Contains(prompt, discoveryOrder); got != tc.wantDiscovery {
 				t.Errorf("prompt carries the discovery order = %v, want %v", got, tc.wantDiscovery)
 			}

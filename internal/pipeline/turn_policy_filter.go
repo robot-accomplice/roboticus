@@ -381,10 +381,16 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 // that persona still gets it and still widens. An operator who did not name it gets the
 // surface they declared. recall_memory stays on the floor unconditionally: it reads
 // memory and does not mutate the surface.
+//
+// search_capabilities (KOP-407) leaves with request_tools for the same reason: its
+// matches point the model at tools to load, and a frozen surface cannot load them.
+// An operator who wants it names the tool_discovery group, which carries both.
 func personaFloor(floor []llm.ToolDef) []llm.ToolDef {
 	out := make([]llm.ToolDef, 0, len(floor))
 	for _, f := range floor {
-		if strings.EqualFold(strings.TrimSpace(f.Function.Name), agenttools.RequestToolsName) {
+		name := strings.TrimSpace(f.Function.Name)
+		if strings.EqualFold(name, agenttools.RequestToolsName) ||
+			strings.EqualFold(name, agenttools.SearchCapabilitiesName) {
 			continue
 		}
 		out = append(out, f)

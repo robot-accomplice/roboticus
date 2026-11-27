@@ -85,6 +85,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		tctx := l.buildToolContext(session)
 		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
 		tctx.ListTools = buildListToolsHook(ctx, l.tools, l.embedder)
+		tctx.SearchCapabilities = buildSearchCapabilitiesHook(session, l.tools, l.embedder)
 		tctx.FetchAsset = l.fetchAsset
 
 		normFactory := l.normalizer

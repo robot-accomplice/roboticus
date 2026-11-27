@@ -137,6 +137,13 @@ type Context struct {
 	// view before it request_tools it by name.
 	ListTools func(query string) (entries []ToolCatalogEntry, ranked bool)
 
+	// SearchCapabilities ranks every registered tool and every skill row against
+	// query by meaning, and marks each match with its state on this turn's
+	// surface. Set by the ReAct loop (closes over the registry, the embedder and
+	// the session's surface). Nil when not wired; search_capabilities then fails
+	// loud rather than answering "no match".
+	SearchCapabilities func(ctx context.Context, query string, skills []CapabilitySkill) (CapabilitySearchResult, error)
+
 	// FetchAsset downloads a remote binary asset (image/media) to bytes via the
 	// SSRF-protected, size-capped channel MediaService, so the agent can actually
 	// fulfill "download this image" instead of falsely denying the capability. Set by
