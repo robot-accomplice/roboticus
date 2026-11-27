@@ -131,3 +131,54 @@ func TestYieldMemoryToConversationFloor_NoDeficitLeavesMemoryWhole(t *testing.T)
 		t.Fatal("a no-op yield recorded facts")
 	}
 }
+
+// KOP-398. Within one turn every model call must extend the previous prompt, never rewrite it:
+// the local llama.cpp server re-reads from token 0 on a partial prefix match (40-72 s per call
+// on loyd). Recorded cause (turn aa23d4e9): the overlay grew between two calls, the deficit
+// grew with it, and the memory index yielded 1,425 tokens on one call and the whole band on the
+// next, so message 2 changed mid-turn. The yield must be decided once per turn and reused.
+func TestYieldMemoryToConversationFloor_GrowingDeficitInOneTurn_BandBytesStayFixed(t *testing.T) {
+	cb := NewContextBuilder(ContextConfig{CharsPerToken: 4})
+	idx := "[Memory Index]\n" + strings.Repeat("- mem-0001: an older note about a mail thread\n", 100)
+	band := func() []llm.Message {
+		return []llm.Message{{Role: "system", Content: idx, ContextKind: llm.ContextKindMemoryIndex}}
+	}
+	memTok := cb.estimateTokens(idx)
+
+	first := &buildState{budget: 12288, sysTokCount: 5500, memTokCount: memTok, toolTokCount: 3000}
+	out1 := cb.yieldMemoryToConversationFloor(first, band())
+	if _, ok := cb.consumeMemoryYield(); !ok {
+		t.Fatal("setup: the first call must yield, or the test checks nothing")
+	}
+
+	// The second call of the same turn: request_tools hydrated more schemas.
+	second := &buildState{budget: 12288, sysTokCount: 5500, memTokCount: memTok, toolTokCount: 3600}
+	out2 := cb.yieldMemoryToConversationFloor(second, band())
+
+	if len(out1) != len(out2) || (len(out1) == 1 && out1[0].Content != out2[0].Content) {
+		t.Fatalf("the memory index band changed inside one turn (prefix cache miss): %d -> %d bands", len(out1), len(out2))
+	}
+	if first.memTokCount != second.memTokCount {
+		t.Fatalf("the reused band was charged differently: %d vs %d", first.memTokCount, second.memTokCount)
+	}
+	f, ok := cb.consumeMemoryYield()
+	if !ok || !f.Frozen || f.Residual <= 0 {
+		t.Fatalf("the reuse and the extra deficit it leaves to history must be recorded (Rule 13): %+v ok=%v", f, ok)
+	}
+}
+
+// Control: when retrieval returns different bands, the yield is decided again. Reuse is keyed
+// on the inputs, not on the turn, so new retrieval content is never hidden behind a stale cut.
+func TestYieldMemoryToConversationFloor_NewBandInputs_Recomputed(t *testing.T) {
+	cb := NewContextBuilder(ContextConfig{CharsPerToken: 4})
+	mk := func(s string) []llm.Message {
+		return []llm.Message{{Role: "system", Content: s, ContextKind: llm.ContextKindMemory}}
+	}
+	a := "[Active Memory]\n" + strings.Repeat("- fact a: short summaries\n", 200)
+	b := "[Active Memory]\n" + strings.Repeat("- fact b: long summaries\n", 200)
+	cb.yieldMemoryToConversationFloor(&buildState{budget: 12288, sysTokCount: 5500, memTokCount: cb.estimateTokens(a), toolTokCount: 3000}, mk(a))
+	out := cb.yieldMemoryToConversationFloor(&buildState{budget: 12288, sysTokCount: 5500, memTokCount: cb.estimateTokens(b), toolTokCount: 3000}, mk(b))
+	if len(out) == 1 && !strings.Contains(out[0].Content, "fact b") {
+		t.Fatalf("new band inputs were answered with the previous cut: %.80q", out[0].Content)
+	}
+}

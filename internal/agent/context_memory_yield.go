@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"slices"
+
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/memory"
@@ -23,10 +25,23 @@ import (
 // are left alone (checkpoint restore, diagnostics). Bands are compacted with memory.CompactText,
 // which keeps headers and drops trailing entries, and a band that compacts to nothing is
 // dropped rather than sent empty. Any deficit the bands cannot cover is recorded, not hidden.
+//
+// The cut is made once per turn (KOP-398). The builder lives for one turn, and every model call
+// in the turn must extend the previous prompt, not rewrite it: on a partial prefix match the
+// local llama.cpp server re-reads the whole prompt (40-72 s per call on loyd). The deficit grows
+// inside a turn (request_tools hydrates schemas, the overlay grows), and recomputing the cut then
+// changed the memory band between calls. So when the band inputs equal the ones the first cut was
+// made from, that cut is reused verbatim and the conversation history absorbs the extra deficit.
+// New band inputs get a new cut.
 func (cb *ContextBuilder) yieldMemoryToConversationFloor(st *buildState, bands []llm.Message) []llm.Message {
 	deficit := st.sysTokCount + st.memTokCount + st.toolTokCount + st.overlayTokCount -
 		(st.budget - conversationFloor(st.budget))
+	if prev := cb.frozenYieldFor(bands); prev != nil {
+		return cb.reuseFrozenYield(st, prev, deficit)
+	}
+	in := slices.Clone(bands)
 	if deficit <= 0 {
+		cb.freezeYield(&frozenYield{in: in, out: slices.Clone(bands)})
 		return bands
 	}
 	facts := memoryYieldFacts{Deficit: deficit}
@@ -55,6 +70,7 @@ func (cb *ContextBuilder) yieldMemoryToConversationFloor(st *buildState, bands [
 	}
 	facts.YieldedTokens = facts.IndexYielded + facts.MemoryYielded
 	facts.Residual = max(deficit, 0)
+	cb.freezeYield(&frozenYield{in: in, out: slices.Clone(kept), indexYielded: facts.IndexYielded, memoryYielded: facts.MemoryYielded})
 	cb.recordMemoryYield(facts)
 	ev := log.Warn()
 	if facts.Residual > 0 {
@@ -82,6 +98,10 @@ type memoryYieldFacts struct {
 	// Residual is the deficit the bands could not cover. Non-zero means the conversation still
 	// starts below its floor and the newest tool result can still be stubbed.
 	Residual int
+	// Frozen is true when this build reused the cut an earlier build of the same turn made from
+	// the same band inputs (KOP-398). Then Deficit is this build's deficit, the yielded counts
+	// are the reused cut, and Residual is what the conversation history absorbs instead.
+	Frozen bool
 }
 
 func (cb *ContextBuilder) recordMemoryYield(f memoryYieldFacts) {
@@ -103,4 +123,49 @@ func (cb *ContextBuilder) consumeMemoryYield() (memoryYieldFacts, bool) {
 		return memoryYieldFacts{}, false
 	}
 	return *f, true
+}
+
+// frozenYield is the memory cut the first build of a turn made, keyed by the band inputs it was
+// made from (KOP-398).
+type frozenYield struct {
+	in, out                     []llm.Message
+	indexYielded, memoryYielded int
+}
+
+// frozenYieldFor returns the frozen cut when bands equal the inputs it was made from, else nil.
+func (cb *ContextBuilder) frozenYieldFor(bands []llm.Message) *frozenYield {
+	cb.toolEvictionMu.Lock()
+	defer cb.toolEvictionMu.Unlock()
+	f := cb.yieldFrozen
+	if f == nil || !slices.EqualFunc(f.in, bands, func(a, b llm.Message) bool {
+		return a.ContextKind == b.ContextKind && a.Role == b.Role && a.Content == b.Content
+	}) {
+		return nil
+	}
+	return f
+}
+
+func (cb *ContextBuilder) freezeYield(f *frozenYield) {
+	cb.toolEvictionMu.Lock()
+	defer cb.toolEvictionMu.Unlock()
+	cb.yieldFrozen = f
+}
+
+// reuseFrozenYield returns the frozen cut byte for byte and charges it as the first build did.
+// The deficit this build has beyond that cut is left to the conversation history and recorded as
+// the residual, so a turn whose preamble grew is visible in the diagnostics (Rule 13).
+func (cb *ContextBuilder) reuseFrozenYield(st *buildState, f *frozenYield, deficit int) []llm.Message {
+	yielded := f.indexYielded + f.memoryYielded
+	st.memTokCount -= yielded
+	if deficit > 0 || yielded > 0 {
+		cb.recordMemoryYield(memoryYieldFacts{
+			Deficit:       deficit,
+			IndexYielded:  f.indexYielded,
+			MemoryYielded: f.memoryYielded,
+			YieldedTokens: yielded,
+			Residual:      max(deficit-yielded, 0),
+			Frozen:        true,
+		})
+	}
+	return slices.Clone(f.out)
 }

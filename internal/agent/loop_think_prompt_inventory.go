@@ -109,6 +109,7 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 				"index_yielded":  f.IndexYielded,
 				"memory_yielded": f.MemoryYielded,
 				"residual":       f.Residual,
+				"frozen":         f.Frozen,
 			})
 	}
 

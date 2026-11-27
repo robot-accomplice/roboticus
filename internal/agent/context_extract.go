@@ -11,6 +11,12 @@ import (
 
 // compact applies the compaction stage to a message.
 func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
+	// Empty content stays empty at every stage (KOP-398). A tool-call-only assistant message
+	// otherwise became "[assistant message]" at StageSkeleton, so a stage change inside a turn
+	// put new bytes into an old message and broke the prompt prefix cache.
+	if m.Content == "" {
+		return ""
+	}
 	switch stage {
 	case StageVerbatim:
 		return m.Content
