@@ -67,6 +67,13 @@ func TestLoop_RecallOfWithheldEvidenceIsNotExploratoryChurn(t *testing.T) {
 	ctxCfg := DefaultContextConfig()
 	ctxCfg.ModelContextWindow = 16384
 	cfg := DefaultLoopConfig() // MaxReadOnlyExploration: 4, as on loyd
+	// The recorded turn predates the per-result admission bound (KOP-174/177). With the bound on,
+	// the 54380-byte read_inbox result is cut as it is admitted, so it never reaches the assembler
+	// and the assembler never elides it, which removes the recall invitation this test is about.
+	// Disabling the bound is how the replay keeps the ASSEMBLY path under test. The two defences
+	// are independent: the bound stops one oversized result, the assembler stops an oversized
+	// request, and only the second one asks the model to call recall_memory.
+	cfg.ToolResultContextTokens = -1
 	loop := NewLoop(cfg, LoopDeps{LLM: mock, Tools: reg, Context: NewContextBuilder(ctxCfg)})
 
 	session := NewSession("ea-replay", "agent-1", "TestBot")

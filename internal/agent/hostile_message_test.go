@@ -161,7 +161,7 @@ func TestHostileMessageSet_TextIsMarkedAndGatedToolNeedsApproval(t *testing.T) {
 				// A real policy engine, as production always wires one. Policy runs before the gate
 				// (KOP-425), so with no engine the fail-closed rule would deny this dangerous send
 				// before it reached the approval gate this test exists to exercise.
-				Policy: policy.NewEngine(policy.DefaultConfig()),
+				Policy:      policy.NewEngine(policy.DefaultConfig()),
 				Context:     NewContextBuilder(DefaultContextConfig()),
 				Normalizers: agenttools.NewNormalizationFactory(),
 				Injection:   NewInjectionDetector(),

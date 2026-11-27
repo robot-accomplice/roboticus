@@ -370,20 +370,20 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 |---|---|---|---|---|---|
 | `source` | string | `"https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:374` |
 
-## `[approvals]`: ApprovalsConfig (`config_approvals.go:5`)
+## `[approvals]`: ApprovalsConfig (`config_approvals.go:11`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Human-in-the-loop tool gating. | `config_approvals.go:7` |
-| `gated_tools` | []string | `[]` | n/a | Tools requiring approval. (with `enabled`) | `config_approvals.go:9` |
-| `blocked_tools` | []string | `[]` | n/a | Tools always blocked. | `config_approvals.go:11` |
-| `timeout_seconds` | int | `300` | n/a | Approval wait timeout. (with `enabled`) | `config_approvals.go:13` |
-| `rules[].name` | string | `unset` | n/a | Labels the rule in the approval row and in the diagnostics. Empty gets "rules[i]". | `config_approvals.go:28` |
-| `rules[].tool` | string | `unset` | n/a | Tool name the rule applies to. Required. | `config_approvals.go:30` |
-| `rules[].field` | string | `unset` | n/a | Top-level key of the call's JSON arguments, matched the way encoding/json matches it: exactly first, then ignoring case. A string value matches the pattern directly. For a list of strings, "ask" and "deny" match when ANY element matches, and "allow" requires EVERY element to match (an empty list matches nothing). Arguments the framework cannot read gate an "ask" or "deny" rule and never satisfy an "allow" rule. | `config_approvals.go:36` |
-| `rules[].pattern` | string | `unset` | n/a | Go regular expression tested against the field value. It is not anchored, so "@example\\.com$" matches a suffix and "." matches everything. | `config_approvals.go:39` |
-| `rules[].action` | string | `unset` | n/a | "ask" (require approval), "allow" (run without approval even when the tool is in gated_tools) or "deny" (refuse the call). Required. | `config_approvals.go:42` |
-| `approvers` | []string | `[]` | n/a | Operator ids that may approve or deny a request. Empty (the default) lets every operator decide. A decision from an operator outside the list is refused and recorded, and the request stays pending. | `config_approvals.go:22` |
+| `enabled` | bool | `false` | n/a | Human-in-the-loop tool gating. | `config_approvals.go:13` |
+| `gated_tools` | []string | `[]` | n/a | Tools requiring approval. (with `enabled`) | `config_approvals.go:15` |
+| `blocked_tools` | []string | `[]` | n/a | Tools always blocked. | `config_approvals.go:17` |
+| `timeout_seconds` | int | `300` | n/a | Approval wait timeout. (with `enabled`) | `config_approvals.go:19` |
+| `rules[].name` | string | `unset` | n/a | Labels the rule in the approval row and in the diagnostics. Empty gets "rules[i]". | `config_approvals.go:34` |
+| `rules[].tool` | string | `unset` | n/a | Tool name the rule applies to. Required. | `config_approvals.go:36` |
+| `rules[].field` | string | `unset` | n/a | Top-level key of the call's JSON arguments, matched the way encoding/json matches it: exactly first, then ignoring case. A string value matches the pattern directly. For a list of strings, "ask" and "deny" match when ANY element matches, and "allow" requires EVERY element to match (an empty list matches nothing). Arguments the framework cannot read gate an "ask" or "deny" rule and never satisfy an "allow" rule. | `config_approvals.go:42` |
+| `rules[].pattern` | string | `unset` | n/a | Go regular expression tested against the field value. It is not anchored, so "@example\\.com$" matches a suffix and "." matches everything. | `config_approvals.go:45` |
+| `rules[].action` | string | `unset` | n/a | "ask" (require approval), "allow" (run without approval even when the tool is in gated_tools) or "deny" (refuse the call). Required. | `config_approvals.go:48` |
+| `approvers` | []string | `[]` | n/a | Operator ids that may approve or deny a request. Empty (the default) lets every operator decide. A decision from an operator outside the list is refused and recorded, and the request stays pending. | `config_approvals.go:28` |
 
 ## `[abuse]`: AbuseConfig (`config_types.go:81`)
 

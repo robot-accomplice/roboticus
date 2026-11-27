@@ -54,7 +54,7 @@ func (v keychainVault) Load(account string) (string, bool, error) {
 	}
 	key := strings.TrimSpace(out)
 	if raw, decErr := hex.DecodeString(key); decErr != nil || len(raw) != 32 {
-		return "", false, fmt.Errorf("Keychain item %q is not a 32-byte hex key", keychainService)
+		return "", false, fmt.Errorf("keychain item %q is not a 32-byte hex key", keychainService)
 	}
 	return key, true, nil
 }

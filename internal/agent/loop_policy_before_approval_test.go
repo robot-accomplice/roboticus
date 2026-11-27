@@ -57,4 +57,5 @@ func TestLoop_PolicyDenialRunsBeforeTheApprovalGate(t *testing.T) {
 	}
 	if n := len(approvals.ListAll()); n != 0 {
 		t.Fatalf("approval requests = %d, want 0: the gate asked the operator about a call policy denies", n)
-	}}
+	}
+}

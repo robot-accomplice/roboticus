@@ -137,7 +137,6 @@ var knownRawSQL = map[string]int{
 	"internal/pipeline/bot_commands_admin.go":                 3,
 	"internal/pipeline/consent.go":                            5,
 	"internal/pipeline/cron_status.go":                        3,
-	"internal/pipeline/memory_maintenance.go":                 1,
 	"internal/pipeline/pipeline_gaps.go":                      1,
 	"internal/pipeline/pipeline_gaps_quality.go":              1,
 	"internal/pipeline/pipeline_guard_context.go":             3,

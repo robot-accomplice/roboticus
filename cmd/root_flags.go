@@ -12,7 +12,7 @@ import (
 // flagBinding ties a flag or an env variable to its viper key.
 type flagBinding struct {
 	source string // flag name or env variable
-	key  string
+	key    string
 }
 
 // persistentFlagBindings is the one table of flag-to-key bindings. registerPersistentFlags

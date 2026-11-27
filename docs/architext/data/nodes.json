@@ -3343,7 +3343,7 @@
         "Maintains browser-local presentation state derived from websocket topic snapshots and events."
       ],
       "sourcePaths": [
-        "internal/api/dashboard_spa.html"
+        "internal/api/dashboard/index.html"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3354,7 +3354,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {
@@ -3366,7 +3366,7 @@
         "Subscribes to runtime topics and sends approved control commands over the websocket seam."
       ],
       "sourcePaths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
         "internal/api/ws.go"
       ],
       "dependencies": [],
@@ -3378,7 +3378,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {

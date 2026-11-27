@@ -42,7 +42,7 @@ func differentValue(t *testing.T, typ reflect.Type) reflect.Value {
 		v.SetInt(7)
 	case reflect.Float64:
 		v.SetFloat(0.7)
-	case reflect.Ptr:
+	case reflect.Pointer:
 		v.Set(reflect.New(typ.Elem()))
 		v.Elem().Set(differentValue(t, typ.Elem()))
 	case reflect.Slice:
@@ -118,7 +118,9 @@ func TestHashRequest_MessageBoundariesChangeTheKey(t *testing.T) {
 }
 
 func TestHashRequest_IdenticalRequestsShareTheKey(t *testing.T) {
-	if mustHash(t, dedupKeyBaseRequest()) != mustHash(t, dedupKeyBaseRequest()) {
+	first := dedupKeyBaseRequest()
+	second := dedupKeyBaseRequest()
+	if mustHash(t, first) != mustHash(t, second) {
 		t.Fatal("identical requests must share a key, or dedup never collapses anything")
 	}
 }

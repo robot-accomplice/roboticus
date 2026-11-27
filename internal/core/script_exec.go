@@ -83,7 +83,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		if err != nil {
 			return nil, fmt.Errorf("script confinement: create private TMPDIR: %w", err)
 		}
-		defer os.RemoveAll(tmp)
+		defer func() { _ = os.RemoveAll(tmp) }()
 		// Last value wins in exec, so this overrides any inherited TMPDIR.
 		env = append(env, "TMPDIR="+tmp)
 		roots := append([]string{cfg.RootDir, tmp}, cfg.WritableRoots...)
