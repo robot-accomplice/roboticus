@@ -20,6 +20,9 @@ import (
 // llama.cpp (gemma-4-12b on loyd) then re-read the whole prompt on every first call:
 // cache_n=0, ~41.6 s prompt time. Two sessions with the same configuration must send a
 // byte-identical system message, signed with the process key.
+//
+// Cost of the change: a leaked boundary signature now stays valid for the daemon
+// process lifetime, not only to the end of the session. See newBoundarySecret.
 func TestStreamAdapter_SignedSystemMessageIsIdenticalAcrossSessions(t *testing.T) {
 	store := testutil.TempStore(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

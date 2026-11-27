@@ -283,6 +283,16 @@ const boundarySecretLen = 32
 // forgery trivial. A per-process random secret closes both: boundaries are
 // wrapped and verified within the same run, so persistence across restarts is
 // unnecessary, and randomness makes the key unguessable.
+//
+// The key was per SESSION until KOP-396 (Jon, 2026-11-27). A per-session key was
+// evicted when the session ended, so a leaked boundary signature died at the
+// session boundary. The process key removes that eviction: a leaked signature
+// now stays valid for the life of the daemon process. The remaining defence is
+// the deterministic strip of forged <<<TRUST_BOUNDARY:...>>> and [BOUNDARY:...]
+// markers from untrusted input and model output (internal/agent/boundary_strip.go).
+// We accept the wider window to let llama.cpp reuse the KV prefix cache: a
+// per-session key changed the signed system message at byte 26 between sessions
+// and forced a full prompt re-read of about 41.6 s.
 func newBoundarySecret() ([]byte, error) {
 	secret := make([]byte, boundarySecretLen)
 	if _, err := rand.Read(secret); err != nil {
