@@ -27,11 +27,16 @@ type McpBridgeTool struct {
 	risk        RiskLevel
 	serverName  string
 	manager     mcpToolCaller
+	// parallelSafe is the server operator's declaration that its tools may run concurrently.
+	parallelSafe bool
 }
 
 // Name returns the namespaced tool name (mcp__server__toolname) — the registry
 // key and the name surfaced to the model.
 func (t *McpBridgeTool) Name() string { return t.name }
+
+// ParallelSafe reports the per-server parallel_tool_calls setting; off unless the operator enabled it.
+func (t *McpBridgeTool) ParallelSafe() bool { return t.parallelSafe }
 
 // Description returns the tool's description from the MCP server.
 func (t *McpBridgeTool) Description() string { return t.description }
@@ -94,13 +99,14 @@ func RegisterMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 
 		for _, td := range conn.Tools {
 			bridge := &McpBridgeTool{
-				name:        MCPToolName(status.Name, td.Name),
-				toolName:    td.Name,
-				description: td.Description,
-				schema:      td.InputSchema,
-				risk:        RiskCaution,
-				serverName:  status.Name,
-				manager:     manager,
+				name:         MCPToolName(status.Name, td.Name),
+				toolName:     td.Name,
+				description:  td.Description,
+				schema:       td.InputSchema,
+				risk:         RiskCaution,
+				serverName:   status.Name,
+				manager:      manager,
+				parallelSafe: conn.ParallelToolCalls,
 			}
 			registry.Register(bridge)
 			registered++
@@ -157,13 +163,14 @@ func SyncMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 			}
 
 			registry.Register(&McpBridgeTool{
-				name:        nsName,
-				toolName:    td.Name,
-				description: td.Description,
-				schema:      td.InputSchema,
-				risk:        RiskCaution,
-				serverName:  status.Name,
-				manager:     manager,
+				name:         nsName,
+				toolName:     td.Name,
+				description:  td.Description,
+				schema:       td.InputSchema,
+				risk:         RiskCaution,
+				serverName:   status.Name,
+				manager:      manager,
+				parallelSafe: conn.ParallelToolCalls,
 			})
 			registered++
 		}

@@ -3,6 +3,7 @@ package session
 
 import (
 	"encoding/json"
+	"sort"
 
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
@@ -185,3 +186,29 @@ func (s *Session) TurnCount() int {
 
 // MessageCount returns total messages in history.
 func (s *Session) MessageCount() int { return len(s.messages) }
+
+// OrderToolResults puts the tool results for callOrder into that order, in the slots they already
+// occupy. Batched execution records a guard-blocked call at once and the batch's results later, so
+// the transcript would otherwise list results out of the order the model wrote its calls. A
+// provider reads results by position beside the assistant message's calls; call order is the
+// stable shape. Messages that are not results for these calls stay where they are.
+func (s *Session) OrderToolResults(callOrder []string) {
+	rank := make(map[string]int, len(callOrder))
+	for i, id := range callOrder {
+		rank[id] = i
+	}
+	var slots []int
+	for i, m := range s.messages {
+		if _, ok := rank[m.ToolCallID]; ok && m.Role == "tool" {
+			slots = append(slots, i)
+		}
+	}
+	results := make([]llm.Message, len(slots))
+	for i, slot := range slots {
+		results[i] = s.messages[slot]
+	}
+	sort.SliceStable(results, func(a, b int) bool { return rank[results[a].ToolCallID] < rank[results[b].ToolCallID] })
+	for i, slot := range slots {
+		s.messages[slot] = results[i]
+	}
+}

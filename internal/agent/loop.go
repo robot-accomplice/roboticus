@@ -78,11 +78,14 @@ type LoopConfig struct {
 	// ToolResultContextTokens bounds what one tool result may inject into context (0 = auto,
 	// negative disables). agent.tool_result_context_tokens.
 	ToolResultContextTokens int
-	IdleThreshold           int           // Consecutive NoOps before entering Idle state
-	LoopWindow              int           // Sliding window size for loop detection
-	MaxSameRouteNoProgress  int           // Same-route repeated no-progress completions before termination
-	MaxReadOnlyExploration  int           // Successful read-only exploration steps on execute_directly turns before termination
-	MaxLoopDuration         time.Duration // Wall-clock deadline for entire ReAct loop
+	// ParallelToolWorkers bounds concurrent parallel-safe tool calls per response (0 = auto,
+	// negative disables). agent.parallel_tool_workers.
+	ParallelToolWorkers    int
+	IdleThreshold          int           // Consecutive NoOps before entering Idle state
+	LoopWindow             int           // Sliding window size for loop detection
+	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
+	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
+	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
 	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
 	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
 	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the

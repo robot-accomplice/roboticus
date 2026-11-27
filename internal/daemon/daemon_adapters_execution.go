@@ -48,6 +48,8 @@ type executorAdapter struct {
 	// toolResultContextTokens bounds what one tool result may inject into context
 	// (agent.tool_result_context_tokens; 0 = auto, negative disables).
 	toolResultContextTokens int
+	// parallelToolWorkers bounds concurrent parallel-safe tool calls per response (agent.parallel_tool_workers).
+	parallelToolWorkers int
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
@@ -162,6 +164,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
 	loopCfg.ToolResultContextTokens = a.toolResultContextTokens
+	loopCfg.ParallelToolWorkers = a.parallelToolWorkers
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked

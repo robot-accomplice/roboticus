@@ -103,6 +103,9 @@ func (t *MemoryStatsTool) Execute(ctx context.Context, params string, tctx *Cont
 type ChannelHealthTool struct{}
 
 func (t *ChannelHealthTool) Name() string { return "get_channel_health" }
+
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *ChannelHealthTool) ParallelSafe() bool { return true }
 func (t *ChannelHealthTool) Description() string {
 	return "Get the health, connection, and configuration status of all registered channel adapters and messaging integrations (Telegram, Discord, Signal, Email, etc.). Use this to check whether integrations/channels are healthy, connected, and configured."
 }
