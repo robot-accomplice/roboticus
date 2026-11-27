@@ -10,7 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
-	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
 
@@ -254,8 +254,8 @@ func TestAct_ExactDuplicateInBatchIsDroppedAndRecorded(t *testing.T) {
 	}
 	wantOrder(t, sess, "c1", "c2", "c3") // every call id is answered
 	for _, m := range sess.Messages() {
-		if m.ToolCallID == "c2" && m.ToolStatus != db.ToolCallStatusSuppressed {
-			t.Fatalf("dropped duplicate status %q, want %q", m.ToolStatus, db.ToolCallStatusSuppressed)
+		if m.ToolCallID == "c2" && m.ToolStatus != ledgervocab.ToolCallStatusSuppressed {
+			t.Fatalf("dropped duplicate status %q, want %q", m.ToolStatus, ledgervocab.ToolCallStatusSuppressed)
 		}
 	}
 	var found bool
