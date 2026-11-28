@@ -395,11 +395,12 @@ func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testi
 
 func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("Duncan, please check the current weather for Springfield, Switzerland and Geneva to Dubai flight disruptions today.")
+	priorTurn := "Duncan, please check the current weather for Springfield, Switzerland and Geneva to Dubai flight disruptions today."
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("I searched the wrong place.", nil)
 	correction := "I think we have our wires crossed. I asked for Springfield, M-E-Y-R-I-N. There is no Tehran Switzerland."
 
-	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	policyContent := resolvedPolicyContent(sess, correction, priorTurn)
 	if policyContent == correction {
 		t.Fatal("correction did not inherit prior live-info context")
 	}
@@ -415,11 +416,12 @@ func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t 
 
 func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai.")
+	priorTurn := "Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai."
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("I checked the wrong place.", nil)
 	correction := "The town name is Merin, M-E-Y-R-I-N, not M-A-Y-R-I-N."
 
-	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	policyContent := resolvedPolicyContent(sess, correction, priorTurn)
 	if policyContent == correction {
 		t.Fatal("spelled place correction did not inherit prior live-info context")
 	}
@@ -435,11 +437,14 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 
 func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("What is the current weather in Springfield, Switzerland?")
+	priorTurn := "What is the current weather in Springfield, Switzerland?"
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("It looks stormy.", nil)
 	greeting := "Hello Duncan, how are you?"
 
-	if got := EffectiveTurnPolicyContent(greeting, sess); got != greeting {
+	// The gate rejects the greeting before the walk, so the prior turn is never
+	// resolved even though the stub head would call it live-web.
+	if got := resolvedPolicyContent(sess, greeting, priorTurn); got != greeting {
 		t.Fatalf("greeting inherited prior live-info context: %q", got)
 	}
 }

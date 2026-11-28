@@ -42,7 +42,7 @@ func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *
 	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week.")
 	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
 
-	got := EffectiveTurnPolicyContent("Give me the whole dataset, including sources.", sess)
+	got := resolvedPolicyContent(sess, "Give me the whole dataset, including sources.", prior)
 
 	if !strings.Contains(got, priorLiveInfoPolicyNote) {
 		t.Fatalf("policy content did not mark inherited live-info context: %q", got)

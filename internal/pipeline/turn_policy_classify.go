@@ -17,7 +17,7 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 }
 
 func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
-	return leansLiveWeb || hasExplicitWebURL(content)
+	return leansLiveWeb || HasExplicitWebURL(content)
 }
 
 // looksLikeSubagentDelegationTask detects a turn whose explicit intent is to
@@ -47,7 +47,7 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 
 // containsExplicitURL reports whether the turn carries a literal URL — the
 // unambiguous web-read signal that the scheduling-vs-web tie-break must never
-// override (mirrors the URL fast-path in IsFreshExternalInfoRequest).
+// override (mirrors the URL fast path in HasExplicitWebURL).
 func containsExplicitURL(lower string) bool {
 	return strings.Contains(lower, "http://") ||
 		strings.Contains(lower, "https://") ||

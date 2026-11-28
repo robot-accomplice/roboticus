@@ -48,24 +48,25 @@ func TestEffectiveTurnPolicyContent_SemanticTopicShiftBreaksInheritance(t *testi
 	}
 
 	sess := NewSession("test-semantic-topic-shift", "duncan", "Duncan")
-	sess.AddUserMessage("what's the weather in Geneva right now?")
+	priorTurn := "what's the weather in Geneva right now?"
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("It is 18C and clear in Geneva.", nil)
 	sess.AddUserMessage(content)
 
 	// Without a recorded topic-shift margin the prior live-info turn is inherited.
-	if got := EffectiveTurnPolicyContent(content, sess); !strings.Contains(got, "Geneva") {
+	if got := resolvedPolicyContent(sess, content, priorTurn); !strings.Contains(got, "Geneva") {
 		t.Fatalf("without semantic margin the prior live-info turn must be inherited, got %q", got)
 	}
 
 	// With a topic-shift margin at/above threshold, inheritance breaks.
 	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold)
-	if got := EffectiveTurnPolicyContent(content, sess); got != content {
+	if got := resolvedPolicyContent(sess, content, priorTurn); got != content {
 		t.Fatalf("semantic topic-shift must break inheritance, got %q", got)
 	}
 
 	// Below threshold, inheritance is preserved (advisory, precision-biased).
 	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold/2)
-	if got := EffectiveTurnPolicyContent(content, sess); !strings.Contains(got, "Geneva") {
+	if got := resolvedPolicyContent(sess, content, priorTurn); !strings.Contains(got, "Geneva") {
 		t.Fatalf("sub-threshold margin must not break inheritance, got %q", got)
 	}
 }

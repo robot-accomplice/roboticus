@@ -23,11 +23,7 @@
 
 package pipeline
 
-import (
-	"strings"
-
-	"kopos/internal/textutil"
-)
+import "strings"
 
 // RiskLevel classifies how consequential a wrong answer is. It matches the
 // Appendix A event schema values (low / medium / high).
@@ -65,51 +61,9 @@ type PerceptionArtifact struct {
 	Confidence            float64
 }
 
-var freshExternalInfoSubjects = []string{
-	"website", "web site", "webpage", "web page", "page", "site", "url",
-	"metacritic", "browser", "playwright",
-	"weather", "forecast", "temperature", "precipitation", "rain", "snow",
-	"air quality", "news", "score", "price", "stock price", "exchange rate",
-	"market price", "crypto price", "flight status", "traffic", "event schedule",
-	"flight", "flights", "political conditions", "travel advisory", "travel advisories",
-	"geopolitical", "geopolitics",
-}
-
-var freshExternalInfoActions = []string{
-	"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read",
-	"search", "look up", "lookup", "find", "latest", "current", "use",
-	"tell me about", "what can you tell me", "what is", "what's", "how is", "how's",
-	"today", "tonight", "tomorrow", "this morning", "this afternoon",
-	"plan", "help me plan", "breakdown", "give me a breakdown",
-}
-
-// Both lists are matched at word boundaries, not as raw substrings. Substring
-// matching made "score" fire inside "scored" and "read" inside "ready", which
-// classified a plain status report as a live-web-evidence turn.
-var (
-	freshExternalInfoSubjectSet = textutil.NewPhraseSet(freshExternalInfoSubjects)
-	freshExternalInfoActionSet  = textutil.NewPhraseSet(freshExternalInfoActions)
-)
-
-func hasExplicitWebURL(content string) bool {
+func HasExplicitWebURL(content string) bool {
 	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
 	return strings.Contains(normalized, "http://") || strings.Contains(normalized, "https://") || strings.Contains(normalized, "www.")
-}
-
-func IsFreshExternalInfoRequest(content string) bool {
-	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
-	if strings.TrimSpace(normalized) == "" {
-		return false
-	}
-	if strings.Contains(normalized, "http://") ||
-		strings.Contains(normalized, "https://") ||
-		strings.Contains(normalized, "www.") {
-		return true
-	}
-	if !freshExternalInfoSubjectSet.MatchesAny(normalized) {
-		return false
-	}
-	return freshExternalInfoActionSet.MatchesAny(normalized)
 }
 
 func stripMediaReferenceProjectionLines(content string) string {
@@ -149,7 +103,7 @@ func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl TurnC
 		Confidence:            synthesis.Confidence,
 	}
 
-	liveWeb := hasExplicitWebURL(content) || cl.LeansLiveWeb()
+	liveWeb := HasExplicitWebURL(content) || cl.LeansLiveWeb()
 	art.Risk = classifyRisk(lower, synthesis)
 	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb)
 	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)

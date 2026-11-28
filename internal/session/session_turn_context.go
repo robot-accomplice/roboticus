@@ -149,6 +149,15 @@ func (s *Session) SetTurnLeansLiveWeb(lean bool) { s.turnLeansLiveWeb = lean }
 // TurnLeansLiveWeb returns the value recorded by SetTurnLeansLiveWeb.
 func (s *Session) TurnLeansLiveWeb() bool { return s.turnLeansLiveWeb }
 
+// SetPriorLiveWebTurn records the earlier user turn whose live-web obligation this turn
+// inherits, or "" when it inherits none. The pipeline resolves it once per turn at
+// decomposition and sets it unconditionally, so a value never carries over from the previous
+// turn. Consumers append it when non-empty and do not repeat the inheritance gate.
+func (s *Session) SetPriorLiveWebTurn(turn string) { s.priorLiveWebTurn = turn }
+
+// PriorLiveWebTurn returns the value recorded by SetPriorLiveWebTurn.
+func (s *Session) PriorLiveWebTurn() string { return s.priorLiveWebTurn }
+
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
 

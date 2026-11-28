@@ -479,7 +479,7 @@ func (tc TurnClassification) LeansInspection() bool {
 // Biased for precision, not recall. It rejects every held-out non-web turn and misses one
 // live-web turn, which TestTurnLiveWebCalibrationSoak records. A false lean puts a web-evidence
 // obligation on a turn that no answer can discharge; a missed lean still reaches the web
-// through hasExplicitWebURL, containsExplicitURL and request_tools. Re-derive on embedder
+// through HasExplicitWebURL, containsExplicitURL and request_tools. Re-derive on embedder
 // change.
 const TurnLiveWebThreshold = 0.025
 
