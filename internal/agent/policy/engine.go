@@ -59,7 +59,6 @@ func NewEngine(cfg Config) *Engine {
 	rules := []Rule{
 		&operatorOnlyRule{},
 		&authorityRule{},
-		&commandSafetyRule{},
 		&financialRule{maxAmountCents: cfg.MaxTransferCents},
 		&pathProtectionRule{workspaceOnly: cfg.WorkspaceOnly, allowedPaths: workspaceOnlyRoots(cfg)},
 		&rateLimitRule{

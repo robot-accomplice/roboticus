@@ -84,36 +84,3 @@ func TestTriggerConsolidation(t *testing.T) {
 		t.Fatal("expected consolidation to index at least one memory entry")
 	}
 }
-
-func TestTriggerReindex(t *testing.T) {
-	store := testutil.TempStore(t)
-	// G002 fix: use binary BLOB format (Rust parity), not JSON text.
-	blob := db.EmbeddingToBlob([]float32{0.12, 0.34, 0.56})
-	_, err := store.ExecContext(bgCtx,
-		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		db.NewID(), "semantic", db.NewID(), "launch playbook", blob, 3)
-	if err != nil {
-		t.Fatalf("seed embeddings: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/memory/reindex", nil)
-	rec := httptest.NewRecorder()
-
-	TriggerReindex(store).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-
-	body := jsonBody(t, rec)
-	if body["ok"] != true {
-		t.Fatal("expected ok=true")
-	}
-	if body["entry_count"].(float64) != 1 {
-		t.Fatalf("entry_count = %v, want 1", body["entry_count"])
-	}
-	if body["built"] != false {
-		t.Fatalf("built = %v, want false for a single entry", body["built"])
-	}
-}

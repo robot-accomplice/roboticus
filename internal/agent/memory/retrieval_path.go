@@ -6,8 +6,7 @@
 // The contract is one annotation per covered tier per turn, written under
 // "retrieval.path.<tier>" with a value drawn from the RetrievalPath* set:
 //
-//   retrieval.path.semantic     = "fts" | "vector" | "hybrid" |
-//                                 "like_fallback" | "empty"
+//   retrieval.path.semantic     = "fts" | "like_fallback" | "empty"
 //   retrieval.path.procedural   = …
 //   retrieval.path.relationship = …
 //   retrieval.path.workflow     = …
@@ -67,14 +66,8 @@ func retrievalTracerFromContext(ctx context.Context) RetrievalTracer {
 // Retrieval path values. These are the legal values for the
 // "retrieval.path.<tier>" annotation written by tier methods.
 //
-//	RetrievalPathFTS          — FTS5 leg returned the result; vector leg
-//	                            either skipped (no embedding) or returned
-//	                            nothing for this tier
-//	RetrievalPathVector       — vector leg returned the result; FTS leg
-//	                            returned nothing for this tier
-//	RetrievalPathHybrid       — both legs contributed candidates that were
-//	                            blended into the final result
-//	RetrievalPathLikeFallback — both FTS and vector legs returned zero rows
+//	RetrievalPathFTS          — the FTS5 search returned the result
+//	RetrievalPathLikeFallback — the FTS5 search returned zero rows
 //	                            for this tier and the residual LIKE safety
 //	                            net produced the surfaced rows
 //	RetrievalPathEmpty        — no leg produced any row; tier returned an
@@ -84,8 +77,6 @@ func retrievalTracerFromContext(ctx context.Context) RetrievalTracer {
 //	                            queried at all")
 const (
 	RetrievalPathFTS          = "fts"
-	RetrievalPathVector       = "vector"
-	RetrievalPathHybrid       = "hybrid"
 	RetrievalPathLikeFallback = "like_fallback"
 	RetrievalPathEmpty        = "empty"
 )
@@ -116,29 +107,13 @@ func annotateRetrievalPath(ctx context.Context, tier, path string) {
 	tracer.Annotate(retrievalPathKey(tier), path)
 }
 
-// classifyHybridPath collapses (ftsHits, vectorHits) into a RetrievalPath*
-// label. The blended HybridSearch result is one merged ranked list, so the
-// tier methods inspect per-leg counts before merge to decide the label:
-//
-//   - both legs contributed     → RetrievalPathHybrid
-//   - FTS only                  → RetrievalPathFTS
-//   - vector only               → RetrievalPathVector
-//   - neither                   → "" (caller should attempt LIKE fallback,
-//     then annotate RetrievalPathLikeFallback or
-//     RetrievalPathEmpty as appropriate)
-//
-// The empty-string return for the all-zero case is intentional: the caller
-// runs the safety-net query first and then annotates a more specific label
-// based on that query's outcome.
-func classifyHybridPath(ftsHits, vectorHits int) string {
-	switch {
-	case ftsHits > 0 && vectorHits > 0:
-		return RetrievalPathHybrid
-	case ftsHits > 0:
+// classifyFTSPath labels a tier result by the FTS rows it surfaced. It
+// returns "" when there are none: the caller then runs the LIKE safety net
+// and annotates RetrievalPathLikeFallback or RetrievalPathEmpty from that
+// query's outcome.
+func classifyFTSPath(ftsHits int) string {
+	if ftsHits > 0 {
 		return RetrievalPathFTS
-	case vectorHits > 0:
-		return RetrievalPathVector
-	default:
-		return ""
 	}
+	return ""
 }

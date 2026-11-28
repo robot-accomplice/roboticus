@@ -18,6 +18,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
@@ -69,7 +70,7 @@ type daemonBuilder struct {
 	runtimeCtx    context.Context
 	runtimeCancel context.CancelFunc
 	bgWorker      *core.BackgroundWorker
-	errBus        *core.ErrorBus
+	errBus        *errbus.ErrorBus
 	errBusCancel  context.CancelFunc
 	ks            *core.Keystore
 	llmSvc        *llm.Service
@@ -92,16 +93,16 @@ type daemonBuilder struct {
 	embedTier   llm.EmbeddingTier
 
 	toolSearchCfg agenttools.ToolSearchConfig
-	// personaToolNames is the persona's frozen tool surface, resolved once at boot
-	// from OS.toml [toolset] and intersected with the registry (KOP-419). Empty
+	// personaSurface is the persona's tool surface, resolved once at boot from the
+	// kept app manifest tool scope, or else OS.toml [toolset] (KOP-419). No names
 	// means no freeze is configured, and the pipeline keeps the per-turn rank.
-	personaToolNames []string
-	approvalMgr      *policy.ApprovalManager
-	eventBus         *api.EventBus
-	pipe             *pipeline.Pipeline
-	mcpMgr           *mcp.ConnectionManager
-	pluginRegistry   *plugin.Registry
-	inboundDeduper   *db.InboundReceiptRepository
+	personaSurface personaSurface
+	approvalMgr    *policy.ApprovalManager
+	eventBus       *api.EventBus
+	pipe           *pipeline.Pipeline
+	mcpMgr         *mcp.ConnectionManager
+	pluginRegistry *plugin.Registry
+	inboundDeduper *db.InboundReceiptRepository
 	// browser is the shared managed browser runtime, constructed in phasePipeline
 	// when cfg.Browser.Enabled. Consumed by the executor adapter (native browser_*
 	// tools) and api.AppState (/api/browser/* routes); Stopped on shutdown. nil when
@@ -249,10 +250,10 @@ func (b *daemonBuilder) phaseInfra() {
 	// Centralized error bus — all subsystems report errors here instead of
 	// silently discarding them. Subscribers log, count, and surface errors.
 	errBusCtx, errBusCancel := context.WithCancel(context.Background())
-	logSub := &core.LogSubscriber{}
-	metricSub := core.NewMetricSubscriber()
-	ringBufSub := core.NewRingBufferSubscriber(1000)
-	b.errBus = core.NewErrorBus(errBusCtx, 256, logSub, metricSub, ringBufSub)
+	logSub := &errbus.LogSubscriber{}
+	metricSub := errbus.NewMetricSubscriber()
+	ringBufSub := errbus.NewRingBufferSubscriber(1000)
+	b.errBus = errbus.NewErrorBus(errBusCtx, 256, logSub, metricSub, ringBufSub)
 	// errBusCancel stored in Daemon struct for shutdown ordering.
 	b.errBusCancel = errBusCancel
 
@@ -299,12 +300,12 @@ func (b *daemonBuilder) phasePolicyMemory() {
 
 // ── Phase 7: Skills ─────────────────────────────────────────────────────────
 func (b *daemonBuilder) phaseSkills() error {
-	skillInv, skillMatcher, basePromptCfg, personaTools, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
+	skillInv, skillMatcher, basePromptCfg, persona, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
 	if err != nil {
 		return err
 	}
 	b.skillInv, b.skillMatcher, b.basePromptCfg = skillInv, skillMatcher, basePromptCfg
-	b.personaToolNames = personaTools
+	b.personaSurface = persona
 	return nil
 }
 

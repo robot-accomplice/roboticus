@@ -22,7 +22,7 @@ func TestGetRoutingProfile_Defaults(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	if err := json.Unmarshal(rec.Body.Bytes(), &profile); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestPutRoutingProfile_NormalizesWeights(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	if err := json.Unmarshal(rec.Body.Bytes(), &profile); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestRoutingProfile_PersistenceRoundTrip(t *testing.T) {
 		t.Fatalf("GET status = %d", getRec.Code)
 	}
 
-	var profile routingProfile
+	var profile llm.RoutingProfile
 	if err := json.Unmarshal(getRec.Body.Bytes(), &profile); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}

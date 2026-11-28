@@ -25,6 +25,9 @@ type EmailInboxTool struct {
 
 func (t *EmailInboxTool) Name() string { return "read_inbox" }
 
+// ParallelSafe opts this read-only tool in to concurrent execution within one model response.
+func (t *EmailInboxTool) ParallelSafe() bool { return true }
+
 func (t *EmailInboxTool) Description() string {
 	return "Read recent emails from the configured inbox (read-only; does not mark mail as read) so they can be summarized. Parameters: days (lookback window, default 10), limit (max messages, default 25)."
 }

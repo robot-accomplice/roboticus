@@ -275,26 +275,6 @@ type RoutingConfig struct {
 	MaxFallbackAttempts int `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
 	// LocalFirst prefers a local route over a cloud one when both are eligible.
 	LocalFirst bool `json:"local_first" toml:"local_first" mapstructure:"local_first"`
-	// Profile is the persisted six-axis routing profile, stored losslessly so a restart does
-	// not discard learned routing weights.
-	Profile *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"`
-}
-
-// RoutingProfileData holds the 6-axis metascore profile for direct persistence.
-// Avoids lossy round-trip through derived config fields.
-type RoutingProfileData struct {
-	// Efficacy is the learned weight for answer quality on the routing profile.
-	Efficacy float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
-	// Cost is the learned weight for per-token spend on the routing profile.
-	Cost float64 `json:"cost" toml:"cost" mapstructure:"cost"`
-	// Availability is the learned weight for provider reachability on the routing profile.
-	Availability float64 `json:"availability" toml:"availability" mapstructure:"availability"`
-	// Locality is the learned weight preferring local routes on the routing profile.
-	Locality float64 `json:"locality" toml:"locality" mapstructure:"locality"`
-	// Confidence is the learned weight for router self-confidence on the routing profile.
-	Confidence float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
-	// Speed is the learned weight for latency on the routing profile.
-	Speed float64 `json:"speed" toml:"speed" mapstructure:"speed"`
 }
 
 // ProviderConfig describes a single LLM provider endpoint.

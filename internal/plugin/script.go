@@ -122,6 +122,8 @@ func (sp *ScriptPlugin) ExecuteTool(ctx context.Context, toolName string, input 
 		SandboxEnv:          sp.policy.SandboxEnv,
 		BaseEnv:             baseEnv,
 		Sandbox:             sp.policy.Sandbox,
+		Confine:             sp.policy.ConfineScripts,
+		WritableRoots:       sp.policy.ScriptWritableRoots,
 		Runner:              sp.runner,
 	})
 	if err != nil {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -10,16 +9,12 @@ import (
 // nav and pages array has a corresponding renderXxx function. This catches
 // pages that were added to the nav but never implemented.
 func TestDashboard_EveryNavPageHasRenderer(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := strings.ReplaceAll(string(data), "\r\n", "\n")
+	content := strings.ReplaceAll(dashboardSource(t), "\r\n", "\n")
 
 	// Extract pages from the pages array.
 	pagesStart := strings.Index(content, "var pages = [")
 	if pagesStart < 0 {
-		t.Fatal("pages array not found in dashboard_spa.html")
+		t.Fatal("pages array not found in the dashboard")
 	}
 	pagesEnd := strings.Index(content[pagesStart:], "]")
 	if pagesEnd < 0 {
@@ -47,18 +42,14 @@ func TestDashboard_EveryNavPageHasRenderer(t *testing.T) {
 		}
 		renderName := "render" + strings.ToUpper(page[:1]) + page[1:]
 		if !strings.Contains(content, renderName+":") && !strings.Contains(content, renderName+" ") {
-			t.Errorf("page %q listed in nav but no %s function found in dashboard_spa.html", page, renderName)
+			t.Errorf("page %q listed in nav but no %s function found in the dashboard", page, renderName)
 		}
 	}
 }
 
 // TestDashboard_EveryNavItemHasDataPage verifies nav items have data-page attributes.
 func TestDashboard_EveryNavItemHasDataPage(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := strings.ReplaceAll(string(data), "\r\n", "\n")
+	content := strings.ReplaceAll(dashboardSource(t), "\r\n", "\n")
 
 	// Count data-page attributes in nav links.
 	navCount := strings.Count(content, `data-page="`)
@@ -69,11 +60,7 @@ func TestDashboard_EveryNavItemHasDataPage(t *testing.T) {
 
 // TestDashboard_PageCount verifies the dashboard has the expected number of pages.
 func TestDashboard_PageCount(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	pages := extractQuotedStrings(content[strings.Index(content, "var pages = ["):])
 	// Must have at least 14 pages (matching Rust parity).
@@ -83,11 +70,7 @@ func TestDashboard_PageCount(t *testing.T) {
 }
 
 func TestDashboard_SchedulerRunControlIsVisible(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if !strings.Contains(content, `data-cal-run="`) {
 		t.Fatal("scheduler has a cron.run handler but does not render a visible run control")
@@ -101,11 +84,7 @@ func TestDashboard_SchedulerRunControlIsVisible(t *testing.T) {
 }
 
 func TestDashboard_SessionSendControlCannotNavigate(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	block := extractDelimitedBlock(t, content, "if (e.target.closest('#btn-send-msg')) {")
 	for _, required := range []string{
@@ -130,11 +109,7 @@ func TestDashboard_SessionSendControlCannotNavigate(t *testing.T) {
 }
 
 func TestDashboard_NonStreamingSessionSendUsesThinkingBadge(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	block := extractDelimitedBlock(t, content, "function ensureAssistantPendingBubble() {")
 	for _, required := range []string{
@@ -151,11 +126,7 @@ func TestDashboard_NonStreamingSessionSendUsesThinkingBadge(t *testing.T) {
 }
 
 func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"_sessionDraftKey",
@@ -186,11 +157,7 @@ func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
 }
 
 func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	if !strings.Contains(content, `data-settings-path="security.filesystem.deny_on_empty_allowlist"`) {
 		t.Fatal("dashboard does not render canonical filesystem fail-open settings path")
@@ -207,11 +174,7 @@ func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
 }
 
 func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		`data-agents-tab="agency"`,
@@ -246,7 +209,7 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing agency authority contract string %q", needle)
+			t.Errorf("dashboard missing agency authority contract string %q", needle)
 		}
 	}
 	if strings.Contains(content, `api('/api/agency`) || strings.Contains(content, `api("/api/agency`) {

@@ -61,7 +61,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 20, hybridWeight, mr.vectorIndex, ScopeFiltersFrom(ctx))
+		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, 20, hybridWeight, ScopeFiltersFrom(ctx))
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
@@ -219,14 +219,15 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 // rankAndRenderEpisodicIDs is rankAndRenderEpisodic plus the row id of each emitted line, in
 // emitted order, so the scope boost can find the row behind each line.
 func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) (string, []string) {
-	// Pre-load stored embeddings for re-ranking (single bulk query).
+	// Pre-load stored embeddings for re-ranking (single bulk query). Only vectors from the
+	// query's embedding model may rank against it (KOP-417).
 	storedEmbeds := make(map[string][]float32)
-	if queryEmbed != nil && mr.store != nil {
+	if queryEmbed != nil && mr.store != nil && mr.embedClient != nil {
 		ids := make([]string, len(candidates))
 		for i, c := range candidates {
 			ids[i] = c.id
 		}
-		storedEmbeds = mr.loadStoredEmbeddings(ctx, "episodic_memory", ids)
+		storedEmbeds = mr.loadStoredEmbeddings(ctx, "episodic_memory", mr.embedClient.CurrentEmbeddingVersion(), ids)
 	}
 
 	type scored struct {
@@ -373,15 +374,18 @@ func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string) 
 	return result
 }
 
-func (mr *Retriever) loadStoredEmbeddings(ctx context.Context, sourceTable string, ids []string) map[string][]float32 {
+// loadStoredEmbeddings returns the stored vectors of ids that were written under embeddingVersion.
+// A vector from another model is in another vector space, so its cosine against the query has no
+// meaning.
+func (mr *Retriever) loadStoredEmbeddings(ctx context.Context, sourceTable, embeddingVersion string, ids []string) map[string][]float32 {
 	result := make(map[string][]float32, len(ids))
 	if len(ids) == 0 || mr.store == nil {
 		return result
 	}
 
 	placeholders := make([]string, len(ids))
-	args := make([]any, 0, len(ids)+1)
-	args = append(args, sourceTable)
+	args := make([]any, 0, len(ids)+2)
+	args = append(args, sourceTable, embeddingVersion)
 	for i, id := range ids {
 		placeholders[i] = "?"
 		args = append(args, id)
@@ -389,7 +393,7 @@ func (mr *Retriever) loadStoredEmbeddings(ctx context.Context, sourceTable strin
 
 	q := fmt.Sprintf(
 		`SELECT source_id, embedding_blob FROM embeddings
-		 WHERE source_table = ? AND source_id IN (%s)
+		 WHERE source_table = ? AND embedding_version = ? AND source_id IN (%s)
 		 AND embedding_blob IS NOT NULL`,
 		strings.Join(placeholders, ","))
 

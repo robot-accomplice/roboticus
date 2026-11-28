@@ -52,7 +52,7 @@ const (
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
 	// ExerciseOutcomeCodingToolchainUnavailable means the GRADER lacked the toolchain, so the coding
 	// axes could not be evaluated. It is an environment fact, never a model verdict, and it is listed
-	// in db.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
+	// in ledgervocab.ExerciseInfraFailureClasses so it is excluded from the scorecard and cannot reach the
 	// router priors. Previously this situation was indistinguishable from a compile failure and was
 	// recorded as quality_gate_failure at 0.00 with a rationale asserting the artifact did not
 	// compile -- an accusation the model had not earned.
@@ -112,6 +112,15 @@ type ExercisePhaseTimings struct {
 	// DecodeTokensPerSec is the runtime's REPORTED generation rate for the turn's last
 	// attempt. Reported, never derived: see Response.DecodeTokensPerSec.
 	DecodeTokensPerSec float64 `json:"decode_tokens_per_sec,omitempty"`
+
+	// ContextWindowTokens, ContextWindowSource and InputBudgetTokens are the window the turn was
+	// ACTUALLY budgeted against, its provenance ("sidecar", "table", "unknown") and the input
+	// budget derived from it, read from the turn's own context_budget_resolved event (KOP-408).
+	// A benchmark that does not record the budget it applied cannot be shown to be comparable:
+	// a model run on the 8k unknown-window fallback otherwise looks like a model that failed.
+	ContextWindowTokens int    `json:"context_window_tokens,omitempty"`
+	ContextWindowSource string `json:"context_window_source,omitempty"`
+	InputBudgetTokens   int    `json:"input_budget_tokens,omitempty"`
 
 	InferenceAttempts      int              `json:"inference_attempts,omitempty"`
 	ToolCallCount          int              `json:"tool_call_count,omitempty"`

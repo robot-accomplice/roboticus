@@ -61,9 +61,9 @@ func configureMCPTestServers(t *testing.T) {
 	t.Helper()
 	testhelp.SetViper(t, "server.port", 18789)
 	testhelp.SetViper(t, "database.path", filepath.Join(t.TempDir(), "mcp.db"))
-	testhelp.SetViper(t, "mcp.servers", []map[string]any{{
-		"name":      "bad",
-		"enabled":   true,
-		"transport": "unsupported",
-	}})
+	testhelp.UseConfigFile(t, `[[mcp.servers]]
+name = "bad"
+enabled = true
+transport = "unsupported"
+`)
 }

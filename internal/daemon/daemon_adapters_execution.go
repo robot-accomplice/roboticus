@@ -3,7 +3,6 @@ package daemon
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"kopos/internal/agent"
@@ -46,9 +45,11 @@ type executorAdapter struct {
 	useDigest       bool
 	maxTurnDuration time.Duration
 	maxReactTurns   int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
-	// toolResultContextBytes bounds what one tool result may inject into context
-	// (agent.tool_result_context_bytes; 0 = auto, negative disables).
-	toolResultContextBytes int
+	// toolResultContextTokens bounds what one tool result may inject into context
+	// (agent.tool_result_context_tokens; 0 = auto, negative disables).
+	toolResultContextTokens int
+	// parallelToolWorkers bounds concurrent parallel-safe tool calls per response (agent.parallel_tool_workers).
+	parallelToolWorkers int
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
@@ -72,10 +73,6 @@ type executorAdapter struct {
 
 	toolRecorder agent.ToolCallRecorder
 	skillNames   func() []string
-	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
-	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
-	// SHARED with streamAdapter so both paths of a session sign with the same key.
-	boundaryKeys *boundaryKeyRegistry
 	// littleLamb is the optional constrained-call backstop, constructed once at
 	// build time when the bundled chat host AND the backstop are both enabled.
 	// nil leaves the loop behavior unchanged.
@@ -158,40 +155,16 @@ func clampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (i
 	return 0, windowSourceUnknown
 }
 
-// sessionBoundaryKey returns the session's per-session HMAC trust-boundary signing secret,
-// generating it on the session's first turn and reusing it for every later turn. Per-SESSION
-// rotation is the defense-in-depth second layer behind the deterministic forged-boundary I/O
-// strip: a leaked [BOUNDARY] sig dies at the session boundary instead of surviving the whole
-// process lifetime. Per-session (not per-turn) keeps the signed system-prompt prefix
-// byte-stable within the session, preserving its KV-cache (no per-turn prompt recompute).
-// The same key signs the prompt (promptCfg.BoundaryKey) and verifies that turn's output
-// (loopCfg.BoundarySecret), as the boundary protocol requires.
-func sessionBoundaryKey(sess *session.Session) ([]byte, error) {
-	if key := sess.BoundaryKey(); len(key) > 0 {
-		return key, nil
-	}
-	key, err := newBoundarySecret()
-	if err != nil {
-		return nil, fmt.Errorf("generate session trust-boundary key: %w", err)
-	}
-	sess.SetBoundaryKey(key)
-	return key, nil
-}
-
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
 	promptCfg.Skills = skillNamesForPrompt(sess, a.skillNames)
-	key, err := a.boundaryKeys.keyFor(sess)
-	if err != nil {
-		return "", 0, err
-	}
-	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
-	loopCfg.ToolResultContextBytes = a.toolResultContextBytes
+	loopCfg.ToolResultContextTokens = a.toolResultContextTokens
+	loopCfg.ParallelToolWorkers = a.parallelToolWorkers
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
@@ -322,8 +295,6 @@ type streamAdapter struct {
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
 	// bundled chat route (see effectiveContextWindow).
 	bundledChatCtxSize int
-	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
-	boundaryKeys *boundaryKeyRegistry
 }
 
 func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
@@ -331,11 +302,6 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	key, err := a.boundaryKeys.keyFor(sess)
-	if err != nil {
-		return nil, err
-	}
-	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 	req := ctxBuilder.BuildRequest(sess)

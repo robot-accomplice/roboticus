@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -85,17 +86,17 @@ func configureAgencyTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 
 	testhelp.SetViper(t, "database.path", dbPath)
 	testhelp.SetViper(t, "server.port", 18789)
-	testhelp.SetViper(t, "agency", map[string]any{
-		"enabled":                 true,
-		"agency_level":            core.AgencyLevelBalanced,
-		"autonomy_level":          core.AutonomyLevelAskForWrites,
-		"cadence_minutes":         60,
-		"max_concurrent_tasks":    1,
-		"cloud_token_daily_limit": 1000,
-		"allowed_scopes":          []string{"scheduler", "tasks", "memory"},
-		"allowed_action_classes":  []string{"observe", "summarize", "diagnose"},
-		"notification_policy":     core.AgencyNotificationSummaryOnly,
-	})
+	testhelp.UseConfigFile(t, fmt.Sprintf(`[agency]
+enabled = true
+agency_level = %q
+autonomy_level = %q
+cadence_minutes = 60
+max_concurrent_tasks = 1
+cloud_token_daily_limit = 1000
+allowed_scopes = ["scheduler", "tasks", "memory"]
+allowed_action_classes = ["observe", "summarize", "diagnose"]
+notification_policy = %q
+`, core.AgencyLevelBalanced, core.AutonomyLevelAskForWrites, core.AgencyNotificationSummaryOnly))
 
 	store, err := db.Open(dbPath)
 	if err != nil {

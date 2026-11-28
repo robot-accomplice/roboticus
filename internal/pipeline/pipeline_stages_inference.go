@@ -3,8 +3,10 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/core"
 	"time"
+
+	"kopos/internal/core"
+	"kopos/internal/errbus"
 )
 
 // runStandardInference executes the full ReAct loop via the ToolExecutor interface.
@@ -110,7 +112,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		`UPDATE turns SET tokens_in = ?, tokens_out = ?, model = ? WHERE id = ?`,
 		tokensIn, tokensOut, "", turnID,
 	); err != nil {
-		p.errBus.ReportIfErr(err, "pipeline", "update_turn_metadata", core.SevWarning)
+		p.errBus.ReportIfErr(err, "pipeline", "update_turn_metadata", errbus.SevWarning)
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).

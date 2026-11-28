@@ -11,6 +11,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/ledgervocab"
 	"kopos/internal/session"
 )
 
@@ -40,7 +41,7 @@ func (a *skillAdapter) checkChainStep(sess *session.Session, tool agenttools.Too
 			Rule: skillChainRiskRule,
 			Reason: fmt.Sprintf("%s tool %q requires policy review, which the skill tool-chain path cannot perform",
 				tool.Risk().String(), tool.Name()),
-		}, db.ToolCallStatusDenied
+		}, ledgervocab.ToolCallStatusDenied
 	}
 	if a.policy != nil {
 		decision := a.policy.EvaluateWithTools(&policy.ToolCallRequest{
@@ -50,7 +51,7 @@ func (a *skillAdapter) checkChainStep(sess *session.Session, tool agenttools.Too
 			SecurityClaim: sess.SecurityClaim,
 		}, a.tools)
 		if decision.Denied() {
-			return &decision, db.ToolCallStatusDenied
+			return &decision, ledgervocab.ToolCallStatusDenied
 		}
 	}
 	if a.approvals == nil {
@@ -62,13 +63,13 @@ func (a *skillAdapter) checkChainStep(sess *session.Session, tool agenttools.Too
 		return &policy.DecisionResult{
 			Rule:   skillChainApprovalRule,
 			Reason: approvalReason("blocked by the approval policy", matchedRule),
-		}, db.ToolCallStatusBlocked
+		}, ledgervocab.ToolCallStatusBlocked
 	case policy.ToolGated:
 		if a.approvals.Enabled() {
 			return &policy.DecisionResult{
 				Rule:   skillChainApprovalRule,
 				Reason: approvalReason("needs operator approval, which the skill tool-chain path cannot wait for", matchedRule),
-			}, db.ToolCallStatusBlocked
+			}, ledgervocab.ToolCallStatusBlocked
 		}
 		// Same as the Loop: a gated tool with approvals disabled runs, with a warning.
 		log.Warn().Str("tool", tool.Name()).Str("matched_rule", matchedRule).

@@ -122,12 +122,8 @@ func fusionBaseScore(ev Evidence) float64 {
 	switch {
 	case ev.Score > 0:
 		return ev.Score
-	case ev.FTSScore > 0 && ev.VecScore > 0:
-		return (ev.FTSScore + ev.VecScore) / 2
 	case ev.FTSScore > 0:
 		return ev.FTSScore
-	case ev.VecScore > 0:
-		return ev.VecScore
 	default:
 		if ev.RouteWeight > 0 {
 			return ev.RouteWeight

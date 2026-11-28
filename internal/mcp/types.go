@@ -14,6 +14,8 @@ type McpServerConfig struct {
 	Enabled       bool              `json:"enabled" mapstructure:"enabled"`
 	AuthTokenEnv  string            `json:"auth_token_env,omitempty" mapstructure:"auth_token_env"`
 	ToolAllowlist []string          `json:"tool_allowlist,omitempty" mapstructure:"tool_allowlist"`
+	// ParallelToolCalls lets the agent run this server's tools concurrently within one response. Off by default: Kopos cannot know whether a third-party server is safe for concurrent calls.
+	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" mapstructure:"parallel_tool_calls"`
 }
 
 // SSEValidationEvidence captures a reproducible validation artifact for a named

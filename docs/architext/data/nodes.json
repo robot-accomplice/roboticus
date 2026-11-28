@@ -191,9 +191,11 @@
         "Mutate state through confirmed websocket controls.",
         "Avoid same-origin Kopos REST as an internal bus."
       ],
-      "owner": "internal/api/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
-        "internal/api/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
+        "internal/api/dashboard/dashboard.css",
+        "internal/api/dashboard.go",
         "internal/api/dashboard_modularity_test.go",
         "ARCHITECTURE.md"
       ],
@@ -306,7 +308,7 @@
       "sourcePaths": [
         "ARCHITECTURE.md",
         "architecture_rules.md",
-        "docs/architext/data/**/*.json"
+        "docs/architext/data/"
       ],
       "runtime": "Local application system",
       "interfaces": [
@@ -732,7 +734,8 @@
         "Own the provisioning byte-facts of a shipped model (reconcileChatSpecWithCatalog / CatalogGGUFByRepoFile): a config-pinned model matching a catalog entry sources authoritative Size/SHA256/Revision from the catalog, so a drift-prone config copy cannot brick a model the framework ships. Parse GGUF metadata (ReadGGUFModelShape) for VRAM-fit offload sizing.",
         "On LOCAL routes only (provider.IsLocal), send chat-template turn/EOS control tokens (<|im_start|>, <|im_end|>, </s>, ...) as stop sequences so llama.cpp/Ollama halts generation at the turn boundary instead of relying solely on post-hoc StripProviderControlTokens output cleanup; cloud providers and an explicit caller Stop are unaffected.",
         "Measure EFFECTIVE generation throughput (EffectiveTokensPerSecond: estimated output tokens / model-attributable wall-time) per prompt in the model exercise, surfaced as tok/s so selection has a measured-speed signal beyond static footprint fit.",
-        "Before a model exercise writes any row, verify that each local non-Ollama server serves the file its label names (VerifyLocalServedModels: GET /v1/models; the label must be the served file, a catalog ID pinning it, or the configured route whose host file it is) and refuse the run on a mismatch or a silent server. The sampler records the served file on every model-state snapshot (served_model, state classes served_model_mismatch / served_model_unknown)."
+        "Before a model exercise writes any row, verify that each local non-Ollama server serves the file its label names (VerifyLocalServedModels: GET /v1/models; the label must be the served file, a catalog ID pinning it, or the configured route whose host file it is) and refuse the run on a mismatch or a silent server. The sampler records the served file on every model-state snapshot (served_model, state classes served_model_mismatch / served_model_unknown).",
+        "Own the operator routing profile (six weights) in ONE place, the database row runtime_settings.routing_profile (SaveRoutingProfile / LoadRoutingProfile / NormalizeRoutingProfile in routing_profile.go): the dashboard writes it through the routing.profile.set WS control, the PUT route and boot read it, and routingview displays it. The TOML models.routing.profile key was inert (read only for display) and is removed; it is now reported as an unsupported key."
       ],
       "owner": "internal/llm",
       "sourcePaths": [
@@ -746,7 +749,8 @@
         "internal/llm/throughput.go",
         "internal/llm/chat_sidecar.go",
         "internal/llm/gguf_metadata.go",
-        "internal/llm/served_model.go"
+        "internal/llm/served_model.go",
+        "internal/llm/routing_profile.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
@@ -1000,7 +1004,7 @@
       "id": "memory-system",
       "type": "service",
       "name": "Memory system",
-      "summary": "Working, episodic, semantic, relationship, retrieval, FTS/vector, curation, and post-turn ingest capabilities.",
+      "summary": "Working, episodic, semantic, relationship, retrieval, FTS, curation, and post-turn ingest capabilities.",
       "responsibilities": [
         "Retrieve relevant context.",
         "Persist post-turn memory.",
@@ -1953,11 +1957,12 @@
         "Preserve trust boundaries.",
         "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
         "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn.",
-        "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end."
+        "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end.",
+        "Sign the stable system prompt's HMAC trust boundary with one key per daemon process (made at boot, held in memory only, never written to disk), so message 0 is byte-identical across sessions and llama-server reuses its KV prefix on the first call of every session (KOP-396; replaces the v1.3.8 per-session key)."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
-        "internal/daemon/daemon_adapters.go",
+        "internal/daemon/daemon_adapters_context.go",
         "internal/pipeline/pipeline_run_stages.go",
         "internal/agent/context_request.go",
         "internal/agent/prompt_dynamic.go",
@@ -2070,8 +2075,8 @@
     {
       "id": "guard-verifier-stage",
       "type": "module",
-      "name": "Guard and verifier finalization stage",
-      "summary": "Applies deterministic guard checks, verifier retries, proof obligations, and framework-originated fail-closed messages before the response is delivered.",
+      "name": "Guard finalization stage",
+      "summary": "Applies deterministic guard checks, guard retries, proof obligations, and framework-originated fail-closed messages before the response is delivered. The verifier pass no longer exists.",
       "responsibilities": [
         "Reject raw tool-call leakage.",
         "Reject internal execution-state leakage.",
@@ -2080,15 +2085,14 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/guards_behavioral.go",
-        "internal/pipeline/guards_truthfulness.go",
-        "internal/pipeline/verifier.go",
+        "internal/pipeline/guards.go",
+        "internal/pipeline/guard_registry.go",
+        "internal/pipeline/guard_retry.go",
         "internal/pipeline/post_success_retry_policy.go"
       ],
       "runtime": "Go module",
       "interfaces": [
         "GuardChain",
-        "Verifier",
         "post-success retry policy"
       ],
       "dependencies": [
@@ -2105,7 +2109,7 @@
         "Blocked framework messages must not impersonate the agent or use first person."
       ],
       "observability": [
-        "Guard violations, verifier outcomes, retry counts, blocked reasons."
+        "Guard violations, retry counts, blocked reasons."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -2120,7 +2124,6 @@
       ],
       "verification": [
         "Guard tests",
-        "Verifier tests",
         "Behavioral soaks"
       ]
     },
@@ -2191,7 +2194,7 @@
       "owner": "internal/api",
       "sourcePaths": [
         "internal/api/ws_topics.go",
-        "internal/api/ws_topic_*.go"
+        "internal/api/ws_topics_builders.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -3028,7 +3031,7 @@
       ],
       "owner": "docs/testing and release harness",
       "sourcePaths": [
-        "docs/testing/v1.1.0-manual-release-drill.md",
+        "scripts/manage-kopos-test-instance.py",
         "scripts/"
       ],
       "runtime": "Filesystem and SQLite clone",
@@ -3172,7 +3175,7 @@
       ],
       "sourcePaths": [
         "internal/tui/",
-        "cmd/tui"
+        "cmd/tuicmd/"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3293,8 +3296,8 @@
         "Loads runtime configuration, profile state, provider order, and feature settings from the configured root."
       ],
       "sourcePaths": [
-        "internal/config/",
-        "cmd/config"
+        "internal/core/config_loader.go",
+        "cmd/configcmd/"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3317,8 +3320,7 @@
         "Stores and retrieves provider and integration secrets through the encrypted local keystore."
       ],
       "sourcePaths": [
-        "internal/keystore/",
-        "cmd/keystore"
+        "internal/core/keystore.go"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3329,7 +3331,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/config and internal/keystore",
+      "owner": "internal/core",
       "runtime": "Go configuration module"
     },
     {
@@ -3341,7 +3343,7 @@
         "Maintains browser-local presentation state derived from websocket topic snapshots and events."
       ],
       "sourcePaths": [
-        "web/dashboard_spa.html"
+        "internal/api/dashboard/index.html"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3352,7 +3354,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "web/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {
@@ -3364,7 +3366,7 @@
         "Subscribes to runtime topics and sends approved control commands over the websocket seam."
       ],
       "sourcePaths": [
-        "web/dashboard_spa.html",
+        "internal/api/dashboard/index.html",
         "internal/api/ws.go"
       ],
       "dependencies": [],
@@ -3376,7 +3378,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "web/dashboard_spa.html",
+      "owner": "internal/api/dashboard/index.html",
       "runtime": "Browser JavaScript module"
     },
     {
@@ -3473,7 +3475,7 @@
         "internal/db/turn_diagnostics_read.go",
         "internal/db/busy_retry.go",
         "cmd/admin/mechanic_hardware.go",
-        "cmd/admin/mechanic_autonomic.go",
+        "cmd/admin/mechanic.go",
         "cmd/admin/mechanic_maintenance.go"
       ],
       "runtime": "Go framework subsystem (daemon-resident and CLI-invoked)",
@@ -3575,7 +3577,7 @@
         "Persists pipeline stages, turn diagnostics, model route details, and operator-visible RCA telemetry."
       ],
       "sourcePaths": [
-        "internal/observability/",
+        "internal/tracestate/",
         "internal/pipeline/"
       ],
       "dependencies": [],
@@ -3587,7 +3589,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/observability",
+      "owner": "internal/pipeline and internal/tracestate",
       "runtime": "Go observability module"
     },
     {
@@ -3599,7 +3601,7 @@
         "Reports provider capacity, cost, latency, request logs, and benchmark/soak observability summaries."
       ],
       "sourcePaths": [
-        "internal/observability/",
+        "internal/statsview/",
         "internal/llm/"
       ],
       "dependencies": [],
@@ -3611,7 +3613,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/observability",
+      "owner": "internal/statsview and internal/llm",
       "runtime": "Go observability module"
     },
     {

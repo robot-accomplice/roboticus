@@ -354,21 +354,45 @@ func providerHealthFromCircuit(state CircuitState) (string, string) {
 // concurrent requests collapse onto one provider call. (Formerly shared with
 // the semantic response cache, removed in v1.1.1 — dedup is a concurrency
 // concern, not a response-replay one.)
-func hashRequest(req *Request) string {
-	h := sha256.New()
-	h.Write([]byte(req.Model))
-	for _, m := range req.Messages {
-		h.Write([]byte(m.Role))
-		h.Write([]byte(m.Content))
-		if len(m.ContentParts) > 0 {
-			partBytes, _ := json.Marshal(m.ContentParts)
-			h.Write(partBytes)
-		}
+//
+// The key covers every Request field (KOP-439). The JSON form of req carries the
+// wire fields, including every wire field of each Message; dedupKeyFields adds the
+// fields the wire omits but routing and the call itself read. A field missing from
+// the key lets one caller receive an answer computed for a different request; an
+// extra field costs at most one call that could have been shared.
+func hashRequest(req *Request) (string, error) {
+	b, err := json.Marshal(dedupKeyFields{
+		Wire:             req,
+		ToolChoice:       req.ToolChoice,
+		IntentClass:      req.IntentClass,
+		NoEscalate:       req.NoEscalate,
+		AgentRole:        req.AgentRole,
+		TurnWeight:       req.TurnWeight,
+		TaskIntent:       req.TaskIntent,
+		TaskComplexity:   req.TaskComplexity,
+		ModelCallTimeout: req.ModelCallTimeout,
+		ContextBudget:    req.ContextBudget,
+		AvoidRoutes:      req.AvoidRoutes,
+	})
+	if err != nil {
+		return "", fmt.Errorf("dedup key: %w", err)
 	}
-	// Include tool definitions in hash so different tool sets don't collide.
-	if len(req.Tools) > 0 {
-		toolBytes, _ := json.Marshal(req.Tools)
-		h.Write(toolBytes)
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// dedupKeyFields is the dedup-key form of a Request: the wire form plus the
+// Request fields tagged `json:"-"`.
+type dedupKeyFields struct {
+	Wire             *Request      `json:"wire"`
+	ToolChoice       ToolChoice    `json:"tool_choice"`
+	IntentClass      string        `json:"intent_class"`
+	NoEscalate       bool          `json:"no_escalate"`
+	AgentRole        string        `json:"agent_role"`
+	TurnWeight       string        `json:"turn_weight"`
+	TaskIntent       string        `json:"task_intent"`
+	TaskComplexity   string        `json:"task_complexity"`
+	ModelCallTimeout time.Duration `json:"model_call_timeout"`
+	ContextBudget    int           `json:"context_budget"`
+	AvoidRoutes      []string      `json:"avoid_routes"`
 }

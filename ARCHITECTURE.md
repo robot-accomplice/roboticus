@@ -34,16 +34,17 @@ a deterministic pipeline. The factory has **no knowledge** of where its input
 came from or where its output will go.
 
 The primary factory is the **Unified Pipeline** (`internal/pipeline/pipeline.go`).
-It owns the entire request lifecycle:
+It owns the entire request lifecycle. The numbered stage list in
+`internal/pipeline/pipeline_run.go` is the authoritative order; this is a summary:
 
 ```
-Input → Injection Defense → Session Resolution → Turn Creation →
-Message Storage → Decomposition Gate → Delegation Execution →
+Input → Injection Defense → Session Resolution → Message Storage →
+Turn Creation → Decomposition Gate → Delegation Execution →
 Shortcut Dispatch → Cache Check → Inference (Standard or Streaming) →
 Guard Chain → Post-Turn Ingest → Nickname Refinement → Output
 ```
 
-**Every stage** is controlled by `PipelineConfig` flags. No stage is
+**Every stage** is controlled by `pipeline.Config` flags. No stage is
 implemented outside the pipeline. No stage is duplicated.
 
 ### Connectors (I/O adapters)
@@ -53,9 +54,9 @@ Connectors do exactly three things:
 
 1. **Parse** — Extract `Content`, channel context, and authentication metadata
    from the channel-specific request format.
-2. **Call** — Invoke `pipeline.RunPipeline()` with a `PipelineConfig` preset and a
+2. **Call** — Invoke `pipeline.RunPipeline()` with a `pipeline.Config` preset and a
    `ChannelContext` struct.
-3. **Format** — Transform the `PipelineOutcome` into the channel-specific
+3. **Format** — Transform the `pipeline.Outcome` into the channel-specific
    response format (JSON, SSE stream, Telegram message, etc.).
 
 Connectors contain **zero business logic**. If you find yourself writing an
@@ -202,20 +203,21 @@ not execute turns. They still honor pipeline-aligned heuristics via
 `pipeline.ContextAnalyzer` and always produce a heuristic result even with no
 model available (the direct LLM call only upgrades it to prose):
 
-- `AnalyzeSession` (`routes/sessions.go`) — LLM-enhanced session analysis
+- `AnalyzeSession` (`routes/sessions.go`; the LLM call is in
+  `routes/sessions_analyze.go`) — LLM-enhanced session analysis
 - `AnalyzeTurn` (`routes/turn_detail.go`) — LLM-enhanced turn analysis (REST)
 - `pipeline.AnalyzeRecordedTurn` (`pipeline/turn_analysis.go`) — the shared
   turn-analysis core that owns the off-pipeline `llm.Complete` prose upgrade. It
-  is reached via `turnstate.Analyze` (`turnstate/state.go`), which reads the
+  is reached via `turnanalysis.Analyze` (`turnanalysis/analyze.go`), which reads the
   recorded turn from the DB, builds the `pipeline.TurnData`, and delegates — the
   persistence layer performs no inference. Both the REST route above and the
-  WebSocket `turn.analyze` control (`handleTurnAnalyzeControl` in `api/ws.go`)
-  reach it through `turnstate.Analyze`.
+  WebSocket `turn.analyze` control (`handleTurnAnalyzeControl` in
+  `api/ws_control_cron_sessions.go`) reach it through `turnanalysis.Analyze`.
 
 **Cosmetic decoration** — non-API, daemon-side direct LLM callers that produce
 display-only text with no behavioral effect:
 
-- `nicknameAdapter.Refine` (`daemon/daemon_adapters.go`) — generates a short
+- `nicknameAdapter.Refine` (`daemon/daemon_adapters_recording.go`) — generates a short
   session title from the first user message. It is registered as a
   `pipeline.NicknameRefiner`, but its LLM call bypasses the guarded inference
   path, so it is listed here as an approved exemption.
@@ -248,6 +250,14 @@ consultations, changed the outcome twice.
   only ADD a propose-only candidate — the move to quarantine still requires the
   operator's confirm through the mechanic shell. It fails safe to a working-file
   verdict on any error/timeout, so a file is never proposed on a failed judgment.
+- `mechanicScratchpadDistiller.DistillScratchpad`
+  (`daemon/mechanic_scratchpad_distiller.go`) — a bounded, propose-only
+  maintenance classifier of the same class. Its verdict only selects which
+  durable store a finding goes to; deterministic code does the routing.
+- `configAnswerer.Answer`, `configGradeJudge.Grade` and
+  `configGradeJudge.checkContradiction` (`daemon/selfknowledge_grader.go`) — a
+  read-only self-knowledge probe and its strict-JSON graders. They execute no
+  tools, and their verdicts are reported, never applied.
 
 **Operator CLI probe** — a command the operator runs by hand, outside the
 daemon:
@@ -257,7 +267,7 @@ daemon:
   no tools, memory or delegation, and its only output is pass or fail.
 
 The one direct `llm.Complete` caller that is NOT an exemption is the agent
-executor itself (`agent/loop.go`) — that IS the guarded inference path the
+executor itself (`agent/loop_think.go`, `agent/loop_reflect.go`) — that IS the guarded inference path the
 pipeline drives, so it carries no marker.
 
 Every direct off-pipeline `llm.Complete` caller above carries an
@@ -277,7 +287,7 @@ Rules:
 
 - If the same logic appears in two or more connectors, it **must** be moved
   into the factory.
-- If a pipeline stage is conditional, gate it with a `PipelineConfig` flag —
+- If a pipeline stage is conditional, gate it with a `pipeline.Config` flag —
   do not implement it in some connectors and skip it in others.
 - If a new feature only works on some channels, that is a bug — not a feature.
   The pipeline must handle it uniformly; the connector just decides whether
@@ -320,7 +330,7 @@ dependents.
 ### Between pipeline stages
 
 Each pipeline stage receives its input from the previous stage's output and
-the shared `PipelineContext`. Stages do not call each other directly and do
+the shared per-run `pipelineContext` (`internal/pipeline/pipeline_context.go`). Stages do not call each other directly and do
 not share mutable state except through the context.
 
 ### Between channels and sessions
@@ -339,30 +349,32 @@ Primary import flow (see **Supplementary: Go package import graph** in `docs/arc
 
 ```
 cmd/ ──> daemon/ ──> api/ ──> pipeline/ ──> agent/ ──> llm/ ──> core/
-                       │          │            │          │        ^
-                       │          │            │          └────────┘
-                       │          │            ├──> db/ ──> core/ , evidence snapshots
-                       │          │            │
-                       │          │            ├──> session/ ──> llm/ , core/
-                       │          │            │
-                       │          │            └──> channel/ ──> core/
-                       │          │
-                       │          ├──> schedule/ ──> db/
-                       │          │
-                       │          ├──> mcp/ ──> core/
-                       │          │
-                       │          └──> plugin/ ──> core/
+                       │                       │
+                       │                       ├──> db/ ──> core/ , evidence snapshots
+                       │                       │
+                       │                       └──> session/ ──> llm/ , db/ , core/
                        │
-                       └──> browser/ ──> core/
+                       ├──> channel/ ──> db/ , core/
+                       │
+                       ├──> schedule/ ──> db/
+                       │
+                       ├──> mcp/ ──> core/
+                       │
+                       ├──> plugin/ ──> core/
+                       │
+                       └──> browser/ ──> httpx/ , netguard/   (no core/ import)
 
 daemon/ ──> agent/ , channel/ , schedule/ , session/ , mcp/   (composition root wires subsystems)
 ```
 
-_Note: `internal/wallet/` is a standalone library (on-chain helpers); it is not yet imported by daemon or api. HTTP `/api/wallet/*` routes read wallet-related fields via `db/` today._
+_Note: `pipeline/` imports `agent/`, `session/`, `db/`, `llm/` and `core/`; it does not import `schedule/`, `mcp/`, `plugin/` or `channel/`. `llm/ ──> db/` exists today and is listed as a known violation in `internal/archfitness/importgraph_test.go` (KOP-453)._
 
-**Rule: No circular imports.** `core` has zero internal deps. `db` depends
-only on `core` and low-level evidence snapshot packages such as
-`hostresources`/`modelstate`; it must not import behavior layers such as
+_Note: `internal/wallet/` holds the on-chain helpers. The daemon (`daemon/wallet_poller.go`, `daemon/x402_activation.go`) and the api websocket config control (`api/ws_control_config.go`) import it. HTTP `/api/wallet/*` routes read wallet-related fields via `db/`._
+
+**Rule: No circular imports.** `core` imports only leaf utility packages
+(`osutil`, `proc`, `redact`, `security`, `textutil`, `engine/events`). `db`
+depends only on `core` and low-level packages such as
+`hostresources`/`modelstate`/`vecmath`; it must not import behavior layers such as
 `agent`, `agency`, `pipeline`, `api`, or `llm`. Everything else forms a DAG.
 
 ---
@@ -381,7 +393,7 @@ only on `core` and low-level evidence snapshot packages such as
 
 ## 7. Feature Parity Across Channels
 
-Every channel must have access to the same capabilities. The `PipelineConfig`
+Every channel must have access to the same capabilities. The `pipeline.Config`
 presets control which stages are active, but the **default** should be full
 feature parity. Disabling a stage for a channel requires a documented
 rationale in the preset constructor's doc comment.

@@ -85,10 +85,10 @@ const (
 // as a fallback — it is the intended browse behavior.
 //
 // Trace annotation: every hybrid-mode semantic search emits
-// "retrieval.path.semantic" = "fts" | "vector" | "hybrid" | "empty".
+// "retrieval.path.semantic" = "fts" | "like_fallback" | "empty".
 // Semantic retrieval no longer uses RetrievalPathLikeFallback; that label is
 // still valid for other tiers that intentionally retain a LIKE safety net.
-func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, budgetTokens int) []Evidence {
+func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) []Evidence {
 	maxChars := budgetTokens * mr.charsPerToken
 	used := 0
 	appendEvidence := func(dst []Evidence, ev Evidence) []Evidence {
@@ -108,7 +108,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	isSearch := query != ""
 
 	if isHybridMode && isSearch {
-		if hybrid, done := mr.semanticHybridLeg(ctx, query, queryEmbed, mode, seen, appendEvidence); done {
+		if hybrid, done := mr.semanticHybridLeg(ctx, query, mode, seen, appendEvidence); done {
 			return hybrid
 		}
 	}
@@ -170,7 +170,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 // (the caller should return immediately); done=false signals the caller to fall
 // through to the FTS fallback. It records seen ids and annotates the retrieval
 // path when it produces evidence.
-func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryEmbed []float32, mode RetrievalMode, seen map[string]struct{}, appendEvidence func([]Evidence, Evidence) []Evidence) ([]Evidence, bool) {
+func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode RetrievalMode, seen map[string]struct{}, appendEvidence func([]Evidence, Evidence) []Evidence) ([]Evidence, bool) {
 	weight := mr.config.HybridWeight
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
@@ -178,9 +178,9 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, queryEmbed, 20, weight, mr.vectorIndex, ScopeFiltersFrom(ctx))
+	results := db.HybridSearchScoped(ctx, mr.store, query, 20, weight, ScopeFiltersFrom(ctx))
 	var evidence []Evidence
-	var ftsHits, vecHits int
+	var ftsHits int
 	for _, hr := range results {
 		if hr.SourceTable != "semantic_memory" {
 			continue
@@ -210,9 +210,6 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 		if hr.FTSScore > 0 {
 			ftsHits++
 		}
-		if hr.VectorScore > 0 {
-			vecHits++
-		}
 		persistedCanonical := isCanonicalCol.Valid && isCanonicalCol.Int64 != 0
 		isCanonical, authority := semanticAuthority(persistedCanonical, confidence)
 		label := semanticSourceLabel(category, key)
@@ -228,7 +225,6 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 			SourceCategory: category,
 			Score:          hr.Similarity,
 			FTSScore:       hr.FTSScore,
-			VecScore:       hr.VectorScore,
 			AgeDays:        ageDays,
 			IsCanonical:    isCanonical,
 			AuthorityScore: authority,
@@ -236,7 +232,7 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, queryE
 		})
 	}
 	if len(evidence) > 0 {
-		annotateRetrievalPath(ctx, RetrievalTierSemantic, classifyHybridPath(ftsHits, vecHits))
+		annotateRetrievalPath(ctx, RetrievalTierSemantic, classifyFTSPath(ftsHits))
 		return evidence, true
 	}
 	// Hybrid produced zero semantic rows for this tier — fall through to the

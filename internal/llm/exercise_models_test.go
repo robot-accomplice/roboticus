@@ -351,7 +351,7 @@ func TestExerciseModels_SharedLocalProviderUnreachableStateSkipsLaterCalls(t *te
 // dropped, and the collector test alone cannot show the hops are connected.
 //
 // It asserts on the SCORED path deliberately. An infrastructure outcome class is already
-// excluded from the scorecard by db.ExerciseInfraFailureClasses, so those rows never poisoned a
+// excluded from the scorecard by ledgervocab.ExerciseInfraFailureClasses, so those rows never poisoned a
 // baseline. The dangerous row is the one that scores normally while a framework fault is what
 // actually produced the score -- which is how a CODING baseline fell to 0.21 and was recorded as
 // the model's quality.

@@ -373,10 +373,11 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 // tail (the actual cause) matters more than its head. Trimming a failure to make room would hide
 // the reason the turn is in trouble.
 func (l *Loop) boundToolResultForContext(ctx context.Context, session *Session, toolName, output string, isError bool) string {
-	if isError || l.config.ToolResultContextBytes < 0 {
+	if isError || l.config.ToolResultContextTokens < 0 {
 		return output
 	}
-	bounded, overflow := BoundToolResult(output, l.config.ToolResultContextBytes)
+	budget := ToolResultTokenBudget(l.config.ToolResultContextTokens, l.modelContextWindow())
+	bounded, overflow := BoundToolResultToTokens(output, budget)
 	if overflow == "" {
 		return output
 	}
@@ -401,7 +402,7 @@ func (l *Loop) boundToolResultForContext(ctx context.Context, session *Session, 
 			"an oversized tool result was bounded and its remainder parked",
 			"The tool returned more than one result's share of the model's context. The framework kept the head, parked the remainder on the task scratchpad, and told the agent where to read it, so the content is neither lost nor re-fetched at full size.",
 			map[string]any{
-				"tool": toolName, "total_bytes": len(output), "kept_bytes": len(bounded),
+				"tool": toolName, "budget_tokens": budget, "total_bytes": len(output), "kept_bytes": len(bounded),
 				"overflow_bytes": len(overflow), "reference": reference,
 			})
 	}

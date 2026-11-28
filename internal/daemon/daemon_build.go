@@ -213,6 +213,8 @@ func (b *daemonBuilder) phasePipeline() error {
 	// all see the same bindings. Zero-valued fields in core.ToolSearch
 	// fall back to the Rust-parity defaults.
 	b.toolSearchCfg = resolveToolSearchConfig(b.cfg.ToolSearch)
+	// KOP-419: a manifest tool scope narrows the catalog band to the persona's tools.
+	b.toolSearchCfg.CatalogScope = b.personaSurface.scope
 
 	// The approval manager must be constructed before the pipeline so
 	// the executor adapter can pass it into agent.LoopDeps. Previously
@@ -262,14 +264,6 @@ func (b *daemonBuilder) phasePipeline() error {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
 
-	// Per-session HMAC trust-boundary key registry, SHARED by the executor + stream
-	// adapters so a session signs its prompt with ONE key across turns (the pipeline
-	// builds a fresh *session.Session each turn, so without this the key regenerated
-	// per turn and the signed prompt prefix's byte-0 digest varied → the KV cache never
-	// reused). Evicted when a session is archived so the key dies at the session boundary.
-	boundaryKeyReg := newBoundaryKeyRegistry()
-	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
-
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
@@ -295,7 +289,8 @@ func (b *daemonBuilder) phasePipeline() error {
 			useDigest:                b.cfg.Compaction.UseDigest,
 			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
-			toolResultContextBytes:   b.cfg.Agent.ToolResultContextBytes,
+			toolResultContextTokens:  b.cfg.Agent.ToolResultContextTokens,
+			parallelToolWorkers:      b.cfg.Agent.ParallelToolWorkers,
 			overflowParker:           newScratchpadOverflowParker(b.store),
 			router:                   b.router,
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
@@ -306,7 +301,6 @@ func (b *daemonBuilder) phasePipeline() error {
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),
-			boundaryKeys:             boundaryKeyReg,
 			browser:                  b.browser,
 			identity:                 identityResolverForConfig(b.cfg, b.ks),
 		},
@@ -324,13 +318,12 @@ func (b *daemonBuilder) phasePipeline() error {
 			cacheCfg:           &b.cfg.Cache,
 			useDigest:          b.cfg.Compaction.UseDigest,
 			skillNames:         b.skillInv.Names,
-			boundaryKeys:       boundaryKeyReg,
 		},
 		Pruner: &prunerAdapter{
 			tools:            b.tools,
 			embedClient:      b.embedClient,
 			toolSearchCfg:    b.toolSearchCfg,
-			personaToolNames: b.personaToolNames,
+			personaToolNames: b.personaSurface.names,
 		},
 		Capabilities: &capabilitySummaryAdapter{
 			store:      b.store,

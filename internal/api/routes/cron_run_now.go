@@ -13,6 +13,7 @@ import (
 	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
 )
@@ -71,7 +72,7 @@ func ExecuteCronJobNow(
 	if instanceID == "" {
 		instanceID = "manual-route"
 	}
-	errBus := core.NewErrorBus(ctx, 1)
+	errBus := errbus.NewErrorBus(ctx, 1)
 	defer errBus.Drain(100 * time.Millisecond)
 
 	var outcome *pipeline.Outcome

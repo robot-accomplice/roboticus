@@ -35,6 +35,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	req := l.buildThinkRequest(ctx, session)
 	logThinkRequest(turn, session, req)
 	l.recordPromptInventory(ctx, req)
+	l.recordPromptPrefix(ctx, req)
 
 	resp, err := l.llm.Complete(ctx, req)
 	if err != nil {

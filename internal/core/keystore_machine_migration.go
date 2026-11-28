@@ -47,17 +47,6 @@ func legacyMachinePassphraseFor(passphrase string) string {
 	return legacyMachineKeyPrefix + id
 }
 
-// openMachineKeystore opens a keystore with the machine-derived passphrase and,
-// only if that fails, retries with the pre-rename derivation and migrates.
-//
-// explicitKey reports whether the passphrase came from KOPOS_MASTER_KEY. When it
-// did, there is no fallback: the operator named the key, and silently trying a
-// different one would hide a typo behind a success.
-func openMachineKeystore(path, passphrase string, explicitKey bool) (*Keystore, error) {
-	ks, _, err := openMachineKeystoreReport(path, passphrase, explicitKey)
-	return ks, err
-}
-
 // keystorePreRenameSuffix names the backup the migration writes beside the keystore before it
 // rewrites anything: keystore.enc.pre-rename.
 const keystorePreRenameSuffix = ".pre-rename"

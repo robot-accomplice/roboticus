@@ -11,6 +11,6 @@ import (
 // run bash unconfined with sandbox.confine_bash = false; the code does not choose it for them.
 func ConfineCommand(_ string, _, _, _ []string) (string, []string, []string, error) {
 	return "", nil, nil, fmt.Errorf(
-		"confine: command confinement is not supported on %s; set sandbox.confine_bash = false to run bash unconfined",
+		"confine: command confinement is not supported on %s; set sandbox.confine_bash or sandbox.confine_scripts = false to run unconfined",
 		runtime.GOOS)
 }

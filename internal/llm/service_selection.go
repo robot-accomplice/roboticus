@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"strings"
+	"kopos/internal/errbus"
 )
 
 func ModelSpecForTarget(target RouteTarget) string {
@@ -44,7 +46,7 @@ func (s *Service) RecordModelSelection(ctx context.Context, turnID, sessionID, a
 		fmt.Sprintf("mse-%s", turnID), turnID, sessionID, agentID, channel,
 		selectedModel, strategy, primary, excerpt, mustJSON(candidates), nullIfEmpty(metascoreJSON), nullIfEmpty(featuresJSON),
 	); err != nil {
-		s.errBus.ReportIfErr(err, "llm", "record_selection_event", core.SevDebug)
+		s.errBus.ReportIfErr(err, "llm", "record_selection_event", errbus.SevDebug)
 	}
 }
 

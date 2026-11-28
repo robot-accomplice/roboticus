@@ -2,11 +2,11 @@ package pipeline
 
 import (
 	"encoding/json"
-	"kopos/internal/db"
 	"strconv"
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/ledgervocab"
 )
 
 // GuardContext provides rich context for guards that need more than just the
@@ -125,7 +125,7 @@ type ToolResultEntry struct {
 	// "did the call fail"; whether a SUCCESSFUL call returned a failure payload
 	// (an HTTP error page, a policy denial) is a separate, typed question.
 	CallFailed bool
-	// Status is the executor's TYPED outcome (db.ToolCallStatus*). It answers WHICH outcome,
+	// Status is the executor's TYPED outcome (ledgervocab.ToolCallStatus*). It answers WHICH outcome,
 	// which is how a framework denial is told from a tool that broke -- a question that used to
 	// be answered by matching phrases in Output.
 	Status        string
@@ -145,7 +145,7 @@ type ToolResultEntry struct {
 // established. That coupling was invisible and unfalsifiable: reword any one of those errors and
 // the guard silently stopped detecting the denial, with no test and no log to say so.
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
-	return db.ToolCallStatusIsDenial(tr.Status)
+	return ledgervocab.ToolCallStatusIsDenial(tr.Status)
 }
 
 // toolResultSignalsFailure reports whether this tool result can ground an answer.

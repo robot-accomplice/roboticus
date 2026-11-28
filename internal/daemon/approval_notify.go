@@ -166,7 +166,13 @@ func (n approvalNotifier) noticeRoutes(r policy.Requester) ([]operatorRoute, err
 	platform := strings.TrimSpace(strings.ToLower(r.Platform))
 	id := strings.TrimSpace(r.SenderID)
 	if core.ChannelIsConnector(platform) && id != "" && n.isOperator(platform, id) {
-		return []operatorRoute{{platform: platform, id: id}}, nil
+		// Address the conversation, not the person: a Slack channel or a Telegram group has its
+		// own id (KOP-416). With no conversation id, the sender id is the direct chat.
+		chat := strings.TrimSpace(r.ChatID)
+		if chat == "" {
+			chat = id
+		}
+		return []operatorRoute{{platform: platform, id: chat}}, nil
 	}
 	if !core.ChannelIsConnector(platform) {
 		return nil, fmt.Errorf("the call came from %q, which is not a chat channel, so there is no "+
@@ -208,7 +214,7 @@ func (n approvalNotifier) NotifyPending(req policy.ApprovalRequest) {
 
 func (n approvalNotifier) notify(req policy.ApprovalRequest) {
 	routes, err := n.noticeRoutes(policy.Requester{
-		SenderID: req.RequesterSenderID, Platform: req.RequesterPlatform,
+		SenderID: req.RequesterSenderID, Platform: req.RequesterPlatform, ChatID: req.RequesterChatID,
 	})
 	if err != nil {
 		// The manager asked the same question before it parked the request, so it has already

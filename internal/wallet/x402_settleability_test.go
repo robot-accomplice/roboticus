@@ -1,12 +1,14 @@
 package wallet
 
 import (
-	"crypto/ecdsa"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
+	decredecdsa "github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 )
 
 // authSigFromHeader extracts the hex-encoded EIP-3009 signature from the
@@ -94,9 +96,11 @@ func TestHandlePayment_Live_SignatureIsSettleable(t *testing.T) {
 
 	// Facilitator-grade check: (r,s) must verify against the signer's public key
 	// over the digest. If this fails, the on-chain settle would revert.
-	r := new(big.Int).SetBytes(sig[:32])
-	s := new(big.Int).SetBytes(sig[32:64])
-	if !ecdsa.Verify(&w.PrivateKey().PublicKey, digest, r, s) {
+	var r, s secp256k1.ModNScalar
+	if r.SetByteSlice(sig[:32]) || s.SetByteSlice(sig[32:64]) {
+		t.Fatal("header signature r or s is not a valid scalar")
+	}
+	if !decredecdsa.NewSignature(&r, &s).Verify(digest, w.PrivateKey().PubKey()) {
 		t.Fatal("header signature does not verify against signer pubkey — a facilitator would reject it (unsettleable, funds/work lost)")
 	}
 

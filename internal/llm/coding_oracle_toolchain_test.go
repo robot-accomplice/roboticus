@@ -1,10 +1,9 @@
 package llm
 
 import (
+	"kopos/internal/ledgervocab"
 	"strings"
 	"testing"
-
-	"kopos/internal/db"
 )
 
 // TestRunCodingBenchmark_AbsentToolchainIsNotAModelFailure pins the distinction between "the model
@@ -52,10 +51,10 @@ func TestRunCodingBenchmark_AbsentToolchainIsNotAModelFailure(t *testing.T) {
 // rationale would still be averaged in as a 0.00 and reach the router priors.
 func TestCodingToolchainUnavailable_IsExcludedFromTheScorecard(t *testing.T) {
 	want := string(ExerciseOutcomeCodingToolchainUnavailable)
-	for _, c := range db.ExerciseInfraFailureClasses {
+	for _, c := range ledgervocab.ExerciseInfraFailureClasses {
 		if c == want {
 			return
 		}
 	}
-	t.Fatalf("%q is not in db.ExerciseInfraFailureClasses, so it would average into the scorecard and the router priors", want)
+	t.Fatalf("%q is not in ledgervocab.ExerciseInfraFailureClasses, so it would average into the scorecard and the router priors", want)
 }

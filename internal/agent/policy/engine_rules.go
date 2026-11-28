@@ -42,27 +42,6 @@ func (r *authorityRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) Deci
 	return Allow()
 }
 
-// --- Rule: Command Safety (block forbidden tools unconditionally from non-operators) ---
-
-type commandSafetyRule struct{}
-
-func (r *commandSafetyRule) Name() string  { return "command_safety" }
-func (r *commandSafetyRule) Priority() int { return 2 }
-
-func (r *commandSafetyRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
-	if reg == nil {
-		return Allow()
-	}
-	tool := reg.Get(req.ToolName)
-	if tool == nil {
-		return Allow()
-	}
-	if tool.Risk() == tools.RiskForbidden {
-		return Deny("command_safety", fmt.Sprintf("tool %q is classified as forbidden", req.ToolName))
-	}
-	return Allow()
-}
-
 // --- Rule: Financial Limits ---
 
 type financialRule struct {

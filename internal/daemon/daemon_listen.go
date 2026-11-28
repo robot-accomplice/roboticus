@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/audiocapture"
 	"kopos/internal/core"
+	"kopos/internal/errbus"
 	"kopos/internal/listen"
 	"kopos/internal/pipeline"
 	"kopos/internal/voice"
@@ -31,7 +32,7 @@ func (d *Daemon) startListenSession(ctx context.Context) {
 	if err != nil {
 		log.Error().Err(err).Msg("listen session not started: capture provider unavailable")
 		if d.errBus != nil {
-			d.errBus.ReportIfErr(err, "listen", "capture_provider", core.SevWarning)
+			d.errBus.ReportIfErr(err, "listen", "capture_provider", errbus.SevWarning)
 		}
 		return
 	}
@@ -39,7 +40,7 @@ func (d *Daemon) startListenSession(ctx context.Context) {
 	if err != nil {
 		log.Error().Err(err).Msg("listen session not started: transcriber unavailable")
 		if d.errBus != nil {
-			d.errBus.ReportIfErr(err, "listen", "transcriber_build", core.SevWarning)
+			d.errBus.ReportIfErr(err, "listen", "transcriber_build", errbus.SevWarning)
 		}
 		return
 	}
@@ -77,7 +78,7 @@ func (d *Daemon) listenBargeInDeps() listenBargeIn {
 		onRefused: func(turnID string) {
 			if d.errBus != nil {
 				d.errBus.ReportIfErr(fmt.Errorf("listen barge-in refused: turn %s did not quiesce after cancel", turnID),
-					"listen", "barge_in_quiesce", core.SevWarning)
+					"listen", "barge_in_quiesce", errbus.SevWarning)
 			}
 		},
 	}

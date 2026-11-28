@@ -77,6 +77,7 @@ func (m *ConnectionManager) Connect(ctx context.Context, cfg McpServerConfig) er
 		Str("server_name", conn.ServerName).
 		Msg("MCP server connected")
 
+	conn.ParallelToolCalls = cfg.ParallelToolCalls
 	m.connections[cfg.Name] = conn
 	return nil
 }

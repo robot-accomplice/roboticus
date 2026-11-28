@@ -67,17 +67,9 @@ func (w *ConfigWatcher) Load(ctx context.Context) error {
 	// Use the parser's ParseFileForLifecycle (provider-pack + bundled merges,
 	// validate, normalize) so the initial load shares the same pipeline as
 	// every subsequent hot-reload, watcher tick, and test-injected config.
-	result := w.lifecycle.parser.ParseFile(w.filePath)
-	if result.Failed() {
-		return fmt.Errorf("initial config load: %w", result.Err)
-	}
-	cfg := result.Config
-	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
-		return fmt.Errorf("apply provider pack: %w", err)
-	}
-	cfg.MergeBundledProviders()
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("initial config validation: %w", err)
+	cfg, err := w.lifecycle.parser.ParseFileForLifecycle(w.filePath)
+	if err != nil {
+		return fmt.Errorf("initial config load: %w", err)
 	}
 
 	if h, err := FileHash(w.filePath); err == nil {
@@ -105,13 +97,11 @@ func (w *ConfigWatcher) Load(ctx context.Context) error {
 
 // Watch seeds the watcher with an already-loaded boot config and starts the
 // background poll loop WITHOUT re-reading the file or re-applying reloaders.
-// This is the daemon wiring entry point: the boot path loads config through
-// viper (env/flag overlays a plain file read cannot reproduce) and constructs
-// every subsystem from it, so re-applying the initial config would be
-// redundant and a file re-read would silently drop boot-time overlays. Those
-// overlays remain authoritative until the file actually changes on disk, at
-// which point the file (plus provider merges) becomes the live source of
-// truth.
+// This is the daemon wiring entry point: the boot path already built every
+// subsystem from the initial config, so re-applying it would be redundant.
+// Env and flag overrides are not lost when the file later changes: every
+// reload goes through ParseFileForLifecycle, which re-applies the process
+// overrides the CLI root recorded (KOP-437).
 func (w *ConfigWatcher) Watch(ctx context.Context, initial *Config) {
 	if initial == nil {
 		return

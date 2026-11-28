@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"strings"
-	"sync/atomic"
 
 	"kopos/internal/core"
 )
@@ -99,99 +98,4 @@ func (r *MemoryScopeRepository) ScopesForRefs(ctx context.Context, refs []Memory
 		_ = rows.Close()
 	}
 	return out, nil
-}
-
-// FilterRefsByScopes keeps only the rows that carry EVERY filter scope. It is the post-filter for
-// paths that cannot push the filter into their own SQL (the in-memory vector index). A lookup
-// error returns no rows: a filter that cannot be checked must not pass anything (fail closed).
-func (r *MemoryScopeRepository) FilterRefsByScopes(ctx context.Context, refs []MemoryRef, filters []Scope) ([]MemoryRef, error) {
-	if len(filters) == 0 {
-		return refs, nil
-	}
-	have, err := r.ScopesForRefs(ctx, refs)
-	if err != nil {
-		return nil, err
-	}
-	var kept []MemoryRef
-	for _, ref := range refs {
-		if carriesAll(have[ref], filters) {
-			kept = append(kept, ref)
-		}
-	}
-	return kept, nil
-}
-
-func carriesAll(have, want []Scope) bool {
-	set := make(map[Scope]struct{}, len(have))
-	for _, s := range have {
-		set[s] = struct{}{}
-	}
-	for _, w := range want {
-		if _, ok := set[w]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// scopedVectorResults is the hybrid search's vector leg: ScopedVectorSearch for twice the limit.
-func scopedVectorResults(ctx context.Context, store *Store, idx VectorIndex, emb []float32, limit int, filters []Scope) []VectorSearchResult {
-	return ScopedVectorSearch(ctx, store, idx, emb, limit*2, filters)
-}
-
-// ScopedVectorSearch searches the in-memory vector index for up to k results and, when filters are
-// set, keeps only results that carry every filter scope. The index cannot filter inside its own
-// search, so it is asked for scopedVectorOverfetch times k and post-filtered. A scope lookup
-// failure returns nothing (fail closed).
-func ScopedVectorSearch(ctx context.Context, store *Store, idx VectorIndex, emb []float32, k int, filters []Scope) []VectorSearchResult {
-	if len(filters) == 0 {
-		return idx.Search(emb, k)
-	}
-	raw := idx.Search(emb, k*scopedVectorOverfetch)
-	refs := make([]MemoryRef, len(raw))
-	for i, r := range raw {
-		refs[i] = MemoryRef{Layer: r.SourceTable, ID: r.SourceID}
-	}
-	kept, err := NewMemoryScopeRepository(store).FilterRefsByScopes(ctx, refs, filters)
-	if err != nil {
-		recordScopeDrops(ctx, len(raw))
-		return nil
-	}
-	keep := make(map[MemoryRef]struct{}, len(kept))
-	for _, k := range kept {
-		keep[k] = struct{}{}
-	}
-	var out []VectorSearchResult
-	for _, r := range raw {
-		if _, ok := keep[MemoryRef{Layer: r.SourceTable, ID: r.SourceID}]; ok {
-			out = append(out, r)
-		}
-	}
-	recordScopeDrops(ctx, len(raw)-len(out))
-	if len(out) > k {
-		out = out[:k]
-	}
-	return out
-}
-
-// ScopeDropCounter counts the candidates a scope filter removed in Go code (the vector
-// post-filter). SQL-side filtering removes rows before they are read, so those removals are not
-// counted: counting them would need a second, unfiltered query on every call.
-type ScopeDropCounter struct{ dropped atomic.Int64 }
-
-// Dropped returns the number of candidates removed so far.
-func (c *ScopeDropCounter) Dropped() int { return int(c.dropped.Load()) }
-
-type scopeDropCounterKey struct{}
-
-// WithScopeDropCounter returns ctx carrying a fresh counter, and the counter.
-func WithScopeDropCounter(ctx context.Context) (context.Context, *ScopeDropCounter) {
-	c := &ScopeDropCounter{}
-	return context.WithValue(ctx, scopeDropCounterKey{}, c), c
-}
-
-func recordScopeDrops(ctx context.Context, n int) {
-	if c, _ := ctx.Value(scopeDropCounterKey{}).(*ScopeDropCounter); c != nil && n > 0 {
-		c.dropped.Add(int64(n))
-	}
 }

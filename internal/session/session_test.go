@@ -389,3 +389,26 @@ func TestBuildContinuationArtifact_PreservesCanonicalObservationState(t *testing
 		t.Fatalf("continuation artifact should be one-shot, got %#v", again)
 	}
 }
+
+// Batched execution records guard-blocked results first and the batch's results later; the
+// transcript must still list results in the order the model wrote its calls.
+func TestOrderToolResults_RestoresCallOrderInExistingSlots(t *testing.T) {
+	s := New("sess-order", "agent-1", "Duncan")
+	s.AddToolResult("c3", "t", "r3", false)
+	s.AddUserMessage("between")
+	s.AddToolResult("c1", "t", "r1", false)
+	s.AddToolResult("c2", "t", "r2", false)
+
+	s.OrderToolResults([]string{"c1", "c2", "c3"})
+
+	var got []string
+	for _, m := range s.Messages() {
+		got = append(got, m.Content)
+	}
+	want := []string{"r1", "between", "r2", "r3"}
+	for i := range want {
+		if i >= len(got) || !strings.Contains(got[i], want[i]) {
+			t.Fatalf("messages = %v, want order %v", got, want)
+		}
+	}
+}

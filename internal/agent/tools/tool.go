@@ -43,7 +43,7 @@ const (
 	RiskSafe      RiskLevel = iota // No side effects
 	RiskCaution                    // Reads data, may expose information
 	RiskDangerous                  // Writes data, executes code
-	RiskForbidden                  // Never allowed without explicit creator override
+	RiskForbidden                  // Operator authority only; never denied to the operator (KOP-433)
 )
 
 func (r RiskLevel) String() string {
@@ -117,13 +117,6 @@ type Context struct {
 	// tool, records it so the deferred run cannot exceed the authority of the turn that wrote
 	// it. The zero value is core.AuthorityExternal, so a caller that never sets it fails safe.
 	Authority core.AuthorityLevel
-
-	// ContextWindowTokens is the resolved model's input context window, so a tool can bound its
-	// OWN contribution in the currency the context actually spends. A byte cap protects bandwidth
-	// and says nothing about tokens: http_fetch's 256KB limiter is 65,536 tokens, measured at 5.6x
-	// an entire 11,785-token budget on the 3B that ships. Zero means unknown -- callers fall back to
-	// their previous fixed cap rather than guessing.
-	ContextWindowTokens int
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
@@ -251,4 +244,18 @@ func (o Outcome) String() string {
 	default:
 		return "unknown"
 	}
+}
+
+// ParallelSafeDeclarer marks a tool whose calls may run at the same time as other calls from the
+// same model response. It is an explicit opt-in: a read-only risk level is not proof of
+// independence (a tool may share a cursor, a browser page or a rate limit). Tools that do not
+// implement it always run alone, in the order the model wrote.
+type ParallelSafeDeclarer interface {
+	ParallelSafe() bool
+}
+
+// IsParallelSafe reports whether tool opted in to parallel execution.
+func IsParallelSafe(tool Tool) bool {
+	d, ok := tool.(ParallelSafeDeclarer)
+	return ok && d.ParallelSafe()
 }

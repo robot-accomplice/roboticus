@@ -7,47 +7,72 @@ import (
 	"kopos/internal/agent/policy"
 )
 
-// approvalRefusal records one gated tool call that the approval gate refused in this turn: the
-// operator denied it, or the request timed out. It is the gate's own decision, recorded where the
-// gate makes it, so the reply can state the refusal without reading tool output text.
-type approvalRefusal struct {
-	toolName string
-	decision policy.ApprovalStatus
+// turnRefusal records one tool call that the framework refused in this turn and the sentence that
+// states it to the reader. It is built where the decision is made (the approval gate or the policy
+// engine), so the reply states the refusal without reading tool output text.
+type turnRefusal struct {
+	statement string
+	// endsToolPath is true when no retry in this turn can succeed (a policy denial on who is
+	// asking or what the tool is). The loop then stops instead of asking the model again.
+	endsToolPath bool
 }
 
 // rememberApprovalRefusal records a gate refusal for this turn. The Loop is constructed per RunLoop
 // call, so this is per-turn state.
 func (l *Loop) rememberApprovalRefusal(toolName string, decision policy.ApprovalStatus) {
+	l.rememberRefusal(turnRefusal{statement: describeApprovalRefusal(toolName, decision)})
+}
+
+// rememberPolicyStop records a policy denial that ends the tool path (see
+// policy.DecisionResult.EndsToolPath). The statement uses the rule's own reason.
+func (l *Loop) rememberPolicyStop(toolName string, d policy.DecisionResult) {
+	l.rememberRefusal(turnRefusal{
+		statement:    fmt.Sprintf("I did not run %s: %s.", toolName, strings.TrimSuffix(d.Reason, ".")),
+		endsToolPath: true,
+	})
+}
+
+func (l *Loop) rememberRefusal(r turnRefusal) {
 	l.mu.Lock()
-	l.approvalRefusals = append(l.approvalRefusals, approvalRefusal{toolName: toolName, decision: decision})
+	l.refusals = append(l.refusals, r)
 	l.mu.Unlock()
 }
 
-// approvalRefusalsThisTurn returns a copy of this turn's recorded gate refusals.
-func (l *Loop) approvalRefusalsThisTurn() []approvalRefusal {
+// refusalsThisTurn returns a copy of this turn's recorded refusals.
+func (l *Loop) refusalsThisTurn() []turnRefusal {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]approvalRefusal(nil), l.approvalRefusals...)
+	return append([]turnRefusal(nil), l.refusals...)
 }
 
-// describeApprovalRefusals builds the operator-facing reply from the recorded gate decisions only.
+// policyStoppedThisTurn reports whether a recorded refusal ends the tool path.
+func (l *Loop) policyStoppedThisTurn() bool {
+	for _, r := range l.refusalsThisTurn() {
+		if r.endsToolPath {
+			return true
+		}
+	}
+	return false
+}
+
+// describeRefusals builds the reader-facing reply from the recorded decisions only.
 // Turn c10f45f6 (2026-11-19) hid a 900 s send_email timeout behind the generic evidence notice; the
 // operator could not tell that one approval was all the turn needed.
-func describeApprovalRefusals(refusals []approvalRefusal) string {
+func describeRefusals(refusals []turnRefusal) string {
 	lines := make([]string, 0, len(refusals))
 	for _, r := range refusals {
-		lines = append(lines, describeApprovalRefusal(r))
+		lines = append(lines, r.statement)
 	}
 	return strings.Join(lines, "\n")
 }
 
-func describeApprovalRefusal(r approvalRefusal) string {
+func describeApprovalRefusal(toolName string, decision policy.ApprovalStatus) string {
 	// WHY THERE IS NO "approve it in Kopos" ANY MORE. That sentence sent the reader to a separate
 	// view to answer a question asked in their own chat, which is not allowed for a known operator
 	// or principal (Jon, 2026-11-23). The question is now asked and answered in the same chat, so
 	// the only fact left to state is that no answer arrived in time.
-	if r.decision == policy.ApprovalTimedOut {
-		return fmt.Sprintf("I did not run %s: no answer arrived before the approval timed out. Ask me again when you are ready.", r.toolName)
+	if decision == policy.ApprovalTimedOut {
+		return fmt.Sprintf("I did not run %s: no answer arrived before the approval timed out. Ask me again when you are ready.", toolName)
 	}
-	return fmt.Sprintf("I did not run %s: you denied the approval request.", r.toolName)
+	return fmt.Sprintf("I did not run %s: you denied the approval request.", toolName)
 }

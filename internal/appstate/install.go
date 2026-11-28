@@ -56,6 +56,11 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err := checkMinVersion(manifest, engineVersion); err != nil {
 		return nil, err
 	}
+	// KOP-419: a scoped tool name must exist, the same rule as a subagent allow-list.
+	// Checked before any profile dir work, so a refused install leaves nothing behind.
+	if err := db.ValidateAllowedTools(manifest.Profile.ToolScopeNames(), opts.ValidateToolName); err != nil {
+		return nil, fmt.Errorf("profile.tool_scope: %w", err)
+	}
 	name := manifest.Package.Name
 	profileDir := filepath.Join(opts.ProfilesRoot, name)
 	if _, statErr := os.Stat(profileDir); statErr == nil {

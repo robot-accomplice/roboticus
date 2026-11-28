@@ -77,7 +77,7 @@ Observed user-facing failures that triggered this audit:
 
 Current isolated Web UI evidence:
 
-- Static line-by-line scan of `internal/api/dashboard_spa.html` finds only the
+- Static line-by-line scan of `internal/api/dashboard/` finds only the
   runtime fetch blocker, its single native fetch continuation, and `/ws`.
 - `go test ./cmd ./internal/api ./internal/memorystate -count=1` passes.
 - `go test ./cmd ./internal/tui -count=1` passes.
@@ -310,7 +310,7 @@ Current isolated Web UI evidence:
 
 Static evidence:
 
-- `internal/api/dashboard_spa.html` no longer contains first-party product
+- `internal/api/dashboard/` no longer contains first-party product
   `/api/**` read or mutation callsites. The remaining `/api/**` strings are
   only the runtime blocker checks.
 - `internal/tui/app.go` depends on an injected local runner, and

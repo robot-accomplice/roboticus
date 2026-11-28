@@ -2,17 +2,12 @@
 package api
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
 
 func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := strings.ReplaceAll(string(data), "\r\n", "\n")
+	content := strings.ReplaceAll(dashboardSource(t), "\r\n", "\n")
 
 	required := []string{
 		"_wsTopicsForPage",
@@ -42,11 +37,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 }
 
 func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"settings: ['config', 'models', 'media.devices']",
@@ -68,11 +59,7 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 }
 
 func TestDashboard_SettingsRendersMediaDeviceInventoryFromWebsocketTopic(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 	for _, needle := range []string{
 		"'media.devices.snapshot'",
 		"App._mediaDevicesSnapshot",
@@ -92,11 +79,7 @@ func TestDashboard_SettingsRendersMediaDeviceInventoryFromWebsocketTopic(t *test
 }
 
 func TestDashboard_SessionSendSupportsMediaOverWebsocketControl(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 	for _, needle := range []string{
 		"id=\"session-media-file\"",
 		"id=\"btn-session-camera\"",
@@ -124,11 +107,7 @@ func TestDashboard_SessionSendSupportsMediaOverWebsocketControl(t *testing.T) {
 // intent (a rich default-field editor, never a legacy one-button placeholder) is
 // preserved; only its home changed.
 func TestDashboard_IntegrationsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"var defaultEditableSections = {",
@@ -167,11 +146,7 @@ func TestDashboard_IntegrationsChannelsRenderFullDefaultFieldShapes(t *testing.T
 }
 
 func TestDashboard_MemoryProducerErrorsRenderAcrossTabs(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"var snapshotErrors = ['analytics_error', 'working_error', 'episodic_error', 'semantic_error', 'categories_error']",
@@ -187,11 +162,7 @@ func TestDashboard_MemoryProducerErrorsRenderAcrossTabs(t *testing.T) {
 }
 
 func TestDashboard_CapacityStateLabelsAreEvidenceBacked(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		"pressureLabel = 'credit exhausted'",
@@ -227,11 +198,7 @@ func TestDashboard_CapacityStateLabelsAreEvidenceBacked(t *testing.T) {
 }
 
 func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		`id="sidebar-help-open"`,
@@ -261,11 +228,7 @@ func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
 }
 
 func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	for _, needle := range []string{
 		// Startup hint prompt is now rendered in-flow into #hint-pref-slot as a
@@ -305,11 +268,7 @@ func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
 }
 
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+	content := dashboardSource(t)
 
 	required := []string{
 		"function sessionTraceLabel(session)",

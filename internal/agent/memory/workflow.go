@@ -178,7 +178,7 @@ func (mm *Manager) RecordWorkflowFailure(ctx context.Context, name, evidence str
 //
 // The retrieval-path annotation is emitted under
 // "retrieval.path.workflow" with the same value vocabulary as the other
-// tiers (fts | vector | hybrid | like_fallback | empty) so M3.3 can
+// tiers (fts | like_fallback | empty) so M3.3 can
 // retire LIKE only after evidence shows it is dormant for workflow
 // queries too.
 //
@@ -188,8 +188,6 @@ func (mm *Manager) RecordWorkflowFailure(ctx context.Context, name, evidence str
 func (mm *Manager) findWorkflowsHybrid(
 	ctx context.Context,
 	query string,
-	queryEmbed []float32,
-	vectorIndex db.VectorIndex,
 	hybridWeight float64,
 	limit int,
 ) ([]Workflow, error) {
@@ -210,13 +208,13 @@ func (mm *Manager) findWorkflowsHybrid(
 	// candidate set (limit*4) so the workflow-only filter has enough
 	// headroom to find category='workflow' rows even when other tiers
 	// also match the query.
-	results := db.HybridSearchScoped(ctx, mm.store, trimmed, queryEmbed, limit*4, hybridWeight, vectorIndex, ScopeFiltersFrom(ctx))
+	results := db.HybridSearchScoped(ctx, mm.store, trimmed, limit*4, hybridWeight, ScopeFiltersFrom(ctx))
 
 	// Per-leg hit counts feed the path classification. Only count rows
 	// that actually correspond to a workflow procedural row so the
 	// annotation reflects what the workflow tier observed, not what the
 	// other tiers did.
-	var ftsHits, vecHits int
+	var ftsHits int
 	var workflowIDs []string
 	seen := make(map[string]struct{})
 	for _, hr := range results {
@@ -231,15 +229,12 @@ func (mm *Manager) findWorkflowsHybrid(
 		if hr.FTSScore > 0 {
 			ftsHits++
 		}
-		if hr.VectorScore > 0 {
-			vecHits++
-		}
 	}
 
 	if len(workflowIDs) > 0 {
 		hydrated, err := mm.loadWorkflowsByIDs(ctx, workflowIDs, limit)
 		if err == nil && len(hydrated) > 0 {
-			annotateRetrievalPath(ctx, RetrievalTierWorkflow, classifyHybridPath(ftsHits, vecHits))
+			annotateRetrievalPath(ctx, RetrievalTierWorkflow, classifyFTSPath(ftsHits))
 			return hydrated, nil
 		}
 		// Fall through to LIKE if hydration filtered everything out

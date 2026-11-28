@@ -75,9 +75,12 @@ const (
 // LoopConfig controls the ReAct loop behavior.
 type LoopConfig struct {
 	MaxTurns int // Maximum thinking iterations before forced stop
-	// ToolResultContextBytes bounds what one tool result may inject into context (0 = auto,
-	// negative disables). agent.tool_result_context_bytes.
-	ToolResultContextBytes int
+	// ToolResultContextTokens bounds what one tool result may inject into context (0 = auto,
+	// negative disables). agent.tool_result_context_tokens.
+	ToolResultContextTokens int
+	// ParallelToolWorkers bounds concurrent parallel-safe tool calls per response (0 = auto,
+	// negative disables). agent.parallel_tool_workers.
+	ParallelToolWorkers    int
 	IdleThreshold          int           // Consecutive NoOps before entering Idle state
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
@@ -186,9 +189,10 @@ type Loop struct {
 	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
-	promptInventoryRecorded   bool              // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
-	dynamicTailHash           string            // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
-	approvalRefusals          []approvalRefusal // this turn's gated calls the approval gate denied or timed out (see loop_approval_refusal.go)
+	promptInventoryRecorded   bool          // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
+	dynamicTailHash           string        // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
+	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
+	prevPromptDigests         [][32]byte    // wire-form digest of each message of the previous model call in this turn (KOP-398 prefix check)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache

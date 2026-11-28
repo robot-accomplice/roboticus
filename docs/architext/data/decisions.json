@@ -1,6 +1,20 @@
 {
   "decisions": [
     {
+      "id": "memory-retrieval-fts-only",
+      "status": "accepted",
+      "title": "Memory hybrid search is FTS-only; the vector leg is removed",
+      "context": "The vector leg of hybrid search (ANN and brute-force index, scope post-filter, reindex route) kept a second ranking space, vector-only score fields and a config threshold next to FTS. Operator decision 9b (2026-11-27) removes it. Embeddings still serve classifiers and guards.",
+      "decision": "Hybrid search uses FTS5 with a LIKE fallback only. Remove VectorScore, AvgVectorScore, ScopeFilterDropped, ScopedVectorSearch, ScopeDropCounter, POST /api/memory/reindex and the vector_index_threshold key. The retired key raises the unsupported-key advisory once at load and never fails startup.",
+      "consequences": [
+        "Retrieval path values are fts, like_fallback and empty.",
+        "A config file that still sets vector_index_threshold loads and logs one warning.",
+        "Test TestHybridSearch_FTSScoreScaledByHybridWeight pins the FTS-only score."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
+    },
+    {
       "id": "adversarial-regression-harness",
       "status": "accepted",
       "title": "Exposed issues become declarative adversarial cases in one registry",
@@ -235,7 +249,7 @@
       "decision": "The local SQLite store remains the durable state authority, with maintenance, backups, migrations, and repair paths treated as release-critical operational concerns.",
       "consequences": [
         "Database quick_check and repair output matter.",
-        "FTS/vector corruption needs explicit remediation.",
+        "FTS corruption needs explicit remediation.",
         "Concurrent tests require isolated databases."
       ],
       "relatedNodes": [
@@ -525,6 +539,26 @@
         "unified-pipeline",
         "context-builder",
         "llm-service"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "persona-tool-scope",
+      "status": "accepted",
+      "title": "A persona manifest declares its tool scope with a static tier; the scope narrows the model surface, not the registry",
+      "context": "A persona could freeze its tool surface only through the OS.toml [toolset] groups, a fixed vocabulary in semantics_persona.go. The app manifest carried no tool scope, so the catalog band held the whole registry and a persona could not say which tools it works with or in what order (KOP-419).",
+      "decision": "The app manifest [profile] takes an optional [[profile.tool_scope]] list of {name, tier}. appstate.ReadManifest refuses an empty list, a blank name, a tier below 1 and a duplicate name. appstate.InstallFromDir checks every name with db.ValidateAllowedTools, the same rule as a subagent allow-list, and fails closed without a validator. At boot, daemon.resolvePersonaSurface reads the kept manifest (appstate.LoadInstalledToolScope). A declared scope wins over the OS.toml groups: its tools, ordered (tier, Source, Name), are pinned on the native surface, and ToolSearchConfig.CatalogScope narrows the catalog band (tools.StableToolCatalog) to the same tools in the same order. With no scope declared, the surface is the same as before.",
+      "consequences": [
+        "The tier is static manifest data. Nothing orders the band by call frequency or any other request-time signal, so the band bytes stay identical turn to turn and llama.cpp keeps its KV prefix.",
+        "The registry keeps every tool. The scope narrows what the model sees; dispatch still resolves any registered name.",
+        "A scoped name the registry does not provide at boot (for example an MCP tool whose server is not yet connected) is named in a boot advisory, not dropped in silence. Boot does not fail on it, because MCP registration can come after boot.",
+        "When a scope is declared, the OS.toml [toolset] groups are ignored and a boot advisory says so. Two sources for one surface is a candidate for cleanup.",
+        "RCA: the tool_search trace carries catalog_scoped and catalog_size, and the boot log carries the surface source (manifest_tool_scope or os_toml_groups) and catalog_scoped."
+      ],
+      "relatedNodes": [
+        "daemon-runtime",
+        "unified-pipeline",
+        "context-builder"
       ],
       "relatedFlows": []
     },
@@ -863,14 +897,31 @@
     },
     {
       "id": "secp256k1-deprecated-stdlib-apis",
-      "status": "accepted",
+      "status": "superseded",
       "title": "secp256k1 key handling stays on deprecated crypto/elliptic APIs, suppressed per line",
       "context": "internal/wallet builds secp256k1 key handling on crypto/elliptic and crypto/ecdsa APIs Go has deprecated: raw PublicKey.X/Y and PrivateKey.D field access (Go 1.26), and elliptic.ScalarBaseMult/Marshal/Unmarshal (Go 1.21). This is the signing path for financial actions, so the deprecation notices carry real weight -- in particular that big.Int methods are not constant-time, which makes arithmetic on PrivateKey.D a timing side-channel by construction. 43 SA1019 reports across production and test code, all suppressed with per-line //nolint:staticcheck directives carrying stated reasons. `just lint` is therefore GREEN over all of them, which is the trap: a reader takes a green lint as evidence there is no deprecated crypto here.",
       "decision": "Keep the deprecated APIs and the per-line suppressions. Go's suggested replacements -- crypto/ecdh, PrivateKey.Bytes, ParseRawPrivateKey, crypto/x509 -- all target NIST curves. secp256k1 is not a NIST curve and is not in crypto/elliptic's supported set, so the standard-library migration path does not apply to this code at all. The alternative is a third-party secp256k1 implementation or a hand-rolled one, and swapping the signing path for financial actions onto either is a materially larger risk than the deprecation it would retire. Suppressions stay PER LINE with a reason rather than file- or package-level, so each one names what it is accepting, and the count is ratcheted so it cannot grow silently.",
       "consequences": [
         "The timing concern is ACCEPTED AND UNQUANTIFIED: no exploitability has been demonstrated against this signing path, and this decision does not claim there is none. What it claims is that the standard-library way out does not exist for this curve.",
         "A green `just lint` is NOT evidence that there is no deprecated crypto here. All 43 reports are suppressed per line. Run golangci-lint without the nolint directives, or grep for nolint:staticcheck under internal/wallet, to see them.",
-        "Revisit if Go adds secp256k1 to crypto/ecdh, if a maintained constant-time secp256k1 library becomes a smaller risk than the status quo, or if a timing attack is demonstrated against this path."
+        "Revisit if Go adds secp256k1 to crypto/ecdh, if a maintained constant-time secp256k1 library becomes a smaller risk than the status quo, or if a timing attack is demonstrated against this path.",
+        "SUPERSEDED 2026-11-27 by secp256k1-decred-library (KOP-426)."
+      ],
+      "relatedNodes": [
+        "wallet-service"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "secp256k1-decred-library",
+      "status": "accepted",
+      "title": "secp256k1 signing uses decred dcrec/secp256k1/v4, not a hand-rolled curve",
+      "context": "internal/wallet had a hand-rolled secp256k1 elliptic.Curve on big.Int (not constant-time), a hand-rolled RFC 6979 nonce, and 43+ deprecated crypto/elliptic suppressions. signDigest flipped s to low-s (EIP-2) but did not flip the recovery id v, so about half of all signatures recovered to a different address (15 of 40 recovered correctly in the red test on develop). The same v feeds x402, EIP-3009 and EIP-1559 signatures.",
+      "decision": "Use github.com/decred/dcrd/dcrec/secp256k1/v4 and its ecdsa package. It is pure Go (CGO_ENABLED=0 cross-builds still work), has constant-time field and scalar arithmetic, RFC 6979 nonces, and SignCompact returns a low-s signature with the correct recovery code. go-ethereum crypto was rejected for its dependency tree; btcec/v2 is a thin wrapper over the same library. The private key type is *secp256k1.PrivateKey; key bytes are parsed through ModNScalar, which rejects overflow and zero.",
+      "consequences": [
+        "Every signature now recovers to the signer's address. internal/wallet/sign_recover_test.go pins this (40 of 40).",
+        "Stored wallets are unchanged: the file holds the raw 32-byte scalar and address derivation is the same, so every existing wallet keeps its address.",
+        "internal/wallet has no //nolint:staticcheck directives, and the lint-suppression ratchet ceiling dropped from 51 to 13."
       ],
       "relatedNodes": [
         "wallet-service"
@@ -1014,6 +1065,60 @@
       ],
       "relatedFlows": [
         "tool-execution"
+      ]
+    },
+    {
+      "id": "keystore-master-key-in-os-vault",
+      "status": "accepted",
+      "title": "Hold the keystore master key in the macOS login Keychain, not in a machine-id file",
+      "context": "The keystore key was derived from a machine-id file in the same directory as keystore.enc. Anyone who could read the keystore could read the key, so the encryption protected nothing against a copied instance directory (KOP-424).",
+      "decision": "On macOS the key is 32 random bytes (hex) stored as a generic password in the login Keychain through /usr/bin/security, service kopos-keystore-master-key, account = keystore path. No cgo. KOPOS_MASTER_KEY, when set, replaces the vault: it is the supported headless mode (set it in the LaunchAgent or LaunchDaemon environment). A keystore still under the machine-id key moves once: the new key is stored first, the file is re-encrypted and verified (every secret opens), and only then is machine-id deleted; an interrupted run resumes. A locked or unreadable Keychain fails closed with ErrMasterKeyUnavailable; there is no fallback to machine-id. A keystore that has secrets but no key in the vault is an error; the engine never mints a key over it. Non-macOS builds have no vault and keep the machine-id key. Test binaries get no vault, so no test touches the real Keychain.",
+      "consequences": [
+        "An old binary cannot open a migrated keystore: it derives the machine-id key, and that file is deleted. Downgrade needs a restore from a backup made before the upgrade.",
+        "The key is on the argv of one `security add-generic-password` call at creation, so a local process running ps can see it for that moment. The CLI has no stdin path that works without a terminal.",
+        "A daemon with no GUI login and no KOPOS_MASTER_KEY refuses to start the keystore. This is the intended fail-closed result.",
+        "Any process of the same user can still read the Keychain item after the user approves access; the change protects a copied instance directory, not a compromised user session."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
+    },
+    {
+      "id": "plugin-script-os-confinement",
+      "status": "accepted",
+      "title": "Run plugin scripts under OS confinement, fail closed",
+      "context": "A plugin script is third-party code started with os/exec. It ran with the daemon user's full filesystem rights. sandbox.enabled is false by default and did nothing on macOS, so a script could overwrite kopos.toml, state.db or the keystore (KOP-423).",
+      "decision": "Every plugin script runs through security.ConfineCommand: macOS Seatbelt, Linux Landlock re-exec. Writable roots are the plugin directory, a private TMPDIR, skills.workspace_dir and sandbox.allowed_paths. The instance directory is never writable. The switch is sandbox.confine_scripts, default true, independent of sandbox.enabled. It is a positive flag so that a zero-value PermissionPolicy in test fakes stays unconfined, while DefaultConfig gives production true. If confinement is unavailable (for example on Windows), the script is refused with an error that names sandbox.confine_scripts.",
+      "consequences": [
+        "A script that writes outside its roots fails with Operation not permitted. The operator adds the path to sandbox.allowed_paths or sets skills.workspace_dir.",
+        "sandbox.confine_scripts = false restores the old unconfined behaviour. It is an explicit operator choice.",
+        "Confinement limits writes. It does not limit reads or network access."
+      ],
+      "relatedNodes": [
+        "skill-plugin-system"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
+    },
+    {
+      "id": "tool-result-central-token-budget",
+      "status": "accepted",
+      "title": "Bound every tool result centrally, in tokens, and extract HTML text structurally",
+      "context": "http_fetch capped its body at a byte limit and derived a window share on its own, so only that tool was bounded and the byte count did not match the token cost. Successful results of other tools reached the model unbounded. A news page also spent its first bytes on DOCTYPE, meta tags and class attributes (KOP-174, KOP-177).",
+      "decision": "The agent loop admits each successful tool result through one budget in tokens. The budget is agent.tool_result_context_tokens when set. Otherwise it is one eighth of the model window. When the window is unknown it is DefaultToolResultContextTokens (4096). A negative value disables it. Overflow is parked on the task scratchpad and referenced, and a tool_result_bounded event records budget_tokens. The execution record keeps the raw output. http_fetch keeps only a fixed download ceiling and turns HTML into text with textutil.HTMLToText, which uses the golang.org/x/net/html tokenizer. Memory summaries use the same function. The old key agent.tool_result_context_bytes is read once, logged as deprecated, and converted at 4 bytes per token.",
+      "consequences": [
+        "One place owns the budget. A new tool needs no cap of its own.",
+        "The pipeline web-evidence helpers (htmlMarkupRE, stripHTML) stay. HTMLToText decodes entities, so escaped markup such as &lt;script&gt; would reach the user as literal text. Those helpers neutralise it. Replacing them needs a post-decode guard and is a separate change.",
+        "Token counts are estimates (llm.EstimateTokens). The byte cut is proportional, so a result can exceed the budget by the estimator error."
+      ],
+      "relatedFlows": [],
+      "relatedNodes": [
+        "context-builder",
+        "tool-evidence-engine"
       ]
     }
   ]

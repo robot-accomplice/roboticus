@@ -8,8 +8,8 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/compaction"
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
@@ -76,7 +76,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 	rows, err := mm.store.LoadRecentContextMessages(ctx, sessionID)
 	if err != nil {
 		if mm.errBus != nil {
-			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_load", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_load", errbus.SevWarning)
 		}
 		return
 	}
@@ -93,7 +93,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 	digest, err := compactionEngine.Compact(ctx, window, compactionBudgetTokens)
 	if err != nil {
 		if mm.errBus != nil {
-			mm.errBus.ReportIfErr(err, "memory", "compaction_digest", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "compaction_digest", errbus.SevWarning)
 		}
 		return
 	}
@@ -101,7 +101,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 	msgsJSON, err := json.Marshal(digest.Messages)
 	if err != nil {
 		if mm.errBus != nil {
-			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_marshal", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_marshal", errbus.SevWarning)
 		}
 		return
 	}
@@ -131,7 +131,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 	}
 	if err := db.NewSessionDigestRepository(mm.store).Save(ctx, rec); err != nil {
 		if mm.errBus != nil {
-			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_save", core.SevWarning)
+			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_save", errbus.SevWarning)
 		}
 		return
 	}

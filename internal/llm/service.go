@@ -2,7 +2,6 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"math"
 	"strings"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 )
 
 // Service is the top-level LLM orchestrator. It composes caching, routing,
@@ -39,7 +39,7 @@ type Service struct {
 	quality           *QualityTracker
 	intentQuality     *IntentQualityTracker
 	latency           *LatencyTracker
-	errBus            *core.ErrorBus
+	errBus            *errbus.ErrorBus
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
@@ -71,7 +71,7 @@ type ServiceConfig struct {
 	Router          RouterConfig
 	ConfidenceFloor float64                // minimum confidence to accept local response (0 = use default)
 	BGWorker        *core.BackgroundWorker // shared worker pool for async tasks
-	ErrBus          *core.ErrorBus         // centralized error reporting
+	ErrBus          *errbus.ErrorBus       // centralized error reporting
 	ToolBlocklist   []string               // models that don't support tools (config override)
 	ToolAllowlist   []string               // force tool support (config override)
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
@@ -307,13 +307,7 @@ func addTraceEnvelope(details map[string]any, prefix string, raw []byte) {
 // the runtime_settings table and applies it to the router. If no profile is
 // saved (or the read fails), the router keeps its default weights.
 func (s *Service) loadPersistedRoutingWeights(store *db.Store) {
-	row := db.NewRouteQueries(store).GetRuntimeSetting(context.Background(), "routing_profile")
-	var raw string
-	if err := row.Scan(&raw); err != nil {
-		return // no saved profile — defaults are fine
-	}
-	var w RoutingWeights
-	if json.Unmarshal([]byte(raw), &w) == nil {
+	if w, ok := LoadRoutingProfile(context.Background(), store); ok {
 		s.router.SetRoutingWeights(&w)
 		log.Info().
 			Float64("efficacy", w.Efficacy).
