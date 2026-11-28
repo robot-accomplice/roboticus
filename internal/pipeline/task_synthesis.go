@@ -140,6 +140,21 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		if taskNeedsPriorContext(lower) || taskNeedsEvidence(lower) {
 			return true, "continuity_or_evidence", proceduralUncertainty
 		}
+		// Floor plus extend. The lexical predicates above decide YES on their own and
+		// are unchanged. The head only EXTENDS to the elliptical continuations they
+		// miss. Measured: both predicates score 0/10 on turnTopicContinuationHeldOut,
+		// the repository corpus of genuine continuation turns, because they match the
+		// VOCABULARY of continuity while a real continuation turn names nothing.
+		//
+		// The head never vetoes, so an unclassified turn keeps today's behaviour. It is
+		// gated on sessionTurns > 1 because turn 1 has no prior thread for the head to
+		// be right about, and the head reads text only. schedulingAliasNeedsContinuity
+		// above carries the same guard for the same reason.
+		//
+		// Its own reason string keeps the two layers separable in the trace.
+		if sessionTurns > 1 && cl.LeansPriorContext() {
+			return true, "semantic_continuity", proceduralUncertainty
+		}
 		if proceduralUncertainty {
 			return true, "applied_learning_uncertainty", true
 		}

@@ -100,6 +100,15 @@ type TurnClassification struct {
 	// TopicShiftMargin is cos(turn, topicShift) - cos(turn, topicContinuation).
 	// Positive leans "this turn abandons the prior thread for a new subject".
 	TopicShiftMargin float64
+	// ContinuityMargin is cos(turn, topicContinuation) minus the best of
+	// cos(turn, topicShift) and cos(turn, selfContained). Positive leans "this
+	// turn cannot be answered without the prior thread".
+	//
+	// selfContained is load-bearing. TopicShiftMargin asks whether the turn LEAVES
+	// the thread, so its low end holds both continuations and turns that belong to
+	// no thread at all. Retrieval must separate those two: a self-contained general
+	// knowledge turn routed into memory recall is the v1.4.1 fidelity regression.
+	ContinuityMargin float64
 	// IntentActionMargin is cos(turn, intentAction) minus the best competing
 	// intent centroid (question or social). Positive leans "the user wants
 	// something done".
@@ -178,6 +187,47 @@ const TurnTopicShiftThreshold = 0.005
 // prior thread for a new subject (paraphrase coverage beyond the lexical markers).
 func (tc TurnClassification) SignalsTopicShift() bool {
 	return tc.TopicShiftMargin >= TurnTopicShiftThreshold
+}
+
+// TurnContinuityThreshold is the minimum CONTINUITY margin for a turn to pull
+// prior context into the retrieval decision.
+//
+// KOP-428 P3 adds NO corpus. The head reuses topicContinuationExemplars, because the
+// question the live-web inheritance head asks is the question retrieval asks: does
+// this turn depend on the prior thread? The reuse was the hypothesis under test, and
+// the classes separate.
+//
+// Calibrated against the pinned nomic-embed-text embedder via
+// TestTurnContinuityCalibrationSoak:
+//
+//	class                      n   min       max
+//	CONTINUATION (positive)   10   +0.0089   +0.0911
+//	SHIFT        (negative)   10   -0.1060   -0.0083
+//	SELF         (negative)   10   -0.0942   -0.0077
+//
+//	negative max -0.0077   positive min +0.0089   gap 0.0166   midpoint +0.0006
+//	best-F1 cut  -0.0070   F1 1.0000
+//
+// The cut sits in the upper half of the gap (precision bias): 0.0127 clearance above
+// the worst negative against 0.0039 below the weakest continuation. Coverage stays
+// 10/10, so the bias costs nothing here. The gap is NARROW. Re-derive if the embedder
+// model, prefix or runtime pin changes.
+//
+// Every held-out positive is a MISS for taskNeedsPriorContext, taskNeedsEvidence and
+// turnCarriesContinuityCue. The soak asserts that premise before it measures. The
+// lexical predicates match the VOCABULARY of continuity ("previous", "we discussed");
+// real continuation turns are elliptical and name nothing.
+//
+// Known miss, recorded not fixed: "recap the plan we agreed on a minute ago" scores
+// -0.0202 and is rejected. It reads as a continuation but sits in
+// turnSelfContainedHeldOut, where it was authored for a different head. Moving it
+// would re-tune a held-out corpus against a measurement, so it stays.
+const TurnContinuityThreshold = 0.005
+
+// LeansPriorContext reports whether the turn semantically depends on the prior
+// thread. Requires a real classification: an abstaining head never widens retrieval.
+func (tc TurnClassification) LeansPriorContext() bool {
+	return tc.Classified && tc.ContinuityMargin >= TurnContinuityThreshold
 }
 
 // TurnIntentActionThreshold / TurnIntentQuestionThreshold gate the semantic
@@ -395,6 +445,10 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	out.RequiresToolMargin = llm.CosineSimilarity(vec, cs.requiresTool) - llm.CosineSimilarity(vec, cs.selfContained)
 	if cs.topicShift != nil && cs.topicContinuation != nil {
 		out.TopicShiftMargin = llm.CosineSimilarity(vec, cs.topicShift) - llm.CosineSimilarity(vec, cs.topicContinuation)
+	}
+	if cs.topicContinuation != nil && cs.topicShift != nil {
+		out.ContinuityMargin = llm.CosineSimilarity(vec, cs.topicContinuation) -
+			max(llm.CosineSimilarity(vec, cs.topicShift), llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	if cs.intentAction != nil && cs.intentQuestion != nil && cs.intentSocial != nil {
 		action := llm.CosineSimilarity(vec, cs.intentAction)
