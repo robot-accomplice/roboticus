@@ -26,7 +26,12 @@ type sessionQuerier interface {
 // ranking/parsing logic is unit-tested separately).
 func DetectCandidates(ctx context.Context, q sessionQuerier, agentID string) ([]Candidate, error) {
 	rows, err := q.QueryContext(ctx,
-		`SELECT scope_key, COUNT(*) AS sessions, COALESCE(MAX(updated_at), '') AS last_active
+		// sessions.updated_at is INTEGER epoch ms since migration 199, and LastActive is
+		// compared lexically when candidates are ranked. The milliseconds are rendered as
+		// RFC3339 in SQL, which sorts correctly as text. The conversion stays in the query so
+		// this package keeps its sessionQuerier-only coupling to storage.
+		`SELECT scope_key, COUNT(*) AS sessions,
+		        COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', MAX(updated_at) / 1000, 'unixepoch'), '') AS last_active
 		 FROM sessions WHERE agent_id = ? GROUP BY scope_key`,
 		agentID,
 	)

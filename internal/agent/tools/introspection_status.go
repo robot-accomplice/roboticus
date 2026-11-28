@@ -4,6 +4,7 @@ package tools
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"kopos/internal/db"
@@ -133,7 +134,7 @@ func (t *ChannelHealthTool) Execute(ctx context.Context, _ string, tctx *Context
 				ELSE 'other'
 			END as channel,
 			COUNT(*) as sessions,
-			MAX(updated_at) as last_activity
+			MAX(updated_at) as last_activity_ms
 		FROM sessions
 		WHERE status = 'active'
 		GROUP BY channel
@@ -151,7 +152,14 @@ func (t *ChannelHealthTool) Execute(ctx context.Context, _ string, tctx *Context
 	var stats []channelStat
 	for rows.Next() {
 		var s channelStat
-		if rows.Scan(&s.Channel, &s.Sessions, &s.LastActivity) == nil {
+		// sessions.updated_at is INTEGER epoch ms since migration 199. Scanned straight into a
+		// string it reaches the caller as the raw digits instead of a readable time. MAX is NULL
+		// when every row in the group has a NULL updated_at, so the scan target is nullable.
+		var lastActivityMs sql.NullInt64
+		if rows.Scan(&s.Channel, &s.Sessions, &lastActivityMs) == nil {
+			if lastActivityMs.Valid {
+				s.LastActivity = db.EpochMsText(&lastActivityMs.Int64)
+			}
 			stats = append(stats, s)
 		}
 	}

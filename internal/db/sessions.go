@@ -35,7 +35,7 @@ func (s *Store) FindOrCreateSession(ctx context.Context, agentID, scopeKey strin
 	}
 
 	id := newID()
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := EpochMs(time.Now().UTC())
 	_, err = s.ExecContext(ctx,
 		`INSERT OR IGNORE INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
 		 VALUES (?, ?, ?, 'active', ?, ?)`,
@@ -62,7 +62,7 @@ func (s *Store) FindActiveSession(ctx context.Context, agentID, scopeKey string)
 	)
 
 	sess := &Session{}
-	var createdAt, updatedAt string
+	var createdAt, updatedAt int64
 	var consent int
 	err := row.Scan(
 		&sess.ID, &sess.AgentID, &sess.ScopeKey, &sess.Status,
@@ -77,8 +77,8 @@ func (s *Store) FindActiveSession(ctx context.Context, agentID, scopeKey string)
 		return nil, core.WrapError(core.ErrDatabase, "failed to find session", err)
 	}
 
-	sess.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-	sess.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+	sess.CreatedAt = TimeFromEpochMs(createdAt)
+	sess.UpdatedAt = TimeFromEpochMs(updatedAt)
 	sess.CrossChannelConsent = consent != 0
 	return sess, nil
 }
@@ -93,7 +93,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	)
 
 	sess := &Session{}
-	var createdAt, updatedAt string
+	var createdAt, updatedAt int64
 	var consent int
 	err := row.Scan(
 		&sess.ID, &sess.AgentID, &sess.ScopeKey, &sess.Status,
@@ -108,8 +108,8 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 		return nil, core.WrapError(core.ErrDatabase, "failed to get session", err)
 	}
 
-	sess.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-	sess.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+	sess.CreatedAt = TimeFromEpochMs(createdAt)
+	sess.UpdatedAt = TimeFromEpochMs(updatedAt)
 	sess.CrossChannelConsent = consent != 0
 	return sess, nil
 }
@@ -134,7 +134,7 @@ func (s *Store) RequireSessionExists(ctx context.Context, id string) error {
 // ArchiveSession sets a session's status to 'archived' and fires post-archival hooks.
 func (s *Store) ArchiveSession(ctx context.Context, id string) error {
 	_, err := s.ExecContext(ctx,
-		`UPDATE sessions SET status = 'archived', updated_at = datetime('now') WHERE id = ?`,
+		`UPDATE sessions SET status = 'archived', updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = ?`,
 		id,
 	)
 	if err != nil {
@@ -172,7 +172,7 @@ func (s *Store) ListSessions(ctx context.Context, agentID string, limit int) ([]
 		 LEFT JOIN (SELECT session_id, MAX(created_at) AS last_at FROM session_messages GROUP BY session_id) lm
 		        ON lm.session_id = s.id
 		 WHERE s.agent_id = ?
-		 ORDER BY MAX(COALESCE(lt.last_at, ''), COALESCE(lm.last_at, ''), s.created_at) DESC
+		 ORDER BY MAX(COALESCE(lt.last_at, 0), COALESCE(lm.last_at, 0), s.created_at) DESC
 		 LIMIT ?`,
 		agentID, limit,
 	)
@@ -184,7 +184,7 @@ func (s *Store) ListSessions(ctx context.Context, agentID string, limit int) ([]
 	var sessions []Session
 	for rows.Next() {
 		var sess Session
-		var createdAt, updatedAt string
+		var createdAt, updatedAt int64
 		var consent int
 		if err := rows.Scan(
 			&sess.ID, &sess.AgentID, &sess.ScopeKey, &sess.Status,
@@ -194,8 +194,8 @@ func (s *Store) ListSessions(ctx context.Context, agentID string, limit int) ([]
 		); err != nil {
 			return nil, core.WrapError(core.ErrDatabase, "failed to scan session", err)
 		}
-		sess.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-		sess.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+		sess.CreatedAt = TimeFromEpochMs(createdAt)
+		sess.UpdatedAt = TimeFromEpochMs(updatedAt)
 		sess.CrossChannelConsent = consent != 0
 		sessions = append(sessions, sess)
 	}
@@ -206,8 +206,8 @@ func (s *Store) ListSessions(ctx context.Context, agentID string, limit int) ([]
 func (s *Store) InsertMessage(ctx context.Context, sessionID, role, content string) (string, error) {
 	id := newID()
 	_, err := s.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, created_at)
-		 VALUES (?, ?, ?, ?, datetime('now'))`,
+		`INSERT INTO session_messages (id, session_id, role, content)
+		 VALUES (?, ?, ?, ?)`,
 		id, sessionID, role, content,
 	)
 	if err != nil {

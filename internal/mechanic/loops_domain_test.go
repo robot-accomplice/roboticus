@@ -299,10 +299,13 @@ func TestCheckAgencyProductivity_DistinguishesFailingFromUnproductive(t *testing
 func insertSession(t *testing.T, store *db.Store, id, status string, lastMessageAge time.Duration) {
 	t.Helper()
 	ctx := context.Background()
-	created := time.Now().UTC().Add(-lastMessageAge).Format("2006-01-02 15:04:05")
+	// Epoch ms, because that is what the migrated schema stores (KOP-434). A text
+	// timestamp here would keep TEXT affinity and compare the way the pre-migration
+	// code expected, hiding the type mismatch this fixture exists to expose.
+	created := db.EpochMs(time.Now().UTC().Add(-lastMessageAge))
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
-		 VALUES (?, 'agent', ?, ?, ?, datetime('now'))`, id, id, status, created); err != nil {
+		 VALUES (?, 'agent', ?, ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`, id, id, status, created); err != nil {
 		t.Fatalf("insert session: %v", err)
 	}
 	if _, err := store.ExecContext(ctx,

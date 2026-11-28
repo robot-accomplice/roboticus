@@ -31,12 +31,14 @@ type SubagentRetirementCandidate struct {
 // tables key the subagent by name or by id, so both are matched. sub_agents.last_used_at is NOT
 // read: the daemon stamps it for every subagent at startup, so it means "loaded", not "used".
 // datetime() normalizes the mixed timestamp formats; a row whose created_at does not parse has a
-// NULL last use and is never a candidate (fail safe: keep).
+// NULL last use and is never a candidate (fail safe: keep). sessions.updated_at is epoch ms
+// (KOP-434), so it is converted before datetime(); without the conversion datetime() returns NULL
+// and every subagent reads as last used when it was created, retiring the ones still in use.
 const subagentRetirementCandidatesSQL = `
 WITH usage AS (
   SELECT sa.id, sa.name, sa.display_name, sa.model, sa.role, sa.created_at,
          MAX(datetime(sa.created_at),
-             COALESCE((SELECT MAX(datetime(s.updated_at)) FROM sessions s
+             COALESCE((SELECT MAX(datetime(s.updated_at / 1000, 'unixepoch')) FROM sessions s
                         WHERE s.agent_id IN (sa.name, sa.id)), datetime(sa.created_at)),
              COALESCE((SELECT MAX(datetime(d.created_at)) FROM agent_delegation_outcomes d
                         WHERE d.subagent_id IN (sa.name, sa.id)), datetime(sa.created_at))

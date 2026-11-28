@@ -26,10 +26,10 @@ func (s *Store) LoadRecentContextMessages(ctx context.Context, sessionID string)
 		     SELECT rowid, role, content, content_parts_json, created_at, topic_tag
 		       FROM session_messages
 		      WHERE session_id = ?
-		      ORDER BY datetime(created_at) DESC, rowid DESC
+		      ORDER BY created_at DESC, rowid DESC
 		      LIMIT 50
 		   )
-		  ORDER BY datetime(created_at) ASC, rowid ASC`,
+		  ORDER BY created_at ASC, rowid ASC`,
 		sessionID,
 	)
 	if err != nil {

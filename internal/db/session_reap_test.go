@@ -10,7 +10,7 @@ import (
 )
 
 // insReapSession/insReapTurn/insReapMessage mirror the fixtures in expired_sessions_test.go.
-func insReapSession(t *testing.T, store *Store, id, status, created string) {
+func insReapSession(t *testing.T, store *Store, id, status string, created int64) {
 	t.Helper()
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
@@ -19,7 +19,7 @@ func insReapSession(t *testing.T, store *Store, id, status, created string) {
 	}
 }
 
-func insReapTurn(t *testing.T, store *Store, id, sessionID, created string) {
+func insReapTurn(t *testing.T, store *Store, id, sessionID string, created int64) {
 	t.Helper()
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO turns (id, session_id, created_at) VALUES (?,?,?)`, id, sessionID, created); err != nil {
@@ -53,8 +53,8 @@ func TestRepairAgedExpiredSessions_ReapsDormantAndSparesActive(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	ancient := now.AddDate(0, 0, -200).Format("2006-01-02 15:04:05")
-	recent := now.Format("2006-01-02 15:04:05")
+	ancient := EpochMs(now.AddDate(0, 0, -200))
+	recent := EpochMs(now)
 
 	// Dormant, expired, created long before the window → REAP (with its turn).
 	insReapSession(t, store, "dormant-expired", "expired", ancient)
@@ -119,7 +119,7 @@ func TestRepairAgedExpiredSessions_RetentionFloor(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Dormant for 10 days: inside the 30-day floor, so an operator's "1" must not reap it.
-	tenDaysAgo := now.AddDate(0, 0, -10).Format("2006-01-02 15:04:05")
+	tenDaysAgo := EpochMs(now.AddDate(0, 0, -10))
 	insReapSession(t, store, "recent-dormant", "expired", tenDaysAgo)
 
 	n, err := store.repairAgedExpiredSessions(ctx, 1, now)
@@ -217,11 +217,11 @@ func cascadeDeletes(t *testing.T, store *Store, tbl string) bool {
 	ctx := context.Background()
 	sid := "cascade-probe-" + tbl
 	tid := "cascade-probe-turn-" + tbl
-	insReapSession(t, store, sid, "expired", "2020-01-01 00:00:00")
-	insReapTurn(t, store, tid, sid, "2020-01-01 00:00:00")
+	insReapSession(t, store, sid, "expired", EpochMs(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)))
+	insReapTurn(t, store, tid, sid, EpochMs(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)))
 
 	parents := map[string]string{"session_id": sid, "turn_id": tid}
-	if err := insertProbeRow(ctx, store, tbl, "probe-"+tbl, "2020-01-01 00:00:00", parents); err != nil {
+	if err := insertProbeRow(ctx, store, tbl, "probe-"+tbl, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), parents); err != nil {
 		t.Fatalf("insert probe row into %s: %v", tbl, err)
 	}
 	if err := store.InTx(ctx, func(tx *sql.Tx) error {
@@ -247,8 +247,8 @@ func TestListSessions_OrdersByRealActivityNotArchiveTime(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	old := now.AddDate(0, 0, -60).Format("2006-01-02 15:04:05")
-	recent := now.Format("2006-01-02 15:04:05")
+	old := EpochMs(now.AddDate(0, 0, -60))
+	recent := EpochMs(now)
 
 	// Created long ago, but USED just now: must rank first.
 	insReapSession(t, store, "old-but-active", "active", old)

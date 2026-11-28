@@ -126,11 +126,14 @@ func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]a
 
 	sessions := make([]any, 0)
 	for rows.Next() {
-		var id, agentID, scopeKey, status, createdAt, updatedAt string
+		var id, agentID, scopeKey, status string
 		var nickname *string
+		// sessions.created_at, sessions.updated_at and the derived last_activity_at are INTEGER
+		// epoch ms since migration 199. They are rendered as RFC3339 so a client reads a time,
+		// not storage digits.
+		var createdAt, updatedAt, lastActivityAt int64
 		var turnCount, messageCount, traceCount, snapshotCount, totalTokens int64
 		var totalCost float64
-		var lastActivityAt string
 		if err := rows.Scan(
 			&id,
 			&agentID,
@@ -155,15 +158,15 @@ func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]a
 			"scope":            scopeKey,
 			"scope_key":        scopeKey,
 			"status":           status,
-			"created_at":       createdAt,
-			"updated_at":       updatedAt,
+			"created_at":       db.EpochMsText(&createdAt),
+			"updated_at":       db.EpochMsText(&updatedAt),
 			"turn_count":       turnCount,
 			"message_count":    messageCount,
 			"trace_count":      traceCount,
 			"snapshot_count":   snapshotCount,
 			"total_tokens":     totalTokens,
 			"total_cost":       totalCost,
-			"last_activity_at": lastActivityAt,
+			"last_activity_at": db.EpochMsText(&lastActivityAt),
 		}
 		if nickname != nil {
 			session["nickname"] = *nickname
@@ -185,8 +188,9 @@ func ReadSession(ctx context.Context, store *db.Store, id string) (map[string]an
 	}
 	row := db.NewRouteQueries(store).GetSession(ctx, id)
 
-	var agentID, scopeKey, status, createdAt, updatedAt string
+	var agentID, scopeKey, status string
 	var nickname *string
+	var createdAt, updatedAt int64
 	if err := row.Scan(&id, &agentID, &scopeKey, &status, &nickname, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isMissingSchemaError(err) {
 			return nil, ErrNotFound
@@ -199,8 +203,8 @@ func ReadSession(ctx context.Context, store *db.Store, id string) (map[string]an
 		"scope":      scopeKey,
 		"scope_key":  scopeKey,
 		"status":     status,
-		"created_at": createdAt,
-		"updated_at": updatedAt,
+		"created_at": db.EpochMsText(&createdAt),
+		"updated_at": db.EpochMsText(&updatedAt),
 	}
 	if nickname != nil {
 		session["nickname"] = *nickname
@@ -229,7 +233,8 @@ func ReadMessages(ctx context.Context, store *db.Store, sessionID string, limit 
 
 	messages := make([]any, 0)
 	for rows.Next() {
-		var id, role, content, createdAt string
+		var id, role, content string
+		var createdAt int64
 		if err := rows.Scan(&id, &role, &content, &createdAt); err != nil {
 			return nil, err
 		}
@@ -237,7 +242,7 @@ func ReadMessages(ctx context.Context, store *db.Store, sessionID string, limit 
 			"id":         id,
 			"role":       role,
 			"content":    content,
-			"created_at": createdAt,
+			"created_at": db.EpochMsText(&createdAt),
 		})
 	}
 	if err := rows.Err(); err != nil {

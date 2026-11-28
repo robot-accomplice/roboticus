@@ -16,17 +16,17 @@ func TestRepairExpiredSessions(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	old := now.AddDate(0, 0, -30).Format("2006-01-02 15:04:05")
-	recent := now.Format("2006-01-02 15:04:05")
+	old := EpochMs(now.AddDate(0, 0, -30))
+	recent := EpochMs(now)
 
-	insSession := func(id, status, created string) {
+	insSession := func(id, status string, created int64) {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
 			id, "duncan", id, status, created, created); err != nil {
 			t.Fatal(err)
 		}
 	}
-	insTurn := func(id, sessionID, created string) {
+	insTurn := func(id, sessionID string, created int64) {
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO turns (id, session_id, created_at) VALUES (?,?,?)`, id, sessionID, created); err != nil {
 			t.Fatal(err)

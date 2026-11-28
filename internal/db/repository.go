@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Querier is the minimal interface for database read/write operations.
@@ -125,7 +126,8 @@ func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, session
 			return fmt.Errorf("insert assistant message: %w", err)
 		}
 		if _, err := q.ExecContext(ctx,
-			`UPDATE sessions SET updated_at = datetime('now') WHERE id = ?`, sessionID); err != nil {
+			`UPDATE sessions SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = ?`,
+			sessionID); err != nil {
 			return fmt.Errorf("stamp session activity: %w", err)
 		}
 		return nil
@@ -278,20 +280,26 @@ func (r *SessionRepository) LoadMessages(ctx context.Context, sessionID string, 
 	var msgs []SessionMessage
 	for rows.Next() {
 		var m SessionMessage
-		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &m.CreatedAt); err != nil {
+		var createdAt int64
+		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &createdAt); err != nil {
 			continue
 		}
+		m.CreatedAt = TimeFromEpochMs(createdAt)
 		msgs = append(msgs, m)
 	}
 	return msgs, nil
 }
 
 // SessionMessage represents a stored message.
+//
+// CreatedAt is a time.Time, not the column's raw epoch ms: session_messages.created_at is
+// INTEGER (KOP-434), and a string field would hold the digits "1764..." that modernc's driver
+// hands over without an error, which time.Parse then turns into the zero time in silence.
 type SessionMessage struct {
 	ID        string
 	Role      string
 	Content   string
-	CreatedAt string
+	CreatedAt time.Time
 }
 
 // RecordInferenceCost stores inference cost data.
