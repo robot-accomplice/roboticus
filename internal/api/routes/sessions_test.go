@@ -54,11 +54,11 @@ func TestListSessionsIncludesContextInventory(t *testing.T) {
 			t.Fatalf("seed query failed: %v\n%s", err, query)
 		}
 	}
-	mustExec(`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at) VALUES ('s1', 'agent1', 'test', 'active', '2026-04-28 10:00:00', '2026-04-28 10:01:00')`)
-	mustExec(`INSERT INTO turns (id, session_id, tokens_in, tokens_out, cost, created_at) VALUES ('t1', 's1', 100, 50, 0.0123, '2026-04-28 10:02:00')`)
-	mustExec(`INSERT INTO turns (id, session_id, tokens_in, tokens_out, cost, created_at) VALUES ('t2', 's1', 25, 75, 0.0042, '2026-04-28 10:03:00')`)
-	mustExec(`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES ('m1', 's1', 'user', 'hello', '2026-04-28 10:04:00')`)
-	mustExec(`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES ('m2', 's1', 'assistant', 'hi', '2026-04-28 10:05:00')`)
+	mustExec(`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at) VALUES ('s1', 'agent1', 'test', 'active', strftime('%s', '2026-04-28 10:00:00') * 1000, strftime('%s', '2026-04-28 10:01:00') * 1000)`)
+	mustExec(`INSERT INTO turns (id, session_id, tokens_in, tokens_out, cost, created_at) VALUES ('t1', 's1', 100, 50, 0.0123, strftime('%s', '2026-04-28 10:02:00') * 1000)`)
+	mustExec(`INSERT INTO turns (id, session_id, tokens_in, tokens_out, cost, created_at) VALUES ('t2', 's1', 25, 75, 0.0042, strftime('%s', '2026-04-28 10:03:00') * 1000)`)
+	mustExec(`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES ('m1', 's1', 'user', 'hello', strftime('%s', '2026-04-28 10:04:00') * 1000)`)
+	mustExec(`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES ('m2', 's1', 'assistant', 'hi', strftime('%s', '2026-04-28 10:05:00') * 1000)`)
 	mustExec(`INSERT INTO context_snapshots (turn_id, complexity_level, token_budget, created_at) VALUES ('t1', 'L1', 8000, '2026-04-28 10:06:00')`)
 	mustExec(`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, created_at) VALUES ('pt1', 't1', 's1', 'api', 10, '[]', '2026-04-28 10:07:00')`)
 
@@ -95,7 +95,7 @@ func TestListSessionsIncludesContextInventory(t *testing.T) {
 		if session["total_cost"] == float64(0) {
 			t.Fatal("total_cost should be non-zero")
 		}
-		if session["last_activity_at"] != "2026-04-28 10:07:00" {
+		if session["last_activity_at"] != "2026-04-28T10:07:00Z" {
 			t.Fatalf("last_activity_at = %v, want trace timestamp", session["last_activity_at"])
 		}
 		return

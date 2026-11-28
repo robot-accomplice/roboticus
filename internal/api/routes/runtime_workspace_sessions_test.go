@@ -41,13 +41,13 @@ func TestListSessionTurns_UsesCanonicalTurnIDs(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'agent1', 'test')`)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO session_messages (id, session_id, role, content, created_at)
-		 VALUES ('m1', 's1', 'user', 'hello', '2026-04-28 10:00:00')`)
+		 VALUES ('m1', 's1', 'user', 'hello', strftime('%s', '2026-04-28 10:00:00') * 1000)`)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO session_messages (id, session_id, role, content, created_at)
-		 VALUES ('m2', 's1', 'assistant', 'hi there', '2026-04-28 10:01:00')`)
+		 VALUES ('m2', 's1', 'assistant', 'hi there', strftime('%s', '2026-04-28 10:01:00') * 1000)`)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO turns (id, session_id, model, tokens_in, tokens_out, cost, created_at)
-		 VALUES ('t1', 's1', 'test-model', 10, 5, 0.001, '2026-04-28 10:00:01')`)
+		 VALUES ('t1', 's1', 'test-model', 10, 5, 0.001, strftime('%s', '2026-04-28 10:00:01') * 1000)`)
 
 	r := chi.NewRouter()
 	r.Get("/sessions/{id}/turns", ListSessionTurns(store))
