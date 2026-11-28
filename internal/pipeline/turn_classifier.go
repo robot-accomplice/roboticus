@@ -49,6 +49,8 @@ type turnCentroids struct {
 	fileConceptTurn       []float32
 	communicationCommand  []float32
 	communicationQuestion []float32
+	delegationTask        []float32
+	delegationAdjacent    []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -77,6 +79,8 @@ func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
 			fileConceptTurn:       computeCentroid(ctx, c.ec, fileConceptTurnExemplars),
 			communicationCommand:  computeCentroid(ctx, c.ec, communicationCommandExemplars),
 			communicationQuestion: computeCentroid(ctx, c.ec, communicationQuestionExemplars),
+			delegationTask:        computeCentroid(ctx, c.ec, delegationTaskExemplars),
+			delegationAdjacent:    computeCentroid(ctx, c.ec, delegationAdjacentExemplars),
 		}
 	})
 }
@@ -128,6 +132,13 @@ type TurnClassification struct {
 	// of account state, and leaning it a send attaches a data-write obligation that
 	// reading the draft cannot discharge.
 	CommunicationMargin float64
+	// DelegationMargin is cos(turn, delegationTask) minus the best of
+	// cos(turn, delegationAdjacent), cos(turn, liveWebTurn) and
+	// cos(turn, selfContained). liveWebTurn is load-bearing, not decorative: the
+	// costliest false positive for this head is a heavy research or report turn,
+	// which the focused-delegation profile would strip of web read, filesystem
+	// and authoring tools.
+	DelegationMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -316,6 +327,49 @@ func (tc TurnClassification) LeansCommunicationCommand() bool {
 	return tc.Classified && tc.CommunicationMargin >= TurnCommunicationThreshold
 }
 
+// TurnDelegationThreshold is the minimum DelegationMargin for a turn to reach the
+// focused-delegation tool surface through the head rather than through the lexical
+// floor (KOP-428: looksLikeSubagentDelegationTask stays as the floor; this head only
+// EXTENDS coverage to the paraphrases the floor misses).
+//
+// Measured 2026-11-28 by TestTurnDelegationCalibrationSoak on the bundled nomic
+// sidecar. Every DELEGATE turn is a lexical-floor MISS, so the table measures only
+// what the head ADDS:
+//
+//	DELEGATE n=10  min -0.0227  max +0.0982
+//	ADJACENT n=10  min -0.0787  max +0.0406
+//	WEB      n=8   min -0.1661  max -0.0679
+//	SELF     n=10  min -0.1149  max -0.0358
+//
+// The classes DO NOT separate. ADJACENT reaches +0.0406 and overlaps the lower half of
+// DELEGATE. The three highest negatives name the cause: "describe how work queues share
+// load between machines" (+0.0406), "the team lead distributes the tickets each morning"
+// (+0.0179) and "handle this one on your own, do not involve anyone else" (+0.0167). The
+// embedding scores the TOPIC of distributing work, not the ACT of handing work to your
+// own helpers. Best-F1 is -0.035 at F1 0.83, which buys recall with false positives.
+//
+// So the cut is set ABOVE the whole negative class, at +0.050: 0.0094 of headroom over
+// the highest observed negative. At that cut the head admits 4 of the 10 held-out
+// paraphrases and 0 of the 28 negatives.
+//
+// Losing 6 paraphrases is the correct trade here, and it is cheap for one reason: the
+// lexical floor already decides the explicit class, so the head's recall is pure
+// addition and a miss leaves today's behaviour. A false positive is not cheap.
+// ToolProfileFocusedDelegation is EXCLUSIVE, and its branch runs ahead of the web-read
+// and authoring branches, so a misrouted research turn loses web, file and authoring
+// tools with nothing downstream to recover them.
+//
+// Re-derive on embedder change or exemplar change. Do NOT re-tune the corpora against
+// the held-out set above; replace the held-out set instead.
+const TurnDelegationThreshold = 0.050
+
+// LeansDelegationTask reports whether the turn semantically reads as work to be handed
+// to helper agents, without using the words the lexical floor already matches. Requires
+// a real classification: an abstaining head never extends the surface.
+func (tc TurnClassification) LeansDelegationTask() bool {
+	return tc.Classified && tc.DelegationMargin >= TurnDelegationThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -367,6 +421,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if cs.communicationCommand != nil && cs.communicationQuestion != nil && cs.connectorTurn != nil {
 		out.CommunicationMargin = llm.CosineSimilarity(vec, cs.communicationCommand) -
 			max(llm.CosineSimilarity(vec, cs.communicationQuestion), llm.CosineSimilarity(vec, cs.connectorTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.delegationTask != nil && cs.delegationAdjacent != nil && cs.liveWebTurn != nil {
+		out.DelegationMargin = llm.CosineSimilarity(vec, cs.delegationTask) -
+			max(llm.CosineSimilarity(vec, cs.delegationAdjacent), llm.CosineSimilarity(vec, cs.liveWebTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out

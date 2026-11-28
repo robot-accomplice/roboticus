@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // KOP-428 P2a. Three keyword predicates decided routing from prose and are deleted.
 // These tests pin the behaviour AFTER the deletion. The fourth test pins the
@@ -145,4 +148,48 @@ func sameTierSet(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// TestDelegationFloorAndHeadAreIndependent pins the floor-plus-extend shape that
+// KOP-428 gives the delegation route (requiresSubagentDelegationTurn).
+//
+// Two independent properties, and the test fails if either one starts depending on
+// the other:
+//
+//  1. The lexical floor decides on its own. An explicit "subagent" turn reaches the
+//     delegation surface with an UNCLASSIFIED TurnClassification, which is what a
+//     missing embedder or a failed embed produces. The head is not allowed to become
+//     a precondition, because an embedder outage would then silently strip the
+//     orchestration tools from the one class that cannot route any other way.
+//  2. The head extends the floor. A paraphrase that uses none of the floor's words
+//     reaches the same surface only when the head fires, and not otherwise.
+//
+// The head is deliberately precision-biased, so most paraphrases do NOT fire. That is
+// measured by TestTurnDelegationCalibrationSoak. This test uses a fixed classification
+// so it states the WIRING, not the threshold.
+func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
+	synthesis := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+
+	explicit := "Delegate this research to a subagent from the roster."
+	if !looksLikeSubagentDelegationTask(strings.ToLower(explicit)) {
+		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
+	}
+	unclassified := TurnClassification{} // no embedder, or an embed failure
+	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 1, unclassified)
+	if policy.ToolProfile != ToolProfileFocusedDelegation {
+		t.Errorf("the floor must select the delegation surface without the head; got profile %q. An embedder outage would strip the orchestration tools from the explicit class", policy.ToolProfile)
+	}
+
+	paraphrase := "Break this into parts and give each part to a separate helper."
+	if looksLikeSubagentDelegationTask(strings.ToLower(paraphrase)) {
+		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
+	}
+	quiet := TurnClassification{Classified: true, DelegationMargin: TurnDelegationThreshold - 0.01}
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, quiet); p.ToolProfile == ToolProfileFocusedDelegation {
+		t.Errorf("a floor miss below the cut must not reach the delegation surface: the profile is exclusive and would strip web, file and authoring tools")
+	}
+	firing := TurnClassification{Classified: true, DelegationMargin: TurnDelegationThreshold + 0.01}
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, firing); p.ToolProfile != ToolProfileFocusedDelegation {
+		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
+	}
 }

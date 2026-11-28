@@ -39,6 +39,30 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 	return hasDelegationVerb && hasAgentRef
 }
 
+// requiresSubagentDelegationTurn reports whether the turn belongs on the
+// focused-delegation tool surface. Two layers, floor plus extension.
+//
+// looksLikeSubagentDelegationTask is the FLOOR and decides YES on its own. The head
+// only EXTENDS coverage to the paraphrases the floor misses ("helpers", "workers",
+// "fan this out"). The head never vetoes the floor, so an unclassified turn (no
+// embedder, or an embed failure) keeps today's behaviour exactly.
+//
+// The extension is PRECISION-biased, which is the opposite of the usual rescue head.
+// ToolProfileFocusedDelegation is EXCLUSIVE, not a pure widener: its arm of
+// toolAllowedForPolicy in turn_policy_priority.go admits only delegation,
+// capability-inventory, task-inspection, runtime-context-read and (with
+// AllowRetrieval) memory-read tools. Web read, filesystem and authoring are stripped.
+// The delegation branch also sits EARLY in the focusedTurnPolicy switch, ahead of the
+// web-read and authoring branches. So a false positive costs a heavy research turn its
+// tools, while a miss on the explicit class cannot happen, because the floor owns it.
+//
+// The class is MOOD-BLIND. An order to delegate and a question about the roster need
+// the same tools present. The OBLIGATION to delegate is set by the planner through
+// RequireDelegation, never by this predicate.
+func requiresSubagentDelegationTurn(lower string, cl TurnClassification) bool {
+	return looksLikeSubagentDelegationTask(lower) || cl.LeansDelegationTask()
+}
+
 // containsExplicitURL reports whether the turn carries a literal URL — the
 // unambiguous web-read signal that the scheduling-vs-web tie-break must never
 // override (mirrors the URL fast path in HasExplicitWebURL).
