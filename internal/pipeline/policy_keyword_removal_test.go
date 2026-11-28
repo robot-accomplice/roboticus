@@ -1,0 +1,148 @@
+package pipeline
+
+import "testing"
+
+// KOP-428 P2a. Three keyword predicates decided routing from prose and are deleted.
+// These tests pin the behaviour AFTER the deletion. The fourth test pins the
+// delegation predicate that P2a KEEPS, and the reason it stays.
+
+// authorityMutatingToolName is a tool whose operation class is OperationAuthorityWrite.
+const authorityMutatingToolName = "ingest_policy"
+
+// TestPolicyNeverAllowsAuthorityMutationFromProse pins the fail-closed direction.
+//
+// The pipeline field AllowAuthorityMutation is a NAMESAKE of the real gate in
+// internal/core/config_service.go. The real gate is fed by an operator confirmation.
+// The pipeline field is fed only by requiresExplicitAuthorityMutation, a prose match,
+// and its sole effect is to OPEN toolConfinedOutOfSurface. Deleting the prose match
+// can therefore only tighten confinement. These prompts carry both a persistence verb
+// and an authority target, which is exactly what the deleted predicate matched.
+func TestPolicyNeverAllowsAuthorityMutationFromProse(t *testing.T) {
+	synthesis := TaskSynthesis{
+		Intent:        "task",
+		Complexity:    "simple",
+		PlannedAction: "execute_directly",
+	}
+	prompts := []string{
+		"Create a Markdown note at tmp/policy.md and persist it to the policy store.",
+		"Create a Markdown note at tmp/out.md and record it in canonical memory.",
+		"Create a Markdown note at tmp/run.md and promote it to the skill registry.",
+		"Create a Markdown note at tmp/f.md and store it in the authority layer.",
+	}
+	for _, prompt := range prompts {
+		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, BuildPerception(prompt, synthesis), 1)
+		if !policy.RequireArtifactWrite {
+			t.Errorf("prompt %q must route to an artifact-write envelope for this test to bind; got profile %q", prompt, policy.ToolProfile)
+			continue
+		}
+		if !toolConfinedOutOfSurface(authorityMutatingToolName, policy) {
+			t.Errorf("prompt %q left %q admissible on an artifact-write surface; authority-mutating tools must stay confined whatever the wording", prompt, authorityMutatingToolName)
+		}
+		if policy.ToolProfile != ToolProfileFocusedAuthoring {
+			t.Errorf("prompt %q selected profile %q; an artifact-write turn must take the focused authoring profile once the prose escape hatch is gone", prompt, policy.ToolProfile)
+		}
+	}
+}
+
+// TestDelegationObligationFollowsThePlannerNotThePhrase pins the split that KOP-428
+// P2a KEEPS for the delegation route. The phrase selects the tool SURFACE; the
+// planner sets the OBLIGATION.
+//
+// Measured on the live prompt "Please delegate a deep research task to one of your
+// sub-agents ...", SynthesizeTaskState returns planned_action = execute_directly.
+// The planner therefore cannot select the delegation surface on its own, and
+// ToolProfileFocusedDelegation is the only profile that admits the orchestration
+// tools. Deleting the phrase predicate would be fail-open, so it stays until a
+// trained delegation head replaces it.
+func TestDelegationObligationFollowsThePlannerNotThePhrase(t *testing.T) {
+	prompt := "Delegate this research to a subagent specialist from the roster."
+
+	direct := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+	policy := DeriveTurnEnvelopePolicyWithPerception(prompt, direct, BuildPerception(prompt, direct), 1)
+	if policy.ToolProfile != ToolProfileFocusedDelegation {
+		t.Errorf("the phrase must keep the orchestration surface reachable; got profile %q", policy.ToolProfile)
+	}
+	if policy.RequireDelegation {
+		t.Errorf("a turn the planner marked execute_directly must not carry a delegation obligation")
+	}
+
+	planned := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "delegate_to_specialist"}
+	delegated := DeriveTurnEnvelopePolicyWithPerception(prompt, planned, BuildPerception(prompt, planned), 1)
+	if delegated.ToolProfile != ToolProfileFocusedDelegation {
+		t.Errorf("planner-decided delegation must keep the delegation profile; got %q", delegated.ToolProfile)
+	}
+	if !delegated.RequireDelegation {
+		t.Errorf("planner-decided delegation must carry the delegation obligation")
+	}
+}
+
+// TestNoToolDemonstrationProfileFromPhrase pins that a turn phrased as a tool
+// demonstration no longer selects a bespoke envelope. The profile carried no
+// obligation: it only narrowed the tool surface on a phrase match.
+func TestNoToolDemonstrationProfileFromPhrase(t *testing.T) {
+	synthesis := TaskSynthesis{Intent: "task", Complexity: "simple", PlannedAction: "execute_directly"}
+
+	// The constant ToolProfileFocusedToolDemonstration is deleted with the predicate,
+	// so the pin is a comparison: a phrased demonstration must take the same envelope
+	// as a neutral simple task of the same synthesis.
+	const neutralPrompt = "Tell me what you did."
+	neutral := DeriveTurnEnvelopePolicyWithPerception(neutralPrompt, synthesis, BuildPerception(neutralPrompt, synthesis), 1)
+
+	prompts := []string{
+		"Pick one of your tools at random and use it.",
+		"Choose a skill and use one to show me what you can do.",
+		"Select one tool at random.",
+	}
+	for _, prompt := range prompts {
+		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, BuildPerception(prompt, synthesis), 1)
+		if policy.ToolProfile != neutral.ToolProfile {
+			t.Errorf("prompt %q took profile %q; a tool-demonstration phrase must route like the neutral task, which took %q", prompt, policy.ToolProfile, neutral.ToolProfile)
+		}
+	}
+}
+
+// TestRequiredTiersDoNotVaryWithRiskKeywords pins that the required memory tier
+// set is derived from the source of truth, not from prompt risk words. The deleted
+// classifyRisk widened the MINIMUM tier set on a keyword match, adding semantic and
+// relationship. Nothing else read the verdict, so the widening was recall breadth
+// bought with a keyword, not a gate.
+//
+// The two prompts share an intent, a complexity and a source of truth. They differ
+// only in risk vocabulary: "refund" and "production" are high-risk markers, the
+// acknowledgement wording carries none. Their required tier sets must be equal.
+func TestRequiredTiersDoNotVaryWithRiskKeywords(t *testing.T) {
+	synthesis := TaskSynthesis{
+		Intent:          "financial_action",
+		Complexity:      "complex",
+		PlannedAction:   "execute_directly",
+		RetrievalNeeded: true,
+	}
+	risky := BuildPerception("Process the refund for order 42 in production.", synthesis)
+	neutral := BuildPerception("Process the order 42 acknowledgement.", synthesis)
+
+	if risky.SourceOfTruth != neutral.SourceOfTruth {
+		t.Fatalf("the two prompts must share a source of truth for this test to bind; got %q and %q", risky.SourceOfTruth, neutral.SourceOfTruth)
+	}
+	if !sameTierSet(risky.RequiredMemoryTiers, neutral.RequiredMemoryTiers) {
+		t.Errorf("risk vocabulary changed the required tier set: risky=%+v neutral=%+v", risky.RequiredMemoryTiers, neutral.RequiredMemoryTiers)
+	}
+}
+
+func sameTierSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]int, len(a))
+	for _, tier := range a {
+		seen[tier]++
+	}
+	for _, tier := range b {
+		seen[tier]--
+	}
+	for _, count := range seen {
+		if count != 0 {
+			return false
+		}
+	}
+	return true
+}

@@ -10,7 +10,6 @@
 //
 // The artifact carries:
 //   - intent: the user's goal classification.
-//   - risk: how costly a wrong answer is (low / medium / high).
 //   - source_of_truth: which memory tier should be treated as authoritative
 //     for this query — semantic (facts/policy), procedural (workflows),
 //     relationship (graph), episodic (past experience), external (must
@@ -24,16 +23,6 @@
 package pipeline
 
 import "strings"
-
-// RiskLevel classifies how consequential a wrong answer is. It matches the
-// Appendix A event schema values (low / medium / high).
-type RiskLevel string
-
-const (
-	RiskLow    RiskLevel = "low"
-	RiskMedium RiskLevel = "medium"
-	RiskHigh   RiskLevel = "high"
-)
 
 // SourceOfTruth identifies which memory tier (or external fetch) should be
 // authoritative for this query. Retrieval uses this to weight tier outputs
@@ -52,7 +41,6 @@ const (
 // PerceptionArtifact is the unified perception output.
 type PerceptionArtifact struct {
 	Intent                string
-	Risk                  RiskLevel
 	SourceOfTruth         SourceOfTruth
 	RequiredMemoryTiers   []string
 	DecompositionNeeded   bool
@@ -104,48 +92,11 @@ func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl TurnC
 	}
 
 	liveWeb := HasExplicitWebURL(content) || cl.LeansLiveWeb()
-	art.Risk = classifyRisk(lower, synthesis)
 	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb)
 	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)
 	art.RequiredMemoryTiers = classifyRequiredTiers(art, lower)
 
 	return art
-}
-
-func classifyRisk(lower string, synthesis TaskSynthesis) RiskLevel {
-	// High-risk markers: financial, compliance, security, irreversible actions.
-	highMarkers := []string{
-		"financial", "payment", "payout", "refund", "chargeback",
-		"compliance", "kyc", "aml", "gdpr", "hipaa", "sox",
-		"security", "credential", "secret", "password",
-		"production", "prod ", "deploy to prod", "rollback",
-		"delete", "drop table", "irrevers", "destroy",
-	}
-	for _, marker := range highMarkers {
-		if strings.Contains(lower, marker) {
-			return RiskHigh
-		}
-	}
-
-	// Medium-risk markers: changes to state, operations on real data.
-	mediumMarkers := []string{
-		"migrate", "update", "modify", "change", "alter",
-		"deploy", "release", "rollout", "ship",
-		"scheduling", "send", "email", "message",
-		"policy", "rule", "procedure",
-	}
-	for _, marker := range mediumMarkers {
-		if strings.Contains(lower, marker) {
-			return RiskMedium
-		}
-	}
-
-	// Planned-action kind signals medium risk when planner is delegating.
-	if synthesis.PlannedAction == "delegate_to_specialist" || synthesis.PlannedAction == "compose_subagent" {
-		return RiskMedium
-	}
-
-	return RiskLow
 }
 
 func classifySourceOfTruth(lower string, synthesis TaskSynthesis, liveWeb bool) SourceOfTruth {
@@ -225,8 +176,8 @@ func classifyFreshness(lower string, synthesis TaskSynthesis, liveWeb bool) bool
 }
 
 // classifyRequiredTiers decides which memory tiers retrieval MUST consult
-// based on the source-of-truth and risk. Callers can still consult
-// additional tiers opportunistically — this is the minimum required set.
+// based on the source-of-truth. Callers can still consult additional tiers
+// opportunistically: this is the minimum required set.
 func classifyRequiredTiers(art PerceptionArtifact, lower string) []string {
 	if art.SourceOfTruth == SourceNone {
 		return nil
@@ -254,13 +205,6 @@ func classifyRequiredTiers(art PerceptionArtifact, lower string) []string {
 		// External queries still benefit from semantic / episodic context.
 		add("semantic")
 		add("episodic")
-	}
-
-	// High-risk queries always consult semantic (for canonical policy) and
-	// relationship (for dependency awareness).
-	if art.Risk == RiskHigh {
-		add("semantic")
-		add("relationship")
 	}
 
 	// Decomposition work benefits from procedural retrieval so the agent can

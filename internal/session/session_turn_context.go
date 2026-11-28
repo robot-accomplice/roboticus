@@ -79,17 +79,13 @@ func (s *Session) RequiredActionEvidence() []string {
 }
 
 // SetPerception stores the pipeline-computed perception artifact so later
-// stages can consume risk, source-of-truth, required tiers, and freshness
+// stages can consume source-of-truth, required tiers, and freshness
 // without re-classifying.
-func (s *Session) SetPerception(risk, sourceOfTruth string, requiredTiers []string, freshness bool) {
-	s.taskRisk = risk
+func (s *Session) SetPerception(sourceOfTruth string, requiredTiers []string, freshness bool) {
 	s.taskSourceOfTruth = sourceOfTruth
 	s.taskRequiredTiers = append([]string(nil), requiredTiers...)
 	s.taskFreshness = freshness
 }
-
-// TaskRisk returns the perception risk label (low / medium / high).
-func (s *Session) TaskRisk() string { return s.taskRisk }
 
 // TaskSourceOfTruth returns the perception source-of-truth label.
 func (s *Session) TaskSourceOfTruth() string { return s.taskSourceOfTruth }

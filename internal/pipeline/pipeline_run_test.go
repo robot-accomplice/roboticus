@@ -227,7 +227,7 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 			RetrievalNeeded: true,
 		},
 		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedToolDemonstration,
+			ToolProfile:    ToolProfileFocusedInspection,
 			AllowRetrieval: false,
 		},
 	}
@@ -239,38 +239,6 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 	}
 	if got := sess.MemoryContext(); got != "" {
 		t.Fatalf("memory context = %q, want empty when AllowRetrieval=false", got)
-	}
-}
-
-func TestStageToolExecutionNote_FocusedToolDemonstration(t *testing.T) {
-	pipe := New(PipelineDeps{})
-	pipe.pruner = &countingPolicyPruner{
-		fn: func(_ context.Context, _ *Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
-			return []llm.ToolDef{
-				{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
-			}, agenttools.ToolSearchStats{CandidatesSelected: 2, EmbeddingStatus: "ok"}, nil
-		},
-	}
-	sess := NewSession("sess-tool-demo-note", "agent-1", "Test")
-	pc := &pipelineContext{
-		session: sess,
-		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedToolDemonstration,
-			MaxTools:       4,
-			AllowRetrieval: false,
-		},
-	}
-
-	pipe.stageToolPruning(context.Background(), pc)
-
-	note := sess.TurnExecutionNote()
-	if !strings.Contains(note, "focused tool-demonstration turn") {
-		t.Fatalf("turn execution note = %q", note)
-	}
-	if !strings.Contains(note, "observed result") {
-		t.Fatalf("turn execution note should bind finalization to observed results, got %q", note)
 	}
 }
 

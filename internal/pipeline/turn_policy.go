@@ -23,7 +23,6 @@ const (
 	ToolProfileFocusedScheduling        ToolProfile = "focused_scheduling"
 	ToolProfileFocusedWebRead           ToolProfile = "focused_web_read"
 	ToolProfileFocusedMemoryAction      ToolProfile = "focused_memory_action"
-	ToolProfileFocusedToolDemonstration ToolProfile = "focused_tool_demonstration"
 	ToolProfileFocusedDelegation        ToolProfile = "focused_delegation"
 )
 
@@ -36,7 +35,6 @@ type TurnEnvelopePolicy struct {
 	AllowRetryExpansion    bool
 	RequireArtifactWrite   bool
 	RequireDelegation      bool
-	AllowAuthorityMutation bool
 	ToolProfile            ToolProfile
 	// RequireCommunication marks a turn whose user text is an explicit instruction to
 	// SEND a message out (mail, chat, reply). It obliges the turn to produce data_write
@@ -227,11 +225,10 @@ func shouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthe
 // returned must always reach the turn surface, regardless of policy
 // admission or truncation order.
 //
-// Authority-mutation pins are still subject to `policy.AllowAuthorityMutation`
-// — pinning a name that mutates the authority layer when the turn does not
-// allow it is treated as an operator misconfiguration and the pin is
-// honored in the loop's `OperationAuthorityWrite` filter rather than at
-// admission time.
+// An authority-mutating pin stays confined on an artifact-write surface.
+// Confinement is decided by the tool's own operation class, not by the turn
+// policy, so a pinned name that mutates the authority layer is honored in the
+// loop's `OperationAuthorityWrite` filter rather than at admission time.
 type AlwaysIncluder interface {
 	AlwaysIncluded(session *Session) []string
 }
@@ -243,10 +240,8 @@ type AlwaysIncluder interface {
 // DeriveTurnEnvelopePolicyClassified (~120-line function cap).
 func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
 	lower := sig.lower
-	allowAuthorityMutation := sig.allowAuthorityMutation
 	requiresWebRead := sig.requiresWebRead
 	requiresWebSourceAuthoring := sig.requiresWebSourceAuthoring
-	requiresToolDemonstration := sig.requiresToolDemonstration
 	requiresMemoryBackedAction := sig.requiresMemoryBackedAction
 	requiresSubagentDelegation := sig.requiresSubagentDelegation
 	synthesisDelegation := synthesisRequestsDelegation(synthesis)
@@ -265,34 +260,33 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content s
 		// Must precede the web-read/authoring branches: a delegation request that
 		// merely mentions a "research report" would otherwise route to a web-read
 		// envelope whose per-turn filter strips every orchestration tool, leaving
-		// the model unable to delegate and thrashing to reload dropped tools. The
-		// keyword signal keeps tools on the surface for subagent-related turns; the
-		// planner's semantic decision is what actually REQUIRES delegation evidence.
+		// the model unable to delegate and thrashing to reload dropped tools.
+		// The keyword signal keeps the tools on the surface for subagent-related
+		// turns; the planner semantic decision is what REQUIRES delegation evidence.
 		return policyTrue(TurnEnvelopePolicy{
 			Weight:              TurnWeightStandard,
 			ContextBudget:       2048,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
 			MaxTools:            8,
 			AllowRetryExpansion: true,
-			// RequireDelegation keys on the planner's semantic decision, not a phrase
-			// match: a capability/introspection query about subagents shares this profile
-			// (tools stay available) but the planner marks it execute_directly, so it is
-			// not forced to delegate. A genuine delegation plan, in any phrasing, is.
+			// RequireDelegation keys on the planner semantic decision, not a phrase
+			// match: a capability question about subagents shares this profile (tools
+			// stay available) but the planner marks it execute_directly, so it is not
+			// forced to delegate. A genuine delegation plan, in any phrasing, is.
 			RequireDelegation: synthesisDelegation,
 			ToolProfile:       ToolProfileFocusedDelegation,
 			Reason:            "explicit sub-agent delegation should retain orchestration tools",
 		})
 	case requiresWebSourceAuthoring:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightStandard,
-			ContextBudget:          2048,
-			AllowRetrieval:         synthesis.RetrievalNeeded,
-			MaxTools:               8,
-			AllowRetryExpansion:    true,
-			RequireArtifactWrite:   true,
-			AllowAuthorityMutation: allowAuthorityMutation,
-			ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
-			Reason:                 "web-sourced artifact authoring should retain both source-read and artifact-write tools",
+			Weight:               TurnWeightStandard,
+			ContextBudget:        2048,
+			AllowRetrieval:       synthesis.RetrievalNeeded,
+			MaxTools:             8,
+			AllowRetryExpansion:  true,
+			RequireArtifactWrite: true,
+			ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
+			Reason:               "web-sourced artifact authoring should retain both source-read and artifact-write tools",
 		})
 	case requiresWebRead:
 		return policyTrue(TurnEnvelopePolicy{
@@ -303,16 +297,6 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content s
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedWebRead,
 			Reason:              "public web/browser request should use a focused web-read tool envelope",
-		})
-	case requiresToolDemonstration:
-		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
-			AllowRetrieval:      false,
-			MaxTools:            8,
-			AllowRetryExpansion: true,
-			ToolProfile:         ToolProfileFocusedToolDemonstration,
-			Reason:              "generic tool demonstration should use a bounded non-inventory tool surface",
 		})
 	case requiresMemoryBackedAction:
 		return policyTrue(TurnEnvelopePolicy{
@@ -338,7 +322,6 @@ func policyTrue(p TurnEnvelopePolicy) (TurnEnvelopePolicy, bool) { return p, tru
 // adaptive tiers. Extracted verbatim from focusedTurnPolicy (~120-line cap).
 func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
 	requiresArtifactWrite := sig.requiresArtifactWrite
-	allowAuthorityMutation := sig.allowAuthorityMutation
 	requiresInspection := sig.requiresInspection
 	requiresAnalysisAuthoring := sig.requiresAnalysisAuthoring
 	requiresScheduling := sig.requiresScheduling
@@ -357,14 +340,13 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 		})
 	case synthesis.PlannedAction == "execute_directly" && requiresScheduling:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightStandard,
-			ContextBudget:          2048,
-			AllowRetrieval:         false,
-			MaxTools:               4,
-			AllowRetryExpansion:    true,
-			AllowAuthorityMutation: false,
-			ToolProfile:            ToolProfileFocusedScheduling,
-			Reason:                 "direct scheduling should stay on a focused scheduling envelope",
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      false,
+			MaxTools:            4,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedScheduling,
+			Reason:              "direct scheduling should stay on a focused scheduling envelope",
 		})
 	case requiresAnalysisAuthoring:
 		// Inspection-backed authoring (read sources, then write an artifact) must
@@ -372,15 +354,14 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 		// intent. Previously only the synthesis.Intent=="task" branch below set this;
 		// a turn classified general/conversational lost the contract.
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightStandard,
-			ContextBudget:          2048,
-			AllowRetrieval:         synthesis.RetrievalNeeded,
-			MaxTools:               8,
-			AllowRetryExpansion:    true,
-			RequireArtifactWrite:   true,
-			AllowAuthorityMutation: allowAuthorityMutation,
-			ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
-			Reason:                 "inspection-backed artifact authoring retains source-read and artifact-write tools regardless of classified intent",
+			Weight:               TurnWeightStandard,
+			ContextBudget:        2048,
+			AllowRetrieval:       synthesis.RetrievalNeeded,
+			MaxTools:             8,
+			AllowRetryExpansion:  true,
+			RequireArtifactWrite: true,
+			ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
+			Reason:               "inspection-backed artifact authoring retains source-read and artifact-write tools regardless of classified intent",
 		})
 	case requiresArtifactWrite:
 		// A turn that names an artifact destination and asks to write it must carry
@@ -394,20 +375,19 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 		// precedence; this only rescues plain artifact-write turns the task branch
 		// missed because of their classified intent.
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightStandard,
-			ContextBudget:          2048,
-			AllowRetrieval:         synthesis.RetrievalNeeded,
-			MaxTools:               6,
-			AllowRetryExpansion:    true,
-			RequireArtifactWrite:   true,
-			AllowAuthorityMutation: allowAuthorityMutation,
-			ToolProfile:            toolProfileForTurn(true, allowAuthorityMutation),
-			Reason:                 "artifact-write turn retains its write tool even when classified as a non-task turn",
+			Weight:               TurnWeightStandard,
+			ContextBudget:        2048,
+			AllowRetrieval:       synthesis.RetrievalNeeded,
+			MaxTools:             6,
+			AllowRetryExpansion:  true,
+			RequireArtifactWrite: true,
+			ToolProfile:          toolProfileForTurn(true),
+			Reason:               "artifact-write turn retains its write tool even when classified as a non-task turn",
 		})
 	case synthesis.Intent == "task" &&
 		synthesis.PlannedAction == "execute_directly" &&
 		(synthesis.Complexity == "simple" || requiresArtifactWrite || requiresInspection || requiresAnalysisAuthoring):
-		profile := toolProfileForTurn(requiresArtifactWrite, allowAuthorityMutation)
+		profile := toolProfileForTurn(requiresArtifactWrite)
 		maxTools := 6
 		if requiresAnalysisAuthoring {
 			profile = ToolProfileFocusedAnalysisAuthoring
@@ -416,15 +396,14 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 			profile = ToolProfileFocusedInspection
 		}
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightStandard,
-			ContextBudget:          2048,
-			AllowRetrieval:         synthesis.RetrievalNeeded,
-			MaxTools:               maxTools,
-			AllowRetryExpansion:    true,
-			RequireArtifactWrite:   requiresArtifactWrite,
-			AllowAuthorityMutation: allowAuthorityMutation,
-			ToolProfile:            profile,
-			Reason:                 directExecutionPolicyReason(requiresArtifactWrite, requiresInspection, requiresAnalysisAuthoring),
+			Weight:               TurnWeightStandard,
+			ContextBudget:        2048,
+			AllowRetrieval:       synthesis.RetrievalNeeded,
+			MaxTools:             maxTools,
+			AllowRetryExpansion:  true,
+			RequireArtifactWrite: requiresArtifactWrite,
+			ToolProfile:          profile,
+			Reason:               directExecutionPolicyReason(requiresArtifactWrite, requiresInspection, requiresAnalysisAuthoring),
 		})
 	}
 	return TurnEnvelopePolicy{}, false

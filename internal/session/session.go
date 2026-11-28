@@ -40,7 +40,6 @@ type Session struct {
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk            string
 	taskSourceOfTruth   string
 	taskRequiredTiers   []string
 	taskFreshness       bool

@@ -25,11 +25,10 @@ import (
 // as opposed to merely ranking it low. Pins do not override any rule here.
 func toolConfinedOutOfSurface(name string, policy TurnEnvelopePolicy) bool {
 	switch {
-	// Authority-layer mutation is the one admission rule that overrides pinning: if the
-	// operator pinned an authority-mutating tool on a turn that explicitly does not allow
-	// it, the pin loses.
-	case policy.RequireArtifactWrite && !policy.AllowAuthorityMutation &&
-		agenttools.MutatesAuthorityLayer(name):
+	// Authority-layer mutation is the one admission rule that overrides pinning: on an
+	// artifact-write turn a pinned authority-mutating tool stays confined, because the
+	// tool declares the operation class; the turn policy does not grant an exception.
+	case policy.RequireArtifactWrite && agenttools.MutatesAuthorityLayer(name):
 		return true
 	// A widened surface recovers the model's blocked NON-authority tool need; it must not
 	// newly admit an authority-mutating tool the focused envelope withheld (the model

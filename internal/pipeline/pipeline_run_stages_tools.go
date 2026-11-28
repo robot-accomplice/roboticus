@@ -70,9 +70,6 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.RequireCommunication {
 		notes = append(notes, communicationExecutionNote(pc.session))
 	}
-	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
-		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
-	}
 	if pc.toolGrounded {
 		notes = append(notes, toolGroundingExecutionNote)
 	}

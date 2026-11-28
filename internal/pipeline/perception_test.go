@@ -6,25 +6,6 @@ import (
 	"testing"
 )
 
-func TestBuildPerception_ClassifiesFinancialActionAsHighRisk(t *testing.T) {
-	synthesis := TaskSynthesis{
-		Intent:          "financial_action",
-		Complexity:      "complex",
-		PlannedAction:   "execute_directly",
-		RetrievalNeeded: true,
-	}
-	art := BuildPerception("Process the refund for order 42 in production.", synthesis)
-	if art.Risk != RiskHigh {
-		t.Fatalf("expected RiskHigh, got %s", art.Risk)
-	}
-	if !containsTier(art.RequiredMemoryTiers, "semantic") {
-		t.Fatalf("expected semantic in required tiers for high-risk, got %+v", art.RequiredMemoryTiers)
-	}
-	if !containsTier(art.RequiredMemoryTiers, "relationship") {
-		t.Fatalf("expected relationship in required tiers for high-risk, got %+v", art.RequiredMemoryTiers)
-	}
-}
-
 func TestBuildPerception_ClassifiesPolicyAsSemanticSourceOfTruth(t *testing.T) {
 	synthesis := TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
 	art := BuildPerception("What is the refund policy for unused purchases?", synthesis)
@@ -126,7 +107,6 @@ func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
 	tr.BeginSpan("task_synthesis")
 	art := PerceptionArtifact{
 		Intent:                "financial_action",
-		Risk:                  RiskHigh,
 		SourceOfTruth:         SourceSemantic,
 		RequiredMemoryTiers:   []string{"semantic", "relationship"},
 		DecompositionNeeded:   true,
@@ -139,7 +119,7 @@ func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
 
 	meta := tr.Finish("turn-1", "test").Stages[0].Metadata
 	for _, key := range []string{
-		"perception.intent", "perception.risk", "perception.source_of_truth",
+		"perception.intent", "perception.source_of_truth",
 		"perception.required_tiers", "perception.decomposition_needed",
 		"perception.procedural_uncertainty", "perception.freshness_required", "perception.confidence",
 	} {
@@ -152,9 +132,6 @@ func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
 	if _, err := json.Marshal(meta); err != nil {
 		t.Fatalf("metadata not JSON-serialisable: %v", err)
 	}
-	if got, _ := meta["perception.risk"].(string); got != "high" {
-		t.Fatalf("expected risk=high annotation, got %q", got)
-	}
 }
 
 func TestBuildPerception_ReturnsDeterministicOutput(t *testing.T) {
@@ -162,7 +139,7 @@ func TestBuildPerception_ReturnsDeterministicOutput(t *testing.T) {
 	art1 := BuildPerception("What is the current refund policy?", synthesis)
 	art2 := BuildPerception("What is the current refund policy?", synthesis)
 
-	if art1.Risk != art2.Risk || art1.SourceOfTruth != art2.SourceOfTruth {
+	if art1.SourceOfTruth != art2.SourceOfTruth {
 		t.Fatalf("expected deterministic output, got %+v vs %+v", art1, art2)
 	}
 	// Required tiers must compare equal.
