@@ -80,7 +80,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 	// them (the recorded sends classified as intent "task", which carries no profile
 	// at all). Setting the flag per branch would leave the rest of the table silently
 	// uncovered, which is exactly how the obligation came to be missing.
-	policy.RequireCommunication = looksLikeCommunicationCommand(strings.ToLower(content))
+	policy.RequireCommunication = requiresCommunicationSend(strings.ToLower(content), cl)
 	return policy
 }
 
