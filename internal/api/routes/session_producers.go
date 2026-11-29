@@ -41,11 +41,14 @@ func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionList
 
 	sessions := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, agentID, scopeKey, status, createdAt, updatedAt string
+		var id, agentID, scopeKey, status string
 		var nickname *string
+		// sessions.created_at, sessions.updated_at and the derived last_activity_at are INTEGER
+		// epoch ms since migration 199. They are rendered as RFC3339 so a client reads a time,
+		// not storage digits.
+		var createdAt, updatedAt, lastActivityAt int64
 		var turnCount, messageCount, traceCount, snapshotCount, totalTokens int64
 		var totalCost float64
-		var lastActivityAt string
 		if err := rows.Scan(
 			&id,
 			&agentID,
@@ -69,15 +72,15 @@ func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionList
 			"agent_id":         agentID,
 			"scope":            scopeKey,
 			"status":           status,
-			"created_at":       createdAt,
-			"updated_at":       updatedAt,
+			"created_at":       db.EpochMsText(&createdAt),
+			"updated_at":       db.EpochMsText(&updatedAt),
 			"turn_count":       turnCount,
 			"message_count":    messageCount,
 			"trace_count":      traceCount,
 			"snapshot_count":   snapshotCount,
 			"total_tokens":     totalTokens,
 			"total_cost":       totalCost,
-			"last_activity_at": lastActivityAt,
+			"last_activity_at": db.EpochMsText(&lastActivityAt),
 		}
 		if nickname != nil {
 			session["nickname"] = *nickname
@@ -132,8 +135,9 @@ func BuildSessionDetailPayload(ctx context.Context, store *db.Store, sessionID s
 
 func buildSessionPayload(ctx context.Context, rq *db.RouteQueries, sessionID string) (map[string]any, error) {
 	row := rq.GetSession(ctx, sessionID)
-	var id, agentID, scopeKey, status, createdAt, updatedAt string
+	var id, agentID, scopeKey, status string
 	var nickname *string
+	var createdAt, updatedAt int64
 	if err := row.Scan(&id, &agentID, &scopeKey, &status, &nickname, &createdAt, &updatedAt); err != nil {
 		return nil, fmt.Errorf("session not found")
 	}
@@ -142,8 +146,8 @@ func buildSessionPayload(ctx context.Context, rq *db.RouteQueries, sessionID str
 		"agent_id":   agentID,
 		"scope":      scopeKey,
 		"status":     status,
-		"created_at": createdAt,
-		"updated_at": updatedAt,
+		"created_at": db.EpochMsText(&createdAt),
+		"updated_at": db.EpochMsText(&updatedAt),
 	}
 	if nickname != nil {
 		session["nickname"] = *nickname
@@ -159,7 +163,8 @@ func buildSessionMessagesPayload(ctx context.Context, rq *db.RouteQueries, sessi
 	defer func() { _ = rows.Close() }()
 	messages := make([]map[string]string, 0)
 	for rows.Next() {
-		var id, role, content, createdAt string
+		var id, role, content string
+		var createdAt int64
 		if err := rows.Scan(&id, &role, &content, &createdAt); err != nil {
 			return nil, fmt.Errorf("failed to read session message row: %w", err)
 		}
@@ -167,7 +172,7 @@ func buildSessionMessagesPayload(ctx context.Context, rq *db.RouteQueries, sessi
 			"id":         id,
 			"role":       role,
 			"content":    content,
-			"created_at": createdAt,
+			"created_at": db.EpochMsText(&createdAt),
 		})
 	}
 	return messages, rows.Err()
@@ -181,14 +186,15 @@ func buildSessionTurnsPayload(ctx context.Context, rq *db.RouteQueries, sessionI
 	defer func() { _ = rows.Close() }()
 	turns := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, role, content, createdAt, model string
+		var id, role, content, model string
+		var createdAt int64
 		var cost float64
 		var tokensIn, tokensOut int64
 		if err := rows.Scan(&id, &role, &content, &createdAt, &model, &cost, &tokensIn, &tokensOut); err != nil {
 			return nil, fmt.Errorf("failed to read session turn row: %w", err)
 		}
 		turns = append(turns, map[string]any{
-			"id": id, "role": role, "content": content, "created_at": createdAt,
+			"id": id, "role": role, "content": content, "created_at": db.EpochMsText(&createdAt),
 			"model": model, "cost": cost, "tokens_in": tokensIn, "tokens_out": tokensOut,
 		})
 	}

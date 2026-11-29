@@ -305,12 +305,13 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 func (mr *Retriever) selectModeAndEmbedding(ctx context.Context, sessionID, query string, corpusSize int) (RetrievalMode, []float32) {
 	sessionAge := 10 * time.Minute // default for missing/unparseable sessions
 	if mr.store != nil && sessionID != "" {
-		var createdAt string
+		// sessions.created_at is INTEGER epoch ms since migration 199. Parsing it as text
+		// always failed, so every session silently fell back to the 10-minute default and the
+		// retrieval mode never reflected a session's real age.
+		var createdAtMs int64
 		if err := mr.store.QueryRowContext(ctx,
-			`SELECT created_at FROM sessions WHERE id = ?`, sessionID).Scan(&createdAt); err == nil {
-			if t, err := time.Parse("2006-01-02 15:04:05", createdAt); err == nil {
-				sessionAge = time.Since(t)
-			}
+			`SELECT created_at FROM sessions WHERE id = ?`, sessionID).Scan(&createdAtMs); err == nil {
+			sessionAge = time.Since(db.TimeFromEpochMs(createdAtMs))
 		}
 	}
 	ec := mr.embedClient

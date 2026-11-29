@@ -113,7 +113,7 @@ func TestRetrievalStrategy_RecencyForNewSession(t *testing.T) {
 	// Create a session with created_at = now (very new session).
 	sessionID := db.NewID()
 	_, _ = store.ExecContext(ctx,
-		`INSERT INTO sessions (id, agent_id, status, created_at) VALUES (?, 'test', 'active', datetime('now'))`, sessionID)
+		`INSERT INTO sessions (id, agent_id, status, created_at) VALUES (?, 'test', 'active', strftime('%s', 'now') * 1000)`, sessionID)
 
 	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 	retriever.SetEmbeddingClient(ec)
@@ -133,7 +133,7 @@ func TestRetrievalStrategy_HybridForMatureSession(t *testing.T) {
 	// Create a session with created_at = 1 hour ago.
 	sessionID := db.NewID()
 	_, _ = store.ExecContext(ctx,
-		`INSERT INTO sessions (id, agent_id, status, created_at) VALUES (?, 'test', 'active', datetime('now', '-1 hour'))`, sessionID)
+		`INSERT INTO sessions (id, agent_id, status, created_at) VALUES (?, 'test', 'active', strftime('%s', 'now', '-1 hour') * 1000)`, sessionID)
 
 	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 	retriever.SetEmbeddingClient(ec)

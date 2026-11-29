@@ -33,23 +33,23 @@ func TestRetention_EveryAgeBoundedTableIsActuallyReclaimed(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	aged := now.AddDate(0, 0, reclamationProbeAge).Format("2006-01-02 15:04:05")
+	agedAt := now.AddDate(0, 0, reclamationProbeAge)
 
 	// Parent fixtures, inserted FK-order-first. The session is dormant+expired and ancient so the
 	// reaper claims it, which is exactly how its cascade-owned children are reclaimed in
 	// production. Each fixture is itself an age-bounded table, so each is asserted below too:
 	// scaffolding does not earn an exemption.
 	parents := map[string]string{}
-	insReapSession(t, store, "reclaim-session", "expired", aged)
+	insReapSession(t, store, "reclaim-session", "expired", EpochMs(agedAt))
 	parents["session_id"] = "reclaim-session"
-	insReapTurn(t, store, "reclaim-turn", "reclaim-session", aged)
+	insReapTurn(t, store, "reclaim-turn", "reclaim-session", EpochMs(agedAt))
 	parents["turn_id"] = "reclaim-turn"
 
 	for _, f := range []struct{ table, id, parentCol string }{
 		{"pipeline_traces", "reclaim-pipeline-trace", "pipeline_trace_id"},
 		{"agent_tasks", "reclaim-agent-task", "task_id"},
 	} {
-		if err := insertProbeRow(ctx, store, f.table, f.id, aged, parents); err != nil {
+		if err := insertProbeRow(ctx, store, f.table, f.id, agedAt, parents); err != nil {
 			t.Fatalf("parent fixture %s: %v", f.table, err)
 		}
 		parents[f.parentCol] = f.id
@@ -66,7 +66,7 @@ func TestRetention_EveryAgeBoundedTableIsActuallyReclaimed(t *testing.T) {
 			continue
 		}
 		if !inserted[table] {
-			if err := insertProbeRow(ctx, store, table, "reclaim-probe-"+table, aged, parents); err != nil {
+			if err := insertProbeRow(ctx, store, table, "reclaim-probe-"+table, agedAt, parents); err != nil {
 				t.Fatalf("probe fixture for %s could not be inserted -- fix the probe, do not skip the "+
 					"table (skipping is how 26 tables went unpruned): %v", table, err)
 			}
@@ -84,7 +84,7 @@ func TestRetention_EveryAgeBoundedTableIsActuallyReclaimed(t *testing.T) {
 
 	var unreclaimed []string
 	for _, table := range probed {
-		n, err := countAged(ctx, store, table, aged)
+		n, err := countAged(ctx, store, table, agedAt)
 		if err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
@@ -104,11 +104,27 @@ func TestRetention_EveryAgeBoundedTableIsActuallyReclaimed(t *testing.T) {
 
 // countAged counts rows at exactly the probe's timestamp, so the assertion needs no assumption
 // about a table's primary key (some are composite, some are not named id).
-func countAged(ctx context.Context, store *Store, table, aged string) (int, error) {
-	var n int
-	err := store.QueryRowContext(ctx,
-		fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = ?", table, cutoffColumnFor(table)), aged).Scan(&n)
-	return n, err
+//
+// It binds the cutoff value through probeAgeValue, the same conversion insertProbeRow used, so
+// the comparison is against the form the column really stores. Binding a text timestamp to an
+// epoch-ms column would match nothing, and every epoch-ms table would report itself reclaimed
+// whether or not anything pruned it.
+func countAged(ctx context.Context, store *Store, table string, agedAt time.Time) (int, error) {
+	cols, err := probeTableColumns(ctx, store, table)
+	if err != nil {
+		return 0, err
+	}
+	cutoff := cutoffColumnFor(table)
+	for _, c := range cols {
+		if c.name != cutoff {
+			continue
+		}
+		var n int
+		err := store.QueryRowContext(ctx,
+			fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = ?", table, cutoff), probeAgeValue(c, agedAt)).Scan(&n)
+		return n, err
+	}
+	return 0, fmt.Errorf("%s has no cutoff column %s", table, cutoff)
 }
 
 // TestRetention_EveryUserDecidedTableIsActuallyReclaimed extends the reclamation guard to the
@@ -127,12 +143,12 @@ func TestRetention_EveryUserDecidedTableIsActuallyReclaimed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	// Older than the most generous class window (financial, ~7 years).
-	aged := now.AddDate(0, 0, -(core.DefaultFinancialRetentionDays + 400)).Format("2006-01-02 15:04:05")
+	agedAt := now.AddDate(0, 0, -(core.DefaultFinancialRetentionDays + 400))
 
 	parents := map[string]string{}
-	insReapSession(t, store, "ud-session", "expired", aged)
+	insReapSession(t, store, "ud-session", "expired", EpochMs(agedAt))
 	parents["session_id"] = "ud-session"
-	insReapTurn(t, store, "ud-turn", "ud-session", aged)
+	insReapTurn(t, store, "ud-turn", "ud-session", EpochMs(agedAt))
 	parents["turn_id"] = "ud-turn"
 
 	var probed []string
@@ -140,7 +156,7 @@ func TestRetention_EveryUserDecidedTableIsActuallyReclaimed(t *testing.T) {
 		if class.bucket != retentionUserDecided {
 			continue
 		}
-		if err := insertProbeRow(ctx, store, table, "ud-probe-"+table, aged, parents); err != nil {
+		if err := insertProbeRow(ctx, store, table, "ud-probe-"+table, agedAt, parents); err != nil {
 			t.Fatalf("probe fixture for %s: %v", table, err)
 		}
 		probed = append(probed, table)
@@ -160,7 +176,7 @@ func TestRetention_EveryUserDecidedTableIsActuallyReclaimed(t *testing.T) {
 
 	var unreclaimed []string
 	for _, table := range probed {
-		n, err := countAged(ctx, store, table, aged)
+		n, err := countAged(ctx, store, table, agedAt)
 		if err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
@@ -189,8 +205,8 @@ func TestRetention_UserDecidedWindowsAreNotClamped(t *testing.T) {
 
 	// 40 days old: well under the 365-day advisory financial floor, but past a user-set 30-day
 	// window. An implementation that clamped to the floor would spare this row.
-	aged := now.AddDate(0, 0, -40).Format("2006-01-02 15:04:05")
-	if err := insertProbeRow(ctx, store, "transactions", "clamp-probe", aged, nil); err != nil {
+	agedAt := now.AddDate(0, 0, -40)
+	if err := insertProbeRow(ctx, store, "transactions", "clamp-probe", agedAt, nil); err != nil {
 		t.Fatalf("probe: %v", err)
 	}
 
@@ -203,7 +219,7 @@ func TestRetention_UserDecidedWindowsAreNotClamped(t *testing.T) {
 		t.Fatalf("hygiene: %v", err)
 	}
 
-	n, err := countAged(ctx, store, "transactions", aged)
+	n, err := countAged(ctx, store, "transactions", agedAt)
 	if err != nil {
 		t.Fatal(err)
 	}

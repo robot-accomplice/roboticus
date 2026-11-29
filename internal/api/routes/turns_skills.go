@@ -28,13 +28,15 @@ func GetTurn(store *db.Store) http.HandlerFunc {
 
 		var messages []map[string]string
 		for rows.Next() {
-			var mid, role, content, createdAt string
+			var mid, role, content string
+			// session_messages.created_at is INTEGER epoch ms since migration 199.
+			var createdAt int64
 			if err := rows.Scan(&mid, &role, &content, &createdAt); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to read turn message row")
 				return
 			}
 			messages = append(messages, map[string]string{
-				"id": mid, "role": role, "content": content, "created_at": createdAt,
+				"id": mid, "role": role, "content": content, "created_at": db.EpochMsText(&createdAt),
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"messages": messages})

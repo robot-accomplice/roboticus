@@ -139,12 +139,8 @@ func (rq *RouteQueries) ListSessionsWithFlightRecords(ctx context.Context, limit
 		          WHERE st.session_id = s.id) AS snapshot_count,
 		        COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0) AS total_tokens,
 		        COALESCE(SUM(COALESCE(t.cost, 0)), 0) AS total_cost,
-		        MAX(
-		          COALESCE(s.updated_at, s.created_at),
-		          COALESCE((SELECT MAX(sm.created_at) FROM session_messages sm WHERE sm.session_id = s.id), s.created_at),
-		          COALESCE((SELECT MAX(st.created_at) FROM turns st WHERE st.session_id = s.id), s.created_at),
-		          COALESCE((SELECT MAX(pt.created_at) FROM pipeline_traces pt WHERE pt.session_id = s.id), s.created_at)
-		        ) AS last_activity_at
+`+
+			lastActivityExpr+`
 		 FROM sessions s
 		 LEFT JOIN turns t ON t.session_id = s.id
 		 WHERE EXISTS (

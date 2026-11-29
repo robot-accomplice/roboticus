@@ -59,6 +59,8 @@ func (r *EfficiencyRepository) BuildUserProfile(
 	period string,
 ) (*RecommendationUserProfile, error) {
 	cutoff := cutoffExpr(period)
+	// sessions.created_at is INTEGER epoch ms since migration 199; see cutoffEpochMsExpr.
+	sessionCutoff := cutoffEpochMsExpr(period)
 
 	// Session stats.
 	var totalSessions int64
@@ -68,7 +70,7 @@ func (r *EfficiencyRepository) BuildUserProfile(
 		   SELECT s.id, COUNT(m.id) AS msg_count
 		   FROM sessions s
 		   LEFT JOIN session_messages m ON m.session_id = s.id
-		   WHERE s.created_at >= `+cutoff+`
+		   WHERE s.created_at >= `+sessionCutoff+`
 		   GROUP BY s.id
 		 )`).Scan(&totalSessions, &avgSessionLength)
 
@@ -108,7 +110,7 @@ func (r *EfficiencyRepository) BuildUserProfile(
 		 FROM turn_feedback tf
 		 JOIN turns t ON t.id = tf.turn_id
 		 JOIN sessions s ON s.id = t.session_id
-		 WHERE s.created_at >= `+cutoff).Scan(&gradedTurns, &avgQuality)
+		 WHERE s.created_at >= `+sessionCutoff).Scan(&gradedTurns, &avgQuality)
 
 	gradeCoverage := 0.0
 	if totalTurns > 0 {

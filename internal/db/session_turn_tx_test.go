@@ -73,7 +73,7 @@ func TestStoreAssistantReply_StampsSession(t *testing.T) {
 	s := openTestStore(t)
 	seedTxSession(t, s, "s1")
 	if _, err := s.ExecContext(context.Background(),
-		`UPDATE sessions SET updated_at = '2000-01-01 00:00:00' WHERE id = 's1'`); err != nil {
+		`UPDATE sessions SET updated_at = 946684800000 WHERE id = 's1'`); err != nil {
 		t.Fatal(err)
 	}
 	repo := NewSessionRepository(s)
@@ -84,7 +84,7 @@ func TestStoreAssistantReply_StampsSession(t *testing.T) {
 	if n := countRows(t, s, `SELECT COUNT(*) FROM session_messages WHERE id = 'a1' AND role = 'assistant'`); n != 1 {
 		t.Fatalf("assistant rows = %d, want 1", n)
 	}
-	if n := countRows(t, s, `SELECT COUNT(*) FROM sessions WHERE id = 's1' AND updated_at = '2000-01-01 00:00:00'`); n != 0 {
+	if n := countRows(t, s, `SELECT COUNT(*) FROM sessions WHERE id = 's1' AND updated_at = 946684800000`); n != 0 {
 		t.Fatal("sessions.updated_at not stamped by the reply")
 	}
 }

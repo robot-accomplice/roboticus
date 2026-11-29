@@ -302,7 +302,7 @@ const sessionExpiryChunkSize = 1000
 // so they are index lookups, not scans. Chunked set-based UPDATE: each statement expires at most
 // sessionExpiryChunkSize rows so the serialized writer is released between batches.
 func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
-	cutoff := now.AddDate(0, 0, -expiredSessionTTLDays).UTC().Format("2006-01-02 15:04:05")
+	cutoff := EpochMs(now.AddDate(0, 0, -expiredSessionTTLDays))
 	var total int64
 	for {
 		res, err := s.ExecContext(ctx,
@@ -360,7 +360,7 @@ func (s *Store) repairAgedExpiredSessions(ctx context.Context, retentionDays int
 	if days < core.SessionRetentionMinDays {
 		days = core.SessionRetentionMinDays
 	}
-	cutoff := now.AddDate(0, 0, -days).UTC().Format("2006-01-02 15:04:05")
+	cutoff := EpochMs(now.AddDate(0, 0, -days))
 
 	var total int64
 	for {
@@ -387,7 +387,7 @@ func (s *Store) repairAgedExpiredSessions(ctx context.Context, retentionDays int
 
 // dormantExpiredSessionIDs returns up to limit expired sessions that have been dormant for the
 // whole retention window (no turn and no message since the cutoff).
-func (s *Store) dormantExpiredSessionIDs(ctx context.Context, cutoff string, limit int) ([]string, error) {
+func (s *Store) dormantExpiredSessionIDs(ctx context.Context, cutoff int64, limit int) ([]string, error) {
 	rows, err := s.QueryContext(ctx,
 		`SELECT s.id FROM sessions s
 		  WHERE s.status = 'expired'

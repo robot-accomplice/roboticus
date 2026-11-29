@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // probeColumn is one column as SQLite reports it from pragma_table_info.
@@ -65,17 +66,32 @@ func probeOverride(table string, c probeColumn) (any, bool) {
 	return v, ok
 }
 
+// probeAgeValue returns the probe's age in the storage form the column actually declares.
+//
+// sessions, turns and session_messages store their times as INTEGER epoch ms (migration 199)
+// while the other probed tables still store TEXT. A text value written into an epoch-ms column
+// keeps TEXT affinity, and SQLite sorts every TEXT value AFTER every INTEGER, so a 400-day-old
+// probe row would compare as NEWER than any cutoff. The dormancy probe would then read the
+// fixture session as freshly active and spare it, and the guard would report nine tables as
+// unreclaimed for a reason that has nothing to do with retention.
+func probeAgeValue(c probeColumn, agedAt time.Time) any {
+	if strings.Contains(strings.ToUpper(c.declType), "INT") {
+		return EpochMs(agedAt)
+	}
+	return agedAt.Format("2006-01-02 15:04:05")
+}
+
 // probeValue returns a type-appropriate placeholder for a column, following SQLite's declared
 // type affinity rules (substring matching, as SQLite itself does).
-func probeValue(table string, c probeColumn, id, createdAt string, parents map[string]string) any {
+func probeValue(table string, c probeColumn, id string, agedAt time.Time, parents map[string]string) any {
 	if c.name == cutoffColumnFor(table) {
-		return createdAt
+		return probeAgeValue(c, agedAt)
 	}
 	switch c.name {
 	case "id":
 		return id
 	case "created_at", "updated_at", "timestamp", "occurred_at", "recorded_at":
-		return createdAt
+		return probeAgeValue(c, agedAt)
 	}
 	// A real parent id when the fixture built one, so the row satisfies its FK and is
 	// reclaimed by the parent's lifecycle exactly as a production row would be.
@@ -105,10 +121,10 @@ func probeValue(table string, c probeColumn, id, createdAt string, parents map[s
 // INSERT per table so a retention probe cannot silently skip a table whose columns changed --
 // the whole point of these guards is to catch the table nobody remembered.
 //
-// createdAt is applied to timestamp-ish columns so the row lands OUTSIDE any retention window;
+// agedAt is applied to timestamp-ish columns so the row lands OUTSIDE any retention window;
 // sessionID is bound to a session_id column when the table has one, so cascade-owned tables hang
 // off a real reapable parent instead of orphaning.
-func insertProbeRow(ctx context.Context, store *Store, table, id, createdAt string, parents map[string]string) error {
+func insertProbeRow(ctx context.Context, store *Store, table, id string, agedAt time.Time, parents map[string]string) error {
 	cols, err := probeTableColumns(ctx, store, table)
 	if err != nil {
 		return fmt.Errorf("columns: %w", err)
@@ -133,7 +149,7 @@ func insertProbeRow(ctx context.Context, store *Store, table, id, createdAt stri
 			continue
 		}
 		names = append(names, c.name)
-		args = append(args, probeValue(table, c, id, createdAt, parents))
+		args = append(args, probeValue(table, c, id, agedAt, parents))
 	}
 	if len(names) == 0 {
 		return fmt.Errorf("no insertable columns found for %s", table)

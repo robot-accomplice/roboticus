@@ -7,6 +7,31 @@ import (
 
 // --- Sessions ---
 
+// lastActivityExpr is the one definition of a session's "last activity" time: the newest of the
+// session's own updated_at and the newest child row in session_messages, turns and
+// pipeline_traces. It yields INTEGER epoch milliseconds.
+//
+// It is a constant because two queries need it byte for byte: ListSessions here and
+// ListSessionsWithFlightRecords in route_queries_observability.go. They held separate copies, so
+// a fix to one silently left the other wrong.
+//
+// pt.created_at is normalized because pipeline_traces still stores TEXT while sessions, turns and
+// session_messages store epoch ms after migration 199. SQLite's MAX() orders by storage class
+// before value, and TEXT sorts after INTEGER, so an unconverted text timestamp would win every
+// comparison and every session would report the age of its newest trace instead of its newest
+// activity.
+//
+// Built by concatenation, not fmt.Sprintf: the %s inside strftime('%s', ...) is a literal SQLite
+// format code, and Sprintf would consume it.
+const lastActivityExpr = `MAX(
+		          COALESCE(s.updated_at, s.created_at),
+		          COALESCE((SELECT MAX(sm.created_at) FROM session_messages sm WHERE sm.session_id = s.id), s.created_at),
+		          COALESCE((SELECT MAX(st.created_at) FROM turns st WHERE st.session_id = s.id), s.created_at),
+		          COALESCE((SELECT MAX(CASE WHEN typeof(pt.created_at) = 'integer' THEN pt.created_at
+		                                    ELSE CAST(strftime('%s', pt.created_at) AS INTEGER) * 1000 END)
+		                      FROM pipeline_traces pt WHERE pt.session_id = s.id), s.created_at)
+		        ) AS last_activity_at`
+
 // ListSessions returns sessions with basic metadata.
 func (rq *RouteQueries) ListSessions(ctx context.Context, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
@@ -20,12 +45,8 @@ func (rq *RouteQueries) ListSessions(ctx context.Context, limit int) (*sql.Rows,
 		          WHERE st.session_id = s.id) AS snapshot_count,
 		        COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0) AS total_tokens,
 		        COALESCE(SUM(COALESCE(t.cost, 0)), 0) AS total_cost,
-		        MAX(
-		          COALESCE(s.updated_at, s.created_at),
-		          COALESCE((SELECT MAX(sm.created_at) FROM session_messages sm WHERE sm.session_id = s.id), s.created_at),
-		          COALESCE((SELECT MAX(st.created_at) FROM turns st WHERE st.session_id = s.id), s.created_at),
-		          COALESCE((SELECT MAX(pt.created_at) FROM pipeline_traces pt WHERE pt.session_id = s.id), s.created_at)
-		        ) AS last_activity_at
+`+
+			lastActivityExpr+`
 		   FROM sessions s
 		   LEFT JOIN turns t ON t.session_id = s.id
 		  GROUP BY s.id, s.agent_id, s.scope_key, s.status, s.nickname, s.created_at, s.updated_at

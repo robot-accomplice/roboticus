@@ -287,12 +287,16 @@ func ReindexMemorySearchIndex(ctx context.Context, store *db.Store) (ReindexRepo
 }
 
 // isQuiescent returns true if no sessions have been active in the last 5 seconds.
+//
+// The cutoff is epoch ms, because sessions.updated_at is INTEGER (KOP-434). SQLite sorts every
+// INTEGER before every TEXT, so comparing the column against a datetime() string is never true
+// and the gate would report quiescence while a turn is running.
 func isQuiescent(ctx context.Context, store *db.Store) bool {
 	var active int64
 	err := store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sessions
 		 WHERE status = 'active'
-		   AND updated_at > datetime('now', '-5 seconds')`).Scan(&active)
+		   AND updated_at > CAST(unixepoch('now', '-5 seconds') AS INTEGER) * 1000`).Scan(&active)
 	if err != nil {
 		return false // default to non-quiescent on error (Rust: unwrap_or(1))
 	}

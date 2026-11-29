@@ -22,9 +22,14 @@ func seedSubagent(t *testing.T, store *Store, id, name, role string, enabled int
 
 func seedSessionActivity(t *testing.T, store *Store, agentID, updatedAgo string) {
 	t.Helper()
+	// Epoch ms, because that is what the migrated schema stores (KOP-434). A text timestamp
+	// here would keep TEXT affinity and let datetime() parse it, hiding the type mismatch
+	// this fixture exists to expose.
 	_, err := store.ExecContext(context.Background(),
 		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
-		 VALUES (?, ?, ?, 'archived', datetime('now', '-500 days'), datetime('now', ?))`,
+		 VALUES (?, ?, ?, 'archived',
+		         CAST(unixepoch('now', '-500 days') AS INTEGER) * 1000,
+		         CAST(unixepoch('now', ?) AS INTEGER) * 1000)`,
 		NewID(), agentID, NewID(), updatedAgo)
 	if err != nil {
 		t.Fatalf("seed session for %s: %v", agentID, err)

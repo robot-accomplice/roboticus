@@ -25,19 +25,39 @@ func round6(v float64) float64 {
 	return math.Round(v*1_000_000) / 1_000_000
 }
 
+// periodModifier maps a reporting period to the SQLite date modifier that opens its window.
+// It is the one definition both cutoff builders read, so a new period cannot reach one of them
+// and miss the other. An unknown period yields "" and both builders then open the window at the
+// epoch, which keeps the previous behaviour of counting everything.
+var periodModifier = map[string]string{
+	"1h":  "-1 hour",
+	"24h": "-1 day",
+	"7d":  "-7 days",
+	"30d": "-30 days",
+}
+
+// cutoffExpr builds the window start for the tables that still store TEXT timestamps:
+// inference_costs, tool_calls, context_snapshots and turn_feedback.
 func cutoffExpr(period string) string {
-	switch period {
-	case "1h":
-		return "datetime('now', '-1 hour')"
-	case "24h":
-		return "datetime('now', '-1 day')"
-	case "7d":
-		return "datetime('now', '-7 days')"
-	case "30d":
-		return "datetime('now', '-30 days')"
-	default:
+	mod, ok := periodModifier[period]
+	if !ok {
 		return "datetime('1970-01-01')"
 	}
+	return "datetime('now', '" + mod + "')"
+}
+
+// cutoffEpochMsExpr builds the same window start as INTEGER epoch milliseconds, for the tables
+// migration 199 converted: sessions, turns and session_messages.
+//
+// The two forms are not interchangeable. SQLite orders values by storage class before value, and
+// every INTEGER sorts before every TEXT, so comparing an epoch-ms column against a text datetime
+// is false for every row: the query returns nothing and reads as "no activity" rather than failing.
+func cutoffEpochMsExpr(period string) string {
+	mod, ok := periodModifier[period]
+	if !ok {
+		return "0"
+	}
+	return "CAST(unixepoch('now', '" + mod + "') AS INTEGER) * 1000"
 }
 
 func trendLabel(firstHalf, secondHalf float64) string {

@@ -262,7 +262,11 @@ func (d loopsDomain) checkStuckActiveSessions(ctx context.Context, report *Domai
 	if !a.Mature {
 		return
 	}
-	cutoff := time.Now().UTC().Add(-staleActiveSessionAge).Format("2006-01-02 15:04:05")
+	// Epoch ms, not text: session_messages.created_at and sessions.created_at are INTEGER
+	// (KOP-434). SQLite sorts every INTEGER before every TEXT, so an INTEGER column is always
+	// "less than" a text cutoff -- this check would count, and the apply pass would archive,
+	// EVERY active session.
+	cutoff := db.EpochMs(time.Now().UTC().Add(-staleActiveSessionAge))
 	var count int
 	err := d.store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sessions s
@@ -314,7 +318,7 @@ func (d loopsDomain) checkStuckActiveSessions(ctx context.Context, report *Domai
 // staleActiveSessionIDs lists the sessions the stuck-session check counted, using the SAME cutoff
 // so the apply pass acts on exactly what the propose pass reported rather than re-deriving a window
 // that may have moved between the two.
-func (d loopsDomain) staleActiveSessionIDs(ctx context.Context, cutoff string) ([]string, error) {
+func (d loopsDomain) staleActiveSessionIDs(ctx context.Context, cutoff int64) ([]string, error) {
 	rows, err := d.store.QueryContext(ctx,
 		`SELECT s.id FROM sessions s
 		 WHERE s.status = 'active'

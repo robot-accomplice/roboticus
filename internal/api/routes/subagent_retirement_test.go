@@ -19,7 +19,7 @@ func TestRetireUnusedSubagents_KeepsActiveOldAgentAndDisablesIdleOne(t *testing.
 	for _, stmt := range []string{
 		`INSERT INTO sub_agents (id, name, model, role, created_at) VALUES ('a1', 'active', 'm', 'subagent', datetime('now','-31 days'))`,
 		`INSERT INTO sub_agents (id, name, model, role, created_at) VALUES ('i1', 'idle', 'm', 'subagent', datetime('now','-31 days'))`,
-		`INSERT INTO sessions (id, agent_id, scope_key, updated_at) VALUES ('s1', 'active', 'k', datetime('now','-1 days'))`,
+		`INSERT INTO sessions (id, agent_id, scope_key, updated_at) VALUES ('s1', 'active', 'k', strftime('%s', 'now', '-1 days') * 1000)`,
 	} {
 		if _, err := store.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)
