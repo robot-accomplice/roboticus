@@ -80,6 +80,22 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 			return synth
 		}
 
+		// NAME WHAT FAILED BEFORE FALLING BACK TO THE GENERIC NOTICE. Reaching here with web reads
+		// that all failed at the source is the KOP-186 state: the model produced nothing and the
+		// evidence filter correctly refused to hand the user the engine's own fetch transcript. The
+		// honest answer is still not "nothing came back" -- the record holds which host returned
+		// what, and a 401 tells the reader to supply a key, where a rephrase never will.
+		//
+		// This is NOT a canned template: every host and status in the sentence is read from this
+		// turn's tool results, and the branch cannot fire without them.
+		if blocker := describeWebSourceFailures(session); blocker != "" {
+			if strings.TrimSpace(content) != "" {
+				l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByWebSourceFailure)
+			}
+			session.MarkAnswerFrameworkAuthored()
+			return blocker
+		}
+
 		if toolResultCount(session) > 0 {
 			// Synthesis produced NOTHING USABLE: the branch above ships whenever there is readable
 			// evidence, so reaching here means there is none.
@@ -212,6 +228,31 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 				continue
 			}
 		}
+		// A WEB-READ RESULT IS JUDGED ON ITS RESPONSE BODY, NOT ON THE HEADER THIS ENGINE WROTE
+		// ABOVE IT. web.go composes every web result as `Source URL: <url>` then `HTTP <code>
+		// <reason>` then the response. That grounding is readable prose that starts with a letter,
+		// so BOTH content filters below are answered by the header on behalf of whatever follows --
+		// the readable item at the front laundering the machine output behind it, the KOP-150
+		// (#387) shape one layer further out.
+		//
+		// RECORDED (KOP-186, retained soak state, 2026-11-29): 46 turns delivered a web-read result
+		// VERBATIM as the whole answer, five of them joined into one 964-character reply beginning
+		// `Source URL: https://weatherapi.com/...`. 34 of the 46 carried HTTP 400, 401, 403 or 404;
+		// the other 12 carried HTTP 200 and a raw `<!doctype html>` document. Not one was caught,
+		// and every one of them passed on the strength of its first line.
+		//
+		// The status column cannot carry this: a 404 is a SUCCESSFUL fetch whose output states the
+		// status, so ToolFailed is false and the "a failed call is not evidence" filter never sees
+		// it. The grounding itself is kept in the output when the body survives, because provenance
+		// belongs with the evidence; it is only barred from VOUCHING for the body.
+		if body, ok := agenttools.WebReadResponseBody(summary); ok {
+			if agenttools.WebReadOutputFailedAtSource(summary) {
+				continue
+			}
+			if agenttools.ToolOutputLacksReadableContent(body) || agenttools.ToolOutputIsSerializedPayload(body) {
+				continue
+			}
+		}
 		// Skip machine noise (transport status, Playwright code/snapshot echoes,
 		// accessibility-tree refs): dumping it verbatim once shipped a raw
 		// `### Ran Playwright code … [ref=e2]` snapshot as a geopolitical sitrep.
@@ -225,7 +266,7 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		// genuine text, so the readable item at the front laundered the machine payload behind it
 		// (KOP-150 (#387)). Judged on the opening character, which is stable across every serialization a
 		// tool might adopt, and cheap enough to apply to each item rather than to the joined blob.
-		if isSerializedToolPayload(summary) {
+		if agenttools.ToolOutputIsSerializedPayload(summary) {
 			continue
 		}
 		if len(summary) > 200 {
@@ -241,21 +282,6 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		sb.WriteString(r)
 	}
 	return sb.String()
-}
-
-// isSerializedToolPayload reports whether a tool's output is a machine-serialized structure rather
-// than something a person would read.
-//
-// Deliberately narrow: it judges the opening character, so prose that merely mentions a brace is
-// unaffected, and a payload truncated anywhere is still recognised. It is applied per tool result,
-// before the join, because the failure it prevents is exactly a readable item at the front of the
-// concatenation making an unreadable one behind it look acceptable.
-func isSerializedToolPayload(s string) bool {
-	trimmed := strings.TrimSpace(s)
-	if trimmed == "" {
-		return false
-	}
-	return trimmed[0] == '{' || trimmed[0] == '['
 }
 
 // unsynthesizableEvidenceFallback is the honest-limitation answer used when a
@@ -359,4 +385,46 @@ func lastUserContent(session *Session) string {
 		}
 	}
 	return ""
+}
+
+// describeWebSourceFailures states which web sources this turn reached and what they returned,
+// for a turn whose model produced no answer and whose web reads all failed at the source.
+//
+// IT RETURNS EMPTY UNLESS EVERY WEB READ FAILED. One source answering 200 means the turn held
+// real evidence; that it was not synthesized is a different problem, and claiming "I could not
+// retrieve the information" over a successful read would be false. Fail closed to the generic
+// notice rather than assert something the record does not support.
+func describeWebSourceFailures(session *Session) string {
+	msgs := session.Messages()
+	seen := map[string]bool{}
+	var failures []string
+	webReads := 0
+	for _, msg := range msgs {
+		if msg.Role != "tool" {
+			continue
+		}
+		if _, ok := agenttools.WebReadResponseBody(msg.Content); !ok {
+			continue
+		}
+		webReads++
+		f, ok := agenttools.WebReadFailureFromOutput(msg.Content)
+		if !ok {
+			return "" // a web read that did not fail at the source: say nothing about failure
+		}
+		host := f.Host
+		if host == "" {
+			host = "the source"
+		}
+		line := fmt.Sprintf("%s returned HTTP %s", host, f.Status)
+		if seen[line] {
+			continue
+		}
+		seen[line] = true
+		failures = append(failures, line)
+	}
+	if webReads == 0 || len(failures) == 0 {
+		return ""
+	}
+	return "I could not retrieve the information you asked for. " +
+		strings.Join(failures, ". ") + ". I have no source data to answer from."
 }

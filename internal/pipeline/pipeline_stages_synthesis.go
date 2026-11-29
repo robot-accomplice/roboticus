@@ -135,6 +135,23 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		if agenttools.ToolIsDiscoveryScaffolding(msgs[i].Name) {
 			continue
 		}
+		// A web-read result is judged on its response body, not on the grounding this engine wrote
+		// above it. web.go composes every web result as `Source URL: <url>` then `HTTP <code>
+		// <reason>` then the response, and that header is readable prose, so the filter above is
+		// answered by the header on behalf of whatever follows.
+		//
+		// The same blind spot as the loop's synthesizeFromToolResults, closed here at the same time
+		// because the grammar and the failure are identical, and this layer has the same job: do
+		// not fabricate an answer out of raw tool output. KOP-186 measured the loop's path only (46
+		// turns in retained soak state, 34 of them non-2xx, 12 raw HTML under HTTP 200); this path
+		// is fixed by construction, not by measurement, because the two must not drift apart.
+		if body, ok := agenttools.WebReadResponseBody(content); ok {
+			if agenttools.WebReadOutputFailedAtSource(content) ||
+				agenttools.ToolOutputLacksReadableContent(body) ||
+				agenttools.ToolOutputIsSerializedPayload(body) {
+				continue
+			}
+		}
 		if len(content) > 200 {
 			content = textutil.TruncateBytes(content, 200) + "..."
 		}
