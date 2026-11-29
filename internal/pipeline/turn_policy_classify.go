@@ -72,6 +72,31 @@ func containsExplicitURL(lower string) bool {
 		strings.Contains(lower, "www.")
 }
 
+// isContextSettingOnlyTurn reports whether the turn only DEFINES a term or a reply
+// convention for later turns, and asks for no work now.
+//
+// KOP-428 ruling, 2026-11-29: this predicate KEEPS its lexical floor and gets NO
+// semantic head. Recorded here rather than deferred, because the P2a rule asks every
+// keyword predicate for a ruling.
+//
+// Three reasons, in order of weight:
+//
+//  1. It NARROWS harder than any other predicate in the pipeline. Its branch sets
+//     MaxTools 0 and AllowRetrieval false, and it is the FIRST case in the
+//     focusedTurnPolicy switch. A false positive takes every tool off the turn, and
+//     no branch downstream can give them back. A head widens recall by construction,
+//     so a head here widens the most destructive branch in the switch.
+//  2. It is already high precision. It needs TWO conjunct markers, a context-definition
+//     marker AND a reply-only marker. It fired 0 times in 154 live turns.
+//  3. It has FOUR call sites with four different meanings: the policy branch
+//     (turn_policy.go), the scheduling veto (turn_policy_signals.go), the inspection
+//     veto (inspection_turn.go) and a conjunct inside isFutureScopedOutputContract
+//     (text_predicates.go). One head would change four behaviours at once, and the
+//     soak corpora that would justify it differ per site.
+//
+// Revisit only with live evidence of a MISS that costs something: a turn that defines
+// a convention, asks for no work, and still spends a tool budget.
+
 func isContextSettingOnlyTurn(lower string) bool {
 	lower = strings.ToLower(strings.TrimSpace(lower))
 	if lower == "" {

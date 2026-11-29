@@ -50,6 +50,7 @@ type turnCentroids struct {
 	communicationCommand  []float32
 	communicationQuestion []float32
 	delegationTask        []float32
+	memoryActionTurn      []float32
 	delegationAdjacent    []float32
 }
 
@@ -81,6 +82,7 @@ func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
 			communicationQuestion: computeCentroid(ctx, c.ec, communicationQuestionExemplars),
 			delegationTask:        computeCentroid(ctx, c.ec, delegationTaskExemplars),
 			delegationAdjacent:    computeCentroid(ctx, c.ec, delegationAdjacentExemplars),
+			memoryActionTurn:      computeCentroid(ctx, c.ec, memoryActionTurnExemplars),
 		}
 	})
 }
@@ -100,6 +102,15 @@ type TurnClassification struct {
 	// TopicShiftMargin is cos(turn, topicShift) - cos(turn, topicContinuation).
 	// Positive leans "this turn abandons the prior thread for a new subject".
 	TopicShiftMargin float64
+	// ContinuityMargin is cos(turn, topicContinuation) minus the best of
+	// cos(turn, topicShift) and cos(turn, selfContained). Positive leans "this
+	// turn cannot be answered without the prior thread".
+	//
+	// selfContained is load-bearing. TopicShiftMargin asks whether the turn LEAVES
+	// the thread, so its low end holds both continuations and turns that belong to
+	// no thread at all. Retrieval must separate those two: a self-contained general
+	// knowledge turn routed into memory recall is the v1.4.1 fidelity regression.
+	ContinuityMargin float64
 	// IntentActionMargin is cos(turn, intentAction) minus the best competing
 	// intent centroid (question or social). Positive leans "the user wants
 	// something done".
@@ -139,6 +150,13 @@ type TurnClassification struct {
 	// which the focused-delegation profile would strip of web read, filesystem
 	// and authoring tools.
 	DelegationMargin float64
+	// MemoryActionMargin is cos(turn, memoryActionTurn) minus the best of
+	// cos(turn, inspectionTurn), cos(turn, fileConceptTurn) and
+	// cos(turn, selfContained). Positive leans "act on what you have stored
+	// about me". inspectionTurn is the load-bearing competitor: the inspection
+	// head is what claims these turns today, and a focused-inspection envelope
+	// turns retrieval off.
+	MemoryActionMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -178,6 +196,47 @@ const TurnTopicShiftThreshold = 0.005
 // prior thread for a new subject (paraphrase coverage beyond the lexical markers).
 func (tc TurnClassification) SignalsTopicShift() bool {
 	return tc.TopicShiftMargin >= TurnTopicShiftThreshold
+}
+
+// TurnContinuityThreshold is the minimum CONTINUITY margin for a turn to pull
+// prior context into the retrieval decision.
+//
+// KOP-428 P3 adds NO corpus. The head reuses topicContinuationExemplars, because the
+// question the live-web inheritance head asks is the question retrieval asks: does
+// this turn depend on the prior thread? The reuse was the hypothesis under test, and
+// the classes separate.
+//
+// Calibrated against the pinned nomic-embed-text embedder via
+// TestTurnContinuityCalibrationSoak:
+//
+//	class                      n   min       max
+//	CONTINUATION (positive)   10   +0.0089   +0.0911
+//	SHIFT        (negative)   10   -0.1060   -0.0083
+//	SELF         (negative)   10   -0.0942   -0.0077
+//
+//	negative max -0.0077   positive min +0.0089   gap 0.0166   midpoint +0.0006
+//	best-F1 cut  -0.0070   F1 1.0000
+//
+// The cut sits in the upper half of the gap (precision bias): 0.0127 clearance above
+// the worst negative against 0.0039 below the weakest continuation. Coverage stays
+// 10/10, so the bias costs nothing here. The gap is NARROW. Re-derive if the embedder
+// model, prefix or runtime pin changes.
+//
+// Every held-out positive is a MISS for taskNeedsPriorContext, taskNeedsEvidence and
+// turnCarriesContinuityCue. The soak asserts that premise before it measures. The
+// lexical predicates match the VOCABULARY of continuity ("previous", "we discussed");
+// real continuation turns are elliptical and name nothing.
+//
+// Known miss, recorded not fixed: "recap the plan we agreed on a minute ago" scores
+// -0.0202 and is rejected. It reads as a continuation but sits in
+// turnSelfContainedHeldOut, where it was authored for a different head. Moving it
+// would re-tune a held-out corpus against a measurement, so it stays.
+const TurnContinuityThreshold = 0.005
+
+// LeansPriorContext reports whether the turn semantically depends on the prior
+// thread. Requires a real classification: an abstaining head never widens retrieval.
+func (tc TurnClassification) LeansPriorContext() bool {
+	return tc.Classified && tc.ContinuityMargin >= TurnContinuityThreshold
 }
 
 // TurnIntentActionThreshold / TurnIntentQuestionThreshold gate the semantic
@@ -370,6 +429,55 @@ func (tc TurnClassification) LeansDelegationTask() bool {
 	return tc.Classified && tc.DelegationMargin >= TurnDelegationThreshold
 }
 
+// TurnMemoryActionThreshold is the minimum MemoryActionMargin for a turn to reach the
+// focused-memory-action surface through the head rather than through the lexical floor
+// (KOP-428: looksLikeMemoryBackedActionTask stays as the floor; this head only EXTENDS
+// coverage to the paraphrases the floor misses).
+//
+// The head exists because the floor misses 12 of 15 realistic paraphrases, and 4 of
+// those misses land on a HARMFUL route rather than a neutral one. Measured end to end
+// on the live sidecar at sessionTurns=2, they reach focused_inspection with
+// AllowRetrieval false and a six-tool filesystem surface, because the semantic
+// INSPECTION head claims them (InspectionMargin +0.0040 to +0.0373) while the lexical
+// inspection floor does not fire. The inspection centroid competes against connector,
+// file-concept and self-contained, none of which carries personal-memory vocabulary,
+// so the embedding reads "what you have saved" as a file on disk. The agent can then
+// neither read memory nor retrieve.
+//
+// Measured 2026-11-29 by TestTurnMemoryActionCalibrationSoak on the bundled nomic
+// sidecar. Every MEMORY turn is a lexical-floor MISS, so the table measures only what
+// the head ADDS:
+//
+//	MEMORY  n=10  min +0.0110  max +0.1886
+//	WRITE   n=6   min -0.1569  max -0.0477
+//	SCHED   n=8   min -0.1033  max -0.0254
+//	INSPECT n=10  min -0.2288  max -0.0962
+//	SELF    n=10  min -0.1596  max -0.0477
+//
+// The classes separate cleanly: gap +0.0364, best-F1 cut -0.0250 at F1 1.0000. The
+// shipped cut is +0.010, which is above best F1 and above the whole negative class,
+// with 0.0354 of headroom over the highest negative. At that cut the head admits all
+// 10 held-out paraphrases, all 4 of the measured misroutes, and 0 of the 34 negatives.
+//
+// The cut is precision-biased. A missed paraphrase leaves today's behaviour, because
+// the floor is unchanged. A false positive is a new failure, and WRITE is the class
+// that pays: the focused-memory-action profile admits memory-read,
+// runtime-context-read, task-inspection, capability-inventory, workspace-inspect and
+// inspection, and NO write tool. SCHED pays next, because the memory branch runs ahead
+// of focusedExecutionTurnPolicy. A false positive on a genuine INSPECT turn is cheap,
+// since inspection and workspace-inspect are both admitted.
+//
+// Re-derive on embedder change or exemplar change. Do NOT re-tune the corpora against
+// the held-out set above; replace the held-out set instead.
+const TurnMemoryActionThreshold = 0.010
+
+// LeansMemoryBackedAction reports whether the turn semantically reads as "act on what
+// you have stored about me". Requires a real classification: an abstaining head never
+// extends the surface.
+func (tc TurnClassification) LeansMemoryBackedAction() bool {
+	return tc.Classified && tc.MemoryActionMargin >= TurnMemoryActionThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -395,6 +503,10 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	out.RequiresToolMargin = llm.CosineSimilarity(vec, cs.requiresTool) - llm.CosineSimilarity(vec, cs.selfContained)
 	if cs.topicShift != nil && cs.topicContinuation != nil {
 		out.TopicShiftMargin = llm.CosineSimilarity(vec, cs.topicShift) - llm.CosineSimilarity(vec, cs.topicContinuation)
+	}
+	if cs.topicContinuation != nil && cs.topicShift != nil {
+		out.ContinuityMargin = llm.CosineSimilarity(vec, cs.topicContinuation) -
+			max(llm.CosineSimilarity(vec, cs.topicShift), llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	if cs.intentAction != nil && cs.intentQuestion != nil && cs.intentSocial != nil {
 		action := llm.CosineSimilarity(vec, cs.intentAction)
@@ -426,6 +538,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if cs.delegationTask != nil && cs.delegationAdjacent != nil && cs.liveWebTurn != nil {
 		out.DelegationMargin = llm.CosineSimilarity(vec, cs.delegationTask) -
 			max(llm.CosineSimilarity(vec, cs.delegationAdjacent), llm.CosineSimilarity(vec, cs.liveWebTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.memoryActionTurn != nil && cs.inspectionTurn != nil && cs.fileConceptTurn != nil {
+		out.MemoryActionMargin = llm.CosineSimilarity(vec, cs.memoryActionTurn) -
+			max(llm.CosineSimilarity(vec, cs.inspectionTurn), llm.CosineSimilarity(vec, cs.fileConceptTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out
