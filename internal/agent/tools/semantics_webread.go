@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -192,4 +193,149 @@ var discoveryScaffoldingTools = map[string]bool{
 // mention tools.
 func ToolIsDiscoveryScaffolding(toolName string) bool {
 	return discoveryScaffoldingTools[strings.ToLower(strings.TrimSpace(toolName))]
+}
+
+// webReadStatusRE matches the HTTP status code in a web-read result's grounding, in both
+// grammars the engine writes: the templated `HTTP <code> <code> <reason>` that web.go emits
+// and the raw `HTTP/1.1 <code> <reason>` status line of a captured response.
+var webReadStatusRE = regexp.MustCompile(`(?i)\bhttp(?:/[0-9.]+)?[ \t]+([1-5][0-9]{2})\b`)
+
+// WebReadResponseBody splits a web-read tool result into the grounding the engine itself
+// writes ("Source URL: …", "HTTP <code> …") and the response body that follows it. ok is
+// false when the output carries no grounding, which means it is not a result in this
+// grammar and the caller must judge it whole.
+//
+// WHY CALLERS NEED THE SPLIT. Grounding is readable prose that starts with a letter, so a
+// content check applied to the WHOLE result is answered by the header on behalf of whatever
+// follows. That is how a raw payload reaches a user: the readable item at the front launders
+// the machine output behind it, the KOP-150 (#387) shape one layer further out. Measured over
+// retained soak state for KOP-186: 46 turns delivered a web-read result verbatim as the
+// answer, and every one of them passed the whole-string checks on the strength of its
+// "Source URL:" first line.
+func WebReadResponseBody(output string) (string, bool) {
+	lines := strings.Split(output, "\n")
+	sawGrounding := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		if trimmed == "" {
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		if webReadGroundingLine(lower) {
+			sawGrounding = true
+			continue
+		}
+		// SanitizeWebReadOutput normally strips these before the result is stored, but it is
+		// the web tools' enforcement point, not a guarantee about every message that reaches
+		// finalization. Skipping them here keeps a surviving header out of the body.
+		if sawGrounding && WebReadTransportMetadataLine(lower) {
+			continue
+		}
+		if !sawGrounding {
+			return "", false
+		}
+		return strings.TrimSpace(strings.Join(lines[i:], "\n")), true
+	}
+	return "", sawGrounding
+}
+
+// WebReadOutputFailedAtSource reports whether a web-read result's grounding records a
+// non-success HTTP status. Such a result proves that a request reached an endpoint. It is
+// not evidence about what the user asked, so a finalization fallback must not build an
+// answer from it.
+//
+// THE STATUS COLUMN DOES NOT CARRY THIS. A 404 is returned by the fetch tool as a SUCCESSFUL
+// call whose output carries the status line, so ToolFailed is false and the "a failed call is
+// not evidence" filter never sees it. Of the 46 web-read results delivered verbatim as a
+// turn's answer in retained soak state, 34 carried 400, 401, 403 or 404.
+//
+// This is NOT IsPermanentWebFailure, which answers a different question: whether re-attempting
+// the same source is futile. That one deliberately treats 429 and 5xx as transient and
+// retryable. A 503 is still not evidence, so the two predicates must not be shared.
+func WebReadOutputFailedAtSource(output string) bool {
+	head := output
+	if body, ok := WebReadResponseBody(output); ok && body != "" {
+		head = strings.TrimSuffix(output, body)
+	}
+	m := webReadStatusRE.FindStringSubmatch(head)
+	if m == nil {
+		return false
+	}
+	return m[1][0] != '2'
+}
+
+// ToolOutputIsSerializedPayload reports whether a tool's output is a machine-serialized structure rather
+// than something a person would read.
+//
+// Deliberately narrow: it judges the opening character, so prose that merely mentions a brace is
+// unaffected, and a payload truncated anywhere is still recognised. It is applied per tool result,
+// before the join, because the failure it prevents is exactly a readable item at the front of the
+// concatenation making an unreadable one behind it look acceptable.
+//
+// MARKUP COUNTS. The function's own principle is the opening character, and a document that opens
+// `<!doctype html` or `<html` is as much a machine serialization as one that opens `{`. 12 of the
+// 46 web-read results delivered verbatim as an answer in retained soak state (KOP-186) were raw
+// HTML pages returned under HTTP 200, so the status check alone does not reach them.
+// It lives here, beside ToolOutputLacksReadableContent, because both synthesis layers must ask
+// the same question: the loop's synthesizeFromToolResults and the pipeline's
+// synthesizePipelineResultFromToolObservations. Two copies of this judgement is how one layer
+// keeps shipping what the other now blocks.
+func ToolOutputIsSerializedPayload(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return false
+	}
+	return trimmed[0] == '{' || trimmed[0] == '[' || trimmed[0] == '<'
+}
+
+// WebReadFailure is what the record knows about a web-read result that did not succeed at the
+// source: which host was reached, and what it answered.
+type WebReadFailure struct {
+	Host   string
+	Status string
+}
+
+// WebReadFailureFromOutput extracts that fact from a web-read tool result, so a turn that cannot
+// answer can say WHAT FAILED instead of a generic non-answer.
+//
+// WHY THE ENGINE MUST NAME IT. Blocking the ledger (see WebReadOutputFailedAtSource) stops the
+// engine handing the user its own fetch transcript, but what it then says must still be true and
+// specific. A generic "the tools didn't return anything" sends the reader hunting with no lead and
+// hides a plain fact the record holds: an endpoint answered 401, so the call needs a key, not a
+// rephrase. Every field here comes from the tool result, so the sentence built from it is recorded
+// state and not a canned template.
+func WebReadFailureFromOutput(output string) (WebReadFailure, bool) {
+	if !WebReadOutputFailedAtSource(output) {
+		return WebReadFailure{}, false
+	}
+	head := output
+	if body, ok := WebReadResponseBody(output); ok && body != "" {
+		head = strings.TrimSuffix(output, body)
+	}
+	m := webReadStatusRE.FindStringSubmatch(head)
+	if m == nil {
+		return WebReadFailure{}, false
+	}
+	return WebReadFailure{Host: webReadHost(head), Status: m[1]}, true
+}
+
+// webReadHost returns the host of the grounding URL, which is the part of it a person can act on.
+// The full URL is withheld deliberately: these are often model-invented endpoints carrying a
+// literal placeholder key, and repeating one in the answer reads as a citation.
+func webReadHost(head string) string {
+	for _, line := range strings.Split(head, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		lower := strings.ToLower(trimmed)
+		for _, prefix := range []string{"source url:", "page url:", "url:"} {
+			if !strings.HasPrefix(lower, prefix) {
+				continue
+			}
+			raw := strings.TrimSpace(trimmed[len(prefix):])
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				return u.Host
+			}
+			return ""
+		}
+	}
+	return ""
 }

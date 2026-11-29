@@ -37,6 +37,9 @@ const (
 	// gate denied it or timed out, or a policy denial ended the tool path), so the reply states that
 	// refusal instead of the draft.
 	dispositionReplacedByToolRefusal draftDisposition = "replaced_by_tool_refusal"
+	// dispositionReplacedByWebSourceFailure: every web-read result this turn carried a non-success
+	// status from the source, so the reply states which hosts answered what, built from the record.
+	dispositionReplacedByWebSourceFailure draftDisposition = "replaced_by_web_source_failure"
 	// dispositionRetriedReplayTranscript: the think-phase draft was the engine's tool-history replay
 	// grammar with no real tool call, so it was not persisted and the turn thought again.
 	dispositionRetriedReplayTranscript draftDisposition = "retried_replay_transcript"
@@ -74,6 +77,12 @@ var draftRejectionNarratives = map[draftDisposition]draftRejectionNarrative{
 			"that no retry can pass ended the tool path. The reply states that fact, built from the recorded decision, " +
 			"instead of shipping the draft or a " +
 			"generic limitation notice.",
+	},
+	dispositionReplacedByWebSourceFailure: {
+		summary: "draft was replaced by a statement of which web sources failed and with what status",
+		detail: "The draft held no readable content, and this turn's web reads all failed at the source. The reply " +
+			"names the hosts and the statuses they returned, taken from the recorded tool results, so the reader " +
+			"learns what to fix instead of reading a generic limitation notice or the engine's own fetch transcript.",
 	},
 	dispositionRetriedReplayTranscript: {
 		summary: "draft echoed the tool-history replay format instead of calling a tool; it was not kept and the turn retried",
