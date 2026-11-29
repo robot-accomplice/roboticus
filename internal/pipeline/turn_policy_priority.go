@@ -24,8 +24,6 @@ func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
 		return toolPriorityFocusedMemoryAction(name)
 	case ToolProfileFocusedInspection:
 		return toolPriorityFocusedInspection(name)
-	case ToolProfileFocusedToolDemonstration:
-		return toolPriorityFocusedToolDemonstration(name)
 	}
 	if policy.RequireArtifactWrite {
 		return toolPriorityRequireArtifactWrite(name)
@@ -196,21 +194,6 @@ func toolPriorityFocusedInspection(name string) int {
 	}
 }
 
-func toolPriorityFocusedToolDemonstration(name string) int {
-	switch agenttools.OperationClassForName(name) {
-	case agenttools.OperationWorkspaceInspect:
-		return 0
-	case agenttools.OperationArtifactRead, agenttools.OperationDataRead, agenttools.OperationWebRead:
-		return 1
-	case agenttools.OperationInspection:
-		return 2
-	case agenttools.OperationRuntimeContextRead:
-		return 3
-	default:
-		return 5
-	}
-}
-
 func toolPriorityRequireArtifactWrite(name string) int {
 	switch agenttools.OperationClassForName(name) {
 	case agenttools.OperationArtifactWrite:
@@ -232,8 +215,8 @@ func toolPriorityRequireArtifactWrite(name string) int {
 	}
 }
 
-func toolProfileForTurn(requireArtifactWrite, allowAuthorityMutation bool) ToolProfile {
-	if requireArtifactWrite && !allowAuthorityMutation {
+func toolProfileForTurn(requireArtifactWrite bool) ToolProfile {
+	if requireArtifactWrite {
 		return ToolProfileFocusedAuthoring
 	}
 	return ToolProfileDefault
@@ -329,18 +312,6 @@ func toolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 			agenttools.OperationCapabilityInventory,
 			agenttools.OperationWorkspaceInspect,
 			agenttools.OperationInspection:
-			return true
-		default:
-			return false
-		}
-	case ToolProfileFocusedToolDemonstration:
-		switch agenttools.OperationClassForName(name) {
-		case agenttools.OperationWorkspaceInspect,
-			agenttools.OperationArtifactRead,
-			agenttools.OperationDataRead,
-			agenttools.OperationWebRead,
-			agenttools.OperationInspection,
-			agenttools.OperationRuntimeContextRead:
 			return true
 		default:
 			return false

@@ -309,7 +309,6 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	// Build and stash the unified perception artifact (Milestone 2)
 	// so downstream stages consume a single classifier output.
 	pc.session.SetPerception(
-		string(perception.Risk),
 		string(perception.SourceOfTruth),
 		perception.RequiredMemoryTiers,
 		perception.FreshnessRequired,

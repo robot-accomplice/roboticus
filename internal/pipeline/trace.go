@@ -282,9 +282,6 @@ func AnnotatePerceptionTrace(tr *TraceRecorder, artifact PerceptionArtifact) {
 	if artifact.Intent != "" {
 		tr.Annotate(TraceNSPerception+".intent", artifact.Intent)
 	}
-	if artifact.Risk != "" {
-		tr.Annotate(TraceNSPerception+".risk", string(artifact.Risk))
-	}
 	if artifact.SourceOfTruth != "" {
 		tr.Annotate(TraceNSPerception+".source_of_truth", string(artifact.SourceOfTruth))
 	}

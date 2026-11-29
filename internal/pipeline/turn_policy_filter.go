@@ -341,10 +341,6 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			removed++
 			continue
 		}
-		if policy.ToolProfile == ToolProfileFocusedToolDemonstration && !toolAllowedForPolicy(name, policy) {
-			removed++
-			continue
-		}
 		if !toolAllowedForPolicy(name, policy) && !pinned {
 			removed++
 			continue

@@ -3,19 +3,6 @@ package pipeline
 
 import "strings"
 
-func looksLikeToolDemonstrationTurn(lower string) bool {
-	if strings.TrimSpace(lower) == "" {
-		return false
-	}
-	if !containsAnyMarker(lower, []string{"tool", "tools", "skill", "skills"}) {
-		return false
-	}
-	return containsAnyMarker(lower, []string{
-		"pick one", "choose one", "select one", "use one", "use it",
-		"pick a", "choose a", "select a", "at random", "random",
-	})
-}
-
 func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
 	return leansLiveWeb || HasExplicitWebURL(content)
 }
@@ -25,6 +12,13 @@ func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
 // sub-agent reference is the primary signal; "delegate"/"orchestrate" paired
 // with an agent/roster reference is the secondary signal. Generic "agent"
 // mentions without a delegation verb do not qualify.
+//
+// KOP-428 P2a keeps this predicate. Unlike the predicates deleted in this
+// change, it WIDENS the tool surface: ToolProfileFocusedDelegation is the only
+// profile that admits the orchestration tools. The planner does not mark an
+// explicitly-worded delegation turn as delegation (measured: planned_action =
+// execute_directly), so deleting the predicate strips orchestration tools from
+// the turn that needs them. Removal waits for a trained delegation head.
 func looksLikeSubagentDelegationTask(lower string) bool {
 	if strings.TrimSpace(lower) == "" {
 		return false
@@ -95,23 +89,6 @@ func directExecutionPolicyReason(requireArtifactWrite, requiresInspection, requi
 	default:
 		return "simple direct task should stay on a focused execution envelope"
 	}
-}
-
-func requiresExplicitAuthorityMutation(content string) bool {
-	lower := strings.ToLower(content)
-	persistenceMarkers := []string{
-		"ingest", "record", "store", "save", "capture", "persist", "promote", "register",
-	}
-	authorityTargetMarkers := []string{
-		"canonical memory",
-		"semantic memory",
-		"policy store",
-		"instruction registry",
-		"skill registry",
-		"authority layer",
-		"knowledge base",
-	}
-	return containsAnyMarker(lower, persistenceMarkers) && containsAnyMarker(lower, authorityTargetMarkers)
 }
 
 // communicationSendPhrases are explicit instructions to send a message out. They are

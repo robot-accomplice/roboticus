@@ -10,43 +10,6 @@ import (
 	"kopos/internal/session"
 )
 
-func TestApplyToolPolicy_ToolDemonstrationOverridesUnsafePins(t *testing.T) {
-	sess := session.New("sess-tool-demo-pin-override", "agent-1", "Test")
-	pruner := &countingPolicyPruner{
-		pinned: []string{"search_memories", "find_workflow", "orchestrate-subagents", "list-available-skills"},
-		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
-			return []llm.ToolDef{
-				{Type: "function", Function: llm.ToolFuncDef{Name: "list-available-skills"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "orchestrate-subagents"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "find_workflow"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "inventory_projects"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
-			}, agenttools.ToolSearchStats{CandidatesSelected: 6, EmbeddingStatus: "ok"}, nil
-		},
-	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:         TurnWeightStandard,
-		MaxTools:       8,
-		ToolProfile:    ToolProfileFocusedToolDemonstration,
-		AllowRetrieval: false,
-	}).applyToolPolicy(context.Background(), sess, pruner)
-	if err != nil {
-		t.Fatalf("applyToolPolicy: %v", err)
-	}
-	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
-	if containsString(got, "search_memories") || containsString(got, "find_workflow") ||
-		containsString(got, "orchestrate-subagents") || containsString(got, "list-available-skills") {
-		t.Fatalf("tool demonstration should exclude memory/delegation/capability-inventory pins; got %v", got)
-	}
-	if !containsString(got, "inventory_projects") {
-		t.Fatalf("tool demonstration should retain bounded non-inventory proof tools; got %v", got)
-	}
-	if got[0] != "inventory_projects" {
-		t.Fatalf("first tool = %q, want inventory_projects ahead of inventory tools; got %v", got[0], got)
-	}
-}
-
 func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t *testing.T) {
 	sess := session.New("sess-memory-action", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
@@ -154,11 +117,10 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFiltersAuthorityMutationForArtifactWr
 	}
 
 	stats, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               6,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: false,
-		ToolProfile:            ToolProfileFocusedAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             6,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
@@ -205,12 +167,11 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAuthoringKeepsMemoryOnlyWhenRe
 	}
 
 	stats, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               6,
-		AllowRetrieval:         true,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: false,
-		ToolProfile:            ToolProfileFocusedAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             6,
+		AllowRetrieval:       true,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
@@ -254,12 +215,11 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAuthoringKeepsArtifactReadForS
 	}
 
 	stats, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               6,
-		AllowRetrieval:         false,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: false,
-		ToolProfile:            ToolProfileFocusedAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             6,
+		AllowRetrieval:       false,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
@@ -304,12 +264,11 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTo
 	}
 
 	stats, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               8,
-		AllowRetrieval:         false,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: false,
-		ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             8,
+		AllowRetrieval:       false,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)

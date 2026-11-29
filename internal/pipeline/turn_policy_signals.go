@@ -12,13 +12,11 @@ type turnPolicySignals struct {
 	words                      int
 	lower                      string
 	requiresArtifactWrite      bool
-	allowAuthorityMutation     bool
 	requiresInspection         bool
 	requiresAnalysisAuthoring  bool
 	requiresScheduling         bool
 	requiresWebRead            bool
 	requiresWebSourceAuthoring bool
-	requiresToolDemonstration  bool
 	requiresMemoryBackedAction bool
 	requiresSubagentDelegation bool
 }
@@ -62,13 +60,11 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 		words:                      len(strings.Fields(strings.TrimSpace(content))),
 		lower:                      lower,
 		requiresArtifactWrite:      requiresArtifactWrite,
-		allowAuthorityMutation:     requiresExplicitAuthorityMutation(content),
 		requiresInspection:         requiresInspection,
 		requiresAnalysisAuthoring:  requiresAnalysisAuthoring,
 		requiresScheduling:         requiresScheduling,
 		requiresWebRead:            requiresWebRead,
 		requiresWebSourceAuthoring: requiresArtifactWrite && requiresWebRead,
-		requiresToolDemonstration:  looksLikeToolDemonstrationTurn(lower),
 		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower),
 		requiresSubagentDelegation: looksLikeSubagentDelegationTask(lower),
 	}

@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"strings"
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
@@ -182,9 +181,6 @@ func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing
 	if !policy.RequireArtifactWrite {
 		t.Fatal("simple direct vault authoring should require artifact-writing proof")
 	}
-	if policy.AllowAuthorityMutation {
-		t.Fatal("simple direct vault authoring should not expose authority mutation tools")
-	}
 	if policy.ToolProfile != ToolProfileFocusedAuthoring {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
 	}
@@ -312,45 +308,6 @@ func TestDeriveTurnEnvelopePolicy_PathOnlyArtifactRetryKeepsWriteObligation(t *t
 	}
 }
 
-func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t *testing.T) {
-	prompt := "Tell me about the tools you can use, pick one at random, and use it."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
-
-	if policy.Weight != TurnWeightStandard {
-		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
-	}
-	if policy.AllowRetrieval {
-		t.Fatal("generic tool demonstration should not widen into memory retrieval")
-	}
-	if policy.ToolProfile != ToolProfileFocusedToolDemonstration {
-		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedToolDemonstration)
-	}
-	if policy.MaxTools != 8 {
-		t.Fatalf("max tools = %d, want 8", policy.MaxTools)
-	}
-}
-
-func TestDeriveTurnEnvelopePolicy_AgencyWrapperDoesNotLookLikeGenericToolDemonstration(t *testing.T) {
-	prompt := strings.Join([]string{
-		"Autonomous agency action approved by runtime policy.",
-		"Execute only the bounded task below through the normal pipeline, tool, guard, telemetry, and finalization paths.",
-		"If execution is blocked, report the concrete blocker instead of inventing completion.",
-		"",
-		"Candidate: Review stale high-priority task state and summarize the next safe step.",
-		"Scope: memory",
-		"Action class: summarize",
-		"Policy disposition: execute_allowed",
-		"Policy reason: proactive summary is within configured agency scope",
-	}, "\n")
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
-
-	if policy.ToolProfile == ToolProfileFocusedToolDemonstration {
-		t.Fatalf("agency wrapper was misclassified as %q", policy.ToolProfile)
-	}
-}
-
 func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnvelope(t *testing.T) {
 	prompt := "Create a new Obsidian note named codex-live-test-2.md in the vault containing exactly: # Codex Live Test 2. Use the Obsidian vault tool if you have it. Do not ask for confirmation."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
@@ -376,9 +333,6 @@ func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnve
 	}
 	if !policy.RequireArtifactWrite {
 		t.Fatal("verbose single-step authoring should still require artifact-writing proof")
-	}
-	if policy.AllowAuthorityMutation {
-		t.Fatal("verbose single-step authoring should not allow authority mutation")
 	}
 	if policy.ToolProfile != ToolProfileFocusedAuthoring {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
@@ -410,9 +364,6 @@ func TestDeriveTurnEnvelopePolicy_BoundedMultiArtifactAuthoringUsesFocusedEnvelo
 	}
 	if !policy.RequireArtifactWrite {
 		t.Fatal("bounded multi-artifact authoring should still require artifact-writing proof")
-	}
-	if policy.AllowAuthorityMutation {
-		t.Fatal("bounded multi-artifact authoring should not allow authority mutation")
 	}
 	if policy.ToolProfile != ToolProfileFocusedAuthoring {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)

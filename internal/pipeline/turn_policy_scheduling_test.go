@@ -213,18 +213,8 @@ func TestDeriveTurnEnvelopePolicy_SourceBackedRunbookArtifactDoesNotTriggerAutho
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
-	if policy.AllowAuthorityMutation {
-		t.Fatal("artifact file named runbook should not trigger authority mutation mode")
-	}
 	if policy.ToolProfile != ToolProfileFocusedAuthoring {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
-	}
-}
-
-func TestRequiresExplicitAuthorityMutation_ExplicitCanonicalMemoryPersistence(t *testing.T) {
-	prompt := "Capture this deployment policy into canonical memory and store the rule in the policy store for future turns."
-	if !requiresExplicitAuthorityMutation(prompt) {
-		t.Fatal("explicit canonical-memory persistence should allow authority mutation")
 	}
 }
 

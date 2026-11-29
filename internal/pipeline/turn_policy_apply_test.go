@@ -324,11 +324,10 @@ func TestApplyToolPolicy_PinSurvivesMaxToolsTruncation(t *testing.T) {
 		},
 	}
 	_, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               3,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: true,
-		ToolProfile:            ToolProfileFocusedAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             3,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
@@ -350,9 +349,10 @@ func TestApplyToolPolicy_PinSurvivesMaxToolsTruncation(t *testing.T) {
 }
 
 // TestApplyToolPolicy_AuthorityMutationOverridesPin verifies that
-// pinning is NOT a backdoor around the authority-mutation gate. When
-// the turn's policy explicitly disallows authority mutation, even a
-// pinned name that mutates the authority layer must be removed.
+// pinning is NOT a backdoor around authority-layer confinement. On an
+// artifact-write turn, a pinned name that mutates the authority layer
+// must still be removed. The tool declares the operation class; the
+// turn policy grants no exception.
 func TestApplyToolPolicy_AuthorityMutationOverridesPin(t *testing.T) {
 	sess := session.New("sess-auth-override", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
@@ -365,18 +365,17 @@ func TestApplyToolPolicy_AuthorityMutationOverridesPin(t *testing.T) {
 		},
 	}
 	_, err := (TurnEnvelopePolicy{
-		Weight:                 TurnWeightStandard,
-		MaxTools:               4,
-		RequireArtifactWrite:   true,
-		AllowAuthorityMutation: false,
-		ToolProfile:            ToolProfileFocusedAuthoring,
+		Weight:               TurnWeightStandard,
+		MaxTools:             4,
+		RequireArtifactWrite: true,
+		ToolProfile:          ToolProfileFocusedAuthoring,
 	}).applyToolPolicy(context.Background(), sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
 	for _, d := range sess.SelectedToolDefs() {
 		if d.Function.Name == "ingest_policy" {
-			t.Fatalf("pinned authority-mutating tool ingest_policy should be removed when AllowAuthorityMutation=false")
+			t.Fatalf("pinned authority-mutating tool ingest_policy should be removed on an artifact-write turn")
 		}
 	}
 }
