@@ -3,7 +3,9 @@
 package llm
 
 import (
+	"context"
 	"fmt"
+
 	"kopos/internal/core"
 )
 
@@ -30,6 +32,46 @@ func RequestTokens(req *Request) int {
 	return total
 }
 
+// ContextWindowForRoute resolves the input context window of ONE route, and names where the
+// number came from. It is the single place that decides a route's window: the dispatch guard, the
+// per-attempt trail and the pipeline's pressure signal all read it, so they cannot disagree
+// (Rule 3).
+//
+// routeSpec is a bare model name or "provider/model": ContextWindowForModel ignores the provider
+// prefix, and local-host serving is keyed by the whole spec, so one argument serves both.
+// A locally served route takes the sidecar's measured --ctx-size
+// over the table, because the table guesses a family window from the model NAME while the sidecar
+// reports the window the process was actually started with.
+//
+// Returns (0, WindowSourceUnknown) when neither source knows the route.
+func (s *Service) ContextWindowForRoute(routeSpec string) (int, string) {
+	return ClampContextWindow(
+		ContextWindowForModel(routeSpec),
+		s.bundledChatCtxSize,
+		s.RouteServedByLocalChatHost(routeSpec),
+	)
+}
+
+// EffectiveContextWindow resolves the window of the route this turn will ACTUALLY be served by,
+// for callers that run before a candidate is picked (the pipeline's pre-inference diagnostics).
+//
+// It resolves the route the same way EffectiveRouteIsLocal does, and for the same reason: the
+// CONFIGURED primary is not a claim about routing, and routing eligibility is tool-gated, so the
+// serving model changes with the turn's tool set.
+func (s *Service) EffectiveContextWindow(ctx context.Context, tools []ToolDef) (int, string) {
+	model := core.ModelOverrideFromCtx(ctx)
+	if model == "" {
+		model = s.PlannedModel(ctx, tools)
+	}
+	if model == "" {
+		model = s.Primary()
+	}
+	if model == "" {
+		return 0, WindowSourceUnknown
+	}
+	return s.ContextWindowForRoute(model)
+}
+
 // guardContextCapacity refuses a request that is larger than the route's context window, BEFORE
 // the request is dispatched. It returns nil when the request fits, or when the window is unknown.
 //
@@ -52,11 +94,7 @@ func RequestTokens(req *Request) int {
 // every model it does not recognize.
 func (s *Service) guardContextCapacity(req *Request, pm providerModel) error {
 	route := pm.provider + "/" + pm.model
-	window, source := ClampContextWindow(
-		ContextWindowForModel(pm.model),
-		s.bundledChatCtxSize,
-		s.RouteServedByLocalChatHost(route),
-	)
+	window, source := s.ContextWindowForRoute(route)
 	if window <= 0 {
 		return nil
 	}

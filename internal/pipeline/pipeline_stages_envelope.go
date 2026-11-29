@@ -170,16 +170,56 @@ func toolSchemaTokens(tools []llm.ToolDef) int {
 	return int(math.Ceil(float64(chars) / 4.0))
 }
 
-// classifyContextPressure rates how close the assembled prompt is to the model's
-// limit. `tokens` is the assembled-input estimate — conversation messages PLUS the
-// hydrated tool-schema preamble — not messages alone: the tool preamble is often the
-// dominant term, so a messages-only figure is blind to exactly the turns that
-// overflow. `tools` is the hydrated tool COUNT, kept as a secondary signal.
-func classifyContextPressure(tokens, tools int) string {
+// Context-pressure thresholds. The ratio pair is used when the serving route's window is known;
+// the absolute pair is the fallback for an unknown window, and the tool counts are the secondary
+// signal in both cases. Named, because a bare 8000 in a switch says nothing about which window it
+// was ever meant to describe (Rule 3).
+const (
+	contextPressureHighRatio   = 0.75
+	contextPressureMediumRatio = 0.50
+
+	contextPressureHighTokens   = 8000
+	contextPressureMediumTokens = 5000
+
+	contextPressureHighTools   = 15
+	contextPressureMediumTools = 8
+)
+
+// classifyContextPressure rates how close the assembled prompt is to the serving route's limit.
+//
+// `tokens` is the assembled-input estimate — conversation messages PLUS the hydrated tool-schema
+// preamble — not messages alone: the tool preamble is often the dominant term, so a messages-only
+// figure is blind to exactly the turns that overflow. `tools` is the hydrated tool COUNT, kept as
+// a secondary signal. `window` is the resolved context window of the route this turn will be
+// served by, or 0 when it is unknown.
+//
+// With a known window the rating is a FRACTION of that window. The absolute thresholds it
+// replaces were window-blind: 8000 tokens is 49% of a 16384-token local host and 4% of a
+// 200000-token cloud route, and calling both of those the same "high" describes neither.
+//
+// KOP-201, measured, and stated plainly because the handover claimed more: this function did NOT
+// mask the 549666-token overflow on turn 0b059fbf0e0c43c7ba909d0075e5bf5e. That turn assembled
+// 956 tokens, so "low" was the correct rating for what this function is given, and a
+// window-relative rating would also have said "low". The overflow came from a later attempt in
+// the same turn, and the record for that lives in the per-attempt trail
+// (model_attempt_started.request_tokens), not here. This change fixes a real but separate defect:
+// the rating ignored the window it was rating against.
+func classifyContextPressure(tokens, tools, window int) string {
+	if window > 0 {
+		ratio := float64(tokens) / float64(window)
+		switch {
+		case ratio >= contextPressureHighRatio || tools >= contextPressureHighTools:
+			return "high"
+		case ratio >= contextPressureMediumRatio || tools >= contextPressureMediumTools:
+			return "medium"
+		default:
+			return "low"
+		}
+	}
 	switch {
-	case tokens >= 8000 || tools >= 15:
+	case tokens >= contextPressureHighTokens || tools >= contextPressureHighTools:
 		return "high"
-	case tokens >= 5000 || tools >= 8:
+	case tokens >= contextPressureMediumTokens || tools >= contextPressureMediumTools:
 		return "medium"
 	default:
 		return "low"

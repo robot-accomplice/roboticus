@@ -156,7 +156,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
-		parentEventID := recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
+		parentEventID := s.recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
 
 		log.Trace().
 			Str("provider", pm.provider).
