@@ -270,3 +270,48 @@ var communicationQuestionExemplars = []string{
 	"what would you write if I asked you to decline?",
 	"never send anything without asking me first",
 }
+
+// delegationTaskExemplars: turns that belong on the focused-delegation surface — the
+// orchestration tools must be reachable. The class is MOOD-BLIND on purpose: an order
+// to delegate and a question about the roster both need the same tools present. The
+// obligation to actually delegate is set by the planner (RequireDelegation), never here.
+//
+// Deliberately light on the words the lexical floor already matches ("subagent",
+// "delegate", "orchestrate"). Those turns are decided before the head runs, so the
+// centroid is built from the phrasings the floor MISSES: helpers, workers, assistants,
+// fanning work out, dividing it up.
+var delegationTaskExemplars = []string{
+	"spin up a helper to handle the data cleanup",
+	"hand this task off to one of your helpers",
+	"split this work across several workers and merge the results",
+	"which specialists do you have on your roster?",
+	"farm the research out and collect the findings",
+	"get one of your agents to draft the sections in parallel",
+	"use your roster to divide this up",
+	"pass this to a dedicated worker",
+	"show me the status of the helpers you dispatched",
+	"run these three checks at the same time with separate workers",
+	"what helpers can you call on for a job this size?",
+	"give each section to a different worker and collate the output",
+}
+
+// delegationAdjacentExemplars: turns that SMELL like delegation and must execute
+// directly. This is the competitor that earns its place. The focused-delegation profile
+// admits only delegation, capability-inventory, task-inspection and runtime-context-read
+// tools, so a turn misrouted here loses web read, filesystem and authoring. The heavy
+// research and authoring turns below are exactly the ones the delegation branch is
+// placed ahead of in the policy switch, so they are the costliest false positives.
+var delegationAdjacentExemplars = []string{
+	"compile a twenty page competitive analysis report",
+	"write the quarterly summary and save it to a file",
+	"look through the repository and report what you find",
+	"research the market and give me the numbers",
+	"draft the agenda for the standup",
+	"summarize the three documents in the folder",
+	"check the news and write me a brief",
+	"I delegated that to Priya last week, what did she say?",
+	"who on the team owns this work?",
+	"my manager wants this handed over to the vendor",
+	"explain how task orchestration works in distributed systems",
+	"do this one yourself rather than asking anyone",
+}
