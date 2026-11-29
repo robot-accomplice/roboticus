@@ -68,7 +68,7 @@ func TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource(t *testing.
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
-			art := BuildPerception(prompt, synthesis)
+			art := BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn)
 			if art.SourceOfTruth != SourceExternal {
 				t.Fatalf("expected SourceExternal, got %s", art.SourceOfTruth)
 			}

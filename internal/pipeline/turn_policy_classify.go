@@ -16,8 +16,8 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 	})
 }
 
-func looksLikePublicWebReadTurn(content string) bool {
-	return IsFreshExternalInfoRequest(content)
+func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
+	return leansLiveWeb || HasExplicitWebURL(content)
 }
 
 // looksLikeSubagentDelegationTask detects a turn whose explicit intent is to
@@ -47,33 +47,11 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 
 // containsExplicitURL reports whether the turn carries a literal URL — the
 // unambiguous web-read signal that the scheduling-vs-web tie-break must never
-// override (mirrors the URL fast-path in IsFreshExternalInfoRequest).
+// override (mirrors the URL fast path in HasExplicitWebURL).
 func containsExplicitURL(lower string) bool {
 	return strings.Contains(lower, "http://") ||
 		strings.Contains(lower, "https://") ||
 		strings.Contains(lower, "www.")
-}
-
-func looksLikeSchedulingTask(lower string) bool {
-	if isContextSettingOnlyTurn(lower) {
-		return false
-	}
-	if isSchedulerInventoryRequest(lower) {
-		return true
-	}
-	directMarkers := []string{
-		"schedule ", "reminder",
-		"quiet ticker", "ticker", "runs every",
-	}
-	if containsAnyMarker(lower, directMarkers) {
-		return true
-	}
-	if strings.Contains(lower, "cron job") {
-		return true
-	}
-	return strings.Contains(lower, "cron") && containsAnyMarker(lower, []string{
-		"create", "set up", "setup", "add", "delete", "remove", "list", "run ",
-	})
 }
 
 func isContextSettingOnlyTurn(lower string) bool {

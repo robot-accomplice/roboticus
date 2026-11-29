@@ -15,7 +15,6 @@ package pipeline
 // Ingestor                 -> PostTurnProcessor (background memory ingestion after turn)
 // NicknameRefiner          -> SessionEnricher (session metadata refinement)
 // StreamPreparer           -> StreamBuilder (streaming inference request preparation)
-// IntentClassifier         -> IntentRouter (user intent classification & routing)
 
 import (
 	"context"

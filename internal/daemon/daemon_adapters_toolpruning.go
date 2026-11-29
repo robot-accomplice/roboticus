@@ -140,7 +140,7 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 		)
 		cfg.AlwaysInclude = appendAlwaysInclude(
 			cfg.AlwaysInclude,
-			requestedWebReadRegisteredTools(query, a.tools.Names())...,
+			requestedWebReadRegisteredTools(query, sess, a.tools.Names())...,
 		)
 	}
 	if len(sess.SourceArtifacts()) > 0 {
@@ -295,9 +295,22 @@ func registeredSchedulingToolNames(registered []string) []string {
 	return out
 }
 
-func requestedWebReadRegisteredTools(query string, registered []string) []string {
+// requestedWebReadRegisteredTools pins the registered web-read tools when the turn
+// carries a live-web obligation. The evidence is the embedder head decision the
+// pipeline already recorded on the session, the inherited prior live-web turn it
+// resolved at decomposition, and the explicit-URL fast path. It is no longer a
+// keyword match over the query.
+//
+// The inherited prior turn is part of the evidence because the head classifies the
+// RAW user turn only. A continuation such as "give me the whole dataset" never leans
+// live-web on its own text, yet it carries the earlier turn's live-web obligation.
+// Without this term the continuation loses the web tool from its surface.
+func requestedWebReadRegisteredTools(query string, sess *session.Session, registered []string) []string {
 	normalizedQuery := normalizeToolMentionText(query)
-	if normalizedQuery == "" || len(registered) == 0 || !pipeline.IsFreshExternalInfoRequest(query) {
+	if normalizedQuery == "" || len(registered) == 0 {
+		return nil
+	}
+	if sess == nil || !(sess.TurnLeansLiveWeb() || sess.PriorLiveWebTurn() != "" || pipeline.HasExplicitWebURL(query)) {
 		return nil
 	}
 	preferBrowser := containsNormalizedPhrase(normalizedQuery, "playwright") ||
@@ -336,10 +349,10 @@ func toolPruningQuery(sess *session.Session) string {
 	}
 	if note := turnRankingContext(sess); note != "" {
 		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
-	} else if pipeline.LooksLikeFreshExternalInfoContinuation(base) {
-		if prior := latestFreshExternalUserMessage(base, sess.Messages()); prior != "" {
-			base = strings.TrimSpace(base + "\n\nPrior live-info request context for tool selection:\n" + prior)
-		}
+	} else if prior := sess.PriorLiveWebTurn(); prior != "" {
+		// The pipeline resolved and gated this at decomposition. A non-empty value
+		// is already authorized, so the gate is not repeated here.
+		base = strings.TrimSpace(base + "\n\nPrior live-info request context for tool selection:\n" + prior)
 	}
 	sources := sess.SourceArtifacts()
 	if len(sources) == 0 {
@@ -355,29 +368,6 @@ func turnRankingContext(sess *session.Session) string {
 		return focus
 	}
 	return strings.TrimSpace(sess.TurnExecutionNote())
-}
-
-func latestFreshExternalUserMessage(current string, messages []llm.Message) string {
-	current = strings.TrimSpace(current)
-	skippedCurrent := false
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
-		if msg.Role != "user" {
-			continue
-		}
-		prior := strings.TrimSpace(msg.Content)
-		if prior == "" {
-			continue
-		}
-		if !skippedCurrent && prior == current {
-			skippedCurrent = true
-			continue
-		}
-		if pipeline.IsFreshExternalInfoRequest(prior) {
-			return prior
-		}
-	}
-	return ""
 }
 
 func appendAlwaysInclude(existing []string, names ...string) []string {

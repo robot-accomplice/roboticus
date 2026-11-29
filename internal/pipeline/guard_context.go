@@ -23,7 +23,7 @@ type GuardContext struct {
 	OriginalUserPrompt string
 
 	// Intents are the classified intent labels for the user message.
-	// Populated by the IntentClassifier (Phase 3). Empty until classifier is wired.
+	// Populated by precomputeGuardScores through ClassifyIntentSemanticFirst.
 	Intents []string
 
 	// ToolResults are (tool_name, output) pairs from tool calls in this turn.
@@ -80,10 +80,9 @@ type GuardContext struct {
 	// manually-constructed contexts, which then skip semantic scoring.
 	semanticScorer *GuardSemanticClassifier
 
-	// intentClassifier supersedes the keyword IntentRegistry for user-prompt
-	// intent (Rule 8: one authoritative classifier). The keyword path is the
-	// fallback only when the semantic classifier abstains (low margin / no
-	// embedder).
+	// intentClassifier is the only user-prompt intent classifier (Rule 8). When
+	// it abstains (low margin / no embedder) the intent is chat with zero
+	// confidence; there is no keyword fallback (KOP-428).
 	intentClassifier *SemanticIntentClassifier
 
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
@@ -93,6 +92,10 @@ type GuardContext struct {
 	// turn, recorded at decomposition. Guards use it so they judge the turn the
 	// way the router did. False when no classifier ran.
 	TurnLeansInspection bool
+
+	// TurnLeansLiveWeb is the embedder live-web head decision for this turn, recorded at
+	// decomposition. False when no classifier ran.
+	TurnLeansLiveWeb bool
 
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under

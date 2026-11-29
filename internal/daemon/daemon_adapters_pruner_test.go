@@ -167,7 +167,7 @@ func TestPrunerAdapter_PublicWebReadPinsRegisteredWebTool(t *testing.T) {
 	}
 }
 
-func TestPrunerAdapter_FreshExternalInfoPinsRegisteredWebTool(t *testing.T) {
+func TestPrunerAdapter_LiveWebTurnPinsRegisteredWebTool(t *testing.T) {
 	reg := agent.NewToolRegistry()
 	reg.Register(&tools.EchoTool{})
 	reg.Register(tools.NewWebSearchTool("", ""))
@@ -181,6 +181,9 @@ func TestPrunerAdapter_FreshExternalInfoPinsRegisteredWebTool(t *testing.T) {
 		t.Run(prompt, func(t *testing.T) {
 			sess := session.New("s1", "agent1", "Bot")
 			sess.AddUserMessage(prompt)
+			// The live-web head decision is recorded by the pipeline at
+			// decomposition. The pruner reads it; it does not re-derive it.
+			sess.SetTurnLeansLiveWeb(true)
 
 			pruner := &prunerAdapter{
 				tools: reg,
@@ -211,6 +214,10 @@ func TestPrunerAdapter_CurrentTurnExecutionContextPinsRegisteredWebTool(t *testi
 	sess := session.New("s1", "agent1", "Bot")
 	sess.AddUserMessage("give me the whole dataset")
 	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Springfield weather and Geneva to Dubai flight disruption data using live web evidence")
+	// A continuation never leans live-web on its own text, so the head says no.
+	// The obligation comes from the prior turn the pipeline resolved at
+	// decomposition, which is what keeps the web tool on the surface here.
+	sess.SetPriorLiveWebTurn("check Springfield weather and Geneva to Dubai flight disruptions today")
 
 	pruner := &prunerAdapter{
 		tools: reg,
@@ -244,6 +251,7 @@ func TestPrunerAdapter_PlaywrightMCPWebRequestPinsBrowserTools(t *testing.T) {
 
 	sess := session.New("s1", "agent1", "Bot")
 	sess.AddUserMessage("Can you use the Playwright MCP to surf the page?")
+	sess.SetTurnLeansLiveWeb(true)
 
 	pruner := &prunerAdapter{
 		tools: reg,

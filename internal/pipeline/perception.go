@@ -23,11 +23,7 @@
 
 package pipeline
 
-import (
-	"strings"
-
-	"kopos/internal/textutil"
-)
+import "strings"
 
 // RiskLevel classifies how consequential a wrong answer is. It matches the
 // Appendix A event schema values (low / medium / high).
@@ -65,46 +61,9 @@ type PerceptionArtifact struct {
 	Confidence            float64
 }
 
-var freshExternalInfoSubjects = []string{
-	"website", "web site", "webpage", "web page", "page", "site", "url",
-	"metacritic", "browser", "playwright",
-	"weather", "forecast", "temperature", "precipitation", "rain", "snow",
-	"air quality", "news", "score", "price", "stock price", "exchange rate",
-	"market price", "crypto price", "flight status", "traffic", "event schedule",
-	"flight", "flights", "political conditions", "travel advisory", "travel advisories",
-	"geopolitical", "geopolitics",
-}
-
-var freshExternalInfoActions = []string{
-	"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read",
-	"search", "look up", "lookup", "find", "latest", "current", "use",
-	"tell me about", "what can you tell me", "what is", "what's", "how is", "how's",
-	"today", "tonight", "tomorrow", "this morning", "this afternoon",
-	"plan", "help me plan", "breakdown", "give me a breakdown",
-}
-
-// Both lists are matched at word boundaries, not as raw substrings. Substring
-// matching made "score" fire inside "scored" and "read" inside "ready", which
-// classified a plain status report as a live-web-evidence turn.
-var (
-	freshExternalInfoSubjectSet = textutil.NewPhraseSet(freshExternalInfoSubjects)
-	freshExternalInfoActionSet  = textutil.NewPhraseSet(freshExternalInfoActions)
-)
-
-func IsFreshExternalInfoRequest(content string) bool {
+func HasExplicitWebURL(content string) bool {
 	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
-	if strings.TrimSpace(normalized) == "" {
-		return false
-	}
-	if strings.Contains(normalized, "http://") ||
-		strings.Contains(normalized, "https://") ||
-		strings.Contains(normalized, "www.") {
-		return true
-	}
-	if !freshExternalInfoSubjectSet.MatchesAny(normalized) {
-		return false
-	}
-	return freshExternalInfoActionSet.MatchesAny(normalized)
+	return strings.Contains(normalized, "http://") || strings.Contains(normalized, "https://") || strings.Contains(normalized, "www.")
 }
 
 func stripMediaReferenceProjectionLines(content string) string {
@@ -129,6 +88,12 @@ func stripMediaReferenceProjectionLines(content string) string {
 // given identical inputs it returns an identical artifact, so traces and
 // tests stay reproducible.
 func BuildPerception(content string, synthesis TaskSynthesis) PerceptionArtifact {
+	return BuildPerceptionClassified(content, synthesis, TurnClassification{})
+}
+
+// BuildPerceptionClassified is BuildPerception with the turn classifier evidence: the live-web
+// head (or a literal URL) decides external routing and freshness.
+func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl TurnClassification) PerceptionArtifact {
 	lower := strings.ToLower(content)
 
 	art := PerceptionArtifact{
@@ -138,9 +103,10 @@ func BuildPerception(content string, synthesis TaskSynthesis) PerceptionArtifact
 		Confidence:            synthesis.Confidence,
 	}
 
+	liveWeb := HasExplicitWebURL(content) || cl.LeansLiveWeb()
 	art.Risk = classifyRisk(lower, synthesis)
-	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis)
-	art.FreshnessRequired = classifyFreshness(lower, synthesis)
+	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb)
+	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)
 	art.RequiredMemoryTiers = classifyRequiredTiers(art, lower)
 
 	return art
@@ -182,8 +148,8 @@ func classifyRisk(lower string, synthesis TaskSynthesis) RiskLevel {
 	return RiskLow
 }
 
-func classifySourceOfTruth(lower string, synthesis TaskSynthesis) SourceOfTruth {
-	if IsFreshExternalInfoRequest(lower) {
+func classifySourceOfTruth(lower string, synthesis TaskSynthesis, liveWeb bool) SourceOfTruth {
+	if liveWeb {
 		return SourceExternal
 	}
 
@@ -251,8 +217,8 @@ func classifySourceOfTruth(lower string, synthesis TaskSynthesis) SourceOfTruth 
 	return SourceEpisodic
 }
 
-func classifyFreshness(lower string, synthesis TaskSynthesis) bool {
-	if IsFreshExternalInfoRequest(lower) {
+func classifyFreshness(lower string, synthesis TaskSynthesis, liveWeb bool) bool {
+	if liveWeb {
 		return true
 	}
 	return verificationRequiresFreshness(lower, synthesis.Intent)

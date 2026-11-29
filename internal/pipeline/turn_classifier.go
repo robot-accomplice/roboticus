@@ -28,6 +28,9 @@ import (
 type TurnClassifier struct {
 	ec    *llm.EmbeddingClient
 	cache centroidCache[turnCentroids]
+	// fixed, when set, replaces embedding: Classify returns it verbatim. A test seam
+	// for pipeline-level tests that need a head to decide without a live embedder.
+	fixed *TurnClassification
 }
 
 // turnCentroids is one embedding version's set of turn-head centroids.
@@ -110,6 +113,10 @@ type TurnClassification struct {
 	// cos(turn, fileConceptTurn) and cos(turn, selfContained). Positive leans "look at local
 	// files and report".
 	InspectionMargin float64
+	// LiveWebMargin is cos(turn, liveWebTurn) minus the best of cos(turn, schedulingTurn),
+	// cos(turn, connectorTurn) and cos(turn, selfContained). Positive leans "needs public live
+	// web data".
+	LiveWebMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -208,16 +215,14 @@ func (tc TurnClassification) LeansSocial() bool {
 	return tc.Classified && tc.IntentSocialMargin > TurnIntentSocialThreshold
 }
 
-// TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to (a) count as a scheduling
-// turn when the looksLikeSchedulingTask markers miss it, and (b) win the scheduling-vs-web tie that
-// web-read otherwise takes by case order. Measured 2026-10-02 on the bundled nomic sidecar (the
-// embedder the product ships) via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less
-// scheduler turns min +0.029, held-out live-web turns max +0.021, held-out discussion turns max
-// +0.005. The cut sits in the scheduler/web gap, which is narrow (about 0.004 each side); the
-// discussion side clears by 0.02. The previous 0.02 was measured on Ollama and, on the bundled
-// embedder, let a live-web turn ("are the trains out of Springfield running on time?") through.
-// Re-derive on embedder change.
-const TurnSchedulingThreshold = 0.025
+// TurnSchedulingThreshold is the minimum SchedulingMargin for a turn to count as a scheduling
+// turn (the head alone decides since KOP-428 removed the scheduling keyword list) and to win the
+// scheduling-vs-web tie that web-read otherwise takes by case order. Measured 2026-11-27 on the
+// bundled nomic sidecar (the embedder the product ships) via TestTurnSchedulingVsWebCalibrationSoak:
+// held-out scheduler turns (marker-less and explicit) min +0.0254, held-out live-web turns max
+// +0.0167, held-out discussion turns max +0.0144. The cut sits mid-gap (about 0.004 each side);
+// the gap is narrow, as it was at the 2026-10-02 measurement. Re-derive on embedder change.
+const TurnSchedulingThreshold = 0.021
 
 // LeansScheduling reports whether the turn semantically reads as being about
 // the agent's own scheduler rather than live public web data.
@@ -246,11 +251,34 @@ func (tc TurnClassification) LeansInspection() bool {
 	return tc.Classified && tc.InspectionMargin >= TurnInspectionThreshold
 }
 
+// TurnLiveWebThreshold is the minimum LiveWebMargin for a turn to count as a public live-web
+// request. TestTurnLiveWebCalibrationSoak measured the held-out classes as live-web
+// [-0.0167, +0.0648], scheduling [-0.1540, -0.0254], connector [-0.1137, -0.0103],
+// self-contained [-0.1041, -0.0252] and discussion [-0.1005, +0.0183]. The classes overlap,
+// so no cut satisfies both directions. This one sits between the highest non-web turn
+// (+0.0183) and the second-lowest live-web turn (+0.0316).
+//
+// Biased for precision, not recall. It rejects every held-out non-web turn and misses one
+// live-web turn, which TestTurnLiveWebCalibrationSoak records. A false lean puts a web-evidence
+// obligation on a turn that no answer can discharge; a missed lean still reaches the web
+// through HasExplicitWebURL, containsExplicitURL and request_tools. Re-derive on embedder
+// change.
+const TurnLiveWebThreshold = 0.025
+
+// LeansLiveWeb reports whether the turn semantically reads as needing public live web data.
+// Requires a real classification: an abstaining head never leans.
+func (tc TurnClassification) LeansLiveWeb() bool {
+	return tc.Classified && tc.LiveWebMargin >= TurnLiveWebThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
 // the existing deterministic heuristics rather than acting on an uncalibrated score.
 func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClassification {
+	if c != nil && c.fixed != nil {
+		return *c.fixed
+	}
 	var out TurnClassification
 	if c == nil || c.ec == nil || strings.TrimSpace(userText) == "" {
 		return out
@@ -284,6 +312,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if cs.inspectionTurn != nil && cs.connectorTurn != nil && cs.fileConceptTurn != nil {
 		out.InspectionMargin = llm.CosineSimilarity(vec, cs.inspectionTurn) -
 			max(llm.CosineSimilarity(vec, cs.connectorTurn), llm.CosineSimilarity(vec, cs.fileConceptTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.liveWebTurn != nil && cs.schedulingTurn != nil && cs.connectorTurn != nil {
+		out.LiveWebMargin = llm.CosineSimilarity(vec, cs.liveWebTurn) -
+			max(llm.CosineSimilarity(vec, cs.schedulingTurn), llm.CosineSimilarity(vec, cs.connectorTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out

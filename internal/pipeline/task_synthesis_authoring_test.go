@@ -22,9 +22,9 @@ func TestSynthesizeTaskState_InspectionBackedReportAuthoringIsTaskNotCreative(t 
 
 func TestSynthesizeTaskState_SourceBackedCodeTaskUsesNeutralRetrieval(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	result := SynthesizeTaskState(prompt, 1, nil)
-	if result.Intent != "code" {
-		t.Fatalf("intent = %q, want code", result.Intent)
+	result := SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
+	if result.Intent != "task" {
+		t.Fatalf("intent = %q, want task", result.Intent)
 	}
 	if result.Complexity != "moderate" {
 		t.Fatalf("complexity = %q, want moderate", result.Complexity)
@@ -35,7 +35,7 @@ func TestSynthesizeTaskState_SourceBackedCodeTaskUsesNeutralRetrieval(t *testing
 }
 
 func TestSynthesizeTaskState_DerivableDirectFactQuestionUsesNeutralRetrieval(t *testing.T) {
-	result := SynthesizeTaskState("What is 2 + 2?", 1, nil)
+	result := SynthesizeTaskStateClassified("What is 2 + 2?", 1, nil, questionLeaningTurn)
 	if result.Intent != "question" {
 		t.Fatalf("intent = %q, want question", result.Intent)
 	}
@@ -62,7 +62,7 @@ func TestSynthesizeTaskState_InvestigativeTaskRequiresRetrieval(t *testing.T) {
 }
 
 func TestSynthesizeTaskState_ExplicitSchedulingStaysFocusedWithoutRetrieval(t *testing.T) {
-	result := SynthesizeTaskState("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", 1, nil)
+	result := SynthesizeTaskStateClassified("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", 1, nil, schedulingLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}
@@ -78,7 +78,7 @@ func TestSynthesizeTaskState_ExplicitSchedulingStaysFocusedWithoutRetrieval(t *t
 }
 
 func TestSynthesizeTaskState_SchedulingAliasFollowupUsesContinuityRetrieval(t *testing.T) {
-	result := SynthesizeTaskState("Create the quiet ticker now and tell me exactly what was scheduled.", 5, nil)
+	result := SynthesizeTaskStateClassified("Create the quiet ticker now and tell me exactly what was scheduled.", 5, nil, schedulingLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}
@@ -114,7 +114,7 @@ func TestSynthesizeTaskState_ProceduralUncertaintyTriggersAppliedLearningRetriev
 }
 
 func TestSynthesizeTaskState_NoteTitleWithTestDoesNotBecomeCode(t *testing.T) {
-	result := SynthesizeTaskState("Create a new Obsidian note named codex-live-test.md in the vault containing exactly: # Codex Live Test.", 1, nil)
+	result := SynthesizeTaskStateClassified("Create a new Obsidian note named codex-live-test.md in the vault containing exactly: # Codex Live Test.", 1, nil, schedulingLeaningTurn)
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)
 	}

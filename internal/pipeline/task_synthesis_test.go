@@ -88,7 +88,7 @@ func TestMapPlannedAction_ComposeSubagentHighFitFallsThrough(t *testing.T) {
 }
 
 func TestSynthesizeTaskState_TreatsColloquialGreetingAsConversational(t *testing.T) {
-	result := SynthesizeTaskState("What's the good word?", 2, nil)
+	result := SynthesizeTaskStateClassified("What's the good word?", 2, nil, socialLeaningTurn)
 	if result.Intent != "conversational" {
 		t.Fatalf("intent = %q, want conversational", result.Intent)
 	}
@@ -101,7 +101,7 @@ func TestSynthesizeTaskState_TreatsColloquialGreetingAsConversational(t *testing
 }
 
 func TestSynthesizeTaskState_TreatsWhatsNewAsConversational(t *testing.T) {
-	result := SynthesizeTaskState("What's new, Duncan?", 2, nil)
+	result := SynthesizeTaskStateClassified("What's new, Duncan?", 2, nil, socialLeaningTurn)
 	if result.Intent != "conversational" {
 		t.Fatalf("intent = %q, want conversational", result.Intent)
 	}
@@ -136,54 +136,6 @@ func TestSynthesizeTaskState_ExecutionRequestIsTask(t *testing.T) {
 	}
 }
 
-// Semantic intent rescue: a decisive classifier margin upgrades the weak
-// fallthrough defaults (marker-less short imperative → task; marker-less
-// question → question), but never overrides a strong lexical result (an
-// explicit greeting stays conversational even with a forced action margin).
-// Margins are injected directly (deterministic); real separation is validated
-// by TestTurnIntentCalibrationSoak against the pinned embedder.
-func TestSynthesizeTaskStateClassified_IntentRescueFromFallthrough(t *testing.T) {
-	// Marker-less imperative: hits no taskMarkers verb, <50 chars → lexically
-	// conversational. Decisive action margin must rescue it to task.
-	imperative := "get the nightly report going again"
-	if got := SynthesizeTaskState(imperative, 1, nil).Intent; got != "conversational" {
-		t.Fatalf("precondition: %q must be lexically conversational, got %q", imperative, got)
-	}
-	cl := TurnClassification{Classified: true, IntentActionMargin: TurnIntentActionThreshold}
-	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "task" {
-		t.Fatalf("decisive action margin must rescue %q to task, got %q", imperative, got)
-	}
-
-	// Sub-threshold margin: fallthrough behavior preserved (advisory). The
-	// question margin is forced below its (negative) threshold — a real
-	// classification carries real margins, and an action-leaning turn scores
-	// question vs best-competitor negative.
-	cl = TurnClassification{Classified: true, IntentActionMargin: TurnIntentActionThreshold - 0.001, IntentQuestionMargin: TurnIntentQuestionThreshold - 0.001}
-	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "conversational" {
-		t.Fatalf("sub-threshold margins must not rescue, got %q", got)
-	}
-
-	// Unclassified zero value must never rescue: with a negative question
-	// threshold a zero margin would otherwise always pass (the bug this test
-	// caught on first run).
-	if got := SynthesizeTaskStateClassified(imperative, 1, nil, TurnClassification{}).Intent; got != "conversational" {
-		t.Fatalf("zero-value classification must not rescue, got %q", got)
-	}
-
-	// Question rescue: only after the action rescue declines.
-	cl = TurnClassification{Classified: true, IntentQuestionMargin: TurnIntentQuestionThreshold}
-	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "question" {
-		t.Fatalf("decisive question margin must rescue to question, got %q", got)
-	}
-
-	// Strong lexical social result is never overridden by margins.
-	greeting := "hey duncan, how's it going?"
-	cl = TurnClassification{Classified: true, IntentActionMargin: 1, IntentQuestionMargin: 1}
-	if got := SynthesizeTaskStateClassified(greeting, 1, nil, cl).Intent; got != "conversational" {
-		t.Fatalf("explicit greeting must stay conversational regardless of margins, got %q", got)
-	}
-}
-
 func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *testing.T) {
 	tests := []string{
 		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
@@ -192,7 +144,7 @@ func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *test
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
-			result := SynthesizeTaskState(prompt, 1, nil)
+			result := SynthesizeTaskStateClassified(prompt, 1, nil, liveWebLeaningTurn)
 			if result.Intent != "question" {
 				t.Fatalf("intent = %q, want question", result.Intent)
 			}
@@ -365,7 +317,7 @@ func TestSynthesizeTaskState_GeneralKnowledgeQuestionAnswersFromModel(t *testing
 	}
 	for _, probe := range probes {
 		t.Run(probe, func(t *testing.T) {
-			result := SynthesizeTaskState(probe, 2, nil)
+			result := SynthesizeTaskStateClassified(probe, 2, nil, questionLeaningTurn)
 			if result.Intent != "question" {
 				t.Fatalf("intent = %q, want question (precondition: probe must reach the question retrieval branch)", result.Intent)
 			}
@@ -406,7 +358,7 @@ func TestSynthesizeTaskState_MemoryRecallQuestionStillRetrieves(t *testing.T) {
 	}
 	for _, probe := range probes {
 		t.Run(probe, func(t *testing.T) {
-			result := SynthesizeTaskState(probe, 2, nil)
+			result := SynthesizeTaskStateClassified(probe, 2, nil, questionLeaningTurn)
 			if result.Intent != "question" {
 				t.Fatalf("intent = %q, want question (precondition)", result.Intent)
 			}

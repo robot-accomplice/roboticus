@@ -130,6 +130,10 @@ func TestToolPruningQuery_DatasetContinuationUsesPriorLiveInfo(t *testing.T) {
 	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
 	sess.AddUserMessage("Give me the whole dataset, including sources.")
 
+	// The pipeline resolves the inherited live-web turn at decomposition. The
+	// pruning query reads the stored value; it does not re-derive it.
+	sess.SetPriorLiveWebTurn("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+
 	got := toolPruningQuery(sess)
 	for _, want := range []string{
 		"Give me the whole dataset",

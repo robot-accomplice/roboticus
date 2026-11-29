@@ -97,9 +97,14 @@ func TestBuildGuardContext_UsesPriorTurnAssistantHistoryOnly(t *testing.T) {
 func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *testing.T) {
 	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
 	sess := session.New("sess-effective-correction", "agent-1", "TestBot")
-	sess.AddUserMessage("Please check the weather in Mayrin and whether Geneva to Dubai flights are disrupted today.")
+	priorTurn := "Please check the weather in Mayrin and whether Geneva to Dubai flights are disrupted today."
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("I could not complete the live lookup.", nil)
 	sess.AddUserMessage("No, the place is spelled M-E-Y-R-I-N.")
+	sess.SetTurnLeansLiveWeb(true)
+	// The pipeline resolves the inherited turn at decomposition. The guard context
+	// reads the value, so the test records it as decomposition would.
+	sess.SetPriorLiveWebTurn(priorTurn)
 
 	ctx := pipe.buildGuardContext(sess)
 	if ctx == nil {

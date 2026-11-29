@@ -3,8 +3,6 @@ package pipeline
 import (
 	"regexp"
 	"strings"
-
-	"kopos/internal/llm"
 )
 
 const priorLiveInfoPolicyNote = "\n\n[Prior live-info request context for turn policy only]\n"
@@ -14,19 +12,15 @@ var spelledOutTokenPattern = regexp.MustCompile(`(?i)\b[a-z](?:-[a-z]){2,}\b`)
 // EffectiveTurnPolicyContent preserves the control-plane obligation for short
 // corrections. It is deliberately used only for policy/perception; the model
 // still receives the user's actual turn text.
+//
+// The inherited prior turn is resolved once at decomposition and stored on the
+// session. The inheritance gate is NOT repeated here: the session value is only
+// ever set when the gate passed, so a non-empty value is already authorized.
 func EffectiveTurnPolicyContent(content string, sess *Session) string {
-	if sess == nil || !LooksLikeFreshExternalInfoContinuation(content) {
+	if sess == nil {
 		return content
 	}
-	// Semantic topic-shift (embedding turn classifier, recorded at decomposition)
-	// breaks inheritance the same way the lexical markers do, extending coverage
-	// to paraphrases ("alright, that's settled — how is the backup rotation
-	// looking?") the signalsTopicChange list misses. Margins are zero when no
-	// classifier ran, so this is a no-op for classifier-less callers.
-	if _, topicShift := sess.TurnClassificationMargins(); topicShift >= TurnTopicShiftThreshold {
-		return content
-	}
-	if prior := latestPriorFreshExternalUserTurn(content, sess.Messages()); prior != "" {
+	if prior := sess.PriorLiveWebTurn(); prior != "" {
 		return content + priorLiveInfoPolicyNote + prior
 	}
 	return content
@@ -84,29 +78,6 @@ func looksLikeSourceDatasetContinuation(content string) bool {
 		return containsAnyMarker(lower, []string{"show", "give", "list", "include", "used", "using"})
 	}
 	return false
-}
-
-func latestPriorFreshExternalUserTurn(content string, messages []llm.Message) string {
-	current := strings.TrimSpace(content)
-	skippedCurrent := false
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
-		if msg.Role != "user" {
-			continue
-		}
-		prior := strings.TrimSpace(msg.Content)
-		if prior == "" {
-			continue
-		}
-		if !skippedCurrent && prior == current {
-			skippedCurrent = true
-			continue
-		}
-		if IsFreshExternalInfoRequest(prior) {
-			return prior
-		}
-	}
-	return ""
 }
 
 func looksLikeCorrectionTurn(content string) bool {

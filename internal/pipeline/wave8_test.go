@@ -5,40 +5,6 @@ import (
 	"time"
 )
 
-// --- #70 Intent & Classification Tests ---
-
-func TestExpandedIntents(t *testing.T) {
-	r := newIntentRegistry()
-
-	tests := []struct {
-		input      string
-		wantIntent Intent
-	}{
-		{"who are you?", IntentModelIdentity},
-		{"what model are you running?", IntentModelIdentity},
-		{"transfer 10 SOL to Bob", IntentFinancialAction},
-		{"send money to Alice", IntentFinancialAction},
-		{"write code for a web server", IntentCodeGeneration},
-		{"implement a binary search", IntentCodeGeneration},
-		{"restart the service", IntentSystemAdmin},
-		{"schedule a reminder for 5pm", IntentScheduling},
-		{"search for Go tutorials", IntentWebSearch},
-		{"summarize this article", IntentSummarization},
-		{"translate this to spanish", IntentTranslation},
-		{"ok", IntentAcknowledgement},
-		{"thanks", IntentAcknowledgement},
-	}
-	for _, tt := range tests {
-		intent, conf := r.Classify(tt.input)
-		if intent != tt.wantIntent {
-			t.Errorf("Classify(%q) = (%q, %.2f), want intent %q", tt.input, intent, conf, tt.wantIntent)
-		}
-		if conf < 0.5 {
-			t.Errorf("Classify(%q) confidence %.2f too low", tt.input, conf)
-		}
-	}
-}
-
 // --- #72 Guard Verdict Tests ---
 
 func TestGuardVerdict(t *testing.T) {
@@ -290,7 +256,6 @@ var (
 	_ Ingestor
 	_ NicknameRefiner
 	_ StreamPreparer
-	_ IntentClassifier
 )
 
 // --- #88 Trace Namespace Constants Tests ---

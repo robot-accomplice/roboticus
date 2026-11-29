@@ -142,8 +142,8 @@ var intentSocialExemplars = []string{
 }
 
 // schedulingTurnExemplars: turns about the agent's OWN scheduler — job status,
-// cadence, mutations — phrased without the looksLikeSchedulingTask markers
-// ("cron", "schedule ", "ticker"). The live bug class: such turns either missed
+// cadence, mutations. The first group has no scheduler vocabulary ("cron", "schedule ",
+// "ticker"); the KOP-428 group has it. The live bug class: such turns either missed
 // the scheduling profile or, when they also smelled like live info, lost the
 // scheduling-vs-web tie (web-read wins by case order) and routed to web tools.
 var schedulingTurnExemplars = []string{
@@ -157,6 +157,13 @@ var schedulingTurnExemplars = []string{
 	"why did this morning's briefing come twice?",
 	"make the digest daily instead of weekly",
 	"which of your recurring jobs failed recently?",
+	// KOP-428: the keyword list that caught turns naming the scheduler ("cron", "schedule ",
+	// "reminder", "ticker") is gone, so the head must cover that vocabulary too.
+	"what cron jobs are configured right now?",
+	"set a reminder for friday at noon",
+	"cancel the cron job that sends the digest",
+	"delete the nightly ticker job",
+	"pause the evening ticker",
 }
 
 // liveWebTurnExemplars: turns needing genuinely external/public live data —

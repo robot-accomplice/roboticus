@@ -12,12 +12,12 @@ import (
 )
 
 func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicyClassified("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, 2)
+	}, PerceptionArtifact{}, 2, schedulingLeaningTurn)
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -34,8 +34,8 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 
 func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
 	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
-	synthesis := SynthesizeTaskState(prompt, 2, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+	synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, schedulingLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 2, schedulingLeaningTurn)
 	if policy.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedScheduling)
 	}
@@ -46,8 +46,8 @@ func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreat
 
 func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingEnvelope(t *testing.T) {
 	prompt := "Create the quiet ticker now and tell me exactly what was scheduled."
-	synthesis := SynthesizeTaskState(prompt, 5, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 5)
+	synthesis := SynthesizeTaskStateClassified(prompt, 5, nil, schedulingLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 5, schedulingLeaningTurn)
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
 	}
@@ -137,11 +137,11 @@ func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspec
 
 func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, actionLeaningTurn)
 
-	if synthesis.Intent != "code" {
-		t.Fatalf("intent = %q, want code", synthesis.Intent)
+	if synthesis.Intent != "task" {
+		t.Fatalf("intent = %q, want task", synthesis.Intent)
 	}
 	if policy.ToolProfile != ToolProfileFocusedSourceCode {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedSourceCode)
@@ -156,8 +156,8 @@ func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(
 
 func TestDeriveTurnEnvelopePolicy_DerivableQuestionUsesMinimalEnvelope(t *testing.T) {
 	prompt := "What is 2 + 2?"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, questionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, questionLeaningTurn)
 
 	if synthesis.Intent != "question" {
 		t.Fatalf("intent = %q, want question", synthesis.Intent)
@@ -334,7 +334,7 @@ func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.
 		1,
 		[]string{"browser playwright mcp page browse surf navigate"},
 	)
-	got := DeriveTurnEnvelopePolicy("Can you use the Playwright MCP to surf the page?", synthesis, 5)
+	got := DeriveTurnEnvelopePolicyClassified("Can you use the Playwright MCP to surf the page?", synthesis, BuildPerceptionClassified("Can you use the Playwright MCP to surf the page?", synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -354,7 +354,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
 			synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
-			got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+			got := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn), 1, liveWebLeaningTurn)
 			if got.ToolProfile != ToolProfileFocusedWebRead {
 				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 			}
@@ -395,16 +395,17 @@ func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testi
 
 func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("Duncan, please check the current weather for Springfield, Switzerland and Geneva to Dubai flight disruptions today.")
+	priorTurn := "Duncan, please check the current weather for Springfield, Switzerland and Geneva to Dubai flight disruptions today."
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("I searched the wrong place.", nil)
 	correction := "I think we have our wires crossed. I asked for Springfield, M-E-Y-R-I-N. There is no Tehran Switzerland."
 
-	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	policyContent := resolvedPolicyContent(sess, correction, priorTurn)
 	if policyContent == correction {
 		t.Fatal("correction did not inherit prior live-info context")
 	}
 	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
-	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -415,11 +416,12 @@ func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t 
 
 func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai.")
+	priorTurn := "Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai."
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("I checked the wrong place.", nil)
 	correction := "The town name is Merin, M-E-Y-R-I-N, not M-A-Y-R-I-N."
 
-	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	policyContent := resolvedPolicyContent(sess, correction, priorTurn)
 	if policyContent == correction {
 		t.Fatal("spelled place correction did not inherit prior live-info context")
 	}
@@ -427,7 +429,7 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
 	}
 	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
-	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -435,11 +437,14 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 
 func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
-	sess.AddUserMessage("What is the current weather in Springfield, Switzerland?")
+	priorTurn := "What is the current weather in Springfield, Switzerland?"
+	sess.AddUserMessage(priorTurn)
 	sess.AddAssistantMessage("It looks stormy.", nil)
 	greeting := "Hello Duncan, how are you?"
 
-	if got := EffectiveTurnPolicyContent(greeting, sess); got != greeting {
+	// The gate rejects the greeting before the walk, so the prior turn is never
+	// resolved even though the stub head would call it live-web.
+	if got := resolvedPolicyContent(sess, greeting, priorTurn); got != greeting {
 		t.Fatalf("greeting inherited prior live-info context: %q", got)
 	}
 }

@@ -26,10 +26,8 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	}
 
 	// Pre-compute intent classification if not already set. The semantic
-	// classifier is authoritative (Rule 8); the keyword registry is the
-	// fallback only when it abstains (low margin / no embedder) so the
-	// substring brittleness can no longer DECIDE a gating intent
-	// ("what model of laptop" -> model_identity; "balance" -> financial_action).
+	// classifier is the only classifier (Rule 8). An abstain is chat with zero
+	// confidence, never a keyword guess (KOP-428).
 	if len(ctx.Intents) == 0 && ctx.UserPrompt != "" {
 		intent, _ := ClassifyIntentSemanticFirst(context.Background(), ctx.intentClassifier, ctx.UserPrompt)
 		ctx.Intents = append(ctx.Intents, string(intent))

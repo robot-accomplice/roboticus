@@ -29,12 +29,15 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	// (lexical web-read fires) must flip to scheduling on a decisive margin.
 	tie := "what's the latest status of my cron jobs, did the news briefing run?"
 	synthesis := SynthesizeTaskState(tie, 1, nil)
-	if !IsFreshExternalInfoRequest(tie) {
-		t.Skipf("fixture no longer trips the lexical web-read heuristic; pick a new tie-break probe")
-	}
 	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, TurnClassification{})
+	// The tie-break only has something to break when the unclassified fixture still
+	// reaches the web-read envelope. Probe the derived profile itself: the lexical
+	// web-read predicate this used to call is gone.
+	if base.ToolProfile != ToolProfileFocusedWebRead {
+		t.Skipf("fixture no longer reaches the web-read envelope (%q); pick a new tie-break probe", base.ToolProfile)
+	}
 	withMargin := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, schedCl)
-	if base.ToolProfile == ToolProfileFocusedWebRead && withMargin.ToolProfile != ToolProfileFocusedScheduling {
+	if withMargin.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("decisive scheduling margin must win the scheduling-vs-web tie, got %q", withMargin.ToolProfile)
 	}
 
