@@ -315,3 +315,36 @@ var delegationAdjacentExemplars = []string{
 	"explain how task orchestration works in distributed systems",
 	"do this one yourself rather than asking anyone",
 }
+
+// memoryActionTurnExemplars: turns that ask the agent to act on what it has STORED
+// ABOUT THE USER — preferences, habits, past work, standing instructions — rather
+// than to look at files. These route to the focused-memory-action surface, which
+// turns retrieval on and pins the memory-read tools.
+//
+// Deliberately light on the words looksLikeMemoryBackedActionTask already matches
+// ("review your memories", "proactive action"). Those turns are decided by the
+// lexical floor before the head runs, so the centroid is built from the phrasings
+// the floor MISSES: what you have saved, your notes on me, what you remember.
+//
+// The class exists because the INSPECTION head claims these turns today. Measured
+// 2026-11-29: "look through what you have saved about me and act on it" scores
+// InspectionMargin +0.0040, "review what you have on file for me and act on it"
+// +0.0373. The inspection centroid's competitors are connector, file-concept and
+// self-contained, none of which carries personal-memory vocabulary, so the
+// embedding reads "what you have saved" as "a file on disk". The turn then lands
+// on a focused-inspection envelope with AllowRetrieval false and a six-tool
+// filesystem surface, and the agent can neither read memory nor retrieve.
+var memoryActionTurnExemplars = []string{
+	"use what you know about me to decide what to do next",
+	"go through what you have saved about me and act on it",
+	"read back over your notes on me and pick an action",
+	"take the next step using what you remember about my work",
+	"apply what you have stored about my preferences",
+	"act on what you have learned about me so far",
+	"based on everything you hold about me, do the useful thing",
+	"pull up what you retained about our past work and carry it forward",
+	"recall what you know about my habits and act without asking",
+	"use your recollection of me to take the initiative",
+	"work from what you have kept about me and move things along",
+	"decide what to do from what you remember of me",
+}

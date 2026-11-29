@@ -65,7 +65,7 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 		requiresScheduling:         requiresScheduling,
 		requiresWebRead:            requiresWebRead,
 		requiresWebSourceAuthoring: requiresArtifactWrite && requiresWebRead,
-		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower),
+		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower) || cl.LeansMemoryBackedAction(),
 		requiresSubagentDelegation: requiresSubagentDelegationTurn(lower, cl),
 	}
 }

@@ -261,3 +261,77 @@ func TestContinuityFloorAndHeadAreIndependent(t *testing.T) {
 		t.Errorf("the head must not fire on turn 1; reason=%q. There is no prior thread to retrieve", got.RetrievalReason)
 	}
 }
+
+// TestMemoryActionFloorAndHeadAreIndependent pins the floor-plus-extend shape that
+// KOP-428 P3 gives the memory-backed-action route, and the misroute it repairs.
+//
+// Four properties:
+//
+//  1. The lexical floor decides on its own. "Review your memories and take a
+//     proactive action" reaches the memory surface with an UNCLASSIFIED
+//     TurnClassification, which is what a missing embedder or a failed embed
+//     produces. An embedder outage keeps today's behaviour exactly.
+//  2. The head extends the floor, and only when it fires.
+//  3. The head never vetoes. It cannot turn a floor YES into a NO.
+//  4. The firing head PRE-EMPTS the inspection misroute. This is the measured defect:
+//     "look through what you have saved about me and act on it" leans INSPECTION
+//     (+0.0040 to +0.0373 on the four measured turns) while the lexical inspection
+//     floor stays quiet, so the turn lands on a focused-inspection envelope with
+//     AllowRetrieval false and a six-tool filesystem surface. The agent can then
+//     neither read memory nor retrieve. The memory branch runs ahead of the adaptive
+//     inspection tier in focusedTurnPolicy, so extending requiresMemoryBackedAction
+//     alone repairs both symptoms.
+//
+// This test uses fixed classifications, so it states the WIRING, not the threshold.
+// TestTurnMemoryActionCalibrationSoak measures the threshold.
+func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
+	synthesis := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+
+	const explicit = "Review your memories and take a proactive action."
+	if !looksLikeMemoryBackedActionTask(strings.ToLower(explicit)) {
+		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
+	}
+	const paraphrase = "Look through what you have saved about me and act on it."
+	if looksLikeMemoryBackedActionTask(strings.ToLower(paraphrase)) {
+		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
+	}
+
+	unclassified := TurnClassification{} // no embedder, or an embed failure
+	quiet := TurnClassification{Classified: true, MemoryActionMargin: TurnMemoryActionThreshold - 0.01}
+	firing := TurnClassification{Classified: true, MemoryActionMargin: TurnMemoryActionThreshold + 0.01}
+
+	// 1. Floor alone.
+	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 2, unclassified)
+	if p.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Errorf("the floor must select the memory surface without the head; got profile %q. An embedder outage would otherwise strip the memory tools from the explicit class", p.ToolProfile)
+	}
+	// 3. The head never vetoes the floor.
+	p = DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 2, quiet)
+	if p.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Errorf("a quiet head must not veto the floor; got profile %q", p.ToolProfile)
+	}
+
+	// 2. The head extends the floor, and only when it fires.
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, quiet)
+	if p.ToolProfile == ToolProfileFocusedMemoryAction {
+		t.Errorf("a floor miss below the cut must not reach the memory surface: the profile admits no write tool")
+	}
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, firing)
+	if p.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
+	}
+
+	// 4. The firing head pre-empts the inspection misroute.
+	leansInspection := TurnClassification{
+		Classified:         true,
+		InspectionMargin:   TurnInspectionThreshold + 0.01,
+		MemoryActionMargin: TurnMemoryActionThreshold + 0.01,
+	}
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, leansInspection)
+	if p.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Errorf("the memory head must pre-empt the inspection head on a personal-memory turn; got profile %q. This is the measured misroute: a focused-inspection envelope offers a filesystem surface to a turn that needs memory", p.ToolProfile)
+	}
+	if !p.AllowRetrieval {
+		t.Errorf("the memory route must keep retrieval on; the inspection route turns it off, which is the second half of the same defect")
+	}
+}
