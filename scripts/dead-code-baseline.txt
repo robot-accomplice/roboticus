@@ -200,8 +200,6 @@ test-only internal/agent/tools/registry.go MemoryRecallFloor
 test-only internal/agent/tools/sandbox.go ValidatePath
 test-only internal/agent/tools/secret_redact.go RedactCookieValues
 test-only internal/agent/tools/secret_redact.go RegisterSecretValues
-test-only internal/agent/topic.go DetectTopic
-test-only internal/agent/topic.go countKeywords
 test-only internal/agent/workspace.go NewWorkspace
 test-only internal/agent/workspace.go Workspace.GetAgent
 test-only internal/agent/workspace.go Workspace.ID
