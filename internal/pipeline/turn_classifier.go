@@ -35,18 +35,20 @@ type TurnClassifier struct {
 
 // turnCentroids is one embedding version's set of turn-head centroids.
 type turnCentroids struct {
-	requiresTool      []float32
-	selfContained     []float32
-	topicShift        []float32
-	topicContinuation []float32
-	intentAction      []float32
-	intentQuestion    []float32
-	intentSocial      []float32
-	schedulingTurn    []float32
-	liveWebTurn       []float32
-	inspectionTurn    []float32
-	connectorTurn     []float32
-	fileConceptTurn   []float32
+	requiresTool          []float32
+	selfContained         []float32
+	topicShift            []float32
+	topicContinuation     []float32
+	intentAction          []float32
+	intentQuestion        []float32
+	intentSocial          []float32
+	schedulingTurn        []float32
+	liveWebTurn           []float32
+	inspectionTurn        []float32
+	connectorTurn         []float32
+	fileConceptTurn       []float32
+	communicationCommand  []float32
+	communicationQuestion []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -61,18 +63,20 @@ func NewTurnClassifier(ec *llm.EmbeddingClient) *TurnClassifier {
 func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
 	return c.cache.get(c.ec, func() turnCentroids {
 		return turnCentroids{
-			requiresTool:      computeCentroid(ctx, c.ec, requiresToolExemplars),
-			selfContained:     computeCentroid(ctx, c.ec, selfContainedExemplars),
-			topicShift:        computeCentroid(ctx, c.ec, topicShiftExemplars),
-			topicContinuation: computeCentroid(ctx, c.ec, topicContinuationExemplars),
-			intentAction:      computeCentroid(ctx, c.ec, intentActionExemplars),
-			intentQuestion:    computeCentroid(ctx, c.ec, intentQuestionExemplars),
-			intentSocial:      computeCentroid(ctx, c.ec, intentSocialExemplars),
-			schedulingTurn:    computeCentroid(ctx, c.ec, schedulingTurnExemplars),
-			liveWebTurn:       computeCentroid(ctx, c.ec, liveWebTurnExemplars),
-			inspectionTurn:    computeCentroid(ctx, c.ec, inspectionTurnExemplars),
-			connectorTurn:     computeCentroid(ctx, c.ec, connectorTurnExemplars),
-			fileConceptTurn:   computeCentroid(ctx, c.ec, fileConceptTurnExemplars),
+			requiresTool:          computeCentroid(ctx, c.ec, requiresToolExemplars),
+			selfContained:         computeCentroid(ctx, c.ec, selfContainedExemplars),
+			topicShift:            computeCentroid(ctx, c.ec, topicShiftExemplars),
+			topicContinuation:     computeCentroid(ctx, c.ec, topicContinuationExemplars),
+			intentAction:          computeCentroid(ctx, c.ec, intentActionExemplars),
+			intentQuestion:        computeCentroid(ctx, c.ec, intentQuestionExemplars),
+			intentSocial:          computeCentroid(ctx, c.ec, intentSocialExemplars),
+			schedulingTurn:        computeCentroid(ctx, c.ec, schedulingTurnExemplars),
+			liveWebTurn:           computeCentroid(ctx, c.ec, liveWebTurnExemplars),
+			inspectionTurn:        computeCentroid(ctx, c.ec, inspectionTurnExemplars),
+			connectorTurn:         computeCentroid(ctx, c.ec, connectorTurnExemplars),
+			fileConceptTurn:       computeCentroid(ctx, c.ec, fileConceptTurnExemplars),
+			communicationCommand:  computeCentroid(ctx, c.ec, communicationCommandExemplars),
+			communicationQuestion: computeCentroid(ctx, c.ec, communicationQuestionExemplars),
 		}
 	})
 }
@@ -117,6 +121,13 @@ type TurnClassification struct {
 	// cos(turn, connectorTurn) and cos(turn, selfContained). Positive leans "needs public live
 	// web data".
 	LiveWebMargin float64
+	// CommunicationMargin is cos(turn, communicationCommand) minus the best of
+	// cos(turn, communicationQuestion), cos(turn, connectorTurn) and
+	// cos(turn, selfContained). Positive leans "the user ordered a message sent".
+	// The connector competitor is load-bearing: "show me the draft email" is a READ
+	// of account state, and leaning it a send attaches a data-write obligation that
+	// reading the draft cannot discharge.
+	CommunicationMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -271,6 +282,40 @@ func (tc TurnClassification) LeansLiveWeb() bool {
 	return tc.Classified && tc.LiveWebMargin >= TurnLiveWebThreshold
 }
 
+// TurnCommunicationThreshold is the minimum CommunicationMargin for a turn to carry the
+// send obligation that RequireCommunication expresses (KOP-428 P2b: the head alone
+// decides the positive case; the lexical question and negation vetoes in
+// turn_policy_classify.go still run first).
+//
+// Measured 2026-11-28 by TestTurnCommunicationCalibrationSoak on the bundled nomic
+// sidecar, over four held-out classes of 10 turns each:
+//
+//	COMMAND   min +0.0206  max +0.0698
+//	QUESTION  min -0.0555  max -0.0013
+//	CONNECTOR min -0.1011  max -0.0010
+//	SELF      min -0.1027  max +0.0101
+//
+// The classes separate completely. The gap runs from +0.0101 to +0.0206, so the
+// midpoint is +0.0154 and best-F1 is +0.0110 at F1 1.0. The cut sits a little ABOVE
+// the midpoint, not at best F1, for a reason specific to this head: the failure mode
+// is not a wrong tool surface but a DEADLOCKED TURN. A false obligation demands a
+// data-write proof that no answer to a question can produce, so the turn stalls (the
+// 2026-08-12 greeting/scheduling defect). A missed obligation costs only the execution
+// note; the model still has the send tool and the user can repeat the order.
+//
+// The gap is 0.0105 wide, so the tilt is small on purpose. At +0.016 the margin is
+// +0.0059 above the highest negative and +0.0046 below the lowest command. A larger
+// tilt buys precision the vetoes already supply and spends recall no other layer
+// recovers. Re-derive on embedder change or exemplar change.
+const TurnCommunicationThreshold = 0.016
+
+// LeansCommunicationCommand reports whether the turn semantically reads as an order to
+// send a message to a third party. Requires a real classification: an abstaining head
+// never attaches the obligation.
+func (tc TurnClassification) LeansCommunicationCommand() bool {
+	return tc.Classified && tc.CommunicationMargin >= TurnCommunicationThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -317,6 +362,11 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if cs.liveWebTurn != nil && cs.schedulingTurn != nil && cs.connectorTurn != nil {
 		out.LiveWebMargin = llm.CosineSimilarity(vec, cs.liveWebTurn) -
 			max(llm.CosineSimilarity(vec, cs.schedulingTurn), llm.CosineSimilarity(vec, cs.connectorTurn),
+				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.communicationCommand != nil && cs.communicationQuestion != nil && cs.connectorTurn != nil {
+		out.CommunicationMargin = llm.CosineSimilarity(vec, cs.communicationCommand) -
+			max(llm.CosineSimilarity(vec, cs.communicationQuestion), llm.CosineSimilarity(vec, cs.connectorTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
 	}
 	return out

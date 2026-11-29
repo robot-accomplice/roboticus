@@ -229,3 +229,44 @@ var connectorTurnExemplars = []string{
 	"is there a reply in the thread with the landlord?",
 	"what does the pending draft to the bank say?",
 }
+
+// communicationCommandExemplars: turns that ORDER the agent to transmit a message to a
+// third party — mail, chat, a reply, a forward. The obligation these carry is a pre-call
+// one: the turn is not discharged by an answer, only by a send. Phrasing-diverse and
+// deliberately short in places, because the keyword list this head replaces matched on
+// "send"/"email" plus a message noun and missed the imperative that names neither
+// ("let Anna know I will be late").
+var communicationCommandExemplars = []string{
+	"send the draft to the landlord now",
+	"email Anna the invoice",
+	"reply to Tom and say yes",
+	"forward that thread to legal",
+	"let Anna know I will be late",
+	"tell the team the release slipped to friday",
+	"post the summary in the project channel",
+	"fire off a short note to the accountant",
+	"write back to the bank and accept the terms",
+	"ping Marco about tomorrow's call",
+	"get that message out to the whole group",
+	"answer the recruiter and decline politely",
+}
+
+// communicationQuestionExemplars: turns ABOUT sending — capability questions,
+// permissions, mechanics, and discussion. They must NOT take the send obligation: a
+// false obligation here is a turn no answer can discharge, so the turn deadlocks. The
+// lexical communicationQuestionPrefixes veto covers the common question openers; this
+// centroid covers the paraphrases that open with no prefix at all.
+var communicationQuestionExemplars = []string{
+	"can you send email on my behalf?",
+	"do you have access to my mailbox?",
+	"how do you decide when to send something?",
+	"what happens if a send fails halfway?",
+	"is it possible for you to post to slack?",
+	"I would rather review every message before it goes out",
+	"remind me what your sending rules are",
+	"explain the difference between a draft and a sent message",
+	"which accounts can you write to?",
+	"tell me about your email setup",
+	"what would you write if I asked you to decline?",
+	"never send anything without asking me first",
+}
