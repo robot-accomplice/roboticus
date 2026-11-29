@@ -146,7 +146,17 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 		obs := inferenceObserverFromContext(ctx)
-		parentEventID := recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
+
+		// KOP-201: refuse a request larger than this route's context window BEFORE it is sent.
+		// Measured on the PREPARED request, which is the message list that will go out. Recorded
+		// as a skipped candidate, not a started attempt, so the trail shows no phantom inference.
+		if err := s.guardContextCapacity(&inferReq, pm); err != nil {
+			recordContextCapacityRefusal(obs, pm, err, hasFallbackRemaining)
+			lastErr = err
+			continue
+		}
+
+		parentEventID := s.recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
 
 		log.Trace().
 			Str("provider", pm.provider).

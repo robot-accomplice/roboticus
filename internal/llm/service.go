@@ -43,6 +43,10 @@ type Service struct {
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
+	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar, or 0 when it is
+	// unknown. It is the MEASURED window for every route served by that host, and the dispatch
+	// guard refuses an oversized request against it (see guardContextCapacity).
+	bundledChatCtxSize int
 	// Daily inference spend ceiling. 0 = unset/auto, i.e. no ceiling. spend memoizes
 	// today's total; spendAuth is nil on an unattended run, which enforces immediately.
 	dailyInferenceBudget float64
@@ -77,6 +81,9 @@ type ServiceConfig struct {
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
 	// DailyInferenceBudget is the daily LLM spend ceiling in USD (0 = unset, no ceiling).
 	DailyInferenceBudget float64
+	// BundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar (0 = unknown).
+	// With 0 the dispatch guard falls back to the static model table.
+	BundledChatCtxSize int
 	// SpendAuthorizer is asked what to do when the budget is reached. Nil = unattended:
 	// the ceiling is enforced without asking, because there is nobody to ask.
 	SpendAuthorizer SpendAuthorizer
@@ -170,6 +177,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		fallbacks:            cfg.Fallbacks,
 		store:                store,
 		dailyInferenceBudget: cfg.DailyInferenceBudget,
+		bundledChatCtxSize:   cfg.BundledChatCtxSize,
 		spendAuth:            cfg.SpendAuthorizer,
 		bgWorker:             bgw,
 		Confidence:           NewConfidenceEvaluator(floor),

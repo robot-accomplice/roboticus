@@ -61,7 +61,11 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 		Providers:            providers,
 		Primary:              cfg.Models.Primary,
 		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
-		Fallbacks:            fallbacks,
+		// This service is pinned to a LOCAL route, so the bundled chat host serves it and the
+		// sidecar --ctx-size is its real window. Without it the dispatch guard would measure
+		// against the static model table, which guesses from the model name (KOP-201).
+		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
+		Fallbacks:          fallbacks,
 	}, nil)
 	if err != nil {
 		return nil

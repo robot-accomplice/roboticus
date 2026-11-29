@@ -67,7 +67,10 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// Every service in the process spends against the SAME daily total, so each one carries
 		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
 		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
-		Policies:             llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		// The MEASURED window of every route served by the bundled chat host. It is what the
+		// dispatch guard refuses an oversized request against (KOP-201).
+		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
+		Policies:           llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,

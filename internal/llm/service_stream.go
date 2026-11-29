@@ -76,7 +76,7 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	obs := InferenceObserverFromContext(ctx)
 
 	var lastErr error
-	for _, pm := range streamChain {
+	for idx, pm := range streamChain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
 			continue
@@ -93,8 +93,17 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if streamReq.ModelCallTimeout <= 0 {
 			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
+		// KOP-201: the streamed path dispatches the same request to the same routes, so it needs
+		// the same pre-dispatch refusal. Without it a turn that streams overflows the window and
+		// is refused by the provider, which is the failure this guard exists to prevent.
+		if err := s.guardContextCapacity(&streamReq, pm); err != nil {
+			recordContextCapacityRefusal(obs, pm, err, idx < len(streamChain)-1)
+			lastErr = err
+			continue
+		}
+
 		start := time.Now()
-		parentEventID := recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
+		parentEventID := s.recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
 		chunks, errs := client.Stream(ctx, &streamReq)
 
 		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
@@ -228,7 +237,7 @@ func closedStreamWithError(err error) (<-chan StreamChunk, <-chan error) {
 // 2026-09-30 a 59-second streamed turn showed inference_attempts=0 and no final_model (v1.7.0 RCA).
 // The body is prepared from a copy because prepareRequest mutates its request; client.Stream
 // prepares its own.
-func recordStreamAttemptStarted(ctx context.Context, obs InferenceObserver, client *Client, pm providerModel, req Request) string {
+func (s *Service) recordStreamAttemptStarted(ctx context.Context, obs InferenceObserver, client *Client, pm providerModel, req Request) string {
 	if obs == nil {
 		return ""
 	}
@@ -237,7 +246,7 @@ func recordStreamAttemptStarted(ctx context.Context, obs InferenceObserver, clie
 	if err != nil {
 		prepared = &preparedRequest{}
 	}
-	return recordAttemptStarted(ctx, obs, pm, req, prepared)
+	return s.recordAttemptStarted(ctx, obs, pm, req, prepared)
 }
 
 // recordStreamAttemptFinished closes the attempt opened by recordStreamAttemptStarted. A failed

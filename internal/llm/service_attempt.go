@@ -295,7 +295,7 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 // inference attempt and returns the parent event ID used to nest the attempt's
 // finish event. Returns "" when there is no observer. Behavior-preserving
 // extraction from completeWithFallback.
-func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm providerModel, inferReq Request, prepared *preparedRequest) string {
+func (s *Service) recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm providerModel, inferReq Request, prepared *preparedRequest) string {
 	if obs == nil {
 		return ""
 	}
@@ -308,6 +308,21 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 		"host_resources": attemptStartResources,
 		"llm_caller":     callerTag(ctx),
 	}
+	// KOP-201 (Rule 13): the size of THIS attempt against THIS route's window.
+	//
+	// The turn summary's context_pressure is measured once, before the first attempt, from the
+	// session assembly. A tool-calling turn then grows with every round trip, so that one reading
+	// does not describe the request that actually overflowed. Recorded live, turn
+	// 0b059fbf0e0c43c7ba909d0075e5bf5e: request_assembled_tokens=956 and context_pressure="low",
+	// while the 21 attempts sent 2749583 prompt tokens in total and one of them was refused by the
+	// provider at 549666 tokens against a 16384-token window.
+	//
+	// These three fields make the per-attempt footprint readable from the trail, so the next
+	// overflow can be attributed to an attempt instead of inferred from a turn total.
+	attemptWindow, attemptWindowSource := s.ContextWindowForRoute(pm.provider + "/" + pm.model)
+	details["request_tokens"] = RequestTokens(&inferReq)
+	details["context_window"] = attemptWindow
+	details["window_source"] = attemptWindowSource
 	addTraceEnvelope(details, "provider_request", prepared.body)
 	if prepared.messageNormalization.Transformer != "" {
 		details["tool_message_transformer"] = prepared.messageNormalization.Transformer

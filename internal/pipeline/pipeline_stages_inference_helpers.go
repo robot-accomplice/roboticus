@@ -66,7 +66,14 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		// see it; a messages-only figure is blind to exactly the turns that overflow.
 		toolTokens := toolSchemaTokens(selectedTools)
 		assembledApproxTokens := approxTokens + toolTokens
-		pressure := classifyContextPressure(assembledApproxTokens, toolCount)
+		// The window of the route this turn will ACTUALLY be served by, resolved the same way the
+		// dispatch guard resolves it, so the pressure rating and the refusal cannot disagree about
+		// what the limit is. 0 when no route resolves, which falls back to absolute thresholds.
+		window, windowSource := 0, ""
+		if p.llmSvc != nil {
+			window, windowSource = p.llmSvc.EffectiveContextWindow(ctx, selectedTools)
+		}
+		pressure := classifyContextPressure(assembledApproxTokens, toolCount, window)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
@@ -91,11 +98,21 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 			"context pressure assessed before inference",
 			"Checked request size and tool/context pressure before asking the model.",
 			map[string]any{
-				"messages":            msgCount,
-				"tools":               toolCount,
-				"tool_names":          toolNames,
-				"approx_tokens":       approxTokens,
-				"context_pressure":    pressure,
+				"messages":         msgCount,
+				"tools":            toolCount,
+				"tool_names":       toolNames,
+				"approx_tokens":    approxTokens,
+				"context_pressure": pressure,
+				// Rule 13: the window the rating was made against, and where that number came
+				// from. Without them "high" and "low" are unreadable after the fact, because the
+				// same token count means either one depending on the route that served the turn.
+				// 0 and "" mean no route resolved, so the absolute thresholds decided it.
+				"context_window":        window,
+				"context_window_source": windowSource,
+				// The rating is made on approx_tokens PLUS the tool-schema preamble, so the event
+				// could not previously be checked against its own inputs: it recorded only the
+				// messages term. Recording the total the rating actually used closes that.
+				"assembled_tokens":    assembledApproxTokens,
 				"turn_weight":         string(policy.Weight),
 				"turn_policy_reason":  policy.Reason,
 				"task_intent":         session.TaskIntent(),

@@ -107,15 +107,12 @@ func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) st
 	return svc.Primary()
 }
 
-// Window-source labels, recorded beside the window itself so an RCA reader can tell a MEASURED
-// window from a guessed one without reading the host config. The distinction is not cosmetic: the
-// sidecar number is the server's real --ctx-size, while the table number is a substring guess off
-// the model name that was wrong on both production hosts for three days (see
-// llm.Service.RouteServedByLocalChatHost).
+// Window-source labels. The rule and the labels live in package llm, because the dispatch guard
+// that refuses an oversized request must resolve the SAME window the budgeter assembled against.
 const (
-	windowSourceSidecar = "sidecar" // the local chat host's resolved --ctx-size
-	windowSourceTable   = "table"   // llm.ContextWindowForModel, a static name->window guess
-	windowSourceUnknown = "unknown" // neither applies; the budgeter falls back to its tier
+	windowSourceSidecar = llm.WindowSourceSidecar
+	windowSourceTable   = llm.WindowSourceTable
+	windowSourceUnknown = llm.WindowSourceUnknown
 )
 
 // applyContextWindow resolves this turn's context window and records it, with its source, on the
@@ -137,22 +134,11 @@ func effectiveContextWindow(primary string, bundledCtxSize int, servedLocally bo
 	return clampContextWindow(llm.ContextWindowForModel(primary), bundledCtxSize, servedLocally)
 }
 
-// clampContextWindow is the pure window-selection rule (see effectiveContextWindow).
-//
-// A locally-served route takes the sidecar's --ctx-size UNCONDITIONALLY. The previous rule took
-// the min of the sidecar size and the static table, which looks conservative and is not: the
-// table is a substring guess off the model name, and on vince it guessed 8192 for gemma on a
-// 16384 server, so the min threw away half the serving window on every turn for three days. The
-// sidecar number is not a theoretical capacity to be bounded by a second opinion. It is the
-// window the server was started with and the only window it will accept.
+// clampContextWindow is the pure window-selection rule (see effectiveContextWindow). The rule
+// itself is llm.ClampContextWindow; this name is kept so the daemon tests read against the
+// budgeter they cover.
 func clampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (int, string) {
-	if servedLocally && bundledCtxSize > 0 {
-		return bundledCtxSize, windowSourceSidecar
-	}
-	if staticWindow > 0 {
-		return staticWindow, windowSourceTable
-	}
-	return 0, windowSourceUnknown
+	return llm.ClampContextWindow(staticWindow, bundledCtxSize, servedLocally)
 }
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
